@@ -204,6 +204,9 @@ export interface BotmuxPendingAskQuestion {
 
 export interface BotmuxPendingAsk {
   askId: string;
+  permissionOwnerId?: string;
+  channelId?: string;
+  threadId?: string;
   sessionId?: string;
   larkAppId: string;
   botName?: string;

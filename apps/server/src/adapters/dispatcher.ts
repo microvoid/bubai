@@ -368,10 +368,11 @@ export class AgentDispatcher {
     return [...gatewayAsks, ...botmuxAsks];
   }
 
-  async answerAsk(req: DashboardAskAnswerRequest) {
+  async answerAsk(req: DashboardAskAnswerRequest, permissionOwnerId?: string) {
     if (this.gateway.hasNativeAsk(req.askId)) {
-      return this.gateway.answerAsk(req);
+      return this.gateway.answerAsk(req, permissionOwnerId);
     }
+    if (permissionOwnerId) return { ok: false, status: 404, body: { error: 'Permission request expired' } };
     return this.botmux.answerAsk(req);
   }
 

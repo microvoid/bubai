@@ -64,6 +64,7 @@ import {
 import { AUTH_DDL, authSchema, botCredentials } from '@bubai/auth';
 import { openDirectConversation, type DmChoice } from './group-dms';
 import { sessionChannelAccess } from './session-access';
+import { toolPermissionTurns } from './tool-permission-turns';
 import { createUploadStorage } from './storage';
 import {
   buildSessionHeaders,
@@ -331,7 +332,14 @@ async function listAsksForOrg(
   organizationId?: string | null, viewerId?: string | null,
   preloaded?: Awaited<ReturnType<typeof dispatcher.getPendingAsks>>,
 ) {
-  return visibleSessionRecords(preloaded ?? await dispatcher.getPendingAsks(), organizationId, viewerId);
+  const asks = preloaded ?? await dispatcher.getPendingAsks();
+  const ordinary = await visibleSessionRecords(asks.filter(ask => !ask.permissionOwnerId), organizationId, viewerId);
+  const permissions = asks.filter(ask => ask.permissionOwnerId && ask.permissionOwnerId === viewerId);
+  if (!permissions.length || !viewerId || !organizationId || !await isOrgMember(viewerId, organizationId)) return ordinary;
+  const ids = permissions.flatMap(ask => ask.sessionId ? [ask.sessionId] : []);
+  const turns = await toolPermissionTurns(db, ids, viewerId, organizationId);
+  const active = new Set(turns.map(turn => turn.messageId));
+  return [...ordinary, ...permissions.filter(ask => ask.sessionId && active.has(ask.sessionId))];
 }
 
 async function canReadTerminalSession(sessionId: string, organizationId?: string | null, viewerId?: string | null) {
@@ -3161,6 +3169,7 @@ async function settleBotTurn(
     ))
     .returning();
   if (!settled) return;
+  await gatewayAdapter.removeTurnPermissions(settled.id);
 
   const reactions = (await getReactionsForMessages([settled.id])).get(settled.id) || [];
   const message = { ...formatMessageRow(settled, 0, reactions), justCompleted: true };
@@ -3428,6 +3437,38 @@ app.get('/api/bot/channels/:channelId/messages', async (c) => {
   });
 });
 
+// Use a separate endpoint so older servers cannot silently publish a local tool approval as an ordinary ask.
+app.post('/api/bot/messages/:messageId/permission-asks', async (c) => {
+  const bot = await verifyBotRequest(auth, c.req.raw.headers, BUZZ_BOT_TOKEN, null, true);
+  if (!bot.ok) return c.json({ error: 'Unauthorized' }, 401);
+  const id = c.req.param('messageId');
+  const body = await c.req.json<{ askId?: string; question?: string; expiresAt?: number }>().catch(() => null);
+  if (!MESSAGE_ID_PATTERN.test(id) || !body?.askId || !MESSAGE_ID_PATTERN.test(body.askId) ||
+      typeof body.question !== 'string' || !body.question.trim() || body.question.length > 32_768 ||
+      typeof body.expiresAt !== 'number' || !Number.isSafeInteger(body.expiresAt) || body.expiresAt <= Date.now()) {
+    return c.json({ error: 'Invalid permission request' }, 400);
+  }
+  const [turn] = await toolPermissionTurns(db, [id]);
+  if (!turn) return c.json({ error: 'Active turn not found' }, 404);
+  if (bot.method === 'bot-key' && (bot.botUserId !== turn.agentId || !await isBotChannelMember(turn.channelId, turn.agentId))) {
+    return c.json({ error: 'Forbidden' }, 403);
+  }
+  if (!turn.ownerId || !turn.organizationId || !await isOrgMember(turn.ownerId, turn.organizationId) ||
+      !(await toolPermissionTurns(db, [id], turn.ownerId, turn.organizationId)).length) {
+    return c.json({ error: 'The local agent owner must have access to this conversation' }, 403);
+  }
+  if (!gatewayAdapter.isAgentOnline(turn.agentId)) return c.json({ error: 'Agent disconnected' }, 409);
+  if (gatewayAdapter.hasNativeAsk(body.askId)) return c.json({ error: 'Ask already exists' }, 409);
+  const ask = await gatewayAdapter.createNativeAsk({
+    askId: body.askId, sessionId: id, larkAppId: turn.agentId, botName: turn.title?.title,
+    permissionOwnerId: turn.ownerId, channelId: turn.channelId, threadId: turn.threadId ?? undefined,
+    questions: [{ question: body.question, options: [
+      { key: 'reject', label: '拒绝' }, { key: 'allow_once', label: '仅允许这一次' },
+    ] }],
+  }, body.expiresAt);
+  return c.json({ ask }, 201);
+});
+
 /** Standard Bot Protocol: create a native interactive ask/approval prompt from any external agent. */
 app.post('/api/bot/asks', async (c) => {
   const botAuth = await verifyBotRequest(auth, c.req.raw.headers, BUZZ_BOT_TOKEN, null, AUTH_REQUIRED);
@@ -3456,6 +3497,7 @@ app.post('/api/bot/asks', async (c) => {
     return c.json({error:'Invalid ask expiry'}, 400);
   }
 
+  if (body?.askId && gatewayAdapter.hasNativeAsk(body.askId)) return c.json({ error: 'Ask already exists' }, 409);
   const ask = await gatewayAdapter.createNativeAsk({
     askId: body?.askId,
     larkAppId: agentId,
@@ -3802,10 +3844,16 @@ app.post('/api/asks/answer', async (c) => {
   const authOrgId = c.get('authOrgId');
   const body = await c.req.json<DashboardAskAnswerRequest>();
   const allowed = await listAsksForOrg(authOrgId, getRequestUserId(c));
-  if (!allowed.some(ask => ask.askId === body.askId && ask.larkAppId === body.larkAppId)) {
-    return c.json({ error: 'Ask not found' }, 404);
-  }
-  const result = await dispatcher.answerAsk(body);
+  const ask = allowed.find(ask => ask.askId === body.askId && ask.larkAppId === body.larkAppId);
+  if (!ask) return c.json({ error: 'Ask not found' }, 404);
+  const owner = ask.permissionOwnerId;
+  if (owner && owner !== c.get('authUserId')) return c.json({ error: 'Forbidden' }, 403);
+  if (owner && (!Array.isArray(body.selections) || body.selections.length !== 1 ||
+      !Array.isArray(body.selections[0]) || body.selections[0].length !== 1 ||
+      !['allow_once', 'reject'].includes(body.selections[0][0]))) return c.json({ error: 'Invalid permission answer' }, 400);
+  const result = await dispatcher.answerAsk({
+    askId: ask.askId, larkAppId: ask.larkAppId, selections: body.selections, by: owner || body.by,
+  }, owner);
   const asks = await dispatcher.getPendingAsks();
   await broadcastAsksUpdated(asks);
   return c.json(result.body as Record<string, unknown>, result.status as 200);

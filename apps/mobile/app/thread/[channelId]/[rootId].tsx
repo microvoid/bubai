@@ -1,3 +1,4 @@
+import { ConversationAsks } from '@/components/ConversationAsks';
 import { ConversationHeader } from '@/components/ConversationHeader';
 import { useTimeline,type LocalMessage } from '@/store/localTimeline';
 import { useMessageActions, useMessageScroll } from '@/store/useMessageActions';
@@ -131,6 +132,7 @@ export default function ThreadScreen() {
     >
       <ConversationHeader title="话题" subtitle={Platform.OS === 'ios' ? channelLabel : undefined} onBack={() => router.back()} />
 
+      <ConversationAsks channelId={channelId} threadId={rootId} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}

@@ -9,9 +9,9 @@ import type {
   MessageAttachment,
   Participant,
 } from '@buzz-botmux/chat-client';
-import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
+import { buzzTypography } from '@buzz-botmux/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
+import { ConversationAsks } from '@/components/ConversationAsks';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -49,8 +49,6 @@ export default function ChannelScreen() {
     currentUserId,
     channels,
     participants,
-    asks,
-    answerAsk,
     wsState,
     subscribeWsEvents,
     clearChannelUnread,
@@ -229,38 +227,7 @@ export default function ChannelScreen() {
     >
       <ConversationHeader title={title} peer={dmPeer ?? soloAgent} groupDm={Boolean(groupTitle)} onBack={() => router.back()}
         onDetails={channel ? () => router.push(`/channel/details/${encodeURIComponent(channelId)}`) : undefined} />
-      {/* Pending Asks Inline Bar */}
-      {asks.length > 0 && (
-        <View
-          style={[
-            styles.askBanner,
-            { backgroundColor: colors.surfaceContainerLow, borderBottomColor: colors.outline },
-          ]}
-        >
-          <View style={{ flex: 1 }}>
-            <Text style={[buzzTypography.label, { color: colors.onSurface }]} numberOfLines={1}>
-              {asks[0].botName || asks[0].larkAppId} 等待审批
-            </Text>
-            <Text
-              style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}
-              numberOfLines={1}
-            >
-              {asks[0].questions?.[0]?.question || asks[0].prompt || asks[0].title || asks[0].askId}
-            </Text>
-          </View>
-          <Pressable
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              void answerAsk(asks[0], asks[0].questions?.[0]?.options?.[0]?.key || 'approve');
-            }}
-            style={[styles.askQuickBtn, { backgroundColor: colors.primary }]}
-          >
-            <Text style={[buzzTypography.micro, { color: colors.onPrimary }]}>
-              {asks[0].questions?.[0]?.options?.[0]?.label || '批准'}
-            </Text>
-          </Pressable>
-        </View>
-      )}
+      <ConversationAsks channelId={channelId} />
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -427,19 +394,6 @@ export default function ChannelScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-  },
-  askBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: buzzGrid.xs,
-    paddingVertical: 9,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  askQuickBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: buzzRadii.pill,
   },
   center: {
     flex: 1,

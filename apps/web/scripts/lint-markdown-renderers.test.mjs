@@ -19,9 +19,9 @@ function lint(t, filename, source) {
 }
 
 function assertRejected(result, filename) {
-  assert.notEqual(result.status, 0, result.output);
+  assert.equal(result.status, 1, result.output);
   const escaped = filename.replaceAll('.', '\\.');
-  assert.match(result.output, new RegExp(escaped + ':[1-9]\\d*'), result.output);
+  assert.match(result.output, new RegExp(escaped + ':[1-9]\\d*:\\d+ \\[markdown-stable-renderers\\]'), result.output);
 }
 
 test('reports the inline table renderer from the message scroll regression', (t) => {

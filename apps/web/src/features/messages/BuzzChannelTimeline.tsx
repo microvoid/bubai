@@ -534,6 +534,7 @@ function Timeline({
       ref={scroller}
       className={styles.feed}
       data-message-scroller=""
+      data-history-gap-before={gapBeforeId}
       data-jump-visible={jumpVisible || undefined}
       tabIndex={0}
       aria-label="Channel message history"

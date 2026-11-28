@@ -5,8 +5,12 @@ import { channelApi, message, openBrowser, until } from './channel-history-fixtu
 
 // Closing the browser is a hard boundary. Wait for the scroll-idle write to
 // actually commit rather than assuming a fixed timer is enough on a busy runner.
-const committedAnchor = (page: CdpSession, key: string[], expected: { id: string; y: number }) => page.eval<boolean>(`(async () => {
-  if (!(await indexedDB.databases()).some(db => db.name === 'bubai-channel-history')) return;
+interface CachedRows {
+  ids: string[];
+  anchor?: { id: string; y: number };
+}
+const cachedRows = (page: CdpSession, key: string[]) => page.eval<CachedRows | null>(`(async () => {
+  if (!(await indexedDB.databases()).some(db => db.name === 'bubai-channel-history')) return null;
   const db = await new Promise((resolve, reject) => {
     const request = indexedDB.open('bubai-channel-history');
     request.onsuccess = () => resolve(request.result);
@@ -18,8 +22,7 @@ const committedAnchor = (page: CdpSession, key: string[], expected: { id: string
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const anchor = saved?.position?.anchor;
-    return anchor?.id === ${JSON.stringify(expected.id)} && Math.abs(anchor.y - ${JSON.stringify(expected.y)}) <= 8;
+    return saved ? { ids: saved.messages.map(row => row.id), anchor: saved.position?.anchor } : null;
   } finally { db.close(); }
 })()`);
 const row = (id: string) => '[data-message-id="' + id + '"]';
@@ -101,7 +104,7 @@ describe('Persistent web channel history', () => {
       return p?.id === 'design-60' && p.y < -190;
     });
     const saved = (await anchor(browser.page))!;
-    await until('committed reading position', () => committedAnchor(browser.page, [api.viewerId, api.orgId, 'design'], saved), 15000);
+    await waitForDisk('design', disk => disk.anchor?.id === saved.id && Math.abs(disk.anchor.y - saved.y) <= 8);
     await browser.reopen();
     records[62].content = 'Edited while the browser was closed';
     records.splice(63, 1);
@@ -243,7 +246,7 @@ describe('Persistent web channel history', () => {
       view.scrollTop = 0;
     })()`);
     await until('reading at the start of the 210-row range', () => has(browser.page, row('design-1')));
-    await waitForDisk('design', saved => saved.anchor === 'design-1');
+    await waitForDisk('design', saved => saved.anchor?.id === 'design-1');
     const hold = api.delay('design');
     try {
       await reload(browser.page);
@@ -253,7 +256,7 @@ describe('Persistent web channel history', () => {
       assert.ok(cached.contents['design-210']);
       assert.equal(cached.contents['design-110'], undefined, 'only the anchor and tail windows were retained');
       hold();
-      await until('completed authoritative pagination', () => api.requests.filter(r => r.channel === 'design' && r.before !== null).length >= 8);
+      await until('gap filled by authoritative history', () => has(browser.page, '[data-message-scroller]:not([data-history-gap-before])'));
       const synced = await scanHistory(browser.page);
       assert.equal(synced.gap, false);
       for (let n = 1; n <= 210; n++) assert.ok(synced.contents['design-' + n], 'missing row ' + n);
@@ -280,6 +283,30 @@ describe('Persistent web channel history', () => {
       await reload(browser.page);
       await until('online history after reloading with a full disk', () => has(browser.page, row('design-65')));
     } finally { await browser.page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }); }
+  }, 45000);
+
+  it('loads and switches channels when the browser disables IndexedDB', async () => {
+    const { identifier } = await browser.page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      window.deniedHistoryOpens = 0;
+      const open = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function (name, ...args) {
+        if (name === 'bubai-channel-history') {
+          window.deniedHistoryOpens++;
+          throw new DOMException('Storage disabled', 'SecurityError');
+        }
+        return open.call(this, name, ...args);
+      };
+    ` });
+    try {
+      await open('design');
+      await until('storage access was refused', () => browser.page.eval('window.deniedHistoryOpens > 0'));
+      await browser.page.eval("location.hash = '#channel=general'");
+      await until('other channel opens from network', () => has(browser.page, row('general-4')));
+      await reload(browser.page);
+      await until('channel still opens after refresh', () => has(browser.page, row('general-4')));
+    } finally {
+      await browser.page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    }
   }, 45000);
 
   it('merges writes from two real tabs without undoing a completion or resurrecting a deletion', async () => {

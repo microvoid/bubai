@@ -1,11 +1,9 @@
 import { useTimeline } from '@/store/localTimeline';
 import { coalescedRefresh } from '@/store/coalescedRefresh';
-import { BuzzButton, BuzzInput } from '@/components/BuzzComponents';
 import { attachmentSource } from '@/services/attachments';
-import { ChannelSettings } from '@/components/ChannelSettings';
+import { ConversationHeader } from '@/components/ConversationHeader';
 import { useMessageActions, useMessageScroll } from '@/store/useMessageActions';
 import type {
-  ChannelMemberRow,
   ChatMessage,
   MessageAttachment,
   Participant,
@@ -24,28 +22,16 @@ import {
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
-  Switch,
   Text,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { BuzzComposer } from '@/components/BuzzComposer';
-import { BuzzMessageBubble, formatDayLabel } from '@/components/BuzzMessageBubble';
+import { BuzzMessageBubble, conversationPair, formatDayLabel, messagesStack } from '@/components/BuzzMessageBubble';
 import { MessageActionSheet } from '@/components/MessageActionSheet';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
-
-const GROUP_WINDOW_MS = 5 * 60 * 1000;
-
-function sameGroup(prev: ChatMessage | undefined, curr: ChatMessage): boolean {
-  if (!prev) return false;
-  if (prev.senderId !== curr.senderId || prev.senderRole !== curr.senderRole) return false;
-  if (Math.abs(curr.createdAt - prev.createdAt) > GROUP_WINDOW_MS) return false;
-  return formatDayLabel(prev.createdAt) === formatDayLabel(curr.createdAt);
-}
 
 export default function ChannelScreen() {
   const { id, messageId } = useLocalSearchParams<{ id: string; messageId?: string }>();
@@ -96,23 +82,13 @@ export default function ChannelScreen() {
   const [actionMessage, setActionMessage] = useState<ChatMessage | null>(null);
   const [previewAttachment, setPreviewAttachment] = useState<MessageAttachment | null>(null);
 
-  const [pins, setPins] = useState<ChatMessage[]>([]);
-  const [pinsOpen, setPinsOpen] = useState(false);
-  const [members, setMembers] = useState<ChannelMemberRow[]>([]);
-  const [memberSearch, setMemberSearch] = useState('');
-  const [membersOpen, setMembersOpen] = useState(false);
-
   const loadInitial = useCallback(async () => {
     if (!client || !channelId) return;
     const version = ++loadVersion.current;
     const atRequest = snapshot();
     if (!loaded.current) setLoading(true);
     try {
-      const [msgRes, pinRes, memRes] = await Promise.all([
-        client.getChannelMessages(channelId, { limit: 50, userId: currentUserId }),
-        client.getPins(channelId).catch(() => ({ pins: [] })),
-        client.getChannelMembers(channelId).catch(() => ({ members: [] })),
-      ]);
+      const msgRes = await client.getChannelMessages(channelId, { limit: 50, userId: currentUserId });
       if (!focused.current || version !== loadVersion.current) return;
       let page = msgRes;
       let history = page.messages;
@@ -128,8 +104,6 @@ export default function ChannelScreen() {
       setHasMore(Boolean(page.hasMore));
       setNextCursorId(page.nextCursorId);
       setNextCursor(page.nextCursor ?? null);
-      setPins(pinRes.pins ?? []);
-      setMembers(memRes.members ?? []);
       clearChannelUnread(channelId);
     } finally {
       if (version === loadVersion.current) setLoading(false);
@@ -161,8 +135,6 @@ export default function ChannelScreen() {
         if (msg.threadId) return;
         setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev.map(m=>m.id===msg.id?msg:m) : [...prev, msg]));
         if (focused.current) clearChannelUnread(channelId);
-      } else if (event.type === 'channel.members.updated' && event.payload.channelId === channelId) {
-        setMembers(event.payload.members);
       } else if (event.type === 'message.updated') {
         const msg = event.payload;
         if (msg.channelId !== channelId) return;
@@ -177,7 +149,6 @@ export default function ChannelScreen() {
         );
       } else if (event.type === 'pins.updated') {
         if (event.payload.channelId !== channelId) return;
-        setPins(event.payload.pins ?? []);
         const pinSet = new Set((event.payload.pins ?? []).map((p) => p.id));
         setMessages((prev) => prev.map((m) => ({ ...m, pinned: pinSet.has(m.id) })));
       }
@@ -206,10 +177,8 @@ export default function ChannelScreen() {
   const handleTogglePin = async (msg: ChatMessage) => {
     if (!client) return;
     try {
-      const res = msg.pinned
-        ? await client.unpinMessage(channelId, msg.id)
-        : await client.pinMessage(channelId, msg.id, currentUserId);
-      setPins(res.pins ?? []);
+      if (msg.pinned) await client.unpinMessage(channelId, msg.id);
+      else await client.pinMessage(channelId, msg.id, currentUserId);
       setMessages((prev) =>
         prev.map((m) => (m.id === msg.id ? { ...m, pinned: !msg.pinned } : m)),
       );
@@ -237,25 +206,15 @@ export default function ChannelScreen() {
     ]);
   };
 
-  const handleToggleAutoReply = async (agentId: string, enabled: boolean) => {
-    if (!client) return;
-    try {
-      await client.upsertChannelMember(channelId, { agentId, autoReply: enabled });
-      const res = await client.getChannelMembers(channelId);
-      setMembers(res.members ?? []);
-    } catch (err) {
-      Alert.alert('更新失败', err instanceof Error ? err.message : '无法更新自动回复设置');
-    }
-  };
-
   // Inverted list data: newest at index 0
   const invertedMessages = useMemo(() => [...messages].reverse(), [messages]);
   const scroll = useMessageScroll(invertedMessages, messageId);
 
+  const pair = useMemo(() => conversationPair(channel), [channel]);
   const title =
     channel?.kind === 'dm'
       ? dmPeer?.name || channel.topic || channel.name
-      : `#${channel?.name || 'channel'}`;
+      : channel?.name || '频道';
 
   return (
     <View
@@ -264,59 +223,8 @@ export default function ChannelScreen() {
         { backgroundColor: colors.surface, paddingTop: insets.top, paddingBottom: insets.bottom },
       ]}
     >
-      {/* Top Header */}
-      <View
-        style={[
-          styles.header,
-          { borderBottomColor: colors.outline, backgroundColor: colors.surface },
-        ]}
-      >
-        <Pressable onPress={() => router.back()} style={styles.iconBtn} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.onSurface} />
-        </Pressable>
-
-        <View style={styles.headerCenter}>
-          {dmPeer && (
-            <BuzzAvatar
-              name={dmPeer.name}
-              uri={dmPeer.avatarUrl}
-              size={28}
-              isAgent={dmPeer.role === 'agent'}
-              status={dmPeer.status}
-            />
-          )}
-          <View style={{ minWidth: 0 }}>
-            <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]} numberOfLines={1}>
-              {title}
-            </Text>
-            {!!channel?.topic && channel.kind !== 'dm' && (
-              <Text
-                style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}
-                numberOfLines={1}
-              >
-                {channel.topic}
-              </Text>
-            )}
-          </View>
-        </View>
-
-        <View style={styles.headerActions}>
-          <Pressable onPress={() => setPinsOpen(true)} style={styles.iconBtn} hitSlop={6}>
-            <Ionicons name="pin-outline" size={20} color={colors.onSurface} />
-            {pins.length > 0 && (
-              <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
-                {pins.length}
-              </Text>
-            )}
-          </Pressable>
-          {channel && (
-            <Pressable accessibilityLabel="频道设置与成员" onPress={() => setMembersOpen(true)} style={styles.iconBtn} hitSlop={6}>
-              <Ionicons name="people-outline" size={20} color={colors.onSurface} />
-            </Pressable>
-          )}
-        </View>
-      </View>
-
+      <ConversationHeader title={title} peer={dmPeer} onBack={() => router.back()}
+        onDetails={channel ? () => router.push(`/channel/details/${encodeURIComponent(channelId)}`) : undefined} />
       {/* Pending Asks Inline Bar */}
       {asks.length > 0 && (
         <View
@@ -400,8 +308,8 @@ export default function ChannelScreen() {
               // In inverted list, chronological previous is index + 1, next is index - 1
               const chronoPrev = invertedMessages[index + 1];
               const chronoNext = invertedMessages[index - 1];
-              const stackPrevious = sameGroup(chronoPrev, item);
-              const stackNext = chronoNext ? sameGroup(item, chronoNext) : false;
+              const stackPrevious = messagesStack(chronoPrev, item);
+              const stackNext = messagesStack(item, chronoNext);
               const showDayDivider =
                 !chronoPrev || formatDayLabel(chronoPrev.createdAt) !== formatDayLabel(item.createdAt);
 
@@ -412,6 +320,7 @@ export default function ChannelScreen() {
                   sender={participantMap.get(item.senderId)}
                   currentUserId={currentUserId}
                   serverBaseUrl={serverUrl || ''}
+                  hideSender={!!pair?.has(currentUserId) && pair.has(item.senderId)}
                   stackPrevious={stackPrevious}
                   stackNext={stackNext}
                   showDayDivider={showDayDivider}
@@ -470,104 +379,6 @@ export default function ChannelScreen() {
         onDelete={handleDelete}
       />
 
-      {/* Pins Sheet */}
-      <Modal visible={pinsOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setPinsOpen(false)}>
-        <View style={[styles.root, { backgroundColor: colors.surface, paddingTop: Platform.OS === 'android' ? insets.top : 8 }]}>
-          <View style={[styles.header, { borderBottomColor: colors.outline }]}>
-            <Text style={[buzzTypography.title, { color: colors.onSurface, flex: 1 }]}>
-              置顶消息 ({pins.length})
-            </Text>
-            <Pressable onPress={() => setPinsOpen(false)} style={styles.iconBtn}>
-              <Ionicons name="close" size={22} color={colors.onSurface} />
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={[styles.sheetScroll, { paddingBottom: Math.max(insets.bottom, 20) }]}>
-            {pins.length === 0 ? (
-              <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
-                暂无置顶消息
-              </Text>
-            ) : (
-              pins.map((p) => (
-                <View
-                  key={p.id}
-                  style={[
-                    styles.pinCard,
-                    { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline },
-                  ]}
-                >
-                  <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                    {participantMap.get(p.senderId)?.name || p.senderId}
-                  </Text>
-                  <Text style={[buzzTypography.bodySmall, { color: colors.onSurface }]}>
-                    {p.content}
-                  </Text>
-                </View>
-              ))
-            )}
-          </ScrollView>
-        </View>
-      </Modal>
-
-      {/* Channel Members & Agent autoReply Sheet */}
-      <Modal visible={membersOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setMembersOpen(false)}>
-        <View style={[styles.root, { backgroundColor: colors.surface, paddingTop: Platform.OS === 'android' ? insets.top : 8 }]}>
-          <View style={[styles.header, { borderBottomColor: colors.outline }]}>
-            <Text style={[buzzTypography.title, { color: colors.onSurface, flex: 1 }]}>
-              频道设置与成员
-            </Text>
-            <Pressable onPress={() => setMembersOpen(false)} style={styles.iconBtn}>
-              <Ionicons name="close" size={22} color={colors.onSurface} />
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={[styles.sheetScroll, { paddingBottom: Math.max(insets.bottom, 20) }]}>
-            {channel && <ChannelSettings channel={channel} leave={() => { setMembersOpen(false); router.replace('/(tabs)'); }} />}
-            <BuzzInput placeholder="搜索成员" value={memberSearch} onChangeText={setMemberSearch} style={{ color: colors.onSurface }} />
-            {participants.filter(p => !p.archived && p.name.toLowerCase().includes(memberSearch.toLowerCase())).map((agent) => {
-              const row = members.find(m => (m.agentId || m.userId) === agent.id);
-              const identity = agent.role === 'agent' ? { agentId: agent.id } : { userId: agent.id };
-              const enabled = Boolean(row?.autoReply);
-              return (
-                <View
-                  key={agent.id}
-                  style={[
-                    styles.memberRow,
-                    { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline },
-                  ]}
-                >
-                  <BuzzAvatar
-                    name={agent.name}
-                    uri={agent.avatarUrl}
-                    size={36}
-                    isAgent
-                    status={agent.status}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
-                      {agent.name}
-                    </Text>
-                    <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                      {agent.role} · {row ? '频道成员' : '频道外'}
-                    </Text>
-                  </View>
-                  <BuzzButton title={row ? '移除' : '添加'} onPress={async () => {
-                    if (!client) return;
-                    try {
-                      if (row) await client.removeChannelMember(channelId, identity);
-                      else await client.upsertChannelMember(channelId, identity);
-                      setMembers((await client.getChannelMembers(channelId)).members);
-                    } catch (error) { Alert.alert('成员更新失败', String(error)); }
-                  }} />
-                  {row && agent.role === 'agent' && <Switch
-                    value={enabled}
-                    onValueChange={(v) => void handleToggleAutoReply(agent.id, v)}
-                  />}
-                </View>
-              );
-            })}
-          </ScrollView>
-        </View>
-      </Modal>
-
       {/* Full-Screen Image Preview */}
       <Modal
         visible={Boolean(previewAttachment)}
@@ -613,32 +424,6 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
-    height: 52,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  iconBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    padding: 6,
-  },
-  headerCenter: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minWidth: 0,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
   askBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -666,24 +451,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
     paddingVertical: 80,
     gap: 8,
-  },
-  sheetScroll: {
-    padding: buzzGrid.gutter,
-    gap: 10,
-  },
-  pinCard: {
-    padding: 14,
-    borderRadius: buzzRadii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: 4,
-  },
-  memberRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    borderRadius: buzzRadii.md,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   imageModal: {
     flex: 1,

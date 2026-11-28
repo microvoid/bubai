@@ -7,6 +7,9 @@ appId: com.bubai.app.dev
 - assertVisible: "开始录音"
 - tapOn: "取消"
 - tapOn:
+    id: section-all-team
+    optional: true
+- tapOn:
     id: channel-row-native-discussion
 - assertVisible: ".*Native review.*"
 - swipe:

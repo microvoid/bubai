@@ -1,188 +1,568 @@
-import type { ChatMessage } from '@buzz-botmux/chat-client';
-import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
+import type {
+  Channel,
+  ChatMessage,
+  Participant,
+} from '@buzz-botmux/chat-client';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import storage from 'expo-sqlite/kv-store';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
+  SectionList,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
+const filters = {
+  all: '全部',
+  messages: '消息',
+  channels: '频道',
+  people: '人员',
+} as const;
+type Filter = keyof typeof filters;
+type Hit =
+  | { type: 'channels'; value: Channel }
+  | { type: 'people'; value: Participant }
+  | { type: 'messages'; value: ChatMessage };
+
 export default function SearchScreen() {
+  const { serverUrl, activeOrgId, currentUserId } = useBubai();
+  const scope = JSON.stringify([serverUrl, activeOrgId, currentUserId]);
+  return <WorkspaceSearch key={scope} scope={scope} />;
+}
+
+function WorkspaceSearch({ scope }: { scope: string }) {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { colors } = useBuzzTheme();
-  const { client, currentUserId, channels, participants } = useBubai();
+  const {
+    client,
+    currentUserId,
+    channels,
+    participants,
+  } = useBubai();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<ChatMessage[]>([]);
-  const [searching, setSearching] = useState(false);
-
-  const channelMap = useMemo(() => new Map(channels.map((c) => [c.id, c])), [channels]);
-  const participantMap = useMemo(
-    () => new Map(participants.map((p) => [p.id, p])),
-    [participants],
-  );
-
+  const [filter, setFilter] = useState<Filter>('all');
+  const input = useRef<TextInput>(null);
+  const opening = useRef(false);
+  useLayoutEffect(() => () => { opening.current = false; }, []);
+  const [response, setResponse] = useState<{
+    key: string;
+    messages: ChatMessage[];
+    error?: string;
+  }>();
+  const trimmed = query.trim();
+  const searchKey = JSON.stringify([scope, trimmed]);
+  const historyKey = 'recentSearches:' + scope;
+  const [history, setHistory] = useState<{ key: string; entries: string[] }>();
+  const recent = history?.key === historyKey ? history.entries : [];
   useEffect(() => {
-    const trimmed = query.trim();
-    if (!trimmed || !client) {
-      setResults([]);
-      setSearching(false);
-      return;
+    try {
+      const stored: unknown = JSON.parse(
+        storage.getItemSync(historyKey) ?? '[]',
+      );
+      setHistory({
+        key: historyKey,
+        entries: Array.isArray(stored)
+          ? stored
+              .filter((entry): entry is string => typeof entry === 'string')
+              .slice(0, 6)
+          : [],
+      });
+    } catch {
+      setHistory({ key: historyKey, entries: [] });
     }
-    let cancelled = false;
-    setSearching(true);
+  }, [historyKey]);
+  function updateHistory(value: string | null) {
+    const entries = value
+      ? [
+          value,
+          ...recent.filter(
+            (entry) => entry.toLowerCase() !== value.toLowerCase(),
+          ),
+        ].slice(0, 6)
+      : [];
+    setHistory({ key: historyKey, entries });
+    try {
+      storage.setItemSync(historyKey, JSON.stringify(entries));
+    } catch {
+      // Device storage may be full. Keep the current session's searches available.
+    }
+  }
+  const lower = trimmed.toLowerCase();
+  const showMessages = filter === 'all' || filter === 'messages';
+  useEffect(() => {
+    if (!trimmed || !client || !showMessages) return;
+    let active = true;
     const timer = setTimeout(() => {
       void client
         .searchMessages(trimmed, currentUserId)
         .then((res) => {
-          if (!cancelled) setResults(res.results ?? res.messages ?? []);
+          if (active)
+            setResponse({
+              key: searchKey,
+              messages: res.results ?? res.messages ?? [],
+            });
         })
-        .catch(() => {
-          if (!cancelled) setResults([]);
-        })
-        .finally(() => {
-          if (!cancelled) setSearching(false);
+        .catch((err: unknown) => {
+          if (active)
+            setResponse({
+              key: searchKey,
+              messages: [],
+              error: err instanceof Error ? err.message : '消息搜索失败',
+            });
         });
     }, 220);
-
     return () => {
-      cancelled = true;
+      active = false;
       clearTimeout(timer);
     };
-  }, [client, currentUserId, query]);
-
-  return (
-    <View
-      style={[
-        styles.root,
-        { backgroundColor: colors.surface, paddingTop: insets.top, paddingBottom: insets.bottom },
-      ]}
-    >
-      <View style={[styles.header, { borderBottomColor: colors.outline }]}>
-        <Pressable onPress={() => router.back()} style={styles.iconBtn} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.onSurface} />
-        </Pressable>
-        <View
-          style={[
-            styles.searchBox,
-            { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline },
-          ]}
-        >
-          <Ionicons name="search" size={16} color={colors.onSurfaceVariant} />
-          <TextInput
-            testID="message-search-input"
-            value={query}
-            onChangeText={setQuery}
-            autoFocus
-            placeholder="搜索消息内容…"
-            placeholderTextColor={colors.onSurfaceVariant}
-            style={[buzzTypography.body, styles.input, { color: colors.onSurface }]}
-            returnKeyType="search"
-          />
-          {query.length > 0 && (
-            <Pressable accessibilityRole="button" accessibilityLabel="清除搜索内容" onPress={() => setQuery('')} hitSlop={8}>
-              <Ionicons name="close-circle" size={16} color={colors.onSurfaceVariant} />
-            </Pressable>
-          )}
-        </View>
-      </View>
-
-      {searching ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.onSurfaceVariant} />
-        </View>
-      ) : (
-        <FlatList
-          data={results}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.list}
-          keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={
-            <View style={styles.center}>
-              <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
-                {query.trim() ? '无匹配消息' : '输入关键词搜索全频道与私聊记录'}
-              </Text>
-            </View>
+  }, [client, currentUserId, searchKey, showMessages, trimmed]);
+  const sections = useMemo(() => {
+    const groups: { key: string; title: string; data: Hit[] }[] = [];
+    if (!trimmed) return groups;
+    if (filter === 'all' || filter === 'channels') {
+      const data = channels
+        .filter(
+          (ch) =>
+            ch.kind !== 'dm' &&
+            !ch.archived &&
+            (ch.name.toLowerCase().includes(lower) ||
+              ch.topic?.toLowerCase().includes(lower)),
+        )
+        .map((value) => ({ type: 'channels' as const, value }));
+      if (data.length)
+        groups.push({ key: 'channels', title: filters.channels, data });
+    }
+    if (filter === 'all' || filter === 'people') {
+      const data = participants
+        .filter(
+          (p) =>
+            !p.archived &&
+            p.id !== currentUserId &&
+            (p.name.toLowerCase().includes(lower) ||
+              p.description?.toLowerCase().includes(lower)),
+        )
+        .map((value) => ({ type: 'people' as const, value }));
+      if (data.length)
+        groups.push({ key: 'people', title: filters.people, data });
+    }
+    if (showMessages && response?.key === searchKey && response.messages.length)
+      groups.push({
+        key: 'messages',
+        title: filters.messages,
+        data: response.messages.map((value) => ({ type: 'messages', value })),
+      });
+    return groups;
+  }, [
+    channels,
+    currentUserId,
+    filter,
+    lower,
+    participants,
+    response,
+    searchKey,
+    showMessages,
+    trimmed,
+  ]);
+  const people = useMemo(
+    () => new Map(participants.map((p) => [p.role + ':' + p.id, p])),
+    [participants],
+  );
+  const names = useMemo(
+    () => new Map(channels.map((ch) => [ch.id, ch.name])),
+    [channels],
+  );
+  async function open(hit: Hit) {
+    if (trimmed) updateHistory(trimmed);
+    if (hit.type === 'channels') {
+      router.push({ pathname: '/channel/[id]', params: { id: hit.value.id } });
+      return;
+    }
+    if (hit.type === 'people') {
+      if (!client || opening.current) return;
+      opening.current = true;
+      try {
+        const p = hit.value;
+        const { channel } = await client.openDm({
+          userId: currentUserId,
+          targetId: p.id,
+          targetRole: p.role,
+          targetName: p.name,
+        });
+        if (opening.current) {
+          router.push({ pathname: '/channel/[id]', params: { id: channel.id } });
+        }
+      } catch (err) {
+        if (opening.current) Alert.alert('无法打开私聊', String(err));
+      } finally {
+        opening.current = false;
+      }
+      return;
+    }
+    const msg = hit.value;
+    router.push(
+      msg.threadId
+        ? {
+            pathname: '/thread/[channelId]/[rootId]',
+            params: {
+              channelId: msg.channelId,
+              rootId: msg.threadId,
+              messageId: msg.id,
+            },
           }
-          renderItem={({ item }) => {
-            const ch = channelMap.get(item.channelId);
-            const sender = participantMap.get(item.senderId);
-            return (
-              <TouchableOpacity
-                testID={`search-result-${item.id}`}
-                onPress={() => router.push(item.threadId
-                  ? { pathname: '/thread/[channelId]/[rootId]', params: { channelId: item.channelId, rootId: item.threadId, messageId: item.id } }
-                  : { pathname: '/channel/[id]', params: { id: item.channelId, messageId: item.id } })}
-                style={[
-                  styles.card,
-                  { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline },
-                ]}
+        : {
+            pathname: '/channel/[id]',
+            params: { id: msg.channelId, messageId: msg.id },
+          },
+    );
+  }
+  const loading =
+    !!trimmed && showMessages && !!client && response?.key !== searchKey;
+  const error =
+    showMessages && response?.key === searchKey ? response.error : undefined;
+  return (
+    <SafeAreaView style={[styles.root, { backgroundColor: colors.surface }]}>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.header}>
+          <Pressable
+            style={[
+              styles.close,
+              { backgroundColor: colors.surfaceContainerHigh },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="关闭搜索"
+            onPress={() =>
+              router.canGoBack() ? router.back() : router.replace('/')
+            }
+          >
+            <Ionicons name="close" size={20} color={colors.onSurface} />
+          </Pressable>
+          <View
+            style={[
+              styles.search,
+              { backgroundColor: colors.surfaceContainerLow },
+            ]}
+          >
+            <Ionicons name="search" size={18} color={colors.onSurface} />
+            <TextInput
+              ref={input}
+              testID="message-search-input"
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={query}
+              onChangeText={setQuery}
+              returnKeyType="search"
+              onSubmitEditing={() => {
+                if (trimmed) updateHistory(trimmed);
+              }}
+              placeholder="搜索"
+              placeholderTextColor={colors.onSurfaceVariant}
+              style={[styles.input, { color: colors.onSurface }]}
+            />
+            {!!query && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="清除搜索内容"
+                hitSlop={8}
+                onPress={() => {
+                  setQuery('');
+                  input.current?.focus();
+                }}
               >
-                <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                  #{ch?.name || item.channelId} · {sender?.name || item.senderId}
-                </Text>
-                <Text
-                  style={[buzzTypography.bodySmall, { color: colors.onSurface }]}
-                  numberOfLines={3}
-                >
-                  {item.content}
-                </Text>
-              </TouchableOpacity>
+                <Ionicons
+                  name="close-circle"
+                  size={18}
+                  color={colors.onSurfaceVariant}
+                />
+              </Pressable>
+            )}
+          </View>
+        </View>
+        <View style={styles.filters}>
+          {(Object.keys(filters) as Filter[]).map((key) => (
+            <Pressable
+              key={key}
+              testID={'search-filter-' + key}
+              accessibilityRole="button"
+              accessibilityState={{ selected: key === filter }}
+              onPress={() => setFilter(key)}
+              style={[
+                styles.pill,
+                {
+                  backgroundColor:
+                    key === filter
+                      ? colors.primary
+                      : colors.surfaceContainerLow,
+                },
+              ]}
+            >
+              <Text
+                style={{
+                  color: key === filter ? colors.onPrimary : colors.onSurface,
+                  fontSize: 14,
+                  fontWeight: '500',
+                }}
+              >
+                {filters[key]}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <SectionList
+          sections={sections}
+          keyboardShouldPersistTaps="handled"
+          stickySectionHeadersEnabled={false}
+          keyboardDismissMode="on-drag"
+          keyExtractor={(hit) => hit.type + ':' + hit.value.id}
+          contentContainerStyle={
+            sections.length ? styles.results : styles.emptyContainer
+          }
+          ListEmptyComponent={
+            !trimmed && recent.length ? (
+              <View style={styles.recentList}>
+                <View style={styles.recentHeader}>
+                  <Text style={[styles.title, { color: colors.onSurface }]}>
+                    最近搜索
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    onPress={() => updateHistory(null)}
+                  >
+                    <Text style={{ color: colors.onSurfaceVariant }}>清空</Text>
+                  </Pressable>
+                </View>
+                {recent.map((entry) => (
+                  <Pressable
+                    key={entry}
+                    accessibilityRole="button"
+                    style={styles.row}
+                    onPress={() => {
+                      setQuery(entry);
+                      updateHistory(entry);
+                    }}
+                  >
+                    <Ionicons
+                      name="time-outline"
+                      size={18}
+                      color={colors.onSurfaceVariant}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={{ flex: 1, color: colors.onSurface }}
+                    >
+                      {entry}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : (
+              <View style={styles.empty}>
+                {loading ? (
+                  <ActivityIndicator color={colors.onSurface} />
+                ) : (
+                  <>
+                    <View
+                      style={[
+                        styles.emptyIcon,
+                        { backgroundColor: colors.surfaceContainerLow },
+                      ]}
+                    >
+                      <Ionicons
+                        name="search"
+                        size={32}
+                        color={colors.onSurface}
+                      />
+                    </View>
+                    <Text
+                      style={{ color: colors.onSurfaceVariant, marginTop: 12 }}
+                    >
+                      {error ||
+                        (!trimmed ? '搜索消息、频道和人员' : '没有匹配结果')}
+                    </Text>
+                  </>
+                )}
+              </View>
+            )
+          }
+          ListFooterComponent={
+            sections.length && showMessages ? (
+              loading ? (
+                <ActivityIndicator color={colors.onSurface} />
+              ) : error ? (
+                <Text style={{ color: colors.error }}>{error}</Text>
+              ) : null
+            ) : null
+          }
+          renderSectionHeader={({ section }) => (
+            <Text
+              style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
+            >
+              {section.title}
+            </Text>
+          )}
+          renderItem={({ item }) => {
+            const person =
+              item.type === 'people'
+                ? item.value
+                : item.type === 'messages'
+                  ? people.get(
+                      item.value.senderRole + ':' + item.value.senderId,
+                    )
+                  : undefined;
+            const title =
+              item.type === 'messages'
+                ? person?.name || item.value.senderId
+                : item.value.name;
+            const sub =
+              item.type === 'messages'
+                ? item.value.content
+                : item.type === 'people'
+                  ? item.value.description ||
+                    (item.value.role === 'agent' ? '智能体' : '成员')
+                  : item.value.memberIds?.length
+                    ? item.value.memberIds.length + ' 名成员'
+                    : '';
+            return (
+              <Pressable
+                testID={
+                  item.type === 'messages'
+                    ? 'search-result-' + item.value.id
+                    : 'search-' + item.type + '-' + item.value.id
+                }
+                accessibilityRole="button"
+                onPress={() => void open(item)}
+                style={styles.row}
+              >
+                {item.type === 'channels' ? (
+                  <Text style={[styles.hash, { color: colors.onSurface }]}>
+                    #
+                  </Text>
+                ) : (
+                  <BuzzAvatar
+                    name={title}
+                    uri={person?.avatarUrl}
+                    isAgent={person?.role === 'agent'}
+                    size={38}
+                  />
+                )}
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={[styles.title, { color: colors.onSurface }]}>
+                    {title}
+                  </Text>
+                  {item.type === 'messages' && (
+                    <Text
+                      style={{ fontSize: 12, color: colors.onSurfaceVariant }}
+                    >
+                      #{names.get(item.value.channelId) || item.value.channelId}
+                    </Text>
+                  )}
+                  {!!sub && (
+                    <Text
+                      numberOfLines={2}
+                      style={{ fontSize: 14, color: colors.onSurfaceVariant }}
+                    >
+                      {sub}
+                    </Text>
+                  )}
+                </View>
+              </Pressable>
             );
           }}
         />
-      )}
-    </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
-
 const styles = StyleSheet.create({
   root: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
   },
-  iconBtn: { padding: 4 },
-  searchBox: {
+  close: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  search: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    height: 38,
-    borderRadius: buzzRadii.pill,
-    borderWidth: StyleSheet.hairlineWidth,
+    gap: 6,
+    minHeight: 42,
+    borderRadius: 23,
     paddingHorizontal: 12,
   },
-  input: {
+  input: { flex: 1, paddingVertical: 6, fontSize: 16 },
+  filters: {
+    flexDirection: 'row',
+    gap: 5,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  pill: {
     flex: 1,
-    paddingVertical: 0,
-  },
-  center: {
-    paddingVertical: 64,
     alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 34,
+    borderRadius: 18,
   },
-  list: {
-    padding: buzzGrid.gutter,
-    gap: 10,
+  results: { paddingHorizontal: 18, paddingBottom: 24 },
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 16,
+    marginBottom: 8,
   },
-  card: {
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 52,
+    paddingVertical: 6,
+  },
+  hash: { textAlign: 'center', width: 38, fontSize: 20 },
+  title: { fontSize: 16, fontWeight: '600' },
+  emptyContainer: { flexGrow: 1 },
+  empty: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
     padding: 12,
-    borderRadius: buzzRadii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: 4,
+  },
+  recentList: { paddingHorizontal: 20, paddingTop: 14 },
+  recentHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 42,
+  },
+  emptyIcon: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

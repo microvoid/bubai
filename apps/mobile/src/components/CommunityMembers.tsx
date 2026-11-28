@@ -1,22 +1,35 @@
-import { displayLabel } from '@/services/displayLabels';
-import { BuzzButton, BuzzInput } from '@/components/BuzzComponents';
+import { buzzTypography } from '@buzz-botmux/design-tokens';
+import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { BuzzButton, BuzzInput } from '@/components/BuzzComponents';
+import { BuzzAvatar } from '@/components/BuzzAvatar';
+import { displayLabel } from '@/services/displayLabels';
 import {
   mobileCancelInvitation,
   mobileCommunityRoster,
   mobileInviteMember,
   mobileRemoveMember,
   mobileSetMemberRole,
-} from '../services/auth';
-import { useBubai } from '../store/BubaiProvider';
-import { useBuzzTheme } from '../theme/ThemeProvider';
+} from '@/services/auth';
+import { useBubai } from '@/store/BubaiProvider';
+import { useBuzzTheme } from '@/theme/ThemeProvider';
 
-export function CommunityMembers({initiallyExpanded=false}: {initiallyExpanded?:boolean}={}) {
+export function CommunityMembers({
+  initiallyExpanded = false,
+}: { initiallyExpanded?: boolean } = {}) {
   const { serverUrl, authToken, currentUserId, activeOrgId } = useBubai();
   const { colors } = useBuzzTheme();
   const [expanded, setExpanded] = useState(initiallyExpanded);
+  const [selected, setSelected] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const roster = useQuery({
@@ -25,107 +38,255 @@ export function CommunityMembers({initiallyExpanded=false}: {initiallyExpanded?:
     queryFn: () => mobileCommunityRoster(serverUrl!, authToken!, activeOrgId!),
   });
   if (!serverUrl || !authToken || !activeOrgId) return null;
-  const role = roster.data?.members.find((m) => m.userId === currentUserId)?.role;
+  const role = roster.data?.members.find(
+    (m) => m.userId === currentUserId,
+  )?.role;
   const canManage = role === 'owner' || role === 'admin';
   const run = async (action: () => Promise<unknown>) => {
+    if (busy) return;
     setBusy(true);
     try {
       await action();
+      setSelected(null);
       await roster.refetch();
-    } catch (error) {
-      Alert.alert('成员管理失败', String(error));
+    } catch (err) {
+      Alert.alert('成员管理失败', String(err));
     } finally {
       setBusy(false);
     }
   };
   return (
-    <View style={{ padding: 8, gap: 4 }}>
-      <BuzzButton
-        title={expanded ? '收起社区成员' : '社区成员与邀请'}
-        onPress={() => setExpanded(!expanded)}
-      />
+    <View>
+      {!initiallyExpanded && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(!expanded)}
+          style={styles.row}
+        >
+          <Text
+            style={[buzzTypography.body, { color: colors.onSurface, flex: 1 }]}
+          >
+            {expanded ? '收起社区成员' : '社区成员与邀请'}
+          </Text>
+          <Ionicons
+            name={expanded ? 'chevron-up' : 'chevron-down'}
+            size={18}
+            color={colors.onSurfaceVariant}
+          />
+        </Pressable>
+      )}
       {expanded && (
-        <>
-          {roster.error && <Text style={{ color: colors.error }}>{roster.error.message}</Text>}
-          {roster.data?.members.map((m) => (
-            <View key={m.id}>
-              <Text style={{ color: colors.onSurface }}>
-                {m.user.name} · {displayLabel(m.role)}
+        <View style={styles.content}>
+          {roster.error && (
+            <Pressable onPress={() => void roster.refetch()}>
+              <Text style={{ color: colors.error }}>
+                {roster.error.message} · 重试
               </Text>
-              {canManage && currentUserId !== m.userId && m.role !== 'owner' && (
+            </Pressable>
+          )}
+          {roster.isLoading && <ActivityIndicator />}
+          {!!roster.data && (
+            <>
+              <Text
+                style={[
+                  buzzTypography.caption,
+                  { color: colors.onSurfaceVariant },
+                ]}
+              >
+                成员 · {roster.data.members.length}
+              </Text>
+              <View
+                style={[
+                  styles.group,
+                  { backgroundColor: colors.surfaceContainerHigh },
+                ]}
+              >
+                {roster.data.members.map((m) => {
+                  const label = m.user.name + ' · ' + displayLabel(m.role);
+                  const editable =
+                    canManage &&
+                    m.userId !== currentUserId &&
+                    m.role !== 'owner';
+                  return (
+                    <View key={m.id}>
+                      <View style={styles.row}>
+                        <BuzzAvatar
+                          name={m.user.name}
+                          uri={m.user.image}
+                          size={36}
+                          backgroundColor={colors.surfaceContainerLow}
+                        />
+                        <View
+                          style={{ flex: 1 }}
+                          accessible
+                          accessibilityLabel={label}
+                        >
+                          <Text
+                            style={[
+                              buzzTypography.titleSmall,
+                              { color: colors.onSurface },
+                            ]}
+                          >
+                            {m.user.name}
+                          </Text>
+                          <Text
+                            style={[
+                              buzzTypography.caption,
+                              { color: colors.onSurfaceVariant },
+                            ]}
+                          >
+                            {displayLabel(m.role)}
+                          </Text>
+                        </View>
+                        {editable && (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={'管理 ' + m.user.name}
+                            accessibilityState={{ expanded: selected === m.id }}
+                            onPress={() =>
+                              setSelected(selected === m.id ? null : m.id)
+                            }
+                            style={styles.more}
+                          >
+                            <Ionicons
+                              name="ellipsis-horizontal"
+                              color={colors.onSurface}
+                              size={20}
+                            />
+                          </Pressable>
+                        )}
+                      </View>
+                      {editable && selected === m.id && (
+                        <View style={styles.memberActions}>
+                          <BuzzButton
+                            title={
+                              m.role === 'admin' ? '设为成员' : '设为管理员'
+                            }
+                            disabled={busy}
+                            onPress={() =>
+                              void run(() =>
+                                mobileSetMemberRole(
+                                  serverUrl,
+                                  authToken,
+                                  activeOrgId,
+                                  m.id,
+                                  m.role === 'admin' ? 'member' : 'admin',
+                                ),
+                              )
+                            }
+                          />
+                          <BuzzButton
+                            title="移除成员"
+                            disabled={busy}
+                            color={colors.error}
+                            onPress={() =>
+                              Alert.alert(
+                                '移除 ' + m.user.name + '？',
+                                undefined,
+                                [
+                                  { text: '取消', style: 'cancel' },
+                                  {
+                                    text: '移除',
+                                    style: 'destructive',
+                                    onPress: () =>
+                                      void run(() =>
+                                        mobileRemoveMember(
+                                          serverUrl,
+                                          authToken,
+                                          activeOrgId,
+                                          m.id,
+                                        ),
+                                      ),
+                                  },
+                                ],
+                              )
+                            }
+                          />
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+              {canManage && (
                 <>
+                  <Text
+                    style={[
+                      buzzTypography.caption,
+                      { color: colors.onSurfaceVariant },
+                    ]}
+                  >
+                    邀请成员
+                  </Text>
+                  <BuzzInput
+                    placeholder="受邀人邮箱"
+                    value={email}
+                    onChangeText={setEmail}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="email-address"
+                    returnKeyType="done"
+                  />
                   <BuzzButton
-                    title={m.role === 'admin' ? '设为成员' : '设为管理员'}
-                    disabled={busy}
+                    title="发送邀请"
+                    disabled={busy || !email.trim()}
                     onPress={() =>
-                      void run(() =>
-                        mobileSetMemberRole(
+                      void run(async () => {
+                        await mobileInviteMember(
                           serverUrl,
                           authToken,
                           activeOrgId,
-                          m.id,
-                          m.role === 'admin' ? 'member' : 'admin',
-                        ),
-                      )
+                          email.trim(),
+                        );
+                        setEmail('');
+                      })
                     }
                   />
-                  <BuzzButton
-                    title="移除成员"
-                    disabled={busy}
-                    onPress={() =>
-                      Alert.alert('移除 ' + m.user.name + '？', undefined, [
-                        { text: '取消' },
-                        {
-                          text: '移除',
-                          style: 'destructive',
-                          onPress: () =>
-                            void run(() =>
-                              mobileRemoveMember(serverUrl, authToken, activeOrgId, m.id),
-                            ),
-                        },
-                      ])
-                    }
-                  />
+                  {roster.data.invitations
+                    .filter((i) => i.status === 'pending')
+                    .map((i) => (
+                      <BuzzButton
+                        key={i.id}
+                        title={'撤销邀请 · ' + i.email}
+                        disabled={busy}
+                        onPress={() =>
+                          void run(() =>
+                            mobileCancelInvitation(serverUrl, authToken, i.id),
+                          )
+                        }
+                      />
+                    ))}
                 </>
               )}
-            </View>
-          ))}
-          {canManage && (
-            <>
-              <BuzzInput
-                placeholder="受邀人邮箱"
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                style={{ color: colors.onSurface }}
-              />
-              <BuzzButton
-                title="发送邀请"
-                disabled={busy || !email.trim()}
-                onPress={() =>
-                  void run(async () => {
-                    await mobileInviteMember(serverUrl, authToken, activeOrgId, email);
-                    setEmail('');
-                  })
-                }
-              />
-              {roster.data?.invitations
-                .filter((i) => i.status === 'pending')
-                .map((i) => (
-                  <BuzzButton
-                    key={i.id}
-                    title={'撤销邀请 · ' + i.email}
-                    disabled={busy}
-                    onPress={() =>
-                      void run(() => mobileCancelInvitation(serverUrl, authToken, i.id))
-                    }
-                  />
-                ))}
             </>
           )}
-        </>
+        </View>
       )}
     </View>
   );
 }
+const styles = StyleSheet.create({
+  content: { padding: 12, gap: 9 },
+  group: { borderRadius: 18, overflow: 'hidden' },
+  row: {
+    minHeight: 52,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    gap: 12,
+    alignItems: 'center',
+  },
+  more: {
+    minWidth: 44,
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  memberActions: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingBottom: 8,
+  },
+});

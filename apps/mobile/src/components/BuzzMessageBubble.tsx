@@ -3,7 +3,7 @@ import { VoiceMessage } from './VoiceMessage';
 import { SwipeReply } from './SwipeReply';
 import { attachmentSource, openAttachment } from '../services/attachments';
 import { useBubai } from '../store/BubaiProvider';
-import type { ChatMessage, MessageAttachment, Participant } from '@buzz-botmux/chat-client';
+import type { Channel, ChatMessage, MessageAttachment, Participant } from '@buzz-botmux/chat-client';
 import { buzzMessageLayout, buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -39,6 +39,24 @@ export function formatDayLabel(ts: number): string {
   if (diffDays === 0) return '今天';
   if (diffDays === 1) return '昨天';
   return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+export function messagesStack(first?: ChatMessage, next?: ChatMessage): boolean {
+  if (!first || !next || first.attachments?.length || next.attachments?.length) return false;
+  return first.senderId === next.senderId &&
+    first.senderRole === next.senderRole &&
+    Math.abs(next.createdAt - first.createdAt) <= 5 * 60 * 1000 &&
+    new Date(first.createdAt).toDateString() === new Date(next.createdAt).toDateString();
+}
+
+/** Hide redundant author furniture only for the two confirmed members of a conversation. */
+export function conversationPair(channel: Channel | undefined): ReadonlySet<string> | undefined {
+  const metadata = channel?.kind === 'dm' && channel.dmKey
+    ? channel.dmKey.split('|').map(key => key.replace(/^[ua]:/, ''))
+    : undefined;
+  const roster = new Set(channel?.memberIds?.length ? channel.memberIds : metadata);
+  if (roster.size !== 2 || (metadata && (metadata.length !== 2 || metadata.some(id => !roster.has(id))))) return;
+  return roster;
 }
 
 function MessageContent({
@@ -81,6 +99,8 @@ export interface BuzzMessageBubbleProps {
   stackNext: boolean;
   showDayDivider: boolean;
   inThread?: boolean;
+  hideSender?: boolean;
+  rootActions?: boolean;
   onLongPress: (message: ChatMessage) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
   onOpenThread?: (message: ChatMessage) => void;
@@ -98,6 +118,8 @@ export function BuzzMessageBubble({
   stackNext,
   showDayDivider,
   inThread = false,
+  hideSender = false,
+  rootActions = false,
   onLongPress,
   onToggleReaction,
   onOpenThread,
@@ -129,11 +151,12 @@ export function BuzzMessageBubble({
     <View style={styles.wrapper}>
       {showDayDivider && (
         <View style={styles.dayDivider}>
-          <View style={[styles.dayPill, { backgroundColor: colors.surfaceContainerLow }]}>
-            <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
-              {formatDayLabel(message.createdAt)}
-            </Text>
+          <View style={[styles.rule,{backgroundColor:colors.outlineVariant}]} />
+          <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.calendar}>
+            <View style={styles.calendarTop} /><Text style={styles.calendarNumber}>{new Date(message.createdAt).getDate()}</Text>
           </View>
+          <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>{formatDayLabel(message.createdAt)}</Text>
+          <View style={[styles.rule,{backgroundColor:colors.outlineVariant}]} />
         </View>
       )}
 
@@ -145,7 +168,7 @@ export function BuzzMessageBubble({
         ]}
       >
         {/* Left Avatar Slot (received messages only, shown on last item of stack) */}
-        {!isOwn && (
+        {!isOwn && !hideSender && (
           <View style={styles.avatarSlot}>
             {!stackNext ? (
               <Pressable
@@ -164,11 +187,11 @@ export function BuzzMessageBubble({
           </View>
         )}
 
-        <View style={[styles.column, { maxWidth: width * buzzMessageLayout.widthFraction }, isOwn && styles.columnOwn]}>
+        <View style={[styles.column, { maxWidth: width * buzzMessageLayout.widthFraction + (hideSender && !isOwn ? buzzMessageLayout.avatar + buzzMessageLayout.avatarGap : 0) }, isOwn && styles.columnOwn]}>
           {/* Byline */}
           {!stackPrevious && !isOwn && (
             <View style={styles.byline}>
-              <Pressable
+              {!hideSender && <Pressable
                 disabled={!isAgent || !onOpenAgentProfile}
                 onPress={() => isAgent && onOpenAgentProfile?.(message.senderId)}
                 style={styles.authorRow}
@@ -184,8 +207,11 @@ export function BuzzMessageBubble({
                     · {sender.cliId}
                   </Text>
                 )}
-              </Pressable>
-              <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
+              </Pressable>}
+              <Text
+                accessibilityLabel={hideSender ? `${senderName}，${formatTime(message.createdAt)}` : undefined}
+                style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}
+              >
                 {formatTime(message.createdAt)}
               </Text>
             </View>
@@ -261,6 +287,10 @@ export function BuzzMessageBubble({
               <Text style={[buzzTypography.caption, { color: colors.onSurface }]} numberOfLines={1}>{file.name}</Text>
             </View>
           ))}
+          {rootActions && !message.delivery && <Pressable accessibilityRole="button" accessibilityLabel="为消息添加表情"
+            onPress={() => onLongPress(message)} style={[styles.rootAction,{backgroundColor:colors.surfaceContainerHigh}]}>
+            <Ionicons name="happy-outline" size={17} color={colors.onSurfaceVariant} />
+          </Pressable>}
           {/* Image Attachments */}
           {imageAttachments.length > 0 && (
             <View style={styles.imageGrid}>
@@ -335,6 +365,8 @@ export function BuzzMessageBubble({
           {/* Thread Reply Summary */}
           {!inThread && (message.replyCount ?? 0) > 0 && onOpenThread && (
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={[`${message.replyCount} 条回复`, ...(message.replyPreviews ?? []).map(reply => reply.content || reply.card?.title || '附件')].join('，')}
               onPress={() => onOpenThread(message)}
               style={[styles.threadPill, {alignSelf: isOwn ? 'flex-end' : 'flex-start'}]}
             >
@@ -345,9 +377,7 @@ export function BuzzMessageBubble({
               <Text numberOfLines={2} style={[buzzTypography.caption, { flexShrink: 1, color: colors.onSurfaceVariant }]}>
                 {message.replyCount} 条回复
                 {message.unreadReplyCount ? ` · ${message.unreadReplyCount} 未读` : ''}
-                {message.replyPreviews?.map(reply => `\n${reply.content || reply.card?.title || '附件'}`).join('')}
               </Text>
-              <Ionicons name="chevron-forward" size={12} color={colors.tertiary} />
             </Pressable>
           )}
         </View>
@@ -361,15 +391,12 @@ const styles = StyleSheet.create({
   wrapper: {
     paddingHorizontal: buzzGrid.xs,
   },
-  dayDivider: {
-    alignItems: 'center',
-    marginVertical: 14,
-  },
-  dayPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: buzzRadii.pill,
-  },
+  dayDivider: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical:20 },
+  rule: { flex:1, height:StyleSheet.hairlineWidth },
+  calendar: { width:20, height:20, borderRadius:4, backgroundColor:'#fff',overflow:'hidden', alignItems:'center' },
+  calendarTop: { height:5,alignSelf:'stretch',backgroundColor:'#ef4444' },
+  calendarNumber: { color:'#161616',fontWeight:'700',fontSize:10,lineHeight:14,includeFontPadding:false },
+  rootAction: { alignSelf:'flex-start',borderRadius:18,paddingHorizontal:10,paddingVertical:5 },
   row: {
     flexDirection: 'row',
     alignItems: 'flex-end',

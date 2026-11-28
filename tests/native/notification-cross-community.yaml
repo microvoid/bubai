@@ -5,8 +5,10 @@ appId: com.bubai.app.dev
 - runFlow: sign-in-workspace.yaml
 - extendedWaitUntil:
     visible:
-      id: community-menu
+      id: workspace-more
     timeout: 20000
+- tapOn:
+    id: workspace-more
 - tapOn:
     id: community-menu
 - tapOn:
@@ -33,6 +35,8 @@ appId: com.bubai.app.dev
     timeout: 20000
 - assertVisible: ".*Design Community.*"
 - takeScreenshot: 03-target-community
+- tapOn:
+    id: workspace-more
 - tapOn:
     id: community-menu
 - tapOn:

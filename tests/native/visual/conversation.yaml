@@ -22,6 +22,9 @@ appId: com.bubai.app.dev
 - tapOn:
     point: "50%,20%"
 - tapOn:
+    id: section-all-team
+    optional: true
+- tapOn:
     id: channel-row-native-discussion
 - assertVisible: ".*Native review.*"
 - waitForAnimationToEnd

@@ -2082,10 +2082,43 @@ app.post('/api/uploads', async (c) => {
   return c.json({ attachment }, 201);
 });
 
+// A profile image follows its owner to the communities where the owner is a member.
+// Only the exact, current, self-uploaded raster image can use this exception.
+async function canReadMemberAvatar(orgId: string, viewerId: string, ownerId: string, filename: string) {
+  const peers = await db
+    .select({ id: authSchema.user.id, image: authSchema.user.image })
+    .from(authSchema.member)
+    .innerJoin(authSchema.user, eq(authSchema.user.id, authSchema.member.userId))
+    .where(and(eq(authSchema.member.organizationId, orgId), inArray(authSchema.member.userId, [viewerId, ownerId])));
+  if (!peers.some(p => p.id === viewerId)) return false;
+  const profileImage = peers.find(p => p.id === ownerId)?.image;
+  const assetPath = '/api/uploads/' + encodeURIComponent(filename);
+  const publicBase = (process.env.PUBLIC_URL || process.env.BETTER_AUTH_URL || `http://127.0.0.1:${PORT}`).replace(/\/+$/, '');
+  return profileImage === assetPath || profileImage === publicBase + assetPath;
+}
+
+async function hasRasterSignature(filename: string, mime: string) {
+  const prefix = await uploadStorage.get(filename, 'bytes=0-15');
+  if (prefix?.status !== 206) return false;
+  const bytes = Buffer.from(await prefix.arrayBuffer());
+  const ascii = bytes.toString('latin1');
+  switch (mime) {
+    case 'image/png': return bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a';
+    case 'image/jpeg': return bytes.subarray(0, 3).toString('hex') === 'ffd8ff';
+    case 'image/gif': return /^(GIF87a|GIF89a)/.test(ascii);
+    case 'image/webp': return ascii.startsWith('RIFF') && ascii.slice(8, 12) === 'WEBP';
+    case 'image/avif': return ascii.slice(4, 8) === 'ftyp' && /^(avif|avis)$/.test(ascii.slice(8, 12));
+    case 'image/heic':
+    case 'image/heif': return ascii.slice(4, 8) === 'ftyp' && /^(heic|heix|hevc|hevx|mif1|msf1)$/.test(ascii.slice(8, 12));
+    default: return false;
+  }
+}
+
 app.get('/api/uploads/:filename', async (c) => {
   const filename = path.basename(c.req.param('filename'));
   const authOrgId = c.get('authOrgId');
   const authUserId = c.get('authUserId');
+  let sharedAvatarType: string | undefined;
   if (authOrgId) {
     const [meta] = await db
       .select()
@@ -2097,12 +2130,23 @@ app.get('/api/uploads/:filename', async (c) => {
       meta.organizationId !== authOrgId &&
       meta.uploadedByUserId !== authUserId
     ) {
-      return c.json({ error: 'Forbidden' }, 403);
+      const imageType = meta.mimeType;
+      if (!authUserId || !meta.uploadedByUserId || !imageType?.startsWith('image/') ||
+          !await canReadMemberAvatar(authOrgId, authUserId, meta.uploadedByUserId, filename) ||
+          !await hasRasterSignature(filename, imageType)) {
+        return c.json({ error: 'Forbidden' }, 403);
+      }
+      sharedAvatarType = imageType;
     }
   }
   const res = await uploadStorage.get(filename, c.req.header('Range'));
   if (!res) {
     return c.json({ error: 'File not found' }, 404);
+  }
+  if (sharedAvatarType) {
+    res.headers.set('Content-Type', sharedAvatarType);
+    res.headers.set('X-Content-Type-Options', 'nosniff');
+    res.headers.set('Cache-Control', 'private, no-store');
   }
   return res;
 });

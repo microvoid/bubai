@@ -1,10 +1,17 @@
-import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
+import {
+  buzzGrid,
+  buzzRadii,
+  buzzTypography,
+} from '@buzz-botmux/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
+  Keyboard,
+  ScrollView,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,19 +21,24 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBubai } from '@/store/BubaiProvider';
+import { DEFAULT_SERVER_URL, useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
-type ConnectStep = 'server' | 'email' | 'otp' | 'password' | 'signup';
+import { CommunityWelcome } from '@/components/CommunityWelcome';
+import { readCommunityLink } from '@/services/communityLink';
+
+type ConnectStep =
+  'welcome' | 'scan' | 'server' | 'email' | 'otp' | 'password' | 'signup';
 
 export default function ConnectScreen() {
   const router = useRouter();
   const { resume } = useLocalSearchParams<{ resume?: string }>();
-  const finish = () => { if (resume === '1' && router.canGoBack()) router.back(); else router.replace('/(tabs)'); };
   const insets = useSafeAreaInsets();
   const { colors } = useBuzzTheme();
   const {
-    serverUrl, authRequired, authToken,
+    serverUrl,
+    authRequired,
+    authToken,
     instance,
     signUpWithPassword,
     connectToServer,
@@ -34,10 +46,19 @@ export default function ConnectScreen() {
     signInWithOtp,
     signInWithPassword,
   } = useBubai();
-  const defaultFallbackUrl =
-    Platform.OS === 'android' ? 'http://10.0.2.2:4000' : 'http://127.0.0.1:4000';
-  const [inputUrl, setInputUrl] = useState(serverUrl || defaultFallbackUrl);
-  const [step, setStep] = useState<ConnectStep>(authRequired && !authToken ? 'email' : 'server');
+  const [inputUrl, setInputUrl] = useState(serverUrl || DEFAULT_SERVER_URL);
+  const [invitation, setInvitation] = useState<string | null>(null);
+  const [step, setStep] = useState<ConnectStep>(
+    authRequired && !authToken ? 'email' : 'welcome',
+  );
+  const finish = (invite = invitation) => {
+    if (invite) {
+      setInvitation(null);
+      setStep('welcome');
+      router.push({ pathname: '/invite/[id]', params: { id: invite } });
+    } else if (resume === '1' && router.canGoBack()) router.back();
+    else router.replace('/(tabs)');
+  };
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [otp, setOtp] = useState('');
@@ -45,16 +66,40 @@ export default function ConnectScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const goBack = useCallback(() => {
+    if (busy) return true;
+    setError(null);
+    if (step === 'welcome') {
+      if (!router.canGoBack()) return false;
+      router.back();
+    } else if (step === 'server' || step === 'scan') setStep('welcome');
+    else if (step === 'email') setStep('server');
+    else setStep('email');
+    return true;
+  }, [busy, router, step]);
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener(
+        'hardwareBackPress',
+        goBack,
+      );
+      return () => subscription.remove();
+    }, [goBack]),
+  );
   const handleConnect = async () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
+    Keyboard.dismiss();
     try {
-      const info = await connectToServer(inputUrl);
+      const link = readCommunityLink(inputUrl, serverUrl);
+      const info = await connectToServer(link.server);
+      setInvitation(link.invitation);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       if (info.authRequired && !info.signedIn) {
         setStep('email');
       } else {
-        finish();
+        finish(link.invitation);
       }
     } catch (err) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
@@ -97,7 +142,7 @@ export default function ConnectScreen() {
     setError(null);
     try {
       if (step === 'signup') {
-        if (!await signUpWithPassword(email, password, name)) {
+        if (!(await signUpWithPassword(email, password, name))) {
           setStep('email');
           setError('请查收验证邮件，验证后登录。');
           return;
@@ -115,6 +160,53 @@ export default function ConnectScreen() {
     }
   };
 
+  if (step === 'scan') {
+    const CommunityScanner: typeof import('@/components/CommunityScanner').default =
+      require('@/components/CommunityScanner').default;
+    return (
+      <View
+        style={{
+          flex: 1,
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+          backgroundColor: '#151519',
+        }}
+      >
+        <CommunityScanner
+          onBack={goBack}
+          onRead={(value) => {
+            setInputUrl(value);
+            try {
+              readCommunityLink(value, serverUrl);
+              setError(null);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : '无效的社区链接');
+            }
+            setStep('server');
+          }}
+        />
+      </View>
+    );
+  }
+  if (step === 'welcome' || step === 'server') {
+    return (
+      <CommunityWelcome
+        editing={step === 'server'}
+        address={inputUrl}
+        busy={busy}
+        error={error}
+        canClose={router.canGoBack()}
+        onAddress={(value) => {
+          setInputUrl(value);
+          setError(null);
+        }}
+        onEdit={() => setStep('server')}
+        onScan={() => setStep('scan')}
+        onBack={goBack}
+        onContinue={() => void handleConnect()}
+      />
+    );
+  }
   return (
     <View
       style={[
@@ -131,296 +223,350 @@ export default function ConnectScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.header}>
-          {step !== 'server' ? (
-            <Pressable
-              accessibilityLabel="更换服务器"
-              testID="change-server"
-              onPress={() => {
-                setError(null);
-                setStep(step === 'otp' ? 'email' : 'server');
-              }}
-              style={[styles.closeBtn, { backgroundColor: colors.surfaceContainerLow }]}
-            >
-              <Ionicons name="arrow-back" size={20} color={colors.onSurface} />
-            </Pressable>
-          ) : (
-            <View />
-          )}
           <Pressable
-            onPress={() => router.back()}
-            style={[styles.closeBtn, { backgroundColor: colors.surfaceContainerLow }]}
-          >
-            <Ionicons name="close" size={20} color={colors.onSurface} />
-          </Pressable>
-        </View>
-
-        <View style={styles.hero}>
-          <View style={[styles.logoBox, { backgroundColor: colors.primary }]}>
-            <Ionicons name="sparkles" size={28} color={colors.onPrimary} />
-          </View>
-          <Text style={[buzzTypography.largeTitle, { color: colors.onSurface }]}>
-            {step === 'server' ? '连接 Bubai' : '登录 Bubai'}
-          </Text>
-          <Text
+            accessibilityRole="button"
+            accessibilityLabel="返回"
+            testID="change-server"
+            onPress={goBack}
             style={[
-              buzzTypography.bodySmall,
-              { color: colors.onSurfaceVariant, textAlign: 'center' },
+              styles.closeBtn,
+              { backgroundColor: colors.surfaceContainerLow },
             ]}
           >
-            {step === 'server'
-              ? '输入你的 Bubai 服务端地址（与 Web 端相同，支持局域网、Tailscale 或公网域名）。'
-              : step === 'otp'
+            <Ionicons name="arrow-back" size={20} color={colors.onSurface} />
+          </Pressable>
+          {router.canGoBack() && (
+            <Pressable
+              accessibilityLabel="关闭"
+              onPress={() => router.back()}
+              style={[
+                styles.closeBtn,
+                { backgroundColor: colors.surfaceContainerLow },
+              ]}
+            >
+              <Ionicons name="close" size={20} color={colors.onSurface} />
+            </Pressable>
+          )}
+        </View>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: 16 }}
+        >
+          <View style={styles.hero}>
+            <View style={[styles.logoBox, { backgroundColor: colors.primary }]}>
+              <Ionicons name="sparkles" size={28} color={colors.onPrimary} />
+            </View>
+            <Text
+              style={[buzzTypography.largeTitle, { color: colors.onSurface }]}
+            >
+              {step === 'signup' ? '注册账号' : '登录 Bubai'}
+            </Text>
+            <Text
+              style={[
+                buzzTypography.bodySmall,
+                { color: colors.onSurfaceVariant, textAlign: 'center' },
+              ]}
+            >
+              {step === 'otp'
                 ? `已发送 6 位验证码至 ${email}`
                 : '登录你的账号以同步社区与消息。'}
-          </Text>
-        </View>
-
-        {step === 'server' && (
-          <View style={styles.form}>
-            <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-              服务器地址
             </Text>
-            <TextInput
-              testID="server-url"
-              value={inputUrl}
-              onChangeText={setInputUrl}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              placeholder="https://bubai.example.com"
-              placeholderTextColor={colors.onSurfaceVariant}
-              style={[
-                styles.input,
-                buzzTypography.body,
-                {
-                  backgroundColor: colors.surfaceContainerLow,
-                  borderColor: error ? colors.error : colors.outline,
-                  color: colors.onSurface,
-                },
-              ]}
-              editable={!busy}
-              returnKeyType="go"
-              onSubmitEditing={() => void handleConnect()}
-            />
-
-            {error && (
-              <Text style={[buzzTypography.bodySmall, { color: colors.error }]}>{error}</Text>
-            )}
-
-            <Pressable
-              disabled={busy || !inputUrl.trim()}
-              onPress={() => void handleConnect()}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                {
-                  backgroundColor: colors.primary,
-                  opacity: busy || !inputUrl.trim() ? 0.5 : pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              {busy ? (
-                <ActivityIndicator color={colors.onPrimary} />
-              ) : (
-                <Text style={[buzzTypography.titleSmall, { color: colors.onPrimary }]}>
-                  连接
-                </Text>
-              )}
-            </Pressable>
           </View>
-        )}
 
-        {step === 'email' && (
-          <View style={styles.form}>
-            <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>邮箱</Text>
-            <TextInput
-              testID="auth-email"
-              value={email}
-              onChangeText={setEmail}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-              placeholder="name@company.com"
-              placeholderTextColor={colors.onSurfaceVariant}
-              style={[
-                styles.input,
-                buzzTypography.body,
-                {
-                  backgroundColor: colors.surfaceContainerLow,
-                  borderColor: error ? colors.error : colors.outline,
-                  color: colors.onSurface,
-                },
-              ]}
-              editable={!busy}
-              onSubmitEditing={() => void handleSendOtp()}
-            />
-            {error && (
-              <Text style={[buzzTypography.bodySmall, { color: colors.error }]}>{error}</Text>
-            )}
-            <Pressable
-              disabled={busy || !email.trim()}
-              onPress={() => void handleSendOtp()}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                {
-                  backgroundColor: colors.primary,
-                  opacity: busy || !email.trim() ? 0.5 : pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              {busy ? (
-                <ActivityIndicator color={colors.onPrimary} />
-              ) : (
-                <Text style={[buzzTypography.titleSmall, { color: colors.onPrimary }]}>
-                  发送验证码
-                </Text>
-              )}
-            </Pressable>
-            {instance?.emailAndPasswordEnabled && <Pressable
-              onPress={() => {
-                setError(null);
-                setStep('password');
-              }}
-              style={styles.linkBtn}
-            >
-              <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
-                使用邮箱密码登录
+          {step === 'email' && (
+            <View style={styles.form}>
+              <Text
+                style={[
+                  buzzTypography.caption,
+                  { color: colors.onSurfaceVariant },
+                ]}
+              >
+                邮箱
               </Text>
-            </Pressable>}
-            {instance?.emailAndPasswordEnabled && <Pressable onPress={() => setStep('signup')} style={styles.linkBtn}>
-              <Text style={{ color: colors.onSurface }}>注册账号</Text>
-            </Pressable>}
-          </View>
-        )}
-
-        {step === 'otp' && (
-          <View style={styles.form}>
-            <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-              6-DIGIT CODE
-            </Text>
-            <TextInput
-              value={otp}
-              onChangeText={setOtp}
-              keyboardType="number-pad"
-              maxLength={6}
-              placeholder="123456"
-              placeholderTextColor={colors.onSurfaceVariant}
-              style={[
-                styles.input,
-                buzzTypography.body,
-                {
-                  backgroundColor: colors.surfaceContainerLow,
-                  borderColor: error ? colors.error : colors.outline,
-                  color: colors.onSurface,
-                },
-              ]}
-              editable={!busy}
-              onSubmitEditing={() => void handleVerifyOtp()}
-            />
-            {error && (
-              <Text style={[buzzTypography.bodySmall, { color: colors.error }]}>{error}</Text>
-            )}
-            <Pressable
-              disabled={busy || otp.trim().length < 6}
-              onPress={() => void handleVerifyOtp()}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                {
-                  backgroundColor: colors.primary,
-                  opacity: busy || otp.trim().length < 6 ? 0.5 : pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              {busy ? (
-                <ActivityIndicator color={colors.onPrimary} />
-              ) : (
-                <Text style={[buzzTypography.titleSmall, { color: colors.onPrimary }]}>
-                  验证并登录
+              <TextInput
+                testID="auth-email"
+                value={email}
+                onChangeText={setEmail}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                placeholder="name@company.com"
+                placeholderTextColor={colors.onSurfaceVariant}
+                style={[
+                  styles.input,
+                  buzzTypography.body,
+                  {
+                    backgroundColor: colors.surfaceContainerLow,
+                    borderColor: error ? colors.error : colors.outline,
+                    color: colors.onSurface,
+                  },
+                ]}
+                editable={!busy}
+                onSubmitEditing={() => void handleSendOtp()}
+              />
+              {error && (
+                <Text
+                  style={[buzzTypography.bodySmall, { color: colors.error }]}
+                >
+                  {error}
                 </Text>
               )}
-            </Pressable>
-          </View>
-        )}
-
-        {(step === 'password' || step === 'signup') && (
-          <View style={styles.form}>
-            <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>邮箱</Text>
-            <TextInput
-              testID="auth-email"
-              value={email}
-              onChangeText={setEmail}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-              placeholder="name@company.com"
-              placeholderTextColor={colors.onSurfaceVariant}
-              style={[
-                styles.input,
-                buzzTypography.body,
-                {
-                  backgroundColor: colors.surfaceContainerLow,
-                  borderColor: error ? colors.error : colors.outline,
-                  color: colors.onSurface,
-                },
-              ]}
-              editable={!busy}
-            />
-            <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-              密码
-            </Text>
-            {step === 'signup' && <TextInput placeholder="名字" value={name} onChangeText={setName} style={[styles.input, { color: colors.onSurface }]} />}
-            <TextInput
-              testID="auth-password"
-              value={password}
-              onChangeText={setPassword}
-              returnKeyType="go"
-              secureTextEntry
-              placeholder="输入密码"
-              placeholderTextColor={colors.onSurfaceVariant}
-              style={[
-                styles.input,
-                buzzTypography.body,
-                {
-                  backgroundColor: colors.surfaceContainerLow,
-                  borderColor: error ? colors.error : colors.outline,
-                  color: colors.onSurface,
-                },
-              ]}
-              editable={!busy}
-              onSubmitEditing={() => void handlePasswordSignIn()}
-            />
-            {error && (
-              <Text style={[buzzTypography.bodySmall, { color: colors.error }]}>{error}</Text>
-            )}
-            <Pressable
-              disabled={busy || !email.trim() || !password}
-              onPress={() => void handlePasswordSignIn()}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                {
-                  backgroundColor: colors.primary,
-                  opacity: busy || !email.trim() || !password ? 0.5 : pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              {busy ? (
-                <ActivityIndicator color={colors.onPrimary} />
-              ) : (
-                <Text style={[buzzTypography.titleSmall, { color: colors.onPrimary }]}>{step === 'signup' ? '注册' : '登录'}</Text>
+              <Pressable
+                disabled={busy || !email.trim()}
+                onPress={() => void handleSendOtp()}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  {
+                    backgroundColor: colors.primary,
+                    opacity: busy || !email.trim() ? 0.5 : pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                {busy ? (
+                  <ActivityIndicator color={colors.onPrimary} />
+                ) : (
+                  <Text
+                    style={[
+                      buzzTypography.titleSmall,
+                      { color: colors.onPrimary },
+                    ]}
+                  >
+                    发送验证码
+                  </Text>
+                )}
+              </Pressable>
+              {instance?.emailAndPasswordEnabled && (
+                <Pressable
+                  onPress={() => {
+                    setError(null);
+                    setStep('password');
+                  }}
+                  style={styles.linkBtn}
+                >
+                  <Text
+                    style={[
+                      buzzTypography.bodySmall,
+                      { color: colors.onSurfaceVariant },
+                    ]}
+                  >
+                    使用邮箱密码登录
+                  </Text>
+                </Pressable>
               )}
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setError(null);
-                setStep('email');
-              }}
-              style={styles.linkBtn}
-            >
-              <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
-                返回邮箱验证码登录
+              {instance?.emailAndPasswordEnabled && (
+                <Pressable
+                  onPress={() => setStep('signup')}
+                  style={styles.linkBtn}
+                >
+                  <Text style={{ color: colors.onSurface }}>注册账号</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+
+          {step === 'otp' && (
+            <View style={styles.form}>
+              <Text
+                style={[
+                  buzzTypography.caption,
+                  { color: colors.onSurfaceVariant },
+                ]}
+              >
+                六位验证码
               </Text>
-            </Pressable>
-          </View>
-        )}
+              <TextInput
+                testID="auth-otp"
+                value={otp}
+                onChangeText={setOtp}
+                keyboardType="number-pad"
+                maxLength={6}
+                placeholder="123456"
+                placeholderTextColor={colors.onSurfaceVariant}
+                style={[
+                  styles.input,
+                  buzzTypography.body,
+                  {
+                    backgroundColor: colors.surfaceContainerLow,
+                    borderColor: error ? colors.error : colors.outline,
+                    color: colors.onSurface,
+                  },
+                ]}
+                editable={!busy}
+                onSubmitEditing={() => void handleVerifyOtp()}
+              />
+              {error && (
+                <Text
+                  style={[buzzTypography.bodySmall, { color: colors.error }]}
+                >
+                  {error}
+                </Text>
+              )}
+              <Pressable
+                disabled={busy || otp.trim().length < 6}
+                onPress={() => void handleVerifyOtp()}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  {
+                    backgroundColor: colors.primary,
+                    opacity:
+                      busy || otp.trim().length < 6 ? 0.5 : pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                {busy ? (
+                  <ActivityIndicator color={colors.onPrimary} />
+                ) : (
+                  <Text
+                    style={[
+                      buzzTypography.titleSmall,
+                      { color: colors.onPrimary },
+                    ]}
+                  >
+                    验证并登录
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          )}
+
+          {(step === 'password' || step === 'signup') && (
+            <View style={styles.form}>
+              <Text
+                style={[
+                  buzzTypography.caption,
+                  { color: colors.onSurfaceVariant },
+                ]}
+              >
+                邮箱
+              </Text>
+              <TextInput
+                testID="auth-email"
+                value={email}
+                onChangeText={setEmail}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                placeholder="name@company.com"
+                placeholderTextColor={colors.onSurfaceVariant}
+                style={[
+                  styles.input,
+                  buzzTypography.body,
+                  {
+                    backgroundColor: colors.surfaceContainerLow,
+                    borderColor: error ? colors.error : colors.outline,
+                    color: colors.onSurface,
+                  },
+                ]}
+                editable={!busy}
+              />
+              {step === 'signup' && (
+                <>
+                  <Text
+                    style={[
+                      buzzTypography.caption,
+                      { color: colors.onSurfaceVariant },
+                    ]}
+                  >
+                    名字
+                  </Text>
+                  <TextInput
+                    placeholder="名字"
+                    value={name}
+                    onChangeText={setName}
+                    style={[
+                      styles.input,
+                      {
+                        color: colors.onSurface,
+                        backgroundColor: colors.surfaceContainerLow,
+                        borderColor: colors.outline,
+                      },
+                    ]}
+                  />
+                </>
+              )}
+              <Text
+                style={[
+                  buzzTypography.caption,
+                  { color: colors.onSurfaceVariant },
+                ]}
+              >
+                密码
+              </Text>
+              <TextInput
+                testID="auth-password"
+                value={password}
+                onChangeText={setPassword}
+                returnKeyType="go"
+                secureTextEntry
+                placeholder="输入密码"
+                placeholderTextColor={colors.onSurfaceVariant}
+                style={[
+                  styles.input,
+                  buzzTypography.body,
+                  {
+                    backgroundColor: colors.surfaceContainerLow,
+                    borderColor: error ? colors.error : colors.outline,
+                    color: colors.onSurface,
+                  },
+                ]}
+                editable={!busy}
+                onSubmitEditing={() => void handlePasswordSignIn()}
+              />
+              {error && (
+                <Text
+                  style={[buzzTypography.bodySmall, { color: colors.error }]}
+                >
+                  {error}
+                </Text>
+              )}
+              <Pressable
+                disabled={busy || !email.trim() || !password}
+                onPress={() => void handlePasswordSignIn()}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  {
+                    backgroundColor: colors.primary,
+                    opacity:
+                      busy || !email.trim() || !password
+                        ? 0.5
+                        : pressed
+                          ? 0.85
+                          : 1,
+                  },
+                ]}
+              >
+                {busy ? (
+                  <ActivityIndicator color={colors.onPrimary} />
+                ) : (
+                  <Text
+                    style={[
+                      buzzTypography.titleSmall,
+                      { color: colors.onPrimary },
+                    ]}
+                  >
+                    {step === 'signup' ? '注册' : '登录'}
+                  </Text>
+                )}
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setError(null);
+                  setStep('email');
+                }}
+                style={styles.linkBtn}
+              >
+                <Text
+                  style={[
+                    buzzTypography.bodySmall,
+                    { color: colors.onSurfaceVariant },
+                  ]}
+                >
+                  返回邮箱验证码登录
+                </Text>
+              </Pressable>
+            </View>
+          )}
+        </ScrollView>
       </KeyboardAvoidingView>
     </View>
   );

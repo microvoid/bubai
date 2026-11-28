@@ -1,313 +1,508 @@
-import { BuzzButton, BuzzInput } from '@/components/BuzzComponents';
-import { CommunityMembers } from '@/components/CommunityMembers';
-import { buzzAccentChoices, buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
+import { buzzAccentChoices, buzzTypography } from '@buzz-botmux/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
+import * as ImagePicker from 'expo-image-picker';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { type ReactNode, useRef, useState } from 'react';
+import {
+  Alert,
+  Clipboard,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
-import { BuzzSectionGroup } from '@/components/BuzzComponents';
-import { mobileCreateOrganization } from '@/services/auth';
+import { BuzzButton, BuzzInput } from '@/components/BuzzComponents';
+import { CommunityMembers } from '@/components/CommunityMembers';
+import {
+  PresenceBadge,
+  RoundClose,
+  useCloseProfileScreen,
+} from '@/components/ProfileSurface';
+import {
+  mobileCreateOrganization,
+  mobileUpdateOwnProfile,
+} from '@/services/auth';
 import { useBubai } from '@/store/BubaiProvider';
 import { type ThemePreference, useBuzzTheme } from '@/theme/ThemeProvider';
 
-const MODE_OPTIONS: Array<{ id: ThemePreference; label: string }> = [
+const modes: Array<{ id: ThemePreference; label: string }> = [
   { id: 'system', label: '跟随系统' },
   { id: 'light', label: '浅色' },
   { id: 'dark', label: '深色' },
 ];
 
+function Group({ children }: { children: ReactNode }) {
+  const { colors } = useBuzzTheme();
+  return (
+    <View style={[styles.group, { backgroundColor: colors.surface }]}>
+      {children}
+    </View>
+  );
+}
+
+function Row({
+  label,
+  value,
+  onPress,
+  icon,
+  disabled,
+  testID,
+  danger,
+}: {
+  label: string;
+  value?: string | null;
+  onPress?: () => void;
+  icon?: keyof typeof Ionicons.glyphMap;
+  disabled?: boolean;
+  testID?: string;
+  danger?: boolean;
+}) {
+  const { colors } = useBuzzTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole={onPress ? 'button' : undefined}
+      disabled={disabled || !onPress}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.row,
+        { opacity: pressed || disabled ? 0.62 : 1 },
+      ]}
+    >
+      <View style={{ flex: 1 }}>
+        <Text
+          style={[
+            buzzTypography.body,
+            { color: danger ? colors.error : colors.onSurface },
+          ]}
+        >
+          {label}
+        </Text>
+        {!!value && (
+          <Text
+            style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}
+            numberOfLines={2}
+          >
+            {value}
+          </Text>
+        )}
+      </View>
+      {!!onPress && (
+        <Ionicons
+          name={icon ?? 'chevron-forward'}
+          size={18}
+          color={colors.onSurfaceVariant}
+        />
+      )}
+    </Pressable>
+  );
+}
+
 export default function SettingsScreen() {
-  const { section } = useLocalSearchParams<{section?: string}>();
-  const scroll = React.useRef<ScrollView>(null);
   const router = useRouter();
-  const { colors, mode, preference, accentId, setPreference, setAccentId } = useBuzzTheme();
+  const close = useCloseProfileScreen();
+  const { section } = useLocalSearchParams<{ section?: string }>();
+  const scroll = useRef<ScrollView>(null);
+  const { colors, mode, preference, accentId, setPreference, setAccentId } =
+    useBuzzTheme();
   const {
+    client,
     serverUrl,
+    currentUserId,
+    participants,
     authUser,
-    authToken, reloadAccount,
+    authToken,
+    reloadAccount,
     organizations,
     activeOrgId,
     switchOrganization,
-    signOut, enableNotifications,
+    signOut,
     wsState,
+    notificationRegistration,
+    setNotificationsEnabled,
   } = useBubai();
-
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [communityName, setCommunityName] = useState('');
-
+  const [createOpen, setCreateOpen] = useState(false);
+  const push = useQuery({
+    queryKey: ['device-push-enabled', serverUrl, currentUserId],
+    queryFn: notificationRegistration,
+    enabled: Boolean(authToken),
+  });
+  const person = participants.find(
+    (p) => p.role === 'human' && p.id === currentUserId,
+  );
+  const name = authUser?.name || person?.name || '我的资料';
+  const avatarUrl = authUser?.image || person?.avatarUrl;
+  const online = wsState === 'open';
+  async function perform(action: () => Promise<unknown>, errorTitle: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await action();
+    } catch (err) {
+      Alert.alert(errorTitle, err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function saveProfile(fields: { name?: string; image?: string }) {
+    if (!serverUrl || !authToken) throw new Error('请先登录');
+    await mobileUpdateOwnProfile(serverUrl, authToken, fields);
+    await reloadAccount();
+  }
+  async function choosePhoto() {
+    if (!client || !serverUrl) return;
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+    });
+    const photo = result.canceled ? null : result.assets[0];
+    if (!photo) return;
+    const data = new FormData();
+    data.append('file', {
+      uri: photo.uri,
+      type: photo.mimeType || 'image/jpeg',
+      name: photo.fileName || 'profile.jpg',
+    } as unknown as Blob);
+    const attachment = await client.uploadFile(data);
+    await saveProfile({ image: attachment.url });
+  }
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: colors.surface }]} edges={['bottom']}>
-      <View style={styles.topBar}>
-        <Text style={[buzzTypography.largeTitle, { color: colors.onSurface }]}>设置</Text>
+    <SafeAreaView
+      style={[styles.root, { backgroundColor: colors.surfaceContainerHigh }]}
+    >
+      <Stack.Screen options={{ headerShown: false }} />
+      <View style={styles.header}>
+        <RoundClose onPress={close} background={colors.surface} />
       </View>
-
-      <ScrollView ref={scroll} contentContainerStyle={styles.content}>
-        <BuzzSectionGroup title="连接">
-          <Pressable
-            onPress={() => router.push('/connect')}
-            style={({ pressed }) => [styles.row, { opacity: pressed ? 0.75 : 1 }]}
-          >
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
-                Bubai 服务器
-              </Text>
-              <Text
-                style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}
-                numberOfLines={1}
-              >
-                {serverUrl || '尚未配置'}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.onSurfaceVariant} />
-          </Pressable>
-
-          <View
+      <ScrollView
+        ref={scroll}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content}
+      >
+        <View style={styles.identity}>
+          <BuzzAvatar
+            name={name}
+            uri={avatarUrl}
+            size={128}
+            backgroundColor={colors.surfaceContainerLow}
+          />
+          <Text
+            accessibilityRole="header"
             style={[
-              styles.row,
-              {
-                borderTopWidth: StyleSheet.hairlineWidth,
-                borderTopColor: colors.outline,
-              },
+              buzzTypography.title,
+              styles.center,
+              { color: colors.onSurface },
             ]}
           >
-            <Text style={[buzzTypography.bodySmall, { color: colors.onSurface, flex: 1 }]}>
-              服务连接
-            </Text>
-            <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-              {({connecting:'连接中',open:'已连接',reconnecting:'重新连接中',closed:'已断开'})[wsState]}
-            </Text>
-          </View>
-        </BuzzSectionGroup>
+            {name}
+          </Text>
+          <PresenceBadge online={online} />
+        </View>
+        <Group>
+          {authUser && <Row label={authUser.email} value="当前账号" />}
+          <Row
+            label={copied ? '已复制账号 ID' : '复制账号 ID'}
+            icon="copy-outline"
+            onPress={() => {
+              Clipboard.setString(currentUserId);
+              setCopied(true);
+            }}
+          />
+        </Group>
+        {authUser && (
+          <Group>
+            <Row
+              label="显示名称"
+              onPress={() => setNameDraft(name)}
+              disabled={busy}
+              testID="profile-display-name"
+            />
+            {nameDraft !== null && (
+              <View style={styles.form}>
+                <BuzzInput
+                  value={nameDraft}
+                  onChangeText={setNameDraft}
+                  autoFocus
+                  placeholder="显示名称"
+                  accessibilityLabel="新的显示名称"
+                />
+                <View style={styles.formActions}>
+                  <BuzzButton
+                    title="取消"
+                    onPress={() => setNameDraft(null)}
+                    disabled={busy}
+                  />
+                  <BuzzButton
+                    title="保存"
+                    disabled={busy || !nameDraft.trim()}
+                    onPress={() =>
+                      void perform(async () => {
+                        await saveProfile({ name: nameDraft.trim() });
+                        setNameDraft(null);
+                      }, '保存失败')
+                    }
+                  />
+                </View>
+              </View>
+            )}
+            <Row
+              label="编辑头像"
+              onPress={() => void perform(choosePhoto, '更新头像失败')}
+              disabled={busy}
+            />
+          </Group>
+        )}
+        {authToken && (
+          <Group>
+            <View style={styles.row}>
+              <Text
+                style={[
+                  buzzTypography.body,
+                  { color: colors.onSurface, flex: 1 },
+                ]}
+              >
+                推送通知
+              </Text>
+              <Switch
+                accessibilityLabel="推送通知"
+                value={push.data === true}
+                disabled={busy || push.isLoading}
+                onValueChange={(enabled) =>
+                  void perform(async () => {
+                    await setNotificationsEnabled(enabled);
+                    await push.refetch();
+                  }, '更新通知失败')
+                }
+              />
+            </View>
+          </Group>
+        )}
 
-        <View onLayout={event => { if (section === 'appearance') scroll.current?.scrollTo({ y: event.nativeEvent.layout.y, animated: false }); }} />
-        <BuzzSectionGroup title="外观">
-          <View style={styles.segmentWrap}>
-            {MODE_OPTIONS.map((opt) => {
-              const selected = preference === opt.id;
-              return (
+        <Group>
+          <Row
+            label="Bubai 服务器"
+            value={serverUrl || '尚未配置'}
+            onPress={() => router.push('/connect')}
+          />
+          <Row
+            label="服务连接"
+            value={
+              {
+                connecting: '连接中',
+                open: '已连接',
+                reconnecting: '重新连接中',
+                closed: '已断开',
+              }[wsState]
+            }
+          />
+        </Group>
+        <View
+          onLayout={(event) => {
+            if (section === 'appearance')
+              scroll.current?.scrollTo({
+                y: event.nativeEvent.layout.y,
+                animated: false,
+              });
+          }}
+        >
+          <Group>
+            <Text
+              style={[
+                buzzTypography.titleSmall,
+                styles.groupTitle,
+                { color: colors.onSurface },
+              ]}
+            >
+              外观
+            </Text>
+            <View style={styles.modes}>
+              {modes.map((opt) => (
                 <Pressable
                   key={opt.id}
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    setPreference(opt.id);
-                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: preference === opt.id }}
+                  onPress={() => setPreference(opt.id)}
                   style={[
-                    styles.segmentBtn,
+                    styles.mode,
                     {
-                      backgroundColor: selected ? colors.primary : 'transparent',
+                      backgroundColor:
+                        preference === opt.id
+                          ? colors.primary
+                          : colors.surfaceContainerLow,
                     },
                   ]}
                 >
                   <Text
                     style={[
                       buzzTypography.label,
-                      { color: selected ? colors.onPrimary : colors.onSurfaceVariant },
+                      {
+                        color:
+                          preference === opt.id
+                            ? colors.onPrimary
+                            : colors.onSurface,
+                      },
                     ]}
                   >
                     {opt.label}
                   </Text>
                 </Pressable>
-              );
-            })}
-          </View>
-
-          <View
-            style={[
-              styles.swatchRow,
-              {
-                borderTopWidth: StyleSheet.hairlineWidth,
-                borderTopColor: colors.outline,
-              },
-            ]}
-          >
-            {buzzAccentChoices.map((choice) => {
-              const fill = mode === 'dark' ? choice.dark : choice.light;
-              const selected = accentId === choice.id;
-              return (
+              ))}
+            </View>
+            <View style={styles.swatches}>
+              {buzzAccentChoices.map((choice) => (
                 <Pressable
                   key={choice.id}
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    setAccentId(choice.id);
-                  }}
-                  style={[
-                    styles.swatch,
-                    {
-                      backgroundColor: fill,
-                      borderColor: selected ? colors.onSurface : 'transparent',
-                    },
-                  ]}
-                />
-              );
-            })}
-          </View>
-        </BuzzSectionGroup>
-
-        {authUser && (
-          <BuzzSectionGroup title="账号">
-            <View style={styles.row}>
-              <BuzzAvatar
-                name={authUser.name}
-                uri={authUser.image || undefined}
-                size={36}
-                status="online"
-                ringColor={colors.surfaceContainerLow}
-              />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text
-                  style={[buzzTypography.titleSmall, { color: colors.onSurface }]}
-                  numberOfLines={1}
+                  accessibilityRole="button"
+                  accessibilityLabel={choice.name}
+                  accessibilityState={{ selected: accentId === choice.id }}
+                  onPress={() => setAccentId(choice.id)}
+                  style={styles.swatchTarget}
                 >
-                  {authUser.name}
-                </Text>
-                <Text
-                  style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}
-                  numberOfLines={1}
-                >
-                  {authUser.email}
-                </Text>
-              </View>
-            </View>
-            <Pressable
-              onPress={() => {
-                void signOut().then(() => router.replace('/connect')).catch(error => Alert.alert('退出失败', String(error)));
-              }}
-              style={[
-                styles.row,
-                {
-                  borderTopWidth: StyleSheet.hairlineWidth,
-                  borderTopColor: colors.outline,
-                },
-              ]}
-            >
-              <Ionicons name="log-out-outline" size={20} color={colors.error} />
-              <Text style={[buzzTypography.titleSmall, { color: colors.error, flex: 1 }]}>
-                退出登录
-              </Text>
-            </Pressable>
-          </BuzzSectionGroup>
-        )}
-
-        {authUser && (
-          <BuzzSectionGroup title="社区">
-            <BuzzInput placeholder="新社区名称" value={communityName} onChangeText={setCommunityName} style={{ color: colors.onSurface }} />
-            <BuzzButton title="创建社区" disabled={!communityName.trim()} onPress={async () => {
-              if (!authToken || !serverUrl) return;
-              try {
-                const org = await mobileCreateOrganization(serverUrl, authToken, communityName);
-                await switchOrganization(org.id);
-                await reloadAccount();
-                setCommunityName('');
-              } catch (error) { Alert.alert('创建失败', String(error)); }
-            }} />
-            <CommunityMembers />
-            <BuzzButton title="CLI 设备授权" onPress={() => router.push('/device')} />
-            {organizations.map((org, idx) => {
-              const selected = org.id === activeOrgId;
-              return (
-                <Pressable
-                  key={org.id}
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    void switchOrganization(org.id);
-                  }}
-                  style={[
-                    styles.row,
-                    idx > 0 && {
-                      borderTopWidth: StyleSheet.hairlineWidth,
-                      borderTopColor: colors.outline,
-                    },
-                  ]}
-                >
-                  <Ionicons name="business-outline" size={20} color={colors.onSurfaceVariant} />
-                  <Text
-                    style={[buzzTypography.titleSmall, { color: colors.onSurface, flex: 1 }]}
-                    numberOfLines={1}
-                  >
-                    {org.name}
-                  </Text>
-                  {selected && (
-                    <Ionicons name="checkmark-circle" size={20} color={colors.success} />
-                  )}
+                  <View
+                    style={[
+                      styles.swatch,
+                      {
+                        backgroundColor:
+                          mode === 'dark' ? choice.dark : choice.light,
+                        borderColor:
+                          accentId === choice.id
+                            ? colors.onSurface
+                            : 'transparent',
+                      },
+                    ]}
+                  />
                 </Pressable>
-              );
-            })}
-          </BuzzSectionGroup>
-        )}
-
-        <BuzzSectionGroup title="通知">
-          <Pressable
-            onPress={async () => {
-              void Haptics.selectionAsync();
-              try { await enableNotifications(); Alert.alert('通知设备已注册'); }
-              catch (error) { Alert.alert('通知未启用', String(error)); }
-            }}
-            style={styles.row}
-          >
-            <Ionicons name="notifications-outline" size={20} color={colors.onSurfaceVariant} />
-            <View style={{ flex: 1 }}>
-              <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
-                推送通知
-              </Text>
-              <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                启用此设备的消息通知
-              </Text>
+              ))}
             </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.onSurfaceVariant} />
-          </Pressable>
-        </BuzzSectionGroup>
+          </Group>
+        </View>
+
+        {authUser && (
+          <>
+            <Group>
+              <Row
+                label="退出登录"
+                icon="log-out-outline"
+                danger
+                disabled={busy}
+                onPress={() =>
+                  void perform(async () => {
+                    await signOut();
+                    router.replace('/connect');
+                  }, '退出失败')
+                }
+              />
+            </Group>
+            <Group>
+              {organizations.map((org) => (
+                <Row
+                  key={org.id}
+                  label={org.name}
+                  icon={
+                    activeOrgId === org.id ? 'checkmark' : 'chevron-forward'
+                  }
+                  disabled={busy}
+                  onPress={() =>
+                    void perform(
+                      () => switchOrganization(org.id),
+                      '切换社区失败',
+                    )
+                  }
+                />
+              ))}
+              <Row
+                label="创建社区"
+                onPress={() => setCreateOpen(!createOpen)}
+              />
+              {createOpen && (
+                <View style={styles.form}>
+                  <BuzzInput
+                    placeholder="新社区名称"
+                    value={communityName}
+                    onChangeText={setCommunityName}
+                  />
+                  <BuzzButton
+                    title="确认创建"
+                    disabled={busy || !communityName.trim()}
+                    onPress={() =>
+                      void perform(async () => {
+                        if (!authToken || !serverUrl) return;
+                        const org = await mobileCreateOrganization(
+                          serverUrl,
+                          authToken,
+                          communityName.trim(),
+                        );
+                        await switchOrganization(org.id);
+                        await reloadAccount();
+                        setCommunityName('');
+                        setCreateOpen(false);
+                      }, '创建失败')
+                    }
+                  />
+                </View>
+              )}
+              <CommunityMembers />
+              <Row
+                label="CLI 设备授权"
+                onPress={() => router.push('/device')}
+              />
+            </Group>
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
-
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-  topBar: {
-    paddingHorizontal: buzzGrid.gutter,
-    paddingTop: buzzGrid.xxs,
-    paddingBottom: buzzGrid.twelve,
-  },
-  content: {
-    paddingHorizontal: buzzGrid.gutter,
-    paddingBottom: buzzGrid.md,
-    gap: buzzGrid.sm,
-  },
+  root: { flex: 1 },
+  header: { minHeight: 64, paddingHorizontal: 16, justifyContent: 'center' },
+  content: { paddingHorizontal: 20, paddingBottom: 28, gap: 12 },
+  identity: { alignItems: 'center', gap: 8, paddingVertical: 16 },
+  center: { textAlign: 'center' },
+  group: { borderRadius: 20, overflow: 'hidden' },
+  groupTitle: { paddingTop: 14, paddingHorizontal: 16 },
   row: {
+    minHeight: 52,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    minHeight: 52,
+    gap: 8,
   },
-  segmentWrap: {
-    flexDirection: 'row',
-    padding: 6,
-    gap: 6,
-  },
-  segmentBtn: {
-    flex: 1,
-    height: 36,
-    borderRadius: buzzRadii.md,
+  form: { paddingHorizontal: 14, paddingBottom: 12, gap: 8 },
+  formActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
+  modes: { padding: 8, flexDirection: 'row', gap: 6 },
+  mode: {
+    padding: 8,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
+    flex: 1,
+    borderRadius: 14,
   },
-  swatchRow: {
+  swatches: {
+    paddingHorizontal: 8,
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-around',
+    paddingBottom: 6,
+  },
+  swatchTarget: {
+    minWidth: 36,
+    minHeight: 44,
+    justifyContent: 'center',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
   },
-  swatch: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 2.5,
-  },
+  swatch: { width: 28, height: 28, borderRadius: 14, borderWidth: 2 },
 });

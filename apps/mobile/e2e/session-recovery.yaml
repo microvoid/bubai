@@ -9,7 +9,11 @@ appId: com.bubai.app.dev
 - tapOn:
     id: workspace-more
 - tapOn:
+    id: community-menu
+- tapOn:
     id: change-connection
+- tapOn:
+    id: welcome-enter-link
 - tapOn:
     id: server-url
 - eraseText
@@ -75,7 +79,11 @@ appId: com.bubai.app.dev
 - tapOn:
     id: workspace-more
 - tapOn:
+    id: community-menu
+- tapOn:
     id: change-connection
+- tapOn:
+    id: welcome-enter-link
 - tapOn:
     id: server-url
 - eraseText

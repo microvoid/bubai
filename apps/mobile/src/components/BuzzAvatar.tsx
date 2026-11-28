@@ -1,7 +1,9 @@
 import { BUZZ_AGENT_SQUIRCLE_SVG_PATH } from '@buzz-botmux/design-tokens';
-import React, { useId } from 'react';
+import React, { useId, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
-import Svg, { ClipPath, Defs, Image as SvgImage, Path, Rect } from 'react-native-svg';
+import Svg, { ClipPath, Defs, ForeignObject, Image as SvgImage, Path } from 'react-native-svg';
+import { useMediaCredentials } from '../store/BubaiProvider';
+import { avatarSource } from '../services/avatarSource';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 
 interface BuzzAvatarProps {
@@ -11,6 +13,7 @@ interface BuzzAvatarProps {
   isAgent?: boolean;
   status?: 'online' | 'offline';
   ringColor?: string;
+  backgroundColor?: string;
 }
 
 /**
@@ -26,13 +29,19 @@ export function BuzzAvatar({
   isAgent = false,
   status,
   ringColor,
+  backgroundColor,
 }: BuzzAvatarProps) {
   const { colors } = useBuzzTheme();
+  const { serverUrl, authToken } = useMediaCredentials();
+  const source = avatarSource(uri, serverUrl, authToken);
+  const [loaded, setLoaded] = useState<string>();
+  const onLoad = () => setLoaded(source?.uri);
+  const showInitial = !source || loaded !== source.uri;
   const clipId = useId().replace(/:/g, '');
   const initial = Array.from(name.trim())[0]?.toUpperCase() || '?';
   const dotSize = Math.max(10, Math.round(size * 0.27));
   const dotBorder = Math.max(2, Math.round(size * 0.055));
-  const bg = colors.surfaceContainerHigh;
+  const bg = backgroundColor ?? colors.surfaceContainerHigh;
   const fg = colors.onSurface;
 
   return (
@@ -46,21 +55,17 @@ export function BuzzAvatar({
               </ClipPath>
             </Defs>
             <Path d={BUZZ_AGENT_SQUIRCLE_SVG_PATH} fill={bg} />
-            {uri ? (
-              <SvgImage
-                href={{ uri }}
-                x={0}
-                y={0}
-                width={100}
-                height={100}
-                preserveAspectRatio="xMidYMid slice"
-                clipPath={`url(#${clipId})`}
-              />
+            {source && (source.headers ? (
+              <ForeignObject width={100} height={100} clipPath={`url(#${clipId})`}>
+                <Image source={source} onLoad={onLoad} onError={() => setLoaded(undefined)}
+                  style={{ width: 100, height: 100 }} resizeMode="cover" />
+              </ForeignObject>
             ) : (
-              <Rect x={0} y={0} width={100} height={100} fill={bg} clipPath={`url(#${clipId})`} />
-            )}
+              <SvgImage href={source} x={0} y={0} width={100} height={100}
+                preserveAspectRatio="xMidYMid slice" clipPath={`url(#${clipId})`} onLoad={onLoad} />
+            ))}
           </Svg>
-          {!uri && (
+          {showInitial && (
             <View style={StyleSheet.absoluteFill} pointerEvents="none">
               <View style={styles.initialCenter}>
                 <Text
@@ -88,9 +93,9 @@ export function BuzzAvatar({
             justifyContent: 'center',
           }}
         >
-          {uri ? (
-            <Image source={{ uri }} style={{ width: size, height: size }} resizeMode="cover" />
-          ) : (
+          {source && <Image source={source} onLoad={onLoad} onError={() => setLoaded(undefined)}
+            style={[StyleSheet.absoluteFill, { width: size, height: size }]} resizeMode="cover" />}
+          {showInitial && (
             <Text
               style={{
                 color: fg,

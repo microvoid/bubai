@@ -194,6 +194,10 @@ export async function mobileGetSession(
   }
 }
 
+export async function mobileUpdateOwnProfile(server: string, token: string, fields: { name?: string; image?: string }) {
+  await authRequest(server, '/api/auth/update-user', { token, body: fields });
+}
+
 export async function mobileSignOut(serverUrl: string, token: string): Promise<void> {
   if (!token.trim()) return;
   await authRequest(serverUrl, '/api/auth/sign-out', {
@@ -260,7 +264,7 @@ export async function mobileDeviceDecision(server: string, token: string, rawCod
 }
 
 export async function mobileGetInvite(server: string, token: string, id: string) {
-  const { data } = await authRequest<{ organizationName: string; email: string }>(
+  const { data } = await authRequest<{ organizationId: string; organizationName: string; email: string }>(
     server, '/api/auth/organization/get-invitation?id=' + encodeURIComponent(id), { token });
   return data;
 }

@@ -133,7 +133,7 @@ function WorkspaceSearch({ scope }: { scope: string }) {
   const [directory, setDirectory] = useState<ChannelDirectoryEntry[]>();
   const [directoryFailed, setDirectoryFailed] = useState(false);
   const [retryDirectory, setRetryDirectory] = useState(0);
-  const wantDirectory = Boolean(trimmed) && showChannels;
+  const wantDirectory = Boolean(trimmed) && filter !== 'people';
   useFocusEffect(useCallback(() => {
     if (!client || !wantDirectory) return;
     let active = true;
@@ -195,8 +195,8 @@ function WorkspaceSearch({ scope }: { scope: string }) {
     [participants],
   );
   const names = useMemo(
-    () => new Map(channels.map((ch) => [ch.id, ch.name])),
-    [channels],
+    () => new Map([...(directory ?? []), ...channels].map(ch => [ch.id, ch.name])),
+    [channels, directory],
   );
   async function open(hit: Hit) {
     if (trimmed) updateHistory(trimmed);
@@ -230,6 +230,16 @@ function WorkspaceSearch({ scope }: { scope: string }) {
       return;
     }
     const msg = hit.value;
+    const conversation = channels.find(ch => ch.id === msg.channelId);
+    const entry = (directory ?? localDirectory).find(ch => ch.id === msg.channelId);
+    if (conversation?.kind !== 'dm' && !conversation?.soloAgentId && (!entry?.joined || entry.archived)) {
+      // A reply found outside a joined room opens its root in the same read-only channel preview.
+      router.push({ pathname: '/channel/[id]', params: {
+        id: msg.channelId, directory: '1', channelName: entry?.name ?? conversation?.name,
+        archived: entry?.archived ? '1' : '0', messageId: msg.threadId ?? msg.id,
+      } });
+      return;
+    }
     router.push(
       msg.threadId
         ? {
@@ -420,7 +430,7 @@ function WorkspaceSearch({ scope }: { scope: string }) {
             )
           }
           ListFooterComponent={
-            wantDirectory && directoryFailed ? (
+            showChannels && directoryFailed ? (
               <Pressable accessibilityRole="button" onPress={() => setRetryDirectory(n => n + 1)}>
                 <Text style={{ color: colors.onSurfaceVariant, textAlign: 'center' }}>频道目录加载失败 · 重试</Text>
               </Pressable>

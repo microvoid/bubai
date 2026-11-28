@@ -19,6 +19,7 @@ import type {
   MessageCardStatus,
   MessageReminder,
   Participant,
+  ProfileStatus,
   ServerWsEvent,
   SoloDirectory,
   SoloWorkspace,
@@ -258,6 +259,16 @@ export class BubaiClient {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  }
+
+  getProfileStatus(): Promise<{ status: ProfileStatus | null }> {
+    return this.requestJson('/api/profile/status');
+  }
+
+  setProfileStatus(status: ProfileStatus | null): Promise<{ status: ProfileStatus | null }> {
+    return this.requestJson('/api/profile/status', status
+      ? { method: 'PUT', body: JSON.stringify(status) }
+      : { method: 'DELETE' });
   }
 
   getSolo(): Promise<SoloDirectory> {

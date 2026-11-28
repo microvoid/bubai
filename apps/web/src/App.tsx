@@ -1,3 +1,4 @@
+import { groupDmLabel } from '@buzz-botmux/chat-client';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityPanel, type ActivityItem } from './features/activity/ActivityPanel';
 import { AgentProfilePanel } from './features/agent-profile/AgentProfilePanel';
@@ -1731,7 +1732,14 @@ function Workspace() {
       !(c.groupId && validGroupIds.has(c.groupId)) &&
       matchesUnreadFilter(c),
   );
-  const activeChannel = channels.find((c) => c.id === activeChannelId);
+  const displayChannel = useCallback((channel: Channel) => {
+    const label = groupDmLabel(channel.dmKey, currentUserId, participants);
+    return label ? { ...channel, topic: label } : channel;
+  }, [currentUserId, participants]);
+  const activeChannel = useMemo(() => {
+    const channel = channels.find(c => c.id === activeChannelId);
+    return channel && displayChannel(channel);
+  }, [channels, activeChannelId, displayChannel]);
   const workingChannelIds = new Set(Object.values(runningMessageChannelMap));
   const activeTypingMap = typingByChannel[activeChannelId] || {};
   const activeTypingLabels = Object.entries(activeTypingMap)
@@ -2822,7 +2830,7 @@ function Workspace() {
                       {starredChannels.map((ch) => (
                         <SidebarChannelRow
                           key={ch.id}
-                          channel={ch}
+                          channel={displayChannel(ch)}
                           selected={ch.id === activeChannelId}
                           currentUserId={currentUserId}
                           sidebarGroups={sidebarGroups}
@@ -2954,7 +2962,7 @@ function Workspace() {
                         {groupItems.map((ch) => (
                           <SidebarChannelRow
                             key={ch.id}
-                            channel={ch}
+                            channel={displayChannel(ch)}
                             selected={ch.id === activeChannelId}
                             currentUserId={currentUserId}
                             sidebarGroups={sidebarGroups}
@@ -3044,7 +3052,7 @@ function Workspace() {
                     {regularChannels.map((ch) => (
                       <SidebarChannelRow
                         key={ch.id}
-                        channel={ch}
+                        channel={displayChannel(ch)}
                         selected={ch.id === activeChannelId}
                         currentUserId={currentUserId}
                         sidebarGroups={sidebarGroups}
@@ -3089,7 +3097,7 @@ function Workspace() {
                           archivedChannels.map((ch) => (
                             <SidebarChannelRow
                               key={ch.id}
-                              channel={ch}
+                              channel={displayChannel(ch)}
                               selected={ch.id === activeChannelId}
                               currentUserId={currentUserId}
                               sidebarGroups={sidebarGroups}

@@ -1,3 +1,4 @@
+import { groupDmLabel } from '@buzz-botmux/chat-client';
 import { useTimeline } from '@/store/localTimeline';
 import { coalescedRefresh } from '@/store/coalescedRefresh';
 import { attachmentSource } from '@/services/attachments';
@@ -213,9 +214,10 @@ export default function ChannelScreen() {
 
   const soloAgent = channel?.soloAgentId ? participantMap.get(channel.soloAgentId) : undefined;
   const pair = useMemo(() => conversationPair(channel), [channel]);
+  const groupTitle = groupDmLabel(channel?.dmKey, currentUserId, participants);
   const title =
     channel?.kind === 'dm'
-      ? dmPeer?.name || channel.topic || channel.name
+      ? groupTitle || dmPeer?.name || channel.topic || channel.name
       : channel?.name || '频道';
 
   return (
@@ -225,7 +227,7 @@ export default function ChannelScreen() {
         { backgroundColor: colors.surface, paddingTop: insets.top, paddingBottom: insets.bottom },
       ]}
     >
-      <ConversationHeader title={title} peer={dmPeer ?? soloAgent} onBack={() => router.back()}
+      <ConversationHeader title={title} peer={dmPeer ?? soloAgent} groupDm={Boolean(groupTitle)} onBack={() => router.back()}
         onDetails={channel ? () => router.push(`/channel/details/${encodeURIComponent(channelId)}`) : undefined} />
       {/* Pending Asks Inline Bar */}
       {asks.length > 0 && (
@@ -290,7 +292,7 @@ export default function ChannelScreen() {
             }
             ListEmptyComponent={
               <View style={styles.emptyState}>
-                <Ionicons name="sparkles-outline" size={28} color={colors.onSurfaceVariant} />
+                <Ionicons name={groupTitle ? 'people-outline' : 'sparkles-outline'} size={28} color={colors.onSurfaceVariant} />
                 <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
                   {title}
                 </Text>
@@ -301,7 +303,7 @@ export default function ChannelScreen() {
                   ]}
                 >
                   {channel?.kind === 'dm'
-                    ? '私聊模式：直接发消息即可与该 Agent 对话（无需 @）。'
+                    ? dmPeer?.role === 'agent' ? '可直接给智能体发消息。' : '发送第一条消息。'
                     : '输入 @ 提及 Agent 开始协作对话。'}
                 </Text>
               </View>

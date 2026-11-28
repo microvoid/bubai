@@ -37,12 +37,14 @@ export function ConversationBack({
 export function ConversationHeader({
   title,
   peer,
+  groupDm,
   onBack,
   onDetails,
   subtitle,
 }: {
   title: string;
   peer?: Participant;
+  groupDm?: boolean;
   onBack: () => void;
   onDetails?: () => void;
   subtitle?: string;
@@ -80,11 +82,11 @@ export function ConversationHeader({
                 { backgroundColor: colors.surfaceContainerHigh },
               ]}
             >
-              <Text
+              {groupDm ? <Ionicons name="people" size={19} color={colors.onSurface} /> : <Text
                 style={[buzzTypography.author, { color: colors.onSurface }]}
               >
                 #
-              </Text>
+              </Text>}
             </View>
           )}
           <Text

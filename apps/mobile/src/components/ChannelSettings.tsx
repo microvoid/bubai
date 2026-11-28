@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { buzzTypography } from '@buzz-botmux/design-tokens';
-import type { Channel, ChannelMemberRow, ChatMessage, Participant } from '@buzz-botmux/chat-client';
+import { groupDmLabel, type Channel, type ChannelMemberRow, type ChatMessage, type Participant } from '@buzz-botmux/chat-client';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigation, useFocusEffect, useRouter } from 'expo-router';
 import {
@@ -166,7 +166,7 @@ export function ChannelSettings({
   const groupDm = (channel.dmKey?.split('|').length ?? 0) > 2;
   const regular = channel.kind !== 'dm';
   const id = channel.id;
-  const title = regular ? channel.name : peer?.name || channel.topic || channel.name;
+  const title = regular ? channel.name : groupDmLabel(channel.dmKey, userId, participants) || peer?.name || channel.topic || channel.name;
   const soloAgent = participants.find(p => p.id === channel.soloAgentId && p.role === 'agent');
   const description = channel.soloAgentId ? `与 ${soloAgent?.name || channel.soloAgentId} 的个人聊天` : regular ? channel.topic : groupDm ? `${members.length} 位成员` : `与 ${title} 的私聊`;
   const membersById = new Map(members.map((m) => [m.agentId || m.userId, m]));
@@ -297,6 +297,7 @@ export function ChannelSettings({
     >
       <View
         style={styles.full}
+        collapsable={false}
         accessibilityElementsHidden={panel !== null}
         importantForAccessibility={panel ? 'no-hide-descendants' : 'auto'}
       >
@@ -521,9 +522,9 @@ export function ChannelSettings({
               contentContainerStyle={styles.sheetContent}
             >
               {panel === 'dmAdd' && <DmMemberPicker client={client} channel={channel} participants={participants} onOpen={(next) => {
-                setPanel(null);
+                if (next.id === id) setPanel(null);
+                else router.replace({ pathname: '/channel/[id]', params: { id: next.id } });
                 void refreshBootstrap().catch(() => {});
-                if (next.id !== id) router.replace({ pathname: '/channel/[id]', params: { id: next.id } });
               }} />}
               {showEditor && (
                 <>

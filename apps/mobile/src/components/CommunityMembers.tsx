@@ -21,12 +21,13 @@ import {
   mobileSetMemberRole,
 } from '@/services/auth';
 import { useBubai } from '@/store/BubaiProvider';
+import { ProfileStatusLabel } from './ProfileStatus';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
 export function CommunityMembers({
   initiallyExpanded = false,
 }: { initiallyExpanded?: boolean } = {}) {
-  const { serverUrl, authToken, currentUserId, activeOrgId } = useBubai();
+  const { serverUrl, authToken, currentUserId, activeOrgId, participants } = useBubai();
   const { colors } = useBuzzTheme();
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const [selected, setSelected] = useState<string | null>(null);
@@ -103,6 +104,7 @@ export function CommunityMembers({
                 ]}
               >
                 {roster.data.members.map((m) => {
+                  const status = participants.find(person => person.id === m.userId)?.customStatus;
                   const label = m.user.name + ' · ' + displayLabel(m.role);
                   const editable =
                     canManage &&
@@ -138,6 +140,7 @@ export function CommunityMembers({
                           >
                             {displayLabel(m.role)}
                           </Text>
+                          <ProfileStatusLabel status={status} />
                         </View>
                         {editable && (
                           <Pressable

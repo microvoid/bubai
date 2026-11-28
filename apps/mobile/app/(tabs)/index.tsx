@@ -15,7 +15,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import type { Channel, Participant } from '@buzz-botmux/chat-client';
+import { groupDmLabel, type Channel, type Participant } from '@buzz-botmux/chat-client';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { BuzzCountBadge } from '@/components/BuzzComponents';
 import { WorkspaceDock, WorkspaceHeader, type MessagesFilter } from '@/components/WorkspaceControls';
@@ -248,7 +248,7 @@ function WorkspaceMessages() {
             (p) => p.id !== currentUserId && keys.includes((p.role === 'agent' ? 'a:' : 'u:') + p.id),
           )
         : undefined;
-    const label = person?.name || (ch.kind === 'dm' ? ch.topic || ch.name : ch.name);
+    const label = groupDmLabel(ch.dmKey, currentUserId, participants) || person?.name || (ch.kind === 'dm' ? ch.topic || ch.name : ch.name);
     return { person, label };
   }
   function row(ch: Channel, beforeOpen?: () => void) {

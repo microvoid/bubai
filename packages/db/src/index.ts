@@ -121,6 +121,13 @@ CREATE INDEX IF NOT EXISTS channels_organization_idx ON channels (organization_i
 CREATE UNIQUE INDEX IF NOT EXISTS channels_org_name_uidx ON channels (COALESCE(organization_id, ''), name);
 CREATE UNIQUE INDEX IF NOT EXISTS channels_org_dm_key_uidx ON channels (COALESCE(organization_id, ''), dm_key) WHERE dm_key IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS profile_statuses (
+  user_id text PRIMARY KEY REFERENCES "user"(id) ON DELETE CASCADE,
+  text text NOT NULL,
+  emoji text NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS push_devices (
   token text PRIMARY KEY,
   user_id text NOT NULL,

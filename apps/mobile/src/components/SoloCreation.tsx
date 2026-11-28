@@ -22,7 +22,8 @@ type Draft = {
 };
 type Choice = { id: string; name: string };
 
-export function SoloCreation({ kind, close, openChat }: {
+export function SoloCreation({ kind, close, openChat, seed }: {
+  seed?: { id: string; text: string };
   kind: 'workspace' | 'solo';
   close: () => void;
   openChat: (id: string) => void;
@@ -33,8 +34,8 @@ export function SoloCreation({ kind, close, openChat }: {
   const directory = useSolo();
   const workspaces = directory.data?.workspaces ?? [];
   const agents = directory.data?.agents ?? [];
-  const draftKey = JSON.stringify(['solo-creation', kind, serverUrl, currentUserId, activeOrgId]);
-  const [draft, setDraft] = useState<Draft>(() => cached<Draft>(draftKey) || { text: '' });
+  const draftKey = JSON.stringify(['solo-creation', kind, serverUrl, currentUserId, activeOrgId, ...(seed ? [seed.id] : [])]);
+  const [draft, setDraft] = useState<Draft>(() => cached<Draft>(draftKey) || { text: seed?.text ?? '' });
   const [picker, setPicker] = useState<'agent' | 'workspace' | null>(null);
   const [failure, setFailure] = useState('');
   const [saving, setSaving] = useState(false);
@@ -203,7 +204,7 @@ export function SoloCreation({ kind, close, openChat }: {
                     </Pressable>}
                   </View>)}
                 </ScrollView>}
-                {!draft.requestId && <BuzzComposer value={draft.text} onChangeText={text => edit({ text })}
+                {!draft.requestId && <BuzzComposer autoFocus={Boolean(seed)} value={draft.text} onChangeText={text => edit({ text })}
                   onSend={() => void submit()} disabled={saving} onPickAttachment={() => void addAttachments()}
                   uploading={saving} hasAttachments={Boolean(draft.staged?.length)}
                   placeholder={agent ? '发消息给 ' + agent.name : '选择智能体并发送消息'}

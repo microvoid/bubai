@@ -290,6 +290,14 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     const peerBoot = await (await request(peer.token, '/api/bootstrap')).json();
     assert.equal(peerBoot.channels.some((c: {id: string}) => c.id === chat.id), false);
     assert.ok([403, 404].includes((await request(peer.token, '/api/channels/' + chat.id + '/messages')).status));
+    const activityLink = `${BASE_URL}/#channel=${crypto.randomUUID()}&message=${crypto.randomUUID()}`;
+    const linkedPrompt = await request(owner.token, '/api/solo/chats', {
+      ...chat, id: crypto.randomUUID(), content: activityLink + '\n\nSummarize the meeting',
+    });
+    assert.equal(linkedPrompt.status, 201);
+    assert.equal((await linkedPrompt.json()).channel.name, 'Summarize the meeting');
+    const urlOnly = await request(owner.token, '/api/solo/chats', { ...chat, id: crypto.randomUUID(), content: 'https://example.test/notes' });
+    assert.equal((await urlOnly.json()).channel.name, 'https://example.test/notes');
     const draftId = crypto.randomUUID();
     const stage = (id: string) => {
       const data = new FormData();

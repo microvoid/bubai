@@ -12,6 +12,7 @@ import type {
   BotTurnRequestedEvent,
   Channel,
   ChannelMemberRow,
+  ChannelDirectoryEntry,
   ChannelCanvas,
   ChatMessage,
   InstanceInfo,
@@ -164,10 +165,11 @@ export class BubaiClient {
 
   getChannelMessages(
     channelId: string,
-    opts?: { before?: number; beforeId?: string; userId?: string; limit?: number },
+    opts?: { before?: number; beforeId?: string; userId?: string; limit?: number; directoryPreview?: boolean },
   ): Promise<{ messages: ChatMessage[]; hasMore: boolean; nextCursor: number | null; nextCursorId?: string }> {
     const params = new URLSearchParams();
     if (opts?.userId) params.set('userId', opts.userId);
+    if (opts?.directoryPreview) params.set('directoryPreview', '1');
     if (opts?.beforeId) params.set('beforeId', opts.beforeId);
     if (opts?.before !== undefined) params.set('before', String(opts.before));
     if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
@@ -178,8 +180,14 @@ export class BubaiClient {
   }
 
 
-  getActivity(userId: string): Promise<{ items: ActivityItem[] }> {
-    return this.requestJson(`/api/activity?userId=${encodeURIComponent(userId)}`);
+  getActivity(userId: string, includeRead = false): Promise<{ items: ActivityItem[]; totalUnread: number }> {
+    return this.requestJson(`/api/activity?userId=${encodeURIComponent(userId)}&includeRead=${includeRead}`);
+  }
+
+  setActivityRead(item: ActivityItem, unread: boolean): Promise<{ ok: boolean }> {
+    return this.requestJson(`/api/channels/${encodeURIComponent(item.channelId)}/activity-read/${encodeURIComponent(item.messageId)}`, {
+      method: 'PUT', body: JSON.stringify({ grouped: item.kind === 'thread', activityAt: item.createdAt, unread }),
+    });
   }
 
   listMessageReminders(userId: string): Promise<{ reminders: MessageReminder[] }> {
@@ -460,6 +468,10 @@ export class BubaiClient {
       method: 'DELETE',
       body: JSON.stringify(payload),
     });
+  }
+
+  getChannelDirectory(userId: string): Promise<{ channels: ChannelDirectoryEntry[] }> {
+    return this.requestJson('/api/channel-directory?' + new URLSearchParams({ userId }));
   }
 
   searchMessages(

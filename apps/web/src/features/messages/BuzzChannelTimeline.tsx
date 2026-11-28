@@ -646,7 +646,7 @@ function Timeline({
         <div className={styles.empty} data-history-loading="" role="status">Loading messages…</div>
       )}
       {messages.length === 0 && hasHistoryPage && historyStatus !== 'loading' && (
-        <div className={styles.emptyConversation}>{emptyState}</div>
+        <div className={styles.emptyConversation} data-history-empty="">{emptyState}</div>
       )}
       {messages.length > 0 && size.width > 0 && (
           <Virtualizer

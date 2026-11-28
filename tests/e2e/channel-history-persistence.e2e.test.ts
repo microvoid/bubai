@@ -3,6 +3,25 @@ import { afterAll, beforeAll, beforeEach, describe, it } from 'bun:test';
 import type { CdpSession } from './browser-cdp';
 import { channelApi, message, openBrowser, until } from './channel-history-fixture';
 
+// Closing the browser is a hard boundary. Wait for the scroll-idle write to
+// actually commit rather than assuming a fixed timer is enough on a busy runner.
+const committedAnchor = (page: CdpSession, key: string[], expected: { id: string; y: number }) => page.eval<boolean>(`(async () => {
+  if (!(await indexedDB.databases()).some(db => db.name === 'bubai-channel-history')) return;
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open('bubai-channel-history');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    const saved = await new Promise((resolve, reject) => {
+      const request = db.transaction('channels').objectStore('channels').get(${JSON.stringify(key)});
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const anchor = saved?.position?.anchor;
+    return anchor?.id === ${JSON.stringify(expected.id)} && Math.abs(anchor.y - ${JSON.stringify(expected.y)}) <= 8;
+  } finally { db.close(); }
+})()`);
 const row = (id: string) => '[data-message-id="' + id + '"]';
 const has = (page: CdpSession, selector: string) => page.eval<boolean>(
   'Boolean(document.querySelector(' + JSON.stringify(selector) + '))');
@@ -16,6 +35,26 @@ const anchor = (page: CdpSession) => page.eval<{ id: string; y: number } | undef
   if (first) return { id: first.dataset.messageId, y: first.getBoundingClientRect().top - top };
 })()`);
 const navigate = (page: CdpSession, url: string) => page.send('Page.navigate', { url });
+
+// Visit each virtualized row and the seam between separately retained pages.
+const scanHistory = (page: CdpSession) => page.eval<{ contents: Record<string, string>; gap: boolean }>(`(async () => {
+  const view = document.querySelector('[data-message-scroller]');
+  const contents = {};
+  let gap = false;
+  const sample = async offset => {
+    view.dispatchEvent(new WheelEvent('wheel', {deltaY: offset < view.scrollTop ? -1 : 1, bubbles: true}));
+    view.scrollTop = offset;
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    for (const el of view.querySelectorAll('[data-message-id]')) contents[el.dataset.messageId] = el.textContent;
+    gap ||= Boolean(view.querySelector('[data-history-gap]'));
+  };
+  const step = Math.max(1, Math.floor(view.clientHeight / 3));
+  for (let offset = 0; offset <= view.scrollHeight + step; offset += step) await sample(offset);
+  // The virtualizer refines row heights on the first pass, especially for a
+  // multi-screen reply. Visit the measured rows in reverse as well.
+  for (let offset = view.scrollHeight; offset > -step; offset -= step) await sample(Math.max(0, offset));
+  return { contents, gap };
+})()`);
 
 async function reload(page: CdpSession) {
   await page.eval('window.beforeHistoryReload = true');
@@ -42,6 +81,12 @@ describe('Persistent web channel history', () => {
     await until('connected socket', () => api.connected);
   };
 
+  const waitForDisk = (channel: string, expected: (saved: CachedRows) => boolean = () => true) =>
+    until('committed history for ' + channel, async () => {
+      const saved = await cachedRows(browser.page, [api.viewerId, api.orgId, channel]);
+      return saved && expected(saved);
+    });
+
   it('reopens the same Chrome profile at the saved line before bootstrap and history, then repairs the offline interval', async () => {
     const records = api.data.get('design')!;
     records[59].content = Array.from({ length: 80 }, (_, i) => 'Long reply line ' + i).join('\n\n');
@@ -55,24 +100,30 @@ describe('Persistent web channel history', () => {
       const p = await anchor(browser.page);
       return p?.id === 'design-60' && p.y < -190;
     });
-    await Bun.sleep(1000); // Let normal scroll-idle writes finish while the page is still open.
     const saved = (await anchor(browser.page))!;
+    await until('committed reading position', () => committedAnchor(browser.page, [api.viewerId, api.orgId, 'design'], saved), 15000);
     await browser.reopen();
     records[62].content = 'Edited while the browser was closed';
     records.splice(63, 1);
     for (let i = 66; i <= 145; i++) records.push(message('design', i));
     api.unread.set('design', 80);
     api.reads.length = api.requests.length = 0;
+    api.startupRequests.length = 0;
+    const { identifier } = await browser.page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      window.sawEmptyHistory = false;
+      new MutationObserver(() => {
+        if (document.querySelector('[data-history-empty]')) window.sawEmptyHistory = true;
+      }).observe(document, { childList: true, subtree: true });
+    ` });
+    const permission = api.delay('/api/startup');
     const bootstrap = api.delay('/api/bootstrap');
     const history = api.delay('design');
     try {
       await navigate(browser.page, browser.url); // No hash. The last visited channel was not the default.
-      await until('saved text with both network responses blocked', () => has(browser.page, row('design-60')), 10000)
-        .catch(async error => {
-          const state = await browser.page.eval(`(async () => ({url:location.href, text:document.body.innerText.slice(-600),
-            databases:await indexedDB.databases(), hints:Object.keys(localStorage).filter(k=>k.includes('lastChannel')).map(k=>[k,localStorage.getItem(k)])}))()`);
-          throw new Error(error.message + ' ' + JSON.stringify({state, startup:api.startupRequests, requests:api.requests}), {cause:error});
-        });
+      await until('permission request for last visited channel', () => api.startupRequests.includes('design'), 15000);
+      assert.equal(await has(browser.page, row('design-60')), false, 'cached text waits for an access check');
+      permission();
+      await until('saved text with bootstrap and history still blocked', () => has(browser.page, row('design-60')));
       const sameLine = async () => {
         const p = await anchor(browser.page);
         return p?.id === saved.id && Math.abs(p.y - saved.y) <= 8;
@@ -85,27 +136,21 @@ describe('Persistent web channel history', () => {
       await until('next 80 messages counted below the saved line', async () =>
         (await textAt(browser.page, '[data-jump-to-latest]')).includes('80 new messages'));
       assert.ok(await sameLine(), 'the background refresh preserved the reading line');
+      assert.equal(await browser.page.eval('window.sawEmptyHistory'), false, 'reopening a populated channel never shows the empty state');
       assert.ok(!api.reads.some(read => read.ids.includes('design-145')), 'off-screen arrivals remain unread');
-      const contents = await browser.page.eval<Record<string, string>>(`(async () => {
-        const view = document.querySelector('[data-message-scroller]');
-        const seen = {};
-        view.dispatchEvent(new WheelEvent('wheel', {deltaY:-1, bubbles:true}));
-        for (let offset = 0; offset <= view.scrollHeight + view.clientHeight; offset += view.clientHeight / 2) {
-          view.scrollTop = offset;
-          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-          for (const el of view.querySelectorAll('[data-message-id]')) seen[el.dataset.messageId] = el.textContent;
-        }
-        return seen;
-      })()`);
+      const { contents } = await scanHistory(browser.page);
       assert.match(contents['design-63'] || '', /Edited while the browser was closed/);
       assert.equal(contents['design-64'], undefined);
       for (let n = 66; n <= 145; n++) assert.ok(contents['design-' + n], 'repaired row ' + n);
-    } finally { history(); bootstrap(); }
+    } finally {
+      permission(); history(); bootstrap();
+      await browser.page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    }
   }, 60000);
 
   it('restores on reload, keeps cached text on a failed refresh, and gives a channel/message link precedence', async () => {
     await open('general');
-    await Bun.sleep(600);
+    await waitForDisk('general');
     const hold = api.delay('general');
     try {
       await reload(browser.page);
@@ -127,7 +172,7 @@ describe('Persistent web channel history', () => {
       const secret = 'Private text in the original scope';
       api.data.get('design')![64].content = secret;
       await open('design');
-      await Bun.sleep(600);
+      await waitForDisk('design');
       await navigate(browser.page, 'about:blank');
       if (change === 'account') api.identity('second-reader', api.orgId);
       if (change === 'workspace') api.identity(api.viewerId, 'second-workspace');
@@ -151,6 +196,7 @@ describe('Persistent web channel history', () => {
         startup(); bootstrap();
         if (change === 'revoked channel') {
           await until('authorized fallback', () => has(browser.page, row('general-4')));
+          assert.equal(await browser.page.eval('window.seenPreviousBody'), false, 'no transient body after access was denied');
           // Regaining access must fetch fresh history after revocation purged this entry.
           api.denied.delete('design');
           await navigate(browser.page, 'about:blank');
@@ -167,6 +213,52 @@ describe('Persistent web channel history', () => {
       }
     }, 45000);
   }
+
+  it('hides a revoked channel in an already-open tab when another tab learns of the revocation', async () => {
+    await open('design');
+    await waitForDisk('design');
+    const peer = await browser.newTab();
+    try {
+      api.denied.add('design');
+      await navigate(peer.tab, browser.url + '#channel=design');
+      await until('peer discovered the revocation', () => has(peer.tab, row('general-4')));
+      await browser.page.send('Page.bringToFront');
+      await until('original tab switched away from the revoked channel', () => has(browser.page, row('general-4')));
+      assert.equal(await has(browser.page, row('design-65')), false);
+    } finally { await peer.close(); }
+  }, 45000);
+
+  it('shows a gap between a distant reading anchor and the latest page, then fills every missing row', async () => {
+    api.seed('design', 210);
+    await open('design');
+    const older = '[data-history-space] button';
+    for (let page = 0; page < 4; page++) {
+      await browser.page.eval(`document.querySelector('${older}').click()`);
+      await until('earlier page ' + page, () => api.requests.filter(r => r.before !== null).length === page + 1);
+      await until('older page finished', () => browser.page.eval(`!document.querySelector('${older}')?.disabled`));
+    }
+    await browser.page.eval(`(() => {
+      const view = document.querySelector('[data-message-scroller]');
+      view.dispatchEvent(new WheelEvent('wheel', {deltaY: -500,bubbles: true}));
+      view.scrollTop = 0;
+    })()`);
+    await until('reading at the start of the 210-row range', () => has(browser.page, row('design-1')));
+    await waitForDisk('design', saved => saved.anchor === 'design-1');
+    const hold = api.delay('design');
+    try {
+      await reload(browser.page);
+      await until('disk page at the old reading anchor', () => has(browser.page, row('design-1')));
+      const cached = await scanHistory(browser.page);
+      assert.equal(cached.gap, true);
+      assert.ok(cached.contents['design-210']);
+      assert.equal(cached.contents['design-110'], undefined, 'only the anchor and tail windows were retained');
+      hold();
+      await until('completed authoritative pagination', () => api.requests.filter(r => r.channel === 'design' && r.before !== null).length >= 8);
+      const synced = await scanHistory(browser.page);
+      assert.equal(synced.gap, false);
+      for (let n = 1; n <= 210; n++) assert.ok(synced.contents['design-' + n], 'missing row ' + n);
+    } finally { hold(); }
+  }, 60000);
 
   it('keeps network history usable when the browser refuses cache writes', async () => {
     const { identifier } = await browser.page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
@@ -207,10 +299,10 @@ describe('Persistent web channel history', () => {
       api.push('message.deleted', { id: 'general-2', channelId: 'general' }, first);
       await until('first tab applied both events', async () =>
         (await textAt(browser.page, row('general-4'))).includes('Finished in the first tab') && !(await has(browser.page, row('general-2'))));
-      await Bun.sleep(600);
+      await waitForDisk('general', saved => !saved.ids.includes('general-2'));
       api.push('message.created', message('general', 5), secondSocket);
       await until('second tab processed its distinct event', () => has(second.tab, row('general-5')));
-      await Bun.sleep(600);
+      await waitForDisk('general', saved => saved.ids.includes('general-5'));
     } finally { await second.close(); }
     const hold = api.delay('general');
     try {

@@ -23,6 +23,7 @@ export interface StoredPage extends HistoryPage {
 
 type RecordData = StoredPage & {
   revision: string;
+  deletedIds?: string[];
   dataAt: number;
   positionAt: number;
   touchedAt: number;
@@ -97,7 +98,6 @@ async function transaction<T>(mode: IDBTransactionMode, run: (rows: IDBObjectSto
   const done = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error ?? new Error('History storage transaction aborted'));
-    tx.onerror = () => reject(tx.error ?? new Error('History storage transaction failed'));
   });
   const [value] = await Promise.all([run(tx.objectStore(CHANNELS), tx.objectStore(EPOCHS)), done]);
   return value;
@@ -109,12 +109,19 @@ function revisionId() { return crypto.getRandomValues(new Uint32Array(4)).join('
 function channelKey(scope: HistoryScope, id: string) { return [scope.userId, scope.workspaceId, id]; }
 function prefixRange(prefix: string[]) { return IDBKeyRange.bound(prefix, [...prefix, []], false, true); }
 
+async function readRecord(rows: IDBObjectStore, key: string[]) {
+  const record = await result<RecordData | undefined>(rows.get(key));
+  if (!record || !Array.isArray(record.messages) || typeof record.revision !== 'string' ||
+    !record.messages.every(row => row?.channelId === key[2] && typeof row.id === 'string' && Number.isFinite(row.createdAt))) return;
+  return record;
+}
+
 export async function loadHistory(scope: HistoryScope, id: string): Promise<StoredHistory | undefined> {
   try {
     const key = channelKey(scope, id);
     return await transaction('readonly', async (rows, epochs) => {
       const [page, accountEpoch, channelEpoch] = await Promise.all([
-        result<RecordData | undefined>(rows.get(key)), result<string | undefined>(epochs.get([scope.userId])),
+        readRecord(rows, key), result<string | undefined>(epochs.get([scope.userId])),
         result<string | undefined>(epochs.get(key)),
       ]);
       return { page, ticket: { accountEpoch, channelEpoch, revision: page?.revision } };
@@ -134,14 +141,21 @@ async function evict(rows: IDBObjectStore, keep: string[], extra = 0) {
   for (const key of oldest.filter(key => !isSameKey(key, keep)).slice(0, excess)) rows.delete(key);
 }
 
-export const messageVersion = (row: HistoryPage['messages'][number]) =>
+const messageVersion = (row: ChatMessage) =>
   Math.max(row.createdAt, row.updatedAt ?? 0, row.card?.finishedAt ?? 0, row.card?.progress?.updatedAt ?? 0);
+
+export function newerMessage(candidate: ChatMessage, other: ChatMessage) {
+  const delta = messageVersion(candidate) - messageVersion(other);
+  if (delta !== 0) return delta > 0;
+  const terminal = (row: ChatMessage) => row.card && row.card.status !== 'running' && row.card.status !== 'waiting_approval';
+  return !!terminal(candidate) && !!other.card && !terminal(other);
+}
 
 function preserveNewerRows(candidate: StoredPage, previous: StoredPage) {
   const known = new Map(previous.messages.map(row => [row.id, row]));
   return candidate.messages.map(row => {
     const existing = known.get(row.id);
-    return existing && messageVersion(existing) > messageVersion(row) ? existing : row;
+    return existing && newerMessage(existing, row) ? existing : row;
   });
 }
 
@@ -155,20 +169,27 @@ function mergeConcurrentChanges(page: StoredPage, changes: ReadonlyMap<string, R
   for (const [id, { before, after }] of changes) {
     const known = rows.get(id);
     if (!after) rows.delete(id);
-    else if (known && messageVersion(after) > messageVersion(known)) rows.set(id, after);
+    else if (known && newerMessage(after, known)) rows.set(id, after);
     else if (!known && !before && (!page.messages[0] || after.createdAt >= page.messages[0].createdAt)) rows.set(id, after);
   }
   return { ...page, messages: [...rows.values()].sort((a, b) => a.createdAt - b.createdAt) };
 }
 
-export async function storeHistory(
-  scope: HistoryScope, id: string, previous: Ticket, page: StoredPage, dataAt: number, positionAt: number,
-  changes: ReadonlyMap<string, RowChange>, changedAt: number, accessedAt: number,
-): Promise<void> {
+interface HistoryWrite {
+  page: StoredPage;
+  dataAt: number;
+  positionAt: number;
+  changedAt: number;
+  accessedAt: number;
+  changes: ReadonlyMap<string, RowChange>;
+}
+
+export async function storeHistory(scope: HistoryScope, id: string, previous: Ticket, batch: HistoryWrite): Promise<void> {
+  const { page, dataAt, positionAt, changes, changedAt, accessedAt } = batch;
   const key = channelKey(scope, id);
   const write = () => transaction('readwrite', async (rows, epochs) => {
     const [old, accountEpoch, channelEpoch] = await Promise.all([
-      result<RecordData | undefined>(rows.get(key)), result(epochs.get([scope.userId])), result(epochs.get(key)),
+      readRecord(rows, key), result(epochs.get([scope.userId])), result(epochs.get(key)),
     ]);
     if (previous.accountEpoch !== accountEpoch || previous.channelEpoch !== channelEpoch) return;
     // Position updates from a stale tab carry its old message array. A writer
@@ -178,12 +199,17 @@ export async function storeHistory(
     if (old && previous.revision !== old.revision) {
       next = { ...next, messages: accepted ? preserveNewerRows(next, old) : preserveNewerRows(next, page) };
     }
+    // A delayed insertion may have been queued before a different tab
+    // received the deletion. Message IDs are never reused.
+    const deleted = new Set(old?.deletedIds);
+    for (const [id, change] of changes) if (!change.after) deleted.add(id);
+    if (deleted.size) next = { ...next, messages: next.messages.filter(row => !deleted.has(row.id)) };
     const usePosition = !old || (positionAt >= old.positionAt &&
       (!page.position?.anchor || next.messages.some(row => row.id === page.position?.anchor?.id)));
     const revision = revisionId();
     const record: RecordData = {
       ...compactHistory({ ...next, position: usePosition ? page.position : old.position }),
-      revision, dataAt: Math.max(dataAt, changedAt, old?.dataAt ?? 0),
+      revision, deletedIds: [...deleted].slice(-500), dataAt: Math.max(dataAt, changedAt, old?.dataAt ?? 0),
       positionAt: usePosition ? positionAt : old.positionAt, touchedAt: Math.max(accessedAt, old?.touchedAt ?? 0),
     };
     await result(rows.put(record, key));

@@ -1,5 +1,5 @@
 import type { ChatMessage } from './types';
-import { compactHistory, deleteHistory, historyTimestamp, loadHistory, messageVersion, pruneHistory,
+import { compactHistory, deleteHistory, historyTimestamp, loadHistory, newerMessage, pruneHistory,
   storeHistory, type HistoryScope, type RowChange, type StoredHistory } from './channel-history-storage';
 import type { ReadingPosition, TimelineReadingState } from './timeline-reading';
 
@@ -28,7 +28,7 @@ const MAX_INACTIVE_ROWS = 3_000;
 // The server sends thread summaries, pin state and reactions separately from
 // message edits. A newer edit replaces only fields owned by the message.
 export function applyMessageEdit(row: ChatMessage, edit: ChatMessage): ChatMessage {
-  if (row.id !== edit.id || messageVersion(edit) < messageVersion(row)) return row;
+  if (row.id !== edit.id || newerMessage(row, edit)) return row;
   return { ...row, ...edit, pinned: row.pinned, reactions: row.reactions,
     replyCount: row.replyCount, unreadReplyCount: row.unreadReplyCount, replyPreviews: row.replyPreviews };
 }
@@ -87,7 +87,7 @@ export class ChannelHistory {
     return this.preparing ??= storage.load().then(disk => {
       const changes = this.beforeRestore ?? [];
       this.beforeRestore = undefined;
-      if (this.revoked) return;
+      if (this.revoked || this.storage !== storage) return;
       if (!disk) {
         this.storage = undefined;
         this.changes.clear();
@@ -136,7 +136,7 @@ export class ChannelHistory {
     this.changedAt = 0;
     const page = compactHistory({ ...this.state, position: this.position });
     this.writes = this.writes.then(() => {
-      if (!this.revoked) return storeHistory(scope, id, ticket, page, dataAt, positionAt, changes, changedAt, accessedAt);
+      if (!this.revoked) return storeHistory(scope, id, ticket, { page, dataAt, positionAt, changes, changedAt, accessedAt });
     });
     return this.writes;
   }
@@ -145,6 +145,12 @@ export class ChannelHistory {
     this.revoked = true;
     clearTimeout(this.saveTimer);
     this.cancel();
+    this.disk = undefined;
+    this.position = undefined;
+    this.beforeRestore = undefined;
+    this.changes.clear();
+    this.publish({ messages: [], hasPage: false, restored: false, status: 'loading', loadingMore: false,
+      hasMore: false, nextCursor: null, nextCursorId: undefined, gapBeforeId: undefined });
   }
 
   snapshot = () => this.state;
@@ -172,6 +178,7 @@ export class ChannelHistory {
   }
 
   mutate(change: Mutation) {
+    if (this.revoked) return;
     // A row may exist in the pending HTTP page but not yet in the local list.
     this.pending?.changes.push(change);
     this.beforeRestore?.push(change);
@@ -193,6 +200,7 @@ export class ChannelHistory {
   }
 
   async refresh(read: ReadPage) {
+    if (this.revoked) return;
     if (this.pending) {
       const paging = this.state.loadingMore;
       if (!paging) return this.pending.done;
@@ -206,6 +214,7 @@ export class ChannelHistory {
   }
 
   async older(read: ReadPage) {
+    if (this.revoked) return;
     if (this.pending) {
       if (this.state.loadingMore) return this.pending.done;
       const generation = this.generation;
@@ -229,10 +238,16 @@ export class ChannelHistory {
       try {
         let page = await read(older ? this.state : undefined, controller.signal);
         if (opening && this.beforeRestore) {
-          // A blocked or slow database must never hold up an available online page.
+          // Delay an available network result only briefly. If storage is
+          // wedged, leave the last on-disk position untouched for a later visit.
           let timer: ReturnType<typeof setTimeout> | undefined;
-          await Promise.race([opening, new Promise<void>(resolve => { timer = setTimeout(resolve, 120); })]);
+          await Promise.race([opening, new Promise<void>(resolve => { timer = setTimeout(resolve, 750); })]);
           clearTimeout(timer);
+          if (this.beforeRestore && !controller.signal.aborted) {
+            this.storage = undefined;
+            this.beforeRestore = undefined;
+            this.changes.clear();
+          }
         }
         if (controller.signal.aborted) return;
         const before = !initial.hasPage && this.state.restored ? this.state : initial;
@@ -267,13 +282,21 @@ export class ChannelHistory {
           const known = new Map(before.messages.map(row => [row.id, row]));
           rows = rows.map(row => {
             const local = known.get(row.id);
-            return local && messageVersion(local) > messageVersion(row) ? applyMessageEdit(row, local) : row;
+            return local && newerMessage(local, row) ? applyMessageEdit(row, local) : row;
           });
         }
         for (const change of changes) rows = change(rows);
         if (!older) {
           this.checkedAt = Date.now();
           this.dataAt = startedAt;
+          // A full reconcile also establishes tombstones for edits/deletes
+          // missed offline when the authoritative range no longer has a row.
+          if (before.hasPage && this.storage) {
+            const kept = new Set(rows.map(row => row.id));
+            for (const prior of before.messages) {
+              if (!kept.has(prior.id)) this.changes.set(prior.id, { before: prior });
+            }
+          }
         }
         this.publish({ messages: rows, hasPage: true, status: 'ready', hasMore: page.hasMore,
           nextCursor: page.nextCursor, nextCursorId: page.nextCursorId, loadingMore: false,

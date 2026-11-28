@@ -132,3 +132,12 @@ test('disk retention preserves the original pagination boundary of a small or em
   assert.equal(empty.hasMore, false);
   assert.equal(empty.nextCursor, null);
 });
+
+test('a network snapshot cannot revert a completed card when timestamps tie', async () => {
+  const item = { ...row(1), updatedAt: 20 };
+  const a = new ChannelHistoryCache().open('a');
+  await a.refresh(async () => page([{ ...item, card: { title: 'run', status: 'completed', finishedAt: 20 } }]));
+  a.invalidate();
+  await a.refresh(async () => page([{ ...item, card: { title: 'run', status: 'running' } }]));
+  assert.equal(a.snapshot().messages[0].card?.status, 'completed');
+});

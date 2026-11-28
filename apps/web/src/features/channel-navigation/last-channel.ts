@@ -1,6 +1,6 @@
 // IDs are navigation hints. The server must confirm visibility before loading the conversation.
 function prefix(userId: string) {
-  return 'bubai.lastChannel.' + encodeURIComponent(userId) + '.';
+  return 'bubai.lastChannel.' + encodeURIComponent(userId) + ':';
 }
 
 export function lastChannelId(userId: string, workspaceId: string) {

@@ -56,7 +56,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [loadedOrgsForUserId, setLoadedOrgsForUserId] = useState<string | null>(null);
   const [orgRevision, setOrgRevision] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
-  const [sessionExpired, setSessionExpired] = useState(false);
+  const [expiredScope, setExpiredScope] = useState<{
+    userId: string; organizationId: string | null; channelId: string | null;
+  } | null>(null);
+  const [workspaceGeneration, setWorkspaceGeneration] = useState(0);
   const [inviteId, setInviteId] = useState<string | null>(() => parseInviteIdFromLocation());
   const [deviceRouteActive, setDeviceRouteActive] = useState<boolean>(
     () => parseDeviceRouteFromLocation().active,
@@ -101,9 +104,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
       }
     : null;
 
-  const activeOrgId =
+  const userIdRef = useRef(user?.id);
+  userIdRef.current = user?.id;
+  const viewerOrganizations = useMemo(() =>
+    user && user.id === loadedOrgsForUserId ? organizations : [], [user?.id, loadedOrgsForUserId, organizations]);
+
+  const sessionOrgId =
     (sessionData?.session as { activeOrganizationId?: string | null } | undefined)
       ?.activeOrganizationId ?? null;
+  const sessionExpired = Boolean(expiredScope && expiredScope.userId === user?.id);
+  // A renewed session starts without a workspace. Keep the old composer mounted
+  // behind the lock screen until the workspace and channel are reauthorized.
+  const activeOrgId = sessionExpired ? expiredScope!.organizationId : sessionOrgId;
 
   const refreshOrganizations = useCallback(async () => {
     if (!user) {
@@ -114,6 +126,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     const targetUserId = user.id;
     try {
       const res = await authClient.organization.list();
+      if (userIdRef.current !== targetUserId) return;
       const list = Array.isArray(res.data) ? (res.data as AuthOrgSummary[]) : [];
       setOrganizations(list);
       // Auto-activate first organization if user has orgs but none is active yet
@@ -122,9 +135,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
         await refetchSession();
       }
     } catch {
-      setOrganizations([]);
+      if (userIdRef.current === targetUserId) setOrganizations([]);
     } finally {
-      setLoadedOrgsForUserId(targetUserId);
+      if (userIdRef.current === targetUserId) setLoadedOrgsForUserId(targetUserId);
     }
   }, [user, activeOrgId, refetchSession]);
 
@@ -136,16 +149,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   // Listen for 401 unauthorized events mid-session (ported from Buzz LaunchSignIn)
   useEffect(() => {
-    if (!instanceInfo?.authRequired) return;
+    if (!instanceInfo?.authRequired || !user) return;
     const onUnauthorized = () => {
       if (document.activeElement instanceof HTMLElement) {
         savedFocusRef.current = document.activeElement;
       }
-      setSessionExpired(true);
+      setExpiredScope(scope => scope?.userId === user.id ? scope : {
+        userId: user.id, organizationId: activeOrgId,
+        channelId: new URLSearchParams(window.location.hash.slice(1)).get('channel'),
+      });
     };
     window.addEventListener('bubai:unauthorized', onUnauthorized);
     return () => window.removeEventListener('bubai:unauthorized', onUnauthorized);
-  }, [instanceInfo?.authRequired]);
+  }, [instanceInfo?.authRequired, user?.id, activeOrgId]);
 
   const switchOrganization = useCallback(
     async (orgId: string) => {
@@ -161,7 +177,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [refetchSession]);
 
   const signOut = useCallback(async () => {
-    setSessionExpired(false);
+    setExpiredScope(null);
     setAuthFormMode('otp');
     setSigningOut(true);
     try {
@@ -177,21 +193,43 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
   }, [refetchSession, user?.id]);
 
-  const activeOrg = useMemo(() => {
-    if (organizations.length === 0) return null;
-    if (activeOrgId) {
-      const found = organizations.find((o) => o.id === activeOrgId);
-      if (found) return found;
+  const resumeWorkspace = async () => {
+    if (!expiredScope) return;
+    const session = await authClient.getSession();
+    if (!session.data?.user) return;
+    let channelStillAllowed = false;
+    try {
+      if (session.data.user.id === expiredScope.userId && expiredScope.organizationId) {
+        const result = await authClient.organization.setActive({ organizationId: expiredScope.organizationId });
+        if (!result.error && expiredScope.channelId) {
+          const query = new URLSearchParams({ channelId: expiredScope.channelId });
+          const response = await fetch(`${AUTH_SERVER_HTTP}/api/startup?${query}`, { credentials: 'include' });
+          const grant = response.ok ? await response.json() : null;
+          channelStillAllowed = grant?.userId === expiredScope.userId &&
+            grant.organizationId === expiredScope.organizationId && grant.channel?.id === expiredScope.channelId;
+        }
+      }
+    } finally {
+      // If membership was removed (or cannot be checked), start a new
+      // workspace tree. Its normal startup gate will select an allowed channel.
+      if (!channelStillAllowed) setWorkspaceGeneration(generation => generation + 1);
+      await refetchSession();
+      setExpiredScope(null);
+      setOrgRevision(revision => revision + 1);
+      if (savedFocusRef.current?.isConnected) savedFocusRef.current.focus();
     }
-    return organizations[0] ?? null;
-  }, [organizations, activeOrgId]);
+  };
+
+  const activeOrg = useMemo(() => activeOrgId
+    ? viewerOrganizations.find(org => org.id === activeOrgId) ?? null
+    : viewerOrganizations[0] ?? null, [viewerOrganizations, activeOrgId]);
 
   const contextValue = useMemo<AuthContextValue>(
     () => ({
       authRequired: Boolean(instanceInfo?.authRequired),
       emailAndPasswordEnabled: Boolean(instanceInfo?.emailAndPasswordEnabled),
       user,
-      organizations,
+      organizations: viewerOrganizations,
       activeOrg,
       activeOrganizationId: activeOrgId,
       orgRevision,
@@ -204,7 +242,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       instanceInfo?.authRequired,
       instanceInfo?.emailAndPasswordEnabled,
       user,
-      organizations,
+      viewerOrganizations,
       activeOrg,
       activeOrgId,
       orgRevision,
@@ -342,20 +380,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
         <SessionExpiredOverlay
           emailAndPasswordEnabled={instanceInfo.emailAndPasswordEnabled}
           lockedEmail={user.email}
-          onAuthenticated={() => {
-            setSessionExpired(false);
-            void refetchSession();
-            setOrgRevision((r) => r + 1);
-            queueMicrotask(() => {
-              if (savedFocusRef.current?.isConnected) {
-                savedFocusRef.current.focus();
-              }
-            });
-          }}
+          onAuthenticated={() => { void resumeWorkspace(); }}
           onSwitchAccount={() => void signOut()}
         />
       )}
       <div
+        key={workspaceGeneration}
         className="contents"
         inert={sessionExpired}
         style={sessionExpired ? { visibility: 'hidden' } : undefined}

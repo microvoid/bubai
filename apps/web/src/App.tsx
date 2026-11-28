@@ -593,6 +593,8 @@ function Workspace() {
   const currentUserId = auth.user?.id || (auth.authRequired ? '' : 'u-owner');
   const workspaceId = auth.activeOrganizationId || '@instance';
   const [sidebarReady, setSidebarReady] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState('');
+  const [startupAttempt, setStartupAttempt] = useState(0);
   const [resolvingLink, setResolvingLink] = useState(() => new URLSearchParams(location.hash.slice(1)).has('message'));
   const currentUserIdRef = useRef(currentUserId);
   currentUserIdRef.current = currentUserId;
@@ -855,6 +857,7 @@ function Workspace() {
     const controller = new AbortController();
     const { signal } = controller;
     const hash = new URLSearchParams(window.location.hash.slice(1));
+    setWorkspaceError('');
     const linkedMessage = hash.get('message');
     const preferred = hash.get('channel') || (currentUserId && lastChannelId(currentUserId, workspaceId));
     const initialNavigation = jumpSequence.current;
@@ -874,6 +877,7 @@ function Workspace() {
     };
     const denyScope = () => {
       scopeDenied = true;
+      setWorkspaceError('Access to this workspace could not be confirmed.');
       setResolvingLink(false);
       void historyCache.prune([]);
       setActiveChannelId('');
@@ -949,9 +953,9 @@ function Workspace() {
           data.channels.find(ch => !ch.archived) || data.channels[0];
         setActiveChannelId(active => data.channels.some(ch => ch.id === active) ? active : fallback?.id || '');
         focusLink();
-      }).catch(error => { if (!signal.aborted) console.error(error); });
+      }).catch(() => { if (!signal.aborted) setWorkspaceError('Could not load the channel list.'); });
     return () => controller.abort();
-  }, [currentUserId, workspaceId, auth.activeOrganizationId, auth.orgRevision, historyCache, revokeChannel]);
+  }, [currentUserId, workspaceId, auth.activeOrganizationId, auth.orgRevision, historyCache, revokeChannel, startupAttempt]);
 
   useEffect(() => {
     if (!activeChannelId) return;
@@ -3440,6 +3444,12 @@ function Workspace() {
                     </div>
                   )}
                 />
+                {workspaceError && (
+                  <div className={workspaceStyles.navigationError} role="status">
+                    <span>{workspaceError}</span>
+                    <Button variant="outline" size="sm" onClick={() => setStartupAttempt(n => n + 1)}>Retry</Button>
+                  </div>
+                )}
                 {navigationError && (
                   <div className={workspaceStyles.navigationError} role="alert">
                     <span>{navigationError}</span>

@@ -241,8 +241,17 @@ async function channelRecipients(channel: ChannelRow) {
     : !AUTH_REQUIRED || !ws.data.organizationId);
   if (channel.visibility !== 'private' && channel.kind !== 'dm') return scoped;
   const ids = [...new Set(scoped.map(ws => ws.data.userId).filter((id): id is string => Boolean(id)))];
-  const admitted = new Set(await Promise.all(ids.map(async id =>
-    await canReadChannel(channel, id) ? id : undefined)));
+  if (!ids.length) return [];
+  const userId = authSchema.user.id;
+  const audience = await db.select({ id: userId }).from(authSchema.user)
+    .where(and(inArray(userId, ids), sql`EXISTS (
+      SELECT 1 FROM ${channels} WHERE ${channels.id} = ${channel.id}
+      AND ${channelAccessCondition(userId)}
+    )`, AUTH_REQUIRED && channel.organizationId ? sql`EXISTS (
+      SELECT 1 FROM ${authSchema.member} WHERE ${authSchema.member.userId} = ${userId}
+      AND ${authSchema.member.organizationId} = ${channel.organizationId}
+    )` : undefined));
+  const admitted = new Set(audience.map(row => row.id));
   return scoped.filter(ws => ws.data.userId && admitted.has(ws.data.userId));
 }
 

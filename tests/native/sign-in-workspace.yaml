@@ -27,7 +27,7 @@ appId: com.bubai.app.dev
 - runFlow:
     when:
       visible:
-        id: channel-row-general
+        id: workspace-more
     commands:
       - tapOn:
           id: workspace-more
@@ -52,5 +52,5 @@ appId: com.bubai.app.dev
     optional: true
 - extendedWaitUntil:
     visible:
-      id: channel-row-general
+      id: workspace-more
     timeout: 15000

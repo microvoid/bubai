@@ -12,10 +12,12 @@ import type {
   BotTurnRequestedEvent,
   Channel,
   ChannelMemberRow,
+  ChannelCanvas,
   ChatMessage,
   InstanceInfo,
   MessageAttachment,
   MessageCardStatus,
+  MessageReminder,
   Participant,
   ServerWsEvent,
   SoloDirectory,
@@ -177,6 +179,20 @@ export class BubaiClient {
 
   getActivity(userId: string): Promise<{ items: ActivityItem[] }> {
     return this.requestJson(`/api/activity?userId=${encodeURIComponent(userId)}`);
+  }
+
+  listMessageReminders(userId: string): Promise<{ reminders: MessageReminder[] }> {
+    return this.requestJson('/api/reminders?userId=' + encodeURIComponent(userId));
+  }
+
+  setMessageReminder(channelId: string, messageId: string, dueAt: number, userId: string): Promise<{ ok: boolean }> {
+    return this.requestJson('/api/reminders/' + encodeURIComponent(messageId) + '?userId=' + encodeURIComponent(userId), {
+      method: 'PUT', body: JSON.stringify({ channelId, dueAt }),
+    });
+  }
+
+  clearMessageReminder(messageId: string, userId: string): Promise<{ ok: boolean }> {
+    return this.requestJson('/api/reminders/' + encodeURIComponent(messageId) + '?userId=' + encodeURIComponent(userId), { method: 'DELETE' });
   }
 
   updateChannelSettings(channelId: string, input: { userId: string; name?: string; topic?: string; replyMode?: string }): Promise<{ channel: Channel }> {
@@ -352,6 +368,22 @@ export class BubaiClient {
     return this.requestJson(`/api/messages/${encodeURIComponent(messageId)}/reactions`, {
       method: 'POST',
       body: JSON.stringify({ emoji, userId }),
+    });
+  }
+
+  setChannelPin(channelId: string, userId: string, pinned: boolean): Promise<{ pinned: boolean }> {
+    return this.requestJson(`/api/channels/${encodeURIComponent(channelId)}/pin`, {
+      method: 'PUT', body: JSON.stringify({ userId, pinned }),
+    });
+  }
+
+  getChannelCanvas(channelId: string, userId: string): Promise<ChannelCanvas> {
+    return this.requestJson(`/api/channels/${encodeURIComponent(channelId)}/canvas?userId=${encodeURIComponent(userId)}`);
+  }
+
+  saveChannelCanvas(channelId: string, userId: string, content: string, revision: number): Promise<ChannelCanvas> {
+    return this.requestJson(`/api/channels/${encodeURIComponent(channelId)}/canvas`, {
+      method: 'PUT', body: JSON.stringify({ userId, content, revision }),
     });
   }
 

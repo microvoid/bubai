@@ -241,8 +241,13 @@ test('mobile pins belong to a viewer and channel members share a versioned Markd
 
 test('message reminders upsert by owner and message, survive SDK restart and resolve replies', async () => {
   const { channel } = await client.createChannel({ name: 'reminder-review', userId });
-  const socket = client.connectWebSocket({userId, heartbeatMs: 200, onEvent: () => {}});
+  let connected = false;
+  const socket = client.connectWebSocket({
+    userId, heartbeatMs: 200, onEvent: () => {},
+    onStateChange: state => { connected = state === 'open'; },
+  });
   try {
+    await until(() => connected);
     const root = crypto.randomUUID(), reply = crypto.randomUUID();
     await socket.sendMessage({ channelId: channel.id, messageId: root, senderId: userId, content: 'Root' });
     await socket.sendMessage({ channelId: channel.id, messageId: reply, senderId: userId, threadId: root, content: 'Check receipts' });

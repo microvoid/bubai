@@ -240,7 +240,7 @@ function WorkspaceMessages() {
         client.openDm({ userId: currentUserId, targetId: p.id, targetRole: p.role, targetName: p.name }),
       );
   }
-  function row(ch: Channel, beforeOpen?: () => void) {
+  function conversationLabel(ch: Channel) {
     const keys = ch.dmKey?.split('|') ?? [];
     const person =
       ch.kind === 'dm'
@@ -249,6 +249,10 @@ function WorkspaceMessages() {
           )
         : undefined;
     const label = person?.name || (ch.kind === 'dm' ? ch.topic || ch.name : ch.name);
+    return { person, label };
+  }
+  function row(ch: Channel, beforeOpen?: () => void) {
+    const { person, label } = conversationLabel(ch);
     return (
       <Pressable
         key={ch.id}
@@ -320,6 +324,18 @@ function WorkspaceMessages() {
             <Text style={{ color: colors.onSurfaceVariant }}>{error} · 点击切换服务器</Text>
           </Pressable>
         )}
+        {visible.some(ch => ch.pinned) && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'space-around' }}>
+          {visible.filter(ch => ch.pinned).map(ch => {
+            const { label, person } = conversationLabel(ch);
+            return <Pressable key={ch.id} accessibilityRole="button" accessibilityLabel={'置顶会话，' + label}
+              onPress={() => router.push({ pathname: '/channel/[id]', params: { id: ch.id } })}
+              onLongPress={() => router.push({ pathname: '/channel/details/[id]', params: { id: ch.id } })}
+              style={{ width: '31%', alignItems: 'center', gap: 6, paddingVertical: 8 }}>
+              <BuzzAvatar size={46} name={label} uri={person?.avatarUrl} isAgent={person?.role === 'agent'} />
+              <Text numberOfLines={2} style={{ fontSize: 12, color: colors.onSurfaceVariant, textAlign: 'center' }}>{label}</Text>
+            </Pressable>;
+          })}
+        </View>}
         {(filter === 'all' || solo.length > 0) && (
           <HomeSection
             scope={displayKey}

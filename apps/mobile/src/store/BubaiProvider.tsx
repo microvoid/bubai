@@ -541,7 +541,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     const worker = drainOutbox({
       entries: () => readOutbox(outboxKey),
       checkpoint: (id, patch) => updateEntry(outboxKey, id, patch),
-      upload: file => uploadStaged(client, file),
+      upload: (file, channelId) => uploadStaged(client, file, channelId),
       transmit: payload => socket.sendMessage({ ...payload, senderId: currentUserId }),
       settle: (item, delivery) => {
         const key = JSON.stringify(['timeline', serverUrl, currentUserId, activeOrgId, item.channelId, item.threadId ?? null]);

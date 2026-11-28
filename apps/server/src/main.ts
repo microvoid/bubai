@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { Hono } from 'hono';
 import { soloRoutes } from './solo';
+import { reminderRoutes } from './message-reminders';
 import { cors } from 'hono/cors';
 import type { ServerWebSocket } from 'bun';
 import {
@@ -80,6 +81,8 @@ import {
   selectAgentReplyTargets,
 } from './agent-mentions';
 
+import { archiveExpiredChannels } from './temporary-channels';
+import { channelCanvas } from './channel-canvas';
 import { channelAccessCondition } from './channel-access';
 import { acknowledgeVisibleRoots, messageActivityAt, unreadRootCondition, type VisibleRoot } from './visible-reads';
 
@@ -181,7 +184,7 @@ const gatewayAdapter = new BotGatewayAdapter({
       .from(messages)
       .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)))
       .limit(1);
-    if (row && row.senderAgentId === botId) {
+    if (row && row.senderAgentId === botId && await isBotChannelMember(row.channelId, botId)) {
       await applyMessageProgress(row, progress);
     }
   },
@@ -189,7 +192,7 @@ const gatewayAdapter = new BotGatewayAdapter({
     if (!MESSAGE_ID_PATTERN.test(messageId)) return;
     const row = await findBotTurnMessage(messageId);
     if (!row || row.senderAgentId !== botId) return;
-    await settleBotTurn(row, { content, status: status ?? 'completed', adapterMeta });
+    await settleBotTurn(row, { content, status: status ?? 'completed', adapterMeta }, { requireChannelMembership: true });
   },
 });
 const dispatcher = new AgentDispatcher({
@@ -513,10 +516,9 @@ async function buildAgentDetail(
           .limit(8)
       : [];
 
-  const allChannelMap = new Map(allChannels.map((c) => [c.id, c]));
   const visibleBindings = bindingRows.filter((b) => visibleChannelMap.has(b.channelId));
   const bindingByChannel = new Map(visibleBindings.map((b) => [b.channelId, b]));
-  const bindingBySession = new Map(bindingRows.map((b) => [b.sessionId, b]));
+  const bindingBySession = new Map(visibleBindings.map((b) => [b.sessionId, b]));
 
   const joinedChannels = memberRows
     .map((m) => {
@@ -535,19 +537,11 @@ async function buildAgentDetail(
     .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
   const boundSessionIds = new Set(visibleBindings.map((b) => b.sessionId));
-  const hiddenDmSessionIds = new Set(
-    bindingRows
-      .filter((b) => {
-        const ch = allChannelMap.get(b.channelId);
-        return ch && !visibleChannelMap.has(ch.id);
-      })
-      .map((b) => b.sessionId)
-  );
+  const bindingAccess = await sessionChannelAccess(db, [...boundSessionIds], organizationId, viewerUserId);
   const agentSessions = allSessions
     .filter(
       (s) =>
-        !hiddenDmSessionIds.has(s.sessionId) &&
-        (s.larkAppId === agentId || boundSessionIds.has(s.sessionId))
+        s.larkAppId === agentId || boundSessionIds.has(s.sessionId)
     )
     .map((s) => {
       const binding = bindingBySession.get(s.sessionId);
@@ -564,7 +558,7 @@ async function buildAgentDetail(
   // Include bound sessions that might not be in live allSessions yet (e.g. closed/offline)
   const seenSessionIds = new Set(agentSessions.map((s) => s.sessionId));
   for (const b of visibleBindings) {
-    if (!seenSessionIds.has(b.sessionId)) {
+    if (!seenSessionIds.has(b.sessionId) && bindingAccess.get(b.sessionId)) {
       const ch = visibleChannelMap.get(b.channelId);
       agentSessions.push({
         sessionId: b.sessionId,
@@ -657,7 +651,7 @@ async function channelForHistory(channelId: string | undefined, userId: string, 
   return row;
 }
 
-function channelMetadata(ch: typeof channels.$inferSelect, read?: typeof channelReads.$inferSelect | null) {
+function channelInfo(ch: ChannelRow) {
   return {
     id: ch.id,
     name: ch.soloTitle || ch.name,
@@ -673,12 +667,19 @@ function channelMetadata(ch: typeof channels.$inferSelect, read?: typeof channel
     organizationId: ch.organizationId || undefined,
     soloAgentId: ch.soloAgentId || undefined,
     soloWorkspaceId: ch.soloWorkspaceId || undefined,
+    createdAt: ch.createdAt.getTime(),
+  };
+}
+
+function channelMetadata(ch: ChannelRow, read?: typeof channelReads.$inferSelect | null) {
+  return {
+    ...channelInfo(ch),
     lastReadAt: read?.lastReadAt.getTime(),
     muted: Boolean(read?.muted),
     markedUnread: Boolean(read?.markedUnread),
     starred: Boolean(read?.starred),
+    pinned: Boolean(read?.pinned),
     groupId: read?.groupId || undefined,
-    createdAt: ch.createdAt.getTime(),
   };
 }
 
@@ -1521,6 +1522,7 @@ type AppEnv = {
   Variables: {
     authUserId: string | null;
     authOrgId: string | null;
+    uploadTurnChannelId: string | undefined;
   };
 };
 
@@ -1579,6 +1581,7 @@ app.use('/api/*', async (c, next) => {
     }
     c.set('authUserId', null);
     c.set('authOrgId', org ?? null);
+    c.set('uploadTurnChannelId', turn.channelId);
     return next();
   }
 
@@ -1679,6 +1682,8 @@ app.get('/api/startup', async (c) => {
   const row = await channelForHistory(c.req.query('channelId'), userId, organizationId);
   return c.json({ userId, organizationId, channel: row ? channelMetadata(row.channel, row.read) : null });
 });
+
+app.route('/api/reminders', reminderRoutes(db, hasWorkspaceAccess));
 
 app.route('/api/solo', soloRoutes(
   db,
@@ -1988,6 +1993,30 @@ app.get('/api/search', async (c) => {
   });
 });
 
+app.put('/api/channels/:channelId/pin', async c => {
+  const channelId = c.req.param('channelId');
+  const body = await c.req.json<{ userId?: string; pinned: boolean }>();
+  if (typeof body.pinned !== 'boolean') return c.json({ error: 'Expected a pin setting' }, 400);
+  const userId = getRequestUserId(c, body.userId);
+  await db.insert(channelReads).values({ channelId, userId, pinned: body.pinned })
+    .onConflictDoUpdate({ target: [channelReads.channelId, channelReads.userId], set: { pinned: body.pinned } });
+  return c.json({ pinned: body.pinned });
+});
+
+app.get('/api/channels/:channelId/canvas', async c => {
+  const result = await channelCanvas(db, c.req.param('channelId'), getRequestUserId(c, c.req.query('userId')));
+  return c.json(result.body, result.status);
+});
+
+app.put('/api/channels/:channelId/canvas', async c => {
+  const body = await c.req.json<{ userId?: string; revision: number; content: string }>();
+  if (!Number.isSafeInteger(body.revision) || body.revision < 0 || typeof body.content !== 'string') {
+    return c.json({ error: 'Invalid canvas revision or content' }, 400);
+  }
+  const result = await channelCanvas(db, c.req.param('channelId'), getRequestUserId(c, body.userId), body);
+  return c.json(result.body, result.status);
+});
+
 /** Pinned Messages (agentes-chat pins) */
 app.get('/api/channels/:channelId/pins', async (c) => {
   const channelId = c.req.param('channelId');
@@ -2097,12 +2126,23 @@ app.post('/api/uploads', async (c) => {
   if (!(file instanceof File)) {
     return c.json({ error: 'Missing file field' }, 400);
   }
+  const turnChannelId = c.get('uploadTurnChannelId');
+  const channelId = turnChannelId ?? form.get('channelId');
+  let privateChannelId: string | null = null;
+  if (channelId) {
+    if (typeof channelId !== 'string' || !MESSAGE_ID_PATTERN.test(channelId)) return c.json({ error: 'Invalid channel' }, 400);
+    const [channel] = await db.select().from(channels).where(eq(channels.id, channelId)).limit(1);
+    if (!channel || (!turnChannelId && (!channelBelongsToOrg(channel, c.get('authOrgId')) ||
+        !(await hasWorkspaceAccess(getRequestUserId(c), c.get('authOrgId'))) ||
+        !(await canReadChannel(channel, getRequestUserId(c)))))) return c.json({ error: 'Channel not found' }, 404);
+    if (channel.kind === 'dm' || channel.visibility === 'private') privateChannelId = channel.id;
+  }
   const id = randomUUID();
   const safeName = file.name.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_').slice(0, 120);
   const storedName = `${id}-${safeName}`;
   const mimeType = file.type || 'application/octet-stream';
   const bytes = await file.arrayBuffer();
-  const { url } = await uploadStorage.put(storedName, bytes, mimeType);
+  const { url } = await uploadStorage.put(storedName, bytes, mimeType, Boolean(channelId && !privateChannelId));
 
   await db
     .insert(uploads)
@@ -2110,6 +2150,7 @@ app.post('/api/uploads', async (c) => {
       storedName,
       organizationId: c.get('authOrgId'),
       uploadedByUserId: c.get('authUserId'),
+      privateChannelId,
       mimeType,
     })
     .onConflictDoNothing();
@@ -2161,30 +2202,29 @@ app.get('/api/uploads/:filename', async (c) => {
   const authOrgId = c.get('authOrgId');
   const authUserId = c.get('authUserId');
   let sharedAvatarType: string | undefined;
-  if (authOrgId) {
-    const [meta] = await db
-      .select()
-      .from(uploads)
-      .where(eq(uploads.storedName, filename))
-      .limit(1);
-    if (
-      meta?.organizationId &&
-      meta.organizationId !== authOrgId &&
-      meta.uploadedByUserId !== authUserId
-    ) {
-      const imageType = meta.mimeType;
-      if (!authUserId || !meta.uploadedByUserId || !imageType?.startsWith('image/') ||
-          !await canReadMemberAvatar(authOrgId, authUserId, meta.uploadedByUserId, filename) ||
-          !await hasRasterSignature(filename, imageType)) {
-        return c.json({ error: 'Forbidden' }, 403);
-      }
-      sharedAvatarType = imageType;
+  const [meta] = await db.select().from(uploads).where(eq(uploads.storedName, filename)).limit(1);
+  if (meta?.privateChannelId) {
+    if (c.get('uploadTurnChannelId') !== meta.privateChannelId) {
+      const [channel] = await db.select().from(channels).where(eq(channels.id, meta.privateChannelId)).limit(1);
+      const viewerId = getRequestUserId(c);
+      if (!channel || !channelBelongsToOrg(channel, authOrgId) || !(await hasWorkspaceAccess(viewerId, authOrgId)) ||
+          !(await canReadChannel(channel, viewerId))) return c.json({ error: 'Forbidden' }, 403);
     }
+  } else if (meta?.organizationId && meta.organizationId !== authOrgId &&
+      (!authUserId || meta.uploadedByUserId !== authUserId)) {
+    const imageType = meta.mimeType;
+    if (!authOrgId || !authUserId || !meta.uploadedByUserId || !imageType?.startsWith('image/') ||
+        !await canReadMemberAvatar(authOrgId, authUserId, meta.uploadedByUserId, filename) ||
+        !await hasRasterSignature(filename, imageType)) {
+      return c.json({ error: 'Forbidden' }, 403);
+    }
+    sharedAvatarType = imageType;
   }
   const res = await uploadStorage.get(filename, c.req.header('Range'));
   if (!res) {
     return c.json({ error: 'File not found' }, 404);
   }
+  if (AUTH_REQUIRED || meta?.privateChannelId) res.headers.set('Cache-Control', 'private, no-store');
   if (sharedAvatarType) {
     res.headers.set('Content-Type', sharedAvatarType);
     res.headers.set('X-Content-Type-Options', 'nosniff');
@@ -2596,7 +2636,7 @@ app.patch('/api/channels/:channelId/archive', async (c) => {
     .where(eq(channels.id, channelId))
     .returning();
 
-  const dto = channelMetadata(updated);
+  const dto = channelInfo(updated);
   await broadcastChannel({ type: 'channel.updated', payload: dto }, updated);
   return c.json({ channel: dto });
 });
@@ -2767,7 +2807,7 @@ app.patch('/api/channels/:channelId/settings', async (c) => {
     }
   }
 
-  const dto = channelMetadata(updated);
+  const dto = channelInfo(updated);
   await broadcastChannel({ type: 'channel.updated', payload: dto }, updated);
   return c.json({ channel: dto });
 });
@@ -2841,7 +2881,7 @@ app.post('/api/bot/messages', async (c) => {
   if (channelRow.archived || (channelRow.expiresAt && channelRow.expiresAt.getTime() <= Date.now())) {
     return c.json({ error: 'Channel is archived' }, 400);
   }
-  if (botAuth.method === 'bot-key' && !(await isBotChannelMember(channelRow.id, botId))) {
+  if ((botAuth.method === 'bot-key' || channelRow.visibility === 'private') && !(await isBotChannelMember(channelRow.id, botId))) {
     return c.json({ error: 'Forbidden: agent is not a member of this channel' }, 403);
   }
 
@@ -2997,7 +3037,8 @@ app.post('/api/bot/messages/:messageId/progress', async (c) => {
   if (!row.senderAgentId) {
     return c.json({ error: 'Forbidden: bots cannot update human messages' }, 403);
   }
-  if (botAuth.method === 'bot-key' && botAuth.botUserId && row.senderAgentId !== botAuth.botUserId) {
+  if (botAuth.method === 'bot-key' && (row.senderAgentId !== botAuth.botUserId ||
+      !(await isBotChannelMember(row.channelId, row.senderAgentId)))) {
     return c.json({ error: 'Forbidden: message belongs to another agent' }, 403);
   }
   if (!row.card || row.card.status !== 'running') {
@@ -3150,7 +3191,8 @@ app.patch('/api/bot/messages/:messageId', async (c) => {
   if (!row.senderAgentId) {
     return c.json({ error: 'Forbidden: bots cannot update human messages' }, 403);
   }
-  if (botAuth.method === 'bot-key' && botAuth.botUserId && row.senderAgentId !== botAuth.botUserId) {
+  if (botAuth.method === 'bot-key' && (row.senderAgentId !== botAuth.botUserId ||
+      !(await isBotChannelMember(row.channelId, row.senderAgentId)))) {
     return c.json({ error: 'Forbidden: message belongs to another agent' }, 403);
   }
 
@@ -3295,12 +3337,11 @@ app.get('/api/bot/channels/:channelId/messages', async (c) => {
 
   const channelId = c.req.param('channelId');
   const requestedBotId = c.req.query('botId')?.trim() || botAuth.botUserId;
-  if (botAuth.method === 'bot-key') {
-    if (!botAuth.botUserId || !(await isBotChannelMember(channelId, botAuth.botUserId))) {
-      return c.json({ error: 'Forbidden: agent is not a member of this channel' }, 403);
-    }
-  } else if (AUTH_REQUIRED && requestedBotId) {
-    if (!(await isBotChannelMember(channelId, requestedBotId))) {
+  const [channel] = await db.select().from(channels).where(eq(channels.id, channelId)).limit(1);
+  if (!channel) return c.json({ error: 'Channel not found' }, 404);
+  const botId = botAuth.method === 'bot-key' ? botAuth.botUserId : requestedBotId;
+  if (botAuth.method === 'bot-key' || channel.visibility === 'private' || (AUTH_REQUIRED && botId)) {
+    if (!botId || !(await isBotChannelMember(channelId, botId))) {
       return c.json({ error: 'Forbidden: agent is not a member of this channel' }, 403);
     }
   }
@@ -3492,9 +3533,10 @@ async function broadcastChannelMembers(channelId: string) {
 
 app.use('/api/channels/:channelId/members', async (c, next) => {
   if (c.req.method === 'POST' || c.req.method === 'DELETE') {
-    const [channel] = await db.select({ soloAgentId: channels.soloAgentId }).from(channels)
+    const [channel] = await db.select({ soloAgentId: channels.soloAgentId, kind: channels.kind }).from(channels)
       .where(eq(channels.id, c.req.param('channelId')));
     if (channel?.soloAgentId) return c.json({ error: 'Solo chats have a fixed assistant and owner' }, 403);
+    if (channel?.kind === 'dm') return c.json({ error: 'Direct message participants are fixed' }, 403);
   }
   return next();
 });
@@ -3511,6 +3553,13 @@ app.post('/api/channels/:channelId/members', async (c) => {
   const body = await c.req.json<{ userId?: string; agentId?: string; autoReply?: boolean }>();
   if (!body.userId && !body.agentId) {
     return c.json({ error: 'userId or agentId required' }, 400);
+  }
+
+  const [channel] = await db.select().from(channels).where(eq(channels.id, channelId));
+  if (!channel) return c.json({ error: 'Channel not found' }, 404);
+  if (channel.visibility === 'private' && channel.organizationId &&
+      !(await isOrgMember((body.agentId || body.userId)!, channel.organizationId))) {
+    return c.json({ error: 'Member must belong to this community' }, 400);
   }
 
   if (body.agentId) {
@@ -3537,25 +3586,18 @@ app.post('/api/channels/:channelId/members', async (c) => {
     return c.json({ member: row });
   }
 
-  const existingUser = await db
-    .select()
-    .from(channelMembers)
-    .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.userId, body.userId!)));
-  const row =
-    existingUser[0] ??
-    (
-      await db
-        .insert(channelMembers)
-        .values({ channelId, userId: body.userId!, autoReply: false })
-        .returning()
-    )[0];
-  await db
-    .insert(channelReads)
-    .values({ channelId, userId: body.userId!, hidden: false })
-    .onConflictDoUpdate({
-      target: [channelReads.channelId, channelReads.userId],
-      set: { hidden: false },
-    });
+  const userId = body.userId!;
+  const row = await db.transaction(async tx => {
+    const [member] = await tx.insert(channelMembers).values({ channelId, userId })
+      .onConflictDoUpdate({ target: [channelMembers.channelId, channelMembers.userId], set: { userId } }).returning();
+    await tx.insert(channelReads).values({ channelId, userId, hidden: false })
+      .onConflictDoUpdate({ target: [channelReads.channelId, channelReads.userId], set: { hidden: false } });
+    return member;
+  });
+  if (channel.visibility === 'private') {
+    const recipients = (await channelRecipients(channel)).filter(ws => ws.data.userId === userId);
+    sendChannelEvent({ type: 'channel.created', payload: { ...channelInfo(channel), unreadCount: 0 } }, recipients);
+  }
   await broadcastChannelMembers(channelId);
   return c.json({ member: row });
 });
@@ -3570,16 +3612,20 @@ app.delete('/api/channels/:channelId/members', async (c) => {
         and(eq(channelMembers.channelId, channelId), eq(channelMembers.agentId, body.agentId))
       );
   } else if (body.userId) {
-    await db
-      .delete(channelMembers)
-      .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.userId, body.userId)));
-    await db
-      .insert(channelReads)
-      .values({ channelId, userId: body.userId, hidden: true })
-      .onConflictDoUpdate({
-        target: [channelReads.channelId, channelReads.userId],
-        set: { hidden: true },
-      });
+    const userId = body.userId;
+    const [channel] = await db.select().from(channels).where(eq(channels.id, channelId));
+    if (!channel) return c.json({ error: 'Channel not found' }, 404);
+    if (channel.visibility === 'private' && userId === channel.createdByUserId) {
+      return c.json({ error: 'The private channel owner must remain a member' }, 400);
+    }
+    const recipients = channel.visibility === 'private'
+      ? (await channelRecipients(channel)).filter(ws => ws.data.userId === userId) : [];
+    await db.transaction(async tx => {
+      await tx.delete(channelMembers).where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.userId, userId)));
+      await tx.insert(channelReads).values({ channelId, userId, hidden: true })
+        .onConflictDoUpdate({ target: [channelReads.channelId, channelReads.userId], set: { hidden: true } });
+    });
+    sendChannelEvent({ type: 'channel.deleted', payload: { id: channelId } }, recipients);
   }
   await broadcastChannelMembers(channelId);
   return c.json({ ok: true });
@@ -3625,7 +3671,7 @@ app.all('/api/terminal-proxy/:sessionId/*', async (c) => {
     return c.json({ error: 'Session not found' }, 404);
   }
   const url = new URL(c.req.url);
-  const upstreamUrl = resolveTerminalUpstreamUrl(url.pathname, url.search, BOTMUX_ENDPOINT);
+  const upstreamUrl = resolveTerminalUpstreamUrl(url.pathname, url.search);
   if (!upstreamUrl) {
     return c.json({ error: 'Invalid terminal proxy path' }, 400);
   }
@@ -3740,16 +3786,9 @@ app.get('/api/asks/pending', async (c) => {
 app.post('/api/asks/answer', async (c) => {
   const authOrgId = c.get('authOrgId');
   const body = await c.req.json<DashboardAskAnswerRequest>();
-  {
-    const allowedAsks = await listAsksForOrg(authOrgId, getRequestUserId(c));
-    const askId = (body as unknown as Record<string, unknown>)?.askId;
-    const matched = allowedAsks.some((a) => {
-      const rec = a as unknown as Record<string, unknown>;
-      return rec.id === askId || rec.askId === askId;
-    });
-    if (!matched) {
-      return c.json({ error: 'Ask not found' }, 404);
-    }
+  const allowed = await listAsksForOrg(authOrgId, getRequestUserId(c));
+  if (!allowed.some(ask => ask.askId === body.askId && ask.larkAppId === body.larkAppId)) {
+    return c.json({ error: 'Ask not found' }, 404);
   }
   const result = await dispatcher.answerAsk(body);
   const asks = await dispatcher.getPendingAsks();
@@ -3932,16 +3971,9 @@ app.post('/api/agents/provision', async (c) => {
   };
 
   let existing = await findExistingAgent();
-  if (
-    existing &&
-    authUserId &&
-    existing.ownerUserId &&
-    existing.ownerUserId !== authUserId &&
-    !isAdmin &&
-    body?.issueKey
-  ) {
-    return c.json({ error: 'Forbidden: cannot issue key for an agent owned by another user' }, 403);
-  }
+  const mayManage = (row: typeof agentProfiles.$inferSelect) =>
+    !row.ownerUserId || row.ownerUserId === authUserId || isAdmin;
+  if (existing && !mayManage(existing)) return c.json({ error: 'Only the agent owner can manage this agent' }, 403);
 
   let agentId =
     existing?.agentId ||
@@ -3966,11 +3998,14 @@ app.post('/api/agents/provision', async (c) => {
         webhookUrl: validatedWebhookUrl,
         webhookSecret: body?.webhookSecret,
       },
-    ]);
+    ], isAdmin ? undefined : sql`(${agentProfiles.ownerUserId} IS NULL OR ${agentProfiles.ownerUserId} = ${authUserId})`);
   } catch (err) {
     // Handle concurrent provision unique-index race gracefully
     const raced = await findExistingAgent();
     if (!raced) throw err;
+    if (!mayManage(raced)) return c.json({ error: 'Only the agent owner can manage this agent' }, 403);
+    const code = (err as { code?: string; cause?: { code?: string } }).cause?.code ?? (err as { code?: string }).code;
+    if (code !== '23505') throw err;
     existing = raced;
     agentId = raced.agentId;
   }
@@ -4098,6 +4133,9 @@ app.patch('/api/agents/:agentId', async (c) => {
     .from(agentProfiles)
     .where(eq(agentProfiles.agentId, agentId));
   const current = existing[0];
+  const actor = c.get('authUserId');
+  const ownerAccess = sql`(${agentProfiles.ownerUserId} IS NULL OR ${agentProfiles.ownerUserId} = ${actor} OR
+    EXISTS (SELECT 1 FROM ${authSchema.user} WHERE ${authSchema.user.id} = ${actor} AND ${authSchema.user.role} = 'admin'))`;
 
   const nextDisplayName =
     body.displayName !== undefined ? body.displayName?.trim() || null : (current?.displayName ?? null);
@@ -4111,7 +4149,7 @@ app.patch('/api/agents/:agentId', async (c) => {
     body.avatarUrl !== undefined ? body.avatarUrl?.trim() || null : (current?.avatarUrl ?? null);
   const nextArchived = body.archived !== undefined ? Boolean(body.archived) : (current?.archived ?? false);
 
-  await db
+  const updatedAgents = await db
     .insert(agentProfiles)
     .values({
       agentId,
@@ -4124,6 +4162,7 @@ app.patch('/api/agents/:agentId', async (c) => {
     })
     .onConflictDoUpdate({
       target: agentProfiles.agentId,
+      setWhere: ownerAccess,
       set: {
         displayName: nextDisplayName,
         description: nextDescription,
@@ -4132,7 +4171,8 @@ app.patch('/api/agents/:agentId', async (c) => {
         archived: nextArchived,
         updatedAt: new Date(),
       },
-    });
+    }).returning({ id: agentProfiles.agentId });
+  if (!updatedAgents.length) return c.json({ error: 'Only the agent owner can manage this agent' }, 403);
 
   // Keep Better Auth bot user display name / avatar aligned if a bot user row exists
   if (body.displayName !== undefined || body.avatarUrl !== undefined) {
@@ -4162,17 +4202,16 @@ botmuxAdapter.subscribeEvents((eventName) => {
   // Upstream events have no confirmed channel audience. Send only the viewer-filtered updates above.
 });
 
-async function archiveExpiredChannels() {
-  const expired = await db.update(channels).set({ archived: true })
-    .where(and(eq(channels.archived, false), sql`${channels.expiresAt} <= now()`)).returning();
+async function notifyExpiredChannels() {
+  const expired = await archiveExpiredChannels(db);
   for (const channel of expired) {
-    await broadcastChannel({ type: 'channel.updated', payload: channelMetadata(channel) }, channel);
+    await broadcastChannel({ type: 'channel.updated', payload: channelInfo(channel) }, channel);
   }
 }
 
-await archiveExpiredChannels();
+await notifyExpiredChannels();
 setInterval(() => {
-  void archiveExpiredChannels().catch(error => console.error('[Server] Could not archive temporary channels', error));
+  void notifyExpiredChannels().catch(error => console.error('[Server] Could not archive temporary channels', error));
 }, 30_000).unref();
 
 Bun.serve<WsClientData>({
@@ -4249,7 +4288,7 @@ Bun.serve<WsClientData>({
       ) {
         return new Response('Forbidden', { status: 403 });
       }
-      const upstreamHttp = resolveTerminalUpstreamUrl(url.pathname, url.search, BOTMUX_ENDPOINT);
+      const upstreamHttp = resolveTerminalUpstreamUrl(url.pathname, url.search);
       if (upstreamHttp) {
         const upstreamWsUrl = upstreamHttp.replace(/^http/i, 'ws');
         if (

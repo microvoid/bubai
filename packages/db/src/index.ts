@@ -153,6 +153,13 @@ CREATE TABLE IF NOT EXISTS sidebar_groups (
 );
 CREATE INDEX IF NOT EXISTS sidebar_groups_user_idx ON sidebar_groups (user_id);
 
+ALTER TABLE channel_reads ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS channel_canvases (
+  channel_id uuid PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+  content text NOT NULL,
+  revision integer NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS thread_reads (
   channel_id uuid NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
   root_message_id uuid NOT NULL,
@@ -213,6 +220,14 @@ CREATE INDEX IF NOT EXISTS messages_channel_created_idx ON messages (channel_id,
 CREATE INDEX IF NOT EXISTS messages_thread_created_idx ON messages (thread_id, created_at);
 CREATE INDEX IF NOT EXISTS messages_running_agent_created_idx ON messages (created_at)
   WHERE sender_agent_id IS NOT NULL AND deleted_at IS NULL AND card->>'status' = 'running';
+
+CREATE TABLE IF NOT EXISTS message_reminders (
+  message_id uuid NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  due_at timestamptz NOT NULL,
+  PRIMARY KEY (user_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS message_reminders_user_due_idx ON message_reminders (user_id, due_at);
 
 CREATE TABLE IF NOT EXISTS visible_root_reads (
   message_id uuid NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
@@ -287,6 +302,34 @@ CREATE TABLE IF NOT EXISTS uploads (
   mime_type text NOT NULL DEFAULT 'application/octet-stream',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Keep the file bound even if its message or its channel is later removed.
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS private_channel_id uuid;
+CREATE OR REPLACE FUNCTION bind_private_attachments() RETURNS trigger AS $bind$
+BEGIN
+  IF jsonb_typeof(NEW.attachments) = 'array' AND EXISTS (
+    SELECT 1 FROM channels WHERE id = NEW.channel_id AND (kind = 'dm' OR visibility = 'private')
+  ) THEN
+    UPDATE uploads u SET private_channel_id = NEW.channel_id
+    FROM jsonb_array_elements(NEW.attachments) a
+    WHERE u.private_channel_id IS NULL AND left(u.stored_name, 36) = a->>'id'
+      AND (u.uploaded_by_user_id = NEW.sender_user_id OR
+        (u.uploaded_by_user_id IS NULL AND NEW.sender_agent_id IS NOT NULL));
+  END IF;
+  RETURN NEW;
+END;
+$bind$ LANGUAGE plpgsql;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'bind_private_message_attachments' AND tgrelid = 'messages'::regclass) THEN
+    CREATE TRIGGER bind_private_message_attachments AFTER INSERT OR UPDATE OF attachments ON messages
+      FOR EACH ROW WHEN (NEW.attachments IS NOT NULL) EXECUTE FUNCTION bind_private_attachments();
+    UPDATE uploads u SET private_channel_id = m.channel_id FROM messages m JOIN channels c ON c.id = m.channel_id,
+      LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.attachments) = 'array' THEN m.attachments ELSE '[]'::jsonb END) a
+      WHERE u.private_channel_id IS NULL AND left(u.stored_name, 36) = a->>'id'
+        AND (c.kind = 'dm' OR c.visibility = 'private')
+        AND (u.uploaded_by_user_id = m.sender_user_id OR (u.uploaded_by_user_id IS NULL AND m.sender_agent_id IS NOT NULL));
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS uploads_org_idx ON uploads (organization_id);
 
 DO $$

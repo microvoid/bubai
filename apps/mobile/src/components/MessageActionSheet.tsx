@@ -2,7 +2,8 @@ import type { ChatMessage } from '@buzz-botmux/chat-client';
 import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { ReminderPicker } from './ReminderPicker';
 import {
   Modal,
   Pressable,
@@ -41,6 +42,8 @@ export function MessageActionSheet({
 }: MessageActionSheetProps) {
   const { colors } = useBuzzTheme();
   const insets = useSafeAreaInsets();
+  const [chooseTime, setChooseTime] = useState(false);
+  useEffect(() => { setChooseTime(false); }, [message?.id]);
   if (!message) return null;
 
   const actions: Array<{
@@ -75,6 +78,7 @@ export function MessageActionSheet({
     });
   }
 
+  actions.push({ key: 'remind', label: '提醒我', icon: 'time-outline', onPress: () => setChooseTime(true) });
   actions.push({
     key: 'share',
     label: '分享或复制文本',
@@ -126,6 +130,7 @@ export function MessageActionSheet({
         >
           <View style={[styles.handle, { backgroundColor: colors.outlineVariant }]} />
 
+          {chooseTime ? <ReminderPicker target={{ channelId: message.channelId, messageId: message.id }} close={onClose} /> : <>
           {/* Quick Emoji Reactions */}
           <View style={[styles.emojiBar, { backgroundColor: colors.surfaceContainerLow }]}>
             {QUICK_EMOJIS.map((emoji) => (
@@ -188,6 +193,7 @@ export function MessageActionSheet({
               </Pressable>
             ))}
           </View>
+          </>}
         </View>
       </View>
     </Modal>

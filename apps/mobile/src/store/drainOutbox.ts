@@ -8,7 +8,7 @@ type Status = 'queued' | 'confirming' | 'failed';
 interface OutboxDriver {
   entries(): OutboxEntry[];
   checkpoint(id: string, patch: Partial<OutboxEntry>): void;
-  upload(file: StagedAttachment): Promise<MessageAttachment>;
+  upload(file: StagedAttachment, channelId: string): Promise<MessageAttachment>;
   transmit(payload: OutgoingMessage): Promise<void>;
   settle(item: OutboxEntry, status: Status): void;
 }
@@ -53,7 +53,7 @@ export function drainOutbox(driver: OutboxDriver) {
     const uploaded = [...(item.uploaded ?? [])];
     try {
       for (const file of staged.slice(uploaded.length)) {
-        const result = await driver.upload(file);
+        const result = await driver.upload(file, item.channelId);
         if (!active) return 'queued';
         uploaded.push(result);
         driver.checkpoint(id, { uploaded });

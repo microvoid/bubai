@@ -33,7 +33,14 @@ export interface SoloDirectory {
   agents: { id: string; name: string }[];
 }
 
+export interface ChannelCanvas {
+  content: string;
+  revision: number;
+  editable: boolean;
+}
+
 export interface Channel {
+  pinned?: boolean;
   soloWorkspaceId?: string | null;
   soloAgentId?: string | null;
   lastMessageAt?: number | null;

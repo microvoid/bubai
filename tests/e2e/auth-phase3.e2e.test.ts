@@ -135,15 +135,53 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     await mobile.mobileSetActiveOrganization(BASE_URL, peer.token, owner.org.id);
     const ownerClient = new BubaiClient({baseUrl: BASE_URL, token: owner.token});
     const peerClient = new BubaiClient({baseUrl: BASE_URL, token: peer.token});
-    const {channel} = await ownerClient.createChannel({name: 'temporary-review', visibility: 'private', ttlSeconds: 1800});
-    assert.equal(channel.visibility, 'private');
-    assert.equal(channel.ttlSeconds, 1800);
-    assert.ok(channel.expiresAt && channel.expiresAt > Date.now());
-    assert.equal((await peerClient.bootstrap(peer.user.id)).channels.some(c => c.id === channel.id), false);
-    await assert.rejects(peerClient.getChannelMessages(channel.id));
-    await ownerClient.upsertChannelMember(channel.id, {userId: peer.user.id});
-    assert.ok((await peerClient.bootstrap(peer.user.id)).channels.some(c => c.id === channel.id));
-    assert.equal((await peerClient.getChannelMessages(channel.id)).messages.length, 0);
+    const peerEvents: { type: string; id?: string; channelId?: string }[] = [];
+    let ownerReady = false;
+    let peerReady = false;
+    const peerSocket = peerClient.connectWebSocket({ userId: peer.user.id,
+      onStateChange: state => { peerReady = state === 'open'; },
+      onEvent: event => {
+        if (event.type === 'channel.created' || event.type === 'channel.deleted' || event.type === 'message.created') {
+          peerEvents.push({ type: event.type, ...event.payload });
+        }
+      },
+    });
+    const ownerSocket = ownerClient.connectWebSocket({ userId: owner.user.id, onEvent: () => {},
+      onStateChange: state => { ownerReady = state === 'open'; } });
+    async function waitUntil(check: () => boolean) {
+      for (let i = 0; i < 150 && !check(); i++) await Bun.sleep(20);
+      assert.ok(check());
+    }
+    try {
+      await waitUntil(() => ownerReady && peerReady);
+      const { channel } = await ownerClient.createChannel({ name: 'temporary-review', visibility: 'private', ttlSeconds: 1800 });
+      assert.equal(channel.visibility, 'private');
+      assert.equal(channel.ttlSeconds, 1800);
+      assert.ok(channel.expiresAt && channel.expiresAt > Date.now());
+      const firstMessageId = crypto.randomUUID();
+      const content = 'Review the private draft';
+      await ownerSocket.sendMessage({ channelId: channel.id, senderId: owner.user.id, messageId: firstMessageId, content });
+      const { channel: publicMarker } = await ownerClient.createChannel({ name: 'public-review' });
+      await waitUntil(() => peerEvents.some(event => event.id === publicMarker.id));
+      assert.ok(!peerEvents.some(event => event.id === channel.id || event.channelId === channel.id));
+      assert.equal((await peerClient.bootstrap(peer.user.id)).channels.some(c => c.id === channel.id), false);
+      assert.equal((await peerClient.searchMessages(content, peer.user.id)).results.length, 0);
+      await assert.rejects(peerClient.getChannelMessages(channel.id));
+
+      await ownerClient.upsertChannelMember(channel.id, { userId: peer.user.id });
+      await waitUntil(() => peerEvents.some(event => event.type === 'channel.created' && event.id === channel.id));
+      assert.ok((await peerClient.bootstrap(peer.user.id)).channels.some(c => c.id === channel.id));
+      assert.deepEqual((await peerClient.getChannelMessages(channel.id)).messages.map(m => m.id), [firstMessageId]);
+      const replyId = crypto.randomUUID();
+      await peerSocket.sendMessage({ channelId: channel.id, senderId: peer.user.id, messageId: replyId, content: 'Reviewed' });
+      assert.ok((await ownerClient.getChannelMessages(channel.id)).messages.some(m => m.id === replyId));
+      await ownerClient.removeChannelMember(channel.id, { userId: peer.user.id });
+      await waitUntil(() => peerEvents.some(event => event.type === 'channel.deleted' && event.id === channel.id));
+      await assert.rejects(peerClient.getChannelMessages(channel.id));
+    } finally {
+      peerSocket.close();
+      ownerSocket.close();
+    }
   });
 
   it('keeps Solo workspaces and first-send chats private, scoped and retryable', async () => {
@@ -171,11 +209,24 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     assert.deepEqual(theirs, { workspaces: [], agents: [] });
     const chat = { ...scope, id: crypto.randomUUID(), workspaceId: space.id, agentId: 'solo-assistant', content: 'A private question' };
     assert.equal((await request(peer.token, '/api/solo/chats', chat)).status, 404);
-    assert.equal((await request(owner.token, '/api/solo/chats', chat)).status, 201);
-    assert.equal((await request(owner.token, '/api/solo/chats', chat)).status, 200);
+    const retries = await Promise.all([request(owner.token, '/api/solo/chats', chat), request(owner.token, '/api/solo/chats', chat)]);
+    assert.deepEqual(retries.map(response => response.status).sort(), [200, 201]);
     assert.equal((await request(owner.token, '/api/solo/chats', { ...chat, content: 'different' })).status, 409);
+    const ownerClient = new BubaiClient({ baseUrl: BASE_URL, token: owner.token });
+    const peerClient = new BubaiClient({ baseUrl: BASE_URL, token: peer.token });
+    const roster = await ownerClient.getChannelMembers(chat.id);
+    assert.deepEqual(roster.members.map(m => m.agentId ?? m.userId).sort(), [chat.agentId, owner.user.id].sort());
+    assert.ok(roster.members.find(m => m.agentId === chat.agentId)?.autoReply);
+    await assert.rejects(ownerClient.upsertChannelMember(chat.id, { userId: peer.user.id }), { status: 403 });
+    await assert.rejects(peerClient.updateAgent(chat.agentId, { displayName: 'Changed' }), { status: 403 });
+    assert.equal((await request(peer.token, '/api/agents/provision', { agentId: chat.agentId, name: 'Changed' })).status, 403);
+    const second = await ownerClient.createSoloChat({ ...chat, id: crypto.randomUUID(), workspaceId: null });
+    assert.equal(second.channel.name, chat.content);
+    assert.equal(second.channel.soloAgentId, chat.agentId);
+    assert.equal(second.channel.soloWorkspaceId ?? null, null);
     const history = await (await request(owner.token, '/api/channels/' + chat.id + '/messages')).json();
     assert.equal(history.messages.filter((m: {content: string}) => m.content === chat.content).length, 1);
+    assert.equal(history.messages.filter((m: {senderId: string}) => m.senderId === chat.agentId).length, 1);
     const boot = await (await request(owner.token, '/api/bootstrap')).json();
     assert.equal(boot.channels.find((c: {id: string}) => c.id === chat.id).soloWorkspaceId, space.id);
     const peerBoot = await (await request(peer.token, '/api/bootstrap')).json();

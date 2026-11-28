@@ -23,7 +23,6 @@ describe('terminal-proxy', () => {
     const upstream = resolveTerminalUpstreamUrl(
       '/api/terminal-proxy/sess-123/term/sess-123',
       '?t=tok_abc',
-      'http://127.0.0.1:7891',
     );
     expect(upstream).toBe('http://127.0.0.1:7891/term/sess-123?t=tok_abc');
   });
@@ -37,20 +36,19 @@ describe('terminal-proxy', () => {
     const subUpstream = resolveTerminalUpstreamUrl(
       '/api/terminal-proxy/sess-tok/s/sess-tok/xterm-5.5.0/xterm.css',
       '',
-      'http://127.0.0.1:7891',
     );
     expect(subUpstream).toBe(
       'http://10.0.0.2:8800/s/sess-tok/xterm-5.5.0/xterm.css?token=secret_123',
     );
   });
 
-  test('falls back to configured botmux endpoint for unregistered sessions', () => {
-    const upstream = resolveTerminalUpstreamUrl(
-      '/api/terminal-proxy/unknown-sess/ws',
-      '?foo=1',
-      'http://127.0.0.1:7891',
-    );
-    expect(upstream).toBe('http://127.0.0.1:7891/ws?foo=1');
+  test('confines the upstream path to the registered terminal, including its assets', () => {
+    buildProxiedTerminalUrl('http://localhost:4000', 'alpha', 'http://localhost:7891/s/alpha?token=a');
+    const upstream = (path: string) => resolveTerminalUpstreamUrl(path, '');
+    expect(upstream('/api/terminal-proxy/alpha/s/alpha/')).toBe('http://localhost:7891/s/alpha/?token=a');
+    expect(upstream('/api/terminal-proxy/alpha/s/beta')).toBeNull();
+    expect(upstream('/api/terminal-proxy/alpha/api/sessions')).toBeNull();
+    expect(upstream('/api/terminal-proxy/unknown/s/unknown')).toBeNull();
   });
 
   test('strips frame-blocking headers on proxied HTTP responses', async () => {

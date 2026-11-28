@@ -106,6 +106,12 @@ export const pushDevices = pgTable('push_devices', {
   platform: text('platform').notNull(),
 });
 
+export const channelCanvases = pgTable('channel_canvases', {
+  channelId: uuid('channel_id').primaryKey().references(() => channels.id, { onDelete: 'cascade' }),
+  content: text('content').notNull(),
+  revision: integer('revision').notNull(),
+});
+
 export const channelReads = pgTable(
   'channel_reads',
   {
@@ -117,6 +123,7 @@ export const channelReads = pgTable(
     muted: boolean('muted').notNull().default(false),
     hidden: boolean('hidden').notNull().default(false),
     markedUnread: boolean('marked_unread').notNull().default(false),
+    pinned: boolean('pinned').notNull().default(false),
     starred: boolean('starred').notNull().default(false),
     groupId: text('group_id'),
   },
@@ -195,6 +202,12 @@ export const messages = pgTable(
       .where(sql`${t.senderAgentId} IS NOT NULL AND ${t.deletedAt} IS NULL AND ${t.card}->>'status' = 'running'`),
   ]
 );
+
+export const messageReminders = pgTable('message_reminders', {
+  messageId: uuid('message_id').notNull().references(() => messages.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull(),
+  dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+}, t => [primaryKey({ columns: [t.userId, t.messageId] }), index().on(t.userId, t.dueAt)]);
 
 // Rows actually seen since the last channel-wide "mark read". Separate from
 // channelReads so reading the newest page never acknowledges an older gap.
@@ -275,6 +288,7 @@ export const uploads = pgTable(
   'uploads',
   {
     storedName: text('stored_name').primaryKey(),
+    privateChannelId: uuid('private_channel_id'),
     organizationId: text('organization_id'),
     uploadedByUserId: text('uploaded_by_user_id'),
     mimeType: text('mime_type').notNull().default('application/octet-stream'),

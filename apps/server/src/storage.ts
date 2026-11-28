@@ -12,7 +12,7 @@ import { S3Client } from 'bun';
 export interface UploadStorage {
   driver: 's3' | 'local';
   detail: string;
-  put(storedName: string, bytes: ArrayBuffer, mimeType: string): Promise<{ url: string }>;
+  put(storedName: string, bytes: ArrayBuffer, mimeType: string, publicChannel?: boolean): Promise<{ url: string }>;
   get(storedName: string, range?: string): Promise<Response | null>;
 }
 
@@ -65,10 +65,10 @@ export function createUploadStorage(): UploadStorage {
     return {
       driver: 's3',
       detail: `${bucket}${endpoint ? ` @ ${endpoint}` : ''} (${region})`,
-      async put(storedName, bytes, mimeType) {
+      async put(storedName, bytes, mimeType, publicChannel) {
         const key = keyFor(storedName);
         await client.write(key, bytes, { type: mimeType });
-        const url = publicUrl
+        const url = publicChannel && publicUrl
           ? `${publicUrl}/${key.split('/').map(encodeURIComponent).join('/')}`
           : `/api/uploads/${encodeURIComponent(storedName)}`;
         return { url };

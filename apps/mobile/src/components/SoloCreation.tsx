@@ -115,7 +115,7 @@ export function SoloCreation({ kind, close, openChat }: {
             picker ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
               {directory.isFetching && <ActivityIndicator />}
               {pickerChoices.map(option => <Pressable testID={'solo-option-' + (option.id || 'personal')} key={option.id}
-                accessibilityRole="radio" accessibilityState={{ checked: option.id === (picker === 'agent' ? agentId : draft.workspaceId || '') }}
+                accessibilityRole="radio" accessibilityLabel={option.name} accessibilityState={{ checked: option.id === (picker === 'agent' ? agentId : draft.workspaceId || '') }}
                 style={styles.option} onPress={() => {
                   edit(picker === 'agent' ? { agentId: option.id } : { workspaceId: option.id });
                   setPicker(null);
@@ -139,7 +139,7 @@ export function SoloCreation({ kind, close, openChat }: {
                   currentUserId={currentUserId} participants={participants.filter(p => p.id === currentUserId || p.id === agentId)} messages={[]} />}
               </> : <View style={styles.body}>
                 <Text style={{ color: colors.onSurfaceVariant }}>工作区名称</Text>
-                <TextInput testID="solo-workspace-name" accessibilityLabel="工作区名称" autoFocus editable={!locked}
+                <TextInput testID="solo-workspace-name" accessibilityLabel="工作区名称" maxLength={120} autoFocus editable={!locked}
                   placeholder="名称" placeholderTextColor={colors.onSurfaceVariant} value={draft.text} onChangeText={text => edit({ text })}
                   returnKeyType="done" onSubmitEditing={() => void submit()} style={[styles.input, { color: colors.onSurface, backgroundColor: colors.surfaceContainerHigh }]} />
               </View>}

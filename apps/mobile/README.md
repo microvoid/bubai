@@ -46,7 +46,7 @@ maestro --device "$SIMULATOR_ID" test \
   -e OPEN_SERVER=http://127.0.0.1:4291 -e AUTH_SERVER=http://127.0.0.1:4292 \
   -e TEST_EMAIL=native-ui@example.test -e TEST_PASSWORD=Demo-password-1234 \
   -e FAULT_SERVER="$FAULT_SERVER" -e AUTH_FAULT_SERVER="$AUTH_FAULT_SERVER" \
-  -e ARCHIVED_CHANNEL="$ARCHIVED_CHANNEL" apps/mobile/e2e
+  -e ARCHIVED_CHANNEL="$ARCHIVED_CHANNEL" apps/mobile/e2e/*.yaml
 ```
 
 The two loopback proxies can interrupt WebSockets while a channel or thread is open and return a 503 or 401 during session recovery. They operate only on the disposable servers.

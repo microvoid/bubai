@@ -87,12 +87,13 @@ try {
       deviceMediaAdded = true;
     }
   }
+  const driverPort = platform === 'android' ? ['--driver-host-port', process.env.NATIVE_DRIVER_HOST_PORT || await availablePort()] : [];
   const envArgs = Object.entries(values).flatMap(([k, v]) => ['-e', k + '=' + v]);
   for (const file of cases) {
     const name = file.slice(0, 2);
     const dir = join(output, name);
     mkdirSync(dir, { recursive: true });
-    test = Bun.spawn([maestro, '--device', serial, 'test', '--format', 'JUNIT', '--output', join(dir, 'junit.xml'),
+    test = Bun.spawn([maestro, '--device', serial, ...driverPort, 'test', '--format', 'JUNIT', '--output', join(dir, 'junit.xml'),
       '--test-output-dir', dir, ...envArgs, join(flows, file)], { cwd: root, stdout: 'inherit', stderr: 'inherit' });
     if ((await test.exited) !== 0) throw new Error('Native ' + platform + ' failed at ' + file + '; see ' + dir);
   }

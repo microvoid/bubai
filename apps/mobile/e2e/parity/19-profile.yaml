@@ -59,3 +59,28 @@ name: 19 · Profile status and appearance persist after relaunch
 - assertVisible:
     text: "跟随系统"
     selected: true
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: workspace-more
+- tapOn:
+    id: settings-tab
+- assertVisible:
+    id: profile-status
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - pressKey: Back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - waitForAnimationToEnd
+      - swipe:
+          start: 2%,37%
+          end: 90%,37%
+          duration: 360
+- extendedWaitUntil:
+    visible:
+      id: workspace-more
+    timeout: 10000

@@ -29,7 +29,6 @@ export default function WorkspaceLayout() {
       />
       <Stack.Screen name="activity" />
       <Stack.Screen name="agents" />
-      <Stack.Screen name="settings" />
     </Stack>
   );
 }

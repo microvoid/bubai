@@ -94,6 +94,10 @@ function RootNavigator() {
       >
         <Stack.Protected guard={Boolean(instance) && (!authRequired || Boolean(authToken))}>
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen
+          name="settings"
+          options={{ fullScreenGestureEnabled: true, gestureResponseDistance: { end: 50 } }}
+        />
         <Stack.Screen name="channel/[id]" />
         <Stack.Screen name="channel/details/[id]" />
         <Stack.Screen name="thread/[channelId]/[rootId]" />

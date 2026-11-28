@@ -31,6 +31,7 @@ def primary_action(step: dict) -> str:
         "select",
         "expectVisible",
         "expectText",
+        "runCli",
         "request",
         "expectResponse",
         "expectRecord",
@@ -75,7 +76,7 @@ def render_sequence(suite: dict) -> str:
             shot_suffix = f" [shot: {screenshot}]" if screenshot else ""
             exchanges = step.get("exchanges", [])
 
-            if action in UI_ACTION_KEYS and actor_participant != entry:
+            if (action in UI_ACTION_KEYS or action == "runCli") and actor_participant != entry:
                 lines.append(f"    {actor_participant}->>{entry}: {step_title}{shot_suffix}")
             elif action == "request" and not any(ex["from"] == actor_participant for ex in exchanges):
                 req = step["request"]

@@ -1,6 +1,7 @@
 - id: checkout-happy-path-ui
   title: 买家在浏览器完成结算下单、支付并收到实时确认
   actorRef: buyer
+  entrypoint: ui
   outcome: success
   tags: [smoke, checkout, browser]
   entryParticipant: web

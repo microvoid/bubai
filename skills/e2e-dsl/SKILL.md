@@ -14,11 +14,14 @@ Every engineering change — **feature/requirement delivery, bug fix, issue trou
 1. **先以真实用户交互视角跑 E2E 复现（RED）**
    - 禁止仅凭静态读代码盲猜或凭空加防御代码。
    - 针对真实运行栈（真实浏览器/UI，或真实 WebSocket + HTTP + DB + 下游服务）构造贴近真实用户操作的隔离场景（如刷新后立刻操作、连续发送、并发任务、边界回调等），跑出明确的复现证据（失败断言、实际响应/WS 帧、截图或 trace）。
+   - 开跑前按用户要验证的动作给场景声明 `entrypoint`（`ui`、`cli` 或 `api`）。例如“终端发起登录，网页点击批准”应声明 CLI 入口，并在步骤中同时保留真实 CLI 命令和网页点击。脚本可准备测试账号和收集证据。
+   - 首次失败时，在任何重试、修改用例或切换入口之前，从 runner 的失败回调立即记录并输出场景、入口、失败步骤、脱敏后的原始报错及证据位置。当前任务允许实时反馈时同步给请求方。仅能返回最终结果时，先写运行日志，最终回复也须保留首错。关闭会吞掉单次失败的自动重试，或让每次重试都经过同一回调。
    - 明确区分 **「已复现」** 与 **「未复现」** 的疑点：未复现且无确定性契约风险的理论猜想，不强行引入多余复杂度。
 2. **基于 E2E 上下文定向修复**
    - 每一处代码改动都必须直接对应 E2E 捕获到的真实上下文（请求体、WS 事件、DB 状态、页面渲染结果）。
 3. **重跑同一份 E2E 验证 RED → GREEN，并清理现场**
    - 修复后重跑完全相同的 E2E 场景，确认断言从 **RED 变为 GREEN**，同时补齐单测、`typecheck` 和 `build`。
+   - 保留失败时约定的用户步骤、入口和断言。直调接口、写数据库、替身 CLI 或回放可用于定位问题，按实际方式记录。只有原入口和全部关键操作重跑通过，才能在汇总里写“首次失败，同入口重跑通过”，并附首错和重跑证据。遇到跳过或环境阻塞，原用例标为待验证。
    - 跑完后自动清理临时测试频道、临时会话与测试数据，保证用户环境整洁。
 
 ## Mandatory Deliverables
@@ -46,8 +49,23 @@ When implementing or modifying a feature, you **must** produce and keep in sync 
 
 3. **Run E2E with recording enabled.**
    - Execute the target project's E2E runner (Playwright / API runner / service hooks) with screenshot capture and boundary-traffic recording turned on.
-   - Write each run into `runs/<run-id>/` containing `manifest.json`, `screenshots/*.png`, `trace.json`, and `mock-cassette.json` (or generate `mock-cassette.json` from `trace.json` via `verify_trace.py --emit-mock`).
+   - Write each run into `runs/<run-id>/` containing `manifest.json`, `screenshots/*.png`, `trace.json`, and `mock-cassette.json` (or generate `mock-cassette.json` from `trace.json` via `verify_trace.py --emit-mock`). If a run aborts early, keep the artifacts captured up to the failure.
    - Redact sensitive secrets (`Authorization`, `Cookie`, tokens) with deterministic placeholders so the cassette remains safely committable and replayable.
+
+   Before launching the runner, pin the scenario definitions and fixtures with `uv run scripts/start_run.py "$bundle" "$run_dir"`. Use this run directory for all its retries and diagnostics. If the requirements change intentionally, start a new run and identify the earlier failure separately.
+
+   In the runner's result hook, append each scenario attempt to `attempts.jsonl` with `record_attempt.py`. Pass the entrypoint actually used for the action under test. Use `mock` for a substitute executable or replay. The failure hook prints the original error and saves a separate copy of its evidence before returning nonzero. A setup error with no artifact can use the original error text as evidence.
+
+   ```bash
+   uv run scripts/record_attempt.py "$run_dir" checkout-happy-path-ui ui failed \
+     --step submit-order --error "$original_error" --evidence browser.log
+   uv run scripts/record_attempt.py "$run_dir" checkout-happy-path-ui api passed --evidence api-debug.log
+   uv run scripts/record_attempt.py "$run_dir" checkout-happy-path-ui ui passed --evidence screenshots/04-order-confirmed.png
+   ```
+
+   In `manifest.scenarios[]`, write the actual `entrypoint` and `status`. Collect `trace.driverActions[]` from the UI driver and the launched CLI at execution time. Each event identifies the `scenarioId`, `stepId`, and DSL `action`, with the observed `target`, `route`, or `argv` as applicable. A `runCli` event also needs the process's `exitCode` (expected 0 unless the step declares another value). Keep the command output as evidence. Capture browser actions even in a CLI scenario that uses a browser for one step.
+
+   Tag fresh driver events and network entries with the per-scenario `attempt` number, starting at 1 and counting diagnostic attempts. A missing number denotes the first attempt. The verifier relies on the runner's observations. Generating these records from the scenario YAML defeats the check.
 
 4. **Validate statically and dynamically.**
    - Static DSL + diagram sync check:
@@ -59,7 +77,7 @@ When implementing or modifying a feature, you **must** produce and keep in sync 
      ```bash
      uv run scripts/render_diagrams.py /abs/path/to/e2e-bundle
      ```
-   - Verify run artifacts (screenshots + data-flow coverage + replayable mock cassette):
+   - Verify the run and its artifacts. A green runner summary alone is insufficient. A legacy run without entrypoint or attempt evidence needs a new recorded execution for acceptance.
      ```bash
      uv run scripts/verify_trace.py /abs/path/to/e2e-bundle /abs/path/to/e2e-bundle/runs/<run-id> --emit-mock
      ```

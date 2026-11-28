@@ -11,7 +11,9 @@ UI_ACTION_KEYS = {"navigate", "click", "fill", "select", "expectVisible", "expec
 API_ACTION_KEYS = {"request", "expectResponse", "expectRecord"}
 REALTIME_ACTION_KEYS = {"wsSend", "expectEvent"}
 DB_ACTION_KEYS = {"expectRow"}
-PRIMARY_ACTION_KEYS = UI_ACTION_KEYS | API_ACTION_KEYS | REALTIME_ACTION_KEYS | DB_ACTION_KEYS
+ENTRYPOINT_ACTIONS = {"ui": UI_ACTION_KEYS, "cli": {"runCli"}, "api": {"request", "wsSend"}}
+VALID_ENTRYPOINTS = frozenset(ENTRYPOINT_ACTIONS)
+PRIMARY_ACTION_KEYS = UI_ACTION_KEYS | API_ACTION_KEYS | REALTIME_ACTION_KEYS | DB_ACTION_KEYS | {"runCli"}
 
 
 class UniqueLoader(yaml.SafeLoader):

@@ -1,6 +1,7 @@
 - id: checkout-out-of-stock-api
   title: 库存不足时拒绝下单且不写入订单或发起支付
   actorRef: buyer
+  entrypoint: api
   outcome: rejected
   tags: [checkout, inventory, api]
   entryParticipant: gateway
@@ -48,6 +49,7 @@
 - id: checkout-anonymous-rejected-api
   title: 未登录用户下单返回 401
   actorRef: anonymous
+  entrypoint: api
   outcome: rejected
   tags: [auth, api]
   entryParticipant: gateway

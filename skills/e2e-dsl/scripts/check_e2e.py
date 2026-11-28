@@ -11,8 +11,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _bundle import (  # noqa: E402
+    ENTRYPOINT_ACTIONS,
     PRIMARY_ACTION_KEYS,
     UI_ACTION_KEYS,
+    VALID_ENTRYPOINTS,
     VALID_OUTCOMES,
     VALID_PARTICIPANT_TYPES,
     VALID_PROTOCOLS,
@@ -50,9 +52,7 @@ def check_expression_refs(step: dict, fixtures: dict, defined_vars: set[str], ct
             require(var_name in defined_vars, f"{ctx}: reference to undefined var {var_name!r}")
 
 
-def check_bundle(bundle_dir: Path, check_diagrams: bool = False):
-    bundle, suite, fixtures = load_suite(bundle_dir)
-
+def validate_suite(suite, fixtures):
     # 1. Validate participants
     participants = suite.get("participants")
     require(isinstance(participants, list) and len(participants) >= 2,
@@ -107,6 +107,8 @@ def check_bundle(bundle_dir: Path, check_diagrams: bool = False):
         scenario_ids.add(sc_id)
         require(scenario.get("title"), f"scenario {sc_id}: missing title")
         require(scenario.get("actorRef") in actors, f"scenario {sc_id}: unknown actorRef {scenario.get('actorRef')!r}")
+        entrypoint = scenario.get("entrypoint")
+        require(entrypoint in VALID_ENTRYPOINTS, f"scenario {sc_id}: entrypoint must be ui, cli or api")
         outcome = scenario.get("outcome", "success")
         require(outcome in VALID_OUTCOMES, f"scenario {sc_id}: invalid outcome {outcome!r}")
         if "entryParticipant" in scenario:
@@ -118,7 +120,7 @@ def check_bundle(bundle_dir: Path, check_diagrams: bool = False):
 
         step_ids = set()
         defined_vars = set()
-        has_ui_step = False
+        scenario_actions = set()
         scenario_shots = 0
         awaiting_response = False
 
@@ -134,8 +136,7 @@ def check_bundle(bundle_dir: Path, check_diagrams: bool = False):
             require(len(actions) == 1,
                     f"{sc_id}.{step_id}: expected exactly 1 action key, found {sorted(actions)}")
             action = next(iter(actions))
-            if action in UI_ACTION_KEYS:
-                has_ui_step = True
+            scenario_actions.add(action)
 
             if action == "request":
                 req = step["request"]
@@ -145,6 +146,12 @@ def check_bundle(bundle_dir: Path, check_diagrams: bool = False):
             elif action == "expectResponse":
                 require(awaiting_response, f"{sc_id}.{step_id}: expectResponse has no preceding request")
                 awaiting_response = False
+            elif action == "runCli":
+                cmd = step["runCli"]
+                argv = cmd.get("argv") if isinstance(cmd, dict) else None
+                require(isinstance(argv, list) and argv and all(isinstance(arg, str) for arg in argv) and argv[0].strip(),
+                        f"{sc_id}.{step_id}: runCli.argv requires an executable followed by string arguments")
+                require(type(cmd.get("exitCode", 0)) is int, f"{sc_id}.{step_id}: runCli.exitCode must be an integer")
 
             check_expression_refs(step, fixtures, defined_vars, f"{sc_id}.{step_id}")
 
@@ -177,12 +184,11 @@ def check_bundle(bundle_dir: Path, check_diagrams: bool = False):
 
             total_steps += 1
 
-        if has_ui_step:
+        require(scenario_actions & ENTRYPOINT_ACTIONS[entrypoint],
+                f"scenario {sc_id}: no {entrypoint} action for the declared entrypoint")
+        if scenario_actions & UI_ACTION_KEYS:
             require(scenario_shots > 0,
                     f"scenario {sc_id}: UI scenario must declare at least one screenshot checkpoint")
-
-    if check_diagrams:
-        sync_diagrams(bundle_dir, check_only=True)
 
     return {
         "participants": len(participant_ids),
@@ -191,6 +197,14 @@ def check_bundle(bundle_dir: Path, check_diagrams: bool = False):
         "exchanges": total_exchanges,
         "screenshots": total_screenshots,
     }
+
+
+def check_bundle(bundle_dir: Path, check_diagrams: bool = False):
+    _, suite, fixtures = load_suite(bundle_dir)
+    stats = validate_suite(suite, fixtures)
+    if check_diagrams:
+        sync_diagrams(bundle_dir, check_only=True)
+    return stats
 
 
 def main():

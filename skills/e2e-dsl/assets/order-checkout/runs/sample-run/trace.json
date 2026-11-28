@@ -2,6 +2,32 @@
   "schemaVersion": 1,
   "suiteId": "OrderCheckoutE2E",
   "runId": "sample-run",
+  "driverActions": [
+    {
+      "scenarioId": "checkout-happy-path-ui",
+      "stepId": "open-checkout",
+      "action": "navigate",
+      "route": "/checkout"
+    },
+    {
+      "scenarioId": "checkout-happy-path-ui",
+      "stepId": "fill-shipping",
+      "action": "fill",
+      "target": {"role": "textbox", "name": "收货地址"}
+    },
+    {
+      "scenarioId": "checkout-happy-path-ui",
+      "stepId": "submit-order",
+      "action": "click",
+      "target": {"role": "button", "name": "提交订单"}
+    },
+    {
+      "scenarioId": "checkout-happy-path-ui",
+      "stepId": "verify-confirmation-ui",
+      "action": "expectVisible",
+      "target": {"role": "heading", "name": "支付成功"}
+    }
+  ],
   "entries": [
     {
       "seq": 1,

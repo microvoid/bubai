@@ -8,6 +8,7 @@
   "scenarios": [
     {
       "id": "checkout-happy-path-ui",
+      "entrypoint": "ui",
       "status": "passed",
       "durationMs": 2610,
       "screenshots": [
@@ -35,12 +36,14 @@
     },
     {
       "id": "checkout-out-of-stock-api",
+      "entrypoint": "api",
       "status": "passed",
       "durationMs": 420,
       "screenshots": []
     },
     {
       "id": "checkout-anonymous-rejected-api",
+      "entrypoint": "api",
       "status": "passed",
       "durationMs": 190,
       "screenshots": []

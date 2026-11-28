@@ -1,0 +1,3 @@
+{"scenarioId":"checkout-happy-path-ui","entrypoint":"ui","status":"passed","recordedAt":"2026-11-25T16:20:03.130Z","evidence":"screenshots/04-order-confirmed.png"}
+{"scenarioId":"checkout-out-of-stock-api","entrypoint":"api","status":"passed","recordedAt":"2026-11-25T16:20:03.320Z","evidence":"trace.json"}
+{"scenarioId":"checkout-anonymous-rejected-api","entrypoint":"api","status":"passed","recordedAt":"2026-11-25T16:20:03.420Z","evidence":"trace.json"}

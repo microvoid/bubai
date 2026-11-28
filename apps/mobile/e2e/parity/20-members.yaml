@@ -1,11 +1,11 @@
 appId: com.bubai.app.dev
 name: 20 · Channel roster, community roles and removal
 ---
-- launchApp
+- runFlow: ../../../../tests/native/parity-home.yaml
 - runFlow:
     file: ../../../../tests/native/open-app-link.yaml
     env:
-      LINK: "bubai://channel/details/${TOUR_ROSTER_CHANNEL}"
+      LINK: "bubai:///channel/details/${TOUR_ROSTER_CHANNEL}"
 - tapOn:
     id: channel-member-list
 - tapOn: "搜索成员"

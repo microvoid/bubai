@@ -2,7 +2,8 @@
  * Markdown renderer using Buzz's copied Messages.module.css (.text), CodeFence,
  * observeTableOverflow, and rehypeMarkupNewlines (ported from MessageMarkdown.tsx).
  */
-import Markdown from 'react-markdown';
+import { memo } from 'react';
+import Markdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import messageStyles from './Messages.module.css';
@@ -61,7 +62,25 @@ function rehypeMarkupNewlines() {
   };
 }
 
-export function BuzzMessageMarkdown({
+// Keep the same table element (and its scroll position) when a message updates.
+const markdownComponents: Components = {
+  pre: CodeFence,
+  table({ node: _node, ...props }) {
+    return <table ref={observeTableOverflow} {...props} />;
+  },
+  a({ node: _node, href, ...props }) {
+    return (
+      <a
+        href={href}
+        target={href?.startsWith('#channel=') ? undefined : '_blank'}
+        rel="noreferrer noopener"
+        {...props}
+      />
+    );
+  },
+};
+
+export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
   content,
   edited = false,
 }: {
@@ -73,29 +92,11 @@ export function BuzzMessageMarkdown({
       <Markdown
         remarkPlugins={[remarkGfm, remarkBreaks]}
         rehypePlugins={[rehypeMarkupNewlines]}
-        components={{
-          pre(props) {
-            return <CodeFence {...props} />;
-          },
-          table({ children, ...props }) {
-            return (
-              <table ref={observeTableOverflow} {...props}>
-                {children}
-              </table>
-            );
-          },
-          a({ href, children, ...props }) {
-            return (
-              <a href={href} target={href?.startsWith('#channel=') ? undefined : '_blank'} rel="noreferrer noopener" {...props}>
-                {children}
-              </a>
-            );
-          },
-        }}
+        components={markdownComponents}
       >
         {content}
       </Markdown>
       {edited && <span className={messageStyles.edited}> (edited)</span>}
     </div>
   );
-}
+});

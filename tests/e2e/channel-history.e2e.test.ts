@@ -84,6 +84,33 @@ describe('Web channel history', () => {
     await until('new messages reachable', () => present(row('general-68')));
   }, 45000);
 
+  it('keeps a wide table scrolled horizontally across live message updates', async () => {
+    api.seed('general', 1);
+    const original = api.data.get('general')![0];
+    original.content = ['| Result | Details |', '| --- | --- |', '| Passed | ' + 'long result '.repeat(45) + '|'].join('\n');
+    original.card = { title: 'Work', status: 'completed' };
+    const table = `document.querySelector(${JSON.stringify(row(original.id) + ' table')})`;
+    await start();
+    await until('table wide enough to scroll', () => browser.page.eval(
+      `${table} && ${table}.scrollWidth - ${table}.clientWidth >= 180`,
+    ));
+    await browser.page.eval(`${table}.scrollLeft = 180`);
+    const offset = () => browser.page.eval<number>(`${table}.scrollLeft`);
+    assert.equal(await offset(), 180);
+
+    const arrival = message('general', 2);
+    api.push('message.created', arrival);
+    await until('new message rendered', () => present(row(arrival.id)));
+    assert.equal(await offset(), 180, 'a different message arrived');
+
+    const addition = 'More detail after the table.';
+    api.push('message.updated', { ...original, content: original.content + '\n\n' + addition, updatedAt: Date.now() });
+    await until('new text below the same table', () => browser.page.eval(
+      `document.querySelector(${JSON.stringify(row(original.id))})?.textContent.includes(${JSON.stringify(addition)})`,
+    ));
+    assert.equal(await offset(), 180, 'the same message gained a paragraph');
+  }, 45000);
+
   it('retains older pages and the exhausted pagination cursor when returning to a channel', async () => {
     await start();
     const olderButton = '[data-history-space] button';

@@ -1,0 +1,14 @@
+appId: com.bubai.app.dev
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+      - tapOn:
+          id: connect-continue
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - pressKey: Enter

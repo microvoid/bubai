@@ -38,7 +38,7 @@ appId: com.bubai.app.dev
     id: server-url
 - eraseText
 - inputText: "${OPEN_SERVER}"
-- pressKey: Enter
+- runFlow: submit-community-address.yaml
 - extendedWaitUntil:
     visible:
       id: channel-row-general

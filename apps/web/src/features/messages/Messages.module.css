@@ -2300,6 +2300,8 @@ html[data-keyboard-navigation] .membership .membershipName:focus-visible {
     width: 100%;
     height: 0;
   }
+  /* Keep the channel avatar and mention button reachable when the toolbar opens. */
+  .feed .messageActionsSlot,
   .message:is([data-layout="continuation"], [data-stack-previous])
     .messageActionsSlot {
     top: 0;
@@ -3213,6 +3215,9 @@ button:is(.bylineAvatar, .nestedAvatar) {
 }
 .feed .authorWithStatus {
   flex-shrink: 1;
+}
+.feed .authorMentionBtn {
+  margin-inline-start: 0;
 }
 .feed .author > span:last-child {
   overflow: hidden;

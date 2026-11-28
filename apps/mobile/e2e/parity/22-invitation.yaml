@@ -5,6 +5,7 @@ name: 22 · Cancel, decline and accept a community invitation
     file: ../../../../tests/native/parity-account.js
     env:
       ACTION: invite-create
+- stopApp
 - runFlow:
     file: ../../../../tests/native/open-app-link.yaml
     env:

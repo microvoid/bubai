@@ -5,6 +5,7 @@ name: 21 · Approve and reject two real CLI device requests
     file: ../../../../tests/native/parity-account.js
     env:
       ACTION: device-request
+- stopApp
 - runFlow:
     file: ../../../../tests/native/open-app-link.yaml
     env:

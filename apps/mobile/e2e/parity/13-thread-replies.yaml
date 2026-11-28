@@ -17,7 +17,7 @@ appId: com.bubai.app.dev
 - extendedWaitUntil:
     visible: ".*Confirmed in the thread.*"
     timeout: 20000
-- runFlow: ../../../../tests/native/parity-home.yaml
+- stopApp
 - runFlow:
     file: ../../../../tests/native/open-app-link.yaml
     env:

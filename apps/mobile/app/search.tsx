@@ -1,12 +1,12 @@
 import type {
-  Channel,
+  ChannelDirectoryEntry,
   ChatMessage,
   Participant,
 } from '@buzz-botmux/chat-client';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import storage from 'expo-sqlite/kv-store';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
+import { searchDirectory } from '@/services/search-channels';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
@@ -32,7 +33,7 @@ const filters = {
 } as const;
 type Filter = keyof typeof filters;
 type Hit =
-  | { type: 'channels'; value: Channel }
+  | { type: 'channels'; value: ChannelDirectoryEntry }
   | { type: 'people'; value: Participant }
   | { type: 'messages'; value: ChatMessage };
 
@@ -128,18 +129,30 @@ function WorkspaceSearch({ scope }: { scope: string }) {
       clearTimeout(timer);
     };
   }, [client, currentUserId, searchKey, showMessages, trimmed]);
+  const showChannels = filter === 'all' || filter === 'channels';
+  const [directory, setDirectory] = useState<ChannelDirectoryEntry[]>();
+  const [directoryFailed, setDirectoryFailed] = useState(false);
+  const [retryDirectory, setRetryDirectory] = useState(0);
+  const wantDirectory = Boolean(trimmed) && showChannels;
+  useFocusEffect(useCallback(() => {
+    if (!client || !wantDirectory) return;
+    let active = true;
+    setDirectoryFailed(false);
+    void client.getChannelDirectory(currentUserId).then(result => {
+      if (active) setDirectory(result.channels);
+    }).catch(() => { if (active) setDirectoryFailed(true); });
+    return () => { active = false; };
+  }, [client, currentUserId, wantDirectory, retryDirectory]));
+  const localDirectory = useMemo(() => channels.filter(ch => ch.kind !== 'dm' && !ch.soloAgentId).map(ch => ({
+    id: ch.id, name: ch.name, visibility: ch.visibility ?? 'public', archived: Boolean(ch.archived),
+    joined: ch.createdByUserId === currentUserId || Boolean(ch.memberIds?.includes(currentUserId)),
+    memberCount: ch.memberIds?.length ?? 0,
+  })), [channels, currentUserId]);
   const sections = useMemo(() => {
     const groups: { key: string; title: string; data: Hit[] }[] = [];
     if (!trimmed) return groups;
     if (filter === 'all' || filter === 'channels') {
-      const data = channels
-        .filter(
-          (ch) =>
-            ch.kind !== 'dm' &&
-            !ch.archived &&
-            (ch.name.toLowerCase().includes(lower) ||
-              ch.topic?.toLowerCase().includes(lower)),
-        )
+      const data = searchDirectory(directory ?? localDirectory, trimmed)
         .map((value) => ({ type: 'channels' as const, value }));
       if (data.length)
         groups.push({ key: 'channels', title: filters.channels, data });
@@ -153,6 +166,7 @@ function WorkspaceSearch({ scope }: { scope: string }) {
             (p.name.toLowerCase().includes(lower) ||
               p.description?.toLowerCase().includes(lower)),
         )
+        .slice(0, 8)
         .map((value) => ({ type: 'people' as const, value }));
       if (data.length)
         groups.push({ key: 'people', title: filters.people, data });
@@ -165,7 +179,8 @@ function WorkspaceSearch({ scope }: { scope: string }) {
       });
     return groups;
   }, [
-    channels,
+    directory,
+    localDirectory,
     currentUserId,
     filter,
     lower,
@@ -186,7 +201,11 @@ function WorkspaceSearch({ scope }: { scope: string }) {
   async function open(hit: Hit) {
     if (trimmed) updateHistory(trimmed);
     if (hit.type === 'channels') {
-      router.push({ pathname: '/channel/[id]', params: { id: hit.value.id } });
+      const entry = hit.value;
+      router.push({ pathname: '/channel/[id]', params: {
+        id: entry.id, directory: '1', channelName: entry.name,
+        archived: entry.archived ? '1' : '0',
+      } });
       return;
     }
     if (hit.type === 'people') {
@@ -401,7 +420,11 @@ function WorkspaceSearch({ scope }: { scope: string }) {
             )
           }
           ListFooterComponent={
-            sections.length && showMessages ? (
+            wantDirectory && directoryFailed ? (
+              <Pressable accessibilityRole="button" onPress={() => setRetryDirectory(n => n + 1)}>
+                <Text style={{ color: colors.onSurfaceVariant, textAlign: 'center' }}>频道目录加载失败 · 重试</Text>
+              </Pressable>
+            ) : sections.length && showMessages ? (
               loading ? (
                 <ActivityIndicator color={colors.onSurface} />
               ) : error ? (
@@ -435,9 +458,7 @@ function WorkspaceSearch({ scope }: { scope: string }) {
                 : item.type === 'people'
                   ? item.value.description ||
                     (item.value.role === 'agent' ? '智能体' : '成员')
-                  : item.value.memberIds?.length
-                    ? item.value.memberIds.length + ' 名成员'
-                    : '';
+                  : item.value.joined ? item.value.memberCount + ' 名成员' : '';
             return (
               <Pressable
                 testID={
@@ -481,6 +502,12 @@ function WorkspaceSearch({ scope }: { scope: string }) {
                     </Text>
                   )}
                 </View>
+                {item.type === 'channels' && (!item.value.joined || item.value.archived) && (
+                  <Text style={{ color: colors.primary, paddingHorizontal: 8, paddingVertical: 3,
+                    borderRadius: 6, backgroundColor: colors.surfaceContainerHigh }}>
+                    {item.value.archived ? '已归档' : '开放'}
+                  </Text>
+                )}
               </Pressable>
             );
           }}

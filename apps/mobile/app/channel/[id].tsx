@@ -35,7 +35,10 @@ import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
 export default function ChannelScreen() {
-  const { id, messageId } = useLocalSearchParams<{ id: string; messageId?: string }>();
+  const { id, messageId, directory, channelName, archived } = useLocalSearchParams<{
+    id: string; messageId?: string; directory?: string; channelName?: string; archived?: string;
+  }>();
+  const fromDirectory = directory === '1';
   const focused = useRef(false);
   const loaded = useRef(false);
   const loadVersion = useRef(0);
@@ -53,13 +56,32 @@ export default function ChannelScreen() {
     answerAsk,
     wsState,
     subscribeWsEvents,
-    clearChannelUnread,
+    clearChannelUnread, refreshBootstrap,
   } = useBubai();
 
   const channel = useMemo(
     () => channels.find((c) => c.id === channelId),
     [channelId, channels],
   );
+  const [joining, setJoining] = useState(false);
+  const [confirmed, setConfirmed] = useState('');
+  const membershipKey = JSON.stringify([serverUrl, activeOrgId, currentUserId, channelId]);
+  const isArchived = channel?.archived ?? (fromDirectory && archived === '1');
+  const joined = channel?.createdByUserId === currentUserId || channel?.memberIds?.includes(currentUserId);
+  const readOnly = Boolean(isArchived || (fromDirectory && !joined && confirmed !== membershipKey));
+  async function joinChannel() {
+    if (!client || joining || isArchived) return;
+    setJoining(true);
+    try {
+      await client.upsertChannelMember(channelId, { userId: currentUserId });
+      setConfirmed(membershipKey);
+      await refreshBootstrap();
+    } catch {
+      Alert.alert('加入频道失败', '请稍后重试。');
+    } finally {
+      setJoining(false);
+    }
+  }
   const participantMap = useMemo(
     () => new Map<string, Participant>(participants.map((p) => [p.id, p])),
     [participants],
@@ -90,12 +112,12 @@ export default function ChannelScreen() {
     const atRequest = snapshot();
     if (!loaded.current) setLoading(true);
     try {
-      const msgRes = await client.getChannelMessages(channelId, { limit: 50, userId: currentUserId });
+      const msgRes = await client.getChannelMessages(channelId, { directoryPreview: fromDirectory, limit: 50, userId: currentUserId });
       if (!focused.current || version !== loadVersion.current) return;
       let page = msgRes;
       let history = page.messages;
       while (messageId && !history.some(m => m.id === messageId) && page.hasMore && page.nextCursor != null) {
-        const older = await client.getChannelMessages(channelId, { userId: currentUserId, before: page.nextCursor, beforeId: page.nextCursorId, limit: 50 });
+        const older = await client.getChannelMessages(channelId, { directoryPreview: fromDirectory, userId: currentUserId, before: page.nextCursor, beforeId: page.nextCursorId, limit: 50 });
         if (!focused.current || !older.messages.length) break;
         history = [...older.messages, ...history];
         page = older;
@@ -106,11 +128,11 @@ export default function ChannelScreen() {
       setHasMore(Boolean(page.hasMore));
       setNextCursorId(page.nextCursorId);
       setNextCursor(page.nextCursor ?? null);
-      clearChannelUnread(channelId);
+      if (!readOnly) clearChannelUnread(channelId);
     } finally {
       if (version === loadVersion.current) setLoading(false);
     }
-  }, [channelId, clearChannelUnread, client, currentUserId, messageId, reconcile, snapshot]);
+  }, [channelId, clearChannelUnread, client, currentUserId, messageId, reconcile, snapshot, fromDirectory, readOnly]);
 
   useFocusEffect(useCallback(() => {
     focused.current = true;
@@ -136,7 +158,7 @@ export default function ChannelScreen() {
         if (msg.channelId !== channelId) return;
         if (msg.threadId) return;
         setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev.map(m=>m.id===msg.id?msg:m) : [...prev, msg]));
-        if (focused.current) clearChannelUnread(channelId);
+        if (focused.current && !readOnly) clearChannelUnread(channelId);
       } else if (event.type === 'message.updated') {
         const msg = event.payload;
         if (msg.channelId !== channelId) return;
@@ -156,13 +178,13 @@ export default function ChannelScreen() {
       }
     });
     return () => { unsubscribe(); previews.close(); };
-  }, [channelId, clearChannelUnread, subscribeWsEvents, client, currentUserId]);
+  }, [channelId, clearChannelUnread, subscribeWsEvents, client, currentUserId, readOnly]);
 
   const loadOlder = async () => {
     if (!client || !channelId || !hasMore || !nextCursor || loadingOlder) return;
     setLoadingOlder(true);
     try {
-      const res = await client.getChannelMessages(channelId, { before: nextCursor, beforeId: nextCursorId, userId: currentUserId, limit: 50 });
+      const res = await client.getChannelMessages(channelId, { directoryPreview: fromDirectory, before: nextCursor, beforeId: nextCursorId, userId: currentUserId, limit: 50 });
       setMessages((prev) => {
         const seen = new Set(prev.map((m) => m.id));
         const older = (res.messages ?? []).filter((m) => !seen.has(m.id));
@@ -218,7 +240,7 @@ export default function ChannelScreen() {
   const title =
     channel?.kind === 'dm'
       ? groupTitle || dmPeer?.name || channel.topic || channel.name
-      : channel?.name || '频道';
+      : channel?.name || channelName || '频道';
 
   return (
     <View
@@ -228,9 +250,9 @@ export default function ChannelScreen() {
       ]}
     >
       <ConversationHeader title={title} peer={dmPeer ?? soloAgent} groupDm={Boolean(groupTitle)} onBack={() => router.back()}
-        onDetails={channel ? () => router.push(`/channel/details/${encodeURIComponent(channelId)}`) : undefined} />
+        onDetails={channel && !readOnly ? () => router.push(`/channel/details/${encodeURIComponent(channelId)}`) : undefined} />
       {/* Pending Asks Inline Bar */}
-      {asks.length > 0 && (
+      {!readOnly && asks.length > 0 && (
         <View
           style={[
             styles.askBanner,
@@ -320,7 +342,7 @@ export default function ChannelScreen() {
               return (
                 <BuzzMessageBubble
                   message={item}
-                  onRetry={retry}
+                  onRetry={readOnly ? undefined : retry}
                   sender={participantMap.get(item.senderId)}
                   currentUserId={currentUserId}
                   serverBaseUrl={serverUrl || ''}
@@ -328,9 +350,9 @@ export default function ChannelScreen() {
                   stackPrevious={stackPrevious}
                   stackNext={stackNext}
                   showDayDivider={showDayDivider}
-                  onLongPress={setActionMessage}
-                  onToggleReaction={(mid, emoji) => void handleToggleReaction(mid, emoji)}
-                  onOpenThread={(msg) =>
+                  onLongPress={msg => { if (!readOnly) setActionMessage(msg); }}
+                  onToggleReaction={(mid, emoji) => { if (!readOnly) void handleToggleReaction(mid, emoji); }}
+                  onOpenThread={readOnly ? undefined : (msg) =>
                     router.push(`/thread/${encodeURIComponent(channelId)}/${encodeURIComponent(msg.id)}`)
                   }
                   onOpenImage={setPreviewAttachment}
@@ -350,7 +372,20 @@ export default function ChannelScreen() {
           />
         )}
 
-        <BuzzComposer
+        {readOnly ? (
+          <View testID="directory-preview" style={{ flexDirection: 'row', alignItems: 'center',
+            justifyContent: 'center', gap: 12, padding: 12, borderTopWidth: StyleSheet.hairlineWidth,
+            borderColor: colors.outline }}>
+            <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
+              {isArchived ? '该频道已归档，仅可查看。' : '加入频道后即可发送消息'}
+            </Text>
+            {!isArchived && <Pressable testID="directory-join" accessibilityRole="button" disabled={joining}
+              onPress={() => void joinChannel()} style={{ backgroundColor: colors.primary, borderRadius: 18,
+                paddingVertical: 7, paddingHorizontal: 16 }}>
+              <Text style={[buzzTypography.label, { color: colors.onPrimary }]}>{joining ? '加入中…' : '加入'}</Text>
+            </Pressable>}
+          </View>
+        ) : <BuzzComposer
           value={draft}
           onChangeText={setDraft}
           onSend={() => void handleSend()}
@@ -362,7 +397,7 @@ export default function ChannelScreen() {
           participants={participants}
           editingLabel={editingMessage ? `正在编辑消息…` : null}
           onCancelEdit={cancelEdit}
-        />
+        />}
       </KeyboardAvoidingView>
 
       {/* Long-Press Message Action Sheet */}

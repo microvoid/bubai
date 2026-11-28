@@ -31,6 +31,7 @@ interface BuzzComposerProps {
   editingLabel?: string | null;
   onCancelEdit?: () => void;
   disabled?: boolean;
+  autoFocus?: boolean;
 }
 
 export function BuzzComposer({
@@ -46,6 +47,7 @@ export function BuzzComposer({
   editingLabel,
   onCancelEdit,
   disabled = false,
+  autoFocus = false,
 }: BuzzComposerProps) {
   const { colors, accent } = useBuzzTheme();
 
@@ -191,7 +193,7 @@ export function BuzzComposer({
             />
           </Pressable>
         )}
-        <TextInput testID="message-input"
+        <TextInput autoFocus={autoFocus} testID="message-input"
           value={value}
           onChangeText={text => {
             onChangeText(text);

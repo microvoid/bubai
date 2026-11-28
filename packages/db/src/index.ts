@@ -302,6 +302,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS agent_profiles_org_adapter_ext_uidx
   ON agent_profiles (COALESCE(organization_id, ''), adapter_type, external_id)
   WHERE external_id IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS activity_read_marks (
+  user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  scope uuid NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  grouped boolean NOT NULL,
+  through timestamptz NOT NULL,
+  unread boolean NOT NULL,
+  PRIMARY KEY (user_id, scope, grouped)
+);
+
 CREATE TABLE IF NOT EXISTS uploads (
   stored_name text PRIMARY KEY,
   organization_id text,

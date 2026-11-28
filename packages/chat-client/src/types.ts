@@ -69,6 +69,15 @@ export interface Channel {
   createdAt: number;
 }
 
+export interface ChannelDirectoryEntry {
+  id: string;
+  name: string;
+  visibility: 'public' | 'private';
+  archived: boolean;
+  joined: boolean;
+  memberCount: number;
+}
+
 export interface ProfileStatus {
   text: string;
   emoji: string;

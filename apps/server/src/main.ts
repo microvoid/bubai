@@ -62,6 +62,7 @@ import {
   resolveTerminalUpstreamUrl,
 } from './terminal-proxy';
 import { AUTH_DDL, authSchema, botCredentials } from '@bubai/auth';
+import { loadActivityMarks, markedActivityCount, setActivityRead } from './activity-read';
 import { openDirectConversation, type DmChoice } from './group-dms';
 import { sessionChannelAccess } from './session-access';
 import { createUploadStorage } from './storage';
@@ -640,7 +641,7 @@ async function hasWorkspaceAccess(userId: string, organizationId: string | null)
   return organizationId ? isOrgMember(userId, organizationId) : !AUTH_REQUIRED;
 }
 
-async function channelForHistory(channelId: string | undefined, userId: string, organizationId: string | null) {
+async function channelForHistory(channelId: string | undefined, userId: string, organizationId: string | null, directoryPreview = false) {
   if (!channelId || !MESSAGE_ID_PATTERN.test(channelId) || (AUTH_REQUIRED && !organizationId)) return null;
   const [row] = await db.select({ channel: channels, read: channelReads }).from(channels)
     .leftJoin(channelReads, and(eq(channelReads.channelId, channels.id), eq(channelReads.userId, userId)))
@@ -648,8 +649,14 @@ async function channelForHistory(channelId: string | undefined, userId: string, 
       SELECT 1 FROM ${authSchema.member} WHERE ${authSchema.member.organizationId} = ${organizationId}
         AND ${authSchema.member.userId} = ${userId}
     )` : undefined));
-  if (!row || row.read?.hidden ||
-      !channelBelongsToOrg(row.channel, organizationId)) return null;
+  if (!row || !channelBelongsToOrg(row.channel, organizationId)) return null;
+  const openPreview = directoryPreview && row.channel.kind === 'channel' && row.channel.visibility !== 'private';
+  if (row.read?.hidden && !openPreview) return null;
+  if (openPreview && row.channel.archived && row.channel.createdByUserId !== userId) {
+    const [member] = await db.select({ id: channelMembers.id }).from(channelMembers)
+      .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.userId, userId)));
+    if (!member) return null;
+  }
   return row;
 }
 
@@ -1758,11 +1765,35 @@ app.get('/api/bootstrap', async (c) => {
   });
 });
 
+app.get('/api/channel-directory', async c => {
+  c.header('Cache-Control', 'private, no-store');
+  const userId = getRequestUserId(c, c.req.query('userId'));
+  const orgId = c.get('authOrgId');
+  if (!(await hasWorkspaceAccess(userId, orgId))) return c.json({ error: 'Forbidden' }, 403);
+  const joined = sql<boolean>`(COALESCE(${channels.createdByUserId} = ${userId}, FALSE) OR EXISTS (
+    SELECT 1 FROM ${channelMembers} WHERE ${channelMembers.channelId} = ${channels.id}
+      AND ${channelMembers.userId} = ${userId}))`;
+  const directory = await db.select({
+    id: channels.id, name: channels.name, visibility: channels.visibility, archived: channels.archived,
+    joined,
+    memberCount: sql<number>`(SELECT count(*) FROM (
+      SELECT user_id, agent_id FROM channel_members WHERE channel_id = ${channels.id}
+      UNION SELECT ${channels.createdByUserId}, NULL WHERE ${channels.createdByUserId} IS NOT NULL
+    ) roster)::integer`,
+  }).from(channels).where(and(
+    eq(channels.kind, 'channel'),
+    orgId ? eq(channels.organizationId, orgId) : isNull(channels.organizationId),
+    sql`(${joined} OR (${channels.visibility} = 'public' AND NOT ${channels.archived}))`,
+    isNull(channels.soloAgentId),
+  )).orderBy(asc(channels.createdAt), asc(channels.id));
+  return c.json({ channels: directory });
+});
+
 /** Cursor-paginated root messages with reply previews, reactions, and pin state. */
 app.get('/api/channels/:channelId/messages', async (c) => {
   const channelId = c.req.param('channelId');
   const userId = getRequestUserId(c, c.req.query('userId'));
-  if (!(await channelForHistory(channelId, userId, c.get('authOrgId')))) {
+  if (!(await channelForHistory(channelId, userId, c.get('authOrgId'), c.req.query('directoryPreview') === '1'))) {
     return c.json({ error: 'Channel not found' }, 404);
   }
   const beforeRaw = c.req.query('before');
@@ -1807,11 +1838,25 @@ app.get('/api/channels/:channelId/messages', async (c) => {
   });
 });
 
+app.put('/api/channels/:channelId/activity-read/:messageId', async c => {
+  const channelId = c.req.param('channelId');
+  const messageId = c.req.param('messageId');
+  const userId = getRequestUserId(c);
+  if (!await hasWorkspaceAccess(userId, c.get('authOrgId'))) return c.json({error:'Forbidden'}, 403);
+  const input = await c.req.json<{grouped?: boolean; unread?: boolean; activityAt?: number}>().catch(() => null);
+  if (!MESSAGE_ID_PATTERN.test(messageId) || typeof input?.unread !== 'boolean' || typeof input.grouped !== 'boolean' ||
+      !Number.isSafeInteger(input.activityAt)) return c.json({error:'Invalid activity selection'}, 400);
+  const updated = await setActivityRead(db, channelId, userId, messageId, input.grouped, input.unread, input.activityAt!);
+  return updated ? c.json({ok:true}) : c.json({error:'Activity changed or unavailable'}, 409);
+});
+
 app.get('/api/activity', async (c) => {
   const userId = getRequestUserId(c, c.req.query('userId'));
   const organizationId = c.get('authOrgId');
   if (!(await hasWorkspaceAccess(userId, organizationId))) return c.json({ error: 'Forbidden' }, 403);
-  const [channelRows, readRows, threadReadRows, userRows, profileRows] = await Promise.all([
+  const includeRead = c.req.query('includeRead') === 'true';
+  const [marks, channelRows, readRows, threadReadRows, userRows, profileRows] = await Promise.all([
+    loadActivityMarks(db, userId),
     db.select().from(channels).where(channelAccessCondition(userId)).orderBy(asc(channels.createdAt)),
     db.select().from(channelReads).where(eq(channelReads.userId, userId)),
     db.select().from(threadReads).where(eq(threadReads.userId, userId)),
@@ -1855,12 +1900,14 @@ app.get('/api/activity', async (c) => {
     .select({
       msg: messages,
       activityAt: effectiveActivityAt,
+      rootUnread: sql<boolean>`(${unreadRootCondition(userId)})`,
     })
     .from(messages)
     .where(
       and(
         inArray(messages.channelId, activeChannels.map((ch) => ch.id)),
-        sql`(${messages.threadId} IS NOT NULL OR (${unreadRootCondition(userId)}))`,
+        includeRead ? undefined : sql`(${messages.threadId} IS NOT NULL OR (${unreadRootCondition(userId)}) OR EXISTS (
+          SELECT 1 FROM activity_read_marks WHERE user_id = ${userId} AND scope = ${messages.id} AND unread))`,
         isNull(messages.deletedAt),
         sql`(${messages.senderUserId} IS NULL OR ${messages.senderUserId} <> ${userId})`
       )
@@ -1896,7 +1943,7 @@ app.get('/api/activity', async (c) => {
     { latest: typeof messages.$inferSelect; activityMs: number; count: number; hasMention: boolean }
   >();
 
-  for (const { msg, activityAt } of rows) {
+  for (const { msg, activityAt, rootUnread } of rows) {
     const ch = channelMap.get(msg.channelId);
     if (!ch) continue;
     const channelLastRead = readMap.get(ch.id)?.lastReadAt;
@@ -1904,18 +1951,18 @@ app.get('/api/activity', async (c) => {
 
     if (msg.threadId) {
       const watermark = threadReadMap.get(msg.threadId) ?? channelLastRead;
-      if (watermark && activityMs <= watermark.getTime()) continue;
+      const natural = watermark && activityMs <= watermark.getTime() ? 0 : 1;
       const isMention = messageMentionsUser(msg.content, currentUserName);
       const existing = threadGroups.get(msg.threadId);
       if (!existing) {
         threadGroups.set(msg.threadId, {
           latest: msg,
           activityMs,
-          count: 1,
+          count: natural,
           hasMention: isMention,
         });
       } else {
-        existing.count += 1;
+        existing.count += natural;
         if (isMention) existing.hasMention = true;
       }
       if (isMention) {
@@ -1929,13 +1976,12 @@ app.get('/api/activity', async (c) => {
           messageId: msg.id,
           senderName: senderNameFor(msg),
           excerpt: msg.content.trim().slice(0, 140) || '[Attachment]',
-          unreadCount: 1,
+          unreadCount: markedActivityCount(marks.get('message:' + msg.id), activityMs, natural),
           createdAt: activityMs,
           message: formatMessageRow(msg),
         });
       }
     } else {
-      if (channelLastRead && activityMs <= channelLastRead.getTime()) continue;
       const isMention = messageMentionsUser(msg.content, currentUserName);
       if (isMention || ch.kind === 'dm') {
         items.push({
@@ -1947,7 +1993,7 @@ app.get('/api/activity', async (c) => {
           messageId: msg.id,
           senderName: senderNameFor(msg),
           excerpt: msg.content.trim().slice(0, 140) || '[Attachment]',
-          unreadCount: 1,
+          unreadCount: markedActivityCount(marks.get('message:' + msg.id), activityMs, rootUnread ? 1 : 0),
           createdAt: activityMs,
           message: formatMessageRow(msg),
         });
@@ -1968,16 +2014,17 @@ app.get('/api/activity', async (c) => {
       messageId: group.latest.id,
       senderName: senderNameFor(group.latest),
       excerpt: group.latest.content.trim().slice(0, 140) || '[Attachment]',
-      unreadCount: group.count,
+      unreadCount: markedActivityCount(marks.get('thread:' + rootId), group.activityMs, group.count),
       createdAt: group.activityMs,
       message: formatMessageRow(group.latest),
     });
   }
 
   items.sort((a, b) => b.createdAt - a.createdAt);
+  const unreadItems = items.filter(item => item.unreadCount > 0);
   return c.json({
-    totalUnread: items.length,
-    items: items.slice(0, 50),
+    totalUnread: unreadItems.length,
+    items: (includeRead ? items : unreadItems).slice(0, 50),
   });
 });
 
@@ -3562,6 +3609,11 @@ app.post('/api/channels/:channelId/members', async (c) => {
 
   const [channel] = await db.select().from(channels).where(eq(channels.id, channelId));
   if (!channel) return c.json({ error: 'Channel not found' }, 404);
+  const actor = getRequestUserId(c, body.userId);
+  if (!(await hasWorkspaceAccess(actor, c.get('authOrgId')))) return c.json({ error: 'Forbidden' }, 403);
+  if (channel.archived && !body.agentId && body.userId === actor) {
+    return c.json({ error: 'Archived channels are read-only' }, 409);
+  }
   if (channel.visibility === 'private' && channel.organizationId &&
       !(await isOrgMember((body.agentId || body.userId)!, channel.organizationId))) {
     return c.json({ error: 'Member must belong to this community' }, 400);

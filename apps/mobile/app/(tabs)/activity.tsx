@@ -1,3 +1,6 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { activitySoloSeed } from '@/services/activitySolo';
+import { SoloCreation } from '@/components/SoloCreation';
 import { displayLabel } from '@/services/displayLabels';
 import { ActivityReminders, useOpenReminder, useReminders } from '@/components/ActivityReminders';
 import { ReminderPicker, type ReminderTarget } from '@/components/ReminderPicker';
@@ -32,13 +35,31 @@ const senders = { all: '任何人', human: '人员', agent: '智能体' } as con
 export default function ActivityScreen() {
   const router = useRouter();
   const { colors } = useBuzzTheme();
-  const { asks, sessions, answerAsk, refreshBootstrap, participants } = useBubai();
+  const { asks, sessions, answerAsk, refreshBootstrap, participants, channels, client, serverUrl, currentUserId, activeOrgId } = useBubai();
   const [filter, setFilter] = useState<keyof typeof kinds>('all');
   const [sender, setSender] = useState<keyof typeof senders>('all');
   const [unread, setUnread] = useState(false);
   const [menu, setMenu] = useState<'kind' | 'sender' | null>(null);
   const [anchor, setAnchor] = useState({ left: 16, top: 100 });
-  const activity = useActivity();
+  const activity = useActivity(!unread);
+  const cache = useQueryClient();
+  const scope = JSON.stringify([serverUrl, activeOrgId, currentUserId]);
+  const [solo, setSolo] = useState<{ scope: string; id: string; text: string } | null>(null);
+  const [selectedId, setSelectedId] = useState('');
+  const selected = activity.data?.items.find(item => item.id === selectedId);
+  const [marking, setMarking] = useState(false);
+  const seed = selected && serverUrl ? activitySoloSeed(serverUrl, selected, channels.find(c => c.id === selected.channelId)) : undefined;
+  async function toggleRead() {
+    if (!client || !selected || marking) return;
+    setMarking(true);
+    try {
+      await client.setActivityRead(selected, selected.unreadCount === 0);
+      setTarget(null);
+      await Promise.all([cache.invalidateQueries({ queryKey: ['activity', serverUrl, activeOrgId, currentUserId] }), refreshBootstrap()]);
+    } catch (error) {
+      Alert.alert('更新已读状态失败', String(error));
+    } finally { setMarking(false); }
+  }
   const reminders = useReminders(filter === 'reminders');
   const openReminder = useOpenReminder();
   const [target, setTarget] = useState<ReminderTarget | null>(null);
@@ -191,7 +212,7 @@ export default function ActivityScreen() {
             <Pressable
               key={item.id}
               testID={'activity-row-' + item.messageId}
-              onLongPress={() => selectReminder(item, false)}
+              onLongPress={() => { setSelectedId(item.id); selectReminder(item, false); }}
               accessibilityRole="button"
               style={styles.activityRow}
               onPress={() =>
@@ -350,16 +371,28 @@ export default function ActivityScreen() {
           <SafeAreaView edges={['bottom']} accessibilityViewIsModal style={{ borderTopLeftRadius: 20, borderTopRightRadius: 20,
             backgroundColor: colors.surface, paddingHorizontal: 16, paddingVertical: 12 }}>
             {chooseTime ? <ReminderPicker target={target} close={() => setTarget(null)} /> : <>
+              {selected && <Pressable accessibilityRole="button" testID="activity-toggle-read" disabled={marking} style={styles.menuRow} onPress={() => void toggleRead()}>
+                <Ionicons name={selected.unreadCount > 0 ? 'mail-open-outline' : 'mail-outline'} size={21} color={colors.onSurface} />
+                <Text style={{ color: colors.onSurface }}>{selected.unreadCount > 0 ? '标为已读' : '标为未读'}</Text>
+              </Pressable>}
               <Pressable accessibilityRole="button" testID="activity-remind" style={styles.menuRow} onPress={() => setChooseTime(true)}>
                 <Ionicons name="time-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>提醒我</Text>
               </Pressable>
               <Pressable accessibilityRole="button" style={styles.menuRow} onPress={() => { setTarget(null); openReminder(target); }}>
                 <Ionicons name="open-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>打开会话</Text>
               </Pressable>
+              {seed && <Pressable accessibilityRole="button" testID="activity-start-solo" style={styles.menuRow} onPress={() => {
+                setTarget(null);
+                setSolo({ ...seed, scope });
+              }}>
+                <Ionicons name="chatbubble-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>新建个人聊天</Text>
+              </Pressable>}
             </>}
           </SafeAreaView>
         </View>
       </Modal>}
+      {solo?.scope === scope && <SoloCreation key={scope + solo.id} kind="solo" seed={solo} close={() => setSolo(null)}
+        openChat={id => { setSolo(null); router.push({ pathname: '/channel/[id]', params: { id } }); }} />}
     </SafeAreaView>
   );
 }

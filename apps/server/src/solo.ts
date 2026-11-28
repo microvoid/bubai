@@ -29,7 +29,10 @@ function ownedAgents(db: Pick<ChatDb, 'select'>, { userId, organizationId }: Sco
 }
 
 function startingTitle(content: string) {
-  const body = content.replace(/^(?:buzz:\/\/\S*\s*)+/i, '');
+  const withoutBuzzLink = content.replace(/^(?:buzz:\/\/\S*\s*)+/i, '');
+  // A linked activity draft starts with the app's own message permalink on its own line.
+  const permalink = withoutBuzzLink.match(/^https?:\/\/[^\s#]+#channel=[^&\s]+&message=[^&\s]+\r?\n+([\s\S]+)$/i);
+  const body = permalink?.[1]?.trim() || withoutBuzzLink;
   const prompt = body.replace(/^(?:>[^\n]*(?:\n|$))+/, '').trim();
   const text = (prompt || body.replace(/^>\s?/gm, '')).replace(/\s+/g, ' ');
   return Array.from(text).slice(0, 80).join('').replace(/^[#\s]+/, '').trim() || 'Chat';

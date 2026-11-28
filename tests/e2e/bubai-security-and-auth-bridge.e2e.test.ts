@@ -59,6 +59,14 @@ async function runCli(args: string[], env: Record<string, string>) {
 
 let serverMailPath = '';
 
+async function signUpInCommunity(serverUrl: string, email: string, name: string) {
+  const user = await signUpAndGetToken(serverUrl, email, name);
+  const { mobileCreateOrganization, mobileSetActiveOrganization } = await import('../../apps/mobile/src/services/auth');
+  const org = await mobileCreateOrganization(serverUrl, user.token, name + ' community');
+  await mobileSetActiveOrganization(serverUrl, user.token, org.id);
+  return user;
+}
+
 async function signUpAndGetToken(serverUrl: string, email: string, name: string): Promise<{
   token: string;
   userId: string;
@@ -199,8 +207,8 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
       stdio: ['ignore', 'ignore', 'pipe'],
     });
 
-    await waitForHttp(`${serverUrl}/health`, 20_000);
-  }, 25_000);
+    await waitForHttp(`${serverUrl}/health`, 60_000);
+  }, 65_000);
 
   afterAll(async () => {
     if (bridgeProc) {
@@ -237,7 +245,7 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
   });
 
   test('P0-2: Bot Key cannot read/post in unjoined channel, cannot patch human messages, and @mention does not leak unjoined channel', async () => {
-    const alice = await signUpAndGetToken(serverUrl, 'alice-sec@example.com', 'Alice Sec');
+    const alice = await signUpInCommunity(serverUrl, 'alice-sec@example.com', 'Alice Sec');
     const aliceSdk = new BubaiClient({ baseUrl: serverUrl, token: alice.token });
 
     const { channel: chanA } = await aliceSdk.createChannel({ name: 'sec-chan-a' });
@@ -324,7 +332,7 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
   });
 
   test('P1-3: strict auth BUBAI_AUTH_REQUIRED=true full bridge flow with pure @mention (autoReply=false)', async () => {
-    const bob = await signUpAndGetToken(serverUrl, 'bob-bridge@example.com', 'Bob Bridge');
+    const bob = await signUpInCommunity(serverUrl, 'bob-bridge@example.com', 'Bob Bridge');
     const bobSdk = new BubaiClient({ baseUrl: serverUrl, token: bob.token });
     const { channel } = await bobSdk.createChannel({ name: 'strict-auth-room' });
 
@@ -418,7 +426,7 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
   });
 
   test('rejects unknown selections before provisioning and settles a stalled bridge turn as timeout', async () => {
-    const user = await signUpAndGetToken(serverUrl, 'timeout-bridge@example.com', 'Timeout Bridge');
+    const user = await signUpInCommunity(serverUrl, 'timeout-bridge@example.com', 'Timeout Bridge');
     const sdk = new BubaiClient({ baseUrl: serverUrl, token: user.token });
     const { channel } = await sdk.createChannel({ name: 'bridge-timeout-room' });
     const options = {

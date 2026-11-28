@@ -26,6 +26,8 @@ import styles from './IdentitySetup.module.css';
 import { InviteLanding } from './InviteLanding';
 import { OnboardingScreen } from './OnboardingScreen';
 import { OnboardingSetup } from './OnboardingSetup';
+import { clearAccountHistory } from '../messages/channel-history-storage';
+import { forgetLastChannels } from '../channel-navigation/last-channel';
 import { SessionExpiredOverlay } from './SessionExpiredOverlay';
 
 export { useBubaiAuth, type AuthContextValue, type AuthOrgSummary, type AuthUserSummary };
@@ -53,6 +55,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [organizations, setOrganizations] = useState<AuthOrgSummary[]>([]);
   const [loadedOrgsForUserId, setLoadedOrgsForUserId] = useState<string | null>(null);
   const [orgRevision, setOrgRevision] = useState(0);
+  const [signingOut, setSigningOut] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [inviteId, setInviteId] = useState<string | null>(() => parseInviteIdFromLocation());
   const [deviceRouteActive, setDeviceRouteActive] = useState<boolean>(
@@ -66,7 +69,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`${AUTH_SERVER_HTTP}/api/instance`, { credentials: 'include' })
+    fetch(`${AUTH_SERVER_HTTP}/api/instance?authOnly=1`, { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data: Partial<InstanceAuthInfo> | null) => {
         if (cancelled) return;
@@ -160,10 +163,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     setSessionExpired(false);
     setAuthFormMode('otp');
-    await authClient.signOut();
-    await refetchSession();
-    setOrganizations([]);
-  }, [refetchSession]);
+    setSigningOut(true);
+    try {
+      if (user?.id) {
+        forgetLastChannels(user.id);
+        void clearAccountHistory(user.id);
+      }
+      await authClient.signOut();
+      await refetchSession();
+      setOrganizations([]);
+    } finally {
+      setSigningOut(false);
+    }
+  }, [refetchSession, user?.id]);
 
   const activeOrg = useMemo(() => {
     if (organizations.length === 0) return null;
@@ -181,6 +193,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       user,
       organizations,
       activeOrg,
+      activeOrganizationId: activeOrgId,
       orgRevision,
       switchOrganization,
       refreshOrganizations,
@@ -193,6 +206,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       user,
       organizations,
       activeOrg,
+      activeOrgId,
       orgRevision,
       switchOrganization,
       refreshOrganizations,
@@ -201,7 +215,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     ],
   );
 
-  if (!instanceInfo) {
+  if (!instanceInfo || signingOut) {
     return (
       <AuthContext.Provider value={contextValue}>
         <div className={`${styles.landing} ${styles.step}`} data-auth-screen="boot">
@@ -219,7 +233,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   // Better Auth reports anonymous background refreshes as pending too.
-  if ((!hasResolvedSession && sessionPending) || (user && loadedOrgsForUserId !== user.id)) {
+  if ((!hasResolvedSession && sessionPending) || (user && !activeOrgId && loadedOrgsForUserId !== user.id)) {
     return (
       <AuthContext.Provider value={contextValue}>
         <div className={`${styles.landing} ${styles.step}`} data-auth-screen="boot">
@@ -306,7 +320,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (organizations.length === 0) {
+  if (organizations.length === 0 && (!activeOrgId || loadedOrgsForUserId === user.id)) {
     return (
       <AuthContext.Provider value={contextValue}>
         <OnboardingSetup

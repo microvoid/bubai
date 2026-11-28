@@ -39,12 +39,12 @@ export class CdpSession {
     };
   }
 
-  static async connect(port: number): Promise<CdpSession> {
+  static async connect(port: number, targetId?: string): Promise<CdpSession> {
     for (let i = 0; i < 40; i += 1) {
       try {
         const res = await fetch(`http://127.0.0.1:${port}/json/list`);
-        const targets = (await res.json()) as Array<{ type: string; webSocketDebuggerUrl?: string }>;
-        const page = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+        const targets = (await res.json()) as Array<{ id: string; type: string; webSocketDebuggerUrl?: string }>;
+        const page = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl && (!targetId || t.id === targetId));
         if (page?.webSocketDebuggerUrl) {
           const ws = new WebSocket(page.webSocketDebuggerUrl);
           await new Promise<void>((resolve, reject) => {

@@ -130,6 +130,8 @@ export interface BuzzChannelTimelineProps {
   readingState: TimelineReadingState;
   historyStatus: 'loading' | 'ready' | 'error';
   hasHistoryPage: boolean;
+  readTrackingEnabled?: boolean;
+  gapBeforeId?: string;
   onRetryHistory: () => void;
   onVisibleMessages: (ids: string[]) => void;
 }
@@ -144,7 +146,7 @@ export function BuzzChannelTimeline(props: BuzzChannelTimelineProps) {
   const messages = props.messages[0]?.channelId === props.channelId ? props.messages : EMPTY_MESSAGES;
   return (
     <>
-      <Timeline key={props.channelId || '__empty__'} {...props} messages={messages} />
+      <Timeline key={JSON.stringify([props.channelId, props.hasHistoryPage])} {...props} messages={messages} />
       {props.historyStatus === 'error' && (
         <div className={styles.historyError} data-history-error="" role="status">
           {props.hasHistoryPage ? 'Could not refresh messages.' : 'Could not load messages.'}
@@ -186,6 +188,8 @@ function Timeline({
   readingState,
   historyStatus,
   hasHistoryPage,
+  readTrackingEnabled = true,
+  gapBeforeId,
   onVisibleMessages,
 }: BuzzChannelTimelineProps) {
   const scroller = useRef<HTMLElement | null>(null);
@@ -444,7 +448,7 @@ function Timeline({
   const lastReported = useRef(new Map<string, ChatMessage>());
   useEffect(() => {
     const el = scroller.current;
-    if (!el || !size.width || !hasHistoryPage || activeThreadRootId) return;
+    if (!el || !size.width || !hasHistoryPage || !readTrackingEnabled || activeThreadRootId) return;
     const byId = new Map(messages.map(message => [message.id, message]));
     let frame = 0;
     const measure = () => {
@@ -489,7 +493,7 @@ function Timeline({
       document.removeEventListener('visibilitychange', schedule);
       window.removeEventListener('focus', schedule);
     };
-  }, [messages, size.width, activeThreadRootId, hasHistoryPage, messageFocus]);
+  }, [messages, size.width, activeThreadRootId, hasHistoryPage, readTrackingEnabled, messageFocus]);
 
   // Closing the mobile channel picker can reveal the same rows without a scroll or resize.
   useEffect(() => { reportVisibility.current(); });
@@ -662,10 +666,10 @@ function Timeline({
               const replies = msg.replyPreviews;
               const isFirstUnread = msg.id === unreadDividerId;
               const stackPrevious =
-                !isFirstUnread &&
+                !isFirstUnread && msg.id !== gapBeforeId &&
                 !previous?.replyPreviews?.length &&
                 continuesMessageGroup(previous, msg);
-              const stackNext = !!next && !replies?.length && continuesMessageGroup(msg, next);
+              const stackNext = !!next && next.id !== gapBeforeId && !replies?.length && continuesMessageGroup(msg, next);
               const day =
                 index === 0 ||
                 calendarDay(toUnixSeconds(previous!.createdAt)) !==
@@ -673,6 +677,11 @@ function Timeline({
 
               return (
                 <div key={msg.id}>
+                  {msg.id === gapBeforeId && (
+                    <div className={styles.historyError} role="separator" data-history-gap="">
+                      More messages between these saved pages
+                    </div>
+                  )}
                   {isFirstUnread && (
                     <div
                       data-unread-divider="true"

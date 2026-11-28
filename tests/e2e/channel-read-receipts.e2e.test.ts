@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { AUTH_DDL, authSchema } from '../../packages/auth/src';
-import { channels, messages, openChatDatabase } from '../../packages/db/src';
+import { channels, eq, messages, openChatDatabase } from '../../packages/db/src';
 import { createServerAuth } from '../../apps/server/src/auth';
 
 const secret = 'isolated-visible-receipts-test-secret';
@@ -25,19 +25,23 @@ async function seed(directory: string, baseURL: string) {
     }
     const reader = await signIn('reader@example.test');
     const peer = await signIn('peer@example.test');
+    const revoked = await signIn('revoked@example.test');
     const workspace = await auth.api.createOrganization({ headers: reader.headers, body: { name: 'A', slug: 'a' } });
     const other = await auth.api.createOrganization({ headers: peer.headers, body: { name: 'B', slug: 'b' } });
     if (!workspace || !other) throw new Error('Could not seed workspaces');
-    await db.insert(authSchema.member).values({
-      id: crypto.randomUUID(), organizationId: workspace.id, userId: peer.id, role: 'member', createdAt: new Date(),
-    });
-    for (const user of [reader, peer]) {
+    const memberships = await db.insert(authSchema.member).values([peer, revoked].map(user => ({
+      id: crypto.randomUUID(), organizationId: workspace.id, userId: user.id, role: 'member', createdAt: new Date(),
+    }))).returning();
+    for (const user of [reader, peer, revoked]) {
       await auth.api.setActiveOrganization({ headers: user.headers, body: { organizationId: workspace.id } });
     }
+    // The session still identifies the old workspace after membership is revoked.
+    await db.delete(authSchema.member).where(eq(authSchema.member.id, memberships.find(m => m.userId === revoked.id)!.id));
 
-    const [room, sibling, foreign] = await db.insert(channels).values([
+    const [room, sibling, foreign, dm] = await db.insert(channels).values([
       { name: 'chat', organizationId: workspace.id }, { name: 'other-room', organizationId: workspace.id },
       { name: 'private-to-B', organizationId: other.id },
+      { name: 'peer DM', kind: 'dm', dmKey: 'a:bot|u:' + peer.id, organizationId: workspace.id },
     ]).returning();
     const epoch = Date.now() - 60_000;
     const rows = await db.insert(messages).values(Array.from({ length: 100 }, (_, i) => ({
@@ -49,7 +53,7 @@ async function seed(directory: string, baseURL: string) {
     ]).returning();
     const receipt = (row: typeof rows[number]) => ({ id: row.id, activityAt: row.createdAt.getTime() });
     return {
-      reader, peer, room: room!.id, sibling: sibling!.id, foreign: foreign!.id, first: rows[0]!.id,
+      reader, peer, revoked, dm: dm!.id, workspace: workspace.id, room: room!.id, sibling: sibling!.id, foreign: foreign!.id, first: rows[0]!.id,
       visible: rows.slice(-5).map(receipt), outside: [receipt(reply!), receipt(unrelated!)],
       stale: { id: rows[0]!.id, activityAt: epoch - 1 },
     };
@@ -86,6 +90,22 @@ test('visible HTTP receipts acknowledge only displayed versions for the current 
       return response.json();
     }
     const roomPath = '/api/channels/' + f.room;
+    const startupPath = '/api/startup?channelId=';
+    const fast = await request(startupPath + f.room + '&userId=' + f.peer.id);
+    expect(fast.headers.get('cache-control')).toContain('no-store');
+    expect(await fast.json()).toMatchObject({
+      userId: f.reader.id, organizationId: f.workspace, channel: { id: f.room, name: 'chat' },
+    });
+    expect((await fetch(baseURL + startupPath + f.room)).status).toBe(401);
+    for (const id of [f.foreign, f.dm, 'invalid', crypto.randomUUID()]) {
+      expect((await json(startupPath + id + '&userId=' + f.peer.id)).channel).toBeNull();
+    }
+    expect((await json(startupPath + f.dm, undefined, f.peer)).channel.id).toBe(f.dm);
+    expect((await request('/api/channels/' + f.dm + '/messages?userId=' + f.peer.id)).status).toBe(404);
+    expect((await json(startupPath + f.room, undefined, f.revoked)).channel).toBeNull();
+    expect((await request('/api/bootstrap', undefined, f.revoked)).status).toBe(403);
+    expect((await request(roomPath + '/messages', undefined, f.revoked)).status).toBe(404);
+    expect((await request('/api/messages/' + f.first, undefined, f.revoked)).status).toBe(404);
     const summaries = '/api/unread?channelId=' + f.room;
     const baseline = { unreadCount: 100, threadUnreadCount: 1, mentionCount: 101, firstUnreadMessageId: f.first };
     expect((await json(summaries)).channels[0]).toMatchObject(baseline);
@@ -113,6 +133,12 @@ test('visible HTTP receipts acknowledge only displayed versions for the current 
     expect((await json(summaries)).channels[0]).toMatchObject({ unreadCount: 0, threadUnreadCount: 1 });
     await json(roomPath + '/read', { includeThreads: true });
     expect((await json(summaries)).channels[0]).toMatchObject({ unreadCount: 0, threadUnreadCount: 0, mentionCount: 0 });
+
+    await json(roomPath + '/hide', { hidden: true });
+    expect((await json(startupPath + f.room)).channel).toBeNull();
+    expect((await request(roomPath + '/messages')).status).toBe(404);
+    expect((await request('/api/messages/' + f.first)).status).toBe(404);
+    expect((await json(startupPath + f.room, undefined, f.peer)).channel.id).toBe(f.room);
   } finally {
     server?.kill();
     if (server) await server.exited;

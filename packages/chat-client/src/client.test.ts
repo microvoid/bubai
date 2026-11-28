@@ -57,7 +57,7 @@ describe('URL normalization', () => {
 });
 
 describe('BubaiClient REST', () => {
-  test('fetches instance and bootstrap with optional bearer token', async () => {
+  test('fetches instance, bootstrap and a scoped startup target with the same bearer token', async () => {
     const calls: Array<{ url: string; auth: string | null }> = [];
     const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -74,6 +74,9 @@ describe('BubaiClient REST', () => {
           }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
+      }
+      if (new URL(url).pathname === '/api/startup') {
+        return Response.json({ userId: 'u-owner', organizationId: 'community', channel: null });
       }
       return new Response(
         JSON.stringify({
@@ -98,6 +101,13 @@ describe('BubaiClient REST', () => {
     expect(instance.capabilities.terminalProxy).toBe(true);
 
     await client.bootstrap('u-owner');
+    expect(await client.getStartup('channel#1', 'u-owner')).toEqual({
+      userId: 'u-owner', organizationId: 'community', channel: null,
+    });
+    expect(calls[2]).toEqual({
+      url: 'https://chat.bubai.dev/api/startup?channelId=channel%231&userId=u-owner',
+      auth: 'Bearer secret-token',
+    });
     expect(calls[0]).toEqual({
       url: 'https://chat.bubai.dev/api/instance',
       auth: 'Bearer secret-token',

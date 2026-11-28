@@ -24,9 +24,17 @@ export function message(channel: string, seq: number, content = 'Message ' + seq
   };
 }
 
-const viewer = { id: 'u-owner', name: 'Reader', email: 'reader@example.test' };
-const org = { id: 'history-fixture', name: 'History', slug: 'history' };
-export function channelApi() {
+const defaultViewer = { id: 'u-owner', name: 'Reader', email: 'reader@example.test' };
+const defaultOrg = { id: 'history-fixture', name: 'History', slug: 'history' };
+export function channelApi(authRequired = false) {
+  let viewer = { ...defaultViewer };
+  let org = { ...defaultOrg };
+  let generation = 0;
+  const denied = new Set<string>();
+  const startupRequests: string[] = [];
+  const info = (id: string) => ({
+    id, name: id, kind: 'channel', topic: '', unreadCount: unread.get(id) || 0, lastReadAt: epoch, createdAt: 1,
+  });
   const data = new Map<string, ChatMessage[]>();
   const unread = new Map<string, number>();
   const requests: Array<{ channel: string; before: string | null }> = [];
@@ -43,25 +51,40 @@ export function channelApi() {
       const headers = {
         'Access-Control-Allow-Origin': req.headers.get('origin') ?? '*',
         'Access-Control-Allow-Credentials': 'true',
+        'Timing-Allow-Origin': req.headers.get('origin') ?? '*',
         'Access-Control-Allow-Headers': req.headers.get('access-control-request-headers') ?? '',
         'Access-Control-Allow-Methods': 'OPTIONS,GET,POST',
       };
       const json = (value: unknown, status = 200) => Response.json(value, { headers, status });
       if (req.method === 'OPTIONS') return new Response(null, { headers });
-      if (pathname === '/api/instance') return json({ name: 'Fixture', authRequired: false });
+      if (pathname === '/api/instance') return json({ name: 'Fixture', authRequired });
       if (pathname === '/api/auth/get-session') return json({ user: viewer, session: { activeOrganizationId: org.id } });
       if (pathname === '/api/auth/organization/list') return json([org]);
       if (pathname === '/api/activity') return json({ items: [] });
+      if (pathname === '/api/startup') {
+        const id = searchParams.get('channelId') || '';
+        startupRequests.push(id);
+        await responses.get('/api/startup');
+        return json({ userId: viewer.id, organizationId: org.id, channel: data.has(id) && !denied.has(id) ? info(id) : null });
+      }
       if (pathname === '/api/bootstrap') {
+        await responses.get('/api/bootstrap');
         return json({
-          channels: Array.from(data.keys(), id => ({
-            id, name: id, kind: 'channel', topic: '', unreadCount: unread.get(id) || 0, lastReadAt: epoch, createdAt: 1,
-          })),
+          channels: Array.from(data.keys()).filter(id => !denied.has(id)).map(info),
           participants: [{ ...viewer, role: 'human' }, { id: 'agent', name: 'Agent', role: 'agent', status: 'online' }],
           sessions: [], asks: [],
         });
       }
+      const targetId = pathname.match(/^\/api\/messages\/([^/]+)$/)?.[1];
+      if (targetId) {
+        for (const [id, rows] of data) {
+          const target = rows.find(row => row.id === targetId);
+          if (target && !denied.has(id)) return json({ message: target });
+        }
+        return json({ error: 'Not found' }, 404);
+      }
       const [, channel, resource] = pathname.match(/^\/api\/channels\/([^/]+)\/(messages|members|pins|read|read-visible)$/) || [];
+      if (channel && denied.has(channel)) return json({ error: 'Not found' }, 404);
       if (resource === 'messages') {
         const before = searchParams.get('before');
         const limit = Number(searchParams.get('limit') || 50);
@@ -101,7 +124,13 @@ export function channelApi() {
     },
   });
   return {
-    data, requests, reads, unread, origin: api.url.origin,
+    data, requests, reads, unread, startupRequests, denied, origin: api.url.origin,
+    identity(userId: string, orgId: string) {
+      viewer = { ...viewer, id: userId };
+      org = { ...org, id: orgId };
+    },
+    get viewerId() { return viewer.id; },
+    get orgId() { return org.id; },
     get connected() { return sockets.size > 0; },
     get connections() { return connections; },
     seed(channel: string, count: number) {
@@ -109,6 +138,9 @@ export function channelApi() {
     },
     reset() {
       for (const socket of sockets) socket.terminate();
+      viewer = { ...defaultViewer };
+      org = { ...defaultOrg, id: defaultOrg.id + '-' + ++generation };
+      denied.clear(); startupRequests.length = 0;
       sockets.clear(); data.clear(); requests.length = reads.length = 0; unread.clear(); acknowledged.clear(); responses.clear();
     },
     delay(channel: string) {
@@ -117,9 +149,10 @@ export function channelApi() {
       return (status = 200) => pending.resolve(status);
     },
     resume(channel: string) { responses.delete(channel); },
-    push(type: string, payload: unknown) {
-      for (const socket of sockets) socket.send(JSON.stringify({ type, payload }));
+    push(type: string, payload: unknown, target?: Bun.ServerWebSocket<undefined>) {
+      for (const socket of target ? [target] : sockets) socket.send(JSON.stringify({ type, payload }));
     },
+    sockets,
     disconnect() { for (const socket of sockets) socket.close(); },
     close() { api.stop(true); },
   };
@@ -149,26 +182,46 @@ export async function openBrowser(apiOrigin: string) {
   let output = '';
   web.stdout.on('data', chunk => { output += chunk; });
   const profile = join(dir, 'chrome');
-  const chrome = spawn(executable, [
-    '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run', '--remote-debugging-port=0',
-    '--disable-dev-shm-usage', '--user-data-dir=' + profile, '--window-size=1440,900', 'about:blank',
-  ], { stdio: 'ignore' });
-  let page: CdpSession | undefined;
+  const portFile = join(profile, 'DevToolsActivePort');
+  let chrome: ReturnType<typeof spawn> | undefined;
+  let page: CdpSession;
+  let port: number;
+  async function launch() {
+    rmSync(portFile, { force: true });
+    chrome = spawn(executable!, [
+      '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run', '--remote-debugging-port=0',
+      '--disable-dev-shm-usage', '--user-data-dir=' + profile, '--window-size=1440,900', 'about:blank',
+    ], { stdio: 'ignore' });
+    port = Number(await until('Chrome debugging port', () => existsSync(portFile) && Number(readFileSync(portFile, 'utf8').split('\n')[0])));
+    page = await CdpSession.connect(port);
+    await page.send('Page.enable');
+  }
+  async function stop(proc?: ReturnType<typeof spawn>) {
+    if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+    await new Promise<void>(done => { proc.once('close', () => done()); proc.kill(); });
+  }
   const close = async () => {
     page?.close();
-    const stopped = [chrome, web].map(proc => proc.exitCode !== null || proc.signalCode !== null
-      ? Promise.resolve()
-      : new Promise<void>(done => { proc.once('close', () => done()); proc.kill(); }));
-    await Promise.all(stopped);
+    await Promise.all([stop(chrome), stop(web)]);
     rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   };
   try {
-    const portFile = join(profile, 'DevToolsActivePort');
-    const port = await until('Chrome debugging port', () => existsSync(portFile) && Number(readFileSync(portFile, 'utf8').split('\n')[0]));
+    await launch();
     const url = await until('Vite URL', () => output.match(/http:\/\/[^\s]+/)?.[0]);
-    page = await CdpSession.connect(port as number);
-    await page.send('Page.enable');
-    return { page, url, close };
+    return {
+      get page() { return page; }, url, close,
+      async reopen() {
+        page.close();
+        await stop(chrome);
+        await launch();
+      },
+      async newTab() {
+        const { targetId } = await page.send('Target.createTarget', { url: 'about:blank' });
+        const tab = await CdpSession.connect(port, targetId);
+        await tab.send('Page.enable');
+        return { tab, close: async () => { await page.send('Target.closeTarget', { targetId }); tab.close(); } };
+      },
+    };
   } catch (error) {
     await close();
     throw error;

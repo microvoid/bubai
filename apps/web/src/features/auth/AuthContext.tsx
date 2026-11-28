@@ -20,6 +20,7 @@ export interface AuthContextValue {
   user: AuthUserSummary | null;
   organizations: AuthOrgSummary[];
   activeOrg: AuthOrgSummary | null;
+  activeOrganizationId: string | null;
   orgRevision: number;
   switchOrganization: (orgId: string) => Promise<void>;
   refreshOrganizations: () => Promise<void>;

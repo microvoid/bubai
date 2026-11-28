@@ -101,3 +101,34 @@ test('a loader that fails before returning a promise can be retried', async () =
   await a.refresh(async () => page([row(1)]));
   assert.equal(a.snapshot().status, 'ready');
 });
+
+test('disk retention keeps the anchor page and tail with an explicit gap and correct older cursor', async () => {
+  const { compactHistory } = await import('../../apps/web/src/features/messages/channel-history-storage');
+  const messages = Array.from({ length: 230 }, (_, n) => row(n + 1));
+  const position = { bottom: false, anchor: { id: '80', y: -140 } };
+  const saved = compactHistory({ ...page(messages), position });
+  assert.equal(saved.messages.length, 100);
+  assert.equal(saved.messages[0].id, '55');
+  assert.equal(saved.gapBeforeId, '181');
+  assert.equal(saved.hasMore, true);
+  assert.equal(saved.nextCursorId, '55');
+  assert.deepEqual(saved.position, position);
+  // Re-saving a restored snapshot before reconciliation cannot collapse its seam.
+  assert.deepEqual(compactHistory(saved), saved);
+  const following = compactHistory({ ...saved, position: { bottom: true } });
+  assert.equal(following.messages.length, 50);
+  assert.equal(following.gapBeforeId, undefined);
+  assert.equal(following.nextCursorId, '181');
+});
+
+test('disk retention preserves the original pagination boundary of a small or empty channel', async () => {
+  const { compactHistory } = await import('../../apps/web/src/features/messages/channel-history-storage');
+  const small = compactHistory({ ...page([row(3), row(4)], true), position: { bottom: true } });
+  assert.equal(small.nextCursorId, '3');
+  assert.equal(small.hasMore, true);
+  assert.equal(small.gapBeforeId, undefined);
+  const empty = compactHistory({ ...page([]), position: { bottom: true } });
+  assert.deepEqual(empty.messages, []);
+  assert.equal(empty.hasMore, false);
+  assert.equal(empty.nextCursor, null);
+});

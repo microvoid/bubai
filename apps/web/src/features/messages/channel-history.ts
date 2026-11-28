@@ -1,5 +1,7 @@
 import type { ChatMessage } from './types';
-import type { TimelineReadingState } from './timeline-reading';
+import { compactHistory, deleteHistory, historyTimestamp, loadHistory, messageVersion, pruneHistory,
+  storeHistory, type HistoryScope, type RowChange, type StoredHistory } from './channel-history-storage';
+import type { ReadingPosition, TimelineReadingState } from './timeline-reading';
 
 export interface HistoryPage {
   messages: ChatMessage[];
@@ -14,6 +16,8 @@ type Mutation = (messages: ChatMessage[]) => ChatMessage[];
 type Snapshot = HistoryPage & {
   status: 'loading' | 'ready' | 'error';
   hasPage: boolean;
+  restored: boolean;
+  gapBeforeId?: string;
   loadingMore: boolean;
 };
 
@@ -21,15 +25,10 @@ const FRESH_MS = 60_000;
 const MAX_CHANNELS = 12;
 const MAX_INACTIVE_ROWS = 3_000;
 
-function version(message: ChatMessage) {
-  return Math.max(message.updatedAt ?? 0, message.card?.finishedAt ?? 0,
-    message.card?.progress?.updatedAt ?? 0, message.createdAt);
-}
-
 // The server sends thread summaries, pin state and reactions separately from
 // message edits. A newer edit replaces only fields owned by the message.
 export function applyMessageEdit(row: ChatMessage, edit: ChatMessage): ChatMessage {
-  if (row.id !== edit.id || version(edit) < version(row)) return row;
+  if (row.id !== edit.id || messageVersion(edit) < messageVersion(row)) return row;
   return { ...row, ...edit, pinned: row.pinned, reactions: row.reactions,
     replyCount: row.replyCount, unreadReplyCount: row.unreadReplyCount, replyPreviews: row.replyPreviews };
 }
@@ -43,16 +42,100 @@ function uniqueRows(rows: ChatMessage[]) {
 }
 
 export class ChannelHistory {
-  readonly readingState: TimelineReadingState = {};
+  readonly readingState: TimelineReadingState;
+  private position?: ReadingPosition;
+  private positionAt = 0;
+  private dataAt = 0;
+  private changedAt = 0;
+  private disk?: StoredHistory;
+  private preparing?: Promise<void>;
+  private beforeRestore?: Mutation[];
+  private writes = Promise.resolve();
+  private saveTimer?: ReturnType<typeof setTimeout>;
+  private dirty = false;
+  private revoked = false;
+  private changes = new Map<string, RowChange>();
   private state: Snapshot = {
-    messages: [], nextCursor: null, hasMore: false, hasPage: false, status: 'loading', loadingMore: false,
+    messages: [], nextCursor: null, hasMore: false, hasPage: false, restored: false, status: 'loading', loadingMore: false,
   };
   private checkedAt = 0;
   private generation = 0;
   private listeners = new Set<() => void>();
   private pending?: { controller: AbortController; changes: Mutation[]; done: Promise<void> };
 
-  constructor(private onSizeChange: () => void) {}
+  constructor(private onSizeChange: () => void,
+    private storage?: { scope: HistoryScope; id: string; load: () => ReturnType<typeof loadHistory> }) {
+    if (storage) this.beforeRestore = [];
+    const history = this;
+    this.readingState = {
+      get position() { return history.position; },
+      set position(value) {
+        const old = history.position;
+        history.position = value;
+        if (!value || (old?.bottom === value.bottom && old.anchor?.id === value.anchor?.id &&
+          old.anchor?.y === value.anchor?.y && old.latestSeen?.id === value.latestSeen?.id)) return;
+        history.positionAt = historyTimestamp();
+        history.scheduleSave();
+      },
+    };
+  }
+
+  private restore() {
+    const storage = this.storage;
+    if (!storage) return;
+    return this.preparing ??= storage.load().then(disk => {
+      const changes = this.beforeRestore ?? [];
+      this.beforeRestore = undefined;
+      if (this.revoked) return;
+      if (!disk) {
+        this.storage = undefined;
+        this.changes.clear();
+        return;
+      }
+      this.disk = disk;
+      const page = disk.page;
+      if (page && !this.state.hasPage) {
+        this.position = page.position;
+        this.positionAt = page.positionAt;
+        let rows = page.messages;
+        for (const change of changes) rows = change(rows);
+        this.publish({ messages: rows, hasPage: true, restored: true, hasMore: page.hasMore,
+          nextCursor: page.nextCursor, nextCursorId: page.nextCursorId, gapBeforeId: page.gapBeforeId,
+          status: this.state.status === 'error' ? 'error' : 'ready' });
+      } else if (this.state.hasPage) this.scheduleSave();
+    });
+  }
+
+  private scheduleSave() {
+    if (!this.storage || this.revoked || !this.state.hasPage) return;
+    this.dirty = true;
+    // A bounded debounce batches live progress and scroll events even when
+    // the reader scrolls continuously. pagehide can flush immediately.
+    this.saveTimer ??= setTimeout(() => { void this.flush(); }, 80);
+  }
+
+  flush(): Promise<void> {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    if (!this.dirty || this.revoked || !this.disk || !this.storage) return this.writes;
+    this.dirty = false;
+    const { scope, id } = this.storage;
+    const ticket = this.disk.ticket;
+    const { dataAt, positionAt, changedAt, changes } = this;
+    this.changes = new Map();
+    this.changedAt = 0;
+    const page = compactHistory({ ...this.state, position: this.position });
+    this.writes = this.writes.then(() => {
+      if (!this.revoked) return storeHistory(scope, id, ticket, page, dataAt, positionAt, changes, changedAt);
+    });
+    return this.writes;
+  }
+
+  discard() {
+    this.revoked = true;
+    clearTimeout(this.saveTimer);
+    this.cancel();
+  }
 
   snapshot = () => this.state;
   subscribe = (listener: () => void) => {
@@ -81,8 +164,22 @@ export class ChannelHistory {
   mutate(change: Mutation) {
     // A row may exist in the pending HTTP page but not yet in the local list.
     this.pending?.changes.push(change);
-    const messages = change(this.state.messages);
-    if (messages !== this.state.messages) this.publish({ messages });
+    this.beforeRestore?.push(change);
+    const previous = this.state.messages;
+    const messages = change(previous);
+    if (messages === previous) return;
+    if (this.storage) {
+      const before = new Map(previous.map(row => [row.id, row]));
+      const after = new Map(messages.map(row => [row.id, row]));
+      for (const id of new Set([...before.keys(), ...after.keys()])) {
+        if (before.get(id) === after.get(id)) continue;
+        const original = this.changes.get(id);
+        this.changes.set(id, { before: original ? original.before : before.get(id), after: after.get(id) });
+      }
+      this.changedAt = historyTimestamp();
+    }
+    this.publish({ messages });
+    this.scheduleSave();
   }
 
   async refresh(read: ReadPage) {
@@ -112,14 +209,23 @@ export class ChannelHistory {
   private request(read: ReadPage, older: boolean) {
     const controller = new AbortController();
     const changes: Mutation[] = [];
-    const before = this.state;
+    const initial = this.state;
+    const startedAt = historyTimestamp();
+    const opening = older ? undefined : this.restore();
     const operation = { controller, changes, done: Promise.resolve() };
     this.pending = operation;
     operation.done = (async () => {
-      this.publish({ loadingMore: older, status: before.hasPage ? 'ready' : 'loading' });
+      this.publish({ loadingMore: older, status: this.state.hasPage ? 'ready' : 'loading' });
       try {
-        let page = await read(older ? before : undefined, controller.signal);
+        let page = await read(older ? this.state : undefined, controller.signal);
+        if (opening && this.beforeRestore) {
+          // A blocked or slow database must never hold up an available online page.
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([opening, new Promise<void>(resolve => { timer = setTimeout(resolve, 120); })]);
+          clearTimeout(timer);
+        }
         if (controller.signal.aborted) return;
+        const before = !initial.hasPage && this.state.restored ? this.state : initial;
         const pages = [page.messages];
         // Re-read back to the oldest retained row, including pages below the
         // overlap. This repairs edits and deletions missed while disconnected.
@@ -151,13 +257,18 @@ export class ChannelHistory {
           const known = new Map(before.messages.map(row => [row.id, row]));
           rows = rows.map(row => {
             const local = known.get(row.id);
-            return local && version(local) > version(row) ? applyMessageEdit(row, local) : row;
+            return local && messageVersion(local) > messageVersion(row) ? applyMessageEdit(row, local) : row;
           });
         }
         for (const change of changes) rows = change(rows);
-        if (!older) this.checkedAt = Date.now();
+        if (!older) {
+          this.checkedAt = Date.now();
+          this.dataAt = startedAt;
+        }
         this.publish({ messages: rows, hasPage: true, status: 'ready', hasMore: page.hasMore,
-          nextCursor: page.nextCursor, nextCursorId: page.nextCursorId, loadingMore: false });
+          nextCursor: page.nextCursor, nextCursorId: page.nextCursorId, loadingMore: false,
+          restored: older && before.restored, gapBeforeId: older ? before.gapBeforeId : undefined });
+        this.scheduleSave();
       } catch (error) {
         if (controller.signal.aborted) return;
         if (older) {
@@ -178,9 +289,23 @@ export class ChannelHistory {
 // events look up existing entries without promoting them in the eviction order.
 export class ChannelHistoryCache {
   private entries = new Map<string, ChannelHistory>();
+  private preloads = new Map<string, ReturnType<typeof loadHistory>>();
+
+  constructor(private scope?: HistoryScope) {}
+
+  preload(id: string) {
+    if (!id || !this.scope?.userId || !this.scope.workspaceId || this.entries.has(id)) return;
+    this.preloads.set(id, this.preloads.get(id) ?? loadHistory(this.scope, id));
+  }
 
   open(id: string) {
-    const entry = this.entries.get(id) ?? new ChannelHistory(() => this.trim());
+    const scope = this.scope;
+    const storage = id && scope?.userId && scope.workspaceId ? { scope, id, load: () => {
+      const preloaded = this.preloads.get(id);
+      this.preloads.delete(id);
+      return preloaded ?? loadHistory(scope, id);
+    } } : undefined;
+    const entry = this.entries.get(id) ?? new ChannelHistory(() => this.trim(), storage);
     this.entries.delete(id);
     this.entries.set(id, entry);
     this.trim();
@@ -193,7 +318,24 @@ export class ChannelHistoryCache {
   remove(id: string) {
     const entry = this.entries.get(id);
     this.entries.delete(id);
-    entry?.cancel();
+    this.preloads.delete(id);
+    entry?.discard();
+    if (id && this.scope?.userId && this.scope.workspaceId) void deleteHistory(this.scope, id);
+  }
+
+  prune(allowedChannelIds: Iterable<string>) {
+    const allowed = new Set(allowedChannelIds);
+    for (const id of [...this.entries.keys(), ...this.preloads.keys()]) {
+      if (id && !allowed.has(id)) this.remove(id);
+    }
+    if (this.scope?.userId && this.scope.workspaceId) void pruneHistory(this.scope, allowed);
+  }
+
+  flush() { return Promise.all([...this.entries.values()].map(entry => entry.flush())); }
+
+  dispose() {
+    for (const entry of this.entries.values()) entry.cancel();
+    void this.flush();
   }
 
   private trim() {
@@ -203,7 +345,9 @@ export class ChannelHistoryCache {
     for (const [id, entry] of entries) {
       if (this.entries.size <= MAX_CHANNELS && retained <= MAX_INACTIVE_ROWS) break;
       retained -= entry.snapshot().messages.length;
-      this.remove(id);
+      this.entries.delete(id);
+      entry.cancel();
+      void entry.flush();
     }
   }
 }

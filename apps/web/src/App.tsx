@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import { ActivityPanel, type ActivityItem } from './features/activity/ActivityPanel';
 import { AgentProfilePanel } from './features/agent-profile/AgentProfilePanel';
 import { TerminalPane } from './features/terminal/TerminalPane';
+import { lastChannelId, rememberChannel } from './features/channel-navigation/last-channel';
 import { ResizableSidebar } from './features/channel-navigation/ResizableSidebar';
 import { SidebarFrame } from './features/channel-navigation/SidebarFrame';
 import {
@@ -174,6 +175,8 @@ const MESSAGE_SEND_TIMEOUT_MS = 10_000;
 const THREAD_REPLY_PREVIEW_LIMIT = 5;
 const DESKTOP_NOTIFICATIONS_KEY = 'bubai.desktopNotifications';
 
+class ChannelAccessError extends Error {}
+
 async function fetchMessagePage(
   channelId: string,
   signal: AbortSignal,
@@ -191,6 +194,7 @@ async function fetchMessagePage(
     `${SERVER_HTTP}/api/channels/${encodeURIComponent(channelId)}/messages?${query}`,
     { signal },
   );
+  if (response.status === 403 || response.status === 404) throw new ChannelAccessError();
   if (!response.ok) throw new Error('Could not load channel messages');
   return (await response.json()) as HistoryPage;
 }
@@ -236,7 +240,7 @@ function ConversationSurface({
 }: {
   activeChannel: Channel | undefined;
   historyView: Pick<BuzzChannelTimelineProps,
-    'readingState' | 'historyStatus' | 'hasHistoryPage' | 'onRetryHistory' | 'onVisibleMessages' | 'firstUnreadMessageId'>;
+    'readingState' | 'historyStatus' | 'hasHistoryPage' | 'gapBeforeId' | 'readTrackingEnabled' | 'onRetryHistory' | 'onVisibleMessages' | 'firstUnreadMessageId'>;
   messages: readonly Message[];
   participants: readonly Participant[];
   channelMembers: readonly ChannelMember[];
@@ -520,7 +524,7 @@ function ConversationSurface({
 
 export default function App() {
   const auth = useBubaiAuth();
-  return <Workspace key={JSON.stringify([auth.user?.id, auth.activeOrg?.id])} />;
+  return <Workspace key={JSON.stringify([auth.user?.id, auth.activeOrganizationId])} />;
 }
 
 function Workspace() {
@@ -590,27 +594,53 @@ function Workspace() {
   const [wsConnected, setWsConnected] = useState(false);
 
   const [activeChannelId, setActiveChannelId] = useState<string>('');
-  const [currentUserId, setCurrentUserId] = useState<string>(() => auth.user?.id || '');
+  const currentUserId = auth.user?.id || '';
+  const workspaceId = auth.activeOrganizationId || '@instance';
+  const [sidebarReady, setSidebarReady] = useState(false);
   const currentUserIdRef = useRef(currentUserId);
   currentUserIdRef.current = currentUserId;
 
+  const [historyCache] = useState(() => new ChannelHistoryCache(
+    currentUserId ? { userId: currentUserId, workspaceId } : undefined,
+  ));
+
   useEffect(() => {
-    if (auth.user?.id && auth.user.id !== currentUserId) {
-      setCurrentUserId(auth.user.id);
-    }
-  }, [auth.user?.id, currentUserId]);
+    const flush = () => { void historyCache.flush(); };
+    const whenHidden = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', whenHidden);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', whenHidden);
+      historyCache.dispose();
+    };
+  }, [historyCache]);
 
-  // Appearance popover
-
-  const [historyCache] = useState(() => new ChannelHistoryCache());
   const channelHistory = useMemo(() => historyCache.open(activeChannelId), [historyCache, activeChannelId]);
   const timeline = useSyncExternalStore(channelHistory.subscribe, channelHistory.snapshot);
   const { messages, hasMore, loadingMore } = timeline;
   const channelRef = useRef(activeChannelId);
   channelRef.current = activeChannelId;
 
-  const readPageFor = useCallback((id: string): ReadPage => (cursor, signal) =>
-    fetchMessagePage(id, signal, cursor, 50, currentUserIdRef.current), []);
+  const revokeChannel = useCallback((id: string) => {
+    historyCache.remove(id);
+    setChannels(list => list.filter(channel => channel.id !== id));
+    const remaining = channelsRef.current.filter(channel => channel.id !== id);
+    const next = remaining.find(channel => !channel.archived) || remaining[0];
+    setActiveChannelId(active => active === id ? next?.id || '' : active);
+    if (currentUserId && lastChannelId(currentUserId, workspaceId) === id) {
+      rememberChannel(currentUserId, workspaceId, '');
+    }
+  }, [currentUserId, workspaceId, historyCache]);
+
+  const readPageFor = useCallback((id: string): ReadPage => async (cursor, signal) => {
+    try {
+      return await fetchMessagePage(id, signal, cursor, 50, currentUserId);
+    } catch (error) {
+      if (!signal.aborted && error instanceof ChannelAccessError) revokeChannel(id);
+      throw error;
+    }
+  }, [currentUserId, revokeChannel]);
   const updateRows = useCallback((id: string, update: (rows: Message[]) => Message[]) => {
     historyCache.peek(id)?.mutate(update);
   }, [historyCache]);
@@ -811,49 +841,100 @@ function Workspace() {
   }, [channels]);
 
   useEffect(() => {
-    apiFetch(`${SERVER_HTTP}/api/bootstrap?userId=${encodeURIComponent(currentUserId)}`)
-      .then((r) => r.json())
-      .then(
-        (data: {
-          channels: Channel[];
-          participants: Participant[];
-          sessions: BotmuxSession[];
-          asks: BotmuxPendingAsk[];
-          botmuxStatus: BotmuxStatus;
-          sidebarGroups?: SidebarGroup[];
-        }) => {
-          const nextChannels = data.channels || [];
-          setChannels(nextChannels);
-          setSidebarGroups(data.sidebarGroups || []);
-          setParticipants(data.participants || []);
-          setSessions(data.sessions || []);
-          setAsks(data.asks || []);
-          if (nextChannels.length > 0) {
-            const hashRaw = window.location.hash.replace(/^#/, '');
-            const hashParams = new URLSearchParams(hashRaw);
-            const hashChannelId = hashParams.get('channel') || '';
-            const hashMessageId = hashParams.get('message') || '';
-            const hashTarget = nextChannels.find((c) => c.id === hashChannelId);
-            const defaultChannel =
-              hashTarget || nextChannels.find((c) => !c.archived) || nextChannels[0];
-            setActiveChannelId((prev) =>
-              prev && nextChannels.some((c) => c.id === prev) ? prev : defaultChannel.id,
-            );
-            if (hashMessageId) {
-              void apiFetch(
-                `${SERVER_HTTP}/api/messages/${encodeURIComponent(hashMessageId)}?userId=${encodeURIComponent(currentUserId)}`,
-              )
-                .then((r) => (r.ok ? r.json() : null))
-                .then((d: { message?: Message } | null) => {
-                  if (d?.message) openMessage(d.message);
-                })
-                .catch(() => undefined);
-            }
+    const controller = new AbortController();
+    const { signal } = controller;
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    const linkedMessage = hash.get('message');
+    const preferred = hash.get('channel') || (currentUserId && lastChannelId(currentUserId, workspaceId));
+    const initialNavigation = jumpSequence.current;
+    let completeList: Channel[] | undefined;
+    let verifiedId = '';
+    let targetMessage: Message | undefined;
+    let scopeDenied = false;
+    const matchesScope = (identity: { userId: string; organizationId?: string | null }) =>
+      identity.userId === (currentUserId || 'u-owner') && (identity.organizationId || null) === auth.activeOrganizationId;
+    const focusLink = () => {
+      if (signal.aborted || scopeDenied || !targetMessage || initialNavigation !== jumpSequence.current) return;
+      if (verifiedId === targetMessage.channelId || completeList?.some(ch => ch.id === targetMessage!.channelId)) {
+        openMessage(targetMessage);
+      }
+    };
+    const denyScope = () => {
+      scopeDenied = true;
+      void historyCache.prune([]);
+      setActiveChannelId('');
+      setChannels([]);
+      setSidebarReady(false);
+      if (currentUserId) rememberChannel(currentUserId, workspaceId, '');
+    };
+    const checkTarget = async (id: string) => {
+      if (!id || signal.aborted || scopeDenied) return;
+      void historyCache.preload(id);
+      const query = new URLSearchParams({ channelId: id, userId: currentUserId });
+      const response = await apiFetch(`${SERVER_HTTP}/api/startup?${query}`, { signal });
+      if (signal.aborted || scopeDenied) return;
+      if (response.status === 403) { denyScope(); return; }
+      if (!response.ok) return;
+      const data = await response.json() as {
+        userId: string; organizationId: string | null; channel: Omit<Channel, 'unreadCount'> | null;
+      } | null;
+      if (signal.aborted || scopeDenied || !data) return;
+      if (!matchesScope(data)) { denyScope(); return; }
+      // A full, authoritative list may have arrived while this narrower check was in flight.
+      if (completeList) return;
+      if (data.channel?.id !== id) {
+        revokeChannel(id);
+        return;
+      }
+      if (initialNavigation !== jumpSequence.current) return;
+      verifiedId = id;
+      const channel = { ...data.channel, unreadCount: 0 };
+      setChannels(list => list.some(ch => ch.id === id) ? list : [...list, channel]);
+      setActiveChannelId(id);
+      focusLink();
+    };
+
+    if (preferred && (hash.has('channel') || !linkedMessage)) void checkTarget(preferred).catch(() => {});
+    if (linkedMessage) {
+      void apiFetch(`${SERVER_HTTP}/api/messages/${encodeURIComponent(linkedMessage)}?userId=${encodeURIComponent(currentUserId)}`, { signal })
+        .then(response => response.ok ? response.json() : null)
+        .then(data => {
+          if (signal.aborted || scopeDenied || !data?.message) return;
+          targetMessage = data.message as Message;
+          if (targetMessage.channelId !== hash.get('channel') && !completeList) {
+            void checkTarget(targetMessage.channelId).catch(() => {});
           }
-        },
-      )
-      .catch(console.error);
-  }, [currentUserId, auth.orgRevision]);
+          focusLink();
+        }).catch(() => {});
+    }
+
+    void apiFetch(`${SERVER_HTTP}/api/bootstrap?userId=${encodeURIComponent(currentUserId)}`, { signal })
+      .then(async response => {
+        if (signal.aborted || scopeDenied) return;
+        if (response.status === 403) { denyScope(); return; }
+        if (!response.ok) throw new Error('Could not load workspace');
+        const data = await response.json() as {
+          auth?: { userId: string; organizationId?: string | null };
+          channels: Channel[]; participants: Participant[]; sessions: BotmuxSession[];
+          asks: BotmuxPendingAsk[]; sidebarGroups?: SidebarGroup[];
+        };
+        if (signal.aborted || scopeDenied || !Array.isArray(data.channels)) return;
+        if (data.auth && !matchesScope(data.auth)) { denyScope(); return; }
+        completeList = data.channels;
+        void historyCache.prune(data.channels.map(ch => ch.id));
+        setChannels(data.channels);
+        setSidebarReady(true);
+        setSidebarGroups(data.sidebarGroups || []);
+        setParticipants(data.participants || []);
+        setSessions(data.sessions || []);
+        setAsks(data.asks || []);
+        const fallback = data.channels.find(ch => ch.id === preferred) ||
+          data.channels.find(ch => !ch.archived) || data.channels[0];
+        setActiveChannelId(active => data.channels.some(ch => ch.id === active) ? active : fallback?.id || '');
+        focusLink();
+      }).catch(error => { if (!signal.aborted) console.error(error); });
+    return () => controller.abort();
+  }, [currentUserId, workspaceId, auth.activeOrganizationId, auth.orgRevision, historyCache, revokeChannel]);
 
   useEffect(() => {
     if (!activeChannelId) return;
@@ -1653,11 +1734,12 @@ function Workspace() {
 
   useEffect(() => {
     if (!activeChannelId) return;
+    if (currentUserId) rememberChannel(currentUserId, workspaceId, activeChannelId);
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     if (hashParams.get('channel') === activeChannelId) return;
     const nextUrl = `${window.location.pathname}${window.location.search}#channel=${encodeURIComponent(activeChannelId)}`;
     window.history.replaceState(null, '', nextUrl);
-  }, [activeChannelId]);
+  }, [activeChannelId, currentUserId, workspaceId]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -2079,6 +2161,7 @@ function Workspace() {
   };
 
   const openChannel = (channelId: string, options?: { syncUrl?: boolean }) => {
+    jumpSequence.current++;
     setMobileNavOpen(false);
     setJumpTarget(null);
     setMessageFocus(null);
@@ -3373,6 +3456,8 @@ function Workspace() {
                       historyStatus: timeline.status,
                       firstUnreadMessageId: unreadDivider?.channelId === activeChannelId ? unreadDivider.firstUnreadMessageId : null,
                       hasHistoryPage: timeline.hasPage,
+                      gapBeforeId: timeline.gapBeforeId,
+                      readTrackingEnabled: sidebarReady && !timeline.restored && !jumpTarget,
                       onRetryHistory: () => void channelHistory.refresh(readPageFor(activeChannelId)),
                       onVisibleMessages: handleVisibleMessages,
                     }}

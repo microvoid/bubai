@@ -1,0 +1,16 @@
+appId: com.bubai.app.dev
+name: 02 · Email entry and back navigation
+---
+- assertVisible: "发送验证码"
+- assertVisible: "注册账号"
+- assertVisible: "使用邮箱密码登录"
+- tapOn:
+    id: change-server
+- assertVisible:
+    id: server-url
+- assertVisible:
+    id: connect-continue
+- tapOn:
+    id: connect-continue
+- assertVisible:
+    id: auth-email

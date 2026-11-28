@@ -1,0 +1,36 @@
+appId: com.bubai.app.dev
+name: 21 · Approve and reject two real CLI device requests
+---
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: device-request
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://device?user_code=${output.account.code}"
+- assertVisible: "CLI 设备授权"
+- assertVisible: "${output.account.code}"
+- tapOn: "授权此设备"
+- assertVisible: "设备已授权"
+- tapOn: "OK|确定|好"
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: device-approved
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: device-request
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://device?user_code=${output.account.code}"
+- assertVisible: "${output.account.code}"
+- tapOn: "拒绝授权"
+- assertVisible: "已拒绝授权"
+- tapOn: "OK|确定|好"
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: device-denied

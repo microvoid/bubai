@@ -470,6 +470,7 @@ export default function ConnectScreen() {
                     名字
                   </Text>
                   <TextInput
+                    testID="auth-name"
                     placeholder="名字"
                     value={name}
                     onChangeText={setName}

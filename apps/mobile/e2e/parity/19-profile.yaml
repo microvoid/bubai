@@ -1,0 +1,61 @@
+appId: com.bubai.app.dev
+name: 19 · Profile status and appearance persist after relaunch
+---
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://settings"
+- extendedWaitUntil:
+    visible:
+      id: profile-status
+    timeout: 20000
+- tapOn:
+    id: profile-status
+- tapOn:
+    id: profile-status-preset-0
+- tapOn:
+    id: profile-status-duration
+- tapOn:
+    id: profile-status-duration-8
+- tapOn:
+    id: profile-status-save
+- assertVisible: ".*开会中.*"
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: status-saved
+- scrollUntilVisible:
+    element: "深色"
+- tapOn: "深色"
+- assertVisible:
+    text: "深色"
+    selected: true
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: workspace-more
+    timeout: 30000
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://settings"
+- assertVisible: ".*开会中.*"
+- tapOn:
+    id: profile-status
+- tapOn:
+    id: profile-status-clear
+- assertVisible: "设置状态"
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: status-cleared
+- scrollUntilVisible:
+    element: "深色"
+- assertVisible:
+    text: "深色"
+    selected: true
+- tapOn: "跟随系统"
+- assertVisible:
+    text: "跟随系统"
+    selected: true

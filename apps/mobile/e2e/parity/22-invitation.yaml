@@ -1,0 +1,47 @@
+appId: com.bubai.app.dev
+name: 22 · Cancel, decline and accept a community invitation
+---
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: invite-create
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://invite/${output.account.id}"
+- assertVisible: "Tour Invitation"
+- tapOn: "取消"
+- assertNotVisible:
+    id: invite-sheet
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://invite/${output.account.id}"
+- assertVisible: "Tour Invitation"
+- tapOn: "拒绝邀请"
+- tapOn: "拒绝"
+- assertNotVisible:
+    id: invite-sheet
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: invite-declined
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: invite-create
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://invite/${output.account.id}"
+- assertVisible: "Tour Invitation"
+- tapOn: "接受邀请"
+- assertVisible: "已加入 Tour Invitation"
+- tapOn:
+    id: enter-community
+- assertVisible:
+    id: workspace-more
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: invite-accepted

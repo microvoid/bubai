@@ -1,0 +1,56 @@
+appId: com.bubai.app.dev
+name: 01 · Connect from the welcome screen
+---
+- launchApp:
+    clearState: true
+    permissions:
+      camera: allow
+- runFlow:
+    when:
+      visible: "以后|Not Now"
+    commands:
+      - tapOn: "以后|Not Now"
+- extendedWaitUntil:
+    visible: ".*更多|输入社区链接|登录 Bubai|社区链接或地址"
+    timeout: 45000
+- runFlow:
+    when:
+      visible:
+        id: workspace-more
+    commands:
+      - tapOn:
+          id: workspace-more
+      - tapOn:
+          id: community-menu
+      - tapOn:
+          id: change-connection
+- runFlow:
+    when:
+      visible:
+        id: auth-email
+    commands:
+      - tapOn:
+          id: change-server
+- runFlow:
+    when:
+      visible:
+        id: server-url
+    commands:
+      - tapOn: "返回"
+- assertVisible:
+    id: welcome-enter-link
+- tapOn:
+    id: welcome-scan
+- assertVisible: "返回"
+- tapOn: "返回"
+- tapOn:
+    id: welcome-enter-link
+- tapOn:
+    id: server-url
+- eraseText: 42
+- inputText: "${AUTH_SERVER}"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: auth-email
+    timeout: 30000

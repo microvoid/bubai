@@ -1,0 +1,41 @@
+appId: com.bubai.app.dev
+name: 20 · Channel roster, community roles and removal
+---
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://channel/details/${TOUR_ROSTER_CHANNEL}"
+- tapOn:
+    id: channel-member-list
+- tapOn: "搜索成员"
+- inputText: "Tour Guest"
+- assertVisible: "Tour Guest · 成员"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn: "关闭面板"
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://members"
+- assertVisible: "社区成员"
+- scrollUntilVisible:
+    element: "管理 Tour Guest"
+- assertVisible: "Tour Guest · 成员"
+- tapOn: "管理 Tour Guest"
+- tapOn: "设为管理员"
+- assertVisible: "Tour Guest · 管理员"
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: member-promoted
+- tapOn: "管理 Tour Guest"
+- tapOn: "移除成员"
+- tapOn: "移除"
+- assertNotVisible: "Tour Guest · 管理员"
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: member-removed

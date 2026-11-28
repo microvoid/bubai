@@ -7,7 +7,7 @@ appId: com.bubai.app.dev
     commands:
       - tapOn: "以后|Not Now"
 - extendedWaitUntil:
-    visible: "更多|登录 Bubai|输入社区链接|社区链接或地址"
+    visible: ".*更多|登录 Bubai|输入社区链接|社区链接或地址"
     timeout: 30000
 - runFlow:
     when:

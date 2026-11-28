@@ -1,0 +1,33 @@
+appId: com.bubai.app.dev
+name: 05 · Redeem the sign-in OTP and enter the owner's community
+---
+- tapOn:
+    id: auth-email
+- eraseText: 42
+- inputText: "${TEST_EMAIL}"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: auth-otp
+    timeout: 20000
+- runScript:
+    file: ../../../../tests/native/parity-account.js
+    env:
+      ACTION: owner-otp
+- tapOn:
+    id: auth-otp
+- inputText: "${output.account.otp}"
+- tapOn: "验证并登录"
+- extendedWaitUntil:
+    visible:
+      id: workspace-more
+    timeout: 30000
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://settings"
+- assertVisible: ".*${TEST_EMAIL}.*"
+- tapOn:
+    id: workspace-back
+- assertVisible:
+    id: workspace-more

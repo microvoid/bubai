@@ -45,13 +45,9 @@ export function AgentProgressCard({ card, textColor }: AgentProgressCardProps) {
   }, [card.startedAt, isRunning]);
 
   const [expanded, setExpanded] = useState(isRunning);
-  const [userToggled, setUserToggled] = useState(false);
-
   useEffect(() => {
-    if (!isRunning || !userToggled) {
-      setExpanded(isRunning);
-    }
-  }, [isRunning, userToggled]);
+    setExpanded(isRunning);
+  }, [isRunning]);
 
   const isAbnormal =
     card.status === 'failed' ||
@@ -75,7 +71,6 @@ export function AgentProgressCard({ card, textColor }: AgentProgressCardProps) {
 
   const mutedColor = colors.onSurfaceVariant;
   const toggle = () => {
-    setUserToggled(true);
     setExpanded((prev) => !prev);
   };
 

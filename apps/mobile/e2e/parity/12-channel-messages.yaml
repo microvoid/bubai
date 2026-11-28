@@ -2,7 +2,25 @@ appId: com.bubai.app.dev
 ---
 - runFlow: ../../../../tests/native/parity-home.yaml
 - tapOn:
-    id: "channel-row-design-review"
+    id: workspace-display
+- tapOn: 频道
+- scrollUntilVisible:
+    element:
+      id: "section-all-team|channel-row-design-review"
+    direction: DOWN
+- runFlow:
+    when:
+      notVisible:
+        id: channel-row-design-review
+    commands:
+      - tapOn:
+          id: section-all-team
+      - scrollUntilVisible:
+          element:
+            id: channel-row-design-review
+          direction: DOWN
+- tapOn:
+    id: channel-row-design-review
 - extendedWaitUntil:
     visible: ".*Design review starts here.*"
     timeout: 20000

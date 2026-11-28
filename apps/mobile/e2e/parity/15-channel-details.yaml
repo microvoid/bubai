@@ -9,12 +9,22 @@ appId: com.bubai.app.dev
     id: "conversation-details"
 - assertVisible:
     id: "channel-member-list"
+- runFlow:
+    when:
+      visible: "取消静音"
+    commands:
+      - tapOn: "取消静音"
 - tapOn: "静音"
 - assertVisible: "取消静音"
 - tapOn: "取消静音"
 - scrollUntilVisible:
-    element: "置顶会话"
+    element: "置顶会话|取消置顶会话"
     direction: DOWN
+- runFlow:
+    when:
+      visible: "取消置顶会话"
+    commands:
+      - tapOn: "取消置顶会话"
 - tapOn: "置顶会话"
 - assertVisible: "取消置顶会话"
 - scrollUntilVisible:
@@ -22,10 +32,11 @@ appId: com.bubai.app.dev
     direction: UP
 - tapOn: "编辑"
 - scrollUntilVisible:
-    element: "添加画布"
+    element: "添加画布|编辑画布"
     direction: DOWN
-- tapOn: "添加画布"
-- tapOn: "Markdown 画布"
+- tapOn: "添加画布|编辑画布"
+- tapOn: "(?s)Markdown 画布.*"
+- eraseText
 - inputText: "Shared review checklist"
 - scrollUntilVisible:
     element: "保存画布"

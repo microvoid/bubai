@@ -43,7 +43,6 @@ export async function prepareCore(ctx: ParityContext) {
     await owner.createChannel({ name: 'general', userId: ctx.owner.userId });
   }
   const peer = await preparePeer(ctx, 'Mira');
-  const third = await preparePeer(ctx, 'Robin');
   const discussion = (await owner.createChannel({ name: 'design-review', userId: ctx.owner.userId })).channel;
   await owner.upsertChannelMember(discussion.id, { userId: peer.id });
   const directory = (await peer.client.createChannel({ name: 'release-notes', userId: peer.id })).channel;
@@ -74,14 +73,14 @@ export async function prepareCore(ctx: ParityContext) {
   // The activity log remains independently runnable when a developer selects only group 18.
   const sample = await owner.createSoloChat({ id: crypto.randomUUID(), organizationId: ctx.owner.organizationId,
     agentId, content: 'Reference activity' });
-  contexts.set(ctx.owner.organizationId, { owner, peer, third, agentId, discussionId: discussion.id });
+  contexts.set(ctx.owner.organizationId, { owner, peer, agentId, discussionId: discussion.id });
   return { CORE_ORG: ctx.owner.organizationId, CORE_AGENT: agentId, CORE_DISCUSSION: discussion.id, CORE_DIRECTORY: directory.id,
-    CORE_ROOT: root, CORE_DM: dm.id, CORE_PEER: peer.id, CORE_THIRD: third.id, CORE_ACTIVITY: activity,
+    CORE_ROOT: root, CORE_DM: dm.id, CORE_PEER: peer.id, CORE_ACTIVITY: activity,
     CORE_ACTIVITY_CHAT: sample.channel.id };
 }
 
 const contexts = new Map<string, {
-  owner: BubaiClient; peer: Awaited<ReturnType<typeof preparePeer>>; third: Awaited<ReturnType<typeof preparePeer>>;
+  owner: BubaiClient; peer: Awaited<ReturnType<typeof preparePeer>>;
   agentId: string; discussionId: string;
 }>();
 
@@ -124,20 +123,49 @@ export async function observeCreation(request: Request, ctx: Pick<ParityContext,
   return Response.json({ ok: true });
 }
 
+// Each attempt exercises a new roster, including when a previous test already converted its DM into a group.
+const groupAttempts = new Map<string, { id: string; member: Awaited<ReturnType<typeof preparePeer>>; name: string }>();
+export async function observeGroup(request: Request, ctx: ParityContext, owner: BubaiClient, peerId: string) {
+  const url = new URL(request.url);
+  const attempt = url.searchParams.get('attempt');
+  assert.match(attempt ?? '', /^\d{13}$/);
+  const key = ctx.owner.organizationId + '/' + attempt;
+  const oldText = 'Private review ' + attempt, newText = 'Group review ' + attempt;
+  if (url.pathname === '/core/group-prepare') {
+    if (!groupAttempts.has(key)) {
+      const name = 'Reviewer' + attempt;
+      const member = await preparePeer(ctx, name);
+      const { channel } = await owner.openDm({ userId: ctx.owner.userId, targetId: peerId, targetRole: 'human' });
+      await seedHumanMessages({ id: ctx.owner.userId, client: owner }, [
+        { channelId: channel.id, messageId: crypto.randomUUID(), content: oldText },
+      ]);
+      groupAttempts.set(key, { id: channel.id, member, name });
+      ctx.onCleanup(() => { groupAttempts.delete(key); });
+    }
+    const { id, name } = groupAttempts.get(key)!;
+    return Response.json({ id, name });
+  }
+  const item = groupAttempts.get(key);
+  assert.ok(item, 'This group attempt must be prepared first');
+  const member = item.member;
+  const groups = (await owner.bootstrap(ctx.owner.userId)).channels.filter(ch => ch.kind === 'dm'
+    && ch.memberIds?.includes(peerId) && ch.memberIds.includes(member.id));
+  assert.equal(groups.length, 1);
+  const rows = (await member.client.getChannelMessages(groups[0].id)).messages;
+  assert.equal(rows.some(m => m.content === oldText), ctx.platform === 'ios');
+  assert.ok(rows.some(m => m.content === newText));
+  return Response.json({ ok: true });
+}
+
 export async function handleCore(request: Request, ctx: ParityContext): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   if (!path.startsWith('/core/')) return null;
   const state = contexts.get(ctx.owner.organizationId)!;
-  const { owner, peer, third } = state;
+  const { owner, peer } = state;
   if (path === '/core/creation' || path === '/core/attachment') {
     return observeCreation(request, ctx, owner, peer, state.agentId);
-  } else if (path === '/core/group') {
-    const boot = await owner.bootstrap(ctx.owner.userId);
-    const groups = boot.channels.filter(ch => ch.kind === 'dm' && ch.memberIds?.includes(peer.id) && ch.memberIds.includes(third.id));
-    assert.equal(groups.length, 1);
-    const rows = (await third.client.getChannelMessages(groups[0].id)).messages;
-    assert.equal(rows.some(m => m.content === 'Review the trip receipts'), ctx.platform === 'ios');
-    assert.ok(rows.some(m => m.content === 'Group review started'));
+  } else if (path === '/core/group-prepare' || path === '/core/group') {
+    return observeGroup(request, ctx, owner, peer.id);
   } else if (path === '/core/canvas') {
     const boot = await owner.bootstrap(ctx.owner.userId);
     assert.ok(boot.channels.find(c => c.id === state.discussionId)?.pinned);

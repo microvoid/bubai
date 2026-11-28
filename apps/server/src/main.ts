@@ -94,6 +94,7 @@ import { channelAccessCondition } from './channel-access';
 import { acknowledgeVisibleRoots, messageActivityAt, unreadRootCondition, type VisibleRoot } from './visible-reads';
 
 const PORT = Number(process.env.PORT || 4000);
+const BIND_HOST = process.env.BUBAI_BIND_HOST || undefined;
 const AUTH_REQUIRED = process.env.BUBAI_AUTH_REQUIRED !== 'false';
 const BOTMUX_DISABLED = process.env.BOTMUX_DISABLED === 'true';
 const BOTMUX_ENDPOINT = process.env.BOTMUX_ENDPOINT || 'http://127.0.0.1:7891';
@@ -4352,7 +4353,7 @@ setInterval(() => {
 
 Bun.serve<WsClientData>({
   port: PORT,
-  hostname: process.env.BUBAI_BIND_HOST || undefined,
+  hostname: BIND_HOST,
   async fetch(req, server) {
     const url = new URL(req.url);
     if (url.pathname === '/ws/bot') {
@@ -4743,7 +4744,7 @@ Bun.serve<WsClientData>({
 
 scheduleBotmuxResultPoll();
 
-console.log(`[Server] Bun + Hono server listening on http://0.0.0.0:${PORT} (db=${dbDriver}, storage=${uploadStorage.driver}: ${uploadStorage.detail})`);
+console.log(`[Server] Bun + Hono server listening on http://${BIND_HOST || '0.0.0.0'}:${PORT} (db=${dbDriver}, storage=${uploadStorage.driver}: ${uploadStorage.detail})`);
 if (STATIC_DIR) console.log(`[Server] Serving static frontend from ${STATIC_DIR}`);
 console.log(
   `[Server] Bot Gateway WS enabled at /ws/bot; Botmux direct adapter ${botmuxAdapter.isEnabled() ? `connected to ${BOTMUX_ENDPOINT} (${botmuxAdapter.getCachedBots().length} bots)` : 'disabled'}`,

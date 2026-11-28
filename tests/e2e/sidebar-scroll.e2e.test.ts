@@ -14,8 +14,8 @@ const CHROME_CANDIDATES = [
   '/usr/bin/chromium',
 ];
 
-async function waitFor<T>(read: () => Promise<T | null | false> | T | null | false, label: string) {
-  const deadline = Date.now() + 8000;
+async function waitFor<T>(read: () => Promise<T | null | false> | T | null | false, label: string, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
   do {
     const value = await read();
     if (value) return value;
@@ -228,6 +228,8 @@ test('workspace sidebar scrolls above the account footer and keeps archived agen
     width: 1024, height: 450, deviceScaleFactor: 1, mobile: false,
   });
   await page.send('Page.navigate', { url: address });
+  await waitFor(() => page.evaluate<boolean>("Boolean(document.getElementById('workspace-navigation'))"),
+    'workspace to mount after starting Vite', 60_000);
 
   const toggle = 'button[aria-controls="workspace-navigation"]';
   for (const width of [320, 390]) {

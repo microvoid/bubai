@@ -28,6 +28,15 @@ Set `EXPO_PUBLIC_SERVER_URL` to point to your Bubai server (defaults to `http://
 
 ### Native E2E
 
+For the 22 numbered interaction groups, boot a test simulator/emulator with the Bubai development build installed. Run `pnpm install --frozen-lockfile` and `pnpm -r --filter @bubai/auth... build` from the repository root. Start Metro in `apps/mobile` with `pnpm exec expo start --dev-client --localhost --port 8081`. With Maestro, Java, Xcode (iOS) or adb (Android) in your path, run:
+
+```sh
+bun run test:e2e:native ios "$SIMULATOR_ID"
+bun run test:e2e:native android "$ANDROID_SERIAL"
+```
+
+Each invocation starts fresh local fixture services for the selected device, prepares the real login mailbox, community, members, gateway and test image, then runs groups 01–22 in order. Group 01 clears that development app's local data. Each group writes its own JUnit report and native failure artifacts under the printed output directory. Set `NATIVE_OUTPUT_DIR` to keep reports in a particular directory and `MAESTRO_BIN` or `ADB` for tools installed outside your path.
+
 Run `bun tests/native/fixtures.ts` from the repository root to start two disposable servers with separate databases. The fixture prints the Maestro environment values. Copy the archived channel ID and both fault-proxy URLs into the shell variables used below. Start a fresh fixture for each full run so that roster changes from an earlier run do not affect the invitation flow. Port 4291 serves the open workspace and port 4292 serves the signed-in workspace.
 
 Build the development app with its native dependencies, install it on a test simulator, and start Metro with `EXPO_PUBLIC_SERVER_URL=http://127.0.0.1:4291`. Run the UI flows from the repository root:

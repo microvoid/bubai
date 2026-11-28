@@ -9,7 +9,7 @@
  *   Code block, Bullet list, Ordered list, Quote) with Buzz's ComposerFormattingTools
  * - Buzz's emoji-mart picker (BuzzEmojiPicker)
  * - Buzz's MentionCompletions with ArrowUp/ArrowDown/Enter/Tab/Escape
- * - Enter-to-send / Shift+Enter newline, file/image uploads & Ctrl+V paste
+ * - Mobile Return for a newline, desktop Enter to send, file/image uploads & Ctrl+V paste
  * - data-message-composer="" & dockRef for Buzz's inline ComposerSheet
  */
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -25,7 +25,7 @@ import {
   type MarkType,
   type Node as PMNode,
 } from 'prosemirror-model';
-import { EditorState, Selection, TextSelection } from 'prosemirror-state';
+import { EditorState, Selection, TextSelection, type Command } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { history, undo, redo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
@@ -265,6 +265,19 @@ const composerSchema = new Schema({
     },
   },
 });
+
+const insertLineBreak: Command = (state, dispatch) => {
+  if (dispatch) {
+    const tr = state.tr;
+    if (state.selection.$from.parent.type.spec.code) {
+      tr.insertText('\n');
+    } else {
+      tr.replaceSelectionWith(state.schema.nodes.hard_break.create());
+    }
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
+};
 
 function serializeInline(block: PMNode): string {
   let out = '';
@@ -848,23 +861,13 @@ export function ProseMirrorComposer({
         setMentionIndex(0);
         return true;
       },
-      'Shift-Enter': (state, dispatch) => {
-        if (state.selection.$from.parent.type.name === 'code_block') {
-          if (dispatch) dispatch(state.tr.insertText('\n').scrollIntoView());
-          return true;
-        }
-        const hardBreak = state.schema.nodes.hard_break;
-        if (dispatch && hardBreak) {
-          dispatch(
-            state.tr
-              .replaceSelectionWith(hardBreak.create())
-              .scrollIntoView(),
-          );
-        }
-        return true;
-      },
-      Enter: () => {
+      'Shift-Enter': insertLineBreak,
+      Enter: (state, dispatch) => {
         if (formatActionRef.current.acceptActiveMention()) return true;
+        // ProseMirror also invokes this binding for native mobile keyboard edits.
+        if (window.matchMedia('(pointer: coarse)').matches) {
+          return insertLineBreak(state, dispatch);
+        }
         void formatActionRef.current.triggerSend();
         return true;
       },
@@ -891,6 +894,7 @@ export function ProseMirrorComposer({
         class: 'spike-editor',
         style: 'min-height: 1.5lh; outline: none; resize: none;',
         'aria-label': 'Message',
+        enterkeyhint: 'enter',
       },
       dispatchTransaction(tr) {
         const nextState = view.state.apply(tr);
@@ -1228,7 +1232,7 @@ export function ProseMirrorComposer({
                 type="submit"
                 size="toolbar"
                 aria-label={sending ? 'Sending message' : 'Send message'}
-                title="Send message (Enter)"
+                title="Send message"
                 loading={sending}
                 disabled={!canSend}
                 icon={<ArrowUpIcon size={16} aria-hidden="true" />}

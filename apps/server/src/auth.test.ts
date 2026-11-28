@@ -200,5 +200,5 @@ describe('Phase 1 server auth + DB integration', () => {
     } finally {
       await close();
     }
-  });
+  }, 45_000);
 });

@@ -1,4 +1,6 @@
 import { displayLabel } from '@/services/displayLabels';
+import { ActivityReminders, useOpenReminder, useReminders } from '@/components/ActivityReminders';
+import { ReminderPicker, type ReminderTarget } from '@/components/ReminderPicker';
 import { ActivityDrafts } from '@/components/ActivityDrafts';
 import { useActivity } from '@/store/useActivity';
 import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
@@ -6,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzBadge, BuzzSectionGroup } from '@/components/BuzzComponents';
 import { useBubai } from '@/store/BubaiProvider';
@@ -20,6 +22,7 @@ const kinds = {
   thread: '话题',
   mention: '提到我',
   dm: '私聊',
+  reminders: '提醒',
   drafts: '草稿',
   asks: '待审批',
   sessions: '终端会话',
@@ -36,13 +39,21 @@ export default function ActivityScreen() {
   const [menu, setMenu] = useState<'kind' | 'sender' | null>(null);
   const [anchor, setAnchor] = useState({ left: 16, top: 100 });
   const activity = useActivity();
+  const reminders = useReminders(filter === 'reminders');
+  const openReminder = useOpenReminder();
+  const [target, setTarget] = useState<ReminderTarget | null>(null);
+  const [chooseTime, setChooseTime] = useState(false);
+  const selectReminder = (item: ReminderTarget, showTimes: boolean) => {
+    setChooseTime(showTimes);
+    setTarget(item);
+  };
   const [busyAskId, setBusyAskId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await Promise.all([refreshBootstrap(), activity.refetch()]);
+      await Promise.all([refreshBootstrap(), filter === 'reminders' ? reminders.refetch() : activity.refetch()]);
     } finally {
       setRefreshing(false);
     }
@@ -166,7 +177,10 @@ export default function ActivityScreen() {
         }
       >
         {filter === 'drafts' && <ActivityDrafts />}
-        {filter !== 'drafts' && activity.error && (
+        {filter === 'reminders' && <ActivityReminders rows={reminders.data?.reminders ?? []}
+          error={Boolean(reminders.error)} loading={reminders.isLoading} refresh={reminders.refetch}
+          reschedule={row => selectReminder(row, true)} />}
+        {filter !== 'reminders' && filter !== 'drafts' && activity.error && (
           <Text style={{ color: colors.error }}>{activity.error.message}</Text>
         )}
         {items.map((item) => {
@@ -176,6 +190,8 @@ export default function ActivityScreen() {
           return (
             <Pressable
               key={item.id}
+              testID={'activity-row-' + item.messageId}
+              onLongPress={() => selectReminder(item, false)}
               accessibilityRole="button"
               style={styles.activityRow}
               onPress={() =>
@@ -230,7 +246,7 @@ export default function ActivityScreen() {
             </Pressable>
           );
         })}
-        {filter !== 'drafts' &&
+        {filter !== 'reminders' && filter !== 'drafts' &&
           !activity.isLoading &&
           !activity.error &&
           !items.length &&
@@ -328,6 +344,22 @@ export default function ActivityScreen() {
           </BuzzSectionGroup>
         )}
       </ScrollView>
+      {target && <Modal transparent animationType="fade" onRequestClose={() => setTarget(null)}>
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
+          <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="关闭提醒菜单" onPress={() => setTarget(null)} />
+          <SafeAreaView edges={['bottom']} accessibilityViewIsModal style={{ borderTopLeftRadius: 20, borderTopRightRadius: 20,
+            backgroundColor: colors.surface, paddingHorizontal: 16, paddingVertical: 12 }}>
+            {chooseTime ? <ReminderPicker target={target} close={() => setTarget(null)} /> : <>
+              <Pressable accessibilityRole="button" testID="activity-remind" style={styles.menuRow} onPress={() => setChooseTime(true)}>
+                <Ionicons name="time-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>提醒我</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" style={styles.menuRow} onPress={() => { setTarget(null); openReminder(target); }}>
+                <Ionicons name="open-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>打开会话</Text>
+              </Pressable>
+            </>}
+          </SafeAreaView>
+        </View>
+      </Modal>}
     </SafeAreaView>
   );
 }
@@ -359,6 +391,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
+  menuRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 14 },
   activityRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 8 },
   dot: { width: 7, height: 7, borderRadius: 4, marginTop: 9 },
   emptyRow: {

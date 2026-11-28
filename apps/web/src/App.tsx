@@ -2238,6 +2238,7 @@ function Workspace() {
 
   const handleUploadFile = async (file: File): Promise<UploadedAttachment | null> => {
     const form = new FormData();
+    if (activeChannelId) form.append('channelId', activeChannelId);
     form.append('file', file);
     const res = await apiFetch(`${SERVER_HTTP}/api/uploads`, {
       method: 'POST',

@@ -1,4 +1,4 @@
-import { agentProfiles, asc, eq, type ChatDb } from '@buzz-botmux/db';
+import { agentProfiles, asc, eq, sql, type ChatDb } from '@buzz-botmux/db';
 import type {
   BotmuxHealthStatus,
   BotmuxPendingAsk,
@@ -44,7 +44,7 @@ export class AgentDispatcher {
   }
 
   /** Upsert discovered/registered agents into `agent_profiles`, preserving user overrides. */
-  async upsertAgents(inputs: AgentRegistrationInput[]): Promise<void> {
+  async upsertAgents(inputs: AgentRegistrationInput[], updateWhere?: ReturnType<typeof sql>): Promise<void> {
     if (inputs.length === 0) return;
     const now = new Date();
     for (const input of inputs) {
@@ -83,7 +83,7 @@ export class AgentDispatcher {
       const webhookSecret =
         input.webhookSecret !== undefined ? input.webhookSecret : (existing?.webhookSecret ?? null);
 
-      await this.db
+      const updated = await this.db
         .insert(agentProfiles)
         .values({
           agentId,
@@ -107,6 +107,7 @@ export class AgentDispatcher {
         })
         .onConflictDoUpdate({
           target: agentProfiles.agentId,
+          setWhere: updateWhere,
           set: {
             organizationId,
             ownerUserId,
@@ -125,7 +126,8 @@ export class AgentDispatcher {
             lastSeenAt: now,
             updatedAt: now,
           },
-        });
+        }).returning({ id: agentProfiles.agentId });
+      if (!updated.length) throw new Error('Agent registration is owned by another user');
 
       if (webhookUrl) {
         this.webhook.registerWebhookAgent(agentId, webhookUrl, capabilities ?? undefined);

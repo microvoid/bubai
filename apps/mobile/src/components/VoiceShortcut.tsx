@@ -99,6 +99,7 @@ export function VoiceShortcut() {
       targetName: agent.name,
     });
     const data = new FormData();
+    data.append('channelId', channel.id);
     data.append('file', {
       uri: clip,
       type: 'audio/mp4',

@@ -14,14 +14,17 @@ function isId(value: unknown): value is string {
   return typeof value === 'string' && uuid.test(value);
 }
 
-function ownedAgents(db: ChatDb, { userId, organizationId }: Scope) {
+function ownedAgents(db: Pick<ChatDb, 'select'>, { userId, organizationId }: Scope, agentId?: string) {
   return db.select({
     id: agentProfiles.agentId,
     displayName: agentProfiles.displayName,
     defaultName: agentProfiles.defaultName,
   }).from(agentProfiles)
+    .innerJoin(authSchema.user, and(eq(authSchema.user.id, agentProfiles.agentId), eq(authSchema.user.kind, 'BOT'),
+      eq(authSchema.user.botCreatedByUserId, userId)))
     .innerJoin(authSchema.member, and(eq(authSchema.member.userId, agentProfiles.agentId), eq(authSchema.member.organizationId, organizationId)))
-    .where(and(eq(agentProfiles.ownerUserId, userId), eq(agentProfiles.organizationId, organizationId), eq(agentProfiles.archived, false)))
+    .where(and(eq(agentProfiles.ownerUserId, userId), eq(agentProfiles.organizationId, organizationId),
+      eq(agentProfiles.archived, false), agentId ? eq(agentProfiles.agentId, agentId) : undefined))
     .orderBy(asc(agentProfiles.createdAt), asc(agentProfiles.agentId));
 }
 
@@ -115,10 +118,7 @@ export function soloRoutes(
           return { channel: existing };
         }
 
-        const [agent] = await tx.select({ id: agentProfiles.agentId }).from(agentProfiles)
-          .innerJoin(authSchema.member, and(eq(authSchema.member.organizationId, scope.organizationId), eq(authSchema.member.userId, agentProfiles.agentId)))
-          .where(and(eq(agentProfiles.agentId, agentId), eq(agentProfiles.ownerUserId, scope.userId),
-            eq(agentProfiles.organizationId, scope.organizationId), eq(agentProfiles.archived, false))).for('share');
+        const [agent] = await ownedAgents(tx, scope, agentId).for('share');
         if (!agent) throw new HTTPException(404, { message: 'Assistant unavailable' });
         if (workspaceId) {
           const [workspace] = await tx.select({ id: soloWorkspaces.id }).from(soloWorkspaces).where(and(

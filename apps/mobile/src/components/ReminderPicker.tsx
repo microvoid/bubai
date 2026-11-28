@@ -1,0 +1,103 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import type { WebView as WebViewType } from 'react-native-webview';
+import { reminderPresets } from '@/services/activityViews';
+import { useBubai } from '@/store/BubaiProvider';
+import { useBuzzTheme } from '@/theme/ThemeProvider';
+
+export type ReminderTarget = { channelId: string; messageId: string; threadId?: string | null };
+
+export function ReminderPicker({ target, close }: { target: ReminderTarget; close: () => void }) {
+  const { client, currentUserId, activeOrgId, serverUrl } = useBubai();
+  const { colors } = useBuzzTheme();
+  const cache = useQueryClient();
+  const [custom, setCustom] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(close, 850);
+    return () => clearTimeout(timer);
+  }, [saved, close]);
+  async function save(dueAt: number) {
+    if (!Number.isFinite(dueAt) || dueAt <= Date.now()) {
+      setError('请选择将来的时间');
+      return;
+    }
+    if (!client || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await client.setMessageReminder(target.channelId, target.messageId, dueAt, currentUserId);
+      await cache.invalidateQueries({ queryKey: ['reminders', serverUrl, activeOrgId, currentUserId] });
+      AccessibilityInfo.announceForAccessibility('提醒时间已保存');
+      setSaved(true);
+    } catch {
+      setError('提醒未保存，请重试');
+      setBusy(false);
+    }
+  }
+  if (saved) return <Text accessibilityRole="alert" style={[styles.title, { color: colors.onSurface }]}>提醒时间已保存</Text>;
+  return <View accessibilityViewIsModal>
+    <Text accessibilityRole="header" style={[styles.title, { color: colors.onSurface }]}>提醒我查看这条消息</Text>
+    {custom ? <CustomReminderTime busy={busy} save={save} /> : <>
+      {reminderPresets(new Date()).map(({ label }, index) => (
+        <Pressable key={label} testID={'reminder-preset-' + index} disabled={busy} accessibilityRole="button"
+          onPress={() => void save(reminderPresets(new Date())[index].dueAt)} style={styles.row}>
+          <Ionicons name="time-outline" color={colors.onSurface} size={21} />
+          <Text style={[styles.label, { color: colors.onSurface }]}>{label}</Text>
+        </Pressable>
+      ))}
+      <Pressable testID="reminder-custom" disabled={busy} accessibilityRole="button" onPress={() => setCustom(true)} style={styles.row}>
+        <Ionicons name="calendar-outline" color={colors.onSurface} size={21} />
+        <Text style={[styles.label, { color: colors.onSurface }]}>选择日期和时间</Text>
+      </Pressable>
+    </>}
+    {Boolean(error) && <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text>}
+  </View>;
+}
+
+function localValue(date: Date) {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return date.getFullYear() + '-' + two(date.getMonth() + 1) + '-' + two(date.getDate()) + 'T' + two(date.getHours()) + ':' + two(date.getMinutes());
+}
+
+function CustomReminderTime({ save, busy }: { save: (time: number) => void; busy: boolean }) {
+  const { colors, mode } = useBuzzTheme();
+  const bounds = useMemo(() => {
+    const now = new Date();
+    const end = new Date(now);
+    end.setFullYear(now.getFullYear() + 2);
+    return { min: localValue(now), max: localValue(end), initial: localValue(new Date(reminderPresets(now)[3].dueAt)) };
+  }, []);
+  const [value, setValue] = useState(bounds.initial);
+  // The platform web view hosts only this local field. Its input opens the OS date/time picker.
+  const WebView = useMemo(() => {
+    try { return require('react-native-webview').WebView as typeof WebViewType; } catch { return null; }
+  }, []);
+  const html = useMemo(() => ({ html: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="${mode}"><body style="margin:0;background:${colors.surface};color:${colors.onSurface};font:16px -apple-system, sans-serif">
+    <label>提醒时间<input type="datetime-local" value="${bounds.initial}" min="${bounds.min}" max="${bounds.max}"
+    style="display:block;margin-top:8px;padding:8px;font:inherit" oninput="window.ReactNativeWebView.postMessage(this.value)"></label></body>` }), [bounds, colors, mode]);
+  const date = new Date(value);
+  const valid = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) && localValue(date) === value && value <= bounds.max;
+  return <View style={{ padding: 14 }}>
+    {WebView ? <View style={{ height: 88 }}><WebView source={html} originWhitelist={['about:blank']} scrollEnabled={false}
+      onMessage={event => setValue(event.nativeEvent.data)} style={{ backgroundColor: colors.surface }} /></View> :
+      <TextInput accessibilityLabel="提醒时间" placeholder="YYYY-MM-DD HH:mm" value={value.replace('T', ' ')}
+        onChangeText={text => setValue(text.replace(' ', 'T'))} style={{ color: colors.onSurface, paddingVertical: 12 }} />}
+    <Pressable testID="reminder-confirm" accessibilityRole="button" disabled={!valid || busy} onPress={() => save(date.getTime())}
+      style={[styles.row, { opacity: valid && !busy ? 1 : 0.5 }]}>
+      <Text style={[styles.label, { color: colors.primary }]}>设置提醒</Text>
+    </Pressable>
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  title: { fontSize: 19, fontWeight: '600', paddingVertical: 14, paddingHorizontal: 12 },
+  row: { minHeight: 48, paddingHorizontal: 14, flexDirection: 'row', gap: 14, alignItems: 'center' },
+  label: { fontSize: 16 },
+});

@@ -19,10 +19,11 @@ export async function removeStaged(files: StagedAttachment[] = []) {
   await Promise.all(files.map(file => FileSystem.deleteAsync(stagedUri(file.id), { idempotent: true })));
 }
 
-export async function uploadStaged(client: BubaiClient, file: StagedAttachment) {
+export async function uploadStaged(client: BubaiClient, file: StagedAttachment, channelId: string) {
   const uri = stagedUri(file.id);
   if (!(await FileSystem.getInfoAsync(uri)).exists) throw new Error('本地附件已丢失，请重新选择文件');
   const data = new FormData();
+  data.append('channelId', channelId);
   data.append('file', { uri, name: file.name, type: file.mimeType } as unknown as Blob);
   return client.uploadFile(data);
 }

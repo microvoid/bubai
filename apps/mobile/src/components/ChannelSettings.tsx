@@ -21,6 +21,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBubai } from '../store/BubaiProvider';
 import { useBuzzTheme } from '../theme/ThemeProvider';
+import { ChannelCanvasEditor } from './ChannelCanvasEditor';
 import { BuzzAvatar } from './BuzzAvatar';
 import { ConversationBack } from './ConversationHeader';
 
@@ -162,7 +163,8 @@ export function ChannelSettings({
   const regular = channel.kind !== 'dm';
   const id = channel.id;
   const title = regular ? channel.name : peer?.name || channel.topic || channel.name;
-  const description = regular ? channel.topic : `与 ${title} 的私聊`;
+  const soloAgent = participants.find(p => p.id === channel.soloAgentId && p.role === 'agent');
+  const description = channel.soloAgentId ? `与 ${soloAgent?.name || channel.soloAgentId} 的个人聊天` : regular ? channel.topic : `与 ${title} 的私聊`;
   const membersById = new Map(members.map((m) => [m.agentId || m.userId, m]));
   const memberPeople = members.flatMap((row) => {
     const id = row.agentId || row.userId;
@@ -358,7 +360,7 @@ export function ChannelSettings({
                 </Text>
               </Pressable>
               <Card>
-                <Action
+                {!channel.soloAgentId && <Action
                   icon="add-circle-outline"
                   label="添加成员"
                   trailing={chevron}
@@ -366,7 +368,7 @@ export function ChannelSettings({
                     setQuery('');
                     setPanel('add');
                   }}
-                />
+                />}
                 {memberPeople.slice(0, 3).map(memberRow)}
                 {memberPeople.length > 3 && (
                   <Action
@@ -399,6 +401,8 @@ export function ChannelSettings({
             />
           </Card>
           <Card>
+            <Action icon="push-outline" label={channel.pinned ? '取消置顶会话' : '置顶会话'} disabled={busy}
+              onPress={() => void update(() => client.setChannelPin(id, userId, !channel.pinned))} />
             <Action
               icon="pin-outline"
               label="置顶消息"
@@ -545,6 +549,7 @@ export function ChannelSettings({
                     ]}
                     placeholderTextColor={colors.onSurfaceVariant}
                   />
+                  <ChannelCanvasEditor client={client} userId={userId} channelId={id} />
                   <Card>
                     <Action
                       label="保存频道信息"
@@ -659,7 +664,7 @@ export function ChannelSettings({
                         onPress={() => openAgent(person)}
                       />
                     )}
-                    {person.role === 'agent' && (
+                    {person.role === 'agent' && !channel.soloAgentId && (
                       <View style={styles.row}>
                         <Text style={[styles.flex, { color: colors.onSurface }]}>自动回复</Text>
                         <Switch
@@ -670,7 +675,7 @@ export function ChannelSettings({
                         />
                       </View>
                     )}
-                    <Action
+                    {!channel.soloAgentId && <Action
                       destructive
                       icon="person-remove-outline"
                       label="移除成员"
@@ -685,7 +690,7 @@ export function ChannelSettings({
                           },
                         ])
                       }
-                    />
+                    />}
                   </Card>
                 </>
               )}

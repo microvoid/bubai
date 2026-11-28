@@ -3,20 +3,11 @@
  * through Bubai's single public-facing server origin.
  */
 
-const sessionUpstreamOrigins = new Map<string, string>();
-const sessionUpstreamTokens = new Map<string, string>();
+const sessionUpstreams = new Map<string, URL>();
 
 export function registerSessionUpstream(sessionId: string, upstreamUrl: string): URL {
   const parsed = new URL(upstreamUrl);
-  sessionUpstreamOrigins.set(sessionId, parsed.origin);
-  if (parsed.searchParams.has('token') || parsed.searchParams.has('viewToken')) {
-    const authParams = new URLSearchParams();
-    const token = parsed.searchParams.get('token');
-    const viewToken = parsed.searchParams.get('viewToken');
-    if (token) authParams.set('token', token);
-    if (viewToken) authParams.set('viewToken', viewToken);
-    sessionUpstreamTokens.set(sessionId, authParams.toString());
-  }
+  sessionUpstreams.set(sessionId, parsed);
   return parsed;
 }
 
@@ -49,27 +40,24 @@ export function parseTerminalProxyPath(pathname: string): {
 export function resolveTerminalUpstreamUrl(
   pathname: string,
   search: string,
-  fallbackBotmuxEndpoint: string,
 ): string | null {
-  const parsed = parseTerminalProxyPath(pathname);
-  if (!parsed) return null;
-  const origin =
-    sessionUpstreamOrigins.get(parsed.sessionId) ||
-    new URL(fallbackBotmuxEndpoint).origin;
-  let finalSearch = search;
-  const cachedToken = sessionUpstreamTokens.get(parsed.sessionId);
-  if (cachedToken) {
-    const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
-    if (!params.has('token') && !params.has('viewToken')) {
-      const authParams = new URLSearchParams(cachedToken);
-      for (const [k, v] of authParams.entries()) {
-        params.set(k, v);
-      }
-      const next = params.toString();
-      finalSearch = next ? `?${next}` : '';
-    }
+  const path = parseTerminalProxyPath(pathname);
+  if (!path) return null;
+  const registered = sessionUpstreams.get(path.sessionId);
+  if (!registered || /%(?:2f|5c|2e|25)|\\|(?:^|\/)\.{1,2}(?:\/|$)/i.test(path.restPath)) return null;
+  const base = registered.pathname.replace(/\/+$/, '');
+  const nested = path.restPath.slice(base.length);
+  if (!path.restPath.startsWith(base) || (nested && !nested.startsWith('/'))) return null;
+  // A link to the root of a dedicated worker serves its terminal and bundled static assets.
+  if (!base && nested !== '/' && !/^\/(?:__botmux\/vendor\/)?(?:xterm|addon-[a-z0-9-]+)-[0-9.]+\/[a-z0-9.-]+\.(?:js|css)$/i.test(nested)) return null;
+  const upstream = new URL(registered.origin);
+  upstream.pathname = path.restPath;
+  upstream.search = search;
+  for (const key of ['token', 'viewToken']) {
+    const value = registered.searchParams.get(key);
+    if (value) upstream.searchParams.set(key, value);
   }
-  return `${origin}${parsed.restPath}${finalSearch}`;
+  return upstream.toString();
 }
 
 export async function proxyTerminalHttpRequest(
@@ -79,6 +67,8 @@ export async function proxyTerminalHttpRequest(
 ): Promise<Response> {
   const headers = new Headers(req.headers);
   headers.delete('host');
+  headers.delete('authorization');
+  headers.delete('cookie');
   headers.delete('connection');
   headers.delete('upgrade');
   headers.delete('accept-encoding');

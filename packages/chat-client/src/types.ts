@@ -69,7 +69,14 @@ export interface Channel {
   createdAt: number;
 }
 
+export interface ProfileStatus {
+  text: string;
+  emoji: string;
+  expiresAt: number;
+}
+
 export interface Participant {
+  customStatus?: ProfileStatus;
   id: string;
   name: string;
   role: 'human' | 'agent';

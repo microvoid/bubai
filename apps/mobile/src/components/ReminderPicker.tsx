@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import type { WebView as WebViewType } from 'react-native-webview';
+import { useEffect, useState } from 'react';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
+import { LocalDateTimeField } from './LocalDateTimeField';
 import { reminderPresets } from '@/services/activityViews';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -60,50 +60,17 @@ export function ReminderPicker({ target, close }: { target: ReminderTarget; clos
   </View>;
 }
 
-function localValue(date: Date) {
-  const two = (n: number) => String(n).padStart(2, '0');
-  return date.getFullYear() + '-' + two(date.getMonth() + 1) + '-' + two(date.getDate()) + 'T' + two(date.getHours()) + ':' + two(date.getMinutes());
-}
-
 function CustomReminderTime({ save, busy, back }: { save: (time: number) => void; busy: boolean; back: () => void }) {
-  const { colors, mode } = useBuzzTheme();
-  const bounds = useMemo(() => {
-    const now = new Date();
-    const end = new Date(now);
-    end.setFullYear(now.getFullYear() + 2);
-    return { min: localValue(now), max: localValue(end), initial: localValue(new Date(reminderPresets(now)[3].dueAt)) };
-  }, []);
-  const [value, setValue] = useState(bounds.initial);
-  const [pickerReady, setPickerReady] = useState(false);
-  // The platform web view hosts only this local field. Its input opens the OS date/time picker.
-  const WebView = useMemo(() => {
-    try { return require('react-native-webview').WebView as typeof WebViewType; } catch { return null; }
-  }, []);
-  const html = useMemo(() => ({ html: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-    <meta name="color-scheme" content="${mode}"><body style="margin:0;background:${colors.surface};color:${colors.onSurface};font:16px -apple-system, sans-serif">
-    <input aria-label="选择提醒时间" type="datetime-local" value="${bounds.initial}" min="${bounds.min}" max="${bounds.max}"
-    style="display:block;margin-top:8px;padding:8px;font:inherit" oninput="window.ReactNativeWebView.postMessage(this.value)"><script>window.ReactNativeWebView.postMessage('ready')</script></body>` }), [bounds, colors, mode]);
-  const date = new Date(value);
-  const valid = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) && localValue(date) === value && value <= bounds.max;
+  const { colors } = useBuzzTheme();
+  const [initial] = useState(() => reminderPresets(new Date())[3].dueAt);
+  const [time, setTime] = useState<number | null>(initial);
   return <View style={{ padding: 14 }}>
     <Pressable testID="reminder-back" accessibilityRole="button" onPress={back} disabled={busy} style={styles.row}>
       <Ionicons name="chevron-back" size={18} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>返回常用时间</Text>
     </Pressable>
-    <Text style={{ color: colors.onSurfaceVariant, paddingVertical: 6 }}>提醒时间</Text>
-    <View style={{ height: 58 }}>
-      {WebView && <WebView source={html} originWhitelist={['*']} scrollEnabled={false}
-        onShouldStartLoadWithRequest={request => request.url === 'about:blank' || request.url.startsWith('file://')}
-        onMessage={event => {
-          if (event.nativeEvent.data === 'ready') setPickerReady(true);
-          else setValue(event.nativeEvent.data);
-        }} style={{ backgroundColor: colors.surface }} />}
-      {!pickerReady && <TextInput testID="reminder-custom-input" accessibilityLabel="选择提醒时间"
-        placeholder="YYYY-MM-DD HH:mm" value={value.replace('T', ' ')}
-        onChangeText={text => setValue(text.replace(' ', 'T'))}
-        style={[StyleSheet.absoluteFill, { color: colors.onSurface, backgroundColor: colors.surface, paddingVertical: 8 }]} />}
-    </View>
-    <Pressable testID="reminder-confirm" accessibilityRole="button" disabled={!valid || busy} onPress={() => save(date.getTime())}
-      style={[styles.row, { opacity: valid && !busy ? 1 : 0.5 }]}>
+    <LocalDateTimeField label="提醒时间" initial={initial} onChange={setTime} />
+    <Pressable testID="reminder-confirm" accessibilityRole="button" disabled={time == null || busy} onPress={() => time != null && save(time)}
+      style={[styles.row, { opacity: time != null && !busy ? 1 : 0.5 }]}>
       <Text style={[styles.label, { color: colors.primary }]}>设置提醒</Text>
     </Pressable>
   </View>;

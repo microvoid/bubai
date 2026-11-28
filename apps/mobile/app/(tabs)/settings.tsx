@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { OwnProfileStatus } from '@/components/ProfileStatus';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { BuzzButton, BuzzInput } from '@/components/BuzzComponents';
 import { CommunityMembers } from '@/components/CommunityMembers';
@@ -208,6 +209,7 @@ export default function SettingsScreen() {
             {name}
           </Text>
           <PresenceBadge online={online} />
+          <OwnProfileStatus key={currentUserId} participantStatus={person?.customStatus} />
         </View>
         <Group>
           {authUser && <Row label={authUser.email} value="当前账号" />}

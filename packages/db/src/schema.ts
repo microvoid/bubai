@@ -100,6 +100,13 @@ export const channels = pgTable(
   },
 );
 
+export const profileStatuses = pgTable('profile_statuses', {
+  userId: text('user_id').primaryKey(),
+  text: text('text').notNull(),
+  emoji: text('emoji').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+});
+
 export const pushDevices = pgTable('push_devices', {
   token: text('token').primaryKey(),
   userId: text('user_id').notNull(),

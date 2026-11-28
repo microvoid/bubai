@@ -569,6 +569,32 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     assert.ok(pwSession.token);
     assert.equal(pwSession.user.email, 'phase3-alice@example.com');
   });
+  it('persists owner profile status across shared communities, expires it and clears it', async () => {
+    const mobile = await import('../../apps/mobile/src/services/auth');
+    const owner = await signUpAndCreateOrg('status-owner@example.test', 'Owner', 'Status A', 'status-a');
+    const peer = await signUpAndCreateOrg('status-peer@example.test', 'Peer', 'Status B', 'status-b');
+    const outsider = await signUpAndCreateOrg('status-other@example.test', 'Other', 'Status C', 'status-c');
+    const invite = await mobile.mobileInviteMember(BASE_URL, peer.token, peer.org.id, owner.user.email);
+    await mobile.mobileInviteDecision(BASE_URL, owner.token, invite.id, true);
+    await mobile.mobileSetActiveOrganization(BASE_URL, owner.token, owner.org.id);
+    const makeClient = (token: string) => new BubaiClient({ baseUrl: BASE_URL, token });
+    const mine = makeClient(owner.token), theirs = makeClient(peer.token);
+    const status = { text: 'Working remotely', emoji: '🏠', expiresAt: Date.now() + 86400000 };
+    assert.deepEqual((await mine.setProfileStatus(status)).status, status);
+    assert.deepEqual((await makeClient(owner.token).getProfileStatus()).status, status);
+    assert.deepEqual((await theirs.bootstrap(peer.user.id)).participants.find(p => p.id === owner.user.id)?.customStatus, status);
+    assert.equal((await makeClient(outsider.token).bootstrap(outsider.user.id)).participants.some(p => p.id === owner.user.id), false);
+    await theirs.setProfileStatus(null);
+    assert.deepEqual((await mine.getProfileStatus()).status, status);
+    await mine.setProfileStatus({ ...status, text: '', expiresAt: Date.now() + 600 });
+    await Bun.sleep(700);
+    assert.equal((await mine.getProfileStatus()).status, null);
+    assert.equal((await theirs.bootstrap(peer.user.id)).participants.find(p => p.id === owner.user.id)?.customStatus, undefined);
+    await mine.setProfileStatus(status);
+    await mine.setProfileStatus(null);
+    assert.equal((await mine.getProfileStatus()).status, null);
+  });
+
   it('shares only the current self-uploaded profile image with peers in another community', async () => {
     const mobile = await import('../../apps/mobile/src/services/auth');
     const owner = await signUpAndCreateOrg('avatar-owner@example.test', 'Avatar Owner', 'Portraits', 'avatar-source');
@@ -677,6 +703,12 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     assert.equal((await roster()).members.find(m => m.id === member.id)?.role, 'admin');
     await mobile.mobileRemoveMember(BASE_URL, owner.token, owner.org.id, member.id);
     assert.ok(!(await roster()).members.some(m => m.id === member.id));
+    await assert.rejects(guestClient.getChannelMessages(dm.id));
+    const search = await fetch(BASE_URL + '/api/search?q=Mobile%20notification', {
+      headers: { Authorization: 'Bearer ' + guest.token },
+    });
+    if (search.ok) assert.ok(!(await search.json()).results.some((m: {channelId: string}) => m.channelId === dm.id));
+    else assert.equal(search.status, 403);
     const second = await mobile.mobileInviteMember(BASE_URL, owner.token, owner.org.id, 'native-guest@example.test');
     await mobile.mobileCancelInvitation(BASE_URL, owner.token, second.id);
     await assert.rejects(mobile.mobileInviteDecision(BASE_URL, guest.token, second.id, true));

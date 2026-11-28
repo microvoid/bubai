@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { Hono } from 'hono';
 import { soloRoutes } from './solo';
+import { profileStatusRoutes } from './profile-status';
 import { reminderRoutes } from './message-reminders';
 import { cors } from 'hono/cors';
 import type { ServerWebSocket } from 'bun';
@@ -24,6 +25,7 @@ import {
   agentProfiles,
   sidebarGroups,
   pushDevices,
+  profileStatuses,
   uploads,
   eq,
   asc,
@@ -440,15 +442,16 @@ async function syncBotmuxAndSeedDefaults() {
 async function listParticipants(organizationId?: string | null) {
   const [dbUsers, resolvedAgents, allowedMemberIds] = await Promise.all([
     db
-      .select()
+      .select({ user: authSchema.user, customStatus: profileStatuses })
       .from(authSchema.user)
+      .leftJoin(profileStatuses, and(eq(profileStatuses.userId, authSchema.user.id), gt(profileStatuses.expiresAt, new Date())))
       .where(eq(authSchema.user.kind, 'HUMAN'))
       .orderBy(asc(authSchema.user.createdAt)),
     dispatcher.listAgents(),
     organizationId ? listOrgMemberIds(organizationId) : Promise.resolve(null),
   ]);
   const filteredUsers = allowedMemberIds
-    ? dbUsers.filter((u) => allowedMemberIds.has(u.id))
+    ? dbUsers.filter(({ user }) => allowedMemberIds.has(user.id))
     : dbUsers;
   const filteredAgents = allowedMemberIds
     ? resolvedAgents.filter((a) => allowedMemberIds.has(a.id))
@@ -460,7 +463,10 @@ async function listParticipants(organizationId?: string | null) {
     if (ws.data.userId) onlineUserIds.add(ws.data.userId);
   }
 
-  const humans = filteredUsers.map((u) => ({
+  const humans = filteredUsers.map(({ user: u, customStatus }) => ({
+    customStatus: organizationId && customStatus ? {
+      text: customStatus.text, emoji: customStatus.emoji, expiresAt: customStatus.expiresAt.getTime(),
+    } : undefined,
     id: u.id,
     name: resolveDisplayName(u.name, u.email),
     role: 'human' as const,
@@ -637,10 +643,8 @@ function channelBelongsToOrg(
   channel: { organizationId: string | null },
   organizationId?: string | null,
 ): boolean {
+  if (AUTH_REQUIRED) return channel.organizationId === (organizationId ?? null);
   if (!organizationId) return true;
-  if (AUTH_REQUIRED) {
-    return channel.organizationId === organizationId;
-  }
   return !channel.organizationId || channel.organizationId === organizationId;
 }
 
@@ -1712,6 +1716,13 @@ app.get('/api/startup', async (c) => {
   return c.json({ userId, organizationId, channel: row ? channelMetadata(row.channel, row.read) : null });
 });
 
+app.route('/api/profile/status', profileStatusRoutes(db, async userId => {
+  const memberships = await db.select({ id: authSchema.member.organizationId }).from(authSchema.member)
+    .where(eq(authSchema.member.userId, userId));
+  const connected = getConnectedOrgScopes();
+  await Promise.all(memberships.filter(row => connected.has(row.id)).map(row => broadcastPresenceUpdated(row.id)));
+}));
+
 app.route('/api/reminders', reminderRoutes(db, hasWorkspaceAccess));
 
 app.route('/api/solo', soloRoutes(
@@ -1813,6 +1824,7 @@ app.get('/api/channels/:channelId/messages', async (c) => {
 app.get('/api/activity', async (c) => {
   const userId = getRequestUserId(c, c.req.query('userId'));
   const organizationId = c.get('authOrgId');
+  if (!(await hasWorkspaceAccess(userId, organizationId))) return c.json({ error: 'Forbidden' }, 403);
   const [channelRows, readRows, threadReadRows, userRows, profileRows] = await Promise.all([
     db.select().from(channels).where(channelAccessCondition(userId)).orderBy(asc(channels.createdAt)),
     db.select().from(channelReads).where(eq(channelReads.userId, userId)),
@@ -1988,6 +2000,7 @@ app.get('/api/search', async (c) => {
   const channelId = c.req.query('channelId');
   const userId = getRequestUserId(c, c.req.query('userId'));
   const organizationId = c.get('authOrgId');
+  if (!(await hasWorkspaceAccess(userId, organizationId))) return c.json({ error: 'Forbidden' }, 403);
   if (!q) return c.json({ results: [] });
 
   const searchChannels = await db
@@ -2448,6 +2461,7 @@ app.get('/api/unread', async (c) => {
   const channelId = c.req.query('channelId');
   if (channelId && !MESSAGE_ID_PATTERN.test(channelId)) return c.json({ error: 'Invalid channel ID' }, 400);
   const orgId = c.get('authOrgId');
+  if (!(await hasWorkspaceAccess(userId, orgId))) return c.json({ error: 'Forbidden' }, 403);
   const [rows, [user]] = await Promise.all([
     db.select({ channel: channels, read: channelReads }).from(channels)
       .leftJoin(channelReads, and(eq(channelReads.channelId, channels.id), eq(channelReads.userId, userId)))
@@ -2744,6 +2758,9 @@ app.post('/api/channels', async (c) => {
     return c.json({ error: 'Invalid temporary channel duration' }, 400);
   }
   const userId = getRequestUserId(c, body.userId);
+  if (visibility === 'private' && !(await hasWorkspaceAccess(userId, c.get('authOrgId')))) {
+    return c.json({ error: 'Select a community to create a private channel' }, 403);
+  }
   let created: typeof channels.$inferSelect;
   try {
     created = await db.transaction(async tx => {
@@ -4109,6 +4126,7 @@ app.get('/api/agents/:agentId', async (c) => {
   const agentId = c.req.param('agentId');
   const userId = getRequestUserId(c, c.req.query('userId'));
   const authOrgId = c.get('authOrgId');
+  if (!(await hasWorkspaceAccess(userId, authOrgId))) return c.json({ error: 'Forbidden' }, 403);
   const detail = await buildAgentDetail(agentId, userId, authOrgId);
   if (!detail) return c.json({ error: 'Agent not found' }, 404);
   return c.json({ agent: detail });

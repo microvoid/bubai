@@ -49,6 +49,7 @@ async function start(port: number, authRequired: boolean) {
     env: {
       ...process.env,
       PORT: String(port),
+      BUBAI_BIND_HOST: '127.0.0.1',
       DATABASE_URL: '',
       BUZZ_BOT_TOKEN: '',
       S3_BUCKET: '',

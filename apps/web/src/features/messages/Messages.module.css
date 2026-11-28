@@ -4900,11 +4900,17 @@ html[data-keyboard-navigation]
   position: relative;
   display: flex;
   flex-direction: column;
-  width: clamp(340px, 40%, 620px);
+  width: var(--topic-width, clamp(340px, 40%, 620px));
   min-height: 0;
   border-inline-start: 1px solid var(--border-standard);
   background: var(--surface-panel);
   container-type: inline-size;
+}
+.topicResizeHandle[aria-orientation="vertical"] {
+  --resize-grip-opacity: 0.5;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: -1px;
 }
 .topicHeader, .topicContext, .topicFooter {
   padding: 12px 16px;
@@ -4924,6 +4930,7 @@ html[data-keyboard-navigation]
 @container conversation-split (max-width: 760px) {
   .conversationSplit[data-topic-open] > .thread { display: none; }
   .topicPanel { width: 100%; border: 0; }
+  .topicResizeHandle[aria-orientation="vertical"] { display: none; }
 }
 
 .topicBack { display: none; }

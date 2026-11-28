@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { XIcon } from '../../design-system/icons/index';
 import { calendarDay, toUnixSeconds } from '../../shared/datetime';
 import { BuzzMessageRow } from './BuzzMessageRow';
+import { ResizableThreadPanel } from './ResizableThreadPanel';
 import { continuesMessageGroup } from './message-grouping';
 import styles from './Messages.module.css';
 import {
@@ -357,7 +358,7 @@ export function BuzzInlineThreadSheet({
   if (!open || !root) return null;
   const excerpt = replyTargetExcerpt(root).split('\n')[0];
   return (
-    <aside className={styles.topicPanel} data-details-sheet-surface="" data-reading-surface="" aria-label="Thread">
+    <ResizableThreadPanel>
       <header className={styles.topicHeader}>
         <button className={styles.topicBack} type="button" onClick={onClose} aria-label="Back to channel">‹ {channelName}</button>
         <strong>Thread</strong>
@@ -494,7 +495,7 @@ export function BuzzInlineThreadSheet({
             <label className={styles.shareReply}><input type="checkbox" checked={share}
               onChange={(event) => setShare(event.target.checked)} /> Also send to {channelName}</label>
           </div>
-    </aside>
+    </ResizableThreadPanel>
   );
 }
 

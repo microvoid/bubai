@@ -392,4 +392,72 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
     assert.equal(await session.eval("Boolean(document.querySelector('[data-details-sheet-surface]'))"), false);
     assert.equal(finalProbe.composerInertAfterClose, false, 'Main composer should not remain inert after close');
   });
+
+  it('resizes a desktop thread and restores its width after reload and narrow layout', async () => {
+    const session = cdp!;
+    const panel = '[data-details-sheet-surface]';
+    const handle = ':is(hr, [role="separator"])[aria-label="Resize thread panel"]';
+    const panelWidth = () => session.eval<number>(
+      `document.querySelector('${panel}')?.getBoundingClientRect().width || 0`,
+    );
+    const openThread = async () => {
+      if (!await panelWidth()) {
+        await session.waitFor(() => session.eval<boolean>(`(() => {
+          const reply = document.querySelector('[data-message-scroller] button[aria-label="Reply in thread"]');
+          if (!reply) return false;
+          reply.click();
+          return true;
+        })()`));
+      }
+      await session.waitFor(panelWidth);
+    };
+
+    await openThread();
+    const start = await panelWidth();
+    const handleCenter = async () => {
+      const point = await session.eval<{ x: number; y: number } | null>(`(() => {
+        const rect = document.querySelector('${handle}')?.getBoundingClientRect();
+        return rect?.width && rect.height ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
+      })()`);
+      assert.ok(point, 'Desktop thread should have a visible resize handle');
+      return point;
+    };
+    const point = await handleCenter();
+    await session.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 });
+    const end = { x: point.x - 80, y: point.y };
+    await session.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...end, buttons: 1 });
+    await session.waitFor(async () => Math.abs(await panelWidth() - start - 80) <= 2);
+    await session.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...end, button: 'left', clickCount: 1 });
+
+    await session.eval(`document.querySelector('${handle}').focus()`);
+    for (const type of ['keyDown', 'keyUp']) {
+      await session.send('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    }
+    const selected = await session.waitFor(async () => {
+      const width = await panelWidth();
+      return width > start && width < start + 79 && width;
+    });
+
+    await session.send('Page.navigate', { url: 'about:blank' });
+    await session.waitFor(() => session.eval<boolean>("location.href === 'about:blank'"));
+    await session.send('Page.navigate', { url: WEB_URL });
+    await openThread();
+    await session.waitFor(async () => Math.abs(await panelWidth() - selected) <= 1);
+    const resizeWindow = (width: number) => session.send('Emulation.setDeviceMetricsOverride', {
+      width, height: 900, deviceScaleFactor: 2, mobile: false,
+    });
+    await resizeWindow(390);
+    await session.waitFor(async () => Math.abs(await panelWidth() - 390) <= 2);
+    assert.ok(await session.eval(`!document.querySelector('${handle}')?.getClientRects().length`), 'Narrow thread has no draggable divider');
+    await resizeWindow(1440);
+    await session.waitFor(async () => Math.abs(await panelWidth() - selected) <= 1);
+
+    const resetPoint = await handleCenter();
+    for (const clickCount of [1, 2]) {
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await session.send('Input.dispatchMouseEvent', { type, ...resetPoint, button: 'left', clickCount });
+      }
+    }
+    await session.waitFor(async () => Math.abs(await panelWidth() - start) <= 1);
+  });
 });

@@ -1778,23 +1778,29 @@ app.get('/api/channel-directory', async c => {
   const userId = getRequestUserId(c, c.req.query('userId'));
   const orgId = c.get('authOrgId');
   if (!(await hasWorkspaceAccess(userId, orgId))) return c.json({ error: 'Forbidden' }, 403);
-  const joined = sql<boolean>`(COALESCE(${channels.createdByUserId} = ${userId}, FALSE) OR EXISTS (
-    SELECT 1 FROM ${channelMembers} WHERE ${channelMembers.channelId} = ${channels.id}
-      AND ${channelMembers.userId} = ${userId}))`;
-  const directory = await db.select({
+  const rows = await db.select({
     id: channels.id, name: channels.name, visibility: channels.visibility, archived: channels.archived,
-    joined,
-    memberCount: sql<number>`(SELECT count(*) FROM (
-      SELECT user_id, agent_id FROM channel_members WHERE channel_id = ${channels.id}
-      UNION SELECT ${channels.createdByUserId}, NULL WHERE ${channels.createdByUserId} IS NOT NULL
-    ) roster)::integer`,
-  }).from(channels).where(and(
-    eq(channels.kind, 'channel'),
+    owner: channels.createdByUserId, user: channelMembers.userId, agent: channelMembers.agentId,
+  }).from(channels).leftJoin(channelMembers, eq(channelMembers.channelId, channels.id)).where(and(
+    eq(channels.kind, 'channel'), isNull(channels.soloAgentId), channelAccessCondition(userId),
     orgId ? eq(channels.organizationId, orgId) : isNull(channels.organizationId),
-    sql`(${joined} OR (${channels.visibility} = 'public' AND NOT ${channels.archived}))`,
-    isNull(channels.soloAgentId),
   )).orderBy(asc(channels.createdAt), asc(channels.id));
-  return c.json({ channels: directory });
+  const directory = new Map<string, { id: string; name: string; visibility: string;
+    archived: boolean; members: Set<string> }>();
+  for (const row of rows) {
+    const entry = directory.get(row.id) ?? { id: row.id, name: row.name, visibility: row.visibility,
+      archived: row.archived, members: new Set<string>() };
+    if (row.owner) entry.members.add('u:' + row.owner);
+    if (row.user) entry.members.add('u:' + row.user);
+    if (row.agent) entry.members.add('a:' + row.agent);
+    directory.set(row.id, entry);
+  }
+  const results = Array.from(directory.values()).flatMap(({ members, ...entry }) => {
+    const joined = members.has('u:' + userId);
+    return (joined || (!entry.archived && entry.visibility === 'public'))
+      ? [{ ...entry, joined, memberCount: members.size }] : [];
+  });
+  return c.json({ channels: results });
 });
 
 /** Cursor-paginated root messages with reply previews, reactions, and pin state. */

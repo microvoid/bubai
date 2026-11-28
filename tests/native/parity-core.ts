@@ -43,6 +43,8 @@ export async function prepareCore(ctx: ParityContext) {
     await owner.createChannel({ name: 'general', userId: ctx.owner.userId });
   }
   const peer = await preparePeer(ctx, 'Mira');
+  // Alphabetical order and recent activity must put these two channels in opposite order.
+  await owner.createChannel({ name: 'archive-notes', userId: ctx.owner.userId });
   const discussion = (await owner.createChannel({ name: 'design-review', userId: ctx.owner.userId })).channel;
   await owner.upsertChannelMember(discussion.id, { userId: peer.id });
   const directory = (await peer.client.createChannel({ name: 'release-notes', userId: peer.id })).channel;

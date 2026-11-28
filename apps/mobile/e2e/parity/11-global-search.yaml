@@ -14,6 +14,25 @@ appId: com.bubai.app.dev
 - assertVisible:
     id: "search-filter-messages"
 - tapOn:
+    id: "search-filter-people"
+- tapOn:
+    id: "message-search-input"
+- inputText: "Mira"
+- extendedWaitUntil:
+    visible:
+      id: "search-people-${CORE_PEER}"
+    timeout: 20000
+- tapOn:
+    id: "search-people-${CORE_PEER}"
+- extendedWaitUntil:
+    visible: ".*Review the trip receipts.*"
+    timeout: 20000
+- assertVisible:
+    id: "message-input"
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "workspace-search"
+- tapOn:
     id: "search-filter-channels"
 - tapOn:
     id: "message-search-input"

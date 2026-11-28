@@ -14,7 +14,20 @@ appId: com.bubai.app.dev
     id: "workspace-display"
 - tapOn:
     id: "messages-sort"
+- tapOn: "按名称 A–Z"
+- assertVisible:
+    id: "channel-row-archive-notes"
+    above:
+      id: "channel-row-design-review"
+- tapOn:
+    id: "workspace-display"
+- tapOn:
+    id: "messages-sort"
 - tapOn: "最近活动优先"
+- assertVisible:
+    id: "channel-row-design-review"
+    above:
+      id: "channel-row-archive-notes"
 - tapOn:
     id: "workspace-display"
 - tapOn: "活跃会话"

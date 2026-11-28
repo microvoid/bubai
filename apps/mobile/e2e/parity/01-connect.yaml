@@ -41,6 +41,14 @@ name: 01 · Connect from the welcome screen
     id: welcome-enter-link
 - tapOn:
     id: welcome-scan
+    retryTapIfNoChange: true
+- runFlow:
+    when:
+      visible:
+        id: welcome-scan
+    commands:
+      - tapOn:
+          id: welcome-scan
 - assertVisible: "返回"
 - tapOn: "返回"
 - tapOn:

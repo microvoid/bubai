@@ -1,0 +1,61 @@
+appId: com.bubai.app.dev
+---
+- evalScript: ${output.groupRun = String(Date.now())}
+- evalScript: ${output.groupMode = HISTORY_MODE}
+- runScript:
+    file: parity-observation.js
+    env:
+      OBSERVATION: group-prepare
+- runFlow: parity-home.yaml
+- runFlow:
+    file: open-app-link.yaml
+    env:
+      LINK: "bubai://channel/${output.coreObservation.id}"
+- extendedWaitUntil:
+    visible: ".*Private review ${output.groupRun}.*"
+    timeout: 20000
+- tapOn:
+    id: "conversation-details"
+- tapOn: "添加"
+- tapOn: "搜索成员"
+- inputText: "${output.groupRun}"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn: "${output.coreObservation.name}"
+- tapOn: "确认添加成员"
+- assertVisible: "让新成员查看之前的消息吗？"
+- tapOn: "${HISTORY_CHOICE}"
+- runFlow:
+    when:
+      visible: 关闭频道详情
+    commands:
+      - tapOn: 关闭频道详情
+- extendedWaitUntil:
+    visible:
+      id: conversation-details
+    timeout: 15000
+- runFlow:
+    when:
+      true: ${HISTORY_MODE === 'share'}
+    commands:
+      - assertVisible: ".*Private review ${output.groupRun}.*"
+- runFlow:
+    when:
+      true: ${HISTORY_MODE === 'separate'}
+    commands:
+      - assertNotVisible: ".*Private review ${output.groupRun}.*"
+- tapOn:
+    id: "message-input"
+- inputText: "Group review ${output.groupRun}"
+- tapOn:
+    id: "send-message"
+- extendedWaitUntil:
+    visible: ".*Group review ${output.groupRun}.*"
+    timeout: 20000
+- runScript:
+    file: parity-observation.js
+    env:
+      OBSERVATION: "group"

@@ -124,22 +124,25 @@ export async function observeCreation(request: Request, ctx: Pick<ParityContext,
 }
 
 // Each attempt exercises a new roster, including when a previous test already converted its DM into a group.
-const groupAttempts = new Map<string, { id: string; member: Awaited<ReturnType<typeof preparePeer>>; name: string }>();
-export async function observeGroup(request: Request, ctx: ParityContext, owner: BubaiClient, peerId: string) {
+const groupAttempts = new Map<string, { id: string; originalId: string; member: Awaited<ReturnType<typeof preparePeer>>; name: string }>();
+export async function observeGroup(request: Request, ctx: ParityContext, owner: BubaiClient) {
   const url = new URL(request.url);
   const attempt = url.searchParams.get('attempt');
   assert.match(attempt ?? '', /^\d{13}$/);
-  const key = ctx.owner.organizationId + '/' + attempt;
+  const mode = url.searchParams.get('history');
+  assert.ok(mode === 'share' || mode === 'separate', 'Expected an explicit group history choice');
+  const key = ctx.owner.organizationId + '/' + attempt + '/' + mode;
   const oldText = 'Private review ' + attempt, newText = 'Group review ' + attempt;
   if (url.pathname === '/core/group-prepare') {
     if (!groupAttempts.has(key)) {
       const name = 'Reviewer' + attempt;
+      const original = await preparePeer(ctx, 'Partner' + crypto.randomUUID().slice(0, 8));
       const member = await preparePeer(ctx, name);
-      const { channel } = await owner.openDm({ userId: ctx.owner.userId, targetId: peerId, targetRole: 'human' });
+      const { channel } = await owner.openDm({ userId: ctx.owner.userId, targetId: original.id, targetRole: 'human' });
       await seedHumanMessages({ id: ctx.owner.userId, client: owner }, [
         { channelId: channel.id, messageId: crypto.randomUUID(), content: oldText },
       ]);
-      groupAttempts.set(key, { id: channel.id, member, name });
+      groupAttempts.set(key, { id: channel.id, originalId: original.id, member, name });
       ctx.onCleanup(() => { groupAttempts.delete(key); });
     }
     const { id, name } = groupAttempts.get(key)!;
@@ -149,10 +152,14 @@ export async function observeGroup(request: Request, ctx: ParityContext, owner: 
   assert.ok(item, 'This group attempt must be prepared first');
   const member = item.member;
   const groups = (await owner.bootstrap(ctx.owner.userId)).channels.filter(ch => ch.kind === 'dm'
-    && ch.memberIds?.includes(peerId) && ch.memberIds.includes(member.id));
+    && ch.memberIds?.includes(item.originalId) && ch.memberIds.includes(member.id));
   assert.equal(groups.length, 1);
   const rows = (await member.client.getChannelMessages(groups[0].id)).messages;
-  assert.equal(rows.some(m => m.content === oldText), ctx.platform === 'ios');
+  assert.equal(rows.some(m => m.content === oldText), mode === 'share');
+  if (mode === 'separate') {
+    assert.notEqual(groups[0].id, item.id);
+    await assert.rejects(member.client.getChannelMessages(item.id));
+  }
   assert.ok(rows.some(m => m.content === newText));
   return Response.json({ ok: true });
 }
@@ -165,7 +172,7 @@ export async function handleCore(request: Request, ctx: ParityContext): Promise<
   if (path === '/core/creation' || path === '/core/attachment') {
     return observeCreation(request, ctx, owner, peer, state.agentId);
   } else if (path === '/core/group-prepare' || path === '/core/group') {
-    return observeGroup(request, ctx, owner, peer.id);
+    return observeGroup(request, ctx, owner);
   } else if (path === '/core/canvas') {
     const boot = await owner.bootstrap(ctx.owner.userId);
     assert.ok(boot.channels.find(c => c.id === state.discussionId)?.pinned);

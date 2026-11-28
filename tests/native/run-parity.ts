@@ -9,6 +9,10 @@ const visual = selection[0] === '--visual';
 if ((platform !== 'ios' && platform !== 'android') || !serial) {
   throw new Error('Usage: bun tests/native/run-parity.ts ios|android DEVICE_ID [01 02 ... | --visual [FLOW ...]]');
 }
+const metroPort = process.env.NATIVE_METRO_PORT || '8081';
+if (platform === 'android' && metroPort !== '8081') {
+  throw new Error('Android development builds reconnect to host port 8081 after clearing app data. Start Metro on 8081 before running native E2E.');
+}
 const root = resolve(import.meta.dir, '../..');
 const flows = join(root, visual ? 'tests/native/visual' : 'apps/mobile/e2e/parity');
 const files = readdirSync(flows).filter(file => file.endsWith('.yaml')).sort();
@@ -69,7 +73,6 @@ try {
   const photo = join(temp, mediaName);
   if (mediaName.endsWith('.png')) copyFileSync(join(root, 'apps/mobile/assets/icon.png'), photo);
   else writeFileSync(photo, 'Please review this first-message attachment.\n');
-  const metroPort = process.env.NATIVE_METRO_PORT || '8081';
   if (platform === 'ios') {
     previousMetro = spawnSync('xcrun', [...simulator, 'read', 'com.bubai.app.dev', 'RCT_jsLocation'], { encoding: 'utf8' }).stdout.trim();
     run('xcrun', [...simulator, 'write', 'com.bubai.app.dev', 'RCT_jsLocation', '127.0.0.1:' + metroPort]);

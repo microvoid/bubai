@@ -29,6 +29,7 @@ import {
 } from './design-system/ui/Menu';
 import { Select } from './design-system/ui/Select';
 import { ChannelHistoryCache, applyMessageEdit, type HistoryPage, type ReadPage } from './features/messages/channel-history';
+import { subscribeHistoryRevocations } from './features/messages/channel-history-storage';
 import { VisibleReadQueue } from './features/messages/visible-read-queue';
 import { BuzzChannelTimeline, type BuzzChannelTimelineProps } from './features/messages/BuzzChannelTimeline';
 import { BuzzInlineThreadSheet } from './features/messages/BuzzInlineThreadSheet';
@@ -58,7 +59,7 @@ import bubaiLogoUrl from './assets/bubai-logo.svg?no-inline';
 import workspaceStyles from './Workspace.module.css';
 import messageStyles from './features/messages/Messages.module.css';
 import { appearance, useAppearance } from './shared/theme/service';
-import { apiFetch, notifyUnauthorized } from './features/auth/auth-client';
+import { apiFetch, AUTH_SERVER_HTTP, notifyUnauthorized } from './features/auth/auth-client';
 import { useBubaiAuth } from './features/auth/AuthGate';
 import { ProfileButton } from './features/auth/ProfileButton';
 import {
@@ -164,12 +165,7 @@ interface BotmuxStatus {
   detail: string;
 }
 
-const SERVER_HTTP =
-  import.meta.env.VITE_SERVER_URL !== undefined
-    ? import.meta.env.VITE_SERVER_URL || window.location.origin
-    : import.meta.env.PROD
-      ? window.location.origin
-      : 'http://localhost:4000';
+const SERVER_HTTP = AUTH_SERVER_HTTP;
 const SERVER_WS = SERVER_HTTP.replace(/^http/, 'ws') + '/ws';
 const MESSAGE_SEND_TIMEOUT_MS = 10_000;
 const THREAD_REPLY_PREVIEW_LIMIT = 5;
@@ -594,9 +590,10 @@ function Workspace() {
   const [wsConnected, setWsConnected] = useState(false);
 
   const [activeChannelId, setActiveChannelId] = useState<string>('');
-  const currentUserId = auth.user?.id || '';
+  const currentUserId = auth.user?.id || (auth.authRequired ? '' : 'u-owner');
   const workspaceId = auth.activeOrganizationId || '@instance';
   const [sidebarReady, setSidebarReady] = useState(false);
+  const [resolvingLink, setResolvingLink] = useState(() => new URLSearchParams(location.hash.slice(1)).has('message'));
   const currentUserIdRef = useRef(currentUserId);
   currentUserIdRef.current = currentUserId;
 
@@ -622,16 +619,30 @@ function Workspace() {
   const channelRef = useRef(activeChannelId);
   channelRef.current = activeChannelId;
 
-  const revokeChannel = useCallback((id: string) => {
-    historyCache.remove(id);
-    setChannels(list => list.filter(channel => channel.id !== id));
-    const remaining = channelsRef.current.filter(channel => channel.id !== id);
+  const hideChannels = useCallback((ids: Set<string>) => {
+    setChannels(list => list.filter(channel => !ids.has(channel.id)));
+    const remaining = channelsRef.current.filter(channel => !ids.has(channel.id));
     const next = remaining.find(channel => !channel.archived) || remaining[0];
-    setActiveChannelId(active => active === id ? next?.id || '' : active);
-    if (currentUserId && lastChannelId(currentUserId, workspaceId) === id) {
+    setActiveChannelId(active => ids.has(active) ? next?.id || '' : active);
+    if (currentUserId && ids.has(lastChannelId(currentUserId, workspaceId))) {
       rememberChannel(currentUserId, workspaceId, '');
     }
-  }, [currentUserId, workspaceId, historyCache]);
+  }, [currentUserId, workspaceId]);
+
+  const revokeChannel = useCallback((id: string) => {
+    historyCache.remove(id);
+    hideChannels(new Set([id]));
+  }, [historyCache, hideChannels]);
+
+  useEffect(() => subscribeHistoryRevocations({ userId: currentUserId, workspaceId }, ids => {
+    if (!ids) {
+      // Another tab signed out. Reload the session before this tab can show a conversation again.
+      window.location.reload();
+      return;
+    }
+    for (const id of ids) historyCache.forget(id);
+    hideChannels(new Set(ids));
+  }), [currentUserId, workspaceId, historyCache, hideChannels]);
 
   const readPageFor = useCallback((id: string): ReadPage => async (cursor, signal) => {
     try {
@@ -653,7 +664,7 @@ function Workspace() {
   const pinsButton = useRef<HTMLButtonElement>(null);
 
   const jumpSequence = useRef(0);
-  const [jumpTarget, setJumpTarget] = useState<{ message: Message; sequence: number } | null>(null);
+  const [jumpTarget, setJumpTarget] = useState<{ message: Message; sequence: number; openThread: boolean } | null>(null);
   const [messageFocus, setMessageFocus] = useState<{
     channelId: string;
     timeline: MessageFocus;
@@ -850,17 +861,20 @@ function Workspace() {
     let completeList: Channel[] | undefined;
     let verifiedId = '';
     let targetMessage: Message | undefined;
+    setResolvingLink(Boolean(linkedMessage));
     let scopeDenied = false;
     const matchesScope = (identity: { userId: string; organizationId?: string | null }) =>
       identity.userId === (currentUserId || 'u-owner') && (identity.organizationId || null) === auth.activeOrganizationId;
     const focusLink = () => {
       if (signal.aborted || scopeDenied || !targetMessage || initialNavigation !== jumpSequence.current) return;
       if (verifiedId === targetMessage.channelId || completeList?.some(ch => ch.id === targetMessage!.channelId)) {
+        setResolvingLink(false);
         openMessage(targetMessage);
       }
     };
     const denyScope = () => {
       scopeDenied = true;
+      setResolvingLink(false);
       void historyCache.prune([]);
       setActiveChannelId('');
       setChannels([]);
@@ -883,6 +897,7 @@ function Workspace() {
       // A full, authoritative list may have arrived while this narrower check was in flight.
       if (completeList) return;
       if (data.channel?.id !== id) {
+        setResolvingLink(false);
         revokeChannel(id);
         return;
       }
@@ -899,13 +914,14 @@ function Workspace() {
       void apiFetch(`${SERVER_HTTP}/api/messages/${encodeURIComponent(linkedMessage)}?userId=${encodeURIComponent(currentUserId)}`, { signal })
         .then(response => response.ok ? response.json() : null)
         .then(data => {
-          if (signal.aborted || scopeDenied || !data?.message) return;
+          if (signal.aborted || scopeDenied) return;
+          if (!data?.message) { setResolvingLink(false); return; }
           targetMessage = data.message as Message;
           if (targetMessage.channelId !== hash.get('channel') && !completeList) {
             void checkTarget(targetMessage.channelId).catch(() => {});
           }
           focusLink();
-        }).catch(() => {});
+        }).catch(() => { if (!signal.aborted) setResolvingLink(false); });
     }
 
     void apiFetch(`${SERVER_HTTP}/api/bootstrap?userId=${encodeURIComponent(currentUserId)}`, { signal })
@@ -921,6 +937,7 @@ function Workspace() {
         if (signal.aborted || scopeDenied || !Array.isArray(data.channels)) return;
         if (data.auth && !matchesScope(data.auth)) { denyScope(); return; }
         completeList = data.channels;
+        if (targetMessage && !data.channels.some(ch => ch.id === targetMessage!.channelId)) setResolvingLink(false);
         void historyCache.prune(data.channels.map(ch => ch.id));
         setChannels(data.channels);
         setSidebarReady(true);
@@ -1021,11 +1038,16 @@ function Workspace() {
     if (!jumpTarget || !timeline.hasPage ||
         jumpTarget.message.channelId !== activeChannelId) return;
     const controller = new AbortController();
-    const { message, sequence } = jumpTarget;
+    const { message, sequence, openThread } = jumpTarget;
     const rootId = message.threadId || message.id;
 
     async function navigate() {
       let page = channelHistory.snapshot();
+      if (page.restored && !page.messages.some(row => row.id === rootId)) {
+        await channelHistory.refresh(readPageFor(activeChannelId));
+        if (controller.signal.aborted) return;
+        page = channelHistory.snapshot();
+      }
       while (!page.messages.some(row => row.id === rootId) && page.hasMore) {
         const previous = page;
         await channelHistory.older(readPageFor(activeChannelId));
@@ -1035,12 +1057,13 @@ function Workspace() {
       }
       if (controller.signal.aborted) return;
       if (!page.messages.some(row => row.id === rootId)) throw new Error('This message is no longer available');
+      const replyId = message.threadId ? message.id : openThread ? message.firstUnreadReplyId : undefined;
       setMessageFocus({
         channelId: activeChannelId,
         timeline: { id: rootId, sequence },
-        reply: message.threadId ? { id: message.id, sequence } : undefined,
+        reply: replyId ? { id: replyId, sequence } : undefined,
       });
-      setActiveThreadRootId(message.threadId || null);
+      setActiveThreadRootId(message.threadId || (openThread ? rootId : null));
     }
 
     void navigate()
@@ -2162,6 +2185,7 @@ function Workspace() {
 
   const openChannel = (channelId: string, options?: { syncUrl?: boolean }) => {
     jumpSequence.current++;
+    setResolvingLink(false);
     setMobileNavOpen(false);
     setJumpTarget(null);
     setMessageFocus(null);
@@ -2176,11 +2200,11 @@ function Workspace() {
     }
   };
 
-  const openMessage = (message: Message) => {
+  const openMessage = (message: Message, openThread = false) => {
     setMobileNavOpen(false);
     setNavigationError(null);
     setShowPinsPanel(false);
-    setJumpTarget({ message, sequence: ++jumpSequence.current });
+    setJumpTarget({ message, sequence: ++jumpSequence.current, openThread });
     setActiveChannelId(message.channelId);
   };
 
@@ -3264,8 +3288,7 @@ function Workspace() {
                                 data-unread-thread-jump={root.id}
                                 onClick={() => {
                                   setThreadRoot(root);
-                                  setActiveThreadRootId(root.id);
-                                  openMessage(root);
+                                  openMessage(root, true);
                                 }}
                               >
                                 <span
@@ -3457,7 +3480,7 @@ function Workspace() {
                       firstUnreadMessageId: unreadDivider?.channelId === activeChannelId ? unreadDivider.firstUnreadMessageId : null,
                       hasHistoryPage: timeline.hasPage,
                       gapBeforeId: timeline.gapBeforeId,
-                      readTrackingEnabled: sidebarReady && !timeline.restored && !jumpTarget,
+                      readTrackingEnabled: sidebarReady && !timeline.restored && !jumpTarget && !resolvingLink,
                       onRetryHistory: () => void channelHistory.refresh(readPageFor(activeChannelId)),
                       onVisibleMessages: handleVisibleMessages,
                     }}

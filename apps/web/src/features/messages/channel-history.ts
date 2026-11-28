@@ -45,6 +45,7 @@ export class ChannelHistory {
   readonly readingState: TimelineReadingState;
   private position?: ReadingPosition;
   private positionAt = 0;
+  private accessedAt = Date.now();
   private dataAt = 0;
   private changedAt = 0;
   private disk?: StoredHistory;
@@ -102,8 +103,14 @@ export class ChannelHistory {
         this.publish({ messages: rows, hasPage: true, restored: true, hasMore: page.hasMore,
           nextCursor: page.nextCursor, nextCursorId: page.nextCursorId, gapBeforeId: page.gapBeforeId,
           status: this.state.status === 'error' ? 'error' : 'ready' });
-      } else if (this.state.hasPage) this.scheduleSave();
+      }
+      if (this.state.hasPage) this.scheduleSave();
     });
+  }
+
+  visit() {
+    this.accessedAt = Date.now();
+    this.scheduleSave();
   }
 
   private scheduleSave() {
@@ -117,16 +124,19 @@ export class ChannelHistory {
   flush(): Promise<void> {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    if (!this.dirty || this.revoked || !this.disk || !this.storage) return this.writes;
+    if (!this.dirty || this.revoked || !this.storage) return this.writes;
+    if (!this.disk) {
+      return this.preparing ? this.preparing.then(() => this.disk ? this.flush() : undefined) : this.writes;
+    }
     this.dirty = false;
     const { scope, id } = this.storage;
     const ticket = this.disk.ticket;
-    const { dataAt, positionAt, changedAt, changes } = this;
+    const { dataAt, positionAt, changedAt, changes, accessedAt } = this;
     this.changes = new Map();
     this.changedAt = 0;
     const page = compactHistory({ ...this.state, position: this.position });
     this.writes = this.writes.then(() => {
-      if (!this.revoked) return storeHistory(scope, id, ticket, page, dataAt, positionAt, changes, changedAt);
+      if (!this.revoked) return storeHistory(scope, id, ticket, page, dataAt, positionAt, changes, changedAt, accessedAt);
     });
     return this.writes;
   }
@@ -308,6 +318,7 @@ export class ChannelHistoryCache {
     const entry = this.entries.get(id) ?? new ChannelHistory(() => this.trim(), storage);
     this.entries.delete(id);
     this.entries.set(id, entry);
+    entry.visit();
     this.trim();
     return entry;
   }
@@ -315,11 +326,15 @@ export class ChannelHistoryCache {
   peek(id: string) { return this.entries.get(id); }
   values() { return this.entries.values(); }
 
-  remove(id: string) {
+  forget(id: string) {
     const entry = this.entries.get(id);
     this.entries.delete(id);
     this.preloads.delete(id);
     entry?.discard();
+  }
+
+  remove(id: string) {
+    this.forget(id);
     if (id && this.scope?.userId && this.scope.workspaceId) void deleteHistory(this.scope, id);
   }
 

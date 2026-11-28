@@ -8,7 +8,7 @@ import {
 export const AUTH_SERVER_HTTP =
   import.meta.env.VITE_SERVER_URL !== undefined
     ? import.meta.env.VITE_SERVER_URL || window.location.origin
-    : 'http://localhost:4000';
+    : import.meta.env.PROD ? window.location.origin : 'http://localhost:4000';
 
 export const authClient = createAuthClient({
   baseURL: AUTH_SERVER_HTTP,

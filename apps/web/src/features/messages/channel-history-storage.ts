@@ -163,7 +163,7 @@ function mergeConcurrentChanges(page: StoredPage, changes: ReadonlyMap<string, R
 
 export async function storeHistory(
   scope: HistoryScope, id: string, previous: Ticket, page: StoredPage, dataAt: number, positionAt: number,
-  changes: ReadonlyMap<string, RowChange>, changedAt: number,
+  changes: ReadonlyMap<string, RowChange>, changedAt: number, accessedAt: number,
 ): Promise<void> {
   const key = channelKey(scope, id);
   const write = () => transaction('readwrite', async (rows, epochs) => {
@@ -184,7 +184,7 @@ export async function storeHistory(
     const record: RecordData = {
       ...compactHistory({ ...next, position: usePosition ? page.position : old.position }),
       revision, dataAt: Math.max(dataAt, changedAt, old?.dataAt ?? 0),
-      positionAt: usePosition ? positionAt : old.positionAt, touchedAt: Date.now(),
+      positionAt: usePosition ? positionAt : old.positionAt, touchedAt: Math.max(accessedAt, old?.touchedAt ?? 0),
     };
     await result(rows.put(record, key));
     await evict(rows, key);
@@ -204,7 +204,31 @@ export async function storeHistory(
   } catch { /* Restricted storage and exhausted quota leave the live chat usable. */ }
 }
 
+interface Revocation {
+  userId: string;
+  workspaceId?: string;
+  channelIds: string[] | null;
+}
+let revocations: BroadcastChannel | undefined;
+function revocationChannel() {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+  try { return revocations ??= new BroadcastChannel('bubai-channel-history-revoked'); }
+  catch { return undefined; }
+}
+
+export function subscribeHistoryRevocations(scope: HistoryScope, callback: (ids: string[] | null) => void) {
+  const channel = revocationChannel();
+  const receive = ({ data }: MessageEvent<Revocation>) => {
+    if (data?.userId !== scope.userId) return;
+    if (data.channelIds === null) callback(null);
+    else if (data.workspaceId === scope.workspaceId && Array.isArray(data.channelIds)) callback(data.channelIds);
+  };
+  channel?.addEventListener('message', receive);
+  return () => channel?.removeEventListener('message', receive);
+}
+
 export async function deleteHistory(scope: HistoryScope, id: string) {
+  revocationChannel()?.postMessage({ ...scope, channelIds: [id] });
   try {
     const key = channelKey(scope, id);
     await transaction('readwrite', async (rows, epochs) => {
@@ -216,19 +240,24 @@ export async function deleteHistory(scope: HistoryScope, id: string) {
 
 export async function pruneHistory(scope: HistoryScope, allowed: Set<string>) {
   try {
-    await transaction('readwrite', async (rows, epochs) => {
+    const removed = await transaction('readwrite', async (rows, epochs) => {
+      const ids: string[] = [];
       for (const key of await result(rows.getAllKeys(prefixRange([scope.userId, scope.workspaceId])))) {
         if (Array.isArray(key) && !allowed.has(String(key[2]))) {
           rows.delete(key);
           epochs.put(revisionId(), key);
+          ids.push(String(key[2]));
         }
       }
+      return ids;
     });
+    if (removed.length) revocationChannel()?.postMessage({ ...scope, channelIds: removed });
   } catch { /* Storage can be unavailable. */ }
 }
 
 export async function clearAccountHistory(userId: string) {
   if (!userId) return;
+  revocationChannel()?.postMessage({ userId, channelIds: null });
   try {
     await transaction('readwrite', async (rows, epochs) => {
       rows.delete(prefixRange([userId]));

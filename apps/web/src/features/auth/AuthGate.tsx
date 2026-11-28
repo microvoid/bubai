@@ -165,11 +165,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
     setAuthFormMode('otp');
     setSigningOut(true);
     try {
+      await authClient.signOut();
       if (user?.id) {
         forgetLastChannels(user.id);
-        void clearAccountHistory(user.id);
+        await clearAccountHistory(user.id);
       }
-      await authClient.signOut();
       await refetchSession();
       setOrganizations([]);
     } finally {
@@ -215,7 +215,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     ],
   );
 
-  if (!instanceInfo || signingOut) {
+  if (!instanceInfo || signingOut || (!hasResolvedSession && sessionPending)) {
     return (
       <AuthContext.Provider value={contextValue}>
         <div className={`${styles.landing} ${styles.step}`} data-auth-screen="boot">
@@ -233,7 +233,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   // Better Auth reports anonymous background refreshes as pending too.
-  if ((!hasResolvedSession && sessionPending) || (user && !activeOrgId && loadedOrgsForUserId !== user.id)) {
+  if (user && !activeOrgId && loadedOrgsForUserId !== user.id) {
     return (
       <AuthContext.Provider value={contextValue}>
         <div className={`${styles.landing} ${styles.step}`} data-auth-screen="boot">

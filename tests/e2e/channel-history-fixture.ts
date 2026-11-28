@@ -44,7 +44,7 @@ export function channelApi(authRequired = false) {
   const responses = new Map<string, Promise<number>>();
   let connections = 0;
   const api = Bun.serve({
-    hostname: '127.0.0.1', port: 0,
+    hostname: '127.0.0.1', port: 0, idleTimeout: 45,
     async fetch(req, server) {
       const { pathname, searchParams } = new URL(req.url);
       if (pathname === '/ws' && server.upgrade(req)) return;
@@ -211,8 +211,12 @@ export async function openBrowser(apiOrigin: string) {
     return {
       get page() { return page; }, url, close,
       async reopen() {
+        // Browser.close flushes the profile just like the user's Quit command.
+        // SIGTERM can drop recent localStorage updates while IndexedDB survives.
+        const exited = new Promise<void>(done => chrome!.once('close', () => done()));
+        void page.send('Browser.close').catch(() => {});
+        await exited;
         page.close();
-        await stop(chrome);
         await launch();
       },
       async newTab() {

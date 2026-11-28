@@ -98,3 +98,21 @@ flowchart LR
 2. **双向实时对话（`@mention`）**：启动 `bubai bridge botmux` 后 Agent 变为 `online`；人类通过 `BubaiClient` `/ws` 发送 `@Agent` 消息 → Server 推 `turn.requested` 至 CLI → CLI 调 Botmux 执行并回传结果 → 占位卡片结算为 `completed`。
 3. **频道 `autoReply` 无需 `@` 自动响应**：人类发送不带 `@` 的普通消息 → CLI 收到 `turn.requested` 并完成回复。
 4. **CLI 断连后离线保留（不消失）**：终止 `bubai bridge botmux` 进程 → Agent 在 `bootstrap.participants` 中仍保留且 `status === 'offline'`；此时 `@Agent` 返回明确的 `dispatch_failed` 离线提示，不挂死。
+
+## 5. 用 Grok Direct 在网页里创建 Todo 项目
+
+测试需要仓库依赖、Bun，以及 Chrome 或 Chromium。在仓库根目录运行下列命令。
+
+```bash
+bun run test:e2e:grok-todo
+```
+
+测试启动本地 BubAI 网页、服务端和 `bub` Direct 桥接，在浏览器中上传需求、发消息并在话题里继续开发。最后会打开生成的 Todo 页面，验证新增、完成、删除和刷新后保留状态。默认使用已提交的 Grok 响应快照，日常回归无需登录 Grok 或调用模型。Chrome 安装在自定义位置时，可用 `CHROME_PATH` 指定可执行文件。
+
+更新快照前，先安装并登录 Grok CLI，再用录制模式运行同一场景。
+
+```bash
+BUBAI_GROK_TODO=record bun run test:e2e:grok-todo
+```
+
+录制会调用真实模型。完整对话和 Todo 页面验收通过后，测试才会替换 [Grok 响应快照](../tests/e2e/fixtures/grok-todo.snapshot.json)。提交前用默认命令再跑一次，确认新快照能独立回放。

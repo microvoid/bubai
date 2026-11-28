@@ -24,7 +24,7 @@ beforeAll(async () => {
   proc = Bun.spawn(['bun', resolve(import.meta.dir, '../../apps/server/src/main.ts')], {
     cwd: directory,
     stdout: 'ignore',
-    stderr: 'pipe',
+    stderr: Bun.file(join(directory, 'server.stderr')),
     env: {
       ...process.env,
       PORT: String(port),
@@ -35,7 +35,7 @@ beforeAll(async () => {
     },
   });
   await until(async () => {
-    if (proc.exitCode !== null) throw new Error('Server failed to start: ' + await new Response(proc.stderr).text());
+    if (proc.exitCode !== null) throw new Error('Server failed to start: ' + await Bun.file(join(directory, 'server.stderr')).text());
     return client.getInstance().then(() => true, () => false);
   }, 60_000);
 }, 65_000);

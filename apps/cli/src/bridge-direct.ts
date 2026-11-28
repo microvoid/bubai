@@ -2,6 +2,7 @@ import { TurnLimiter } from '@bubx/agent/process';
 import { readdir } from 'node:fs/promises';
 import { normalizeServerUrl } from '@buzz-botmux/chat-client';
 import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
+import { attachmentInstructions } from './bridge-attachments';
 import { startRuntimeBridge } from './bridge-core';
 import type { GatewayOptions } from './bridge-provider';
 import { openTurnJournal } from './bridge-turn-journal';
@@ -9,7 +10,7 @@ import type { DirectCliAgentConfig } from './config';
 import { openSessions } from './direct-sessions';
 import { executeCli } from './direct-adapters';
 
-function promptFor(event: BotTurnRequestedEvent, resume: boolean, inputs?: string[]) {
+function promptFor(event: BotTurnRequestedEvent, cli: DirectCliAgentConfig['cliId'], resume: boolean, inputs?: string[]) {
   const { content, attachments } = event.triggerMessage;
   const message = [
     content,
@@ -18,7 +19,7 @@ function promptFor(event: BotTurnRequestedEvent, resume: boolean, inputs?: strin
   if (resume) return message;
   return [
     event.systemPrompt,
-    'Write files to return as attachments in $BUBAI_OUTPUT_DIR.',
+    cli === 'grok' ? '' : attachmentInstructions,
     event.history.length ? JSON.stringify(event.history) : '',
     message,
   ]
@@ -65,7 +66,7 @@ export async function startDirectBridge(
         signal.throwIfAborted();
         const session = sessions.get(bindingKey);
         const invoke = (id?: string) =>
-          executeCli(agent, promptFor(event, Boolean(id), files?.inputs), id, signal, progress, files);
+          executeCli(agent, promptFor(event, agent.cliId, Boolean(id), files?.inputs), id, signal, progress, files);
         const reply = await invoke(session).catch((err) => {
           if (
             !session ||

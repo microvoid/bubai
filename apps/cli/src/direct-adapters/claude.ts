@@ -26,22 +26,24 @@ export const claude: CliAdapter = {
       ...(session ? ['--resume', session] : []),
     ];
   },
-  parse(record) {
-    if (record.type === 'result') {
-      if (record.is_error || record.subtype !== 'success')
-        return { error: record.result || record.errors?.join('\n') || 'Claude turn failed' };
-      return { result: record.result, session: record.session_id };
-    }
-    const blocks = record.message?.content;
-    if (!Array.isArray(blocks)) return { session: record.session_id };
-    return {
-      session: record.session_id,
-      steps: blocks.map((block) => {
-        if (block.type === 'tool_result')
-          return { id: block.tool_use_id, status: block.is_error ? 'failed' : 'done' };
-        if (block.type !== 'tool_use') return {};
-        return { id: block.id, label: block.name, kind: toolKinds[block.name] || 'tool', status: 'running' };
-      }),
-    };
-  },
+  parse: (record) => parseMessageStream(record, 'Claude'),
 };
+
+export function parseMessageStream(record: Record<string, any>, cli: string): ReturnType<CliAdapter['parse']> {
+  if (record.type === 'result') {
+    if (record.is_error || record.subtype !== 'success')
+      return { error: record.result || record.errors?.join('\n') || `${cli} turn failed` };
+    return { result: record.result, session: record.session_id };
+  }
+  const blocks = record.message?.content;
+  if (!Array.isArray(blocks)) return { session: record.session_id };
+  return {
+    session: record.session_id,
+    steps: blocks.map((block) => {
+      if (block.type === 'tool_result')
+        return { id: block.tool_use_id, status: block.is_error ? 'failed' : 'done' };
+      if (block.type !== 'tool_use') return {};
+      return { id: block.id, label: block.name, kind: toolKinds[block.name] || 'tool', status: 'running' };
+    }),
+  };
+}

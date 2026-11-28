@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { randomUUID } from 'node:crypto';
 
-export type CliId = 'claude' | 'codex';
+export type CliId = 'claude' | 'codex' | 'grok';
 export type PermissionMode = 'read-only' | 'workspace-write' | 'full-access';
 export interface DirectCliAgentConfig {
   externalId: string;

@@ -6,6 +6,7 @@ import type { DirectCliAgentConfig } from '../config';
 import type { TurnContext } from '../bridge-provider';
 import { claude } from './claude';
 import { codex } from './codex';
+import { grok } from './grok';
 
 export async function executeCli(
   agent: DirectCliAgentConfig,
@@ -16,7 +17,7 @@ export async function executeCli(
   files?: TurnContext['files'],
 ) {
   signal.throwIfAborted();
-  const adapter = { claude, codex }[agent.cliId];
+  const adapter = { claude, codex, grok }[agent.cliId];
   const entry = fileURLToPath(
     import.meta.url.endsWith('.ts') ? new URL('../index.ts', import.meta.url) : import.meta.url,
   );

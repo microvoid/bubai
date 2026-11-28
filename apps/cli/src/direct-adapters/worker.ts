@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 // This process holds the daemon IPC pipe. Even SIGKILL of the daemon closes
 // the pipe, giving the worker a chance to reap the CLI's process group.
 export function superviseDirectCli([cli, ...args]: string[]) {
-  if (!process.connected || (cli !== 'claude' && cli !== 'codex'))
+  if (!process.connected || (cli !== 'claude' && cli !== 'codex' && cli !== 'grok'))
     throw new Error('Invalid internal CLI worker');
   const child = spawn(cli, args, { detached: process.platform !== 'win32', stdio: 'inherit' });
   let stopping = false;

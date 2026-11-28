@@ -66,12 +66,12 @@ Usage:
   bub community list [--server <url>] [--token <token>] [--json]
   bub community use <name|slug|id> [--server <url>] [--token <token>] [--json]
   bub config set [--server <url>] [--token <token>] [--llm-provider <provider> --llm-model <model> --llm-base-url <url> --llm-api-key <key>]
-  bub start [--mode auto|botmux|direct|pi] [--cli claude,codex] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--concurrency <n>]
+  bub start [--mode auto|botmux|direct|pi] [--cli claude,codex,grok] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--concurrency <n>]
   bub bridge pi
-  bub bridge direct [--cli claude,codex] [--cwd <dir>]
+  bub bridge direct [--cli claude,codex,grok] [--cwd <dir>]
   bub agent add --profile default|dreamina|libtv
   bub agent wrap --bin <executable> --skill <SKILL.md> --name <name> [--cwd <directory>] [--timeout-ms <ms>]
-  bub agent add --cli <claude|codex> [--name <name>] [--cwd <dir>] [--permission <mode>]
+  bub agent add --cli <claude|codex|grok> [--name <name>] [--cwd <dir>] [--permission <mode>]
   bub agent remove <externalId|name>
   bub stop
   bub status [--server <url>] [--token <token>] [--json]

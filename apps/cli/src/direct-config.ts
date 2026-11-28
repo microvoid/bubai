@@ -14,7 +14,7 @@ import {
 } from './config';
 
 type Flags = Record<string, string | boolean>;
-const supported: CliId[] = ['claude', 'codex'];
+const supported: CliId[] = ['claude', 'codex', 'grok'];
 export type RuntimeMode = 'botmux' | 'direct' | 'hybrid' | 'pi';
 
 export function configuredAgents(selection?: string[]) {
@@ -47,7 +47,7 @@ export function configureAgents(flags: Flags) {
   for (const item of new Set(String(flags.cli ?? '').split(','))) {
     const cliId = supported.find((id) => id === item.trim());
     if (!cliId || !findExecutable(cliId))
-      throw new Error(`Expected an installed claude or codex CLI, got "${item}"`);
+      throw new Error(`Expected an installed claude, codex or grok CLI, got "${item}"`);
     const existing = agents.find(
       (a) => a.cliId === cliId && a.workingDir === workingDir && (!flags.name || a.name === flags.name),
     );
@@ -115,7 +115,7 @@ export async function selectRuntime(
     }
     if (!available.length)
       throw new Error(
-        'No local runtime available. Start Botmux or install and sign in to Claude Code or Codex.',
+        'No local runtime available. Start Botmux or install and sign in to Claude Code, Codex or Grok.',
       );
     if (!process.stdin.isTTY)
       throw new Error(`Choose a local CLI: bub start --cli ${available.join(',')} --cwd <directory>`);

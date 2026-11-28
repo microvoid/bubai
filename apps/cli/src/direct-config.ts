@@ -23,13 +23,14 @@ export function configuredAgents(selection?: string[]) {
     .filter((agent) => !selection || selection.includes(agent.externalId))
     .map((agent) => {
       const permissionMode = agent.permissionMode ?? 'workspace-write';
-      if (!supported.includes(agent.cliId) || !findExecutable(agent.cliId))
+      const executable = (agent.executable && findExecutable(agent.executable)) || findExecutable(agent.cliId);
+      if (!supported.includes(agent.cliId) || !executable)
         throw new Error(`Install ${agent.cliId} or remove local agent ${agent.externalId}`);
       if (!['read-only', 'workspace-write', 'full-access'].includes(permissionMode))
         throw new Error(`Invalid permission mode for ${agent.name}`);
       if (!path.isAbsolute(agent.workingDir) || !fs.statSync(agent.workingDir).isDirectory())
         throw new Error(`Invalid working directory for ${agent.name}`);
-      return { ...agent, permissionMode };
+      return { ...agent, permissionMode, executable };
     });
 }
 
@@ -46,7 +47,8 @@ export function configureAgents(flags: Flags) {
   const selected: DirectCliAgentConfig[] = [];
   for (const item of new Set(String(flags.cli ?? '').split(','))) {
     const cliId = supported.find((id) => id === item.trim());
-    if (!cliId || !findExecutable(cliId))
+    const executable = cliId && findExecutable(cliId);
+    if (!cliId || !executable)
       throw new Error(`Expected an installed claude, codex or grok CLI, got "${item}"`);
     const existing = agents.find(
       (a) => a.cliId === cliId && a.workingDir === workingDir && (!flags.name || a.name === flags.name),
@@ -54,6 +56,7 @@ export function configureAgents(flags: Flags) {
     const agent: DirectCliAgentConfig = {
       externalId: existing?.externalId ?? `direct-${cliId}-${randomUUID()}`,
       cliId,
+      executable,
       workingDir,
       name: String(flags.name || existing?.name || `${cliId} (${os.hostname()})`),
       permissionMode: (permission || existing?.permissionMode || 'workspace-write') as PermissionMode,

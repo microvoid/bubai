@@ -29,7 +29,7 @@ export async function executeCli(
   }
   const child = spawn(
     process.execPath,
-    [entry, '_direct-worker', agent.cliId, ...adapter.args(agent.permissionMode, session)],
+    [entry, '_direct-worker', agent.cliId, agent.executable ?? agent.cliId, ...adapter.args(agent.permissionMode, session)],
     {
       cwd: agent.workingDir,
       env,

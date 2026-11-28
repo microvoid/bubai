@@ -6,11 +6,13 @@ function mergeStatus(main: Status | null, companion: Status | null): Status | nu
   if (!companion || companion.legacyOwnerPid !== main.pid) return main;
   const directAgents = [...new Set([...main.directAgents, ...companion.directAgents])];
   const piAgents = [...new Set([...(main.piAgents ?? []), ...(companion.piAgents ?? [])])];
+  let mode = main.mode;
+  if (directAgents.length) mode = main.mode === 'botmux' || main.mode === 'hybrid' ? 'hybrid' : 'direct';
   return {
     ...main,
     state: main.state === 'online' && companion.state === 'online' ? 'online' : 'connecting',
     online: main.online + companion.online,
-    mode: main.mode === 'botmux' && directAgents.length > 0 ? 'hybrid' : main.mode,
+    mode,
     directAgents,
     piAgents,
   };

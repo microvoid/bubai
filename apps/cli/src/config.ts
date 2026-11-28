@@ -11,6 +11,7 @@ export type PermissionMode = 'read-only' | 'workspace-write' | 'full-access';
 export interface DirectCliAgentConfig {
   externalId: string;
   cliId: CliId;
+  executable?: string;
   name: string;
   workingDir: string;
   permissionMode: PermissionMode;

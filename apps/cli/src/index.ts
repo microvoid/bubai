@@ -274,6 +274,7 @@ async function addAgents(flags: ParsedArgs['flags']) {
   } catch (error) {
     throw new Error('Agent configuration saved, but activation failed: ' + (error instanceof Error ? error.message : String(error)));
   }
+  if (!flags.json) console.error('Agent online: ' + (Array.isArray(saved) ? saved : [saved]).map(agent => agent.name).join(', '));
   console.log(JSON.stringify(saved, null, 2));
 }
 

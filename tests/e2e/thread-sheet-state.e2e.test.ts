@@ -197,7 +197,7 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
               if (sheet) {
                 probe.sheetMounts += 1;
                 if (probe.initialOpenHadRoot === null) {
-                  const rows = sheet.querySelectorAll('[data-thread-rows] [data-message-id]').length;
+                  const rows = sheet.querySelectorAll('[data-topic-context]').length;
                   probe.initialOpenHadRoot = rows > 0;
                 }
               }
@@ -237,7 +237,7 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
     assert.ok(clickedReply, 'Reply in thread button should exist on timeline message');
 
     await session.waitFor(async () => {
-      return session.eval<boolean>(`Boolean(document.querySelector('[data-details-sheet-surface] [data-thread-rows] [data-message-id]'))`);
+      return session.eval<boolean>(`Boolean(document.querySelector('[data-topic-context]'))`);
     }, 5000);
     await new Promise((r) => setTimeout(r, 320));
     await session.screenshot('01-thread-opened.png');
@@ -259,6 +259,10 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
       };
     })()`);
 
+    await session.clickAt(...await session.eval<[number, number]>(`(() => {
+      const rect = document.querySelector('[data-topic-context]').getBoundingClientRect();
+      return [rect.x + 12, rect.y + 12];
+    })()`));
     // 2. Click "Add reaction" inside open thread sheet
     const clickedReaction = await session.eval<boolean>(`(() => {
       const sheet = document.querySelector('[data-details-sheet-surface]');
@@ -335,39 +339,12 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
         };
       })()`);
 
-      // 2.5. Verify Non-Modal & Snap Points (double-click handle expands to full snap point with data-expanded)
-      const snapCheck = await session.eval<{
-        isNonModal: boolean;
-        expandedBefore: boolean;
-        hasHandle: boolean;
-      }>(`(() => {
-        const sheet = document.querySelector('[data-details-sheet-surface]');
-        const viewport = sheet?.closest('[data-non-modal]');
-        const handle = sheet?.querySelector('[data-drawer-handle]');
-        return {
-          isNonModal: Boolean(viewport),
-          expandedBefore: Boolean(sheet?.hasAttribute('data-expanded')),
-          hasHandle: Boolean(handle),
-        };
+      const sideBySide = await session.eval<boolean>(`(() => {
+        const feed = document.querySelector('[data-message-scroller]').getBoundingClientRect();
+        const panel = document.querySelector('[data-details-sheet-surface]').getBoundingClientRect();
+        return feed.right <= panel.left + 1 && panel.width > 300;
       })()`);
-      assert.equal(snapCheck.isNonModal, true, 'Drawer viewport should be non-modal (modal={false})');
-      assert.equal(snapCheck.hasHandle, true, 'Drawer should render drag handle');
-      assert.equal(snapCheck.expandedBefore, false, 'Drawer should open at default snap point (not expanded)');
-
-      // Double-click drag handle -> snaps to full height (snapPoint === 1, data-expanded present)
-      await session.eval(`(() => {
-        const handle = document.querySelector('[data-details-sheet-surface] [data-drawer-handle]');
-        handle?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-      })()`);
-      const expandedAfter = await session.waitFor(async () => {
-        return session.eval<boolean>(
-          `Boolean(document.querySelector('[data-details-sheet-surface][data-expanded]'))`,
-        );
-      }, 3000);
-      assert.equal(expandedAfter, true, 'Drawer should set data-expanded at full snap point');
-      await new Promise((r) => setTimeout(r, 480));
-      await session.screenshot('04-drawer-expanded.png');
-
+      assert.ok(sideBySide, 'Thread should sit beside the channel');
       // 3. Close thread via close button and verify graceful ending animation
       await session.eval(`(() => {
         const btn = document.querySelector('button[aria-label="Close thread"]');
@@ -412,7 +389,7 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
     assert.equal(afterEmojiSelect.sheetOpen, true, 'Thread sheet must remain open after selecting emoji');
     assert.equal(afterEmojiSelect.sameSheetEl, true, 'Thread sheet DOM node must not remount on emoji selection');
     assert.equal(afterEmojiSelect.newAnimateCalls, 0, 'Thread sheet must not re-run open/close animation on emoji selection');
-    assert.equal(finalProbe.endingStyleSeen, true, 'Closing thread sheet should run ending transition instead of instant unmount');
+    assert.equal(await session.eval("Boolean(document.querySelector('[data-details-sheet-surface]'))"), false);
     assert.equal(finalProbe.composerInertAfterClose, false, 'Main composer should not remain inert after close');
   });
 });

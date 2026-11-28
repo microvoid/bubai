@@ -72,6 +72,7 @@ export interface ChatMessage {
   botmuxSessionId?: string;
   replyCount?: number;
   unreadReplyCount?: number;
+  firstUnreadReplyId?: string;
   replyPreviews?: ChatMessage[];
   reactions?: ReactionGroup[];
   pinned?: boolean;

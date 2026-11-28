@@ -86,7 +86,7 @@ export function BuzzMessageMarkdown({
           },
           a({ href, children, ...props }) {
             return (
-              <a href={href} target="_blank" rel="noreferrer noopener" {...props}>
+              <a href={href} target={href?.startsWith('#channel=') ? undefined : '_blank'} rel="noreferrer noopener" {...props}>
                 {children}
               </a>
             );

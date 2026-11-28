@@ -230,7 +230,7 @@ function ConversationSurface({
   onOpenAgentProfile,
   onUploadFile,
   onSendMessage,
-  onSendThreadReply,
+  onSendThreadReply, approvalActions,
   onTyping,
   onUnarchiveChannel,
 }: {
@@ -261,7 +261,7 @@ function ConversationSurface({
   onDelete: (id: string) => void;
   onTogglePin: (msg: Message) => void;
   onToggleReaction: (id: string, emoji: string) => void;
-  onOpenThread: (id: string) => void;
+  onOpenThread: (id: string, compose?: boolean) => void;
   onOpenReply: (message: Message) => void;
   onCloseThread: () => void;
   onOpenTerminal: (sessionId: string) => void;
@@ -274,10 +274,22 @@ function ConversationSurface({
     attachments: UploadedAttachment[],
     messageId: string,
     replyToId?: string,
+    share?: boolean,
   ) => Promise<boolean | void>;
+  approvalActions?: (reply: Message) => React.ReactNode;
   onTyping?: () => void;
   onUnarchiveChannel?: (channel: Channel) => void;
 }) {
+  const [compose, setCompose] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const previousRoot = useRef(activeThreadRootId);
+  useEffect(() => {
+    if (previousRoot.current && !activeThreadRootId) {
+      if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+      setCompose(false);
+    }
+    previousRoot.current = activeThreadRootId;
+  }, [activeThreadRootId]);
   const dockRef = useComposerDockRef();
   const composerRef = useRef<ProseMirrorComposerHandle | null>(null);
 
@@ -356,6 +368,7 @@ function ConversationSurface({
   );
 
   return (
+    <div className={messageStyles.conversationSplit} data-topic-open={activeThreadRootId || undefined}>
     <div className={messageStyles.thread} style={{ flex: 1 }}>
       <BuzzChannelTimeline
         {...historyView}
@@ -379,7 +392,11 @@ function ConversationSurface({
         onDelete={onDelete}
         onTogglePin={onTogglePin}
         onToggleReaction={onToggleReaction}
-        onOpenThread={onOpenThread}
+        onOpenThread={(id, write) => {
+          opener.current = document.activeElement as HTMLElement;
+          setCompose(Boolean(write));
+          onOpenThread(id, write);
+        }}
         onOpenReply={onOpenReply}
         onOpenTerminal={onOpenTerminal}
         onOpenMedia={onOpenMedia}
@@ -467,8 +484,12 @@ function ConversationSurface({
         }
       />
 
-      {/* Buzz inline in-conversation thread sheet docked over .composerDock */}
+    </div>
       <BuzzInlineThreadSheet
+        key={activeThreadRootId}
+        channelName={activeChannel?.kind === 'dm' ? activeChannel.name : '#' + (activeChannel?.name || '')}
+        compose={compose}
+        approvalActions={approvalActions}
         open={Boolean(activeThreadRootId)}
         root={threadRoot}
         replies={threadReplies}
@@ -745,7 +766,7 @@ function Workspace() {
     );
     if (includeThreads && channelRef.current === channelId) {
       updateRows(channelId, (prev) =>
-        prev.map((m) => (m.unreadReplyCount ? { ...m, unreadReplyCount: 0 } : m)),
+        prev.map((m) => (m.unreadReplyCount ? { ...m, unreadReplyCount: 0, firstUnreadReplyId: undefined } : m)),
       );
     }
     void apiFetch(`${SERVER_HTTP}/api/channels/${encodeURIComponent(channelId)}/read`, {
@@ -761,7 +782,7 @@ function Workspace() {
       prev.map((m) => {
         if (m.id !== rootMessageId || !m.unreadReplyCount) return m;
         clearedCount = m.unreadReplyCount;
-        return { ...m, unreadReplyCount: 0 };
+        return { ...m, unreadReplyCount: 0, firstUnreadReplyId: undefined };
       }),
     );
     setChannels((prev) =>
@@ -1196,6 +1217,7 @@ function Workspace() {
                 return {
                   ...root,
                   replyCount: (root.replyCount ?? 0) + 1,
+                  firstUnreadReplyId: root.firstUnreadReplyId || (!isOwnHumanMessage && !isViewingThisThread ? msg.id : undefined),
                   unreadReplyCount:
                     !isOwnHumanMessage && !isViewingThisThread
                       ? (root.unreadReplyCount ?? 0) + 1
@@ -1264,7 +1286,7 @@ function Workspace() {
                   updateRows(msg.channelId, (prev) =>
                     prev.map((root) =>
                       root.id === msg.threadId
-                        ? { ...root, unreadReplyCount: (root.unreadReplyCount ?? 0) + 1 }
+                        ? { ...root, firstUnreadReplyId: root.firstUnreadReplyId || msg.id, unreadReplyCount: (root.unreadReplyCount ?? 0) + 1 }
                         : root,
                     ),
                   );
@@ -2216,6 +2238,7 @@ function Workspace() {
     messageId: string,
     threadId?: string,
     replyToId?: string,
+    share?: boolean,
   ): Promise<boolean | void> => {
     if (!activeChannelId) throw new Error('Select a channel to send this message.');
     if (activeChannel?.archived) throw new Error('This channel is archived.');
@@ -2277,6 +2300,7 @@ function Workspace() {
             content,
             threadId,
             replyToId,
+            shareToChannel: share || undefined,
             attachments: attachments.length > 0 ? attachments : undefined,
           },
         }));
@@ -2291,9 +2315,10 @@ function Workspace() {
     attachments: UploadedAttachment[],
     messageId: string,
     replyToId?: string,
+    share?: boolean,
   ): Promise<boolean | void> => {
     if (!activeThreadRootId) throw new Error('Open the thread to send this reply.');
-    return handleSendMessage(content, attachments, messageId, activeThreadRootId, replyToId);
+    return handleSendMessage(content, attachments, messageId, activeThreadRootId, replyToId, share);
   };
 
   const handleTogglePin = async (msg: Message) => {
@@ -2486,8 +2511,63 @@ function Workspace() {
           ? 'terminal'
           : undefined;
 
+  const asksForReply = (reply: Message) => asks.filter(ask =>
+    ask.sessionId && ask.larkAppId === reply.senderId &&
+    (ask.sessionId === reply.id || ask.sessionId === reply.botmuxSessionId) &&
+    (reply.card?.status === 'running' || reply.card?.status === 'waiting_approval'));
+  const showPendingAsk = (reply: Message): Message =>
+    reply.card && asksForReply(reply).length
+      ? { ...reply, card: { ...reply.card, status: 'waiting_approval' } }
+      : reply;
+  const threadAsks = new Set(activeThreadRootId ? threadReplies.flatMap(asksForReply) : []);
+  const channelAsks = asks.filter(ask => !threadAsks.has(ask));
+  const renderAsk = (ask: BotmuxPendingAsk) => {
+    const firstQ = ask.questions?.[0];
+    return (
+      <div
+        key={ask.askId}
+        style={{
+          padding: '10px 12px',
+          borderRadius: 'var(--radius-md, 8px)',
+          border: '1px solid var(--border-subtle)',
+          background: 'var(--bg-subtle, rgba(255,255,255,0.04))',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
+        <div style={{ minWidth: 0 }}>
+          <div className="text-label text-primary">
+            {ask.botName || ask.larkAppId} · 等待确认
+          </div>
+          <div className="text-caption text-secondary">
+            {firstQ?.question || ask.prompt || ask.title || ask.askId}
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+          {(
+            firstQ?.options || [
+              { key: 'approve', label: '批准' },
+              { key: 'reject', label: '拒绝' },
+            ]
+          ).map((opt) => (
+            <Button
+              key={opt.key}
+              variant="outline"
+              size="sm"
+              onClick={() => void handleAnswerAsk(ask, opt.key)}
+            >
+              {opt.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className={workspaceStyles.shell}>
+    <div className={workspaceStyles.shell} data-thread-visible={activeThreadRootId ? true : undefined}>
       <header className={workspaceStyles.titleBar}>
         <div className={workspaceStyles.mobileNavToggle}>
           <IconButton
@@ -3268,7 +3348,7 @@ function Workspace() {
                 )}
 
                 {/* Real Botmux Pending Asks */}
-                {asks.length > 0 && (
+                {channelAsks.length > 0 && (
                   <div
                     style={{
                       padding: '10px 24px',
@@ -3278,50 +3358,7 @@ function Workspace() {
                       gap: 8,
                     }}
                   >
-                    {asks.map((ask) => {
-                      const firstQ = ask.questions?.[0];
-                      return (
-                        <div
-                          key={ask.askId}
-                          style={{
-                            padding: '10px 12px',
-                            borderRadius: 'var(--radius-md, 8px)',
-                            border: '1px solid var(--border-subtle)',
-                            background: 'var(--bg-subtle, rgba(255,255,255,0.04))',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 12,
-                          }}
-                        >
-                          <div style={{ minWidth: 0 }}>
-                            <div className="text-label text-primary">
-                              {ask.botName || ask.larkAppId} · 等待确认
-                            </div>
-                            <div className="text-caption text-secondary">
-                              {firstQ?.question || ask.prompt || ask.title || ask.askId}
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-                            {(
-                              firstQ?.options || [
-                                { key: 'approve', label: '批准' },
-                                { key: 'reject', label: '拒绝' },
-                              ]
-                            ).map((opt) => (
-                              <Button
-                                key={opt.key}
-                                variant="outline"
-                                size="sm"
-                                onClick={() => void handleAnswerAsk(ask, opt.key)}
-                              >
-                                {opt.label}
-                              </Button>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
+                    {channelAsks.map(renderAsk)}
                   </div>
                 )}
 
@@ -3329,7 +3366,8 @@ function Workspace() {
                 <ComposerScopeProvider>
                   <ConversationSurface
                     activeChannel={activeChannel}
-                    messages={messages}
+                    messages={asks.length ? messages.map(root => root.replyPreviews?.length
+                      ? { ...root, replyPreviews: root.replyPreviews.map(showPendingAsk) } : root) : messages}
                     historyView={{
                       readingState: channelHistory.readingState,
                       historyStatus: timeline.status,
@@ -3355,7 +3393,7 @@ function Workspace() {
                     onLoadOlder={() => void handleLoadOlder()}
                     activeThreadRootId={activeThreadRootId}
                     threadRoot={threadRoot}
-                    threadReplies={threadReplies}
+                    threadReplies={asks.length ? threadReplies.map(showPendingAsk) : threadReplies}
                     timelineFocus={messageFocus?.channelId === activeChannelId ? messageFocus.timeline : undefined}
                     replyFocus={messageFocus?.channelId === activeChannelId ? messageFocus.reply : undefined}
                     unreadSince={unreadDivider?.channelId === activeChannelId ? unreadDivider.since : null}
@@ -3374,10 +3412,13 @@ function Workspace() {
                       if (channelRef.current === msg.channelId) setNavigationError(error.message);
                     })}
                     onToggleReaction={(id, emoji) => void handleToggleReaction(id, emoji)}
-                    onOpenThread={(id) => {
+                    onOpenThread={(id, write) => {
                       const cached = messages.find((m) => m.id === id) ?? null;
                       if (cached) setThreadRoot(cached);
-                      setMessageFocus((current) => (current?.reply ? { ...current, reply: undefined } : current));
+                      if (!write && cached?.unreadReplyCount && cached.firstUnreadReplyId) {
+                        const sequence = performance.now();
+                        setMessageFocus({ channelId: activeChannelId, timeline: { id, sequence }, reply: { id: cached.firstUnreadReplyId, sequence } });
+                      } else setMessageFocus((current) => (current?.reply ? { ...current, reply: undefined } : current));
                       setActiveThreadRootId(id);
                     }}
                     onOpenReply={openMessage}
@@ -3392,6 +3433,7 @@ function Workspace() {
                     onOpenAgentProfile={openAgentProfile}
                     onUploadFile={handleUploadFile}
                     onSendMessage={handleSendMessage}
+                    approvalActions={(reply) => asksForReply(reply).map(renderAsk)}
                     onSendThreadReply={handleSendThreadReply}
                     onTyping={handleTyping}
                     onUnarchiveChannel={(channel) => void handleSetChannelArchived(channel, false)}

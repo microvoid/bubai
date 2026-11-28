@@ -159,7 +159,7 @@ export function AgentProgressCard({
 
   if (isRunning) {
     if (hasTools) {
-      primaryText = runningVerbForStep(activeStep);
+      primaryText = progress?.activeLabel?.trim() || runningVerbForStep(activeStep);
       tone = 'running';
     } else if (card.phase === 'connecting') {
       primaryText = '连接中';

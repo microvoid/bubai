@@ -1,23 +1,7 @@
-/**
- * Thread reply drawer built with shadcn/ui Base UI Drawer (@base-ui/react/drawer),
- * supporting Non-Modal interaction (modal={false}) and Snap Points (peek / default / expanded)
- * while preserving the current thread sheet width and default height.
- */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { XIcon } from '../../design-system/icons/index';
-import {
-  Drawer,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-  shadcnDrawerStyles,
-  type DrawerSnapPoint,
-} from '../../design-system/ui/ShadcnDrawer';
 import { calendarDay, toUnixSeconds } from '../../shared/datetime';
 import { BuzzMessageRow } from './BuzzMessageRow';
-import { useComposerScope } from './composer-overlay';
 import { continuesMessageGroup } from './message-grouping';
 import styles from './Messages.module.css';
 import {
@@ -30,6 +14,9 @@ import type { ChatMessage, MessageFocus, Participant } from './types';
 
 export interface BuzzInlineThreadSheetProps {
   open: boolean;
+  channelName: string;
+  compose: boolean;
+  approvalActions?: (reply: ChatMessage) => ReactNode;
   root: ChatMessage | null;
   replies: readonly ChatMessage[];
   messageFocus?: MessageFocus;
@@ -55,15 +42,13 @@ export interface BuzzInlineThreadSheetProps {
     attachments: UploadedAttachment[],
     messageId: string,
     replyToId?: string,
+    share?: boolean,
   ) => Promise<boolean | void>;
   onClose: () => void;
 }
 
-const THREAD_SNAP_POINTS: DrawerSnapPoint[] = [0.45, 0.8, 1];
-const DEFAULT_THREAD_SNAP_POINT: DrawerSnapPoint = 0.8;
-
 export function BuzzInlineThreadSheet({
-  open,
+  open, channelName, compose, approvalActions,
   root,
   replies,
   messageFocus,
@@ -88,10 +73,10 @@ export function BuzzInlineThreadSheet({
   onClose,
 }: BuzzInlineThreadSheetProps) {
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
-  const [snapPoint, setSnapPoint] = useState<DrawerSnapPoint | null>(DEFAULT_THREAD_SNAP_POINT);
-  const [viewportBounds, setViewportBounds] = useState<{ left: number; width: number } | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [share, setShare] = useState(false);
+  const [newReplies, setNewReplies] = useState(false);
   const [jumpHighlightId, setJumpHighlightId] = useState<string | null>(null);
-  const composerScope = useComposerScope();
   const jumpHighlightTimerRef = useRef<number | null>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const placedFocus = useRef<number | undefined>(undefined);
@@ -128,44 +113,12 @@ export function BuzzInlineThreadSheet({
     }
   }, []);
 
-  // Align the drawer viewport horizontally with the channel stage so it centers over the
-  // timeline & composer without overlapping the sidebar.
-  useEffect(() => {
-    if (!open) return;
-    const measure = () => {
-      const dock = composerScope?.handle.dock();
-      const stage = dock?.parentElement;
-      if (!stage) {
-        setViewportBounds(null);
-        return;
-      }
-      const rect = stage.getBoundingClientRect();
-      if (rect.width > 0) {
-        setViewportBounds((prev) =>
-          prev && Math.abs(prev.left - rect.left) < 1 && Math.abs(prev.width - rect.width) < 1
-            ? prev
-            : { left: Math.round(rect.left), width: Math.round(rect.width) },
-        );
-      }
-    };
-    measure();
-    const dock = composerScope?.handle.dock();
-    const stage = dock?.parentElement;
-    const ro = typeof ResizeObserver !== 'undefined' && stage ? new ResizeObserver(measure) : null;
-    if (ro && stage) ro.observe(stage);
-    window.addEventListener('resize', measure);
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener('resize', measure);
-    };
-  }, [composerScope, open]);
-
   // Reset reply target & highlight state when switching threads
   useEffect(() => {
     setReplyTarget(null);
-    if (open) {
-      setSnapPoint(DEFAULT_THREAD_SNAP_POINT);
-    }
+    setExpanded(false);
+    setShare(false);
+    setNewReplies(false);
     clearJumpHighlight();
     prevReplyCount.current = 0;
     initialScrolledRootRef.current = null;
@@ -265,6 +218,7 @@ export function BuzzInlineThreadSheet({
       if (newest) {
         const isOwnReply = newest.senderRole === 'human' && newest.senderId === currentUserId;
         const el = scrollerRef.current;
+        if (!followBottomRef.current && !isOwnReply) setNewReplies(true);
         if (el && (followBottomRef.current || isOwnReply)) {
           followBottomRef.current = true;
           userScrolledRef.current = false;
@@ -391,6 +345,7 @@ export function BuzzInlineThreadSheet({
             onOpenAgentProfile={onOpenAgentProfile}
             onMentionParticipant={(p) => threadComposerRef.current?.insertMention(p)}
           />
+          {row.card?.status === 'waiting_approval' && approvalActions?.(row)}
         </li>
       );
     });
@@ -399,58 +354,29 @@ export function BuzzInlineThreadSheet({
     ? participantMap.get(replyTarget.senderId)?.name || replyTarget.senderId
     : '';
 
-  const viewportStyle: CSSProperties | undefined = viewportBounds
-    ? { left: viewportBounds.left, width: viewportBounds.width, right: 'auto' }
-    : undefined;
-
+  if (!open || !root) return null;
+  const excerpt = replyTargetExcerpt(root).split('\n')[0];
   return (
-    <Drawer
-      open={open}
-      modal={false}
-      disablePointerDismissal
-      swipeDirection="down"
-      snapPoints={THREAD_SNAP_POINTS}
-      snapPoint={snapPoint}
-      onSnapPointChange={setSnapPoint}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-    >
-      <DrawerContent
-        className={shadcnDrawerStyles.threadPopup}
-        viewportStyle={viewportStyle}
-        data-details-sheet-surface=""
-        initialFocus={false}
-        onHandleDoubleClick={() => {
-          setSnapPoint((current) => (current === 1 ? DEFAULT_THREAD_SNAP_POINT : 1));
-        }}
-      >
-        <DrawerHeader>
-          <div className={shadcnDrawerStyles.headerMeta}>
-            <DrawerTitle>Thread</DrawerTitle>
-            {description ? (
-              <DrawerDescription>{description}</DrawerDescription>
-            ) : (
-              <DrawerDescription className="sr-only">
-                Thread replies
-              </DrawerDescription>
-            )}
-          </div>
-          <div className={shadcnDrawerStyles.headerActions}>
-            <DrawerClose
-              className={shadcnDrawerStyles.closeButton}
-              aria-label="Close thread"
-            >
-              <XIcon size={16} aria-hidden="true" />
-            </DrawerClose>
-          </div>
-        </DrawerHeader>
-
-        <aside
-          className={`${styles.thread} ${styles.embeddedThread}`}
-          data-reading-surface=""
-          aria-label="Thread"
-        >
+    <aside className={styles.topicPanel} data-details-sheet-surface="" data-reading-surface="" aria-label="Thread">
+      <header className={styles.topicHeader}>
+        <button className={styles.topicBack} type="button" onClick={onClose} aria-label="Back to channel">‹ {channelName}</button>
+        <strong>Thread</strong>
+        <span>{channelName} · {description || 'New conversation'}</span>
+        <button type="button" onClick={onClose} aria-label="Close thread"><XIcon size={18} /></button>
+      </header>
+      <button type="button" className={styles.topicContext} data-topic-context="" aria-expanded={expanded}
+        onClick={() => {
+          setExpanded(!expanded);
+          if (!expanded && scrollerRef.current) {
+            followBottomRef.current = false;
+            userScrolledRef.current = true;
+            scrollerRef.current.scrollTop = 0;
+          }
+        }}>
+        <small>{participantMap.get(root.senderId)?.name || root.senderId} · Original message</small>
+        <span>{excerpt || 'Original message'}</span>
+        <b>{expanded ? 'Collapse' : 'Expand'}</b>
+      </button>
           <div className={styles.threadHistoryFrame} data-thread-history-frame="">
             <section
               ref={scrollerRef}
@@ -483,6 +409,7 @@ export function BuzzInlineThreadSheet({
                 }
                 const atBottom = el.scrollHeight - el.clientHeight - el.scrollTop < 80;
                 if (atBottom) {
+                  setNewReplies(false);
                   followBottomRef.current = true;
                   userScrolledRef.current = false;
                 } else if (followBottomRef.current && !userScrolledRef.current && !messageFocus) {
@@ -494,7 +421,7 @@ export function BuzzInlineThreadSheet({
               }}
             >
               <div data-thread-rows="">
-                {root && (
+                {expanded && root && (
                   <BuzzMessageRow
                     msg={root}
                     sender={participantMap.get(root.senderId)}
@@ -527,14 +454,21 @@ export function BuzzInlineThreadSheet({
             </section>
           </div>
 
-          <div className={shadcnDrawerStyles.threadComposerFooter}>
+          {newReplies && <button type="button" className={styles.newReplies} onClick={() => {
+            const el = scrollerRef.current;
+            if (el) el.scrollTop = el.scrollHeight;
+            followBottomRef.current = true;
+            userScrolledRef.current = false;
+            setNewReplies(false);
+          }}>New replies ↓</button>}
+          <div className={styles.topicFooter}>
             <ProseMirrorComposer
               composerRef={threadComposerRef}
               candidates={mentionCandidates ?? participants}
               draftScope={JSON.stringify([currentUserId, root?.id, replyTarget?.id])}
               serverHttp={serverHttp}
               onUploadFile={onUploadFile}
-              autoFocus={window.matchMedia('(hover: hover) and (pointer: fine)').matches}
+              autoFocus={compose || Boolean(replyTarget)}
               replyContext={
                 replyTarget
                   ? {
@@ -548,18 +482,19 @@ export function BuzzInlineThreadSheet({
                 const targetId = replyTarget?.id;
                 followBottomRef.current = true;
                 userScrolledRef.current = false;
-                const sent = await onSendReply(text, attachments, messageId, targetId);
+                const sent = await onSendReply(text, attachments, messageId, targetId, share);
                 if (sent === false) return false;
+                setShare(false);
                 setReplyTarget((current) => (current?.id === targetId ? null : current));
               }}
               placeholder={
-                replyTarget ? `Reply to ${targetAuthor}...` : 'Reply in thread...'
+                replyTarget ? `Reply to ${targetAuthor}...` : `Reply to “${excerpt.slice(0, 52)}”…`
               }
             />
+            <label className={styles.shareReply}><input type="checkbox" checked={share}
+              onChange={(event) => setShare(event.target.checked)} /> Also send to {channelName}</label>
           </div>
-        </aside>
-      </DrawerContent>
-    </Drawer>
+    </aside>
   );
 }
 

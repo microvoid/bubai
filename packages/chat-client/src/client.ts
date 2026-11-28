@@ -57,6 +57,7 @@ export interface OutgoingChatMessage {
   content: string;
   threadId?: string;
   replyToId?: string;
+  shareToChannel?: boolean;
   attachments?: MessageAttachment[];
 }
 

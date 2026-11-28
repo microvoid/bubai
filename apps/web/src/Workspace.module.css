@@ -147,3 +147,9 @@
   color: var(--text-danger);
   border-bottom: 1px solid var(--border-subtle);
 }
+
+@media (max-width: 650px) {
+  .shell[data-thread-visible] .titleBar,
+  .shell[data-thread-visible] .conversation > :first-child { display: none; }
+  .shell[data-thread-visible] .workspace { padding: 0; }
+}

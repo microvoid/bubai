@@ -180,7 +180,7 @@ export interface BuzzMessageRowProps {
   onDelete?: (messageId: string) => void;
   onTogglePin?: (msg: ChatMessage) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
-  onOpenThread?: (messageId: string) => void;
+  onOpenThread?: (messageId: string, compose?: boolean) => void;
   replyQuote?: ReactNode;
   replyPreview?: ReactNode;
   hasRunningReply?: boolean;
@@ -286,7 +286,7 @@ export function BuzzMessageRow({
   );
 
   const replyHandler =
-    onReply ?? (!inThread && onOpenThread ? () => onOpenThread(msg.id) : undefined);
+    onReply ?? (!inThread && onOpenThread ? () => onOpenThread(msg.id, true) : undefined);
 
   return (
     <div

@@ -50,6 +50,7 @@ export function formatReplyPreview(reply: ChatMessage): FormattedReplyPreview {
     return { text: '思考中…', status: 'running' };
   }
 
+  if (card?.status === 'waiting_approval') return { text: '等你确认' };
   const trimmedContent = reply.content.trim().replace(/\s+/g, ' ');
   if (
     !trimmedContent &&
@@ -119,7 +120,7 @@ export interface BuzzChannelTimelineProps {
   onDelete: (messageId: string) => void;
   onTogglePin: (msg: ChatMessage) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
-  onOpenThread: (messageId: string) => void;
+  onOpenThread: (messageId: string, compose?: boolean) => void;
   onOpenReply: (message: ChatMessage) => void;
   onOpenTerminal: (sessionId: string) => void;
   onOpenMedia?: (attachments: readonly UploadedAttachment[], selectedId: string) => void;
@@ -751,7 +752,7 @@ function Timeline({
                                 className={styles.threadPreviewText}
                                 data-preview-status={preview.status}
                               >
-                                {preview.text}
+                                {reply.card?.status === 'completed' && '已完成 · '}{preview.text}
                               </span>
                             </Button>
                           </li>

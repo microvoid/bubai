@@ -125,6 +125,7 @@ export interface ChatMessage {
   replyCount?: number;
   replyPreviews?: ChatMessage[];
   unreadReplyCount?: number;
+  firstUnreadReplyId?: string;
   justCompleted?: boolean;
   reactions?: ReactionGroup[];
   pinned?: boolean;

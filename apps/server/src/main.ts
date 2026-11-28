@@ -916,6 +916,7 @@ async function formatMessagesWithReplyPreviews(
       ? db
           .select({
             threadId: messages.threadId,
+            id: messages.id,
             activityAt: effectiveActivityAt,
           })
           .from(messages)
@@ -926,18 +927,20 @@ async function formatMessagesWithReplyPreviews(
               isNull(messages.deletedAt),
               sql`(${messages.senderUserId} IS NULL OR ${messages.senderUserId} <> ${userId})`
             )
-          )
+          ).orderBy(asc(messages.createdAt), asc(messages.id))
       : Promise.resolve([]),
   ]);
   const pinned = new Set(pinRows.map((pin) => pin.messageId));
   const threadReadMap = new Map(threadReadRows.map((r) => [r.rootMessageId, r.lastReadAt]));
   const channelLastRead = channelReadRow[0]?.lastReadAt;
+  const firstUnread = new Map<string, string>();
   const unreadReplyCounts = new Map<string, number>();
   for (const item of unreadCandidates) {
     if (!item.threadId) continue;
     const watermark = threadReadMap.get(item.threadId) ?? channelLastRead;
     const activityTime = new Date(item.activityAt).getTime();
     if (!watermark || activityTime > watermark.getTime()) {
+      if (!firstUnread.has(item.threadId)) firstUnread.set(item.threadId, item.id);
       unreadReplyCounts.set(item.threadId, (unreadReplyCounts.get(item.threadId) ?? 0) + 1);
     }
   }
@@ -965,7 +968,7 @@ async function formatMessagesWithReplyPreviews(
     return {
       ...formatMessageRow(root, summary?.replyCount, reactionMap.get(root.id), pinned.has(root.id)),
       replyPreviews: summary?.replyPreviews ?? [],
-      ...(unreadReplyCount > 0 ? { unreadReplyCount } : {}),
+      ...(unreadReplyCount > 0 ? { unreadReplyCount, firstUnreadReplyId: firstUnread.get(root.id) } : {}),
     };
   });
 }
@@ -4250,6 +4253,7 @@ Bun.serve<WsClientData>({
                 content: string;
                 threadId?: string;
                 replyToId?: string;
+                shareToChannel?: boolean;
                 attachments?: MessageAttachment[];
               };
             };
@@ -4344,21 +4348,20 @@ Bun.serve<WsClientData>({
             return;
           }
 
-          const [saved] = channelRow.archived
-            ? []
-            : await db
-                .insert(messages)
-                .values({
-                  id: messageId,
-                  channelId,
-                  threadId: storedThreadId,
-                  replyToId: storedReplyToId,
-                  senderUserId: senderId,
-                  content: trimmed,
-                  attachments: storedAttachments,
-                })
-                .onConflictDoNothing({ target: messages.id })
-                .returning();
+          const share = event.payload.shareToChannel === true && Boolean(storedThreadId);
+          const { saved, reference } = channelRow.archived ? {} : await db.transaction(async tx => {
+            const [saved] = await tx.insert(messages).values({
+              id: messageId, channelId, threadId: storedThreadId, replyToId: storedReplyToId,
+              senderUserId: senderId, content: trimmed, attachments: storedAttachments,
+            }).onConflictDoNothing({ target: messages.id }).returning();
+            if (!saved || !share) return { saved };
+            // A channel reference links to the one canonical reply; only that reply dispatches a turn.
+            const [reference] = await tx.insert(messages).values({
+              channelId, senderUserId: senderId, replyToId: saved.id,
+              content: `[View thread reply](#channel=${channelId}&message=${saved.id})`,
+            }).returning();
+            return { saved, reference };
+          });
 
           if (!saved) {
             if (messageId === undefined) return;
@@ -4395,6 +4398,8 @@ Bun.serve<WsClientData>({
             { type: 'message.created', payload: formatMessageRow(saved) },
             channelRow.organizationId,
           );
+
+          if (reference) broadcast({ type: 'message.created', payload: formatMessageRow(reference) }, channelRow.organizationId);
 
           queueMobileNotifications(channelRow, saved);
 

@@ -189,7 +189,8 @@ const gatewayAdapter = new BotGatewayAdapter({
       .from(messages)
       .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)))
       .limit(1);
-    if (row && row.senderAgentId === botId && await isBotChannelMember(row.channelId, botId)) {
+    if (row && row.senderAgentId === botId &&
+        (!(await gatewayRequiresMembership(row.channelId)) || await isBotChannelMember(row.channelId, botId))) {
       await applyMessageProgress(row, progress);
     }
   },
@@ -197,7 +198,8 @@ const gatewayAdapter = new BotGatewayAdapter({
     if (!MESSAGE_ID_PATTERN.test(messageId)) return;
     const row = await findBotTurnMessage(messageId);
     if (!row || row.senderAgentId !== botId) return;
-    await settleBotTurn(row, { content, status: status ?? 'completed', adapterMeta }, { requireChannelMembership: true });
+    await settleBotTurn(row, { content, status: status ?? 'completed', adapterMeta },
+      { requireChannelMembership: await gatewayRequiresMembership(row.channelId) });
   },
 });
 const dispatcher = new AgentDispatcher({
@@ -1110,7 +1112,7 @@ async function dispatchAgentTurnsForMessage(params: {
     knownAgents,
     channelAgentIds,
     autoReplyBotIds,
-    enforceChannelMembership: AUTH_REQUIRED || channelRow.kind === 'dm',
+    enforceChannelMembership: requiresAgentMembership(channelRow),
     senderAgentId,
     currentHop: getAgentMentionHop(saved.adapterMeta),
     maxAgentMentionHops: MAX_AGENT_MENTION_HOPS,
@@ -2857,6 +2859,17 @@ app.patch('/api/channels/:channelId/settings', async (c) => {
   await broadcastChannel({ type: 'channel.updated', payload: dto }, updated);
   return c.json({ channel: dto });
 });
+
+function requiresAgentMembership(channel: Pick<ChannelRow, 'kind' | 'visibility'>) {
+  return AUTH_REQUIRED || channel.kind === 'dm' || channel.visibility === 'private';
+}
+
+async function gatewayRequiresMembership(channelId: string) {
+  if (AUTH_REQUIRED) return true;
+  const [channel] = await db.select({ kind: channels.kind, visibility: channels.visibility })
+    .from(channels).where(eq(channels.id, channelId));
+  return !channel || requiresAgentMembership(channel);
+}
 
 async function isBotChannelMember(channelId: string, botId: string): Promise<boolean> {
   const [row] = await db

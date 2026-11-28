@@ -16,7 +16,7 @@ async function until<T>(fn: () => Promise<T | undefined | false>, label: string)
   throw new Error('Timed out: ' + label);
 }
 
-// Both executable fixtures consume stdin and emit their native event format.
+// The executable fixtures consume stdin and emit their native event format.
 // A lock in the fixture detects overlapping calls to the same conversation.
 const fixture = `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -52,7 +52,7 @@ if (message.includes('hang')) {
 }
 `;
 
-for (const cli of ['codex', 'claude']) {
+for (const cli of ['codex', 'claude', 'grok']) {
   test(`direct ${cli} executable fixture handles progress, resume, ordering, failure and restart`, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-direct-'));
     const bundle = path.join(dir, 'bub.mjs');
@@ -158,6 +158,12 @@ for (const cli of ['codex', 'claude']) {
           .split('\n')
           .map((line) => JSON.parse(line));
       expect(calls()).toHaveLength(2);
+      if (cli === 'grok') {
+        const first = calls()[0];
+        expect(first.prompt).toBe('@LocalTest first');
+        expect(first.args).toContain('--rules');
+        expect(first.args[first.args.indexOf('--rules') + 1]).toContain('$BUBAI_OUTPUT_DIR');
+      }
       expect(calls()[1].args).toContain('session-1');
       expect(calls()[1].prompt).toBe('@LocalTest second');
       send('expire');

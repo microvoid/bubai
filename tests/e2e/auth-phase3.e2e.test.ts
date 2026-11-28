@@ -184,6 +184,49 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     }
   });
 
+  it('searches the active community directory and joins an open preview', async () => {
+    const { searchDirectory } = await import('../../apps/mobile/src/services/search-channels');
+    const mobile = await import('../../apps/mobile/src/services/auth');
+    const owner = await signUpAndCreateOrg('dir-owner@example.test', 'Directory host', 'Directory', 'search-directory');
+    const peer = await signUpAndCreateOrg('dir-peer@example.test', 'Directory peer', 'Peer home', 'directory-peer');
+    const host = new BubaiClient({ baseUrl: BASE_URL, token: owner.token });
+    const reader = new BubaiClient({ baseUrl: BASE_URL, token: peer.token });
+    const open = (await host.createChannel({ name: 'release-notes' })).channel;
+    const closed = (await host.createChannel({ name: 'release-private', visibility: 'private' })).channel;
+    const past = (await host.createChannel({ name: 'release-archive' })).channel;
+    await host.archiveChannel(past.id, { userId: owner.user.id, archived: true });
+    const archivedRows = (await host.getChannelDirectory(owner.user.id)).channels;
+    assert.ok(searchDirectory(archivedRows, '#').some(ch => ch.id === past.id && ch.archived));
+    assert.ok(searchDirectory(archivedRows, '#release-private').some(ch => ch.id === closed.id && ch.joined));
+    assert.ok(!(await reader.getChannelDirectory(owner.user.id)).channels.some(ch => ch.id === open.id));
+    const invite = await mobile.mobileInviteMember(BASE_URL, owner.token, owner.org.id, peer.user.email);
+    await mobile.mobileInviteDecision(BASE_URL, peer.token, invite.id, true);
+    await mobile.mobileSetActiveOrganization(BASE_URL, peer.token, owner.org.id);
+    const before = (await reader.getChannelDirectory(owner.user.id)).channels;
+    assert.ok(!before.some(ch => ch.id === past.id || ch.id === closed.id));
+    assert.ok(!searchDirectory(before, '#').some(ch => ch.id === open.id));
+    const [result] = searchDirectory(before, '#re no');
+    assert.equal(result.id, open.id);
+    assert.equal(result.joined, false);
+    await reader.getChannelMessages(open.id, { userId: peer.user.id, directoryPreview: true });
+    await assert.rejects(reader.getChannelMessages(closed.id, { directoryPreview: true }));
+    await assert.rejects(reader.getChannelMessages(past.id, { directoryPreview: true }));
+    await assert.rejects(reader.upsertChannelMember(past.id, { userId: peer.user.id }));
+    await reader.upsertChannelMember(open.id, { userId: peer.user.id });
+    await reader.upsertChannelMember(open.id, { userId: peer.user.id });
+    const joined = searchDirectory((await reader.getChannelDirectory(peer.user.id)).channels, '#')
+      .find(ch => ch.id === open.id);
+    assert.equal(joined?.memberCount, 2);
+    assert.equal(joined?.joined, true);
+    await reader.removeChannelMember(open.id, { userId: peer.user.id });
+    const left = (await reader.getChannelDirectory(peer.user.id)).channels.find(ch => ch.id === open.id);
+    assert.equal(left?.joined, false);
+    assert.ok(!(await reader.bootstrap(peer.user.id)).channels.some(ch => ch.id === open.id));
+    await reader.getChannelMessages(open.id, { directoryPreview: true });
+    await reader.upsertChannelMember(open.id, { userId: peer.user.id });
+    assert.ok((await reader.bootstrap(peer.user.id)).channels.some(ch => ch.id === open.id));
+  });
+
   it('opens a group DM with the history chosen by an existing member', async () => {
     const mobile = await import('../../apps/mobile/src/services/auth');
     const amy = await signUpAndCreateOrg('dm-amy@example.test', 'Amy', 'DM Garden', 'dm-garden');
@@ -205,6 +248,15 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
       assert.ok(ready);
       const messageId = crypto.randomUUID();
       await socket.sendMessage({messageId, channelId: pair.id, senderId: amy.user.id, content: 'Garden notes'});
+      const reader = client(bo.token);
+      const activityRow = (await reader.getActivity(bo.user.id)).items.find(item => item.messageId === messageId)!;
+      assert.ok(activityRow);
+      await reader.setActivityRead(activityRow, false);
+      assert.ok(!(await reader.getActivity(bo.user.id)).items.some(item => item.messageId === messageId));
+      const readRow = (await reader.getActivity(bo.user.id, true)).items.find(item => item.messageId === messageId)!;
+      assert.equal(readRow.unreadCount, 0);
+      await reader.setActivityRead(readRow, true);
+      assert.equal((await reader.getActivity(bo.user.id)).items.find(item => item.messageId === messageId)?.unreadCount, 1);
       const form = new FormData();
       form.append('channelId', pair.id);
       form.append('file', new Blob(['DM notes']), 'notes.txt');

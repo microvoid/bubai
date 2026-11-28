@@ -1,4 +1,3 @@
-import { FrostedSurface } from './FrostedSurface';
 import { useBubai } from '../store/BubaiProvider';
 import { buildMentionCandidates, filterMentionCandidates, type Channel, type ChatMessage, type Participant } from '@buzz-botmux/chat-client';
 import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
@@ -94,7 +93,7 @@ export function BuzzComposer({
         styles.container,
         {
           backgroundColor: colors.surface,
-          borderTopColor: colors.outline,
+
         },
       ]}
     >
@@ -168,12 +167,11 @@ export function BuzzComposer({
         style={[
           styles.capsule,
           {
-            backgroundColor: colors.surfaceContainerLow,
-            borderColor: colors.outline,
+            backgroundColor: colors.surfaceContainerHigh,
           },
         ]}
       >
-        <FrostedSurface />
+
         {onPickAttachment && !editingLabel && (
           <Pressable
             disabled={disabled || uploading}
@@ -181,13 +179,13 @@ export function BuzzComposer({
               void Haptics.selectionAsync();
               onPickAttachment();
             }}
-            style={styles.attachBtn}
+            style={[styles.attachBtn, { backgroundColor: colors.surface }]}
             accessibilityLabel="添加附件"
           >
             <Ionicons
-              name={uploading ? 'hourglass-outline' : 'add-circle-outline'}
-              size={24}
-              color={colors.onSurfaceVariant}
+              name={uploading ? 'hourglass-outline' : 'add'}
+              size={21}
+              color={colors.onSurface}
             />
           </Pressable>
         )}
@@ -217,7 +215,7 @@ export function BuzzComposer({
           style={[
             styles.sendBtn,
             {
-              backgroundColor: canSend ? accent.fill : colors.surfaceContainerHigh,
+              backgroundColor: canSend ? accent.fill : colors.onSurfaceVariant,
             },
           ]}
           accessibilityLabel="发送消息"
@@ -225,7 +223,7 @@ export function BuzzComposer({
           <Ionicons
             name={editingLabel ? 'checkmark' : 'arrow-up'}
             size={18}
-            color={canSend ? accent.foreground : colors.onSurfaceVariant}
+            color={canSend ? accent.foreground : colors.surface}
           />
         </Pressable>
       </View>
@@ -235,10 +233,9 @@ export function BuzzComposer({
 
 const styles = StyleSheet.create({
   container: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: buzzGrid.twelve,
-    paddingTop: 8,
-    paddingBottom: 10,
+    paddingHorizontal: buzzGrid.lg,
+    paddingTop: 6,
+    paddingBottom: 4,
     gap: 8,
   },
   mentionTray: {
@@ -273,11 +270,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: 8,
     borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingLeft: 14,
-    paddingRight: 6,
-    paddingVertical: 6,
-    minHeight: 46,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    minHeight: 52,
   },
   input: {
     fontFamily: 'Inter',
@@ -287,15 +282,16 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   sendBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   attachBtn: {
-    width: 30,
-    height: 34,
+    width: 36,
+    height: 36,
+    borderRadius:18,
     alignItems: 'center',
     justifyContent: 'center',
   },

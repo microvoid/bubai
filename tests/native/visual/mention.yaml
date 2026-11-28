@@ -3,6 +3,9 @@ appId: com.bubai.app.dev
 - stopApp
 - runFlow: ../open-workspace.yaml
 - tapOn:
+    id: section-all-team
+    optional: true
+- tapOn:
     id: channel-row-native-discussion
 - tapOn:
     id: message-input

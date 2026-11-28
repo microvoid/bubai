@@ -1,9 +1,8 @@
-import { FrostedSurface } from '@/components/FrostedSurface';
+import { ConversationHeader } from '@/components/ConversationHeader';
 import { useTimeline,type LocalMessage } from '@/store/localTimeline';
 import { useMessageActions, useMessageScroll } from '@/store/useMessageActions';
 import type { ChatMessage, Participant } from '@buzz-botmux/chat-client';
 import { buzzGrid, buzzTypography } from '@buzz-botmux/design-tokens';
-import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -12,14 +11,13 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzComposer } from '@/components/BuzzComposer';
-import { BuzzMessageBubble } from '@/components/BuzzMessageBubble';
+import { BuzzMessageBubble, formatDayLabel, conversationPair, messagesStack } from '@/components/BuzzMessageBubble';
 import { MessageActionSheet } from '@/components/MessageActionSheet';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -121,6 +119,7 @@ export default function ThreadScreen() {
 
   const channel = channels.find(item => item.id === channelId);
   const channelLabel = channel?.kind === 'dm' ? participantMap.get(channel.memberIds?.find(id => id !== currentUserId) || '')?.name || channel.topic || channel.name : channel && `#${channel.name}`;
+  const pair = useMemo(() => conversationPair(channel), [channel]);
   const scroll = useMessageScroll(allItems, messageId);
 
   return (
@@ -130,15 +129,7 @@ export default function ThreadScreen() {
         { backgroundColor: colors.surface, paddingTop: insets.top, paddingBottom: insets.bottom },
       ]}
     >
-      <View style={[styles.header, { borderBottomColor: colors.outline }]}>
-        <FrostedSurface />
-        <Pressable onPress={() => router.back()} style={styles.iconBtn} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.onSurface} />
-        </Pressable>
-        <View style={{ flex: 1 }}><Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>话题</Text>
-          {!!channelLabel && <Text numberOfLines={1} style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>{channelLabel}</Text>}
-        </View>
-      </View>
+      <ConversationHeader title="话题" subtitle={Platform.OS === 'ios' ? channelLabel : undefined} onBack={() => router.back()} />
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -156,7 +147,7 @@ export default function ThreadScreen() {
             {...scroll}
 
             keyExtractor={(item) => item.id}
-            contentContainerStyle={{ paddingVertical: 12 }}
+            contentContainerStyle={{ paddingBottom: 12 }}
             renderItem={({ item, index }) => (
               <View>
                 <BuzzMessageBubble
@@ -165,24 +156,22 @@ export default function ThreadScreen() {
                   sender={participantMap.get(item.senderId)}
                   currentUserId={currentUserId}
                   serverBaseUrl={serverUrl || ''}
-                  stackPrevious={false}
-                  stackNext={false}
-                  showDayDivider={false}
+                  stackPrevious={index > 1 && messagesStack(allItems[index - 1], item)}
+                  stackNext={index > 0 && messagesStack(item, allItems[index + 1])}
+                  hideSender={!!pair?.has(currentUserId) && pair.has(item.senderId)}
+                  showDayDivider={index === 0 || formatDayLabel(allItems[index - 1].createdAt) !== formatDayLabel(item.createdAt)}
+                  rootActions={item.id === rootId}
                   inThread
                   onOpenTerminal={sid => router.push(`/terminal/${encodeURIComponent(sid)}`)}
                   onLongPress={setActionMessage}
                   onToggleReaction={(mid, emoji) => void handleToggleReaction(mid, emoji)}
                 />
                 {index === 0 && root && (
-                  <View
-                    style={[
-                      styles.divider,
-                      { borderBottomColor: colors.outline },
-                    ]}
-                  >
+                  <View style={styles.divider}>
                     <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
                       {replies.length} 条回复
                     </Text>
+                    <View style={[styles.line, {backgroundColor:colors.outlineVariant}]} />
                   </View>
                 )}
               </View>
@@ -229,26 +218,16 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
-    height: 52,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  iconBtn: {
-    padding: 6,
-  },
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  line: { height: StyleSheet.hairlineWidth, flex:1 },
   divider: {
     marginHorizontal: buzzGrid.xs,
     marginVertical: 12,
-    paddingBottom: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',alignItems:'center',gap:8,
+    marginBottom:24,
   },
 });

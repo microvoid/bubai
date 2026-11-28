@@ -1,6 +1,9 @@
 appId: com.bubai.app.dev
 ---
 - runFlow: ../../../tests/native/open-workspace.yaml
+- tapOn:
+    id: section-all-team
+    optional: true
 - scrollUntilVisible:
     element:
       id: channel-row-native-mentions

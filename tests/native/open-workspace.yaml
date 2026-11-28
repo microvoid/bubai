@@ -7,7 +7,7 @@ appId: com.bubai.app.dev
     commands:
       - tapOn: "以后|Not Now"
 - extendedWaitUntil:
-    visible: "更多|登录 Bubai|连接 Bubai"
+    visible: "更多|登录 Bubai|输入社区链接|社区链接或地址"
     timeout: 30000
 - runFlow:
     when:
@@ -17,6 +17,8 @@ appId: com.bubai.app.dev
       - tapOn:
           id: workspace-more
       - tapOn:
+          id: community-menu
+      - tapOn:
           id: change-connection
 - runFlow:
     when:
@@ -25,6 +27,13 @@ appId: com.bubai.app.dev
     commands:
       - tapOn:
           id: change-server
+- runFlow:
+    when:
+      visible:
+        id: welcome-enter-link
+    commands:
+      - tapOn:
+          id: welcome-enter-link
 - tapOn:
     id: server-url
 - eraseText

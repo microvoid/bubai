@@ -1,28 +1,40 @@
 import { displayLabel } from '@/services/displayLabels';
+import { ActivityDrafts } from '@/components/ActivityDrafts';
 import { useActivity } from '@/store/useActivity';
 import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import {
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BuzzBadge, BuzzFilterPill, BuzzSectionGroup } from '@/components/BuzzComponents';
+import { BuzzBadge, BuzzSectionGroup } from '@/components/BuzzComponents';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
+
+import { WorkspaceMenu } from '@/components/WorkspaceMenu';
+import { BuzzAvatar } from '@/components/BuzzAvatar';
+
+const kinds = {
+  all: '全部',
+  thread: '话题',
+  mention: '提到我',
+  dm: '私聊',
+  drafts: '草稿',
+  asks: '待审批',
+  sessions: '终端会话',
+} as const;
+const senders = { all: '任何人', human: '人员', agent: '智能体' } as const;
 
 export default function ActivityScreen() {
   const router = useRouter();
   const { colors } = useBuzzTheme();
-  const { asks, sessions, answerAsk, refreshBootstrap } = useBubai();
-  const [filter, setFilter] = useState<'all' | 'mention' | 'thread'>('all');
+  const { asks, sessions, answerAsk, refreshBootstrap, participants } = useBubai();
+  const [filter, setFilter] = useState<keyof typeof kinds>('all');
+  const [sender, setSender] = useState<keyof typeof senders>('all');
+  const [unread, setUnread] = useState(false);
+  const [menu, setMenu] = useState<'kind' | 'sender' | null>(null);
+  const [anchor, setAnchor] = useState({ left: 16, top: 100 });
   const activity = useActivity();
   const [busyAskId, setBusyAskId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -42,18 +54,107 @@ export default function ActivityScreen() {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       await answerAsk(ask, key);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err) {
+      Alert.alert('提交失败', String(err));
     } finally {
       setBusyAskId(null);
     }
   };
 
+  const items = (activity.data?.items ?? []).filter(
+    (item) =>
+      (filter === 'all' || item.kind === filter) &&
+      (sender === 'all' || item.message.senderRole === sender) &&
+      (!unread || item.unreadCount > 0),
+  );
+  const showAsks =
+    (filter === 'all' || filter === 'asks') && sender !== 'human' && !unread && asks.length > 0;
+  const showSessions =
+    (filter === 'all' || filter === 'sessions') && sender !== 'human' && !unread && sessions.length > 0;
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: colors.surface }]} edges={['bottom']}>
-      <View style={styles.topBar}>
-        <Text style={[buzzTypography.largeTitle, { color: colors.onSurface }]}>动态</Text>
-        {asks.length > 0 && <BuzzBadge label={`${asks.length} 项待审批`} tone="danger" />}
+    <SafeAreaView style={[styles.root, { backgroundColor: colors.surface }]}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <View
+        style={[styles.topBar, { justifyContent: 'flex-start', gap: 8, minHeight: 48, paddingBottom: 0 }]}
+      >
+        <Pressable
+          testID="workspace-back"
+          accessibilityRole="button"
+          accessibilityLabel="关闭动态"
+          style={styles.close}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        >
+          <Ionicons name="close" size={22} color={colors.onSurface} />
+        </Pressable>
+        <Text accessibilityRole="header" style={{ color: colors.onSurface, fontSize: 22, fontWeight: '600' }}>
+          动态
+        </Text>
       </View>
-
+      <View style={styles.filters}>
+        {(['kind', 'sender', 'unread'] as const).map((key) => {
+          const value = key === 'kind' ? kinds[filter] : key === 'sender' ? senders[sender] : '未读';
+          const active = key === 'kind' ? filter !== 'all' : key === 'sender' ? sender !== 'all' : unread;
+          return (
+            <Pressable
+              key={key}
+              testID={'activity-filter-' + key}
+              accessibilityRole="button"
+              accessibilityLabel={value}
+              accessibilityState={{ selected: active }}
+              onPress={(event) => {
+                if (key === 'unread') {
+                  setUnread((v) => !v);
+                  return;
+                }
+                event.currentTarget.measureInWindow((left, top, _width, height) => {
+                  setAnchor({ left, top: top + height });
+                  setMenu(key);
+                });
+              }}
+              style={[
+                styles.filter,
+                { backgroundColor: active ? colors.primary : colors.surfaceContainerLow },
+              ]}
+            >
+              <Text style={{ fontSize: 14, color: active ? colors.onPrimary : colors.onSurface }}>
+                {value}
+              </Text>
+              {key !== 'unread' && (
+                <Ionicons
+                  name="chevron-down"
+                  size={12}
+                  color={active ? colors.onPrimary : colors.onSurface}
+                />
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
+      {menu && (
+        <WorkspaceMenu
+          close={() => setMenu(null)}
+          position={anchor}
+          items={
+            menu === 'kind'
+              ? (Object.keys(kinds) as (keyof typeof kinds)[]).map((key) => ({
+                  label: kinds[key],
+                  selected: filter === key,
+                  onPress: () => {
+                    setFilter(key);
+                    setMenu(null);
+                  },
+                }))
+              : (Object.keys(senders) as (keyof typeof senders)[]).map((key) => ({
+                  label: senders[key],
+                  selected: sender === key,
+                  onPress: () => {
+                    setSender(key);
+                    setMenu(null);
+                  },
+                }))
+          }
+        />
+      )}
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
@@ -64,31 +165,84 @@ export default function ActivityScreen() {
           />
         }
       >
-        <View style={{ flexDirection: 'row', gap: 16 }}>
-          {(['all', 'mention', 'thread'] as const).map((kind, index) => (
-            <BuzzFilterPill key={kind} selected={filter === kind} onPress={() => setFilter(kind)}
-              label={['全部', '提到我', '话题'][index]} />
-          ))}
-        </View>
-        {activity.error && <Text style={{ color: colors.error }}>{activity.error.message}</Text>}
-        {activity.data?.items.filter(item => filter === 'all' || item.kind === filter).map(item => (
-          <Pressable key={item.id} style={styles.askItem} onPress={() => router.push(item.threadId
-            ? `/thread/${encodeURIComponent(item.channelId)}/${encodeURIComponent(item.threadId)}?messageId=${encodeURIComponent(item.messageId)}`
-            : `/channel/${encodeURIComponent(item.channelId)}?messageId=${encodeURIComponent(item.messageId)}`)}>
-            <Text style={{ color: colors.onSurface }}>{item.channelName} · {item.senderName} · {item.unreadCount}</Text>
-            <Text style={{ color: colors.onSurfaceVariant }}>{item.excerpt}</Text>
-          </Pressable>
-        ))}
-        <BuzzSectionGroup title={`待审批（${asks.length}）`}>
-          {asks.length === 0 ? (
-            <View style={styles.emptyRow}>
-              <Ionicons name="checkmark-circle-outline" size={20} color={colors.success} />
-              <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
-                当前没有等待你确认的 Botmux 审批项
-              </Text>
-            </View>
-          ) : (
-            asks.map((ask, idx) => {
+        {filter === 'drafts' && <ActivityDrafts />}
+        {filter !== 'drafts' && activity.error && (
+          <Text style={{ color: colors.error }}>{activity.error.message}</Text>
+        )}
+        {items.map((item) => {
+          const person = participants.find(
+            (p) => p.id === item.message.senderId && p.role === item.message.senderRole,
+          );
+          return (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              style={styles.activityRow}
+              onPress={() =>
+                router.push(
+                  item.threadId
+                    ? {
+                        pathname: '/thread/[channelId]/[rootId]',
+                        params: {
+                          channelId: item.channelId,
+                          rootId: item.threadId,
+                          messageId: item.messageId,
+                        },
+                      }
+                    : {
+                        pathname: '/channel/[id]',
+                        params: { id: item.channelId, messageId: item.messageId },
+                      },
+                )
+              }
+            >
+              <BuzzAvatar
+                name={item.senderName}
+                uri={person?.avatarUrl}
+                isAgent={item.message.senderRole === 'agent'}
+                size={40}
+              />
+              <View style={{ flex: 1, gap: 2 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                  <Text
+                    numberOfLines={1}
+                    style={{ color: colors.onSurface, fontWeight: '600', flexShrink: 1 }}
+                  >
+                    {item.senderName}
+                  </Text>
+                  <Text style={{ color: colors.onSurfaceVariant, fontSize: 12 }}>
+                    {new Date(item.createdAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </Text>
+                </View>
+                <Text numberOfLines={1} style={{ color: colors.onSurfaceVariant, fontSize: 12 }}>
+                  {item.kind === 'dm'
+                    ? '私聊'
+                    : (item.kind === 'thread' ? '话题回复' : '提到你') + ' · #' + item.channelName}
+                </Text>
+                <Text numberOfLines={2} style={{ color: colors.onSurface, fontSize: 15 }}>
+                  {item.excerpt}
+                </Text>
+              </View>
+              {item.unreadCount > 0 && <View style={[styles.dot, { backgroundColor: colors.primary }]} />}
+            </Pressable>
+          );
+        })}
+        {filter !== 'drafts' &&
+          !activity.isLoading &&
+          !activity.error &&
+          !items.length &&
+          !showAsks &&
+          !showSessions && (
+            <Text style={{ color: colors.onSurfaceVariant, textAlign: 'center', paddingVertical: 48 }}>
+              暂无动态
+            </Text>
+          )}
+        {showAsks && (
+          <BuzzSectionGroup title={`待审批（${asks.length}）`}>
+            {asks.map((ask, idx) => {
               const firstQ = ask.questions?.[0];
               const options = firstQ?.options || [
                 { key: 'approve', label: '批准' },
@@ -125,28 +279,19 @@ export default function ActivityScreen() {
                           },
                         ]}
                       >
-                        <Text style={[buzzTypography.label, { color: colors.onPrimary }]}>
-                          {opt.label}
-                        </Text>
+                        <Text style={[buzzTypography.label, { color: colors.onPrimary }]}>{opt.label}</Text>
                       </Pressable>
                     ))}
                   </View>
                 </View>
               );
-            })
-          )}
-        </BuzzSectionGroup>
+            })}
+          </BuzzSectionGroup>
+        )}
 
-        <BuzzSectionGroup title={`Live Botmux Sessions (${sessions.length})`}>
-          {sessions.length === 0 ? (
-            <View style={styles.emptyRow}>
-              <Ionicons name="terminal-outline" size={18} color={colors.onSurfaceVariant} />
-              <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
-                暂无活跃的 Botmux 会话
-              </Text>
-            </View>
-          ) : (
-            sessions.map((s, idx) => {
+        {showSessions && (
+          <BuzzSectionGroup title={`终端会话（${sessions.length}）`}>
+            {sessions.map((s, idx) => {
               const state = s.state || s.status || 'active';
               const isLive = state !== 'closed' && state !== 'offline';
               return (
@@ -166,10 +311,7 @@ export default function ActivityScreen() {
                   ]}
                 >
                   <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                    <Text
-                      style={[buzzTypography.titleSmall, { color: colors.onSurface }]}
-                      numberOfLines={1}
-                    >
+                    <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]} numberOfLines={1}>
                       {s.botName || s.larkAppId || 'Agent'} · {s.title || s.sessionId.slice(0, 8)}
                     </Text>
                     <Text
@@ -182,9 +324,9 @@ export default function ActivityScreen() {
                   <BuzzBadge label={displayLabel(state)} tone={isLive ? 'success' : 'neutral'} />
                 </Pressable>
               );
-            })
-          )}
-        </BuzzSectionGroup>
+            })}
+          </BuzzSectionGroup>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -205,8 +347,20 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: buzzGrid.gutter,
     paddingBottom: buzzGrid.md,
-    gap: buzzGrid.sm,
+    gap: 4,
   },
+  close: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
+  filters: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
+  filter: {
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  activityRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 8 },
+  dot: { width: 7, height: 7, borderRadius: 4, marginTop: 9 },
   emptyRow: {
     flexDirection: 'row',
     alignItems: 'center',

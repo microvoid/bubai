@@ -95,8 +95,11 @@ function RootNavigator() {
         <Stack.Protected guard={Boolean(instance) && (!authRequired || Boolean(authToken))}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="channel/[id]" />
+        <Stack.Screen name="channel/details/[id]" />
         <Stack.Screen name="thread/[channelId]/[rootId]" />
-        <Stack.Screen name="agent/[id]" />
+        <Stack.Screen name="agent/[id]" options={{ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } }} />
+        <Stack.Screen name="agent/manage/[id]" />
+        <Stack.Screen name="agent/activity/[id]" options={{ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } }} />
         <Stack.Screen name="search" />
         <Stack.Screen
           name="terminal/[sessionId]"
@@ -109,10 +112,11 @@ function RootNavigator() {
         <Stack.Screen
           name="connect"
           options={{
-            presentation: 'modal',
+            presentation: 'fullScreenModal',
             animation: 'slide_from_bottom',
           }}
         />
+        <Stack.Screen name="invite/[id]" options={{ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } }} />
       </Stack>
     </>
   );

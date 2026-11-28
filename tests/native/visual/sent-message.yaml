@@ -4,6 +4,9 @@ appId: com.bubai.app.dev
 - runScript: find-discussion.js
 - runFlow: ../open-workspace.yaml
 - tapOn:
+    id: section-all-team
+    optional: true
+- tapOn:
     id: channel-row-native-discussion
 - tapOn: "(?s).*条回复.*"
 - tapOn:

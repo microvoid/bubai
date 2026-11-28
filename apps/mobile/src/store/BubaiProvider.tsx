@@ -4,7 +4,7 @@ import { uploadStaged, removeStaged } from '../services/pickAttachments';
 import { cached, saveSnapshot, settleQueued } from './localTimeline';
 import { coalescedRefresh } from './coalescedRefresh';
 import { checkSessionResponse, onSessionExpired } from '@/services/sessionExpiry';
-import { registerDevice, unregisterDevice } from '@/services/pushNotifications';
+import { deviceIsRegistered, migrateLegacyDevice, registerDevice, unregisterDevice } from '@/services/pushNotifications';
 import {
   BubaiClient,
   normalizeServerUrl,
@@ -55,7 +55,7 @@ async function clearSavedSession(url: string) {
   const key = tokenKey(url);
   await Promise.all([key, key + '.identity'].map(item => SecureStore.deleteItemAsync(item)));
 }
-const DEFAULT_SERVER_URL =
+export const DEFAULT_SERVER_URL =
   process.env.EXPO_PUBLIC_SERVER_URL ||
   (Platform.OS === 'android' ? 'http://10.0.2.2:4000' : 'http://127.0.0.1:4000');
 
@@ -87,7 +87,8 @@ interface BubaiContextValue {
   signUpWithPassword: (email: string, password: string, name: string) => Promise<boolean>;
   reloadAccount: () => Promise<void>;
   switchOrganization: (orgId: string) => Promise<void>;
-  enableNotifications: () => Promise<void>;
+  notificationRegistration: () => Promise<boolean>;
+  setNotificationsEnabled: (enabled: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   refreshBootstrap: () => Promise<void>;
   answerAsk: (ask: BotmuxPendingAsk, optionKey: string) => Promise<void>;
@@ -99,6 +100,11 @@ interface BubaiContextValue {
 }
 
 const BubaiContext = createContext<BubaiContextValue | null>(null);
+const MediaCredentials = createContext<Pick<BubaiContextValue, 'serverUrl' | 'authToken'>>({ serverUrl: null, authToken: null });
+
+export function useMediaCredentials() {
+  return useContext(MediaCredentials);
+}
 
 export function BubaiProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
@@ -166,16 +172,18 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
           resolvedUrl = DEFAULT_SERVER_URL;
         }
       }
-      selectedUrl.current = resolvedUrl;
-      setServerUrl(resolvedUrl);
       const savedToken = await SecureStore.getItemAsync(tokenKey(resolvedUrl));
       const localInstance = cached<InstanceInfo>(JSON.stringify(['instance', resolvedUrl]));
+      if (!savedUrl && !savedToken && !localInstance) return;
+      selectedUrl.current = resolvedUrl;
+      setServerUrl(resolvedUrl);
       if (localInstance) setInstance(localInstance);
       if (savedToken) {
         const identity = SecureStore.getItem(tokenKey(resolvedUrl)+'.identity');
         if (identity) {
           const prior = JSON.parse(identity);
           if (prior.token===savedToken) {
+            if (prior.user?.id) migrateLegacyDevice(tokenKey(resolvedUrl) + '.push', prior.user.id);
             setAuthUser(prior.user); setOrganizations(prior.orgs); setActiveOrgId(prior.orgId);
             if (localInstance) setHydrated(true);
           }
@@ -482,14 +490,19 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     [authToken, currentUserId, queryClient, serverUrl],
   );
 
-  const enableNotifications = useCallback(async () => {
-    if (!client || !serverUrl || !authToken) throw new Error('请先登录');
-    await registerDevice(client, tokenKey(serverUrl) + '.push');
-  }, [serverUrl, authToken, client]);
+  const notificationRegistration = useCallback(async () => Boolean(serverUrl && authUser &&
+    await deviceIsRegistered(tokenKey(serverUrl) + '.push', authUser.id)), [serverUrl, authUser]);
+
+  const setNotificationsEnabled = useCallback(async (enabled: boolean) => {
+    if (!client || !serverUrl || !authUser) throw new Error('请先登录');
+    const key = tokenKey(serverUrl) + '.push';
+    if (enabled) await registerDevice(client, key, authUser.id);
+    else await unregisterDevice(client, key, authUser.id);
+  }, [serverUrl, authUser, client]);
 
   const signOut = useCallback(async () => {
     if (client && serverUrl && authToken) {
-      await unregisterDevice(client, tokenKey(serverUrl) + '.push');
+      if (authUser) await unregisterDevice(client, tokenKey(serverUrl) + '.push', authUser.id);
       await mobileSignOut(serverUrl, authToken);
     }
     ++authRevision.current;
@@ -499,7 +512,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     setOrganizations([]);
     setActiveOrgId(null);
     queryClient.clear();
-  }, [authToken, client, queryClient, serverUrl]);
+  }, [authUser, authToken, client, queryClient, serverUrl]);
 
   const refreshBootstrap = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: bootstrapQueryKey });
@@ -628,7 +641,8 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       signUpWithPassword,
       reloadAccount,
       switchOrganization,
-      enableNotifications,
+      notificationRegistration,
+      setNotificationsEnabled,
       signOut,
       refreshBootstrap,
       answerAsk,
@@ -666,7 +680,8 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       serverUrl,
       signInWithOtp,
       signInWithPassword,
-      enableNotifications,
+      notificationRegistration,
+      setNotificationsEnabled,
       signOut,
       signUpWithPassword,
       subscribeWsEvents,
@@ -676,7 +691,10 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
-  return <BubaiContext.Provider value={value}>{children}</BubaiContext.Provider>;
+  const media = useMemo(() => ({ serverUrl, authToken }), [serverUrl, authToken]);
+  return <BubaiContext.Provider value={value}>
+    <MediaCredentials.Provider value={media}>{children}</MediaCredentials.Provider>
+  </BubaiContext.Provider>;
 }
 
 export function useBubai(): BubaiContextValue {

@@ -3,8 +3,11 @@ appId: com.bubai.app.dev
 - runFlow: ../../../tests/native/open-workspace.yaml
 - tapOn:
     id: activity-tab
-- assertVisible: "提到我"
+- tapOn:
+    id: activity-filter-kind
 - tapOn: "提到我"
+- tapOn:
+    id: activity-filter-kind
 - tapOn: "话题"
 - tapOn:
     id: workspace-back
@@ -29,8 +32,11 @@ appId: com.bubai.app.dev
     commands:
       - hideKeyboard
 - tapOn: "频道设置与成员"
+- assertVisible: "标为未读"
+- tapOn: "编辑"
+- assertVisible: "频道名称"
 - assertVisible: "保存频道信息"
-- assertVisible: ".*follow_source"
+- tapOn: "关闭"
 - scrollUntilVisible:
     element: "标星"
     direction: DOWN

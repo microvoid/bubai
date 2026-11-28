@@ -11,6 +11,9 @@ appId: com.bubai.app.dev
     env:
       OPEN_SERVER: "${FAULT_SERVER}"
 - tapOn:
+    id: section-all-team
+    optional: true
+- tapOn:
     id: channel-row-native-discussion
 - assertVisible: ".*Native review.*"
 - runScript:

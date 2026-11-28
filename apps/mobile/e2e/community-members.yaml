@@ -4,7 +4,11 @@ appId: com.bubai.app.dev
 - tapOn:
     id: workspace-more
 - tapOn:
+    id: community-menu
+- tapOn:
     id: change-connection
+- tapOn:
+    id: welcome-enter-link
 - tapOn:
     id: server-url
 - eraseText
@@ -57,6 +61,8 @@ appId: com.bubai.app.dev
       LINK: "bubai://invite/${output.inviteId}"
 - assertVisible: "Roster owner"
 - tapOn: "接受邀请"
+- tapOn:
+    id: enter-community
 - assertVisible:
     id: channel-row-general
 - tapOn:
@@ -76,11 +82,13 @@ appId: com.bubai.app.dev
 - tapOn: "社区成员与邀请"
 - scrollUntilVisible:
     element: "Roster guest · 成员"
+- tapOn: "管理 Roster guest"
 - scrollUntilVisible:
     element: "设为管理员"
     centerElement: true
 - tapOn: "设为管理员"
 - assertVisible: "Roster guest · 管理员"
+- tapOn: "管理 Roster guest"
 - scrollUntilVisible:
     element: "移除成员"
     centerElement: true

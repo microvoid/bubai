@@ -1,218 +1,211 @@
-import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
-import type { Participant } from '@buzz-botmux/chat-client';
-import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
-import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import { buzzTypography } from '@buzz-botmux/design-tokens';
+import { Stack, useRouter } from 'expo-router';
+import React, { useState } from 'react';
 import {
+  Alert,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
-import { BuzzBadge } from '@/components/BuzzComponents';
+import { RoundClose, useCloseProfileScreen } from '@/components/ProfileSurface';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
-/**
- * Buzz Mobile Agent Directory (aligned with references/buzz/mobile/lib/features/agents/agent_card.dart)
- */
 export default function AgentsScreen() {
   const router = useRouter();
+  const close = useCloseProfileScreen();
   const { colors } = useBuzzTheme();
-  const { participants, sessions, refreshBootstrap } = useBubai();
+  const { participants, refreshBootstrap } = useBubai();
+  const { width, fontScale } = useWindowDimensions();
   const [showArchived, setShowArchived] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-
-  const agents = useMemo(
-    () => participants.filter((p) => p.role === 'agent'),
-    [participants],
+  const agents = participants.filter((person) => person.role === 'agent');
+  const archivedCount = agents.filter((agent) => agent.archived).length;
+  const visibleAgents = agents.filter(
+    (agent) => showArchived || !agent.archived,
   );
-  const activeAgents = useMemo(() => agents.filter((a) => !a.archived), [agents]);
-  const archivedAgents = useMemo(() => agents.filter((a) => a.archived), [agents]);
-  const visibleAgents = showArchived ? [...activeAgents, ...archivedAgents] : activeAgents;
-
-  const onRefresh = async () => {
+  const gridWidth = width - 16;
+  const columns = Math.max(
+    1,
+    Math.min(4, Math.floor((gridWidth + 12) / (160 * fontScale + 12))),
+  );
+  const cardWidth = (gridWidth - (columns - 1) * 12) / columns;
+  const refresh = async () => {
     setRefreshing(true);
     try {
       await refreshBootstrap();
+    } catch (err) {
+      Alert.alert('无法刷新智能体', String(err));
     } finally {
       setRefreshing(false);
     }
   };
-
-  const handleOpenAgent = (agent: Participant) => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    router.push(`/agent/${encodeURIComponent(agent.id)}`);
-  };
-
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: colors.surface }]} edges={['bottom']}>
-      <View style={styles.topBar}>
-        <Text style={[buzzTypography.largeTitle, { color: colors.onSurface }]}>智能体</Text>
-        <BuzzBadge
-          label={`${activeAgents.filter((a) => a.status === 'online').length}/${activeAgents.length} Online`}
-          tone="success"
-        />
+    <SafeAreaView style={[styles.root, { backgroundColor: colors.surface }]}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <View style={styles.header}>
+        <RoundClose onPress={close} />
+        <Text
+          accessibilityRole="header"
+          style={[buzzTypography.title, { color: colors.onSurface }]}
+        >
+          智能体
+        </Text>
       </View>
-
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={styles.scroll}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => void onRefresh()}
+            onRefresh={() => void refresh()}
             tintColor={colors.onSurfaceVariant}
           />
         }
       >
+        {visibleAgents.length === 0 && (
+          <Text
+            style={[
+              buzzTypography.body,
+              styles.empty,
+              { color: colors.onSurfaceVariant },
+            ]}
+          >
+            你还没有添加智能体。
+          </Text>
+        )}
         <View style={styles.grid}>
-          {visibleAgents.map((agent) => {
-            const sessionCount = sessions.filter((s) => s.larkAppId === agent.id).length;
-            return (
-              <Pressable
-                key={agent.id}
-                onPress={() => handleOpenAgent(agent)}
-                style={({ pressed }) => [
-                  styles.card,
-                  {
-                    backgroundColor: colors.surfaceContainerLow,
-                    borderColor: colors.outline,
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <View style={styles.avatarWrap}>
-                  <BuzzAvatar
-                    name={agent.name}
-                    uri={agent.avatarUrl}
-                    size={76}
-                    isAgent
-                    status={agent.status}
-                    ringColor={colors.surfaceContainerLow}
-                  />
-                </View>
-
+          {visibleAgents.map((agent) => (
+            <Pressable
+              key={agent.id}
+              accessibilityRole="button"
+              accessibilityLabel={agent.name}
+              testID={'agent-card-' + agent.id}
+              onPress={() =>
+                router.push({
+                  pathname: '/agent/[id]',
+                  params: { id: agent.id },
+                })
+              }
+              style={({ pressed }) => [
+                styles.card,
+                {
+                  width: cardWidth,
+                  minHeight: 220 * Math.max(1, fontScale),
+                  backgroundColor: colors.surfaceContainerLow,
+                  opacity: pressed ? 0.82 : 1,
+                },
+              ]}
+            >
+              {!!agent.avatarUrl && (
+                <Image
+                  accessible={false}
+                  source={{ uri: agent.avatarUrl }}
+                  blurRadius={20}
+                  style={styles.portraitBackdrop}
+                />
+              )}
+              <View style={styles.cardMain}>
+                <BuzzAvatar
+                  name={agent.name}
+                  uri={agent.avatarUrl}
+                  size={104}
+                  isAgent
+                  backgroundColor={colors.surfaceContainerLow}
+                />
                 <Text
-                  style={[buzzTypography.titleSmall, { color: colors.onSurface, textAlign: 'center' }]}
+                  style={[
+                    buzzTypography.titleSmall,
+                    styles.center,
+                    { color: colors.onSurface },
+                  ]}
                   numberOfLines={1}
                 >
                   {agent.name}
                 </Text>
-
-                <Text
-                  style={[
-                    buzzTypography.caption,
-                    { color: colors.onSurfaceVariant, textAlign: 'center' },
-                  ]}
-                  numberOfLines={2}
-                >
-                  {agent.description?.trim() || `${agent.cliId || 'cli'} · ${sessionCount} sessions`}
-                </Text>
-
-                <View style={styles.cardFooter}>
-                  <BuzzBadge label={agent.cliId || 'cli'} />
-                  {agent.archived && <BuzzBadge label="已归档" tone="warning" />}
-                </View>
-              </Pressable>
-            );
-          })}
+              </View>
+              <Text
+                style={[
+                  buzzTypography.bodySmall,
+                  styles.subtitle,
+                  { color: colors.onSurfaceVariant },
+                ]}
+                numberOfLines={2}
+              >
+                {agent.archived
+                  ? '已归档'
+                  : agent.description?.trim() ||
+                    agent.cliId ||
+                    (agent.status === 'online' ? '在线' : '离线')}
+              </Text>
+            </Pressable>
+          ))}
         </View>
-
-        {archivedAgents.length > 0 && (
+        {archivedCount > 0 && (
           <Pressable
-            onPress={() => setShowArchived((v) => !v)}
-            style={[styles.archiveToggle, { backgroundColor: colors.surfaceContainerLow }]}
+            accessibilityRole="button"
+            style={styles.archived}
+            onPress={() => setShowArchived(!showArchived)}
           >
-            <Ionicons
-              name={showArchived ? 'eye-off-outline' : 'archive-outline'}
-              size={16}
-              color={colors.onSurfaceVariant}
-            />
-            <Text style={[buzzTypography.label, { color: colors.onSurfaceVariant }]}>
-              {showArchived
-                ? `隐藏已归档 (${archivedAgents.length})`
-                : `查看已归档 (${archivedAgents.length})`}
+            <Text
+              style={[
+                buzzTypography.bodySmall,
+                { color: colors.onSurfaceVariant },
+              ]}
+            >
+              {showArchived ? '隐藏已归档' : '查看已归档'}（{archivedCount}）
             </Text>
           </Pressable>
-        )}
-
-        {visibleAgents.length === 0 && (
-          <View style={styles.empty}>
-            <Ionicons name="hardware-chip-outline" size={32} color={colors.onSurfaceVariant} />
-            <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
-              暂无 Agent
-            </Text>
-            <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
-              可通过 Gateway、Webhook 或 CLI Bridge 接入 Agent
-            </Text>
-          </View>
         )}
       </ScrollView>
     </SafeAreaView>
   );
 }
-
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-  topBar: {
+  root: { flex: 1 },
+  header: {
+    paddingHorizontal: 16,
+    minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: buzzGrid.gutter,
-    paddingTop: buzzGrid.xxs,
-    paddingBottom: buzzGrid.twelve,
+    gap: 8,
   },
-  scrollContent: {
-    paddingHorizontal: buzzGrid.gutter,
-    paddingBottom: buzzGrid.md,
-    gap: buzzGrid.xs,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: buzzGrid.twelve,
-  },
+  scroll: { paddingHorizontal: 8, paddingBottom: 20, paddingTop: 4 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   card: {
-    width: '48%',
-    flexGrow: 1,
-    minWidth: 150,
-    borderRadius: buzzRadii.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: buzzGrid.twelve,
+    borderRadius: 22,
+    padding: 12,
     alignItems: 'center',
-    gap: 8,
+    overflow: 'hidden',
   },
-  avatarWrap: {
-    paddingTop: 6,
-    paddingBottom: 2,
-  },
-  cardFooter: {
-    flexDirection: 'row',
+  cardMain: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    marginTop: 4,
-    flexWrap: 'wrap',
+    gap: 10,
+    width: '100%',
   },
-  archiveToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: buzzRadii.md,
+  portraitBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '68%',
+    opacity: 0.24,
   },
-  empty: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 64,
-    gap: 8,
+  subtitle: {
+    minHeight: 44,
+    textAlign: 'center',
+    textAlignVertical: 'center',
+    paddingTop: 10,
   },
+  center: { textAlign: 'center' },
+  empty: { textAlign: 'center', padding: 16 },
+  archived: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
 });

@@ -398,6 +398,50 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     assert.ok(pwSession.token);
     assert.equal(pwSession.user.email, 'phase3-alice@example.com');
   });
+  it('shares only the current self-uploaded profile image with peers in another community', async () => {
+    const mobile = await import('../../apps/mobile/src/services/auth');
+    const owner = await signUpAndCreateOrg('avatar-owner@example.test', 'Avatar Owner', 'Portraits', 'avatar-source');
+    const peer = await signUpAndCreateOrg('avatar-peer@example.test', 'Avatar Peer', 'Shared Room', 'avatar-shared');
+    const outsider = await signUpAndCreateOrg('avatar-outsider@example.test', 'Avatar Outsider', 'Other Room', 'avatar-other');
+    const invite = await mobile.mobileInviteMember(BASE_URL, peer.token, peer.org.id, owner.user.email);
+    await mobile.mobileInviteDecision(BASE_URL, owner.token, invite.id, true);
+    await mobile.mobileSetActiveOrganization(BASE_URL, owner.token, owner.org.id);
+
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/w8AAgMBAQDeS90AAAAASUVORK5CYII=', 'base64');
+    async function upload(token: string, name: string, mime: string, bytes = png) {
+      const form = new FormData();
+      form.append('file', new Blob([bytes], { type: mime }), name);
+      return (await new BubaiClient({ baseUrl: BASE_URL, token }).uploadFile(form)).url;
+    }
+    const read = (url: string, token?: string) => fetch(new URL(url, BASE_URL), {
+      headers: token ? { Authorization: 'Bearer ' + token } : undefined,
+    });
+    const image = await upload(owner.token, 'portrait.png', 'image/png');
+    const otherFile = await upload(owner.token, 'unshared.png', 'image/png');
+    const nonImage = await upload(owner.token, 'document.txt', 'text/plain');
+    const otherOwner = await upload(outsider.token, 'different-owner.png', 'image/png');
+    const wrongType = await upload(owner.token, 'invalid.png', 'image/png', Buffer.from('plain text'));
+    await mobile.mobileUpdateOwnProfile(BASE_URL, owner.token, { image });
+    const shared = await read(image, peer.token);
+    assert.equal(shared.status, 200);
+    assert.equal(shared.headers.get('Cache-Control'), 'private, no-store');
+    assert.equal(shared.headers.get('Content-Type'), 'image/png');
+    assert.deepEqual(Buffer.from(await shared.arrayBuffer()), png);
+    assert.equal((await read(image, outsider.token)).status, 403);
+    assert.equal((await read(image)).status, 401);
+    assert.equal((await read(otherFile, peer.token)).status, 403);
+    await mobile.mobileUpdateOwnProfile(BASE_URL, owner.token, { image: BASE_URL + image });
+    assert.equal((await read(image, peer.token)).status, 200);
+    await mobile.mobileUpdateOwnProfile(BASE_URL, owner.token, { image: 'https://images.example.org' + image });
+    assert.equal((await read(image, peer.token)).status, 403);
+    await mobile.mobileUpdateOwnProfile(BASE_URL, owner.token, { image: nonImage });
+    assert.equal((await read(nonImage, peer.token)).status, 403);
+    await mobile.mobileUpdateOwnProfile(BASE_URL, owner.token, { image: wrongType });
+    assert.equal((await read(wrongType, peer.token)).status, 403);
+    await mobile.mobileUpdateOwnProfile(BASE_URL, owner.token, { image: otherOwner });
+    assert.equal((await read(otherOwner, peer.token)).status, 403);
+  });
+
   it('mobile service integration: workspace owners invite, accept, manage and remove a member', async () => {
     const mobile = await import('../../apps/mobile/src/services/auth');
     const owner = await signUpAndCreateOrg('native-owner@example.test', 'Native Owner', 'Native Team', 'native-team');

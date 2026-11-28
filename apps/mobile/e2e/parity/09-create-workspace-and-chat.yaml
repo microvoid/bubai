@@ -108,16 +108,24 @@ appId: com.bubai.app.dev
           commands:
             - tapOn: "Show roots|打开方式|显示根目录"
             - tapOn: "Downloads|下载内容|下载"
-      - tapOn: ".*Bubai-Solo-Note.txt.*"
+      - tapOn:
+          text: 'Bubai-Solo-Note\.txt'
 - runFlow:
     when:
       platform: iOS
     commands:
       - tapOn: 照片
-      - waitForAnimationToEnd
       - tapOn:
-          point: "17%,25%"
-      - tapOn: "Add|添加|Done|完成"
+          id: "PXGGridLayout-Info"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            text: "Add|添加|Done|完成"
+            enabled: true
+          timeout: 10000
+      - tapOn:
+          text: "Add|添加|Done|完成"
+          enabled: true
 - extendedWaitUntil:
     visible: ".*移除附件.*"
     timeout: 20000

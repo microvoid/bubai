@@ -20,7 +20,7 @@ appId: com.bubai.app.dev
 - waitForAnimationToEnd
 - takeScreenshot: 04-more
 - tapOn:
-    point: "50%,20%"
+    point: "8%,72%"
 - tapOn:
     id: section-all-team
     optional: true

@@ -5,17 +5,21 @@ import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 
 const [platform, serial, ...selection] = process.argv.slice(2);
-if ((platform !== 'ios' && platform !== 'android') || !serial || selection.some(n => !/^\d{2}$/.test(n))) {
-  throw new Error('Usage: bun tests/native/run-parity.ts ios|android DEVICE_ID [01 02 ...]');
+const visual = selection[0] === '--visual';
+if ((platform !== 'ios' && platform !== 'android') || !serial) {
+  throw new Error('Usage: bun tests/native/run-parity.ts ios|android DEVICE_ID [01 02 ... | --visual [FLOW ...]]');
 }
 const root = resolve(import.meta.dir, '../..');
-const flows = join(root, 'apps/mobile/e2e/parity');
-const numbers = selection.length ? selection : Array.from({ length: 22 }, (_, i) => String(i + 1).padStart(2, '0'));
-const cases = numbers.map(n => {
-  const files = readdirSync(flows).filter(file => file.startsWith(n + '-') && file.endsWith('.yaml'));
-  if (files.length !== 1) throw new Error('Expected exactly one native scenario for group ' + n);
-  return files[0];
-});
+const flows = join(root, visual ? 'tests/native/visual' : 'apps/mobile/e2e/parity');
+const files = readdirSync(flows).filter(file => file.endsWith('.yaml')).sort();
+const cases = visual
+  ? (selection.length > 1 ? selection.slice(1).map(name => name + '.yaml') : ['conversation.yaml', ...files.filter(file => file !== 'conversation.yaml')])
+  : (selection.length ? selection : Array.from({ length: 22 }, (_, i) => String(i + 1).padStart(2, '0'))).map(n => {
+      const matches = files.filter(file => file.startsWith(n + '-'));
+      if (!/^\d{2}$/.test(n) || matches.length !== 1) throw new Error('Expected exactly one numbered scenario for ' + n);
+      return matches[0];
+    });
+for (const file of cases) if (!files.includes(file)) throw new Error('Unknown native flow ' + file);
 const temp = mkdtempSync(join(tmpdir(), 'bubai-native-parity-'));
 const output = process.env.NATIVE_OUTPUT_DIR || join(temp, 'results');
 mkdirSync(output, { recursive: true });
@@ -24,7 +28,7 @@ const manifest = process.env.NATIVE_PARITY_EXISTING_ENV || join(temp, 'fixture.j
 const maestro = process.env.MAESTRO_BIN || 'maestro';
 const adb = process.env.ADB || 'adb';
 const reverses: string[] = [];
-const mediaName = platform === 'ios' ? 'Bubai-QA-icon.png' : 'Bubai-Solo-Note.txt';
+const mediaName = (platform === 'ios' || visual) ? 'Bubai-QA-icon.png' : 'Bubai-Solo-Note.txt';
 let deviceMediaAdded = false;
 let fixture: ReturnType<typeof Bun.spawn> | undefined;
 let test: ReturnType<typeof Bun.spawn> | undefined;
@@ -63,7 +67,7 @@ try {
   }
   const values: Record<string, string> = JSON.parse(readFileSync(manifest, 'utf8'));
   const photo = join(temp, mediaName);
-  if (platform === 'ios') copyFileSync(join(root, 'apps/mobile/assets/icon.png'), photo);
+  if (mediaName.endsWith('.png')) copyFileSync(join(root, 'apps/mobile/assets/icon.png'), photo);
   else writeFileSync(photo, 'Please review this first-message attachment.\n');
   const metroPort = process.env.NATIVE_METRO_PORT || '8081';
   if (platform === 'ios') {
@@ -88,16 +92,28 @@ try {
       deviceMediaAdded = true;
     }
   }
-  const driverPort = platform === 'android' ? ['--driver-host-port', process.env.NATIVE_DRIVER_HOST_PORT || await availablePort()] : [];
+  const driverPort = process.env.NATIVE_DRIVER_HOST_PORT || (platform === 'android' ? await availablePort() : undefined);
+  const driverArgs = driverPort ? ['--driver-host-port', driverPort] : [];
   const envArgs = Object.entries(values).flatMap(([k, v]) => ['-e', k + '=' + v]);
+  const failures: string[] = [];
   for (const file of cases) {
-    const name = file.slice(0, 2);
+    if (visual) {
+      const result = await fetch(values.FAULT_SERVER + '/test/session-mode', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'normal' }),
+      });
+      if (!result.ok) throw new Error('Could not restore the fixture before ' + file);
+    }
+    const name = visual ? basename(file, '.yaml') : file.slice(0, 2);
     const dir = join(output, name);
     mkdirSync(dir, { recursive: true });
-    test = Bun.spawn([maestro, '--device', serial, ...driverPort, 'test', '--format', 'JUNIT', '--output', join(dir, 'junit.xml'),
+    test = Bun.spawn([maestro, '--device', serial, ...driverArgs, 'test', '--format', 'JUNIT', '--output', join(dir, 'junit.xml'),
       '--test-output-dir', dir, ...envArgs, join(flows, file)], { cwd: root, stdout: 'inherit', stderr: 'inherit' });
-    if ((await test.exited) !== 0) throw new Error('Native ' + platform + ' failed at ' + file + '; see ' + dir);
+    if ((await test.exited) !== 0) {
+      if (!visual) throw new Error('Native ' + platform + ' failed at ' + file + '; see ' + dir);
+      failures.push(file);
+    }
   }
+  if (failures.length) throw new Error(platform + ' failed ' + failures.join(', ') + '. See ' + output);
 } finally {
   if (deviceMediaAdded) spawnSync(adb, ['-s', serial, 'shell', 'rm', '-f', '/sdcard/Download/' + mediaName]);
   for (const tcp of reverses) spawnSync(adb, ['-s', serial, 'reverse', '--remove', tcp]);

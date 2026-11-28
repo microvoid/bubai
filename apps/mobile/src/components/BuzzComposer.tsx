@@ -21,6 +21,7 @@ interface BuzzComposerProps {
   onSend: () => void;
   onPickAttachment?: () => void;
   uploading?: boolean;
+  hasAttachments?: boolean;
   placeholder: string;
   participants: readonly Participant[];
   channel?: Channel;
@@ -38,6 +39,7 @@ export function BuzzComposer({
   onSend,
   onPickAttachment,
   uploading = false,
+  hasAttachments = false,
   placeholder,
   participants,
   channel, currentUserId, messages, threadMessages,
@@ -85,7 +87,7 @@ export function BuzzComposer({
     onChangeText(replaced);
   };
 
-  const canSend = !disabled && value.trim().length > 0;
+  const canSend = !disabled && (Boolean(value.trim()) || hasAttachments);
 
   return (
     <View

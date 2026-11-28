@@ -290,6 +290,32 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     const peerBoot = await (await request(peer.token, '/api/bootstrap')).json();
     assert.equal(peerBoot.channels.some((c: {id: string}) => c.id === chat.id), false);
     assert.ok([403, 404].includes((await request(peer.token, '/api/channels/' + chat.id + '/messages')).status));
+    const draftId = crypto.randomUUID();
+    const stage = (id: string) => {
+      const data = new FormData();
+      data.append('soloDraftId', id);
+      data.append('organizationId', owner.org.id);
+      data.append('file', new File(['Read the packing list'], 'packing-list.txt', { type: 'text/plain' }));
+      return activityOwner.uploadFile(data);
+    };
+    const staged = await stage(draftId);
+    const download = (token: string) => fetch(new URL(staged.url, BASE_URL), { headers: { Authorization: 'Bearer ' + token } });
+    assert.equal(await (await download(owner.token)).text(), 'Read the packing list');
+    assert.equal((await download(peer.token)).status, 403);
+    const beforeSend = await activityOwner.bootstrap(owner.user.id);
+    assert.ok(!beforeSend.channels.some(c => c.id === draftId));
+    const fileChat = { ...chat, id: draftId, content: '', attachments: [staged] };
+    assert.equal((await request(owner.token, '/api/solo/chats', { ...fileChat, id: crypto.randomUUID() })).status, 404);
+    const posted = await request(owner.token, '/api/solo/chats', fileChat);
+    assert.equal(posted.status, 201);
+    assert.equal((await posted.json()).channel.name, 'packing-list.txt');
+    assert.equal((await request(owner.token, '/api/solo/chats', fileChat)).status, 200);
+    const uploadedMessages = (await activityOwner.getChannelMessages(draftId)).messages.filter(m => m.senderId === owner.user.id);
+    assert.equal(uploadedMessages.length, 1);
+    assert.deepEqual(uploadedMessages[0]?.attachments, [staged]);
+    assert.equal(await (await download(owner.token)).text(), 'Read the packing list');
+    assert.equal((await download(peer.token)).status, 403);
+    await assert.rejects(stage(draftId));
     await mobile.mobileSetActiveOrganization(BASE_URL, peer.token, peer.org.id);
     assert.equal((await request(peer.token, '/api/solo/workspaces', { ...space, id: crypto.randomUUID() })).status, 409);
   });
@@ -593,6 +619,29 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     await mine.setProfileStatus(status);
     await mine.setProfileStatus(null);
     assert.equal((await mine.getProfileStatus()).status, null);
+
+    // The existing socket still has this active organization after membership is removed.
+    await mobile.mobileSetActiveOrganization(BASE_URL, owner.token, peer.org.id);
+    const seen: string[] = [];
+    const socket = mine.connectWebSocket({ userId: owner.user.id, onEvent: event => {
+      if (event.type !== 'presence.updated') return;
+      const person = event.payload.participants.find(p => p.id === peer.user.id);
+      if (person?.customStatus) seen.push(person.customStatus.text);
+    } });
+    try {
+      const deadline = Date.now() + 4000;
+      await theirs.setProfileStatus({ ...status, text: 'Before removal' });
+      while (!seen.includes('Before removal') && Date.now() < deadline) await Bun.sleep(20);
+      assert.ok(seen.includes('Before removal'));
+      const roster = await mobile.mobileCommunityRoster(BASE_URL, peer.token, peer.org.id);
+      const membership = roster.members.find(m => m.userId === owner.user.id)!;
+      await mobile.mobileRemoveMember(BASE_URL, peer.token, peer.org.id, membership.id);
+      await theirs.setProfileStatus({ ...status, text: 'After removal' });
+      await Bun.sleep(120);
+      assert.ok(!seen.includes('After removal'));
+    } finally {
+      socket.close();
+    }
   });
 
   it('shares only the current self-uploaded profile image with peers in another community', async () => {

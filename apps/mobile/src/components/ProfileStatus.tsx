@@ -48,7 +48,8 @@ export function OwnProfileStatus({ participantStatus }: { participantStatus?: Pr
   const active = useVisibleStatus(query.data?.status === undefined ? participantStatus : query.data.status);
   if (!authToken || !client) return null;
   return <>
-    <Pressable testID="profile-status" accessibilityRole="button" onPress={async () => {
+    <Pressable testID="profile-status" accessibilityRole="button" accessibilityLabel={active
+      ? '设置状态，' + [active.emoji, active.text].filter(Boolean).join(' ') : '设置状态'} onPress={async () => {
         const result = await query.refetch();
         if (result.error) Alert.alert('未能读取状态', '请稍后重试。');
         else setEditor({ initial: result.data?.status ?? null });

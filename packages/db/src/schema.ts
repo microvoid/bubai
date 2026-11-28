@@ -296,6 +296,7 @@ export const uploads = pgTable(
   {
     storedName: text('stored_name').primaryKey(),
     privateChannelId: uuid('private_channel_id'),
+    pendingAttachment: jsonb('pending_attachment').$type<MessageAttachment>(),
     organizationId: text('organization_id'),
     uploadedByUserId: text('uploaded_by_user_id'),
     mimeType: text('mime_type').notNull().default('application/octet-stream'),

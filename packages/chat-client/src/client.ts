@@ -285,6 +285,7 @@ export class BubaiClient {
     workspaceId?: string | null;
     agentId: string;
     content: string;
+    attachments?: MessageAttachment[];
   }): Promise<{ channel: Channel }> {
     return this.requestJson('/api/solo/chats', { method: 'POST', body: JSON.stringify(input) });
   }
@@ -480,14 +481,22 @@ export class BubaiClient {
     return response.body;
   }
 
-  async uploadFile(formData: FormData, options?: { turnId: string; signal: AbortSignal }): Promise<MessageAttachment> {
+  uploadSoloDraftFile(file: Blob, scope: { soloDraftId: string; organizationId: string }, signal?: AbortSignal): Promise<MessageAttachment> {
+    const data = new FormData();
+    data.append('soloDraftId', scope.soloDraftId);
+    data.append('organizationId', scope.organizationId);
+    data.append('file', file);
+    return this.uploadFile(data, { signal });
+  }
+
+  async uploadFile(formData: FormData, options?: { turnId?: string; signal?: AbortSignal }): Promise<MessageAttachment> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
       ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
     };
     const res = await this.fetchImpl(`${this.baseUrl}/api/uploads`, {
       method: 'POST',
-      headers: { ...headers, ...(options ? { 'X-Bubai-Turn': options.turnId } : {}) },
+      headers: { ...headers, ...(options?.turnId ? { 'X-Bubai-Turn': options.turnId } : {}) },
       body: formData,
       signal: options?.signal,
       redirect: 'error',

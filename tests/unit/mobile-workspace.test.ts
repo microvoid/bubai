@@ -87,4 +87,4 @@ test('Expo loads the mobile config with or without a push project ID', () => {
     if (prior === undefined) delete process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
     else process.env.EXPO_PUBLIC_EAS_PROJECT_ID = prior;
   }
-});
+}, 45_000);

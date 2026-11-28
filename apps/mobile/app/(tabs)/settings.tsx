@@ -118,6 +118,7 @@ export default function SettingsScreen() {
     participants,
     authUser,
     authToken,
+    authRequired,
     reloadAccount,
     organizations,
     activeOrgId,
@@ -401,7 +402,8 @@ export default function SettingsScreen() {
                 onPress={() =>
                   void perform(async () => {
                     await signOut();
-                    router.replace('/connect');
+                    // On strict servers, losing the session already removes the protected native stack.
+                    if (!authRequired) router.replace('/connect');
                   }, '退出失败')
                 }
               />

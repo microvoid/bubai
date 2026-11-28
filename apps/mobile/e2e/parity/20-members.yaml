@@ -1,6 +1,7 @@
 appId: com.bubai.app.dev
 name: 20 · Channel roster, community roles and removal
 ---
+- launchApp
 - runFlow:
     file: ../../../../tests/native/open-app-link.yaml
     env:
@@ -15,7 +16,7 @@ name: 20 · Channel roster, community roles and removal
       platform: Android
     commands:
       - hideKeyboard
-- tapOn: "关闭面板"
+- tapOn: "关闭"
 - runFlow:
     file: ../../../../tests/native/open-app-link.yaml
     env:

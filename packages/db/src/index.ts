@@ -81,6 +81,15 @@ CREATE TABLE IF NOT EXISTS "user" (
   bot_created_by_user_id text
 );
 
+CREATE TABLE IF NOT EXISTS solo_workspaces (
+  id uuid PRIMARY KEY,
+  organization_id text NOT NULL,
+  owner_user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS solo_workspaces_owner_idx ON solo_workspaces (organization_id, owner_user_id);
+
 CREATE TABLE IF NOT EXISTS channels (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name text NOT NULL,
@@ -96,9 +105,16 @@ CREATE TABLE IF NOT EXISTS channels (
 );
 
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS dm_key text;
+ALTER TABLE channels ADD COLUMN IF NOT EXISTS solo_agent_id text;
+ALTER TABLE channels ADD COLUMN IF NOT EXISTS solo_workspace_id uuid REFERENCES solo_workspaces(id) ON DELETE SET NULL;
+ALTER TABLE channels ADD COLUMN IF NOT EXISTS solo_title text;
+ALTER TABLE channels ADD COLUMN IF NOT EXISTS solo_seed_digest text;
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS reply_mode text NOT NULL DEFAULT 'follow_source';
+ALTER TABLE channels ADD COLUMN IF NOT EXISTS ttl_seconds integer;
+ALTER TABLE channels ADD COLUMN IF NOT EXISTS expires_at timestamptz;
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS organization_id text;
+CREATE INDEX IF NOT EXISTS channels_expiry_idx ON channels (expires_at) WHERE archived = false AND expires_at IS NOT NULL;
 ALTER TABLE channels DROP CONSTRAINT IF EXISTS channels_name_key;
 ALTER TABLE channels DROP CONSTRAINT IF EXISTS channels_dm_key_key;
 CREATE INDEX IF NOT EXISTS channels_organization_idx ON channels (organization_id);
@@ -178,6 +194,20 @@ ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachments jsonb;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id uuid;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS adapter_meta jsonb;
+
+-- AFTER INSERT runs only for a newly persisted message, including retried sends.
+CREATE OR REPLACE FUNCTION refresh_temporary_channel() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM channels WHERE id = NEW.channel_id AND ttl_seconds IS NOT NULL) THEN
+    UPDATE channels SET expires_at = GREATEST(expires_at, now() + ttl_seconds * interval '1 second')
+      WHERE id = NEW.channel_id AND archived = false AND expires_at > now();
+    IF NOT FOUND THEN RAISE EXCEPTION 'Temporary channel has expired'; END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER refresh_temporary_channel_on_message AFTER INSERT ON messages
+  FOR EACH ROW EXECUTE FUNCTION refresh_temporary_channel();
 
 CREATE INDEX IF NOT EXISTS messages_channel_created_idx ON messages (channel_id, created_at);
 CREATE INDEX IF NOT EXISTS messages_thread_created_idx ON messages (thread_id, created_at);

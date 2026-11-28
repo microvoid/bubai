@@ -66,7 +66,7 @@ export function createUploadStorage(): UploadStorage {
       driver: 's3',
       detail: `${bucket}${endpoint ? ` @ ${endpoint}` : ''} (${region})`,
       async put(storedName, bytes, mimeType, publicChannel) {
-        const key = keyFor(storedName);
+        const key = keyFor(publicChannel ? storedName : 'private/' + storedName);
         await client.write(key, bytes, { type: mimeType });
         const url = publicChannel && publicUrl
           ? `${publicUrl}/${key.split('/').map(encodeURIComponent).join('/')}`
@@ -74,9 +74,11 @@ export function createUploadStorage(): UploadStorage {
         return { url };
       },
       async get(storedName, range) {
-        const key = keyFor(storedName);
-        const s3File = client.file(key);
-        if (!(await s3File.exists())) return null;
+        let s3File = client.file(keyFor('private/' + storedName));
+        if (!(await s3File.exists())) {
+          s3File = client.file(keyFor(storedName));
+          if (!(await s3File.exists())) return null;
+        }
         const stat = await s3File.stat();
         return fileResponse(s3File, stat.size, stat.type || s3File.type, range, 's3');
       },

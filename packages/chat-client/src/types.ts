@@ -31,6 +31,7 @@ export interface Channel {
   markedUnread?: boolean;
   memberIds?: string[];
   organizationId?: string | null;
+  createdByUserId?: string;
   lastReadAt?: number | null;
   firstUnreadMessageId?: string;
   unreadCount: number;
@@ -194,6 +195,12 @@ export interface ActivityItem {
   unreadCount: number;
   createdAt: number;
   message: ChatMessage;
+}
+
+export interface StartupPayload {
+  userId: string;
+  organizationId: string | null;
+  channel: Omit<Channel, 'unreadCount'> | null;
 }
 
 export interface BootstrapPayload {

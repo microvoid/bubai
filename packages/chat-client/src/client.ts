@@ -18,6 +18,7 @@ import type {
   MessageCardStatus,
   Participant,
   ServerWsEvent,
+  StartupPayload,
   ThreadPayload,
   WsConnectionState,
 } from './types';
@@ -140,6 +141,14 @@ export class BubaiClient {
 
   getInstance(): Promise<InstanceInfo> {
     return this.requestJson<InstanceInfo>('/api/instance');
+  }
+
+  getStartup(channelId?: string, userId?: string): Promise<StartupPayload> {
+    const params = new URLSearchParams();
+    if (channelId) params.set('channelId', channelId);
+    if (userId) params.set('userId', userId);
+    const qs = params.toString();
+    return this.requestJson(`/api/startup${qs ? `?${qs}` : ''}`);
   }
 
   bootstrap(userId: string): Promise<BootstrapPayload> {

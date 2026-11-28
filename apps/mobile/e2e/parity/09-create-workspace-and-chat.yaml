@@ -129,6 +129,14 @@ appId: com.bubai.app.dev
 - extendedWaitUntil:
     visible: ".*移除附件.*"
     timeout: 20000
+- runFlow:
+    when:
+      platform: Android
+      visible: "!, Open debugger to view warnings."
+    commands:
+      - tapOn:
+          text: "!, Open debugger to view warnings."
+          point: "95%,50%"
 - tapOn:
     id: "send-message"
 - extendedWaitUntil:

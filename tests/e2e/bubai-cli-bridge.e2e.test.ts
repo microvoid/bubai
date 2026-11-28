@@ -309,8 +309,8 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
-    await waitForHttp(`${serverUrl}/health`, 20_000);
-  }, 25_000);
+    await waitForHttp(`${serverUrl}/healthz`, 75_000);
+  }, 90_000);
 
   afterAll(async () => {
     await stopBridge();

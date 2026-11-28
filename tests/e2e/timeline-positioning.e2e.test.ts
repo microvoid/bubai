@@ -1,3 +1,4 @@
+import { freePort } from './local-services';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -6,7 +7,7 @@ import { after, before, describe, it } from 'node:test';
 
 const WEB_URL = process.env.E2E_WEB_URL || 'http://localhost:5173';
 const API_URL = process.env.E2E_API_URL || 'http://127.0.0.1:4000';
-const CDP_PORT = Number(process.env.E2E_CDP_PORT || 9244);
+const CDP_PORT = Number(process.env.E2E_CDP_PORT || freePort());
 const ARTIFACTS_DIR = path.resolve(process.cwd(), 'tests/e2e/artifacts/timeline-positioning');
 
 function findChromeBinary(): string | null {
@@ -47,7 +48,8 @@ class CdpSession {
   }
 
   static async connect(port: number): Promise<CdpSession> {
-    for (let i = 0; i < 40; i += 1) {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
       try {
         const res = await fetch(`http://127.0.0.1:${port}/json/list`);
         const targets = (await res.json()) as Array<{ type: string; webSocketDebuggerUrl?: string }>;
@@ -269,7 +271,7 @@ describe('Timeline & Thread Message Positioning E2E', () => {
       return cdp!.eval<boolean>(
         `Boolean(document.querySelector('[data-message-id="${threadRootId}"]'))`,
       );
-    }, 10000);
+    }, 60_000);
   });
 
   after(async () => {

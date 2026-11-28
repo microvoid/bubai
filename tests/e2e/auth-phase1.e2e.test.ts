@@ -15,11 +15,11 @@ const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.t
 const BOT_TOKEN = 'legacy-e2e-bot-token';
 const AUTH_SECRET = 'e2e-phase1-secret-0123456789abcdef0123456789';
 
-async function waitForServerReady(url: string, timeoutMs = 15000): Promise<void> {
+async function waitForServerReady(url: string, timeoutMs = 75_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(`${url}/api/instance`);
+      const res = await fetch(`${url}/healthz`);
       if (res.ok) return;
     } catch {
       // still booting

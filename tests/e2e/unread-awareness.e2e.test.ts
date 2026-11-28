@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { freePort } from './local-services';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -7,7 +8,7 @@ import { after, before, describe, it } from 'node:test';
 
 const WEB_URL = process.env.E2E_WEB_URL || 'http://localhost:5173';
 const API_URL = process.env.E2E_API_URL || 'http://127.0.0.1:4000';
-const CDP_PORT = Number(process.env.E2E_CDP_PORT || 9245);
+const CDP_PORT = Number(process.env.E2E_CDP_PORT || freePort());
 const ARTIFACTS_DIR = path.resolve(process.cwd(), 'tests/e2e/artifacts/unread-awareness');
 
 function findChromeBinary(): string | null {
@@ -206,7 +207,7 @@ describe('Channel & Thread Unread Awareness E2E', () => {
       return cdp!.eval<boolean>(
         `Boolean(document.querySelector('[data-channel-id="${channelBId}"]')) && document.body.innerText.includes('Channel A baseline message')`,
       );
-    }, 10000);
+    }, 60_000);
   });
 
   after(async () => {

@@ -2854,7 +2854,7 @@ app.post('/api/channels', async (c) => {
     throw err;
   }
 
-  const dto = { ...channelMetadata(created), unreadCount: 0 };
+  const dto = { ...channelMetadata(created), unreadCount: 0, lastMessageAt: null };
   await broadcastChannel({ type: 'channel.created', payload: dto }, created);
   return c.json({ channel: dto }, 201);
 });
@@ -4352,6 +4352,7 @@ setInterval(() => {
 
 Bun.serve<WsClientData>({
   port: PORT,
+  hostname: process.env.BUBAI_BIND_HOST || undefined,
   async fetch(req, server) {
     const url = new URL(req.url);
     if (url.pathname === '/ws/bot') {

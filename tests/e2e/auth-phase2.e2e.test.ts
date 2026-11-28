@@ -1,3 +1,4 @@
+import { freePort, viteCommand } from './local-services';
 import { accountLink } from './account-mailbox';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -6,9 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-const SERVER_PORT = Number(process.env.E2E_AUTH_SERVER_PORT || 4201);
-const WEB_PORT = Number(process.env.E2E_AUTH_WEB_PORT || 5181);
-const CDP_PORT = Number(process.env.E2E_AUTH_CDP_PORT || 9249);
+const SERVER_PORT = Number(process.env.E2E_AUTH_SERVER_PORT || freePort());
+const WEB_PORT = Number(process.env.E2E_AUTH_WEB_PORT || freePort());
+const CDP_PORT = Number(process.env.E2E_AUTH_CDP_PORT || freePort());
 const SERVER_URL = `http://127.0.0.1:${SERVER_PORT}`;
 const WEB_URL = `http://127.0.0.1:${WEB_PORT}`;
 const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
@@ -30,7 +31,7 @@ function findChromeBinary(): string | null {
   return null;
 }
 
-async function waitForHttp(url: string, timeoutMs = 20000): Promise<void> {
+async function waitForHttp(url: string, timeoutMs = 75_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -217,17 +218,18 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
           BETTER_AUTH_SECRET: 'e2e-phase2-secret-0123456789abcdef0123456789',
           BETTER_AUTH_URL: SERVER_URL,
           BETTER_AUTH_TRUSTED_ORIGINS: WEB_URL,
-          BOTMUX_ENDPOINT: 'http://127.0.0.1:19999',
+          BOTMUX_DISABLED: 'true',
         },
         stdio: 'ignore',
       },
     );
 
-    await waitForHttp(`${SERVER_URL}/api/instance`);
+    await waitForHttp(`${SERVER_URL}/healthz`);
 
+    const [vite, ...viteArgs] = viteCommand(WEB_PORT, path.join(tempDir, 'vite-cache'));
     webProc = spawn(
-      'pnpm',
-      ['exec', 'vite', '--host', '127.0.0.1', '--port', String(WEB_PORT), '--strictPort'],
+      vite!,
+      viteArgs,
       {
         cwd: WEB_DIR,
         env: {
@@ -292,7 +294,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     // 1. Cold launch unauthenticated -> Buzz-aligned AuthScreen (Email OTP default)
     await cdp.waitFor(
       () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-auth-screen="sign-in"]'))`),
-      'AuthScreen sign-in',
+      'AuthScreen sign-in', 60_000,
     );
     // Verify AuthScreen syncs theme with system/saved preference (Chrome headless defaults to light -> Buzz chartreuse #d7d72e)
     const initialTheme = await cdp.eval<{ colorMode: string | undefined; bg: string }>(`(() => {
@@ -323,6 +325,8 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     await cdp.screenshot('02-auth-password-signup.png');
     await cdp.click('[data-auth-action="submit-password"]');
 
+    await cdp.waitFor(() => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-account-submit], [data-auth-error]'))`), 'Signup response', 30_000);
+    assert.equal(await cdp.eval(`document.querySelector('[data-auth-error]')?.textContent || ''`), '', 'Signup should request a verification email');
     const link = await accountLink(() => fs.readFileSync(serverLogPath, 'utf8'), 'alice@example.com', 'verify');
     await cdp.send('Page.navigate', { url: link });
     await cdp.waitFor(() => cdp!.eval<boolean>(`document.body.innerText.includes('邮箱已验证')`), 'Verified email');

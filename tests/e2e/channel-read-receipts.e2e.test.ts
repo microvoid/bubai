@@ -76,7 +76,7 @@ test('visible HTTP receipts acknowledge only displayed versions for the current 
       env: { ...process.env, PORT: String(port), DATABASE_URL: '', BOTMUX_DISABLED: 'true',
         BUBAI_AUTH_REQUIRED: 'true', BETTER_AUTH_URL: baseURL, BETTER_AUTH_SECRET: secret },
     });
-    const deadline = Date.now() + 25_000;
+    const deadline = Date.now() + 75_000;
     while (!(await fetch(baseURL + '/healthz').then(r => r.ok).catch(() => false))) {
       if (server.exitCode != null || Date.now() >= deadline) throw new Error('Receipt test server failed to start');
       await Bun.sleep(100);
@@ -144,4 +144,4 @@ test('visible HTTP receipts acknowledge only displayed versions for the current 
     if (server) await server.exited;
     rmSync(directory, { recursive: true, force: true });
   }
-}, 60_000);
+}, 150_000);

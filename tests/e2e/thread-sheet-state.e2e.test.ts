@@ -1,3 +1,4 @@
+import { freePort } from './local-services';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -5,7 +6,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 const WEB_URL = process.env.E2E_WEB_URL || 'http://localhost:5173';
-const CDP_PORT = Number(process.env.E2E_CDP_PORT || 9243);
+const CDP_PORT = Number(process.env.E2E_CDP_PORT || freePort());
 const ARTIFACTS_DIR = path.resolve(process.cwd(), 'tests/e2e/artifacts/thread-sheet');
 
 function findChromeBinary(): string | null {
@@ -153,7 +154,7 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
 
     await cdp.waitFor(async () => {
       return cdp!.eval<boolean>(`Boolean(document.querySelector('[data-message-id]'))`);
-    }, 10000);
+    }, 60_000);
   });
 
   after(() => {

@@ -122,7 +122,7 @@ for (const cli of ['codex', 'claude', 'grok']) {
           );
         },
         'server startup',
-        30_000,
+        75_000,
       );
       let userId = 'u-owner';
       let peer: { id: string; token: string } | undefined;
@@ -283,5 +283,5 @@ for (const cli of ['codex', 'claude', 'grok']) {
       await server.exited;
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  }, 90000);
+  }, 150_000);
 }

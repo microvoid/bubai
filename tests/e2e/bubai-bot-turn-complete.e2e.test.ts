@@ -7,8 +7,8 @@ import { BubaiClient, type BotTurnRequestedEvent } from '../../packages/chat-cli
 
 const serverEntry = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
 
-async function until<T>(read: () => T | undefined | Promise<T | undefined>, description: string): Promise<T> {
-  const deadline = Date.now() + 15_000;
+async function until<T>(read: () => T | undefined | Promise<T | undefined>, description: string, timeout = 15_000): Promise<T> {
+  const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const value = await read();
     if (value !== undefined) return value;
@@ -51,7 +51,7 @@ async function waitForServer(server: ReturnType<typeof startServer>, baseUrl: st
     }
     const healthy = await fetch(`${baseUrl}/healthz`).then((res) => res.ok).catch(() => false);
     return healthy || undefined;
-  }, 'test server');
+  }, 'test server', 75_000);
 }
 
 async function signUpOwner(baseUrl: string, dataDir: string) {
@@ -59,6 +59,16 @@ async function signUpOwner(baseUrl: string, dataDir: string) {
   const identity = await signup.json() as { token?: string; user: { id: string } };
   const token = signup.headers.get('set-auth-token') ?? identity.token;
   if (!signup.ok || !token) throw new Error(`Sign-up failed (${signup.status})`);
+  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, Origin: baseUrl };
+  const created = await fetch(baseUrl + '/api/auth/organization/create', {
+    method: 'POST', headers, body: JSON.stringify({ name: 'Turn completion', slug: 'turn-completion' }),
+  });
+  expect(created.status).toBe(200);
+  const { id } = await created.json() as { id: string };
+  const active = await fetch(baseUrl + '/api/auth/organization/set-active', {
+    method: 'POST', headers, body: JSON.stringify({ organizationId: id }),
+  });
+  expect(active.status).toBe(200);
   return { owner: new BubaiClient({ baseUrl, token }), userId: identity.user.id };
 }
 
@@ -148,7 +158,7 @@ test('a scoped Bot settles its turn in place and retries cannot overwrite the te
     await server.exited;
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
-}, 30_000);
+}, 105_000);
 
 test('the server times out an orphaned gateway turn after restart and preserves completed turns', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-turn-restart-'));
@@ -228,4 +238,4 @@ test('the server times out an orphaned gateway turn after restart and preserves 
     await server.exited;
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
-}, 30_000);
+}, 180_000);

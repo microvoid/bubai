@@ -1,3 +1,4 @@
+import { freePort, viteCommand } from './local-services';
 // Run with BUBAI_LIVE_RELAY=1 bun test tests/e2e/live-agent-relay.e2e.test.ts
 import { expect, test } from 'bun:test';
 import { registerTestUser } from './account-mailbox';
@@ -9,15 +10,11 @@ import path from 'node:path';
 import { CdpSession, findChromeBinary } from './browser-cdp';
 
 const root = path.resolve(import.meta.dir, '../..');
-function freePort() {
-  const socket = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
-  const port = socket.port;
-  socket.stop();
-  return port;
-}
 
-async function ready(url: string) {
-  for (let i = 0; i < 150; i++) {
+async function ready(url: string, child: ReturnType<typeof Bun.spawn>) {
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    if (child.exitCode != null) throw new Error('Service exited with code ' + child.exitCode + ': ' + url);
     if (await fetch(url).then(r => r.ok).catch(() => false)) return;
     await Bun.sleep(200);
   }
@@ -44,7 +41,7 @@ async function runBrowserTurn(mode: Mode) {
         BETTER_AUTH_TRUSTED_ORIGINS: web, BUBAI_MAX_AGENT_MENTION_HOPS: '2' },
       stdout: Bun.file(path.join(dir, 'server.log')), stderr: 'inherit',
     }));
-    await ready(api + '/healthz');
+    await ready(api + '/healthz', processes[0]!);
     const signedIn = await registerTestUser(api, 'relay@example.test', 'Relay Tester', 'Relay-Test-Password-42',
       () => readFileSync(path.join(dir, 'server.log'), 'utf8'));
     expect(signedIn.ok).toBe(true);
@@ -79,10 +76,10 @@ async function runBrowserTurn(mode: Mode) {
       expect(a.id).not.toBe(b.id);
       for (const bot of [a, b]) await post('/api/channels/' + channel.id + '/members', { agentId: bot.id });
     }
-    processes.push(Bun.spawn(['node', 'node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(webPort), '--strictPort'], {
+    processes.push(Bun.spawn(viteCommand(webPort, path.join(dir, 'vite-cache')), {
       cwd: path.join(root, 'apps/web'), env: { ...process.env, VITE_SERVER_URL: api }, stdout: 'ignore', stderr: 'inherit',
     }));
-    await ready(web);
+    await ready(web, processes.at(-1)!);
     const chrome = findChromeBinary();
     if (!chrome) throw new Error('Set CHROME_PATH for the live browser test');
     processes.push(Bun.spawn([chrome, '--headless=new', '--disable-gpu', '--no-first-run', '--no-sandbox',

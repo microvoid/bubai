@@ -136,13 +136,14 @@ test('mobile roster, mentions, thread activity and file messages use the same se
     adapterType: 'gateway',
   });
   const events: ServerWsEvent[] = [];
+  let connected = false;
   const socket = client.connectWebSocket({
     userId,
-    heartbeatMs: 150,
+    onStateChange: state => { connected = state === 'open'; },
     onEvent: (event) => events.push(event),
   });
   try {
-    await until(() => events.some((event) => event.type === 'pong'));
+    await until(() => connected);
     await client.upsertChannelMember(channel.id, { agentId: agent.id });
     await until(() =>
       events.some(

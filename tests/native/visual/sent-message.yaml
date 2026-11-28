@@ -11,7 +11,9 @@ appId: com.bubai.app.dev
 - tapOn: "(?s).*条回复.*"
 - tapOn:
     id: message-input
-- inputText: "Looks good on mobile."
+- eraseText
+- evalScript: ${output.sent = "Looks good on mobile " + Date.now()}
+- inputText: "${output.sent}"
 - tapOn:
     id: send-message
 - assertVisible: "已发送.*"
@@ -25,22 +27,42 @@ appId: com.bubai.app.dev
     file: ../open-app-link.yaml
     env:
       LINK: "bubai://thread/${output.discussion}/${output.root}"
-- assertVisible: ".*Looks good on mobile.*"
+- scrollUntilVisible:
+    element: "${output.sent}"
+    centerElement: true
+    direction: DOWN
 - waitForAnimationToEnd
 - takeScreenshot: 04-sent
-- longPressOn: "Looks good on mobile.*"
+- longPressOn: "${output.sent}"
 - tapOn:
     id: message-action-edit
 - tapOn:
     id: message-input
 - eraseText
-- inputText: "Reviewed on mobile."
+- evalScript: ${output.edited = "Reviewed on mobile " + Date.now()}
+- inputText: "${output.edited}"
 - tapOn:
     id: send-message
-- assertVisible: "Reviewed on mobile.*"
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: workspace-more
+    timeout: 20000
+- runFlow:
+    file: ../open-app-link.yaml
+    env:
+      LINK: "bubai://thread/${output.discussion}/${output.root}"
+- scrollUntilVisible:
+    element: "${output.edited}"
+    centerElement: true
+    direction: DOWN
 - waitForAnimationToEnd
 - takeScreenshot: 06-edited
-- longPressOn: "Reviewed on mobile.*"
+- longPressOn: "${output.edited}"
 - tapOn:
     id: message-action-delete
 - tapOn: "删除"
+- extendedWaitUntil:
+    notVisible: "${output.edited}.*"
+    timeout: 15000

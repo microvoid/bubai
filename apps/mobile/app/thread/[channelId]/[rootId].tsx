@@ -57,11 +57,12 @@ export default function ThreadScreen() {
   const setRoot=useCallback((fn:(prev:LocalMessage)=>LocalMessage)=>update(prev=>prev.map(m=>m.id===rootId?fn(m):m)),[update,rootId]);
   const setReplies=useCallback((fn:(prev:LocalMessage[])=>LocalMessage[])=>update(prev=>[...prev.filter(m=>m.id===rootId),...fn(prev.filter(m=>m.id!==rootId))]),[update,rootId]);
   const [loading, setLoading] = useState(true);
+  const revealNextReply = useRef(false);
   const {draft, setDraft, editing, startEdit, cancelEdit, uploading, retry, send: handleSendReply, attach, react: handleToggleReaction} =
     useMessageActions(channelId, rootId, update, snapshot, (id, changes) => {
       if (id === rootId) setRoot(prev => prev ? {...prev, ...changes} : prev);
       setReplies(prev => prev.map(m => m.id === id ? {...m, ...changes} : m));
-    });
+    }, () => { revealNextReply.current = true; });
   const [actionMessage, setActionMessage] = useState<ChatMessage | null>(null);
 
   const loaded = useRef(false);
@@ -147,6 +148,12 @@ export default function ThreadScreen() {
             keyboardDismissMode="interactive"
             data={allItems}
             {...scroll}
+            onContentSizeChange={() => {
+              if (revealNextReply.current) {
+                revealNextReply.current = false;
+                scroll.ref.current?.scrollToEnd({ animated: false });
+              }
+            }}
 
             keyExtractor={(item) => item.id}
             contentContainerStyle={{ paddingBottom: 12 }}

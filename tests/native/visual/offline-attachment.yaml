@@ -35,14 +35,17 @@ appId: com.bubai.app.dev
       platform: iOS
     commands:
       - tapOn: 照片
-      - waitForAnimationToEnd
       - tapOn:
-          text: ".*(Photo|照片).*"
-          optional: true
-      - tapOn:
-          point: "16%,23%"
+          id: "PXGGridLayout-Info"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            text: "Add|添加|Done|完成"
+            enabled: true
+          timeout: 10000
       - tapOn:
           text: "Add|添加|Done|完成"
+          enabled: true
 - extendedWaitUntil:
     visible: "等待网络 · 恢复后自动发送"
     timeout: 20000

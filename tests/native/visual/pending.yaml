@@ -5,16 +5,18 @@ appId: com.bubai.app.dev
     file: ../open-workspace.yaml
     env:
       OPEN_SERVER: "${FAULT_SERVER}"
-- tapOn:
-    id: section-all-team
-    optional: true
-- tapOn:
-    id: channel-row-native-discussion
-- tapOn: "(?s).*条回复.*"
+- runScript: create-interaction-room.js
+- runScript: seed-thread-history.js
+- runFlow:
+    file: ../open-app-link.yaml
+    env:
+      LINK: "bubai://thread/${output.discussion}/${output.root}"
+- assertVisible: "Interaction check.*"
 - tapOn:
     id: message-input
 - eraseText
-- inputText: "Checking this reply."
+- evalScript: ${output.pendingReply = "Checking reply " + Date.now()}
+- inputText: "${output.pendingReply}"
 - runScript:
     file: ../session-mode.js
     env:
@@ -25,12 +27,17 @@ appId: com.bubai.app.dev
 - assertVisible: "正在发送…"
 - takeScreenshot: 07-pending
 - runScript:
+    file: check-thread-receipt.js
+    env:
+      EXPECTED: "0"
+- runScript:
     file: ../session-mode.js
     env:
       TARGET: "${FAULT_SERVER}"
       MODE: normal
 - assertVisible: "已发送.*"
-- longPressOn: "Checking this reply.*"
-- tapOn:
-    id: message-action-delete
-- tapOn: "删除"
+- assertVisible: "${output.pendingReply}.*"
+- runScript:
+    file: check-thread-receipt.js
+    env:
+      EXPECTED: "1"

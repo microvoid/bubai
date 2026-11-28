@@ -12,6 +12,7 @@ export function useMessageActions(
   update: (fn: (rows: LocalMessage[]) => LocalMessage[]) => void,
   snapshot: () => LocalMessage[],
   patch: (id: string, changes: Partial<ChatMessage>) => void,
+  onEnqueued?: () => void,
 ) {
   const { client, serverUrl, activeOrgId, currentUserId, sendWsMessage } =
     useBubai();
@@ -52,6 +53,7 @@ export function useMessageActions(
       createdAt: Date.now(),
       delivery: 'sending',
     };
+    if (!retryId) onEnqueued?.();
     update((rows) =>
       rows.some((r) => r.id === id)
         ? rows.map((r) => (r.id === id ? { ...r, delivery: 'sending' } : r))

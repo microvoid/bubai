@@ -124,6 +124,7 @@ for (const cli of ['codex', 'claude', 'grok']) {
         30_000,
       );
       let userId = 'u-owner';
+      let peer: { id: string; token: string } | undefined;
       if (cli === 'grok') {
         const res = await registerTestUser(serverUrl, 'owner@example.test', 'Grok Owner', 'fixture-password-123',
           () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'));
@@ -136,13 +137,24 @@ for (const cli of ['codex', 'claude', 'grok']) {
           method: 'POST', headers, body: JSON.stringify({ name: 'Fixture', slug: 'fixture' }),
         });
         expect(org.ok).toBe(true);
-        const active = await fetch(serverUrl + '/api/auth/organization/set-active', {
-          method: 'POST', headers, body: JSON.stringify({ organizationId: (await org.json()).id }),
+        const organizationId = (await org.json()).id;
+        const authPost = (route: string, token: string, body: object) => fetch(serverUrl + '/api/auth/organization/' + route, {
+          method: 'POST', headers: { ...headers, Authorization: 'Bearer ' + token }, body: JSON.stringify(body),
         });
-        expect(active.ok).toBe(true);
+        expect((await authPost('set-active', env.BUBAI_TOKEN, { organizationId })).ok).toBe(true);
+        const email = 'channel-peer@example.test';
+        const signedIn = await registerTestUser(serverUrl, email, 'Channel Peer', 'fixture-peer-password',
+          () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'));
+        expect(signedIn.ok).toBe(true);
+        peer = { id: (await signedIn.json()).user.id, token: signedIn.headers.get('set-auth-token')! };
+        const invitation = await authPost('invite-member', env.BUBAI_TOKEN, { organizationId, email, role: 'member' });
+        expect(invitation.ok).toBe(true);
+        expect((await authPost('accept-invitation', peer.token, { invitationId: (await invitation.json()).id })).ok).toBe(true);
+        expect((await authPost('set-active', peer.token, { organizationId })).ok).toBe(true);
       }
       const { channel } = await sdk.createChannel({ name: 'direct-room', userId });
-      const start = ['--channel', channel.id, '--turn-timeout-ms', '4000'];
+      if (peer) await sdk.upsertChannelMember(channel.id, { userId: peer.id });
+      const start = ['--channel', channel.id, '--turn-timeout-ms', cli === 'grok' ? '6500' : '4000'];
       await bub('start', '--cli', cli, '--cwd', dir, '--name', 'LocalTest', ...start);
       const status = async () => JSON.parse(await bub('status', '--json')).bridge;
       expect((await status()).mode).toBe('direct');
@@ -201,6 +213,22 @@ for (const cli of ['codex', 'claude', 'grok']) {
           }, 'permission card');
           expect(ask.questions[0].question).toContain('printf approval-fixture');
           expect(fs.existsSync(marker)).toBe(false);
+          if (key === 'allow_once') {
+            const peerHeaders = { Authorization: 'Bearer ' + peer!.token, 'Content-Type': 'application/json' };
+            const roster = await (await fetch(serverUrl + '/api/channels/' + channel.id + '/members', { headers: peerHeaders })).json();
+            expect(roster.members.some((member: { userId: string }) => member.userId === peer!.id)).toBe(true);
+            const pending = await fetch(serverUrl + '/api/asks/pending', { headers: peerHeaders });
+            expect(pending.ok).toBe(true);
+            const visible = await pending.json();
+            expect(visible.asks.map((a: { askId: string }) => a.askId)).not.toContain(ask.askId);
+            const spoofed = await fetch(serverUrl + '/api/asks/answer', {
+              method: 'POST', headers: peerHeaders,
+              body: JSON.stringify({ askId: ask.askId, larkAppId: ask.larkAppId,
+                by: userId, permissionOwnerId: userId, selections: [['allow_once']] }),
+            });
+            expect(spoofed.status).toBe(404);
+            expect(fs.existsSync(marker)).toBe(false);
+          }
           await sdk.answerAsk({ askId: ask.askId, larkAppId: ask.larkAppId, selections: [[key]] });
           const result = await card('permission outcome', m => m.id === ask.sessionId && m.card?.status !== 'running');
           if (key === 'allow_once') {

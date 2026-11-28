@@ -148,11 +148,14 @@ export async function clickVisibleElement(
   page: Pick<CdpSession, 'eval' | 'send'> & { waitFor<T>(fn: () => Promise<T | null | undefined | false>): Promise<T> },
   selector: string,
 ): Promise<void> {
-  const point = await page.waitFor(() => page.eval<{ x: number; y: number } | null>(`(() => {
+  const point = await page.waitFor(() => page.eval<{ x: number; y: number } | null>(`(async () => {
     const el = document.querySelector(${JSON.stringify(selector)});
     if (!el || el.disabled) return null;
     el.scrollIntoView({ block: 'nearest' });
+    const before = el.getBoundingClientRect();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const rect = el.getBoundingClientRect();
+    if (Math.abs(rect.top - before.top) > 1 || Math.abs(rect.left - before.left) > 1) return null;
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
     return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;

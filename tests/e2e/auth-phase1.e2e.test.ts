@@ -236,13 +236,17 @@ describe('Phase 1 Auth & Tenant Isolation E2E (isolated server with BUBAI_AUTH_R
       }),
     );
 
-    await new Promise((r) => setTimeout(r, 350));
+    const ownMessage = () => aliceReceived.find(
+      (e) => e.type === 'message.created' && e.payload?.channelId === chA.id,
+    );
+    const deliveryDeadline = Date.now() + 10_000;
+    while (!ownMessage() && Date.now() < deliveryDeadline) await Bun.sleep(40);
+    // Keep observing the other connection after the sender's delivery has been confirmed.
+    await Bun.sleep(350);
     bobWs.close();
     aliceWs.close();
 
-    const aliceMsgEvent = aliceReceived.find(
-      (e) => e.type === 'message.created' && e.payload?.channelId === chA.id,
-    );
+    const aliceMsgEvent = ownMessage();
     assert.ok(aliceMsgEvent, 'Alice should receive her own Org A message.created event');
     assert.equal(
       aliceMsgEvent.payload.senderId,

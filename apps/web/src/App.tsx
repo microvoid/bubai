@@ -1765,6 +1765,14 @@ function Workspace() {
     window.history.replaceState(null, '', nextUrl);
   }, [activeChannelId, currentUserId, workspaceId]);
 
+  const closeThread = useCallback(() => {
+    jumpSequence.current++;
+    setResolvingLink(false);
+    setJumpTarget(null);
+    setActiveThreadRootId(null);
+    setMessageFocus((current) => (current?.reply ? { ...current, reply: undefined } : current));
+  }, []);
+
   useEffect(() => {
     const onHashChange = () => {
       const hashRaw = window.location.hash.replace(/^#/, '');
@@ -1772,12 +1780,13 @@ function Workspace() {
       const hashChannelId = hashParams.get('channel') || '';
       const hashMessageId = hashParams.get('message') || '';
       if (hashMessageId) {
+        const navigation = ++jumpSequence.current;
         void apiFetch(
           `${SERVER_HTTP}/api/messages/${encodeURIComponent(hashMessageId)}?userId=${encodeURIComponent(currentUserIdRef.current)}`,
         )
           .then((r) => (r.ok ? r.json() : null))
           .then((d: { message?: Message } | null) => {
-            if (d?.message) openMessage(d.message);
+            if (d?.message && navigation === jumpSequence.current) openMessage(d.message);
           })
           .catch(() => undefined);
       } else if (hashChannelId && channelsRef.current.some((c) => c.id === hashChannelId)) {
@@ -1831,8 +1840,7 @@ function Workspace() {
             return;
           }
           event.preventDefault();
-          setActiveThreadRootId(null);
-          setMessageFocus((current) => (current?.reply ? { ...current, reply: undefined } : current));
+          closeThread();
         }
       }
     };
@@ -1849,6 +1857,7 @@ function Workspace() {
     selectedAgentProfileId,
     terminalSessionId,
     activeThreadRootId,
+    closeThread,
   ]);
 
   const handleTyping = () => {
@@ -3553,6 +3562,8 @@ function Workspace() {
                     })}
                     onToggleReaction={(id, emoji) => void handleToggleReaction(id, emoji)}
                     onOpenThread={(id, write) => {
+                      jumpSequence.current++;
+                      setJumpTarget(null);
                       const cached = messages.find((m) => m.id === id) ?? null;
                       if (cached) setThreadRoot(cached);
                       if (!write && cached?.unreadReplyCount && cached.firstUnreadReplyId) {
@@ -3562,10 +3573,7 @@ function Workspace() {
                       setActiveThreadRootId(id);
                     }}
                     onOpenReply={openMessage}
-                    onCloseThread={() => {
-                      setActiveThreadRootId(null);
-                      setMessageFocus((current) => (current?.reply ? { ...current, reply: undefined } : current));
-                    }}
+                    onCloseThread={closeThread}
                     onOpenTerminal={openTerminalSession}
                     onOpenMedia={(attachments, selectedId) =>
                       setMediaViewer({ attachments, selectedId })

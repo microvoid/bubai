@@ -1,3 +1,4 @@
+import { clickVisibleElement } from './browser-cdp';
 import { freePort } from './local-services';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -712,16 +713,7 @@ describe('Timeline & Thread Message Positioning E2E', () => {
     }, 8000);
 
     // Close the thread sheet via the Close thread button
-    const closeBtn = await cdp!.waitFor(async () => {
-      return cdp!.eval<{ x: number; y: number } | null>(`(() => {
-        const btn = document.querySelector('button[aria-label="Close thread"]');
-        if (!btn) return null;
-        const r = btn.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0) return null;
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      })()`);
-    }, 5000);
-    await cdp!.clickAt(closeBtn.x, closeBtn.y);
+    await clickVisibleElement(cdp!, 'button[aria-label="Close thread"]');
 
     await cdp!.waitFor(async () => {
       return cdp!.eval<boolean>(`!document.querySelector('[data-thread-rows]')`);

@@ -83,13 +83,20 @@ export function channelApi(authRequired = false) {
         }
         return json({ error: 'Not found' }, 404);
       }
+      const thread = pathname.match(/^\/api\/channels\/([^/]+)\/threads\/([^/]+)$/);
+      if (thread) {
+        const rows = data.get(thread[1]) ?? [];
+        const root = rows.find(row => row.id === thread[2]);
+        if (!root || denied.has(thread[1])) return json({ error: 'Not found' }, 404);
+        return json({ root, replies: rows.filter(row => row.threadId === root.id) });
+      }
       const [, channel, resource] = pathname.match(/^\/api\/channels\/([^/]+)\/(messages|members|pins|read|read-visible)$/) || [];
       if (channel && denied.has(channel)) return json({ error: 'Not found' }, 404);
       if (resource === 'messages') {
         const before = searchParams.get('before');
         const limit = Number(searchParams.get('limit') || 50);
         requests.push({ channel, before });
-        const all = (data.get(channel) || []).filter(row => !before || row.createdAt < Number(before));
+        const all = (data.get(channel) || []).filter(row => !row.threadId && (!before || row.createdAt < Number(before)));
         const rows = all.slice(-limit);
         const hasMore = all.length > limit;
         // Snapshot at request time, exactly as a slow HTTP response can lag live events.

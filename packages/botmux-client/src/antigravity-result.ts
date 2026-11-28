@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { BotmuxSession } from './index.js';
+import { matchesBotmuxHeadlessRequest, type BotmuxHeadlessTurn } from './headless-request.js';
 
 const CONVERSATION_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const CLOCK_SKEW_MS = 2_000;
@@ -13,17 +14,11 @@ const TASK_TOOLS = new Set(['manage_task', 'schedule']);
 const INTERRUPTED = /^(?:USER_)?(?:INTERRUPTED|CANCELLED|CANCELED|ABORTED)$/;
 const REQUEST_OPEN = '<USER_REQUEST>';
 const REQUEST_CLOSE = '\n</USER_REQUEST>';
-const HEADLESS_OPEN = '\n<botmux_headless_request>\n```json\n';
-const HEADLESS_CLOSE = '\n```\n</botmux_headless_request>\n</user_message>';
 const LOCAL_BOTMUX_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const LOCAL_BOTMUX_BACKENDS = new Set(['pty', 'tmux', 'herdr', 'zellij', 'zmx']);
 
-interface ResultLookup {
-  triggerId: string;
-  botId: string;
-  channelId: string;
+interface ResultLookup extends BotmuxHeadlessTurn {
   createdAt: Date;
-  placeholderMessageId?: string;
   brainDir?: string;
 }
 
@@ -70,28 +65,7 @@ function requestTimestamp(step: TranscriptStep, lookup: ResultLookup, earliest: 
   const closeAt = content.lastIndexOf(REQUEST_CLOSE);
   if (closeAt < 0) return undefined;
   const requestText = content.slice(REQUEST_OPEN.length, closeAt);
-  const openAt = requestText.lastIndexOf(HEADLESS_OPEN);
-  if (openAt < 0 || !requestText.endsWith(HEADLESS_CLOSE)) return undefined;
-
-  try {
-    const request = JSON.parse(requestText.slice(openAt + HEADLESS_OPEN.length, -HEADLESS_CLOSE.length));
-    const conversation = request?.envelope?.payload?.conversation;
-    if (
-      request?.triggerId === lookup.triggerId &&
-      request.source?.type === 'headless' &&
-      request.source?.connectorId === 'buzz-botmux' &&
-      request.envelope?.format === 'json' &&
-      request.envelope.trusted === false &&
-      request.options?.asyncReturnSessionId === true &&
-      conversation?.channel?.id === lookup.channelId &&
-      conversation.outboundApi?.channelId === lookup.channelId &&
-      conversation.outboundApi?.botId === lookup.botId &&
-      (lookup.placeholderMessageId === undefined ||
-        conversation.outboundApi?.placeholderMessageId === lookup.placeholderMessageId)
-    ) return timestamp;
-  } catch {
-    // Only a well-formed Botmux headless request can bind a result.
-  }
+  if (matchesBotmuxHeadlessRequest(requestText, lookup)) return timestamp;
 }
 
 function readOutcome(

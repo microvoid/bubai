@@ -163,19 +163,21 @@ async function collectRecentRollouts(dir: string, earliest: number, depth = 0): 
   return results;
 }
 
+export async function listRecentCodexRollouts(createdAt: Date, root = join(homedir(), '.codex', 'sessions')) {
+  const earliest = createdAt.getTime() - CLOCK_SKEW_MS;
+  if (!Number.isFinite(earliest)) return [];
+  return (await collectRecentRollouts(root, earliest))
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .slice(0, MAX_RECENT_FILES);
+}
+
 export const codexProgressAdapter: TurnProgressAdapter = {
   id: 'codex',
   supports(cliId?: string) {
     return cliId === 'codex' || cliId === 'codex-app';
   },
   async readProgress(query: TurnProgressQuery) {
-    const root = query.roots?.codex ?? join(homedir(), '.codex', 'sessions');
-    const earliest = query.createdAt.getTime() - CLOCK_SKEW_MS;
-    if (!Number.isFinite(earliest)) return undefined;
-
-    const files = (await collectRecentRollouts(root, earliest))
-      .sort((a, b) => b.mtimeMs - a.mtimeMs)
-      .slice(0, MAX_RECENT_FILES);
+    const files = await listRecentCodexRollouts(query.createdAt, query.roots?.codex);
 
     for (const file of files) {
       try {

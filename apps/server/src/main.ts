@@ -38,7 +38,9 @@ import {
   type MessageCardData,
 } from '@buzz-botmux/db';
 import {
+  describeBotmuxTurnFailure,
   finalizeProgressSnapshot,
+  formatLegacyBotmuxTurnFailure,
   isIdleLocalAntigravitySession,
   isLocalBotmuxEndpoint,
   normalizeProgressSnapshot,
@@ -866,6 +868,15 @@ function formatMessageRow(
   reactions: ReactionGroup[] = [],
   pinned = false
 ) {
+  let { content, card } = m;
+  if (m.senderAgentId && card?.status === 'failed') {
+    content = formatLegacyBotmuxTurnFailure(content);
+    if (card.summary !== undefined) {
+      const summary = card.summary === m.content ? content : formatLegacyBotmuxTurnFailure(card.summary);
+      if (summary !== card.summary) card = { ...card, summary };
+    }
+  }
+
   return {
     id: m.id,
     channelId: m.channelId,
@@ -873,8 +884,8 @@ function formatMessageRow(
     replyToId: m.replyToId || undefined,
     senderId: m.senderAgentId || m.senderUserId || 'u-owner',
     senderRole: m.senderAgentId ? ('agent' as const) : ('human' as const),
-    content: m.content,
-    card: m.card || undefined,
+    content,
+    card: card || undefined,
     attachments: m.attachments || undefined,
     botmuxSessionId: m.botmuxSessionId || undefined,
     adapterMeta: m.adapterMeta || undefined,
@@ -1359,10 +1370,18 @@ async function reconcileBotmuxTurn(
     content = result.output?.content?.trim() || '';
     status = 'interrupted';
     settled = true;
-  } else if (
-    result?.state === 'failed' ||
-    (result?.state === 'not_found' && age >= BOTMUX_RESULT_GRACE_MS)
-  ) {
+  } else if (result?.state === 'failed') {
+    const readsLocalCodex = isLocalBotmux && (bot?.cliId === 'codex' || bot?.cliId === 'codex-app');
+    content = await describeBotmuxTurnFailure(result, readsLocalCodex ? {
+      triggerId,
+      botId,
+      channelId,
+      placeholderMessageId: row.id,
+      createdAt: row.createdAt,
+    } : undefined);
+    status = 'failed';
+    settled = true;
+  } else if (result?.state === 'not_found' && age >= BOTMUX_RESULT_GRACE_MS) {
     content = result.error || '未能获取本轮回复';
     status = 'failed';
     settled = true;

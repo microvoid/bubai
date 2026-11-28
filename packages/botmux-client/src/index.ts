@@ -6,6 +6,7 @@ import type { TriggerRequest, TriggerResponse } from './trigger-types.js';
 export * from './antigravity-result.js';
 export * from './trigger-types.js';
 export * from './progress/index.js';
+export * from './turn-failure.js';
 
 const execFileAsync = promisify(execFile);
 

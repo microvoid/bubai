@@ -3,12 +3,14 @@ import type { GatewayOptions, TurnContext } from './bridge-provider';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   BotmuxClient,
+  describeBotmuxTurnFailure,
   isIdleLocalAntigravitySession,
   isLocalBotmuxEndpoint,
   readAntigravityTurnOutcome,
   readTurnProgress,
   type BotmuxBot,
   type BotmuxSession,
+  type LocalCodexTurn,
   type TriggerResponse,
 } from '@buzz-botmux/botmux-client';
 import {
@@ -43,12 +45,15 @@ function pollStartTime(turn: Extract<PendingTurn, { stage: 'poll' }>): number {
   return turn.createdAt ?? Math.min(turn.acceptedAt, (turn.deadline ?? Infinity) - LEGACY_TURN_DURATION_MS);
 }
 
-function terminalResult(result: TriggerResponse): TurnCompletion | undefined {
+async function terminalResult(result: TriggerResponse, localCodexTurn?: LocalCodexTurn): Promise<TurnCompletion | undefined> {
   if (result.state === 'completed') {
     const content = typeof result.output?.content === 'string' ? result.output.content.trim() : '';
     return { content: content || '（任务已完成，无文本输出）', status: 'completed' };
   }
-  if (result.state === 'failed' || result.state === 'interrupted') {
+  if (result.state === 'failed') {
+    return { content: await describeBotmuxTurnFailure(result, localCodexTurn), status: 'failed' };
+  }
+  if (result.state === 'interrupted') {
     return { content: result.error || `Botmux turn ${result.state}`, status: result.state };
   }
 }
@@ -194,7 +199,8 @@ export async function startBotmuxBridge(options: BotmuxBridgeOptions): Promise<{
           continue;
         }
 
-        const completion = terminalResult(result);
+        const completion = await terminalResult(result);
+        signal.throwIfAborted();
         const sessionId = result.target?.sessionId || result.async?.sessionId || previousSession;
         const triggerId = result.triggerId;
         if (sessionId && triggerId && (result.ok || completion)) {
@@ -260,6 +266,9 @@ export async function startBotmuxBridge(options: BotmuxBridgeOptions): Promise<{
     const createdAt = new Date(pollStartTime(turn));
     const readsLocalTranscript = separator > 0 && localAntigravityBots.has(runtimeBotId);
     const readsLocalProgress = separator > 0 && isLocalBotmux;
+    const localCodexTurn = readsLocalProgress && (bot?.cliId === 'codex' || bot?.cliId === 'codex-app')
+      ? { triggerId, botId: agentId, channelId, placeholderMessageId: messageId, createdAt }
+      : undefined;
     let nextTranscriptCheck = acceptedAt + RESULT_NOT_FOUND_GRACE_MS;
     const syncProgress = async () => {
       if (!readsLocalProgress) return;
@@ -279,7 +288,8 @@ export async function startBotmuxBridge(options: BotmuxBridgeOptions): Promise<{
       signal.throwIfAborted();
       const result = await botmux.pollTriggerResult(sessionId, triggerId, requestSignal(10_000)).catch(() => undefined);
       signal.throwIfAborted();
-      const completion = result && terminalResult(result);
+      const completion = result && await terminalResult(result, localCodexTurn);
+      signal.throwIfAborted();
       if (completion) {
         await syncProgress();
         return { ...completion, adapterMeta };

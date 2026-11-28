@@ -9,6 +9,8 @@ import { openTurnJournal } from './bridge-turn-journal';
 import type { DirectCliAgentConfig } from './config';
 import { openSessions } from './direct-sessions';
 import { executeCli } from './direct-adapters';
+import { grokApprovals } from './direct-adapters/grok-approval';
+import { GrokSessionNotFoundError } from './direct-adapters/grok-interactive';
 
 function promptFor(event: BotTurnRequestedEvent, cli: DirectCliAgentConfig['cliId'], resume: boolean, inputs?: string[]) {
   const { content, attachments } = event.triggerMessage;
@@ -36,8 +38,16 @@ export async function startDirectBridge(
   const scope = normalizeServerUrl(options.serverUrl);
   const journal = openTurnJournal(scope, 'direct');
   const sessions = openSessions();
+  const approvals = grokApprovals();
   return startRuntimeBridge(
-    { ...options, limiter: options.limiter ?? new TurnLimiter(concurrency) },
+    {
+      ...options,
+      limiter: options.limiter ?? new TurnLimiter(concurrency),
+      onDisconnect(ids) {
+        approvals.disconnected(ids);
+        options.onDisconnect?.(ids);
+      },
+    },
     {
       async discoverAgents() {
         return agents.map((agent) => ({
@@ -45,9 +55,11 @@ export async function startDirectBridge(
           name: agent.name,
           cliId: agent.cliId,
           workingDir: agent.workingDir,
-          capabilities: ['progress_steps'],
+          capabilities: agent.cliId === 'grok' && agent.permissionMode === 'workspace-write'
+            ? ['progress_steps', 'interactive_ask'] : ['progress_steps'],
         }));
       },
+      onAskAnswered: approvals.answered,
       prepareTurn(event) {
         return {
           stage: 'direct',
@@ -57,7 +69,8 @@ export async function startDirectBridge(
           deadline: timeoutMs === undefined ? undefined : Date.now() + timeoutMs,
         };
       },
-      async executeTurn({ initial, event, progress, files, signal }) {
+      async executeTurn(ctx) {
+        const { initial, event, progress, files, signal } = ctx;
         if (!event) return { status: 'failed', content: '本地 CLI 进程因重启已中断' };
         const { bindingKey } = initial;
         const agent = agents.find((item) => item.externalId === (event.externalId || event.botId));
@@ -66,15 +79,15 @@ export async function startDirectBridge(
         signal.throwIfAborted();
         const session = sessions.get(bindingKey);
         const invoke = (id?: string) =>
-          executeCli(agent, promptFor(event, agent.cliId, Boolean(id), files?.inputs), id, signal, progress, files);
+          executeCli(agent, promptFor(event, agent.cliId, Boolean(id), files?.inputs), id, signal, progress, files, {
+            requestPermission: (request, askSignal) => approvals.request(ctx, request, askSignal),
+            onSession: (opened) => { if (opened !== id) sessions.set(bindingKey, opened); },
+          });
         const reply = await invoke(session).catch((err) => {
-          if (
-            !session ||
-            !/(no conversation found with session id|(?:session|thread|rollout)[^\n]{0,100}(?:not found|does not exist)|no rollout found for thread)/i.test(
-              err.message,
-            )
-          )
-            throw err;
+          const missing = agent.cliId === 'grok' && agent.permissionMode === 'workspace-write'
+            ? err instanceof GrokSessionNotFoundError
+            : /(no conversation found with session id|(?:session|thread|rollout)[^\n]{0,100}(?:not found|does not exist)|no rollout found for thread)/i.test(err.message);
+          if (!session || !missing) throw err;
           sessions.set(bindingKey);
           return invoke();
         });

@@ -4,10 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { BubaiClient, type ChatMessage } from '../../packages/chat-client/src';
+import { registerTestUser } from './account-mailbox';
 
 const root = path.resolve(import.meta.dir, '../..');
-async function until<T>(fn: () => Promise<T | undefined | false>, label: string) {
-  const deadline = Date.now() + 12_000;
+async function until<T>(fn: () => Promise<T | undefined | false>, label: string, timeout = 12_000) {
+  const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const value = await fn();
     if (value) return value;
@@ -65,7 +66,8 @@ for (const cli of ['codex', 'claude', 'grok']) {
       '--outfile=' + bundle,
     ]);
     const executable = path.join(dir, cli);
-    fs.writeFileSync(executable, fixture, { mode: 0o700 });
+    fs.writeFileSync(executable, cli === 'grok'
+      ? fs.readFileSync(path.join(import.meta.dir, 'fixtures/grok-acp.cjs')) : fixture, { mode: 0o700 });
     const port = 31000 + Math.floor(Math.random() * 10000);
     const serverUrl = `http://127.0.0.1:${port}`;
     const env = {
@@ -83,11 +85,14 @@ for (const cli of ['codex', 'claude', 'grok']) {
         PORT: String(port),
         DATABASE_URL: '',
         BOTMUX_DISABLED: 'true',
-        BUBAI_AUTH_REQUIRED: 'false',
+        BUBAI_AUTH_REQUIRED: String(cli === 'grok'),
+        BETTER_AUTH_URL: serverUrl,
+        BETTER_AUTH_SECRET: 'local-direct-bridge-test-secret-forty-characters',
+        CLOUDFLARE_EMAIL_API_TOKEN: '', EMAIL_FROM: '',
         BUZZ_BOT_TOKEN: 'fixture-token',
       },
-      stdout: 'ignore',
-      stderr: 'ignore',
+      stdout: Bun.file(path.join(dir, 'server.log')),
+      stderr: Bun.file(path.join(dir, 'server.stderr')),
     });
     async function bub(...args: string[]) {
       const invocation = crypto.randomUUID();
@@ -104,18 +109,39 @@ for (const cli of ['codex', 'claude', 'grok']) {
       if (code) throw new Error(err || out);
       return out;
     }
-    const sdk = new BubaiClient({ baseUrl: serverUrl });
+    let sdk = new BubaiClient({ baseUrl: serverUrl });
     let ws: ReturnType<typeof sdk.connectWebSocket> | undefined;
     try {
       await until(
-        () =>
-          fetch(serverUrl + '/health').then(
+        () => {
+          if (server.exitCode !== null) throw new Error(fs.readFileSync(path.join(dir, 'server.stderr'), 'utf8'));
+          return fetch(serverUrl + '/healthz').then(
             (r) => r.ok,
             () => false,
-          ),
+          );
+        },
         'server startup',
+        30_000,
       );
-      const { channel } = await sdk.createChannel({ name: 'direct-room', userId: 'u-owner' });
+      let userId = 'u-owner';
+      if (cli === 'grok') {
+        const res = await registerTestUser(serverUrl, 'owner@example.test', 'Grok Owner', 'fixture-password-123',
+          () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'));
+        expect(res.status).toBe(200);
+        userId = (await res.json()).user.id;
+        env.BUBAI_TOKEN = res.headers.get('set-auth-token')!;
+        sdk = new BubaiClient({ baseUrl: serverUrl, token: env.BUBAI_TOKEN });
+        const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.BUBAI_TOKEN, Origin: serverUrl };
+        const org = await fetch(serverUrl + '/api/auth/organization/create', {
+          method: 'POST', headers, body: JSON.stringify({ name: 'Fixture', slug: 'fixture' }),
+        });
+        expect(org.ok).toBe(true);
+        const active = await fetch(serverUrl + '/api/auth/organization/set-active', {
+          method: 'POST', headers, body: JSON.stringify({ organizationId: (await org.json()).id }),
+        });
+        expect(active.ok).toBe(true);
+      }
+      const { channel } = await sdk.createChannel({ name: 'direct-room', userId });
       const start = ['--channel', channel.id, '--turn-timeout-ms', '4000'];
       await bub('start', '--cli', cli, '--cwd', dir, '--name', 'LocalTest', ...start);
       const status = async () => JSON.parse(await bub('status', '--json')).bridge;
@@ -123,7 +149,7 @@ for (const cli of ['codex', 'claude', 'grok']) {
       expect((await status()).directAgents).toHaveLength(1);
       let open = false;
       ws = sdk.connectWebSocket({
-        userId: 'u-owner',
+        userId,
         onStateChange: (state) => {
           open = state === 'open';
         },
@@ -133,7 +159,7 @@ for (const cli of ['codex', 'claude', 'grok']) {
         ws!.send({
           type: 'message.send',
           payload: {
-            senderId: 'u-owner',
+            senderId: userId,
             channelId: channel.id,
             content: '@LocalTest ' + text,
           },
@@ -161,14 +187,40 @@ for (const cli of ['codex', 'claude', 'grok']) {
       if (cli === 'grok') {
         const first = calls()[0];
         expect(first.prompt).toBe('@LocalTest first');
-        expect(first.args).toContain('--rules');
-        expect(first.args[first.args.indexOf('--rules') + 1]).toContain('$BUBAI_OUTPUT_DIR');
+        expect(first.args).toContain('stdio');
+        expect(first.rules).toContain('$BUBAI_OUTPUT_DIR');
+        expect(calls()[1].session).toBe('session-1');
+        const marker = path.join(dir, 'approved-executions');
+        const headers = { Authorization: 'Bearer ' + env.BUBAI_TOKEN };
+        for (const key of ['reject', 'allow_once']) {
+          const text = 'needs-approval-' + key;
+          send(text);
+          const ask = await until(async () => {
+            const payload = await (await fetch(serverUrl + '/api/asks/pending', { headers })).json();
+            return payload.asks?.find((entry: { permissionOwnerId?: string }) => entry.permissionOwnerId === userId);
+          }, 'permission card');
+          expect(ask.questions[0].question).toContain('printf approval-fixture');
+          expect(fs.existsSync(marker)).toBe(false);
+          await sdk.answerAsk({ askId: ask.askId, larkAppId: ask.larkAppId, selections: [[key]] });
+          const result = await card('permission outcome', m => m.id === ask.sessionId && m.card?.status !== 'running');
+          if (key === 'allow_once') {
+            expect(result.content).toBe('reply @LocalTest ' + text);
+            expect(fs.readFileSync(marker, 'utf8').trim()).toBe('@LocalTest ' + text);
+          } else {
+            expect(result.card?.status).toBe('failed');
+            expect(result.content).toContain('拒绝');
+            expect(fs.existsSync(marker)).toBe(false);
+          }
+        }
+        fs.writeFileSync(path.join(dir, 'expire-on-load'), '');
+      } else {
+        expect(calls()[1].args).toContain('session-1');
       }
-      expect(calls()[1].args).toContain('session-1');
       expect(calls()[1].prompt).toBe('@LocalTest second');
       send('expire');
       await card('recreated session', (m) => m.content === 'reply @LocalTest expire');
-      expect(calls().at(-1).args).not.toContain('session-1');
+      if (cli === 'grok') expect(calls().at(-1).session).toBeUndefined();
+      else expect(calls().at(-1).args).not.toContain('session-1');
       send('fail-me');
       await card('nonzero exit', (m) => m.card?.status === 'failed' && m.content.includes('fixture failure'));
       send('hang-timeout');
@@ -202,5 +254,5 @@ for (const cli of ['codex', 'claude', 'grok']) {
       await server.exited;
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  }, 60000);
+  }, 90000);
 }

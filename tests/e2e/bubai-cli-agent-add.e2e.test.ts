@@ -116,11 +116,7 @@ test.each(['stopped', 'botmux'] as const)(
       expect(await build.exited).toBe(0);
       writeFileSync(
         path.join(dir, 'grok'),
-        [
-          '#!' + Bun.which('node'),
-          "const prompt = require('node:fs').readFileSync(0, 'utf8').trim().split('\\n').at(-1);",
-          "console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Grok received ' + prompt }));",
-        ].join('\n'),
+        readFileSync(path.join(import.meta.dir, 'fixtures/grok-acp.cjs')),
         { mode: 0o700 },
       );
       expect(await status()).toBeNull();
@@ -139,7 +135,7 @@ test.each(['stopped', 'botmux'] as const)(
       expect(grok).toBeDefined();
       sendTurn.get(grok!.id)!('hello');
       const result = await Promise.race([completed.promise, Bun.sleep(10_000).then(() => null)]);
-      expect(result).toMatchObject({ status: 'completed', content: 'Grok received hello' });
+      expect(result).toMatchObject({ status: 'completed', content: 'reply hello' });
       const active = await status();
       expect(active.directAgents).toEqual([grok!.id]);
       expect(active.state).toBe('online');

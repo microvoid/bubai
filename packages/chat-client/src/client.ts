@@ -802,6 +802,16 @@ export class BubaiClient {
     });
   }
 
+  createToolPermissionAsk(
+    messageId: string,
+    input: { askId: string; expiresAt: number; question: string },
+    signal?: AbortSignal,
+  ): Promise<{ ask: { askId: string; permissionOwnerId: string } }> {
+    return this.requestJson(`/api/bot/messages/${encodeURIComponent(messageId)}/permission-asks`, {
+      method: 'POST', signal, body: JSON.stringify(input),
+    });
+  }
+
   getBotChannelMessages(
     channelId: string,
     opts?: { threadId?: string; limit?: number },
@@ -821,6 +831,7 @@ export class BubaiClient {
     onTurnRequested?: (event: BotTurnRequestedEvent) => void;
     onAskAnswered?: (payload: {
       askId: string;
+      permissionOwnerId?: string;
       larkAppId: string;
       selections: string[][];
       by?: string;

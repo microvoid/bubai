@@ -280,6 +280,18 @@ export default function ActivityScreen() {
         {showAsks && (
           <BuzzSectionGroup title={`待审批（${asks.length}）`}>
             {asks.map((ask, idx) => {
+              if (ask.permissionOwnerId && ask.channelId) {
+                const channelId = ask.channelId;
+                const openRequest = () => ask.threadId
+                  ? router.push({ pathname: '/thread/[channelId]/[rootId]', params: { channelId, rootId: ask.threadId } })
+                  : router.push({ pathname: '/channel/[id]', params: { id: channelId } });
+                return (
+                  <Pressable key={ask.askId} accessibilityRole="button" onPress={openRequest} style={styles.askItem}>
+                    <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>{ask.botName || ask.larkAppId}</Text>
+                    <Text style={[buzzTypography.bodySmall, { color: colors.primary }]}>在对话中查看权限请求</Text>
+                  </Pressable>
+                );
+              }
               const firstQ = ask.questions?.[0];
               const options = firstQ?.options || [
                 { key: 'approve', label: '批准' },

@@ -7,6 +7,7 @@ import type { TurnContext } from '../bridge-provider';
 import { claude } from './claude';
 import { codex } from './codex';
 import { createGrokAdapter } from './grok';
+import { grokInteractiveArgs, runGrokInteractive } from './grok-interactive';
 
 export async function executeCli(
   agent: DirectCliAgentConfig,
@@ -15,9 +16,12 @@ export async function executeCli(
   signal: AbortSignal,
   progress: TurnContext['progress'],
   files?: TurnContext['files'],
+  grokHooks?: Pick<Parameters<typeof runGrokInteractive>[0], 'requestPermission' | 'onSession'>,
 ) {
   signal.throwIfAborted();
   const adapter = agent.cliId === 'grok' ? createGrokAdapter() : { claude, codex }[agent.cliId];
+  const interactive = agent.cliId === 'grok' && agent.permissionMode === 'workspace-write';
+  const args = interactive ? grokInteractiveArgs() : adapter.args(agent.permissionMode, session);
   const entry = fileURLToPath(
     import.meta.url.endsWith('.ts') ? new URL('../index.ts', import.meta.url) : import.meta.url,
   );
@@ -29,7 +33,7 @@ export async function executeCli(
   }
   const child = spawn(
     process.execPath,
-    [entry, '_direct-worker', agent.cliId, agent.executable ?? agent.cliId, ...adapter.args(agent.permissionMode, session)],
+    [entry, '_direct-worker', agent.cliId, agent.executable ?? agent.cliId, ...args],
     {
       cwd: agent.workingDir,
       env,
@@ -47,7 +51,6 @@ export async function executeCli(
     stderr = (stderr + data).slice(-4000);
   });
   child.stdin!.on('error', () => {});
-  child.stdin!.end(prompt);
   const abort = () => {
     if (child.connected) child.disconnect();
   };
@@ -57,6 +60,20 @@ export async function executeCli(
   let result: string | undefined;
   let error: string | undefined;
   try {
+    if (interactive) {
+      try {
+        return await runGrokInteractive({
+          stdin: child.stdin!, stdout: child.stdout!, cwd: agent.workingDir, prompt, session, signal, progress,
+          requestPermission: grokHooks?.requestPermission ?? (async () => false),
+          onSession: grokHooks?.onSession,
+        });
+      } catch (err) {
+        signal.throwIfAborted();
+        if (child.exitCode && stderr.trim()) throw new Error(stderr.trim(), { cause: err });
+        throw err;
+      }
+    }
+    child.stdin!.end(prompt);
     for await (const line of createInterface({ input: child.stdout!, crlfDelay: Infinity })) {
       if (!line.trim()) continue;
       const event = adapter.parse(JSON.parse(line));

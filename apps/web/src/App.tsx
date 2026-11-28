@@ -1,4 +1,4 @@
-import { groupDmLabel } from '@buzz-botmux/chat-client';
+import { groupDmLabel, isPermissionAskFor, type BotmuxPendingAsk } from '@buzz-botmux/chat-client';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityPanel, type ActivityItem } from './features/activity/ActivityPanel';
 import { AgentProfilePanel } from './features/agent-profile/AgentProfilePanel';
@@ -144,20 +144,6 @@ interface BotmuxSession {
   status?: string;
   title?: string;
   workingDir?: string;
-}
-
-interface BotmuxPendingAsk {
-  askId: string;
-  sessionId?: string;
-  larkAppId: string;
-  botName?: string;
-  title?: string;
-  prompt?: string;
-  questions?: {
-    question?: string;
-    header?: string;
-    options?: { key: string; label: string; description?: string }[];
-  }[];
 }
 
 interface BotmuxStatus {
@@ -589,6 +575,7 @@ function Workspace() {
   participantsRef.current = participants;
   const [sessions, setSessions] = useState<BotmuxSession[]>([]);
   const [asks, setAsks] = useState<BotmuxPendingAsk[]>([]);
+  const [answeringAsks, setAnsweringAsks] = useState<Set<string>>(() => new Set());
   const [wsConnected, setWsConnected] = useState(false);
 
   const [activeChannelId, setActiveChannelId] = useState<string>('');
@@ -2557,16 +2544,29 @@ function Workspace() {
 
   const handleAnswerAsk = async (ask: BotmuxPendingAsk, optionKey: string) => {
     const currentHuman = humans.find((h) => h.id === currentUserId);
-    await apiFetch(`${SERVER_HTTP}/api/asks/answer`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        askId: ask.askId,
-        larkAppId: ask.larkAppId,
-        selections: [[optionKey]],
-        by: currentHuman?.name || currentUserId,
-      }),
-    });
+    setAnsweringAsks(current => new Set(current).add(ask.askId));
+    try {
+      const response = await apiFetch(`${SERVER_HTTP}/api/asks/answer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          askId: ask.askId,
+          larkAppId: ask.larkAppId,
+          selections: [[optionKey]],
+          by: currentHuman?.name || currentUserId,
+        }),
+      });
+      if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || '提交确认失败');
+      if (ask.permissionOwnerId) setAsks(current => current.filter(item => item.askId !== ask.askId));
+    } catch (error) {
+      setNavigationError(error instanceof Error ? error.message : '提交确认失败');
+    } finally {
+      setAnsweringAsks(current => {
+        const remaining = new Set(current);
+        remaining.delete(ask.askId);
+        return remaining;
+      });
+    }
   };
 
   const toggleCreateChannelTarget = (target: string) => {
@@ -2634,6 +2634,7 @@ function Workspace() {
           : undefined;
 
   const asksForReply = (reply: Message) => asks.filter(ask =>
+    (!ask.permissionOwnerId || isPermissionAskFor(ask, currentUserId, reply.channelId, reply.threadId)) &&
     ask.sessionId && ask.larkAppId === reply.senderId &&
     (ask.sessionId === reply.id || ask.sessionId === reply.botmuxSessionId) &&
     (reply.card?.status === 'running' || reply.card?.status === 'waiting_approval'));
@@ -2642,12 +2643,15 @@ function Workspace() {
       ? { ...reply, card: { ...reply.card, status: 'waiting_approval' } }
       : reply;
   const threadAsks = new Set(activeThreadRootId ? threadReplies.flatMap(asksForReply) : []);
-  const channelAsks = asks.filter(ask => !threadAsks.has(ask));
+  const channelAsks = asks.filter(ask => ask.permissionOwnerId
+    ? isPermissionAskFor(ask, currentUserId, activeChannelId)
+    : !threadAsks.has(ask));
   const renderAsk = (ask: BotmuxPendingAsk) => {
     const firstQ = ask.questions?.[0];
     return (
       <div
         key={ask.askId}
+        data-ask-id={ask.askId}
         style={{
           padding: '10px 12px',
           borderRadius: 'var(--radius-md, 8px)',
@@ -2656,28 +2660,30 @@ function Workspace() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
           gap: 12,
         }}
       >
-        <div style={{ minWidth: 0 }}>
+        <div style={{ minWidth: 0, maxWidth: '100%' }}>
           <div className="text-label text-primary">
             {ask.botName || ask.larkAppId} · 等待确认
           </div>
-          <div className="text-caption text-secondary">
+          <div className="text-caption text-secondary" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {firstQ?.question || ask.prompt || ask.title || ask.askId}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
           {(
-            firstQ?.options || [
+            firstQ?.options ?? (ask.permissionOwnerId ? [] : [
               { key: 'approve', label: '批准' },
               { key: 'reject', label: '拒绝' },
-            ]
+            ])
           ).map((opt) => (
             <Button
               key={opt.key}
               variant="outline"
               size="sm"
+              disabled={answeringAsks.has(ask.askId)}
               onClick={() => void handleAnswerAsk(ask, opt.key)}
             >
               {opt.label}
@@ -3482,6 +3488,8 @@ function Workspace() {
                   <div
                     style={{
                       padding: '10px 24px',
+                      maxHeight: '40%',
+                      overflowY: 'auto',
                       borderBottom: '1px solid var(--border-subtle)',
                       display: 'flex',
                       flexDirection: 'column',

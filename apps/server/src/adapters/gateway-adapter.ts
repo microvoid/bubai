@@ -96,6 +96,10 @@ export class BotGatewayAdapter implements AgentAdapter {
     return this.nativeAsks.has(askId);
   }
 
+  hasPermissionAsk(askId: string): boolean {
+    return Boolean(this.nativeAsks.get(askId.trim())?.permissionOwnerId);
+  }
+
   async createNativeAsk(input: Omit<BotmuxPendingAsk, 'askId'> & { askId?: string }, expiresAt?: number): Promise<BotmuxPendingAsk> {
     const ask: BotmuxPendingAsk = {
       ...input,
@@ -114,15 +118,29 @@ export class BotGatewayAdapter implements AgentAdapter {
     return ask;
   }
 
-  async answerAsk(req: DashboardAskAnswerRequest): Promise<{ ok: boolean; status: number; body: unknown }> {
+  async removeTurnPermissions(messageId: string) {
+    let removed = false;
+    for (const [id, ask] of this.nativeAsks) {
+      if (ask.permissionOwnerId && ask.sessionId === messageId) {
+        this.nativeAsks.delete(id);
+        removed = true;
+      }
+    }
+    if (removed) await this.callbacks.onAsksChanged();
+  }
+
+  async answerAsk(req: DashboardAskAnswerRequest, permissionOwnerId?: string): Promise<{ ok: boolean; status: number; body: unknown }> {
     const ask = this.nativeAsks.get(req.askId);
-    if (!ask) {
+    if (!ask || ask.larkAppId !== req.larkAppId || ask.permissionOwnerId !== permissionOwnerId) {
       return { ok: false, status: 404, body: { ok: false, error: 'Ask not found' } };
     }
     this.nativeAsks.delete(req.askId);
     const state = this.agentConnections.get(ask.larkAppId);
     if (state && state.ws.readyState === WebSocket.OPEN) {
-      state.ws.send(JSON.stringify({ type: 'ask.answered', payload: req }));
+      state.ws.send(JSON.stringify({ type: 'ask.answered', payload: { ...req, permissionOwnerId } }));
+    } else if (permissionOwnerId) {
+      await this.callbacks.onAsksChanged();
+      return { ok: false, status: 409, body: { error: 'Agent disconnected' } };
     }
     await this.callbacks.onAsksChanged();
     return { ok: true, status: 200, body: { ok: true, askId: req.askId } };
@@ -292,6 +310,7 @@ export class BotGatewayAdapter implements AgentAdapter {
     if (type === 'bot.ask.create') {
       const agentId = typeof payload.agentId === 'string' ? payload.agentId.trim() : ws.data.botUserId || '';
       if (!agentId) return;
+      if (typeof payload.askId === 'string' && this.hasPermissionAsk(payload.askId)) return;
       await this.createNativeAsk({
         askId: typeof payload.askId === 'string' ? payload.askId : undefined,
         larkAppId: agentId,
@@ -309,13 +328,21 @@ export class BotGatewayAdapter implements AgentAdapter {
   async handleClose(ws: ServerWebSocket<BotGatewayWsData>) {
     this.connections.delete(ws.data.connectionId);
     let changed = false;
+    let asksRemoved = false;
     for (const agentId of ws.data.boundAgentIds) {
       const state = this.agentConnections.get(agentId);
       if (state && state.connectionId === ws.data.connectionId) {
+        for (const [id, ask] of this.nativeAsks) {
+          if (ask.permissionOwnerId && ask.larkAppId === agentId) {
+            this.nativeAsks.delete(id);
+            asksRemoved = true;
+          }
+        }
         this.agentConnections.delete(agentId);
         changed = true;
       }
     }
+    if (asksRemoved) await this.callbacks.onAsksChanged();
     if (changed) {
       await this.callbacks.onPresenceChanged();
     }

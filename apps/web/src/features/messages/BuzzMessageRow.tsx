@@ -1,24 +1,6 @@
 /**
- * Message row aligned with references/buzz-app/src/features/messages/MessageRow.tsx
- * and Messages.module.css.
- *
- * Preserves Buzz's exact DOM hierarchy:
- *   [data-message-id]
- *     DayDivider?
- *     .message[data-layout][data-stack-previous][data-stack-next][data-viewer-message][data-own]
- *       .messageGutter
- *       .messageBody
- *         .messageContent[data-bubble]
- *           .messageAvatar (.nestedAvatar > Avatar) — shown on last message of group (!stackNext)
- *           .messageHeader (MessageActionBar + .byline / sr-only)
- *           .pinnedMarker?
- *           MessageTimestampHint (.messagePayload)
- *             .messageBubble[data-own]
- *               BuzzMessageMarkdown (.text) / inline edit
- *               MessageReactions (.reactions)
- *             .messageAttachments? (images -> in-app MediaViewer, video/audio previews, files -> FileTypeIcon + download)
- *         reply preview?
- *         [data-thread-summary][data-reply-connector]?
+ * Channel groups place the sender's avatar in their first byline. The thread
+ * drawer keeps the last avatar in the gutter to anchor its reply connectors.
  */
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Avatar } from '../../design-system/ui/Avatar';
@@ -280,7 +262,28 @@ export function BuzzMessageRow({
   const hasBubble = Boolean(showMarkdownContent || hasProgressCard || isEditing);
   const attachmentOnly = !hasBubble && hasAttachments;
   const ownBubble = isViewer && alignViewer && !attachmentOnly;
-  const avatarSize = compactAvatar ? 'small' : 'default';
+  const avatar = (
+    <Avatar
+      src={sender?.avatarUrl}
+      alt={isAgent ? senderName : `${senderName} avatar`}
+      fallback={senderName}
+      size={inThread && !compactAvatar ? 'default' : 'small'}
+      shape={isAgent ? 'squircle' : 'circle'}
+    />
+  );
+  const avatarClass = inThread ? styles.nestedAvatar : styles.bylineAvatar;
+  const senderAvatar = isAgent && onOpenAgentProfile ? (
+    <button
+      type="button"
+      className={avatarClass}
+      onClick={() => onOpenAgentProfile(msg.senderId)}
+      title={`查看 ${senderName} 详情`}
+    >
+      {avatar}
+    </button>
+  ) : (
+    <span className={avatarClass}>{avatar}</span>
+  );
 
   const replyHandler =
     onReply ?? (!inThread && onOpenThread ? () => onOpenThread(msg.id) : undefined);
@@ -303,48 +306,15 @@ export function BuzzMessageRow({
         data-viewer-message={isViewer && alignViewer ? '' : undefined}
         data-own={ownBubble || undefined}
       >
-        <span className={styles.messageGutter} />
+        {inThread && <span className={styles.messageGutter} />}
 
         <div className={styles.messageBody}>
           <div
             className={styles.messageContent}
             data-bubble={hasBubble || undefined}
           >
-            {!stackNext && (
-              <div className={styles.messageAvatar}>
-                {isAgent && onOpenAgentProfile ? (
-                  <button
-                    type="button"
-                    className={styles.nestedAvatar}
-                    onClick={() => onOpenAgentProfile(msg.senderId)}
-                    title={`查看 ${senderName} 详情`}
-                    style={{
-                      background: 'transparent',
-                      border: 0,
-                      padding: 0,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <Avatar
-                      src={sender?.avatarUrl}
-                      alt={senderName}
-                      fallback={senderName}
-                      size={avatarSize}
-                      shape="squircle"
-                    />
-                  </button>
-                ) : (
-                  <span className={styles.nestedAvatar}>
-                    <Avatar
-                      src={sender?.avatarUrl}
-                      alt={isAgent ? 'Agent' : `${senderName} avatar`}
-                      fallback={senderName}
-                      size={avatarSize}
-                      shape={isAgent ? 'squircle' : 'circle'}
-                    />
-                  </span>
-                )}
-              </div>
+            {inThread && !stackNext && (
+              <div className={styles.messageAvatar}>{senderAvatar}</div>
             )}
 
             <div className={styles.messageHeader}>
@@ -369,6 +339,7 @@ export function BuzzMessageRow({
                 onDelete={onDelete ? () => onDelete(msg.id) : undefined}
               />
               <div className={stackPrevious ? 'sr-only select-none' : styles.byline}>
+                {!inThread && !stackPrevious && senderAvatar}
                 <span className={styles.authorWithStatus}>
                   {isAgent && !stackPrevious && onMentionParticipant ? (
                     <button

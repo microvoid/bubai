@@ -190,19 +190,10 @@
 .message[data-layout="continuation"] {
   padding-block: var(--space-half);
 }
-/* Timeline continuations keep the full-size avatar column's text alignment. */
-.feed .message[data-layout="continuation"] {
-  gap: var(--space-3);
-}
 :where(html[data-message-density="compact"])
   .message:is([data-layout="thread"], [data-layout="continuation"]) {
   gap: var(--space-5);
   padding-block: calc(var(--space-1) + var(--space-half));
-}
-:where(html[data-message-density="compact"])
-  .feed
-  .message[data-layout="continuation"] {
-  gap: var(--space-5);
 }
 .nestedAvatar {
   display: grid;
@@ -3199,15 +3190,36 @@ html[data-keyboard-navigation] .rawDiff:focus-visible {
   outline: none;
 }
 
-.message[data-layout="timeline"],
-.feed .message[data-layout="continuation"] {
-  --message-side-space: calc(var(--size-control-sm) + var(--space-3));
+/* A channel bubble starts at the same edge as its byline avatar. */
+.feed .messageBody {
+  max-width: calc(100% - var(--space-8));
 }
-.message[data-layout="timeline"] .messageGutter {
-  flex-basis: var(--size-control-sm);
+.feed .byline {
+  --byline-inset: 0px;
+  flex-wrap: nowrap;
 }
-.feed .message[data-layout="continuation"] .messageGutter {
-  flex-basis: var(--size-control-sm);
+.bylineAvatar {
+  display: inline-flex;
+  flex: none;
+}
+button:is(.bylineAvatar, .nestedAvatar) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.message[data-viewer-message] .bylineAvatar {
+  order: 1;
+}
+.feed .authorWithStatus {
+  flex-shrink: 1;
+}
+.feed .author > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.feed .byline time {
+  white-space: nowrap;
 }
 .text pre {
   text-wrap-style: auto;
@@ -3613,7 +3625,7 @@ html[data-keyboard-navigation] .rawDiff:focus-visible {
   padding-top: var(--space-1);
 }
 .message .byline {
-  padding-inline-start: var(--space-4);
+  padding-inline-start: var(--byline-inset, var(--space-4));
   font-size: var(--text-caption);
   line-height: var(--text-caption--line-height);
   letter-spacing: var(--text-caption--letter-spacing);
@@ -3722,7 +3734,7 @@ html[data-keyboard-navigation] .rawDiff:focus-visible {
 .message[data-viewer-message] > .messageBody > .messageContent .byline,
 .message[data-viewer-message] > .messageBody > .delivery {
   justify-content: flex-end;
-  padding-inline: 0 var(--space-4);
+  padding-inline: 0 var(--byline-inset, var(--space-4));
   text-align: end;
 }
 .message[data-viewer-message] > .messageBody > .messageContent .sentFromThread {

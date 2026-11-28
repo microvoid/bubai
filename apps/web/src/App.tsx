@@ -575,6 +575,7 @@ function Workspace() {
   participantsRef.current = participants;
   const [sessions, setSessions] = useState<BotmuxSession[]>([]);
   const [asks, setAsks] = useState<BotmuxPendingAsk[]>([]);
+  const [answeringAsks, setAnsweringAsks] = useState<Set<string>>(() => new Set());
   const [wsConnected, setWsConnected] = useState(false);
 
   const [activeChannelId, setActiveChannelId] = useState<string>('');
@@ -2543,17 +2544,29 @@ function Workspace() {
 
   const handleAnswerAsk = async (ask: BotmuxPendingAsk, optionKey: string) => {
     const currentHuman = humans.find((h) => h.id === currentUserId);
-    const response = await apiFetch(`${SERVER_HTTP}/api/asks/answer`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        askId: ask.askId,
-        larkAppId: ask.larkAppId,
-        selections: [[optionKey]],
-        by: currentHuman?.name || currentUserId,
-      }),
-    });
-    if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || '提交确认失败');
+    setAnsweringAsks(current => new Set(current).add(ask.askId));
+    try {
+      const response = await apiFetch(`${SERVER_HTTP}/api/asks/answer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          askId: ask.askId,
+          larkAppId: ask.larkAppId,
+          selections: [[optionKey]],
+          by: currentHuman?.name || currentUserId,
+        }),
+      });
+      if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || '提交确认失败');
+      if (ask.permissionOwnerId) setAsks(current => current.filter(item => item.askId !== ask.askId));
+    } catch (error) {
+      setNavigationError(error instanceof Error ? error.message : '提交确认失败');
+    } finally {
+      setAnsweringAsks(current => {
+        const remaining = new Set(current);
+        remaining.delete(ask.askId);
+        return remaining;
+      });
+    }
   };
 
   const toggleCreateChannelTarget = (target: string) => {
@@ -2661,16 +2674,17 @@ function Workspace() {
         </div>
         <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
           {(
-            firstQ?.options || [
+            firstQ?.options ?? (ask.permissionOwnerId ? [] : [
               { key: 'approve', label: '批准' },
               { key: 'reject', label: '拒绝' },
-            ]
+            ])
           ).map((opt) => (
             <Button
               key={opt.key}
               variant="outline"
               size="sm"
-              onClick={() => void handleAnswerAsk(ask, opt.key).catch(error => setNavigationError(error.message))}
+              disabled={answeringAsks.has(ask.askId)}
+              onClick={() => void handleAnswerAsk(ask, opt.key)}
             >
               {opt.label}
             </Button>

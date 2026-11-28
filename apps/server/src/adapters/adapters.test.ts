@@ -243,6 +243,28 @@ describe('Agent persistence, Adapter boundary & Bot Gateway protocol', () => {
     expect(askChanges).toBeGreaterThanOrEqual(2);
   });
 
+  test('local tool decisions require the verified owner and cannot outlive the turn or connection', async () => {
+    const ws = makeFakeGatewayWs('permission-connection', { botUserId: 'local-tool', isServerKey: false });
+    gateway.handleOpen(ws.ws);
+    const make = (id: string) => gateway.createNativeAsk({
+      askId: id, larkAppId: 'local-tool', permissionOwnerId: 'host-owner', sessionId: 'reply-id',
+    });
+    const ask = await make('local-permission');
+    const req = { askId: ask.askId, larkAppId: ask.larkAppId, by: 'host-owner', selections: [['allow_once']] };
+    expect((await dispatcher.answerAsk(req)).ok).toBe(false);
+    expect((await dispatcher.answerAsk(req, 'channel-peer')).ok).toBe(false);
+    expect(gateway.hasNativeAsk(ask.askId)).toBe(true);
+    expect((await dispatcher.answerAsk(req, 'host-owner')).ok).toBe(true);
+    expect(ws.sent).toContainEqual({ type: 'ask.answered', payload: { ...req, permissionOwnerId: 'host-owner' } });
+    expect((await dispatcher.answerAsk(req, 'host-owner')).ok).toBe(false);
+    await make('after-turn');
+    await gateway.removeTurnPermissions('reply-id');
+    expect(gateway.hasNativeAsk('after-turn')).toBe(false);
+    await make('after-disconnect');
+    await gateway.handleClose(ws.ws);
+    expect(gateway.hasNativeAsk('after-disconnect')).toBe(false);
+  });
+
   test('Step 3: WebhookAgentAdapter signs and delivers standard turn.requested over HTTP POST', async () => {
     let receivedBody = '';
     let receivedSig = '';

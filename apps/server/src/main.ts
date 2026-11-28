@@ -3497,7 +3497,7 @@ app.post('/api/bot/asks', async (c) => {
     return c.json({error:'Invalid ask expiry'}, 400);
   }
 
-  if (body?.askId && gatewayAdapter.hasNativeAsk(body.askId)) return c.json({ error: 'Ask already exists' }, 409);
+  if (body?.askId && gatewayAdapter.hasPermissionAsk(body.askId)) return c.json({ error: 'Ask already exists' }, 409);
   const ask = await gatewayAdapter.createNativeAsk({
     askId: body?.askId,
     larkAppId: agentId,

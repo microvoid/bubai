@@ -96,6 +96,10 @@ export class BotGatewayAdapter implements AgentAdapter {
     return this.nativeAsks.has(askId);
   }
 
+  hasPermissionAsk(askId: string): boolean {
+    return Boolean(this.nativeAsks.get(askId.trim())?.permissionOwnerId);
+  }
+
   async createNativeAsk(input: Omit<BotmuxPendingAsk, 'askId'> & { askId?: string }, expiresAt?: number): Promise<BotmuxPendingAsk> {
     const ask: BotmuxPendingAsk = {
       ...input,
@@ -305,8 +309,8 @@ export class BotGatewayAdapter implements AgentAdapter {
 
     if (type === 'bot.ask.create') {
       const agentId = typeof payload.agentId === 'string' ? payload.agentId.trim() : ws.data.botUserId || '';
-      if (!agentId || !ws.data.boundAgentIds.has(agentId)) return;
-      if (typeof payload.askId === 'string' && this.hasNativeAsk(payload.askId)) return;
+      if (!agentId) return;
+      if (typeof payload.askId === 'string' && this.hasPermissionAsk(payload.askId)) return;
       await this.createNativeAsk({
         askId: typeof payload.askId === 'string' ? payload.askId : undefined,
         larkAppId: agentId,

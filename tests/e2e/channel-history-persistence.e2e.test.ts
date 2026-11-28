@@ -117,12 +117,16 @@ describe('Persistent web channel history', () => {
       view.dispatchEvent(new WheelEvent('wheel', {deltaY: -500, bubbles: true}));
       view.scrollTop += document.querySelector('[data-message-id=design-60]').getBoundingClientRect().top - view.getBoundingClientRect().top + 213;
     })()`);
-    await until('reading inside the long reply', async () => {
-      const p = await anchor(browser.page);
-      return p?.id === 'design-60' && p.y < -190;
-    });
-    const saved = (await anchor(browser.page))!;
-    await waitForDisk('design', disk => disk.anchor?.id === saved.id && Math.abs(disk.anchor.y - saved.y) <= 8);
+    // Closing the browser should restore the final measured line, including after
+    // the virtualizer finishes measuring the long message.
+    let observed: unknown;
+    const saved = await until('visible reading line committed before closing', async () => {
+      const visible = await anchor(browser.page);
+      const disk = await cachedRows(browser.page, [api.viewerId, api.orgId, 'design']);
+      observed = { visible, disk: disk?.anchor, rows: disk?.ids.length };
+      if (visible?.id !== 'design-60' || visible.y >= -190) return;
+      if (disk?.anchor?.id === visible.id && Math.abs(disk.anchor.y - visible.y) <= 8) return visible;
+    }).catch(error => { throw new Error(error.message + ' ' + JSON.stringify(observed)); });
     await browser.reopen();
     records[62].content = 'Edited while the browser was closed';
     records.splice(63, 1);

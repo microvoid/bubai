@@ -34,6 +34,7 @@ appId: com.bubai.app.dev
     id: message-action-edit
 - tapOn:
     id: message-input
+    point: "98%,90%"
 - eraseText
 - evalScript: ${output.edit = 'Edited reply ' + Date.now()}
 - inputText: "${output.edit}"

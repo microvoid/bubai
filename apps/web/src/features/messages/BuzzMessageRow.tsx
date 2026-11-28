@@ -1,7 +1,3 @@
-/**
- * Channel groups place the sender's avatar in their first byline. The thread
- * drawer keeps the last avatar in the gutter to anchor its reply connectors.
- */
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
@@ -167,7 +163,6 @@ export interface BuzzMessageRowProps {
   stackNext?: boolean;
   day?: boolean;
   alignViewer?: boolean;
-  compactAvatar?: boolean;
   inThread?: boolean;
   threadOpen?: boolean;
   highlighted?: boolean;
@@ -201,7 +196,6 @@ export function BuzzMessageRow({
   stackNext = false,
   day = false,
   alignViewer = true,
-  compactAvatar = false,
   inThread = false,
   threadOpen = false,
   highlighted = false,
@@ -267,22 +261,21 @@ export function BuzzMessageRow({
       src={sender?.avatarUrl}
       alt={isAgent ? senderName : `${senderName} avatar`}
       fallback={senderName}
-      size={inThread && !compactAvatar ? 'default' : 'small'}
+      size="small"
       shape={isAgent ? 'squircle' : 'circle'}
     />
   );
-  const avatarClass = inThread ? styles.nestedAvatar : styles.bylineAvatar;
   const senderAvatar = isAgent && onOpenAgentProfile ? (
     <button
       type="button"
-      className={avatarClass}
+      className={styles.bylineAvatar}
       onClick={() => onOpenAgentProfile(msg.senderId)}
       title={`查看 ${senderName} 详情`}
     >
       {avatar}
     </button>
   ) : (
-    <span className={avatarClass}>{avatar}</span>
+    <span className={styles.bylineAvatar}>{avatar}</span>
   );
 
   const replyHandler =
@@ -306,17 +299,11 @@ export function BuzzMessageRow({
         data-viewer-message={isViewer && alignViewer ? '' : undefined}
         data-own={ownBubble || undefined}
       >
-        {inThread && <span className={styles.messageGutter} />}
-
         <div className={styles.messageBody}>
           <div
             className={styles.messageContent}
             data-bubble={hasBubble || undefined}
           >
-            {inThread && !stackNext && (
-              <div className={styles.messageAvatar}>{senderAvatar}</div>
-            )}
-
             <div className={styles.messageHeader}>
               <MessageActionBar
                 content={msg.content}
@@ -339,7 +326,7 @@ export function BuzzMessageRow({
                 onDelete={onDelete ? () => onDelete(msg.id) : undefined}
               />
               <div className={stackPrevious ? 'sr-only select-none' : styles.byline}>
-                {!inThread && !stackPrevious && senderAvatar}
+                {!stackPrevious && senderAvatar}
                 <span className={styles.authorWithStatus}>
                   {isAgent && !stackPrevious && onMentionParticipant ? (
                     <button

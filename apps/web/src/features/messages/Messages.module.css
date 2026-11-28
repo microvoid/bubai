@@ -164,7 +164,6 @@
   min-width: 0;
 }
 .message {
-  --message-side-space: calc(var(--size-control-sm) + var(--space-2));
   width: min(100%, var(--timeline-measure));
   margin-inline: auto;
   position: relative;
@@ -195,35 +194,15 @@
   gap: var(--space-5);
   padding-block: calc(var(--space-1) + var(--space-half));
 }
-.nestedAvatar {
-  display: grid;
-  place-items: center;
-  flex: 0 0 var(--size-control-sm);
-  height: var(--size-control-sm);
-}
-.messageGutter {
-  flex: 0 0 var(--size-control-sm);
-}
 .messageBody {
+  max-width: calc(100% - var(--space-8));
   display: flex;
   flex-direction: column;
   flex: 1;
   min-width: 0;
 }
-/* Long bubbles stop 32px before the opposite avatar's visible inner edge.
-   Avatars sit space-1 from their body, including the wider timeline gutter. */
-.message:has(> .messageGutter) > .messageBody {
-  /* The rem-based clearance grows with enlarged text; keep a readable floor. */
-  max-width: max(
-    60%,
-    calc(100% - 2 * var(--message-side-space) + var(--space-1) - var(--space-8))
-  );
-}
 .message[data-full-width] {
   width: 100%;
-}
-.message:where([data-full-width]):has(> .messageGutter) > .messageBody {
-  max-width: none;
 }
 .message[data-viewer-message] > .messageBody {
   flex: 0 1 auto;
@@ -233,7 +212,6 @@
 }
 .byline {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-size: var(--text-body-sm);
@@ -241,6 +219,7 @@
   letter-spacing: var(--text-body-sm--letter-spacing);
 }
 .byline time {
+  white-space: nowrap;
   color: var(--text-subtle);
   font-size: var(--text-caption);
   line-height: var(--text-caption--line-height);
@@ -251,7 +230,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  flex-shrink: 0;
   min-width: 0;
   max-width: 100%;
 }
@@ -269,11 +247,14 @@
   white-space: nowrap;
   text-align: left;
 }
+.author > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .authorMentionBtn {
   background: transparent;
   border: 0;
   padding: 1px 5px 1px 3px;
-  margin-inline-start: -3px;
   border-radius: 6px;
   cursor: pointer;
   font-weight: 600;
@@ -2435,8 +2416,9 @@ html[data-keyboard-navigation] .replyBranchCollapse:focus-visible {
   content: "";
   position: absolute;
   inset-inline-start: calc(var(--reply-spine-offset) - var(--reply-indent));
-  /* Browsers without anchor positioning assume the avatar ends the row. */
-  inset-block: 0 calc(var(--space-half) + var(--size-control-sm) / 2);
+  /* Without anchor positioning, aim for the first byline. */
+  inset-block: 0 auto;
+  block-size: calc(var(--space-3) + var(--space-half) + var(--size-control-sm) / 2);
   inline-size: calc(
     var(--reply-indent) -
     var(--reply-spine-offset) -
@@ -2454,12 +2436,13 @@ html[data-keyboard-navigation] .replyBranchCollapse:focus-visible {
 .replyItem {
   anchor-scope: --reply-avatar;
 }
-:where(.replyItem) .messageAvatar:not([data-message-activity] *),
+:where(.replyItem) .bylineAvatar:not([data-message-activity] *),
 :where(.replyItem .audienceLine) > .audienceAvatar:first-child {
   anchor-name: --reply-avatar;
 }
 @supports (anchor-name: --reply-avatar) {
   .replyBranchPanel > ol > .replyItem::before {
+    block-size: auto;
     inset-block-end: anchor(
       --reply-avatar center,
       calc(var(--space-half) + var(--size-control-sm) / 2)
@@ -2468,12 +2451,12 @@ html[data-keyboard-navigation] .replyBranchCollapse:focus-visible {
     inline-size: auto;
   }
 }
-/* Stacked bubbles share the last one's avatar, so only that row hooks in.
+/* Stacked bubbles share the first one's avatar, so only that row hooks in.
    Match the row's own marker, not rows nested inside an agents disclosure. */
 .replyBranchPanel
   > ol
   > .replyItem:has(
-    > .replyBranch > .replyBranchMessage > [data-message-id] > [data-stack-next]
+    > .replyBranch > .replyBranchMessage > [data-message-id] > [data-stack-previous]
   )::before {
   content: none;
 }
@@ -2758,11 +2741,6 @@ html[data-keyboard-navigation] .replyBranchCollapse:focus-visible {
   }
 }
 
-.messageGutter {
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-}
 /* A persistent sidebar can leave less than one indent of spare reading space. */
 @container messages (max-width: 20rem) {
   .threadHistory {
@@ -3016,9 +2994,7 @@ html[data-keyboard-navigation] .rawDiff:focus-visible {
   border-radius: inherit;
   clip-path: var(--media-corner-clip, none);
 }
-/* Only the gutter avatar: an avatar inside a comment keeps its own size. */
-.mediaReviewViewer .mediaReviewComment .message > :first-child,
-.mediaReviewViewer .mediaReviewComment .messageAvatar [data-avatar-shape] {
+.mediaReviewViewer .mediaReviewComment .bylineAvatar [data-avatar-shape] {
   width: 1.5rem;
   height: 1.5rem;
   min-width: 1.5rem;
@@ -3202,19 +3178,11 @@ html[data-keyboard-navigation] .rawDiff:focus-visible {
   outline: none;
 }
 
-/* A channel bubble starts at the same edge as its byline avatar. */
-.feed .messageBody {
-  max-width: calc(100% - var(--space-8));
-}
-.feed .byline {
-  --byline-inset: 0px;
-  flex-wrap: nowrap;
-}
 .bylineAvatar {
   display: inline-flex;
   flex: none;
 }
-button:is(.bylineAvatar, .nestedAvatar) {
+button.bylineAvatar {
   padding: 0;
   border: 0;
   background: transparent;
@@ -3222,19 +3190,6 @@ button:is(.bylineAvatar, .nestedAvatar) {
 }
 .message[data-viewer-message] .bylineAvatar {
   order: 1;
-}
-.feed .authorWithStatus {
-  flex-shrink: 1;
-}
-.feed .authorMentionBtn {
-  margin-inline-start: 0;
-}
-.feed .author > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.feed .byline time {
-  white-space: nowrap;
 }
 .text pre {
   text-wrap-style: auto;
@@ -3450,22 +3405,6 @@ button:is(.bylineAvatar, .nestedAvatar) {
   width: 100%;
 }
 
-/* Keep sent and received avatars close to their message in every layout. */
-.messageAvatar {
-  -webkit-user-select: none;
-  user-select: none;
-  position: absolute;
-  bottom: 0;
-  right: calc(100% + var(--space-1));
-  display: flex;
-}
-/* A flat list's avatar centres on the byline and first message line. */
-:where(html[data-message-density="compact"]) .message .messageAvatar {
-  top: calc(var(--text-message) * var(--text-message--line-height));
-  translate: 0 -50%;
-  bottom: auto;
-  right: calc(100% + var(--space-2) + var(--space-half));
-}
 .continuationTime {
   @apply text-caption;
   position: absolute;
@@ -3484,10 +3423,6 @@ button:is(.bylineAvatar, .nestedAvatar) {
   font-variant-numeric: tabular-nums;
   -webkit-user-select: none;
   user-select: none;
-}
-.message[data-viewer-message] .messageAvatar {
-  right: auto;
-  left: calc(100% + var(--space-1));
 }
 .messageBubble > :is(.text, .plainText) {
   margin: 0;
@@ -3640,7 +3575,6 @@ button:is(.bylineAvatar, .nestedAvatar) {
   padding-top: var(--space-1);
 }
 .message .byline {
-  padding-inline-start: var(--byline-inset, var(--space-4));
   font-size: var(--text-caption);
   line-height: var(--text-caption--line-height);
   letter-spacing: var(--text-caption--letter-spacing);
@@ -3681,14 +3615,6 @@ button:is(.bylineAvatar, .nestedAvatar) {
   min-inline-size: 0;
 }
 
-/* Compact is a flat list: no bubble surface, the avatar beside the byline
-   that starts each group, and metadata aligned with the prose. MessageRow
-   places that avatar and leaves every row unaligned and unpainted as own. */
-:where(html[data-message-density="compact"])
-  .message:has(> .messageGutter)
-  > .messageBody {
-  max-width: none;
-}
 :where(html[data-message-density="compact"])
   .message
   :is(.byline, .delivery, .sentFromThread) {
@@ -3749,9 +3675,9 @@ button:is(.bylineAvatar, .nestedAvatar) {
 .message[data-viewer-message] > .messageBody > .messageContent .byline,
 .message[data-viewer-message] > .messageBody > .delivery {
   justify-content: flex-end;
-  padding-inline: 0 var(--byline-inset, var(--space-4));
   text-align: end;
 }
+.message[data-viewer-message] > .messageBody > .delivery,
 .message[data-viewer-message] > .messageBody > .messageContent .sentFromThread {
   padding-inline: 0 var(--space-4);
   text-align: end;
@@ -4008,9 +3934,6 @@ html[data-keyboard-navigation] .audienceEntry:has(.audienceLine:focus-visible) {
   font-size: var(--text-caption);
   line-height: var(--text-caption--line-height);
   letter-spacing: var(--text-caption--letter-spacing);
-}
-.audienceBody .message[data-layout="continuation"] .messageGutter {
-  display: none;
 }
 @media (hover: hover) and (pointer: fine) {
   /* Activity has no bubble padding for the toolbar to overlap. */
@@ -4362,13 +4285,10 @@ html[data-keyboard-navigation] .activityExpansion {
   width: var(--size-control-sm);
   height: var(--size-control-sm);
 }
-/* Media comments use 24px avatars. Size the slot, not only the image, so
-   comment and working-agent avatars share one column in every engine.
-   `.messageAvatar` keeps this above the slot sizes set by layout and density. */
+/* Media comments and working-agent avatars share the same size. */
 .mediaReviewViewer
   .mediaReviewThread
-  .messageAvatar
-  :is(.nestedAvatar, .agentAvatarGroup) {
+  :is(.bylineAvatar, .agentAvatarGroup) {
   flex-basis: 1.5rem;
   width: 1.5rem;
   height: 1.5rem;

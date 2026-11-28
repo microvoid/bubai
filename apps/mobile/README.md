@@ -28,7 +28,7 @@ Set `EXPO_PUBLIC_SERVER_URL` to point to your Bubai server (defaults to `http://
 
 ### Native E2E
 
-For the 22 numbered interaction groups, boot a test simulator/emulator with the Bubai development build installed. Run `pnpm install --frozen-lockfile` and `pnpm -r --filter @bubai/auth... build` from the repository root. Start Metro in `apps/mobile` with `pnpm exec expo start --dev-client --localhost --port 8081`. With Maestro, Java, Xcode (iOS) or adb (Android) in your path, run:
+For the 22 numbered interaction groups, boot a test simulator/emulator with the Bubai development build installed. Run `pnpm install --frozen-lockfile` and `pnpm -r --filter @bubai/auth... build` from the repository root. Start Metro from the checkout under test in `apps/mobile` with `pnpm exec expo start --dev-client --localhost --port 8081 --clear`. Restart Metro after changing app code if it is running in CI mode, which disables file watching. With Maestro, Java, Xcode (iOS) or adb (Android) in your path, run:
 
 ```sh
 bun run test:e2e:native ios "$SIMULATOR_ID"

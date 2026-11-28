@@ -1,26 +1,30 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getConfigPath, writeJson } from './config';
 
 export function openSessions(dir?: string) {
-  const file = path.join(path.dirname(getConfigPath(dir)), 'sessions.json');
-  function read(): Record<string, string> {
+  const root = path.dirname(getConfigPath(dir));
+  const fileFor = (key: string) => path.join(root, 'direct-sessions', createHash('sha256').update(key).digest('hex') + '.json');
+
+  function read<T>(file: string): T | undefined {
     try {
       return JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw err;
     }
   }
   return {
     get(key: string) {
-      return read()[key];
+      const session = read<string | null>(fileFor(key));
+      if (session !== undefined) return session ?? undefined;
+      return read<Record<string, string>>(path.join(root, 'sessions.json'))?.[key];
     },
     set(key: string, session?: string) {
-      const bindings = read();
-      if (session) bindings[key] = session;
-      else delete bindings[key];
-      writeJson(file, bindings);
+      // Each conversation updates its own file, including while an older daemon
+      // writes sessions.json. A cleared entry must mask any legacy binding.
+      writeJson(fileFor(key), session ?? null);
     },
   };
 }

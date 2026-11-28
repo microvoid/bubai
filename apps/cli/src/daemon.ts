@@ -11,11 +11,13 @@ import { startRuntime } from './runtime';
 import type { RuntimeMode } from './direct-config';
 import { type BotmuxBridgeOptions } from './bridge-botmux';
 
-type Status = { mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
+export type Status = { supportsActivation?: boolean; legacyOwnerPid?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
 
-function socketPath() {
+export type DaemonScope = 'main' | 'companion';
+
+function socketPath(namespace: DaemonScope = 'main') {
   const scope = createHash('sha256').update(path.resolve(getConfigPath())).digest('hex').slice(0, 24);
-  if (process.platform === 'win32') return '\\\\.\\pipe\\bub-' + scope;
+  if (process.platform === 'win32') return '\\\\.\\pipe\\bub-' + scope + (namespace === 'companion' ? '-companion' : '');
   // Unix socket paths have a small platform limit, even for deeply nested configs.
   const dir = path.join('/tmp', `bub-${os.userInfo().uid}-${scope}`);
   fs.mkdirSync(dir, { mode: 0o700, recursive: true });
@@ -23,49 +25,109 @@ function socketPath() {
   if (!st.isDirectory() || st.uid !== os.userInfo().uid || (st.mode & 0o077)) {
     throw new Error(`Unsafe bridge runtime directory: ${dir}`);
   }
-  return path.join(dir, 'bridge.sock');
+  return path.join(dir, namespace === 'companion' ? 'companion.sock' : 'bridge.sock');
 }
 
-export function daemonRequest(stop = false): Promise<Status | null> {
+const activationTimeoutMs = 60_000;
+
+function sendDaemonCommand(command: string, scope: DaemonScope, timeoutMs: number): Promise<Status | null> {
   return new Promise((resolve, reject) => {
-    const req = net.createConnection(socketPath(), () => req.write(stop ? 'stop\n' : 'status\n'));
+    const req = net.createConnection(socketPath(scope), () => req.write(command + '\n'));
     let body = '';
     req.setEncoding('utf8').on('data', part => { body += part; });
     req.on('end', () => {
-      try { resolve(JSON.parse(body)); } catch (err) { reject(err); }
+      try {
+        const response = JSON.parse(body);
+        if (response.error) throw new Error(response.error);
+        resolve(response);
+      } catch (err) { reject(err); }
     });
     req.on('error', (err: NodeJS.ErrnoException) => {
       if (err.code === 'ENOENT' || err.code === 'ECONNREFUSED') resolve(null);
       else reject(err);
     });
-    req.setTimeout(3000, () => req.destroy(new Error('Local bridge did not respond')));
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('Local bridge did not respond')));
   });
 }
 
-export async function runDaemon(options: BotmuxBridgeOptions, mode: RuntimeMode, concurrency?: number, selectedAgents?: string[]) {
+export function daemonRequest(stop = false, scope: DaemonScope = 'main') {
+  return sendDaemonCommand(stop ? 'stop' : 'status', scope, 3000);
+}
+
+export async function activateOnDaemon(ids: string[], scope: DaemonScope = 'main') {
+  const response = await sendDaemonCommand('activate ' + JSON.stringify(ids), scope, activationTimeoutMs + 5000);
+  if (!response?.supportsActivation) throw new Error('The bridge changed during activation. Retry the add command.');
+}
+
+export async function runDaemon(
+  options: BotmuxBridgeOptions, mode: RuntimeMode, concurrency?: number, selectedAgents?: string[],
+  scope: DaemonScope = 'main', legacyOwnerPid?: number,
+) {
   const online = new Set<string>();
   let bridge: Awaited<ReturnType<typeof startRuntime>> | undefined;
+  function status(): Status {
+    return {
+      supportsActivation: true,
+      ...(legacyOwnerPid ? { legacyOwnerPid } : {}),
+      state: bridge && bridge.agentIds.every(id => online.has(id)) ? 'online' : 'connecting',
+      mode: bridge?.mode ?? mode,
+      pid: process.pid,
+      online: online.size,
+      directAgents: bridge?.directIds.filter(id => online.has(id)) ?? [],
+      piAgents: bridge?.piIds.filter(id => online.has(id)) ?? [],
+    };
+  }
+
+  async function activate(command: string) {
+    const ids: unknown = JSON.parse(command.slice('activate '.length));
+    if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== 'string' || !id)) {
+      throw new Error('Expected a list of configured agent IDs');
+    }
+    const deadline = Date.now() + activationTimeoutMs;
+    while (!closing && !bridge && Date.now() < deadline) await delay(100);
+    if (!bridge || closing) throw new Error('Bridge unavailable during agent activation');
+    await bridge.activateAgents(ids);
+    while (!closing && Date.now() < deadline) {
+      if (ids.every(id => online.has(bridge!.agentIdFor(id) ?? ''))) return;
+      await delay(100);
+    }
+    throw new Error('The gateway did not confirm the added agents online. Check bridge.log and retry.');
+  }
+
   const server = net.createServer(client => {
     client.on('error', () => client.destroy());
     client.setTimeout(3000, () => client.destroy());
-    let command = '';
-    client.setEncoding('utf8').on('data', chunk => {
-      command += chunk;
-      if (!command.includes('\n')) return;
-      const status: Status = {
-        state: bridge && bridge.agentIds.every(id => online.has(id)) ? 'online' : 'connecting',
-        piAgents: bridge?.piIds.filter(id => online.has(id)) ?? [],
-        pid: process.pid, online: online.size, mode, directAgents: bridge?.directIds.filter(id => online.has(id)) ?? [],
-      };
-      client.end(JSON.stringify(status));
-      if (command.trim() === 'stop') shutdown();
-    });
+    let input = '';
+    function read(chunk: string) {
+      input += chunk;
+      if (input.length > 65536) { client.destroy(); return; }
+      const end = input.indexOf('\n');
+      if (end < 0) return;
+      client.off('data', read);
+      const command = input.slice(0, end).trim();
+      if (command.startsWith('activate ')) {
+        client.setTimeout(activationTimeoutMs + 5000);
+        void activate(command).then(
+          () => client.end(JSON.stringify(status())),
+          error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+        );
+        return;
+      }
+      client.end(JSON.stringify(status()));
+      if (command === 'stop') shutdown();
+    }
+    client.setEncoding('utf8').on('data', read);
   });
+  let ownerWatch: NodeJS.Timeout | undefined;
+  let closing = false;
   function shutdown() {
+    if (closing) return;
+    closing = true;
+    clearInterval(ownerWatch);
     bridge?.stop();
     server.close(() => { void waitForProcessGroups().then(() => process.exit(0)); });
   }
-  const socket = socketPath();
+  const socket = socketPath(scope);
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(socket, resolve);
@@ -73,42 +135,65 @@ export async function runDaemon(options: BotmuxBridgeOptions, mode: RuntimeMode,
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
   try {
+    if (scope === 'companion') {
+      const isOwnerRunning = async () => (await daemonRequest())?.pid === legacyOwnerPid;
+      if (!legacyOwnerPid || !await isOwnerRunning()) throw new Error('The previous bridge is no longer running.');
+      // The replacement daemon takes over registrations on the next full start.
+      ownerWatch = setInterval(() => {
+        void isOwnerRunning().then(running => { if (!running) shutdown(); }).catch(() => {});
+      }, 2_000);
+      ownerWatch.unref();
+    } else {
+      await stopDaemonAndWait('companion');
+    }
     bridge = await startRuntime({
       ...options,
       onReady: info => info.agentIds.forEach(id => online.add(id)),
       onDisconnect: ids => ids.forEach(id => online.delete(id)),
     }, mode, concurrency, selectedAgents);
   } catch (err) {
+    clearInterval(ownerWatch);
     server.close();
     throw err;
   }
 }
 
-export async function startDaemon(prepareArgs: () => Promise<string[]>) {
-  let status = await daemonRequest();
+export async function stopDaemonAndWait(scope: DaemonScope) {
+  const stopped = await daemonRequest(true, scope);
+  if (!stopped) return null;
+  const deadline = Date.now() + 10_000;
+  while ((await daemonRequest(false, scope))?.pid === stopped.pid) {
+    if (Date.now() >= deadline) throw new Error('The local bridge did not stop in time.');
+    await delay(50);
+  }
+  return stopped;
+}
+
+export async function startDaemon(prepareArgs: () => Promise<string[]>, scope: DaemonScope = 'main', quiet = false) {
+  let status = await daemonRequest(false, scope);
   if (status) {
     const deadline = Date.now() + 60_000;
     while (status?.state === 'connecting' && Date.now() < deadline) {
       await delay(150);
-      status = await daemonRequest();
+      status = await daemonRequest(false, scope);
     }
     if (status?.state !== 'online') throw new Error('The existing bridge did not reach the gateway. Check bridge.log in your CLI config directory.');
-    console.log(`Bridge already running (${status.state}, PID ${status.pid}).`);
+    if (!quiet) console.log(`Bridge already running (${status.state}, PID ${status.pid}).`);
     return;
   }
   const args = await prepareArgs();
   const dir = path.dirname(getConfigPath());
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const socket = socketPath();
+  const socket = socketPath(scope);
   // An unclean exit can leave a dead Unix socket behind.
   if (process.platform !== 'win32') {
     const stale = fs.lstatSync(socket, { throwIfNoEntry: false });
-    if (stale?.isSocket() && !await daemonRequest()) {
+    if (stale?.isSocket() && !await daemonRequest(false, scope)) {
       const current = fs.lstatSync(socket, { throwIfNoEntry: false });
       if (current?.ino === stale.ino) fs.rmSync(socket, { force: true });
     }
   }
-  const log = path.join(dir, 'bridge.log');
+  const log = path.join(dir, scope === 'companion' ? 'bridge-companion.log' : 'bridge.log');
   const fd = fs.openSync(log, 'a', 0o600);
   const child = (() => {
     try {
@@ -123,9 +208,9 @@ export async function startDaemon(prepareArgs: () => Promise<string[]>) {
   try {
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
-      status = await daemonRequest();
+      status = await daemonRequest(false, scope);
       if (status?.state === 'online') {
-        console.log(`Bridge online: ${status.online} bot(s), PID ${status.pid}.`);
+        if (!quiet) console.log(`Bridge online: ${status.online} bot(s), PID ${status.pid}.`);
         return;
       }
       if (!status && (failure || child.exitCode !== null || child.signalCode)) {

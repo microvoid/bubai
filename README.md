@@ -38,7 +38,11 @@ pnpm dev
 ```bash
 npm install -g @bubx/cli
 bub login
+bub agent add --cli grok --name "Local Grok" --cwd "$PWD"
 ```
+
+先安装并登录要使用的本地 CLI。
+`bub agent add` 会保存配置并等待 BubAI 确认 Agent 上线。已有桥接时，新 Agent 会加入运行中的桥接；首次使用时，CLI 会自动启动桥接。单独启动桥接可用 `bub start`，默认使用 `auto`，可同时连接 Botmux 机器人和已配置的本地 CLI。
 
 `bub` 默认连接 `https://bubai.app/`。使用 `--server` 或 `BUBAI_URL` 可指定其他服务地址。
 `bub status` 显示服务地址和 Agent 在线数量，`bub status --json` 输出完整详情。

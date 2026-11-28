@@ -1,44 +1,94 @@
 import { TurnLimiter } from '@bubx/agent/process';
 import { startBotmuxBridge, type BotmuxBridgeOptions } from './bridge-botmux';
 import { startDirectBridge } from './bridge-direct';
+import { loadCliConfig, type DirectCliAgentConfig, type PiAgentConfig } from './config';
 import { configuredAgents, type RuntimeMode } from './direct-config';
 
 export async function startRuntime(
-  options: BotmuxBridgeOptions & {includePi?:boolean},
+  options: BotmuxBridgeOptions & { includePi?: boolean },
   mode: RuntimeMode,
   concurrency?: number,
   selectedAgents?: string[],
 ) {
   const localOptions = { ...options, limiter: new TurnLimiter(concurrency ?? 3) };
-  const instances: Awaited<ReturnType<typeof startBotmuxBridge>>[] = [];
-  let directIds: string[] = [];
-  let piIds: string[] = [];
-  try {
-    if (mode === 'pi' || options.includePi) {
-      const { startPiBridge } = await import('./bridge-pi');
-      const pi = await startPiBridge(localOptions, concurrency, options.turnTimeoutMs);
-      piIds = pi.agentIds;
-      instances.push(pi);
+  type Instance = Awaited<ReturnType<typeof startBotmuxBridge>>;
+  const instances: Instance[] = [];
+  const localAgents = new Map<string, { id: string; kind: 'direct' | 'pi' }>();
+  const hasBotmux = mode === 'botmux' || mode === 'hybrid';
+  let stopped = false;
+  let activation = Promise.resolve();
+
+  function stop() {
+    stopped = true;
+    for (const instance of instances.splice(0)) instance.stop();
+    localAgents.clear();
+  }
+
+  function attach(kind: 'direct' | 'pi', configs: { externalId: string }[], instance: Instance) {
+    if (stopped) {
+      instance.stop();
+      throw new Error('Bridge stopped during agent activation');
     }
-    if (mode === 'botmux' || mode === 'hybrid') instances.push(await startBotmuxBridge(options));
-    if (mode === 'direct' || mode === 'hybrid') {
-      const direct = await startDirectBridge(
-        localOptions,
-        configuredAgents(selectedAgents),
-        concurrency,
-        options.turnTimeoutMs,
-      );
-      directIds = direct.agentIds;
-      instances.push(direct);
+    instances.push(instance);
+    // startRuntimeBridge returns the provisioned gateway IDs in discovery order.
+    configs.forEach((agent, index) => localAgents.set(agent.externalId, { id: instance.agentIds[index], kind }));
+  }
+
+  async function addDirect(agents: DirectCliAgentConfig[]) {
+    attach('direct', agents, await startDirectBridge(localOptions, agents, concurrency, options.turnTimeoutMs));
+  }
+
+  async function addPi(configs?: PiAgentConfig[]) {
+    const { piAgents, startPiBridge } = await import('./bridge-pi');
+    const agents = configs ?? piAgents();
+    attach('pi', agents, await startPiBridge(localOptions, concurrency, options.turnTimeoutMs, agents));
+  }
+
+  async function activate(ids: string[]) {
+    if (stopped) throw new Error('Bridge stopped during agent activation');
+    const missing = [...new Set(ids)].filter(id => !localAgents.has(id));
+    if (!missing.length) return;
+
+    const direct = configuredAgents(missing);
+    const pi = (loadCliConfig().piAgents ?? []).filter(agent => missing.includes(agent.externalId));
+    const known = new Set([...direct, ...pi].map(agent => agent.externalId));
+    const unknown = missing.filter(id => !known.has(id));
+    if (unknown.length) throw new Error('Unknown local agent: ' + unknown.join(', '));
+    if (direct.length) await addDirect(direct);
+    if (pi.length) {
+      if (stopped) throw new Error('Bridge stopped during agent activation');
+      await addPi(pi);
+    }
+  }
+
+  const localIds = (kind: 'direct' | 'pi') =>
+    [...localAgents.values()].filter(agent => agent.kind === kind).map(agent => agent.id);
+
+  try {
+    if (mode === 'pi' || options.includePi) await addPi();
+    if (hasBotmux) instances.push(await startBotmuxBridge(options));
+    if (mode === 'hybrid' || (mode === 'direct' && selectedAgents?.length !== 0)) {
+      await addDirect(configuredAgents(selectedAgents));
     }
     return {
-      agentIds: instances.flatMap((instance) => instance.agentIds),
-      directIds,
-      piIds,
-      stop: () => instances.forEach((instance) => instance.stop()),
+      get agentIds() { return instances.flatMap(instance => instance.agentIds); },
+      get directIds() { return localIds('direct'); },
+      get piIds() { return localIds('pi'); },
+      get mode(): RuntimeMode {
+        if (localIds('direct').length) return hasBotmux ? 'hybrid' : 'direct';
+        if (hasBotmux) return 'botmux';
+        return localIds('pi').length ? 'pi' : mode;
+      },
+      agentIdFor(externalId: string) { return localAgents.get(externalId)?.id; },
+      activateAgents(ids: string[]) {
+        const pending = activation.then(() => activate(ids));
+        activation = pending.catch(() => {});
+        return pending;
+      },
+      stop,
     };
   } catch (err) {
-    for (const instance of instances) instance.stop();
+    stop();
     throw err;
   }
 }

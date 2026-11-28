@@ -4,7 +4,9 @@ import { configurePiAgent, detectedProfiles } from './pi-profiles';
 import { BubaiClient } from '@buzz-botmux/chat-client';
 import { version } from '../package.json';
 import { loadCliConfig, saveCliConfig, resolvePiModel } from './config';
-import { daemonRequest, runDaemon, startDaemon } from './daemon';
+import { activateOnDaemon, daemonRequest, runDaemon, startDaemon } from './daemon';
+import { activateLegacyAgents, combinedBridgeStatus, stopBridges } from './legacy-activation';
+import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, selectRuntime, type RuntimeMode } from './direct-config';
 import { startRuntime } from './runtime';
 import { superviseDirectCli } from './direct-adapters/worker';
@@ -59,6 +61,8 @@ function resolveConnection(flags: Record<string, string | boolean>) {
 
 function printHelp() {
   console.log(`BubaiCLI — Unified BubAI client & Agent Adapter bridge
+
+Running “bub agent add” saves and connects the agent. “bub start” defaults to auto.
 
 Usage:
   bub --version
@@ -227,6 +231,52 @@ async function resolveChannelId(sdk: BubaiClient, channelRef: string): Promise<s
   return match.id;
 }
 
+async function prepareBridgeStart(flags: ParsedArgs['flags'], args: string[], forAgentAdd = false) {
+  const configured = loadCliConfig().piAgents ?? [];
+  if (!forAgentAdd) {
+    for (const id of detectedProfiles().filter(id => !configured.some(a => a.profile === id))) {
+      console.log('Detected ' + id + '. Add with: bub agent add --profile ' + id);
+    }
+  }
+  const endpoint = getStringFlag(flags, 'botmux') || process.env.BOTMUX_ENDPOINT || 'http://127.0.0.1:7891';
+  const { mode, selectedAgents } = await selectRuntime(flags, endpoint, forAgentAdd ? false : process.stdin.isTTY);
+  const includePi = (!flags.mode || flags.mode === 'auto') && configured.length > 0 && mode !== 'pi';
+  if (includePi || flags['include-pi']) resolvePiModel();
+  return [...args, '--runtime', mode, ...(includePi ? ['--include-pi'] : []), ...(selectedAgents ? ['--selected-agents', selectedAgents.join(',')] : [])];
+}
+
+async function addAgents(flags: ParsedArgs['flags']) {
+  const saved = flags.profile ? configurePiAgent(flags, false) : configureAgents(flags);
+  const ids = (Array.isArray(saved) ? saved : [saved]).map(agent => agent.externalId);
+  try {
+    // --cli identifies what to add. Forwarding it to start would force Direct-only mode.
+    const connectionFlags: ParsedArgs['flags'] = {};
+    const args: string[] = [];
+    for (const key of ['server', 'token', 'bot-token', 'botmux', 'botmux-token', 'community', 'channel', 'auto-reply', 'concurrency', 'turn-timeout-ms']) {
+      const value = flags[key];
+      if (value === undefined) continue;
+      connectionFlags[key] = value;
+      args.push('--' + key);
+      if (typeof value === 'string') args.push(value);
+    }
+    let running = await daemonRequest();
+    if (!running) {
+      await startDaemon(() => prepareBridgeStart(connectionFlags, args, true), 'main', true);
+      running = await daemonRequest();
+    }
+    if (!running) throw new Error('The local bridge is no longer running.');
+    if (running.supportsActivation) {
+      await activateOnDaemon(ids);
+    } else {
+      const { serverUrl, token } = resolveConnection(connectionFlags);
+      await activateLegacyAgents(running, ids, args, () => new BubaiClient({ baseUrl: serverUrl, token }).listAgents());
+    }
+  } catch (error) {
+    throw new Error('Agent configuration saved, but activation failed: ' + (error instanceof Error ? error.message : String(error)));
+  }
+  console.log(JSON.stringify(saved, null, 2));
+}
+
 async function main() {
   if (process.argv[2] === '_direct-worker') return superviseDirectCli(process.argv.slice(3));
   const { positionals, flags } = parseArgs(process.argv.slice(2));
@@ -275,30 +325,21 @@ async function main() {
   }
 
   if (cmd === 'start') {
-    await startDaemon(async () => {
-      const configured = loadCliConfig().piAgents ?? [];
-      for (const id of detectedProfiles().filter(id => !configured.some(a => a.profile === id)))
-        console.log('Detected ' + id + '. Add with: bub agent add --profile ' + id);
-      const endpoint = getStringFlag(flags, 'botmux') || process.env.BOTMUX_ENDPOINT || 'http://127.0.0.1:7891';
-      const { mode, selectedAgents } = await selectRuntime(flags, endpoint);
-      const includePi = (!flags.mode || flags.mode === 'auto') && configured.length && mode !== 'pi';
-      if (includePi || flags['include-pi']) resolvePiModel();
-      return [...process.argv.slice(3), '--runtime', mode, ...(includePi ? ['--include-pi'] : []), ...(selectedAgents ? ['--selected-agents', selectedAgents.join(',')] : [])];
-    });
+    await startDaemon(() => prepareBridgeStart(flags, process.argv.slice(3)));
     return;
   }
   if (cmd === 'stop') {
-    const bridge = await daemonRequest(true);
+    const bridge = await stopBridges();
     console.log(bridge ? 'Bridge stopped.' : 'Bridge is already stopped.');
     return;
   }
 
-  if (cmd === 'agent' && (sub === 'wrap' || (sub === 'add' && flags.profile))) {
-    console.log(JSON.stringify(configurePiAgent(flags, sub === 'wrap'), null, 2));
+  if (cmd === 'agent' && sub === 'wrap') {
+    console.log(JSON.stringify(configurePiAgent(flags, true), null, 2));
     return;
   }
   if (cmd === 'agent' && sub === 'add') {
-    console.log(JSON.stringify(configureAgents(flags), null, 2));
+    await withAgentAddLock(() => addAgents(flags));
     return;
   }
   if (cmd === 'agent' && sub === 'remove') {
@@ -359,7 +400,7 @@ async function main() {
   const sdk = new BubaiClient({ baseUrl: serverUrl, token });
 
   if (cmd === 'status') {
-    const bridge = await daemonRequest();
+    const bridge = await combinedBridgeStatus();
     if (!flags.json) console.log(`Local bridge: ${bridge?.state ?? 'stopped'}`);
     if (bridge?.piAgents?.length && !flags.json) console.log('Pi agents online: ' + bridge.piAgents.join(', '));
     if (bridge?.mode && !flags.json) console.log(`Mode: ${bridge.mode}; direct agents online: ${bridge.directAgents.join(', ') || 'none'}`);
@@ -480,7 +521,10 @@ async function main() {
       throw new Error('Expected positive integer concurrency and turn timeout');
     const runtimeOptions = { ...options, turnTimeoutMs: timeout, includePi: Boolean(flags['include-pi']) };
     if (cmd === '_bridge-daemon') {
-      const mode = (getStringFlag(flags, 'runtime') || 'botmux') as RuntimeMode;
+      const mode = getStringFlag(flags, 'runtime') as RuntimeMode | undefined;
+      if (!mode || !['botmux', 'hybrid', 'pi', 'direct'].includes(mode)) throw new Error('Missing or invalid daemon runtime');
+      const owner = getStringFlag(flags, 'companion-owner');
+      if (owner) return runDaemon(runtimeOptions, mode, concurrency, [], 'companion', Number(owner));
       const selected = getStringFlag(flags, 'selected-agents')?.split(',');
       return runDaemon(runtimeOptions, mode, concurrency, selected);
     }

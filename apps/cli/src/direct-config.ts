@@ -69,6 +69,7 @@ export function configureAgents(flags: Flags) {
 export async function selectRuntime(
   flags: Flags,
   endpoint: string,
+  interactive = Boolean(process.stdin.isTTY),
 ): Promise<{ mode: RuntimeMode; selectedAgents?: string[] }> {
   const mode = flags.mode ?? 'auto';
   if (mode === 'pi') {
@@ -94,18 +95,20 @@ export async function selectRuntime(
           await res.body?.cancel();
           return true;
         }
-        return res.ok && Array.isArray((await res.json()).bots);
+        if (!res.ok) return false;
+        const { bots } = await res.json();
+        return Array.isArray(bots) && bots.length > 0;
       })
       .catch(() => false);
     if (
       reachable &&
-      (configured || !hasPi || !process.stdin.isTTY || !supported.some((id) => findExecutable(id)))
+      (configured || !hasPi || !interactive || !supported.some((id) => findExecutable(id)))
     )
       return { mode: configured ? 'hybrid' : 'botmux' };
   }
   if (!configured) {
     const available = supported.filter((id) => findExecutable(id));
-    if (mode === 'auto' && !process.stdin.isTTY && hasPi) {
+    if (mode === 'auto' && !interactive && hasPi) {
       resolvePiModel();
       return { mode: 'pi' };
     }
@@ -117,7 +120,7 @@ export async function selectRuntime(
       throw new Error(
         'No local runtime available. Start Botmux or install and sign in to Claude Code, Codex or Grok.',
       );
-    if (!process.stdin.isTTY)
+    if (!interactive)
       throw new Error(`Choose a local CLI: bub start --cli ${available.join(',')} --cwd <directory>`);
     const tty = createInterface({ input: process.stdin, output: process.stdout });
     try {

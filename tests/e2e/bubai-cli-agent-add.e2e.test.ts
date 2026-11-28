@@ -133,7 +133,8 @@ test.each(['stopped', 'botmux'] as const)(
         pid = running.pid;
       }
       const addGrok = () => call('agent', 'add', '--cli', 'grok', '--name', 'Fixture Grok');
-      await addGrok();
+      if (initial === 'botmux') await Promise.all([addGrok(), addGrok()]);
+      else await addGrok();
       const grok = [...profiles.values()].find((a) => a.name === 'Fixture Grok');
       expect(grok).toBeDefined();
       sendTurn.get(grok!.id)!('hello');

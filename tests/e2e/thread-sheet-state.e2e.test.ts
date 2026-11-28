@@ -400,6 +400,9 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
     const panelWidth = () => session.eval<number>(
       `document.querySelector('${panel}')?.getBoundingClientRect().width || 0`,
     );
+    const splitWidth = () => session.eval<number>(
+      "document.querySelector('[data-topic-open]')?.getBoundingClientRect().width || 0",
+    );
     const openThread = async () => {
       if (!await panelWidth()) {
         await session.waitFor(() => session.eval<boolean>(`(() => {
@@ -447,10 +450,20 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
       width, height: 900, deviceScaleFactor: 2, mobile: false,
     });
     await resizeWindow(390);
-    await session.waitFor(async () => Math.abs(await panelWidth() - 390) <= 2);
+    await session.waitFor(async () => {
+      const available = await splitWidth();
+      return available > 0 && available <= 390 && Math.abs(await panelWidth() - available) <= 1;
+    });
     assert.ok(await session.eval(`!document.querySelector('${handle}')?.getClientRects().length`), 'Narrow thread has no draggable divider');
     await resizeWindow(1440);
     await session.waitFor(async () => Math.abs(await panelWidth() - selected) <= 1);
+
+    const beforeLimit = await handleCenter();
+    await session.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...beforeLimit, button: 'left', buttons: 1, clickCount: 1 });
+    const edge = { x: 0, y: beforeLimit.y };
+    await session.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...edge, buttons: 1 });
+    await session.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...edge, button: 'left', clickCount: 1 });
+    await session.waitFor(async () => Math.abs(await splitWidth() - await panelWidth() - 340) <= 1);
 
     const resetPoint = await handleCenter();
     for (const clickCount of [1, 2]) {

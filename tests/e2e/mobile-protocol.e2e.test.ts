@@ -51,7 +51,7 @@ test('mobile SDK receives correlated receipts, heartbeats and thread history aft
   let opens = 0;
   const socket = client.connectWebSocket({
     userId,
-    heartbeatMs: 150,
+    heartbeatMs: 1500,
     onEvent: (event) => events.push(event),
     onStateChange: (state) => {
       if (state === 'open') opens++;

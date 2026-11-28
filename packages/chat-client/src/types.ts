@@ -23,13 +23,28 @@ export interface MessageReminder {
   dueAt: number;
 }
 
+export interface SoloWorkspace {
+  id: string;
+  name: string;
+}
+
+export interface SoloDirectory {
+  workspaces: SoloWorkspace[];
+  agents: { id: string; name: string }[];
+}
+
 export interface Channel {
+  soloWorkspaceId?: string | null;
+  soloAgentId?: string | null;
   lastMessageAt?: number | null;
   id: string;
   name: string;
   topic: string;
   kind?: 'channel' | 'dm';
   dmKey?: string;
+  visibility?: 'public' | 'private';
+  ttlSeconds?: number;
+  expiresAt?: number;
   replyMode?: string;
   archived?: boolean;
   threadUnreadCount?: number;

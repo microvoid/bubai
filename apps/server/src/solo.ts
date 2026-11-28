@@ -1,0 +1,145 @@
+import { createHash } from 'node:crypto';
+import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { authSchema } from '@bubai/auth';
+import { agentProfiles, and, asc, channelMembers, channels, eq, messages, soloWorkspaces, type ChatDb } from '@buzz-botmux/db';
+
+type Scope = { organizationId: string; userId: string };
+type ChannelRow = typeof channels.$inferSelect;
+type MessageRow = typeof messages.$inferSelect;
+type SoloEnv = { Variables: { authUserId: string | null; authOrgId: string | null; soloScope: Scope } };
+
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+function isId(value: unknown): value is string {
+  return typeof value === 'string' && uuid.test(value);
+}
+
+function ownedAgents(db: ChatDb, { userId, organizationId }: Scope) {
+  return db.select({
+    id: agentProfiles.agentId,
+    displayName: agentProfiles.displayName,
+    defaultName: agentProfiles.defaultName,
+  }).from(agentProfiles)
+    .innerJoin(authSchema.member, and(eq(authSchema.member.userId, agentProfiles.agentId), eq(authSchema.member.organizationId, organizationId)))
+    .where(and(eq(agentProfiles.ownerUserId, userId), eq(agentProfiles.organizationId, organizationId), eq(agentProfiles.archived, false)))
+    .orderBy(asc(agentProfiles.createdAt), asc(agentProfiles.agentId));
+}
+
+function startingTitle(content: string) {
+  const body = content.replace(/^(?:buzz:\/\/\S*\s*)+/i, '');
+  const prompt = body.replace(/^(?:>[^\n]*(?:\n|$))+/, '').trim();
+  const text = (prompt || body.replace(/^>\s?/gm, '')).replace(/\s+/g, ' ');
+  return Array.from(text).slice(0, 80).join('').replace(/^[#\s]+/, '').trim() || 'Chat';
+}
+
+export function soloRoutes(
+  db: ChatDb,
+  channelDto: (row: ChannelRow) => object,
+  publish: (channel: ChannelRow, message: MessageRow) => Promise<void>,
+) {
+  const routes = new Hono<SoloEnv>();
+  routes.use('*', async (c, next) => {
+    c.header('Cache-Control', 'private, no-store');
+    const userId = c.get('authUserId');
+    const organizationId = c.get('authOrgId');
+    if (!userId) return c.json({ error: 'Sign in to use Solo' }, 401);
+    if (!organizationId) return c.json({ error: 'Select a community to use Solo' }, 409);
+    const [member] = await db.select({ id: authSchema.member.id }).from(authSchema.member)
+      .where(and(eq(authSchema.member.userId, userId), eq(authSchema.member.organizationId, organizationId))).limit(1);
+    if (!member) return c.json({ error: 'Community membership required' }, 403);
+    c.set('soloScope', { userId, organizationId });
+    return next();
+  });
+
+  routes.get('/', async c => {
+    const scope = c.get('soloScope');
+    const [workspaces, rows] = await Promise.all([
+      db.select({ id: soloWorkspaces.id, name: soloWorkspaces.name }).from(soloWorkspaces)
+        .where(and(eq(soloWorkspaces.ownerUserId, scope.userId), eq(soloWorkspaces.organizationId, scope.organizationId)))
+        .orderBy(asc(soloWorkspaces.createdAt), asc(soloWorkspaces.id)),
+      ownedAgents(db, scope),
+    ]);
+    return c.json({ workspaces, agents: rows.map(a => ({ id: a.id, name: a.displayName || a.defaultName || a.id })) });
+  });
+
+  routes.post('/workspaces', async c => {
+    const scope = c.get('soloScope');
+    const body = await c.req.json().catch(() => null);
+    const name = typeof body?.name === 'string' && body.name.trim();
+    if (!isId(body?.id) || !name || Array.from(name).length > 120) {
+      return c.json({ error: 'A workspace ID and a name of up to 120 characters are required' }, 400);
+    }
+    if (body.organizationId !== scope.organizationId) return c.json({ error: 'The active community changed' }, 409);
+    const [created] = await db.insert(soloWorkspaces)
+      .values({ id: body.id, ownerUserId: scope.userId, organizationId: scope.organizationId, name })
+      .onConflictDoNothing({ target: soloWorkspaces.id }).returning();
+    if (created) return c.json({ workspace: { id: created.id, name } }, 201);
+
+    const [existing] = await db.select().from(soloWorkspaces).where(and(
+      eq(soloWorkspaces.id, body.id), eq(soloWorkspaces.ownerUserId, scope.userId), eq(soloWorkspaces.organizationId, scope.organizationId),
+    ));
+    if (!existing) return c.json({ error: 'Workspace unavailable' }, 404);
+    if (existing.name !== name) return c.json({ error: 'This workspace ID already has a different name' }, 409);
+    return c.json({ workspace: { id: existing.id, name } });
+  });
+
+  routes.post('/chats', async c => {
+    const scope = c.get('soloScope');
+    const body = await c.req.json().catch(() => null);
+    if (!isId(body?.id) || (body.workspaceId != null && !isId(body.workspaceId)) ||
+        typeof body.agentId !== 'string' || !body.agentId.trim() ||
+        typeof body.content !== 'string' || !body.content.trim()) {
+      return c.json({ error: 'A chat ID, assistant, and first message are required' }, 400);
+    }
+    if (body.organizationId !== scope.organizationId) return c.json({ error: 'The active community changed' }, 409);
+    const id = body.id.toLowerCase();
+    const agentId = body.agentId.trim();
+    const workspaceId = body.workspaceId?.toLowerCase() ?? null;
+    const content = body.content.trim();
+    // Matching the original intent remains possible after editing or deleting the first message.
+    const seedDigest = createHash('sha256').update(JSON.stringify([agentId, workspaceId, content])).digest('hex');
+
+    try {
+      const result = await db.transaction(async tx => {
+        const [channel] = await tx.insert(channels).values({
+          id, name: 'solo/' + id, visibility: 'private', kind: 'channel',
+          organizationId: scope.organizationId, createdByUserId: scope.userId,
+          soloAgentId: agentId, soloTitle: startingTitle(content), soloSeedDigest: seedDigest,
+        }).onConflictDoNothing({ target: channels.id }).returning();
+
+        if (!channel) {
+          const [existing] = await tx.select().from(channels).where(and(eq(channels.id, id),
+            eq(channels.createdByUserId, scope.userId), eq(channels.organizationId, scope.organizationId)));
+          if (!existing?.soloAgentId) throw new HTTPException(404, { message: 'Chat unavailable' });
+          if (existing.soloSeedDigest !== seedDigest) throw new HTTPException(409, { message: 'This chat ID is already in use' });
+          return { channel: existing };
+        }
+
+        const [agent] = await tx.select({ id: agentProfiles.agentId }).from(agentProfiles)
+          .innerJoin(authSchema.member, and(eq(authSchema.member.organizationId, scope.organizationId), eq(authSchema.member.userId, agentProfiles.agentId)))
+          .where(and(eq(agentProfiles.agentId, agentId), eq(agentProfiles.ownerUserId, scope.userId),
+            eq(agentProfiles.organizationId, scope.organizationId), eq(agentProfiles.archived, false))).for('share');
+        if (!agent) throw new HTTPException(404, { message: 'Assistant unavailable' });
+        if (workspaceId) {
+          const [workspace] = await tx.select({ id: soloWorkspaces.id }).from(soloWorkspaces).where(and(
+            eq(soloWorkspaces.id, workspaceId), eq(soloWorkspaces.ownerUserId, scope.userId),
+            eq(soloWorkspaces.organizationId, scope.organizationId))).for('share');
+          if (!workspace) throw new HTTPException(404, { message: 'Workspace unavailable' });
+          await tx.update(channels).set({ soloWorkspaceId: workspaceId }).where(eq(channels.id, id));
+        }
+        await tx.insert(channelMembers).values([
+          { channelId: id, userId: scope.userId }, { channelId: id, agentId, autoReply: true },
+        ]);
+        const [message] = await tx.insert(messages).values({ channelId: id, senderUserId: scope.userId, content }).returning();
+        return { channel: { ...channel, soloWorkspaceId: workspaceId }, message };
+      });
+
+      if (result.message) await publish(result.channel, result.message);
+      return c.json({ channel: channelDto(result.channel) }, result.message ? 201 : 200);
+    } catch (error) {
+      if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
+      throw error;
+    }
+  });
+  return routes;
+}

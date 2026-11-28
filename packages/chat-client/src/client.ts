@@ -18,6 +18,8 @@ import type {
   MessageCardStatus,
   Participant,
   ServerWsEvent,
+  SoloDirectory,
+  SoloWorkspace,
   StartupPayload,
   ThreadPayload,
   WsConnectionState,
@@ -235,11 +237,29 @@ export class BubaiClient {
     return this.requestJson(`/api/sidebar-groups/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`, { method: 'DELETE' });
   }
 
-  createChannel(input: { name: string; topic?: string; userId?: string }): Promise<{ channel: Channel }> {
+  createChannel(input: { name: string; topic?: string; userId?: string; visibility?: 'public' | 'private'; ttlSeconds?: number }): Promise<{ channel: Channel }> {
     return this.requestJson('/api/channels', {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  }
+
+  getSolo(): Promise<SoloDirectory> {
+    return this.requestJson('/api/solo');
+  }
+
+  createSoloWorkspace(input: { id: string; organizationId: string; name: string }): Promise<{ workspace: SoloWorkspace }> {
+    return this.requestJson('/api/solo/workspaces', { method: 'POST', body: JSON.stringify(input) });
+  }
+
+  createSoloChat(input: {
+    id: string;
+    organizationId: string;
+    workspaceId?: string | null;
+    agentId: string;
+    content: string;
+  }): Promise<{ channel: Channel }> {
+    return this.requestJson('/api/solo/chats', { method: 'POST', body: JSON.stringify(input) });
   }
 
   openDm(input: {

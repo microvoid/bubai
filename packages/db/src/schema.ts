@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   index,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -68,17 +69,31 @@ export interface MessageAttachment {
   url: string;
 }
 
+export const soloWorkspaces = pgTable('solo_workspaces', {
+  id: uuid('id').primaryKey(),
+  organizationId: text('organization_id').notNull(),
+  ownerUserId: text('owner_user_id').notNull(),
+  name: text('name').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [index().on(t.organizationId, t.ownerUserId)]);
+
 export const channels = pgTable(
   'channels',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     name: text('name').notNull(),
     topic: text('topic').notNull().default(''),
+    ttlSeconds: integer('ttl_seconds'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
     visibility: text('visibility').notNull().default('public'),
     kind: text('kind').notNull().default('channel'),
     replyMode: text('reply_mode').notNull().default('follow_source'),
     archived: boolean('archived').notNull().default(false),
     dmKey: text('dm_key'),
+    soloAgentId: text('solo_agent_id'),
+    soloWorkspaceId: uuid('solo_workspace_id').references(() => soloWorkspaces.id, { onDelete: 'set null' }),
+    soloTitle: text('solo_title'),
+    soloSeedDigest: text('solo_seed_digest'),
     organizationId: text('organization_id'),
     createdByUserId: text('created_by_user_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

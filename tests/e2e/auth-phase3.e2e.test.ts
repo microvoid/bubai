@@ -139,10 +139,10 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     assert.equal(channel.visibility, 'private');
     assert.equal(channel.ttlSeconds, 1800);
     assert.ok(channel.expiresAt && channel.expiresAt > Date.now());
-    assert.equal((await peerClient.getBootstrap(peer.user.id)).channels.some(c => c.id === channel.id), false);
+    assert.equal((await peerClient.bootstrap(peer.user.id)).channels.some(c => c.id === channel.id), false);
     await assert.rejects(peerClient.getChannelMessages(channel.id));
     await ownerClient.upsertChannelMember(channel.id, {userId: peer.user.id});
-    assert.ok((await peerClient.getBootstrap(peer.user.id)).channels.some(c => c.id === channel.id));
+    assert.ok((await peerClient.bootstrap(peer.user.id)).channels.some(c => c.id === channel.id));
     assert.equal((await peerClient.getChannelMessages(channel.id)).messages.length, 0);
   });
 

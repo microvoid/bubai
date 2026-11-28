@@ -19,6 +19,9 @@ import type { Channel, Participant } from '@buzz-botmux/chat-client';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { BuzzCountBadge } from '@/components/BuzzComponents';
 import { WorkspaceDock, WorkspaceHeader, type MessagesFilter } from '@/components/WorkspaceControls';
+import { channelDurations, CreationChoice } from '@/components/CreationChoice';
+import { SoloCreation } from '@/components/SoloCreation';
+import { useSolo } from '@/store/useSolo';
 import { WorkspaceMenu } from '@/components/WorkspaceMenu';
 import { useBubai } from '@/store/BubaiProvider';
 import { activeUntil, orderChannels, type ChannelOrder } from '@/services/activityViews';
@@ -118,6 +121,18 @@ function HomeSection({
 }
 
 export default function MessagesScreen() {
+  const { serverUrl, currentUserId, activeOrgId } = useBubai();
+  return <WorkspaceMessages key={JSON.stringify([serverUrl, currentUserId, activeOrgId])} />;
+}
+
+function WorkspaceMessages() {
+  const directory = useSolo();
+  const workspaces = directory.data?.workspaces ?? [];
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useBuzzTheme();
@@ -170,9 +185,12 @@ export default function MessagesScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState(false);
   const busy = useRef(false);
-  const [form, setForm] = useState<'menu' | 'channel' | 'dm' | null>(null);
+  const [form, setForm] = useState<'menu' | 'channel' | 'dm' | 'solo' | 'workspace' | null>(null);
   const [name, setName] = useState('');
   const [topic, setTopic] = useState('');
+  const [channelType, setChannelType] = useState<'ongoing' | 'temporary'>('ongoing');
+  const [visibility, setVisibility] = useState<'private' | 'public'>('public');
+  const [duration, setDuration] = useState(604800);
   const [query, setQuery] = useState('');
   const visible = useMemo(() => orderChannels(channels.filter(ch => {
     if (ch.archived) return false;
@@ -183,8 +201,9 @@ export default function MessagesScreen() {
     return true;
   }), order), [channels, filter, activeDays, order, clock]);
   const soloKey = 'u:' + currentUserId + '|u:' + currentUserId;
-  const solo = visible.filter((ch) => ch.kind === 'dm' && ch.dmKey === soloKey && !ch.starred && !ch.groupId);
-  const team = visible.filter((ch) => !ch.starred && !ch.groupId && ch.kind !== 'dm');
+  const personal = visible.filter(ch => !ch.starred && !ch.groupId && (ch.soloAgentId || (ch.kind === 'dm' && ch.dmKey === soloKey)));
+  const solo = personal.filter(ch => !ch.soloWorkspaceId || !workspaces.some(item => item.id === ch.soloWorkspaceId));
+  const team = visible.filter((ch) => !ch.starred && !ch.groupId && ch.kind !== 'dm' && !ch.soloAgentId);
   const direct = visible.filter(
     (ch) => !ch.starred && !ch.groupId && ch.kind === 'dm' && ch.dmKey !== soloKey,
   );
@@ -200,6 +219,7 @@ export default function MessagesScreen() {
     setCreating(true);
     try {
       const { channel } = await create();
+      if (!mounted.current) return;
       setForm(null);
       setName('');
       setTopic('');
@@ -208,10 +228,10 @@ export default function MessagesScreen() {
       router.push({ pathname: '/channel/[id]', params: { id: channel.id } });
       void refreshBootstrap().catch(() => {});
     } catch (e) {
-      Alert.alert('无法打开会话', e instanceof Error ? e.message : String(e));
+      if (mounted.current) Alert.alert('无法打开会话', e instanceof Error ? e.message : String(e));
     } finally {
       busy.current = false;
-      setCreating(false);
+      if (mounted.current) setCreating(false);
     }
   }
   function openDirect(p: Participant) {
@@ -243,6 +263,8 @@ export default function MessagesScreen() {
       >
         {ch.kind === 'dm' ? (
           <BuzzAvatar size={21} name={label} uri={person?.avatarUrl} isAgent={person?.role === 'agent'} />
+        ) : ch.soloAgentId || ch.visibility === 'private' ? (
+          <Ionicons name={ch.soloAgentId ? 'chatbubble-outline' : 'lock-closed-outline'} size={20} color={colors.onSurface} />
         ) : (
           <Text style={[styles.hash, { color: colors.onSurface }]}>#</Text>
         )}
@@ -267,7 +289,7 @@ export default function MessagesScreen() {
   async function refresh() {
     setRefreshing(true);
     try {
-      await refreshBootstrap();
+      await Promise.all([refreshBootstrap(), ...(directory.isEnabled ? [directory.refetch()] : [])]);
     } finally {
       setRefreshing(false);
     }
@@ -298,7 +320,7 @@ export default function MessagesScreen() {
             <Text style={{ color: colors.onSurfaceVariant }}>{error} · 点击切换服务器</Text>
           </Pressable>
         )}
-        {(filter === 'all' || ((filter === 'active' || filter === 'unread') && solo.length > 0)) && (
+        {(filter === 'all' || solo.length > 0) && (
           <HomeSection
             scope={displayKey}
             id="solo"
@@ -309,6 +331,12 @@ export default function MessagesScreen() {
             preview={preview}
           />
         )}
+        {workspaces.map(workspace => {
+          const items = personal.filter(ch => ch.soloWorkspaceId === workspace.id);
+          if (filter !== 'all' && !items.length) return null;
+          return <HomeSection key={workspace.id} scope={displayKey} id={'solo-' + workspace.id}
+            title={workspace.name} empty="还没有聊天" items={items} row={row} preview={preview} />;
+        })}
         {visible.some((ch) => ch.starred) && (
           <HomeSection
             scope={displayKey}
@@ -382,13 +410,20 @@ export default function MessagesScreen() {
             {
               label: '新聊天',
               icon: 'chatbubble-ellipses-outline',
-              hint: '此服务器未提供独立个人聊天',
+              onPress: () => setForm('solo'),
               id: 'new-solo',
             },
             {
               label: '新建频道',
               icon: 'grid-outline',
-              onPress: () => setForm('channel'),
+              onPress: () => {
+                setName('');
+                setTopic('');
+                setChannelType('ongoing');
+                setDuration(604800);
+                setVisibility('public');
+                setForm('channel');
+              },
               id: 'new-channel',
             },
             {
@@ -403,11 +438,18 @@ export default function MessagesScreen() {
             {
               label: '新建工作区',
               icon: 'folder-outline',
-              hint: '此服务器未提供个人工作区',
+              onPress: () => setForm('workspace'),
               id: 'new-workspace',
             },
           ]}
         />
+      )}
+      {(form === 'workspace' || form === 'solo') && (
+        <SoloCreation kind={form} close={close} openChat={id => {
+          setForm(null);
+          router.push({ pathname: '/channel/[id]', params: { id } });
+          void refreshBootstrap().catch(() => {});
+        }} />
       )}
       {(form === 'channel' || form === 'dm') && (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
@@ -444,6 +486,7 @@ export default function MessagesScreen() {
                           name: name.trim(),
                           topic: topic.trim() || undefined,
                           userId: currentUserId,
+                          visibility, ttlSeconds: channelType === 'temporary' ? duration : undefined,
                         }),
                       )
                     }
@@ -484,15 +527,12 @@ export default function MessagesScreen() {
                       style={[field, { minHeight: 78, textAlignVertical: 'top' }]}
                     />
                     <View style={[styles.defaults, { backgroundColor: colors.surfaceContainerHigh }]}>
-                      {[
-                        ['频道类型', '常规'],
-                        ['可见性', '公开'],
-                      ].map(([key, value]) => (
-                        <View key={key} style={styles.property}>
-                          <Text style={{ color: colors.onSurface }}>{key}</Text>
-                          <Text style={{ color: colors.onSurfaceVariant }}>{value}</Text>
-                        </View>
-                      ))}
+                      <CreationChoice id="create-channel-type" label="频道类型" value={channelType} disabled={creating}
+                        options={[{ value: 'ongoing', label: '常规' }, { value: 'temporary', label: '临时' }]} select={setChannelType} />
+                      {channelType === 'temporary' && <CreationChoice id="create-channel-ttl" label="有效期" value={duration}
+                        options={channelDurations} select={setDuration} disabled={creating} />}
+                      <CreationChoice id="create-channel-visibility" label="可见性" value={visibility} disabled={creating}
+                        options={[{ value: 'public', label: '公开' }, { value: 'private', label: '私密' }]} select={setVisibility} />
                     </View>
                   </>
                 ) : (
@@ -566,6 +606,5 @@ const styles = StyleSheet.create({
   input: { fontSize: 16, borderRadius: 13, paddingHorizontal: 14, paddingVertical: 12 },
   fieldLabel: { fontSize: 14, fontWeight: '600', marginTop: 14, marginBottom: 7 },
   defaults: { borderRadius: 15, paddingHorizontal: 14, marginTop: 26 },
-  property: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   recipient: { minHeight: 55, flexDirection: 'row', alignItems: 'center', gap: 12 },
 });

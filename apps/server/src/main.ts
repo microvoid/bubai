@@ -7,6 +7,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { Hono } from 'hono';
+import { soloRoutes } from './solo';
 import { cors } from 'hono/cors';
 import type { ServerWebSocket } from 'bun';
 import {
@@ -58,6 +59,7 @@ import {
   resolveTerminalUpstreamUrl,
 } from './terminal-proxy';
 import { AUTH_DDL, authSchema, botCredentials } from '@bubai/auth';
+import { sessionChannelAccess } from './session-access';
 import { createUploadStorage } from './storage';
 import {
   buildSessionHeaders,
@@ -80,6 +82,7 @@ import {
   selectAgentReplyTargets,
 } from './agent-mentions';
 
+import { channelAccessCondition } from './channel-access';
 import { acknowledgeVisibleRoots, messageActivityAt, unreadRootCondition, type VisibleRoot } from './visible-reads';
 
 const PORT = Number(process.env.PORT || 4000);
@@ -226,6 +229,32 @@ function broadcast(event: { type: string; payload: unknown }, targetOrgId?: stri
   }
 }
 
+type ChannelEvent = { type: string; payload: unknown };
+
+async function channelRecipients(channel: ChannelRow) {
+  const scoped = [...clients].filter(ws => channel.organizationId
+    ? ws.data.organizationId === channel.organizationId
+    : !AUTH_REQUIRED || !ws.data.organizationId);
+  if (channel.visibility !== 'private' && channel.kind !== 'dm') return scoped;
+  const ids = [...new Set(scoped.map(ws => ws.data.userId).filter((id): id is string => Boolean(id)))];
+  const admitted = new Set(await Promise.all(ids.map(async id =>
+    await canReadChannel(channel, id) ? id : undefined)));
+  return scoped.filter(ws => ws.data.userId && admitted.has(ws.data.userId));
+}
+
+function sendChannelEvent(event: ChannelEvent, recipients: ServerWebSocket<WsClientData>[]) {
+  const serialized = JSON.stringify(event);
+  for (const ws of recipients) if (ws.readyState === WebSocket.OPEN) ws.send(serialized);
+}
+
+async function broadcastChannel(event: ChannelEvent, channelOrId: ChannelRow | string) {
+  if (!clients.size) return;
+  const channel = typeof channelOrId === 'string'
+    ? (await db.select().from(channels).where(eq(channels.id, channelOrId)))[0]
+    : channelOrId;
+  if (channel) sendChannelEvent(event, await channelRecipients(channel));
+}
+
 async function getChannelOrgId(channelId: string): Promise<string | null> {
   const [row] = await db
     .select({ organizationId: channels.organizationId })
@@ -258,70 +287,39 @@ async function isOrgMember(userId: string, organizationId?: string | null): Prom
   return rows.length > 0;
 }
 
-async function listOrgSessionIds(organizationId: string): Promise<Set<string>> {
-  const [bindingRows, msgRows] = await Promise.all([
-    db
-      .select({ sessionId: botmuxBindings.sessionId, channelId: botmuxBindings.channelId })
-      .from(botmuxBindings)
-      .innerJoin(channels, eq(botmuxBindings.channelId, channels.id))
-      .where(eq(channels.organizationId, organizationId)),
-    db
-      .select({ sessionId: messages.botmuxSessionId })
-      .from(messages)
-      .innerJoin(channels, eq(messages.channelId, channels.id))
-      .where(and(eq(channels.organizationId, organizationId), isNotNull(messages.botmuxSessionId))),
+async function visibleSessionRecords<T extends { sessionId?: string; larkAppId?: string }>(
+  records: T[], organizationId?: string | null, viewerId?: string | null,
+): Promise<T[]> {
+  if (!records.length || (!organizationId && AUTH_REQUIRED)) return [];
+  if (organizationId && (!viewerId || !(await isOrgMember(viewerId, organizationId)))) return [];
+  const ids = [...new Set(records.flatMap(row => row.sessionId ? [row.sessionId] : []))];
+  const [access, agents] = await Promise.all([
+    sessionChannelAccess(db, ids, organizationId, viewerId),
+    organizationId ? listOrgMemberIds(organizationId) : null,
   ]);
-  const ids = new Set<string>();
-  for (const r of bindingRows) ids.add(r.sessionId);
-  for (const r of msgRows) {
-    if (r.sessionId) ids.add(r.sessionId);
-  }
-  return ids;
-}
-
-async function listSessionsForOrg(
-  organizationId?: string | null,
-  preloaded?: BotmuxSession[],
-): Promise<BotmuxSession[]> {
-  const all = preloaded ?? (await dispatcher.getSessions());
-  if (!organizationId) return all;
-  const [memberIds, orgSessionIds] = await Promise.all([
-    listOrgMemberIds(organizationId),
-    listOrgSessionIds(organizationId),
-  ]);
-  return all.filter(
-    (s) => orgSessionIds.has(s.sessionId) || (s.larkAppId ? memberIds.has(s.larkAppId) : false),
-  );
-}
-
-async function listAsksForOrg(
-  organizationId?: string | null,
-  preloaded?: Awaited<ReturnType<typeof dispatcher.getPendingAsks>>,
-) {
-  const all = preloaded ?? (await dispatcher.getPendingAsks());
-  if (!organizationId) return all;
-  const [memberIds, orgSessionIds] = await Promise.all([
-    listOrgMemberIds(organizationId),
-    listOrgSessionIds(organizationId),
-  ]);
-  return all.filter((a) => {
-    const rec = a as unknown as Record<string, unknown>;
-    const botId = typeof rec.larkAppId === 'string' ? rec.larkAppId : typeof rec.botId === 'string' ? rec.botId : null;
-    const sid = typeof rec.sessionId === 'string' ? rec.sessionId : null;
-    return (sid && orgSessionIds.has(sid)) || (botId && memberIds.has(botId));
+  return records.filter(row => {
+    const bound = row.sessionId ? access.get(row.sessionId) : undefined;
+    if (bound !== undefined) return bound;
+    return !agents || Boolean(row.larkAppId && agents.has(row.larkAppId));
   });
 }
 
-async function sessionBelongsToOrg(sessionId: string, organizationId?: string | null): Promise<boolean> {
-  if (!organizationId) return true;
-  const [orgSessionIds, memberIds, allSessions] = await Promise.all([
-    listOrgSessionIds(organizationId),
-    listOrgMemberIds(organizationId),
-    dispatcher.getSessions(),
-  ]);
-  if (orgSessionIds.has(sessionId)) return true;
-  const live = allSessions.find((s) => s.sessionId === sessionId);
-  return Boolean(live?.larkAppId && memberIds.has(live.larkAppId));
+async function listSessionsForOrg(
+  organizationId?: string | null, viewerId?: string | null, preloaded?: BotmuxSession[],
+) {
+  return visibleSessionRecords(preloaded ?? await dispatcher.getSessions(), organizationId, viewerId);
+}
+
+async function listAsksForOrg(
+  organizationId?: string | null, viewerId?: string | null,
+  preloaded?: Awaited<ReturnType<typeof dispatcher.getPendingAsks>>,
+) {
+  return visibleSessionRecords(preloaded ?? await dispatcher.getPendingAsks(), organizationId, viewerId);
+}
+
+async function canReadTerminalSession(sessionId: string, organizationId?: string | null, viewerId?: string | null) {
+  const live = (await dispatcher.getSessions()).find(session => session.sessionId === sessionId);
+  return (await visibleSessionRecords([live ?? { sessionId }], organizationId, viewerId)).length > 0;
 }
 
 function getConnectedOrgScopes(): Set<string | null> {
@@ -350,34 +348,36 @@ async function broadcastPresenceUpdated(targetOrgId?: string | null) {
   }
 }
 
-async function broadcastSessionsUpdated(preloaded?: BotmuxSession[]) {
-  const scopes = getConnectedOrgScopes();
-  if (scopes.size === 0) return;
-  const all = preloaded ?? (await dispatcher.getSessions());
-  for (const orgId of scopes) {
-    const sessions = await listSessionsForOrg(orgId, all);
-    const payload = JSON.stringify({ type: 'sessions.updated', payload: { sessions } });
-    for (const ws of clients) {
-      if ((ws.data.organizationId ?? null) === orgId) {
-        ws.send(payload);
-      }
+async function broadcastViewerUpdates(
+  load: (organizationId?: string, viewerId?: string) => Promise<{ type: string; payload: unknown }>,
+) {
+  const perViewer = new Map<string, Promise<string>>();
+  await Promise.all(Array.from(clients, async ws => {
+    const { organizationId, userId } = ws.data;
+    const key = JSON.stringify([organizationId, userId]);
+    let payload = perViewer.get(key);
+    if (!payload) {
+      payload = load(organizationId, userId ?? (AUTH_REQUIRED ? undefined : 'u-owner')).then(event => JSON.stringify(event));
+      perViewer.set(key, payload);
     }
-  }
+    ws.send(await payload);
+  }));
+}
+
+async function broadcastSessionsUpdated(preloaded?: BotmuxSession[]) {
+  if (!clients.size) return;
+  const all = preloaded ?? await dispatcher.getSessions();
+  await broadcastViewerUpdates(async (orgId, userId) => ({
+    type: 'sessions.updated', payload: { sessions: await listSessionsForOrg(orgId, userId, all) },
+  }));
 }
 
 async function broadcastAsksUpdated(preloaded?: Awaited<ReturnType<typeof dispatcher.getPendingAsks>>) {
-  const scopes = getConnectedOrgScopes();
-  if (scopes.size === 0) return;
-  const all = preloaded ?? (await dispatcher.getPendingAsks());
-  for (const orgId of scopes) {
-    const asks = await listAsksForOrg(orgId, all);
-    const payload = JSON.stringify({ type: 'asks.updated', payload: { asks } });
-    for (const ws of clients) {
-      if ((ws.data.organizationId ?? null) === orgId) {
-        ws.send(payload);
-      }
-    }
-  }
+  if (!clients.size) return;
+  const all = preloaded ?? await dispatcher.getPendingAsks();
+  await broadcastViewerUpdates(async (orgId, userId) => ({
+    type: 'asks.updated', payload: { asks: await listAsksForOrg(orgId, userId, all) },
+  }));
 }
 
 async function syncBotmuxAndSeedDefaults() {
@@ -485,17 +485,16 @@ async function buildAgentDetail(
       dispatcher.getAgent(agentId),
       db.select().from(channelMembers).where(eq(channelMembers.agentId, agentId)),
       db.select().from(botmuxBindings).where(eq(botmuxBindings.botId, agentId)),
-      db.select().from(channels).orderBy(asc(channels.createdAt)),
-      listSessionsForOrg(organizationId),
-      listAsksForOrg(organizationId),
+      db.select().from(channels).where(channelAccessCondition(viewerUserId)).orderBy(asc(channels.createdAt)),
+      listSessionsForOrg(organizationId, viewerUserId),
+      listAsksForOrg(organizationId, viewerUserId),
     ]);
 
   if (!resolvedAgent) return null;
 
   const visibleChannels = allChannels.filter(
     (ch) =>
-      channelBelongsToOrg(ch, organizationId) &&
-      (viewerUserId ? channelVisibleTo(ch, viewerUserId) : ch.kind !== 'dm'),
+      channelBelongsToOrg(ch, organizationId),
   );
   const visibleChannelMap = new Map(visibleChannels.map((c) => [c.id, c]));
   const visibleChannelIds = visibleChannels.map((c) => c.id);
@@ -528,7 +527,7 @@ async function buildAgentDetail(
       const binding = bindingByChannel.get(ch.id);
       return {
         channelId: ch.id,
-        name: ch.name,
+        name: ch.soloTitle || ch.name,
         topic: ch.topic,
         kind: ch.kind as 'channel' | 'dm',
         autoReply: m.autoReply,
@@ -559,7 +558,7 @@ async function buildAgentDetail(
         ...s,
         state: s.state || s.status,
         channelId: ch?.id,
-        channelName: ch?.name,
+        channelName: ch?.soloTitle || ch?.name,
         channelKind: ch?.kind,
       };
     });
@@ -575,9 +574,9 @@ async function buildAgentDetail(
         botName: resolvedAgent.defaultName,
         cliId: resolvedAgent.cliId || undefined,
         state: 'offline',
-        title: ch ? `#${ch.name}` : b.sessionId,
+        title: ch ? `#${ch.soloTitle || ch.name}` : b.sessionId,
         channelId: ch?.id,
-        channelName: ch?.name,
+        channelName: ch?.soloTitle || ch?.name,
         channelKind: ch?.kind,
       });
     }
@@ -590,7 +589,7 @@ async function buildAgentDetail(
     return {
       id: m.id,
       channelId: m.channelId,
-      channelName: ch?.name || m.channelId,
+      channelName: ch?.soloTitle || ch?.name || m.channelId,
       channelKind: ch?.kind || 'channel',
       content: m.content,
       botmuxSessionId: m.botmuxSessionId || undefined,
@@ -620,8 +619,14 @@ async function buildAgentDetail(
   };
 }
 
-function channelVisibleTo(channel: { kind: string; dmKey: string | null }, userId: string) {
-  return channel.kind !== 'dm' || !channel.dmKey || channel.dmKey.split('|').includes(`u:${userId}`);
+type ChannelRow = typeof channels.$inferSelect;
+
+async function canReadChannel(channel: ChannelRow, userId?: string | null) {
+  if (channel.kind !== 'dm' && channel.visibility !== 'private') return true;
+  if (!userId) return false;
+  const [row] = await db.select({ id: channels.id }).from(channels)
+    .where(and(eq(channels.id, channel.id), channelAccessCondition(userId)));
+  return Boolean(row) && (!AUTH_REQUIRED || await isOrgMember(userId, channel.organizationId));
 }
 
 function channelBelongsToOrg(
@@ -645,11 +650,11 @@ async function channelForHistory(channelId: string | undefined, userId: string, 
   if (!channelId || !MESSAGE_ID_PATTERN.test(channelId) || (AUTH_REQUIRED && !organizationId)) return null;
   const [row] = await db.select({ channel: channels, read: channelReads }).from(channels)
     .leftJoin(channelReads, and(eq(channelReads.channelId, channels.id), eq(channelReads.userId, userId)))
-    .where(and(eq(channels.id, channelId), organizationId ? sql`EXISTS (
+    .where(and(eq(channels.id, channelId), channelAccessCondition(userId), organizationId ? sql`EXISTS (
       SELECT 1 FROM ${authSchema.member} WHERE ${authSchema.member.organizationId} = ${organizationId}
         AND ${authSchema.member.userId} = ${userId}
     )` : undefined));
-  if (!row || row.read?.hidden || !channelVisibleTo(row.channel, userId) ||
+  if (!row || row.read?.hidden ||
       !channelBelongsToOrg(row.channel, organizationId)) return null;
   return row;
 }
@@ -657,14 +662,19 @@ async function channelForHistory(channelId: string | undefined, userId: string, 
 function channelMetadata(ch: typeof channels.$inferSelect, read?: typeof channelReads.$inferSelect | null) {
   return {
     id: ch.id,
-    name: ch.name,
+    name: ch.soloTitle || ch.name,
     topic: ch.topic,
     kind: ch.kind as 'channel' | 'dm',
+    visibility: ch.visibility as 'public' | 'private',
+    ttlSeconds: ch.ttlSeconds ?? undefined,
+    expiresAt: ch.expiresAt?.getTime(),
     replyMode: parseReplyMode(ch.replyMode, DEFAULT_REPLY_MODE),
     archived: ch.archived,
     createdByUserId: ch.createdByUserId || undefined,
     dmKey: ch.dmKey || undefined,
     organizationId: ch.organizationId || undefined,
+    soloAgentId: ch.soloAgentId || undefined,
+    soloWorkspaceId: ch.soloWorkspaceId || undefined,
     lastReadAt: read?.lastReadAt.getTime(),
     muted: Boolean(read?.muted),
     markedUnread: Boolean(read?.markedUnread),
@@ -737,7 +747,7 @@ async function channelUnreadCounts(channelId: string, userId: string, displayNam
 
 async function listChannelsWithUnread(userId: string, organizationId?: string | null) {
   const [channelRows, readRows, allMemberRows, userRows] = await Promise.all([
-    db.select().from(channels).orderBy(asc(channels.createdAt)),
+    db.select().from(channels).where(channelAccessCondition(userId)).orderBy(asc(channels.createdAt)),
     db.select().from(channelReads).where(eq(channelReads.userId, userId)),
     db.select().from(channelMembers),
     db
@@ -761,7 +771,6 @@ async function listChannelsWithUnread(userId: string, organizationId?: string | 
   }
 
   const visibleChannels = channelRows.filter((ch) => {
-    if (!channelVisibleTo(ch, userId)) return false;
     if (!channelBelongsToOrg(ch, organizationId)) return false;
     const readRow = readMap.get(ch.id);
     if (readRow?.hidden) return false;
@@ -1041,8 +1050,7 @@ async function applyMessageProgress(
 
   if (updated) {
     const reactions = (await getReactionsForMessages([updated.id])).get(updated.id) || [];
-    const orgId = await getChannelOrgId(updated.channelId);
-    broadcast({ type: 'message.updated', payload: formatMessageRow(updated, 0, reactions) }, orgId);
+    await broadcastChannel({ type: 'message.updated', payload: formatMessageRow(updated, 0, reactions) }, updated.channelId);
     return updated;
   }
   return null;
@@ -1209,9 +1217,9 @@ async function dispatchAgentTurnsForMessage(params: {
         },
       })
       .returning();
-    broadcast(
+    await broadcastChannel(
       { type: 'message.created', payload: formatMessageRow(placeholder) },
-      channelRow.organizationId,
+      channelRow,
     );
 
     const dispatched = await dispatcher.dispatchTurn({
@@ -1219,7 +1227,7 @@ async function dispatchAgentTurnsForMessage(params: {
       turnId: placeholder.id,
       channel: {
         id: channelId,
-        name: channelRow.name || channelId,
+        name: channelRow.soloTitle || channelRow.name || channelId,
         kind: channelRow.kind || 'channel',
         topic: channelRow.topic || '',
         replyMode: channelReplyMode,
@@ -1269,9 +1277,9 @@ async function dispatchAgentTurnsForMessage(params: {
         ))
         .returning();
       if (failed) {
-        broadcast(
+        await broadcastChannel(
           { type: 'message.updated', payload: formatMessageRow(failed) },
-          channelRow.organizationId,
+          channelRow,
         );
       }
       continue;
@@ -1300,9 +1308,9 @@ async function dispatchAgentTurnsForMessage(params: {
       .where(and(eq(messages.id, placeholder.id), sql`${messages.card}->>'status' = 'running'`))
       .returning();
     if (running) {
-      broadcast(
+      await broadcastChannel(
         { type: 'message.updated', payload: formatMessageRow(running) },
-        channelRow.organizationId,
+        channelRow,
       );
     }
 
@@ -1448,8 +1456,7 @@ async function reconcileBotmuxTurn(
     .returning();
   if (updated) {
     const reactions = (await getReactionsForMessages([updated.id])).get(updated.id) || [];
-    const orgId = await getChannelOrgId(updated.channelId);
-    broadcast({ type: 'message.updated', payload: formatMessageRow(updated, 0, reactions) }, orgId);
+    await broadcastChannel({ type: 'message.updated', payload: formatMessageRow(updated, 0, reactions) }, updated.channelId);
     if (status === 'completed') {
       queueAgentMentionDispatch(updated);
     }
@@ -1613,13 +1620,12 @@ app.use('/api/*', async (c, next) => {
 async function enforceChannelOrgAccess(
   c: {
     get: <K extends keyof AppEnv['Variables']>(key: K) => AppEnv['Variables'][K];
-    req: { param: (name: string) => string };
-    json: (data: unknown, status?: 403) => Response;
+    req: { param: (name: string) => string; query: (name: string) => string | undefined };
+    json: (data: unknown, status?: 403 | 404) => Response;
   },
   next: () => Promise<void>,
 ) {
   const orgId = c.get('authOrgId');
-  if (!orgId) return next();
   const channelId = c.req.param('channelId');
   if (!channelId || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(channelId)) {
     return next();
@@ -1627,6 +1633,9 @@ async function enforceChannelOrgAccess(
   const [ch] = await db.select().from(channels).where(eq(channels.id, channelId));
   if (ch && !channelBelongsToOrg(ch, orgId)) {
     return c.json({ error: 'Forbidden' }, 403);
+  }
+  if (ch && !(await canReadChannel(ch, getRequestUserId(c, c.req.query('userId'))))) {
+    return c.json({ error: 'Channel not found' }, 404);
   }
   return next();
 }
@@ -1690,6 +1699,16 @@ app.get('/api/startup', async (c) => {
   return c.json({ userId, organizationId, channel: row ? channelMetadata(row.channel, row.read) : null });
 });
 
+app.route('/api/solo', soloRoutes(
+  db,
+  channel => ({ ...channelMetadata(channel), unreadCount: 0 }),
+  async (channel, message) => {
+    await broadcastChannel({ type: 'channel.created', payload: { ...channelMetadata(channel), unreadCount: 0 } }, channel);
+    await broadcastChannel({ type: 'message.created', payload: formatMessageRow(message) }, channel);
+    await dispatchAgentTurnsForMessage({ channelRow: channel, saved: message });
+  },
+));
+
 app.get('/api/bootstrap', async (c) => {
   c.header('Cache-Control', 'private, no-store');
   const userId = getRequestUserId(c, c.req.query('userId'));
@@ -1702,8 +1721,8 @@ app.get('/api/bootstrap', async (c) => {
   const [channelList, participants, sessions, asks, botmuxStatus, groupRows] = await Promise.all([
     listChannelsWithUnread(userId, organizationId),
     listParticipants(organizationId),
-    listSessionsForOrg(organizationId),
-    listAsksForOrg(organizationId),
+    listSessionsForOrg(organizationId, userId),
+    listAsksForOrg(organizationId, userId),
     dispatcher.checkBotmuxHealth(),
     db
       .select()
@@ -1780,7 +1799,7 @@ app.get('/api/activity', async (c) => {
   const userId = getRequestUserId(c, c.req.query('userId'));
   const organizationId = c.get('authOrgId');
   const [channelRows, readRows, threadReadRows, userRows, profileRows] = await Promise.all([
-    db.select().from(channels).orderBy(asc(channels.createdAt)),
+    db.select().from(channels).where(channelAccessCondition(userId)).orderBy(asc(channels.createdAt)),
     db.select().from(channelReads).where(eq(channelReads.userId, userId)),
     db.select().from(threadReads).where(eq(threadReads.userId, userId)),
     db
@@ -1805,7 +1824,7 @@ app.get('/api/activity', async (c) => {
   const threadReadMap = new Map(threadReadRows.map((r) => [r.rootMessageId, r.lastReadAt]));
 
   const activeChannels = channelRows.filter((ch) => {
-    if (ch.archived || !channelVisibleTo(ch, userId) || !channelBelongsToOrg(ch, organizationId)) {
+    if (ch.archived || !channelBelongsToOrg(ch, organizationId)) {
       return false;
     }
     const readRow = readMap.get(ch.id);
@@ -1891,7 +1910,7 @@ app.get('/api/activity', async (c) => {
           id: `mention:${msg.id}`,
           kind: 'mention',
           channelId: ch.id,
-          channelName: ch.kind === 'dm' ? ch.topic || ch.name : ch.name,
+          channelName: ch.kind === 'dm' ? ch.topic || ch.name : ch.soloTitle || ch.name,
           channelKind: ch.kind as 'channel' | 'dm',
           threadId: msg.threadId,
           messageId: msg.id,
@@ -1910,7 +1929,7 @@ app.get('/api/activity', async (c) => {
           id: `${isMention ? 'mention' : 'dm'}:${msg.id}`,
           kind: isMention ? 'mention' : 'dm',
           channelId: ch.id,
-          channelName: ch.kind === 'dm' ? ch.topic || ch.name : ch.name,
+          channelName: ch.kind === 'dm' ? ch.topic || ch.name : ch.soloTitle || ch.name,
           channelKind: ch.kind as 'channel' | 'dm',
           messageId: msg.id,
           senderName: senderNameFor(msg),
@@ -1930,7 +1949,7 @@ app.get('/api/activity', async (c) => {
       id: `thread:${rootId}`,
       kind: 'thread',
       channelId: ch.id,
-      channelName: ch.kind === 'dm' ? ch.topic || ch.name : ch.name,
+      channelName: ch.kind === 'dm' ? ch.topic || ch.name : ch.soloTitle || ch.name,
       channelKind: ch.kind as 'channel' | 'dm',
       threadId: rootId,
       messageId: group.latest.id,
@@ -1964,9 +1983,9 @@ app.get('/api/search', async (c) => {
       organizationId: channels.organizationId,
     })
     .from(channels)
-    .where(channelId ? eq(channels.id, channelId) : undefined);
+    .where(and(channelAccessCondition(userId), channelId ? eq(channels.id, channelId) : undefined));
   const allowed = searchChannels.filter(
-    (channel) => channelVisibleTo(channel, userId) && channelBelongsToOrg(channel, organizationId),
+    (channel) => channelBelongsToOrg(channel, organizationId),
   );
   if (!allowed.length) return c.json({ results: [] });
 
@@ -2010,8 +2029,7 @@ app.post('/api/channels/:channelId/pins', async (c) => {
     .onConflictDoNothing();
 
   const pins = await listPinnedMessages(channelId);
-  const orgId = await getChannelOrgId(channelId);
-  broadcast({ type: 'pins.updated', payload: { channelId, pins } }, orgId);
+  await broadcastChannel({ type: 'pins.updated', payload: { channelId, pins } }, channelId);
   return c.json({ pins });
 });
 
@@ -2023,8 +2041,7 @@ app.delete('/api/channels/:channelId/pins/:messageId', async (c) => {
     .where(and(eq(messagePins.channelId, channelId), eq(messagePins.messageId, messageId)));
 
   const pins = await listPinnedMessages(channelId);
-  const orgId = await getChannelOrgId(channelId);
-  broadcast({ type: 'pins.updated', payload: { channelId, pins } }, orgId);
+  await broadcastChannel({ type: 'pins.updated', payload: { channelId, pins } }, channelId);
   return c.json({ pins });
 });
 
@@ -2269,7 +2286,7 @@ app.patch('/api/messages/:messageId', async (c) => {
     .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)));
   if (!existing) return c.json({ error: 'Message not found' }, 404);
   const [ch] = await db.select().from(channels).where(eq(channels.id, existing.channelId));
-  if (!ch || !channelVisibleTo(ch, userId) || !channelBelongsToOrg(ch, organizationId)) {
+  if (!ch || !(await canReadChannel(ch, userId)) || !channelBelongsToOrg(ch, organizationId)) {
     return c.json({ error: 'Forbidden' }, 403);
   }
   if (existing.senderUserId && existing.senderUserId !== userId) {
@@ -2285,7 +2302,7 @@ app.patch('/api/messages/:messageId', async (c) => {
 
   const rx = (await getReactionsForMessages([updated.id])).get(updated.id) || [];
   const dto = formatMessageRow(updated, 0, rx);
-  broadcast({ type: 'message.updated', payload: dto }, ch.organizationId);
+  await broadcastChannel({ type: 'message.updated', payload: dto }, ch);
   return c.json({ message: dto });
 });
 
@@ -2299,7 +2316,7 @@ app.delete('/api/messages/:messageId', async (c) => {
     .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)));
   if (!existing) return c.json({ error: 'Message not found' }, 404);
   const [ch] = await db.select().from(channels).where(eq(channels.id, existing.channelId));
-  if (!ch || !channelVisibleTo(ch, userId) || !channelBelongsToOrg(ch, organizationId)) {
+  if (!ch || !(await canReadChannel(ch, userId)) || !channelBelongsToOrg(ch, organizationId)) {
     return c.json({ error: 'Forbidden' }, 403);
   }
   if (existing.senderUserId && existing.senderUserId !== userId) {
@@ -2313,7 +2330,7 @@ app.delete('/api/messages/:messageId', async (c) => {
     .returning();
   if (!deleted) return c.json({ error: 'Message not found' }, 404);
 
-  broadcast(
+  await broadcastChannel(
     {
       type: 'message.deleted',
       payload: {
@@ -2322,7 +2339,7 @@ app.delete('/api/messages/:messageId', async (c) => {
         threadId: deleted.threadId || undefined,
       },
     },
-    ch.organizationId,
+    ch,
   );
   return c.json({ ok: true, id: deleted.id });
 });
@@ -2341,7 +2358,7 @@ app.post('/api/messages/:messageId/reactions', async (c) => {
     .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)));
   if (!targetMsg) return c.json({ error: 'Message not found' }, 404);
   const [ch] = await db.select().from(channels).where(eq(channels.id, targetMsg.channelId));
-  if (!ch || !channelVisibleTo(ch, userId) || !channelBelongsToOrg(ch, organizationId)) {
+  if (!ch || !(await canReadChannel(ch, userId)) || !channelBelongsToOrg(ch, organizationId)) {
     return c.json({ error: 'Forbidden' }, 403);
   }
 
@@ -2371,7 +2388,7 @@ app.post('/api/messages/:messageId/reactions', async (c) => {
   }
 
   const reactions = (await getReactionsForMessages([messageId])).get(messageId) || [];
-  broadcast({ type: 'reaction.updated', payload: { messageId, reactions } }, ch.organizationId);
+  await broadcastChannel({ type: 'reaction.updated', payload: { messageId, reactions } }, ch);
   return c.json({ messageId, reactions });
 });
 
@@ -2384,12 +2401,12 @@ app.get('/api/unread', async (c) => {
   const [rows, [user]] = await Promise.all([
     db.select({ channel: channels, read: channelReads }).from(channels)
       .leftJoin(channelReads, and(eq(channelReads.channelId, channels.id), eq(channelReads.userId, userId)))
-      .where(and(channelId ? eq(channels.id, channelId) : undefined,
+      .where(and(channelAccessCondition(userId), channelId ? eq(channels.id, channelId) : undefined,
         orgId ? sql`(${channels.organizationId} = ${orgId} OR ${channels.organizationId} IS NULL)` : undefined)),
     db.select({ name: authSchema.user.name, email: authSchema.user.email }).from(authSchema.user).where(eq(authSchema.user.id, userId)),
   ]);
   const name = user && resolveDisplayName(user.name, user.email);
-  const visible = rows.filter(({ channel, read }) => !read?.hidden && channelVisibleTo(channel, userId) && channelBelongsToOrg(channel, orgId));
+  const visible = rows.filter(({ channel, read }) => !read?.hidden && channelBelongsToOrg(channel, orgId));
   const summaries = await Promise.all(visible.map(async ({ channel, read }) => {
     const { rawUnread, firstUnreadMessageId, mentionCount, threadUnreadCount } = await channelUnreadCounts(channel.id, userId, name);
     const markedUnread = Boolean(read?.markedUnread);
@@ -2411,7 +2428,7 @@ app.post('/api/channels/:channelId/read-visible', async (c) => {
   }
   const userId = getRequestUserId(c, body.userId);
   const [channel] = await db.select().from(channels).where(eq(channels.id, channelId));
-  if (!channel || !channelVisibleTo(channel, userId) || !channelBelongsToOrg(channel, c.get('authOrgId'))) {
+  if (!channel || !(await canReadChannel(channel, userId)) || !channelBelongsToOrg(channel, c.get('authOrgId'))) {
     return c.json({ error: 'Channel not found' }, 404);
   }
   const acknowledgedIds = await acknowledgeVisibleRoots(db, channelId, userId, body.messages);
@@ -2594,21 +2611,12 @@ app.patch('/api/channels/:channelId/archive', async (c) => {
 
   const [updated] = await db
     .update(channels)
-    .set({ archived })
+    .set({ archived, ...(!archived && existing.ttlSeconds ? { expiresAt: new Date(Date.now() + existing.ttlSeconds * 1000) } : {}) })
     .where(eq(channels.id, channelId))
     .returning();
 
-  const dto = {
-    id: updated.id,
-    name: updated.name,
-    topic: updated.topic,
-    kind: updated.kind as 'channel' | 'dm',
-    replyMode: parseReplyMode(updated.replyMode, DEFAULT_REPLY_MODE),
-    archived: Boolean(updated.archived),
-    createdByUserId: updated.createdByUserId || undefined,
-    createdAt: updated.createdAt.getTime(),
-  };
-  broadcast({ type: 'channel.updated', payload: dto }, updated.organizationId);
+  const dto = channelMetadata(updated);
+  await broadcastChannel({ type: 'channel.updated', payload: dto }, updated);
   return c.json({ channel: dto });
 });
 
@@ -2625,8 +2633,9 @@ app.delete('/api/channels/:channelId', async (c) => {
     return c.json({ error: 'Only the channel creator can delete this channel' }, 403);
   }
 
+  const recipients = await channelRecipients(existing);
   await db.delete(channels).where(eq(channels.id, channelId));
-  broadcast({ type: 'channel.deleted', payload: { id: channelId } }, existing.organizationId);
+  sendChannelEvent({ type: 'channel.deleted', payload: { id: channelId } }, recipients);
   return c.json({ ok: true, id: channelId });
 });
 
@@ -2671,35 +2680,44 @@ app.delete('/api/sidebar-groups/:groupId', async (c) => {
 });
 
 app.post('/api/channels', async (c) => {
-  const body = await c.req.json<{ name?: string; topic?: string; userId?: string }>();
+  const body = await c.req.json<{ name?: string; topic?: string; userId?: string; visibility?: string; ttlSeconds?: number }>();
   const cleanName = (body.name || '')
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, '-');
   if (!cleanName) return c.json({ error: 'Channel name required' }, 400);
 
+  const visibility = body.visibility ?? 'public';
+  if (!['public', 'private'].includes(visibility)) return c.json({ error: 'Invalid channel visibility' }, 400);
+  const ttlSeconds = body.ttlSeconds;
+  if (ttlSeconds != null && ![1800, 3600, 21600, 43200, 86400, 259200, 604800, 1209600, 2592000].includes(ttlSeconds)) {
+    return c.json({ error: 'Invalid temporary channel duration' }, 400);
+  }
+  const userId = getRequestUserId(c, body.userId);
   let created: typeof channels.$inferSelect;
   try {
-    const [row] = await db
-      .insert(channels)
-      .values({
+    created = await db.transaction(async tx => {
+      const [row] = await tx.insert(channels).values({
         name: cleanName,
         topic: body.topic?.trim() || '',
         kind: 'channel',
+        visibility, ttlSeconds,
+        expiresAt: ttlSeconds ? new Date(Date.now() + ttlSeconds * 1000) : null,
         organizationId: c.get('authOrgId'),
-        createdByUserId: getRequestUserId(c, body.userId),
-      })
-      .returning();
-    created = row;
+        createdByUserId: userId,
+      }).returning();
+      if (visibility === 'private') await tx.insert(channelMembers).values({ channelId: row.id, userId });
+      return row;
+    });
   } catch (err) {
     const pgCode =
       (err as { code?: string; cause?: { code?: string } })?.code ||
       (err as { cause?: { code?: string } })?.cause?.code;
     if (pgCode === '23505') {
       const [existing] = await db
-        .select({ archived: channels.archived })
-        .from(channels)
-        .where(eq(channels.name, cleanName));
+        .select({ archived: channels.archived }).from(channels)
+        .where(and(eq(channels.name, cleanName), channelAccessCondition(userId),
+          c.get('authOrgId') ? eq(channels.organizationId, c.get('authOrgId')!) : isNull(channels.organizationId)));
       return c.json(
         {
           error: existing?.archived
@@ -2712,16 +2730,8 @@ app.post('/api/channels', async (c) => {
     throw err;
   }
 
-  const dto = {
-    id: created.id,
-    name: created.name,
-    topic: created.topic,
-    kind: 'channel' as const,
-    replyMode: parseReplyMode(created.replyMode, DEFAULT_REPLY_MODE),
-    unreadCount: 0,
-    createdAt: created.createdAt.getTime(),
-  };
-  broadcast({ type: 'channel.created', payload: dto }, created.organizationId);
+  const dto = { ...channelMetadata(created), unreadCount: 0 };
+  await broadcastChannel({ type: 'channel.created', payload: dto }, created);
   return c.json({ channel: dto }, 201);
 });
 
@@ -2747,12 +2757,13 @@ app.patch('/api/channels/:channelId/settings', async (c) => {
 
   const updates: Partial<typeof channels.$inferInsert> = {};
   if (body.name !== undefined) {
-    const cleanName = body.name
+    const cleanName = existing.soloAgentId ? body.name.trim() : body.name
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, '-');
     if (!cleanName) return c.json({ error: 'Channel name required' }, 400);
-    updates.name = cleanName;
+    if (existing.soloAgentId) updates.soloTitle = cleanName;
+    else updates.name = cleanName;
   }
   if (body.topic !== undefined) {
     updates.topic = body.topic.trim().slice(0, 280);
@@ -2775,18 +2786,8 @@ app.patch('/api/channels/:channelId/settings', async (c) => {
     }
   }
 
-  const dto = {
-    id: updated.id,
-    name: updated.name,
-    topic: updated.topic,
-    kind: updated.kind as 'channel' | 'dm',
-    replyMode: parseReplyMode(updated.replyMode, DEFAULT_REPLY_MODE),
-    archived: Boolean(updated.archived),
-    createdByUserId: updated.createdByUserId || undefined,
-    dmKey: updated.dmKey || undefined,
-    createdAt: updated.createdAt.getTime(),
-  };
-  broadcast({ type: 'channel.updated', payload: dto }, updated.organizationId);
+  const dto = channelMetadata(updated);
+  await broadcastChannel({ type: 'channel.updated', payload: dto }, updated);
   return c.json({ channel: dto });
 });
 
@@ -2856,7 +2857,7 @@ app.post('/api/bot/messages', async (c) => {
   if (!channelRow) {
     return c.json({ error: 'Channel not found' }, 404);
   }
-  if (channelRow.archived) {
+  if (channelRow.archived || (channelRow.expiresAt && channelRow.expiresAt.getTime() <= Date.now())) {
     return c.json({ error: 'Channel is archived' }, 400);
   }
   if (botAuth.method === 'bot-key' && !(await isBotChannelMember(channelRow.id, botId))) {
@@ -2925,7 +2926,7 @@ app.post('/api/bot/messages', async (c) => {
       const reactions = (await getReactionsForMessages([settled.id])).get(settled.id) || [];
       const dto = { ...formatMessageRow(settled, 0, reactions), justCompleted: true };
       queueMobileNotifications(channelRow, settled);
-      broadcast({ type: 'message.updated', payload: dto }, channelRow.organizationId);
+      await broadcastChannel({ type: 'message.updated', payload: dto }, channelRow);
       queueAgentMentionDispatch(settled, channelRow);
       return c.json({ message: dto, settledPlaceholder: true }, 200);
     }
@@ -2983,7 +2984,7 @@ app.post('/api/bot/messages', async (c) => {
 
   const dto = formatMessageRow(saved);
   queueMobileNotifications(channelRow, saved);
-  broadcast({ type: 'message.created', payload: dto }, channelRow.organizationId);
+  await broadcastChannel({ type: 'message.created', payload: dto }, channelRow);
   queueAgentMentionDispatch(saved, channelRow);
   return c.json({ message: dto }, 201);
 });
@@ -3081,9 +3082,8 @@ async function settleBotTurn(
   if (!settled) return;
 
   const reactions = (await getReactionsForMessages([settled.id])).get(settled.id) || [];
-  const orgId = await getChannelOrgId(settled.channelId);
   const message = { ...formatMessageRow(settled, 0, reactions), justCompleted: true };
-  broadcast({ type: 'message.updated', payload: message }, orgId);
+  await broadcastChannel({ type: 'message.updated', payload: message }, settled.channelId);
   if (status === 'completed') {
     queueAgentMentionDispatch(settled);
   }
@@ -3235,8 +3235,7 @@ app.patch('/api/bot/messages/:messageId', async (c) => {
     ...formatMessageRow(updated, 0, reactions),
     ...(isTerminal ? { justCompleted: true } : {}),
   };
-  const orgId = await getChannelOrgId(updated.channelId);
-  broadcast({ type: 'message.updated', payload: dto }, orgId);
+  await broadcastChannel({ type: 'message.updated', payload: dto }, updated.channelId);
   if (transitioningCardToCompleted) {
     queueAgentMentionDispatch(updated);
   }
@@ -3471,7 +3470,7 @@ app.post('/api/dms', async (c) => {
     unreadCount: 0,
     createdAt: created.createdAt.getTime(),
   };
-  broadcast({ type: 'channel.created', payload: dto }, created.organizationId);
+  await broadcastChannel({ type: 'channel.created', payload: dto }, created);
   return c.json({ channel: dto }, 201);
 });
 
@@ -3499,19 +3498,25 @@ async function listChannelMembers(channelId: string) {
 }
 
 async function broadcastChannelMembers(channelId: string) {
-  const [roster, orgId] = await Promise.all([
-    listChannelMembers(channelId),
-    getChannelOrgId(channelId),
-  ]);
+  const roster = await listChannelMembers(channelId);
   if (!roster) return;
-  broadcast(
+  await broadcastChannel(
     {
       type: 'channel.members.updated',
       payload: { channelId, members: roster.members, ownerId: roster.ownerId },
     },
-    orgId,
+    channelId,
   );
 }
+
+app.use('/api/channels/:channelId/members', async (c, next) => {
+  if (c.req.method === 'POST' || c.req.method === 'DELETE') {
+    const [channel] = await db.select({ soloAgentId: channels.soloAgentId }).from(channels)
+      .where(eq(channels.id, c.req.param('channelId')));
+    if (channel?.soloAgentId) return c.json({ error: 'Solo chats have a fixed assistant and owner' }, 403);
+  }
+  return next();
+});
 
 app.get('/api/channels/:channelId/members', async (c) => {
   const channelId = c.req.param('channelId');
@@ -3617,7 +3622,7 @@ app.get('/api/messages/:messageId', async (c) => {
 app.get('/api/sessions/:sessionId/write-link', async (c) => {
   const sessionId = c.req.param('sessionId');
   const authOrgId = c.get('authOrgId');
-  if (authOrgId && !(await sessionBelongsToOrg(sessionId, authOrgId))) {
+  if (!(await canReadTerminalSession(sessionId, authOrgId, getRequestUserId(c)))) {
     return c.json({ error: 'Session not found' }, 404);
   }
   const upstreamUrl = await botmuxAdapter.getSessionWriteLink(sessionId);
@@ -3635,6 +3640,9 @@ app.get('/api/sessions/:sessionId/write-link', async (c) => {
 });
 
 app.all('/api/terminal-proxy/:sessionId/*', async (c) => {
+  if (!(await canReadTerminalSession(c.req.param('sessionId'), c.get('authOrgId'), getRequestUserId(c)))) {
+    return c.json({ error: 'Session not found' }, 404);
+  }
   const url = new URL(c.req.url);
   const upstreamUrl = resolveTerminalUpstreamUrl(url.pathname, url.search, BOTMUX_ENDPOINT);
   if (!upstreamUrl) {
@@ -3654,7 +3662,7 @@ app.post('/api/sessions/:sessionId/:op', async (c) => {
   const sessionId = c.req.param('sessionId');
   const op = c.req.param('op');
   const authOrgId = c.get('authOrgId');
-  if (authOrgId && !(await sessionBelongsToOrg(sessionId, authOrgId))) {
+  if (!(await canReadTerminalSession(sessionId, authOrgId, getRequestUserId(c)))) {
     return c.json({ error: 'Session not found' }, 404);
   }
   if (op !== 'restart' && op !== 'close' && op !== 'resume') {
@@ -3669,7 +3677,7 @@ app.post('/api/sessions/:sessionId/:op', async (c) => {
 app.get('/api/sessions/:sessionId/history', async (c) => {
   const sessionId = c.req.param('sessionId');
   const authOrgId = c.get('authOrgId');
-  if (authOrgId && !(await sessionBelongsToOrg(sessionId, authOrgId))) {
+  if (!(await canReadTerminalSession(sessionId, authOrgId, getRequestUserId(c)))) {
     return c.json({ error: 'Session not found' }, 404);
   }
   const [result, localRows] = await Promise.all([
@@ -3744,15 +3752,15 @@ app.get('/api/sessions/:sessionId/history', async (c) => {
 });
 
 app.get('/api/asks/pending', async (c) => {
-  const asks = await listAsksForOrg(c.get('authOrgId'));
+  const asks = await listAsksForOrg(c.get('authOrgId'), getRequestUserId(c));
   return c.json({ asks });
 });
 
 app.post('/api/asks/answer', async (c) => {
   const authOrgId = c.get('authOrgId');
   const body = await c.req.json<DashboardAskAnswerRequest>();
-  if (authOrgId) {
-    const allowedAsks = await listAsksForOrg(authOrgId);
+  {
+    const allowedAsks = await listAsksForOrg(authOrgId, getRequestUserId(c));
     const askId = (body as unknown as Record<string, unknown>)?.askId;
     const matched = allowedAsks.some((a) => {
       const rec = a as unknown as Record<string, unknown>;
@@ -3919,9 +3927,10 @@ app.post('/api/agents/provision', async (c) => {
             ? and(eq(channels.name, rawChannelName!), eq(channels.organizationId, authOrgId))
             : eq(channels.name, rawChannelName!),
         );
-    if (!ch || !channelBelongsToOrg(ch, authOrgId)) {
+    if (!ch || !channelBelongsToOrg(ch, authOrgId) || !(await canReadChannel(ch, getRequestUserId(c)))) {
       return c.json({ error: 'Channel not found' }, 404);
     }
+    if (ch.soloAgentId) return c.json({ error: 'Solo chats have a fixed assistant and owner' }, 403);
     targetChannel = ch;
   }
 
@@ -4163,14 +4172,27 @@ app.patch('/api/agents/:agentId', async (c) => {
 
 await syncBotmuxAndSeedDefaults();
 
-botmuxAdapter.subscribeEvents((eventName, data) => {
+botmuxAdapter.subscribeEvents((eventName) => {
   if (eventName === 'sessions' || eventName === 'session' || eventName === 'message') {
     void dispatcher.getSessions().then((sessions) => broadcastSessionsUpdated(sessions));
     void dispatcher.getPendingAsks().then((asks) => broadcastAsksUpdated(asks));
     void runBotmuxTurnPoll();
   }
-  broadcast({ type: 'botmux.event', payload: { eventName, data } });
+  // Upstream events have no confirmed channel audience. Send only the viewer-filtered updates above.
 });
+
+async function archiveExpiredChannels() {
+  const expired = await db.update(channels).set({ archived: true })
+    .where(and(eq(channels.archived, false), sql`${channels.expiresAt} <= now()`)).returning();
+  for (const channel of expired) {
+    await broadcastChannel({ type: 'channel.updated', payload: channelMetadata(channel) }, channel);
+  }
+}
+
+await archiveExpiredChannels();
+setInterval(() => {
+  void archiveExpiredChannels().catch(error => console.error('[Server] Could not archive temporary channels', error));
+}, 30_000).unref();
 
 Bun.serve<WsClientData>({
   port: PORT,
@@ -4241,9 +4263,8 @@ Bun.serve<WsClientData>({
       }
       const proxySid = url.pathname.split('/')[3];
       if (
-        identity.organizationId &&
-        proxySid &&
-        !(await sessionBelongsToOrg(decodeURIComponent(proxySid), identity.organizationId))
+        !proxySid ||
+        !(await canReadTerminalSession(decodeURIComponent(proxySid), identity.organizationId, identity.userId))
       ) {
         return new Response('Forbidden', { status: 403 });
       }
@@ -4395,14 +4416,14 @@ Bun.serve<WsClientData>({
           const { channelId, userId: payloadUserId } = event.payload || {};
           const userId = ws.data.authenticated ? ws.data.userId : payloadUserId;
           if (channelId && userId) {
-            const orgId = await getChannelOrgId(channelId);
-            if (!ws.data.organizationId || orgId === ws.data.organizationId) {
-              broadcast(
+            const [channel] = await db.select().from(channels).where(eq(channels.id, channelId));
+            if (channel && channelBelongsToOrg(channel, ws.data.organizationId) && await canReadChannel(channel, userId)) {
+              await broadcastChannel(
                 {
                   type: 'typing.updated',
                   payload: { channelId, userId, typing: true },
                 },
-                orgId,
+                channel,
               );
             }
           }
@@ -4455,13 +4476,14 @@ Bun.serve<WsClientData>({
             failSend?.('This channel no longer exists.');
             return;
           }
-          if (!channelBelongsToOrg(channelRow, ws.data.organizationId)) {
-            failSend?.('Forbidden: channel belongs to another organization.');
+          if (!channelBelongsToOrg(channelRow, ws.data.organizationId) || !(await canReadChannel(channelRow, senderId))) {
+            failSend?.('Forbidden: this channel is unavailable.');
             return;
           }
 
           const share = event.payload.shareToChannel === true && Boolean(storedThreadId);
-          const { saved, reference } = channelRow.archived ? {} : await db.transaction(async tx => {
+          const closed = channelRow.archived || (channelRow.expiresAt && channelRow.expiresAt.getTime() <= Date.now());
+          const { saved, reference } = closed ? {} : await db.transaction(async tx => {
             const [saved] = await tx.insert(messages).values({
               id: messageId, channelId, threadId: storedThreadId, replyToId: storedReplyToId,
               senderUserId: senderId, content: trimmed, attachments: storedAttachments,
@@ -4480,7 +4502,7 @@ Bun.serve<WsClientData>({
             const [existing] = await db.select().from(messages).where(eq(messages.id, messageId));
             if (!existing) {
               failSend?.(
-                channelRow.archived ? 'This channel is archived.' : 'Could not send the message. Try again.'
+                closed ? 'This channel is archived.' : 'Could not send the message. Try again.'
               );
               return;
             }
@@ -4506,12 +4528,12 @@ Bun.serve<WsClientData>({
           }
 
           failSend = undefined;
-          broadcast(
+          await broadcastChannel(
             { type: 'message.created', payload: formatMessageRow(saved) },
-            channelRow.organizationId,
+            channelRow,
           );
 
-          if (reference) broadcast({ type: 'message.created', payload: formatMessageRow(reference) }, channelRow.organizationId);
+          if (reference) await broadcastChannel({ type: 'message.created', payload: formatMessageRow(reference) }, channelRow);
 
           queueMobileNotifications(channelRow, saved);
 
@@ -4521,7 +4543,7 @@ Bun.serve<WsClientData>({
               .update(channelReads)
               .set({ hidden: false })
               .where(eq(channelReads.channelId, channelId));
-            broadcast(
+            await broadcastChannel(
               {
                 type: 'channel.updated',
                 payload: {
@@ -4537,7 +4559,7 @@ Bun.serve<WsClientData>({
                   createdAt: channelRow.createdAt.getTime(),
                 },
               },
-              channelRow.organizationId,
+              channelRow,
             );
           }
 

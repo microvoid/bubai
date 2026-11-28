@@ -194,6 +194,19 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     const open = (await host.createChannel({ name: 'release-notes' })).channel;
     const closed = (await host.createChannel({ name: 'release-private', visibility: 'private' })).channel;
     const past = (await host.createChannel({ name: 'release-archive' })).channel;
+    let ready = false;
+    const socket = host.connectWebSocket({ userId: owner.user.id, onEvent: () => {},
+      onStateChange: state => { ready = state === 'open'; } });
+    const excerpt = 'directory message preview';
+    try {
+      for (let i = 0; i < 150 && !ready; i++) await Bun.sleep(20);
+      assert.ok(ready);
+      for (const channel of [open, past, closed]) {
+        await socket.sendMessage({ channelId: channel.id, senderId: owner.user.id, messageId: crypto.randomUUID(), content: excerpt });
+      }
+    } finally {
+      socket.close();
+    }
     await host.archiveChannel(past.id, { userId: owner.user.id, archived: true });
     const archivedRows = (await host.getChannelDirectory(owner.user.id)).channels;
     assert.ok(searchDirectory(archivedRows, '#').some(ch => ch.id === past.id && ch.archived));
@@ -203,6 +216,8 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     await mobile.mobileInviteDecision(BASE_URL, peer.token, invite.id, true);
     await mobile.mobileSetActiveOrganization(BASE_URL, peer.token, owner.org.id);
     const before = (await reader.getChannelDirectory(owner.user.id)).channels;
+    assert.deepEqual((await reader.searchMessages(excerpt, peer.user.id)).results.map(msg => msg.channelId), [open.id]);
+    assert.equal((await host.searchMessages(excerpt, owner.user.id)).results.length, 3);
     assert.ok(!before.some(ch => ch.id === past.id || ch.id === closed.id));
     assert.ok(!searchDirectory(before, '#').some(ch => ch.id === open.id));
     const [result] = searchDirectory(before, '#re no');

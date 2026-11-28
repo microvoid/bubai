@@ -10,6 +10,7 @@ import {
   ChannelMembersDialog,
   type ChannelMember,
 } from './features/channel-navigation/ChannelMembers';
+import { DmMembersDialog } from './features/channel-navigation/DmMembersDialog';
 import { ChannelPinsButton, ChannelPinsPanel } from './features/channel-navigation/ChannelPins';
 import {
   SidebarChannelRow,
@@ -680,6 +681,7 @@ function Workspace() {
 
   // Channel members & autoReply
   const [showMembersPanel, setShowMembersPanel] = useState(false);
+  const [addingDmId, setAddingDmId] = useState('');
   const [channelMembersList, setChannelMembersList] = useState<ChannelMember[]>([]);
   const [membersLoadedChannelId, setMembersLoadedChannelId] = useState('');
   const membersLoadedChannelIdRef = useRef(membersLoadedChannelId);
@@ -3357,6 +3359,9 @@ function Workspace() {
                                 Channel settings…
                               </MenuItem>
                             )}
+                          {activeChannel.kind === 'dm' && <MenuItem onClick={() => setAddingDmId(activeChannel.id)}>
+                            Add people and agents…
+                          </MenuItem>}
                           <MenuItem
                             onClick={() =>
                               void handleToggleChannelMute(activeChannel, !activeChannel.muted)
@@ -3694,6 +3699,22 @@ function Workspace() {
         onEnabledChange={changeDesktopNotifications}
       />
 
+      {activeChannel?.kind === 'dm' && addingDmId === activeChannel.id && <DmMembersDialog key={activeChannel.id}
+        participants={participants} dmKey={activeChannel.dmKey ?? ''} close={() => setAddingDmId('')}
+        submit={async (participantKeys, history) => {
+          const response = await apiFetch(`${SERVER_HTTP}/api/channels/${encodeURIComponent(activeChannel.id)}/dm-members`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ participantKeys, history }),
+          });
+          const result = await response.json() as { historyChoiceRequired?: boolean; channel?: Channel; error?: string };
+          if (!response.ok) throw new Error(result.error || 'Could not add members');
+          if (result.historyChoiceRequired) return true;
+          const channel = result.channel;
+          if (!channel) throw new Error('Could not open direct conversation');
+          setChannels(current => current.some(c => c.id === channel.id)
+            ? current.map(c => c.id === channel.id ? { ...c, ...channel } : c) : [...current, channel]);
+          setActiveChannelId(channel.id);
+          return false;
+        }} />}
       {activeChannel && (
         <ChannelMembersDialog
           key={activeChannelId}

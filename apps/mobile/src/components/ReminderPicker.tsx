@@ -43,7 +43,7 @@ export function ReminderPicker({ target, close }: { target: ReminderTarget; clos
   if (saved) return <Text accessibilityRole="alert" style={[styles.title, { color: colors.onSurface }]}>提醒时间已保存</Text>;
   return <View accessibilityViewIsModal>
     <Text accessibilityRole="header" style={[styles.title, { color: colors.onSurface }]}>提醒我查看这条消息</Text>
-    {custom ? <CustomReminderTime busy={busy} save={save} /> : <>
+    {custom ? <CustomReminderTime busy={busy} save={save} back={() => { setCustom(false); setError(''); }} /> : <>
       {reminderPresets(new Date()).map(({ label }, index) => (
         <Pressable key={label} testID={'reminder-preset-' + index} disabled={busy} accessibilityRole="button"
           onPress={() => void save(reminderPresets(new Date())[index].dueAt)} style={styles.row}>
@@ -65,7 +65,7 @@ function localValue(date: Date) {
   return date.getFullYear() + '-' + two(date.getMonth() + 1) + '-' + two(date.getDate()) + 'T' + two(date.getHours()) + ':' + two(date.getMinutes());
 }
 
-function CustomReminderTime({ save, busy }: { save: (time: number) => void; busy: boolean }) {
+function CustomReminderTime({ save, busy, back }: { save: (time: number) => void; busy: boolean; back: () => void }) {
   const { colors, mode } = useBuzzTheme();
   const bounds = useMemo(() => {
     const now = new Date();
@@ -85,6 +85,9 @@ function CustomReminderTime({ save, busy }: { save: (time: number) => void; busy
   const date = new Date(value);
   const valid = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) && localValue(date) === value && value <= bounds.max;
   return <View style={{ padding: 14 }}>
+    <Pressable testID="reminder-back" accessibilityRole="button" onPress={back} disabled={busy} style={styles.row}>
+      <Ionicons name="chevron-back" size={18} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>返回常用时间</Text>
+    </Pressable>
     {WebView ? <View style={{ height: 88 }}><WebView source={html} originWhitelist={['about:blank']} scrollEnabled={false}
       onMessage={event => setValue(event.nativeEvent.data)} style={{ backgroundColor: colors.surface }} /></View> :
       <TextInput accessibilityLabel="提醒时间" placeholder="YYYY-MM-DD HH:mm" value={value.replace('T', ' ')}

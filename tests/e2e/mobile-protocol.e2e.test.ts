@@ -5,12 +5,16 @@ import { join, resolve } from 'node:path';
 import { BubaiClient, type ServerWsEvent } from '../../packages/chat-client/src';
 
 const directory = mkdtempSync(join(tmpdir(), 'bubai-mobile-protocol-'));
-const baseUrl = 'http://127.0.0.1:4298';
+const portLease = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+const port = portLease.port;
+portLease.stop();
+const baseUrl = 'http://127.0.0.1:' + port;
 const client = new BubaiClient({ baseUrl });
 const userId = 'u-owner';
 let proc: ReturnType<typeof Bun.spawn>;
-async function until(check: () => boolean | Promise<boolean>) {
-  for (let i = 0; i < 150; i++) {
+async function until(check: () => boolean | Promise<boolean>, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
     if (await check()) return;
     await Bun.sleep(100);
   }
@@ -20,23 +24,21 @@ beforeAll(async () => {
   proc = Bun.spawn(['bun', resolve(import.meta.dir, '../../apps/server/src/main.ts')], {
     cwd: directory,
     stdout: 'ignore',
-    stderr: 'ignore',
+    stderr: 'pipe',
     env: {
       ...process.env,
-      PORT: '4298',
+      PORT: String(port),
       DATABASE_URL: '',
       BUZZ_BOT_TOKEN: '',
       BUBAI_AUTH_REQUIRED: 'false',
       BOTMUX_ENDPOINT: 'http://127.0.0.1:19998',
     },
   });
-  await until(() =>
-    client.getInstance().then(
-      () => true,
-      () => false,
-    ),
-  );
-}, 20000);
+  await until(async () => {
+    if (proc.exitCode !== null) throw new Error('Server failed to start: ' + await new Response(proc.stderr).text());
+    return client.getInstance().then(() => true, () => false);
+  }, 60_000);
+}, 65_000);
 afterAll(async () => {
   proc.kill();
   await proc.exited;

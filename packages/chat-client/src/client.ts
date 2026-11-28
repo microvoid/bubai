@@ -290,6 +290,12 @@ export class BubaiClient {
     });
   }
 
+  getAgentActivity(agentId: string, userId: string, channelId?: string): Promise<{ messages: ChatMessage[] }> {
+    const params = new URLSearchParams({ userId });
+    if (channelId) params.set('channelId', channelId);
+    return this.requestJson(`/api/agents/${encodeURIComponent(agentId)}/activity?${params}`);
+  }
+
   getAgentDetail(agentId: string, userId: string): Promise<{ agent: AgentDetail }> {
     return this.requestJson(
       `/api/agents/${encodeURIComponent(agentId)}?userId=${encodeURIComponent(userId)}`,

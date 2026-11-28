@@ -229,6 +229,11 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     assert.equal(history.messages.filter((m: {senderId: string}) => m.senderId === chat.agentId).length, 1);
     const boot = await (await request(owner.token, '/api/bootstrap')).json();
     assert.equal(boot.channels.find((c: {id: string}) => c.id === chat.id).soloWorkspaceId, space.id);
+    const activityOwner = new BubaiClient({ baseUrl: BASE_URL, token: owner.token });
+    const activityPeer = new BubaiClient({ baseUrl: BASE_URL, token: peer.token });
+    const replay = await activityOwner.getAgentActivity(chat.agentId, owner.user.id, chat.id);
+    assert.deepEqual(replay.messages.map(m => m.id), history.messages.filter((m: { senderId: string }) => m.senderId === chat.agentId).map((m: { id: string }) => m.id));
+    assert.deepEqual((await activityPeer.getAgentActivity(chat.agentId, peer.user.id, chat.id)).messages, []);
     const peerBoot = await (await request(peer.token, '/api/bootstrap')).json();
     assert.equal(peerBoot.channels.some((c: {id: string}) => c.id === chat.id), false);
     assert.ok([403, 404].includes((await request(peer.token, '/api/channels/' + chat.id + '/messages')).status));

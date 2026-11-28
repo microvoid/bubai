@@ -4104,6 +4104,22 @@ app.post('/api/agents/provision', async (c) => {
   );
 });
 
+app.get('/api/agents/:agentId/activity', async c => {
+  const userId = getRequestUserId(c, c.req.query('userId'));
+  const orgId = c.get('authOrgId');
+  const channelId = c.req.query('channelId');
+  if (channelId && !MESSAGE_ID_PATTERN.test(channelId)) return c.json({ error: 'Invalid channel ID' }, 400);
+  if (!(await hasWorkspaceAccess(userId, orgId))) return c.json({ error: 'Forbidden' }, 403);
+  const rows = await db.select({ message: messages }).from(messages)
+    .innerJoin(channels, eq(messages.channelId, channels.id))
+    .where(and(eq(messages.senderAgentId, c.req.param('agentId')), isNull(messages.deletedAt),
+      channelAccessCondition(userId), orgId ? eq(channels.organizationId, orgId) : undefined,
+      channelId ? eq(channels.id, channelId) : undefined))
+    .orderBy(desc(messages.createdAt), desc(messages.id)).limit(100);
+  c.header('Cache-Control', 'private, no-store');
+  return c.json({ messages: rows.reverse().map(({ message }) => formatMessageRow(message)) });
+});
+
 app.get('/api/agents/:agentId', async (c) => {
   const agentId = c.req.param('agentId');
   const userId = getRequestUserId(c, c.req.query('userId'));

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { buzzTypography } from '@buzz-botmux/design-tokens';
 import type { Channel, ChannelMemberRow, ChatMessage, Participant } from '@buzz-botmux/chat-client';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigation, useFocusEffect } from 'expo-router';
+import { useNavigation, useFocusEffect, useRouter } from 'expo-router';
 import {
   AccessibilityInfo,
   Alert,
@@ -21,12 +21,13 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBubai } from '../store/BubaiProvider';
 import { useBuzzTheme } from '../theme/ThemeProvider';
+import { DmMemberPicker } from './DmMemberPicker';
 import { ChannelCanvasEditor } from './ChannelCanvasEditor';
 import { BuzzAvatar } from './BuzzAvatar';
 import { ConversationBack } from './ConversationHeader';
 
 type IconName = keyof typeof Ionicons.glyphMap;
-type Panel = 'edit' | 'members' | 'add' | 'groups' | 'replies' | 'pins' | 'person';
+type Panel = 'edit' | 'dmAdd' | 'members' | 'add' | 'groups' | 'replies' | 'pins' | 'person';
 const replyModes = [
   ['follow_source', '跟随消息来源'],
   ['always_thread', '总是在话题中回复'],
@@ -37,6 +38,7 @@ const panelTitles: Record<Panel, string> = {
   edit: '编辑频道',
   members: '成员',
   add: '添加成员',
+  dmAdd: '添加成员',
   groups: '移至分组',
   replies: '回复方式',
   pins: '置顶消息',
@@ -151,6 +153,7 @@ export function ChannelSettings({
   const { client, currentUserId: userId, participants, sidebarGroups, refreshBootstrap } = useBubai();
   const { colors } = useBuzzTheme();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [name, setName] = useState(channel.name);
   const [topic, setTopic] = useState(channel.topic);
@@ -160,11 +163,12 @@ export function ChannelSettings({
   const [returnTo, setReturnTo] = useState<'members' | null>(null);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  const groupDm = (channel.dmKey?.split('|').length ?? 0) > 2;
   const regular = channel.kind !== 'dm';
   const id = channel.id;
   const title = regular ? channel.name : peer?.name || channel.topic || channel.name;
   const soloAgent = participants.find(p => p.id === channel.soloAgentId && p.role === 'agent');
-  const description = channel.soloAgentId ? `与 ${soloAgent?.name || channel.soloAgentId} 的个人聊天` : regular ? channel.topic : `与 ${title} 的私聊`;
+  const description = channel.soloAgentId ? `与 ${soloAgent?.name || channel.soloAgentId} 的个人聊天` : regular ? channel.topic : groupDm ? `${members.length} 位成员` : `与 ${title} 的私聊`;
   const membersById = new Map(members.map((m) => [m.agentId || m.userId, m]));
   const memberPeople = members.flatMap((row) => {
     const id = row.agentId || row.userId;
@@ -308,7 +312,7 @@ export function ChannelSettings({
               <BuzzAvatar name={title} uri={peer.avatarUrl} isAgent={peer.role === 'agent'} size={80} />
             ) : (
               <View style={[styles.hash, { backgroundColor: colors.surface }]}>
-                <Text style={[styles.hashText, { color: colors.onSurface }]}>#</Text>
+                 {groupDm ? <Ionicons name="people" size={38} color={colors.onSurface} /> : <Text style={[styles.hashText, { color: colors.onSurface }]}>#</Text>}
               </View>
             )}
             <Text style={[styles.title, { color: colors.onSurface }]}>{title}</Text>
@@ -340,13 +344,12 @@ export function ChannelSettings({
                 tile
                 icon="person-add-outline"
                 label="添加"
-                hint="此服务器仅支持两人私聊"
-                disabled
+                onPress={() => setPanel('dmAdd')}
               />
             )}
           </View>
 
-          {regular && (
+          {(regular || groupDm) && (
             <View style={styles.section}>
               <Pressable
                 testID="channel-member-list"
@@ -366,7 +369,7 @@ export function ChannelSettings({
                   trailing={chevron}
                   onPress={() => {
                     setQuery('');
-                    setPanel('add');
+                    setPanel(groupDm ? 'dmAdd' : 'add');
                   }}
                 />}
                 {memberPeople.slice(0, 3).map(memberRow)}
@@ -517,6 +520,11 @@ export function ChannelSettings({
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.sheetContent}
             >
+              {panel === 'dmAdd' && <DmMemberPicker client={client} channel={channel} participants={participants} onOpen={(next) => {
+                setPanel(null);
+                void refreshBootstrap().catch(() => {});
+                if (next.id !== id) router.replace({ pathname: '/channel/[id]', params: { id: next.id } });
+              }} />}
               {showEditor && (
                 <>
                   <TextInput

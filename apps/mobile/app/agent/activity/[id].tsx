@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
+  Pressable,
   ActivityIndicator,
   StyleSheet,
   Text,
@@ -24,6 +25,7 @@ export default function AgentActivity() {
     channelId?: string;
   }>();
   const {
+    client,
     participants,
     wsState,
     subscribeWsEvents,
@@ -35,31 +37,46 @@ export default function AgentActivity() {
   const { colors } = useBuzzTheme();
   const { height } = useWindowDimensions();
   const close = useCloseProfileScreen();
+  const [historyError, setHistoryError] = useState(false);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
-    setMessages([]);
-    return subscribeWsEvents((event) => {
-      if (event.type === 'message.deleted') {
-        setMessages((rows) =>
-          rows.filter((item) => item.id !== event.payload.id),
-        );
-        return;
+    let mounted = true;
+    const live = new Map<string, ChatMessage | null>();
+    let previous: ChatMessage[] = [];
+    let loading = true;
+    const display = () => {
+      const merged = new Map(previous.map(msg => [msg.id, msg]));
+      for (const [key, item] of live) {
+        if (item) merged.set(key, item);
+        else merged.delete(key);
       }
-      if (event.type !== 'message.created' && event.type !== 'message.updated')
-        return;
-      const msg = event.payload;
-      if (
-        msg.senderRole !== 'agent' ||
-        msg.senderId !== id ||
-        (channelId && msg.channelId !== channelId)
-      )
-        return;
-      setMessages((rows) => {
-        const i = rows.findIndex((row) => row.id === msg.id);
-        if (i >= 0) return rows.map((row) => (row.id === msg.id ? msg : row));
-        return [...rows.slice(-99), msg];
-      });
+      const rows = [...merged.values()].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).slice(-100);
+      if (!loading) { previous = rows; live.clear(); }
+      setMessages(rows);
+    };
+    setMessages([]);
+    setHistoryError(false);
+    const unsubscribe = subscribeWsEvents(event => {
+      if (event.type === 'message.deleted') {
+        if (channelId && event.payload.channelId !== channelId) return;
+        live.set(event.payload.id, null);
+      } else if (event.type === 'message.created' || event.type === 'message.updated') {
+        const msg = event.payload;
+        if (msg.senderRole !== 'agent' || msg.senderId !== id || (channelId && msg.channelId !== channelId)) return;
+        live.set(msg.id, msg);
+      } else return;
+      display();
     });
-  }, [id, channelId, activeOrgId, serverUrl, currentUserId, subscribeWsEvents]);
+    if (client && id) {
+      client.getAgentActivity(id, currentUserId, channelId).then(result => {
+        if (!mounted) return;
+        loading = false;
+        previous = result.messages;
+        display();
+      }).catch(() => { loading = false; if (mounted) { setHistoryError(true); display(); } });
+    }
+    return () => { mounted = false; unsubscribe(); };
+  }, [id, channelId, client, activeOrgId, serverUrl, currentUserId, wsState, retry, subscribeWsEvents]);
   const agent = participants.find((p) => p.id === id && p.role === 'agent');
   const connection = {
     open: { label: '实时', color: colors.success },
@@ -94,7 +111,7 @@ export default function AgentActivity() {
         <Text
           style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}
         >
-          显示从现在起收到的智能体活动。
+          最近的消息和运行进度会在这里实时更新。
         </Text>
         <View
           style={{
@@ -103,6 +120,9 @@ export default function AgentActivity() {
             backgroundColor: colors.outlineVariant,
           }}
         />
+        {historyError && <Pressable accessibilityRole="button" onPress={() => setRetry(value => value + 1)}>
+          <Text style={{ color: colors.primary }}>活动记录加载失败，点击重试</Text>
+        </Pressable>}
         {messages.length ? (
           messages.map((msg) => (
             <View

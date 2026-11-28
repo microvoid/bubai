@@ -2,7 +2,7 @@ import { and, asc, channelReads, channels, eq, isNull, messageReminders, message
 import { Hono } from 'hono';
 import { channelAccessCondition } from './channel-access';
 
-type ReminderEnv = { Variables: { authUserId: string | null; authOrgId: string | null } };
+type ReminderEnv = { Variables: { authUserId: string | null; authOrgId: string | null; reminderUserId: string } };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function reminderRoutes(db: ChatDb, hasWorkspaceAccess: (user: string, org: string | null) => Promise<boolean>) {
@@ -11,6 +11,7 @@ export function reminderRoutes(db: ChatDb, hasWorkspaceAccess: (user: string, or
     c.header('Cache-Control', 'private, no-store');
     const userId = c.get('authUserId') ?? c.req.query('userId') ?? 'u-owner';
     if (!await hasWorkspaceAccess(userId, c.get('authOrgId'))) return c.json({ error: 'Forbidden' }, 403);
+    c.set('reminderUserId', userId);
     return next();
   });
 
@@ -20,7 +21,7 @@ export function reminderRoutes(db: ChatDb, hasWorkspaceAccess: (user: string, or
   }
 
   routes.get('/', async c => {
-    const userId = c.get('authUserId') ?? c.req.query('userId') ?? 'u-owner';
+    const userId = c.get('reminderUserId');
     const rows = await db.select({
       messageId: messages.id, channelId: messages.channelId, threadId: messages.threadId,
       content: messages.content, dueAt: messageReminders.dueAt,
@@ -38,7 +39,7 @@ export function reminderRoutes(db: ChatDb, hasWorkspaceAccess: (user: string, or
   routes.put('/:messageId', async c => {
     const messageId = c.req.param('messageId');
     const body = await c.req.json().catch(() => null);
-    const userId = c.get('authUserId') ?? c.req.query('userId') ?? 'u-owner';
+    const userId = c.get('reminderUserId');
     if (!uuid.test(messageId) || typeof body?.channelId !== 'string' || !uuid.test(body.channelId) ||
         !Number.isSafeInteger(body.dueAt) || body.dueAt <= Date.now() || !Number.isFinite(new Date(body.dueAt).getTime())) {
       return c.json({ error: 'Choose a message and a future time' }, 400);
@@ -57,7 +58,7 @@ export function reminderRoutes(db: ChatDb, hasWorkspaceAccess: (user: string, or
   routes.delete('/:messageId', async c => {
     const messageId = c.req.param('messageId');
     if (!uuid.test(messageId)) return c.json({ error: 'Invalid message ID' }, 400);
-    const userId = c.get('authUserId') ?? c.req.query('userId') ?? 'u-owner';
+    const userId = c.get('reminderUserId');
     const organizationId = c.get('authOrgId');
     await db.delete(messageReminders).where(and(eq(messageReminders.userId, userId), eq(messageReminders.messageId, messageId),
       organizationId ? sql`EXISTS (SELECT 1 FROM ${messages} JOIN ${channels} ON ${channels.id} = ${messages.channelId}

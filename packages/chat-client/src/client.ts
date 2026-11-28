@@ -278,6 +278,14 @@ export class BubaiClient {
     return this.requestJson('/api/solo/chats', { method: 'POST', body: JSON.stringify(input) });
   }
 
+  addDmMembers(channelId: string, participantKeys: string[], history: 'ask' | 'include' | 'start-new' = 'ask') {
+    return this.requestJson<{ channel: Channel; historyChoiceRequired?: false } | { historyChoiceRequired: true }>(
+      `/api/channels/${encodeURIComponent(channelId)}/dm-members`, {
+        method: 'POST', body: JSON.stringify({ participantKeys, history }),
+      },
+    );
+  }
+
   openDm(input: {
     userId: string;
     targetId: string;
@@ -288,6 +296,12 @@ export class BubaiClient {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  }
+
+  getAgentActivity(agentId: string, userId: string, channelId?: string): Promise<{ messages: ChatMessage[] }> {
+    const params = new URLSearchParams({ userId });
+    if (channelId) params.set('channelId', channelId);
+    return this.requestJson(`/api/agents/${encodeURIComponent(agentId)}/activity?${params}`);
   }
 
   getAgentDetail(agentId: string, userId: string): Promise<{ agent: AgentDetail }> {

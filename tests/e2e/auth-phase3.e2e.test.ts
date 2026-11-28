@@ -184,6 +184,52 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     }
   });
 
+  it('opens a group DM with the history chosen by an existing member', async () => {
+    const mobile = await import('../../apps/mobile/src/services/auth');
+    const amy = await signUpAndCreateOrg('dm-amy@example.test', 'Amy', 'DM Garden', 'dm-garden');
+    const bo = await signUpAndCreateOrg('dm-bo@example.test', 'Bo', 'DM Library', 'dm-library');
+    const cam = await signUpAndCreateOrg('dm-cam@example.test', 'Cam', 'DM Patio', 'dm-patio');
+    const dan = await signUpAndCreateOrg('dm-dan@example.test', 'Dan', 'DM Studio', 'dm-studio');
+    const client = (token: string) => new BubaiClient({ baseUrl: BASE_URL, token });
+    const a = client(amy.token);
+    for (const guest of [bo, cam, dan]) {
+      const invite = await mobile.mobileInviteMember(BASE_URL, amy.token, amy.org.id, guest.user.email);
+      await mobile.mobileInviteDecision(BASE_URL, guest.token, invite.id, true);
+      await mobile.mobileSetActiveOrganization(BASE_URL, guest.token, amy.org.id);
+    }
+    const {channel: pair} = await a.openDm({userId: amy.user.id, targetId: bo.user.id, targetRole: 'human'});
+    let ready = false;
+    const socket = a.connectWebSocket({userId: amy.user.id, onEvent: () => {}, onStateChange: state => { ready = state === 'open'; }});
+    try {
+      for (let i = 0; i < 150 && !ready; i++) await Bun.sleep(20);
+      assert.ok(ready);
+      const messageId = crypto.randomUUID();
+      await socket.sendMessage({messageId, channelId: pair.id, senderId: amy.user.id, content: 'Garden notes'});
+      const form = new FormData();
+      form.append('channelId', pair.id);
+      form.append('file', new Blob(['DM notes']), 'notes.txt');
+      const file = await a.uploadFile(form);
+      const download = (token: string) => fetch(new URL(file.url, BASE_URL), { headers: { Authorization: 'Bearer ' + token } });
+      assert.equal((await download(cam.token)).status, 403);
+      assert.equal((await a.addDmMembers(pair.id, ['u:' + cam.user.id])).historyChoiceRequired, true);
+      const fresh = await a.addDmMembers(pair.id, ['u:' + cam.user.id], 'start-new');
+      assert.ok(!fresh.historyChoiceRequired);
+      assert.notEqual(fresh.channel.id, pair.id);
+      assert.equal((await client(cam.token).getChannelMessages(fresh.channel.id)).messages.length, 0);
+      await assert.rejects(client(cam.token).getChannelMessages(pair.id));
+      const shared = await a.addDmMembers(pair.id, ['u:' + dan.user.id], 'include');
+      assert.ok(!shared.historyChoiceRequired);
+      assert.equal(shared.channel.id, pair.id);
+      assert.deepEqual((await client(dan.token).getChannelMessages(pair.id)).messages.map(m => m.id), [messageId]);
+      const readable = await download(dan.token);
+      assert.equal(await readable.text(), 'DM notes');
+      assert.equal(readable.headers.get('cache-control'), 'private, no-store');
+      assert.ok((await client(dan.token).bootstrap(dan.user.id)).channels.some(c => c.id === pair.id));
+    } finally {
+      socket.close();
+    }
+  });
+
   it('keeps Solo workspaces and first-send chats private, scoped and retryable', async () => {
     const mobile = await import('../../apps/mobile/src/services/auth');
     const owner = await signUpAndCreateOrg('solo-a@example.test', 'Solo owner', 'Solo A', 'solo-a');
@@ -227,8 +273,20 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     const history = await (await request(owner.token, '/api/channels/' + chat.id + '/messages')).json();
     assert.equal(history.messages.filter((m: {content: string}) => m.content === chat.content).length, 1);
     assert.equal(history.messages.filter((m: {senderId: string}) => m.senderId === chat.agentId).length, 1);
+    const first = history.messages.find((m: { senderId: string }) => m.senderId === owner.user.id);
+    const dueAt = Date.now() + 30 * 60000;
+    await ownerClient.setMessageReminder(chat.id, first.id, dueAt, owner.user.id);
+    await assert.rejects(peerClient.setMessageReminder(chat.id, first.id, dueAt, owner.user.id), { status: 404 });
+    assert.deepEqual((await peerClient.listMessageReminders(owner.user.id)).reminders, []);
+    await peerClient.clearMessageReminder(first.id, owner.user.id);
+    assert.equal((await ownerClient.listMessageReminders(owner.user.id)).reminders[0].messageId, first.id);
     const boot = await (await request(owner.token, '/api/bootstrap')).json();
     assert.equal(boot.channels.find((c: {id: string}) => c.id === chat.id).soloWorkspaceId, space.id);
+    const activityOwner = new BubaiClient({ baseUrl: BASE_URL, token: owner.token });
+    const activityPeer = new BubaiClient({ baseUrl: BASE_URL, token: peer.token });
+    const replay = await activityOwner.getAgentActivity(chat.agentId, owner.user.id, chat.id);
+    assert.deepEqual(replay.messages.map(m => m.id), history.messages.filter((m: { senderId: string }) => m.senderId === chat.agentId).map((m: { id: string }) => m.id));
+    assert.deepEqual((await activityPeer.getAgentActivity(chat.agentId, peer.user.id, chat.id)).messages, []);
     const peerBoot = await (await request(peer.token, '/api/bootstrap')).json();
     assert.equal(peerBoot.channels.some((c: {id: string}) => c.id === chat.id), false);
     assert.ok([403, 404].includes((await request(peer.token, '/api/channels/' + chat.id + '/messages')).status));

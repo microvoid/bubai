@@ -10,16 +10,18 @@ import { useActivity } from '@/store/useActivity';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { VoiceShortcut } from './VoiceShortcut';
 import { NavigationGlass } from './NavigationGlass';
+import type { ChannelOrder } from '@/services/activityViews';
 import { WorkspaceMenu, type WorkspaceMenuItem } from './WorkspaceMenu';
 
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
-export type MessagesFilter = 'all' | 'unread' | 'channels' | 'dms';
+export type MessagesFilter = 'all' | 'unread' | 'active' | 'channels' | 'dms';
 export const messageFilters: ReadonlyArray<{
   key: MessagesFilter;
   label: string;
 }> = [
   { key: 'all', label: '全部' },
   { key: 'unread', label: '未读' },
+  { key: 'active', label: '活跃会话' },
   { key: 'channels', label: '频道' },
   { key: 'dms', label: '私聊' },
 ];
@@ -70,8 +72,13 @@ export function WorkspaceHeader({
   selectFilter,
   preview,
   selectPreview,
+  order, selectOrder, activeDays, selectDays,
 }: {
   filter: MessagesFilter;
+  order: ChannelOrder;
+  selectOrder: (mode: ChannelOrder) => void;
+  activeDays: number;
+  selectDays: (days: number) => void;
   preview: number;
   selectPreview: (n: number) => void;
   selectFilter: (f: MessagesFilter) => void;
@@ -90,7 +97,7 @@ export function WorkspaceHeader({
   } = useBubai();
   const activity = useActivity();
   const active = organizations.find((org) => org.id === activeOrgId);
-  const [menu, setMenu] = useState<'community' | 'more' | 'display' | 'preview' | null>(null);
+  const [menu, setMenu] = useState<'community' | 'more' | 'display' | 'preview' | 'sort' | 'days' | null>(null);
   const roster = useQuery({
     queryKey: ['community-roster', serverUrl, activeOrgId, currentUserId],
     enabled: menu === 'more' && Boolean(serverUrl && activeOrgId && authToken),
@@ -104,7 +111,12 @@ export function WorkspaceHeader({
     router.push(path);
   };
   const items: WorkspaceMenuItem[] =
-    menu === 'preview'
+    menu === 'sort' ? (['alpha', 'recent'] as const).map(value => ({
+      label: value === 'alpha' ? '按名称 A–Z' : '最近活动优先', selected: value === order,
+      onPress: () => { selectOrder(value); close(); },
+    })) : menu === 'days' ? [1, 7, 30, 90].map(days => ({
+      label: `近 ${days} 天`, selected: activeDays === days, onPress: () => { selectDays(days); close(); },
+    })) : menu === 'preview'
       ? [5, 10, 15, 20, 0].map((n) => ({
           label: n ? String(n) : '全部',
           selected: preview === n,
@@ -123,7 +135,9 @@ export function WorkspaceHeader({
                 close();
               },
             })),
-            { label: '每组显示数量', onPress: () => setMenu('preview') },
+            { label: '排序', id: 'messages-sort', onPress: () => setMenu('sort') },
+            filter === 'active' ? { label: '活跃时间范围', onPress: () => setMenu('days') }
+              : { label: '每组显示数量', onPress: () => setMenu('preview') },
           ]
         : menu === 'community'
           ? [

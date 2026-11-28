@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -21,6 +21,7 @@ import { BuzzCountBadge } from '@/components/BuzzComponents';
 import { WorkspaceDock, WorkspaceHeader, type MessagesFilter } from '@/components/WorkspaceControls';
 import { WorkspaceMenu } from '@/components/WorkspaceMenu';
 import { useBubai } from '@/store/BubaiProvider';
+import { activeUntil, orderChannels, type ChannelOrder } from '@/services/activityViews';
 import { cached, saveSnapshot } from '@/store/localTimeline';
 import { unreadCount, visibleUnread } from '@/store/unread';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -133,11 +134,35 @@ export default function MessagesScreen() {
     serverUrl,
     refreshBootstrap,
   } = useBubai();
-  const [filter, setFilter] = useState<MessagesFilter>('all');
+  const optionsKey = JSON.stringify(['messages-display-options', serverUrl, activeOrgId, currentUserId]);
+  type Options = { sort?: ChannelOrder; filter?: MessagesFilter; days?: number };
+  const savedOptions = useMemo(() => cached<Options>(optionsKey) ?? {}, [optionsKey]);
+  const [updatedOptions, setUpdatedOptions] = useState<{ key: string; options: Options }>();
+  const options = updatedOptions?.key === optionsKey ? updatedOptions.options : savedOptions;
+  const changeOptions = (change: Partial<Options>) => {
+    const next = { ...options, ...change };
+    saveSnapshot(optionsKey, next);
+    setUpdatedOptions({ key: optionsKey, options: next });
+  };
+  const filter = options.filter ?? 'all';
+  const order = options.sort ?? 'alpha';
+  const activeDays = options.days ?? 30;
+  const [clock, setClock] = useState(0);
+  useEffect(() => {
+    if (filter !== 'active') return;
+    const now = Date.now();
+    const next = channels.reduce((soonest, ch) => {
+      const expiry = activeUntil(ch.lastMessageAt, activeDays);
+      return expiry > now ? Math.min(soonest, expiry) : soonest;
+    }, Infinity);
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setClock(n => n + 1), Math.min(next - now, 2147483647));
+    return () => clearTimeout(timer);
+  }, [filter, channels, activeDays, clock]);
   const displayKey = JSON.stringify(['messages-section-count', serverUrl, activeOrgId, currentUserId]);
   const persistedCount = useMemo(() => cached<number>(displayKey) ?? 5, [displayKey]);
   const [choice, setChoice] = useState<{ scope: string; count: number }>();
-  const preview = choice?.scope === displayKey ? choice.count : persistedCount;
+  const preview = filter === 'active' ? 0 : choice?.scope === displayKey ? choice.count : persistedCount;
   const setPreview = (count: number) => {
     saveSnapshot(displayKey, count);
     setChoice({ scope: displayKey, count });
@@ -149,27 +174,14 @@ export default function MessagesScreen() {
   const [name, setName] = useState('');
   const [topic, setTopic] = useState('');
   const [query, setQuery] = useState('');
-  const visible = useMemo(
-    () =>
-      channels
-        .filter(
-          (c) =>
-            !c.archived &&
-            (filter === 'unread'
-              ? visibleUnread(c)
-              : filter === 'channels'
-                ? c.kind !== 'dm'
-                : filter === 'dms'
-                  ? c.kind === 'dm'
-                  : true),
-        )
-        .sort((a, b) =>
-          (a.kind === 'dm' ? a.topic || a.name : a.name).localeCompare(
-            b.kind === 'dm' ? b.topic || b.name : b.name,
-          ),
-        ),
-    [channels, filter],
-  );
+  const visible = useMemo(() => orderChannels(channels.filter(ch => {
+    if (ch.archived) return false;
+    if (filter === 'active') return activeUntil(ch.lastMessageAt, activeDays) > Date.now();
+    if (filter === 'unread') return visibleUnread(ch);
+    if (filter === 'channels') return ch.kind !== 'dm';
+    if (filter === 'dms') return ch.kind === 'dm';
+    return true;
+  }), order), [channels, filter, activeDays, order, clock]);
   const soloKey = 'u:' + currentUserId + '|u:' + currentUserId;
   const solo = visible.filter((ch) => ch.kind === 'dm' && ch.dmKey === soloKey && !ch.starred && !ch.groupId);
   const team = visible.filter((ch) => !ch.starred && !ch.groupId && ch.kind !== 'dm');
@@ -268,7 +280,11 @@ export default function MessagesScreen() {
     <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: colors.surface }]}>
       <WorkspaceHeader
         filter={filter}
-        selectFilter={setFilter}
+        selectFilter={value => changeOptions({ filter: value })}
+        order={order}
+        selectOrder={value => changeOptions({ sort: value })}
+        activeDays={activeDays}
+        selectDays={value => changeOptions({ days: value })}
         preview={preview}
         selectPreview={setPreview}
       />
@@ -282,7 +298,7 @@ export default function MessagesScreen() {
             <Text style={{ color: colors.onSurfaceVariant }}>{error} · 点击切换服务器</Text>
           </Pressable>
         )}
-        {filter === 'all' && (
+        {(filter === 'all' || ((filter === 'active' || filter === 'unread') && solo.length > 0)) && (
           <HomeSection
             scope={displayKey}
             id="solo"

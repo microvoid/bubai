@@ -766,6 +766,12 @@ async function listChannelsWithUnread(userId: string, organizationId?: string | 
     return true;
   });
 
+  const activityRows = visibleChannels.length
+    ? await db.select({ channelId: messages.channelId, lastMessageAt: sql<number>`(extract(epoch from max(${messages.createdAt})) * 1000)::bigint`.mapWith(Number) })
+        .from(messages).where(and(inArray(messages.channelId, visibleChannels.map(ch => ch.id)), isNull(messages.deletedAt))).groupBy(messages.channelId)
+    : [];
+  const lastMessageByChannel = new Map(activityRows.map(row => [row.channelId, row.lastMessageAt]));
+
   return Promise.all(
     visibleChannels.map(async (ch) => {
       const readRow = readMap.get(ch.id);
@@ -777,6 +783,7 @@ async function listChannelsWithUnread(userId: string, organizationId?: string | 
       if (ch.createdByUserId) memberIds.add(ch.createdByUserId);
       return {
         ...channelMetadata(ch, readRow),
+        lastMessageAt: lastMessageByChannel.get(ch.id) ?? null,
         memberIds: Array.from(memberIds),
         unreadCount: markedUnread ? Math.max(1, rawUnread) : rawUnread,
         firstUnreadMessageId,

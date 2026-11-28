@@ -126,6 +126,65 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     }
   });
 
+  it('creates temporary private channels and lets only invited members read and follow their conversation', async () => {
+    const mobile = await import('../../apps/mobile/src/services/auth');
+    const owner = await signUpAndCreateOrg('room-owner@example.test', 'Room owner', 'Rooms', 'room-access');
+    const peer = await signUpAndCreateOrg('room-peer@example.test', 'Room peer', 'Peer home', 'room-peer-home');
+    const invite = await mobile.mobileInviteMember(BASE_URL, owner.token, owner.org.id, peer.user.email);
+    await mobile.mobileInviteDecision(BASE_URL, peer.token, invite.id, true);
+    await mobile.mobileSetActiveOrganization(BASE_URL, peer.token, owner.org.id);
+    const ownerClient = new BubaiClient({baseUrl: BASE_URL, token: owner.token});
+    const peerClient = new BubaiClient({baseUrl: BASE_URL, token: peer.token});
+    const {channel} = await ownerClient.createChannel({name: 'temporary-review', visibility: 'private', ttlSeconds: 1800});
+    assert.equal(channel.visibility, 'private');
+    assert.equal(channel.ttlSeconds, 1800);
+    assert.ok(channel.expiresAt && channel.expiresAt > Date.now());
+    assert.equal((await peerClient.getBootstrap(peer.user.id)).channels.some(c => c.id === channel.id), false);
+    await assert.rejects(peerClient.getChannelMessages(channel.id));
+    await ownerClient.upsertChannelMember(channel.id, {userId: peer.user.id});
+    assert.ok((await peerClient.getBootstrap(peer.user.id)).channels.some(c => c.id === channel.id));
+    assert.equal((await peerClient.getChannelMessages(channel.id)).messages.length, 0);
+  });
+
+  it('keeps Solo workspaces and first-send chats private, scoped and retryable', async () => {
+    const mobile = await import('../../apps/mobile/src/services/auth');
+    const owner = await signUpAndCreateOrg('solo-a@example.test', 'Solo owner', 'Solo A', 'solo-a');
+    const peer = await signUpAndCreateOrg('solo-b@example.test', 'Solo peer', 'Solo B', 'solo-b');
+    const request = (token: string, route: string, body?: unknown) => fetch(BASE_URL + route, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const invite = await mobile.mobileInviteMember(BASE_URL, owner.token, owner.org.id, peer.user.email);
+    await mobile.mobileInviteDecision(BASE_URL, peer.token, invite.id, true);
+    await mobile.mobileSetActiveOrganization(BASE_URL, peer.token, owner.org.id);
+    const provision = await request(owner.token, '/api/agents/provision', { agentId: 'solo-assistant', name: 'Assistant' });
+    assert.equal(provision.status, 201);
+    const scope = { organizationId: owner.org.id };
+    const space = { ...scope, id: crypto.randomUUID(), name: 'Travel plans' };
+    assert.equal((await request(owner.token, '/api/solo/workspaces', space)).status, 201);
+    assert.equal((await request(owner.token, '/api/solo/workspaces', space)).status, 200);
+    const mine = await (await request(owner.token, '/api/solo')).json();
+    assert.deepEqual(mine.workspaces, [{ id: space.id, name: space.name }]);
+    assert.equal(mine.agents[0].id, 'solo-assistant');
+    const theirs = await (await request(peer.token, '/api/solo')).json();
+    assert.deepEqual(theirs, { workspaces: [], agents: [] });
+    const chat = { ...scope, id: crypto.randomUUID(), workspaceId: space.id, agentId: 'solo-assistant', content: 'A private question' };
+    assert.equal((await request(peer.token, '/api/solo/chats', chat)).status, 404);
+    assert.equal((await request(owner.token, '/api/solo/chats', chat)).status, 201);
+    assert.equal((await request(owner.token, '/api/solo/chats', chat)).status, 200);
+    assert.equal((await request(owner.token, '/api/solo/chats', { ...chat, content: 'different' })).status, 409);
+    const history = await (await request(owner.token, '/api/channels/' + chat.id + '/messages')).json();
+    assert.equal(history.messages.filter((m: {content: string}) => m.content === chat.content).length, 1);
+    const boot = await (await request(owner.token, '/api/bootstrap')).json();
+    assert.equal(boot.channels.find((c: {id: string}) => c.id === chat.id).soloWorkspaceId, space.id);
+    const peerBoot = await (await request(peer.token, '/api/bootstrap')).json();
+    assert.equal(peerBoot.channels.some((c: {id: string}) => c.id === chat.id), false);
+    assert.ok([403, 404].includes((await request(peer.token, '/api/channels/' + chat.id + '/messages')).status));
+    await mobile.mobileSetActiveOrganization(BASE_URL, peer.token, peer.org.id);
+    assert.equal((await request(peer.token, '/api/solo/workspaces', { ...space, id: crypto.randomUUID() })).status, 409);
+  });
+
   it('1. Bot convergence & strict API key: rejects unauthenticated /api/bot/messages, registers provisioned bot as org member(kind=BOT), enforces anti-impersonation, and works with buzz-send.mjs', async () => {
     const alice = await signUpAndCreateOrg(
       'phase3-alice@example.com',

@@ -213,3 +213,54 @@ test('mobile roster, mentions, thread activity and file messages use the same se
     socket.close();
   }
 });
+
+test('mobile pins belong to a viewer and channel members share a versioned Markdown canvas', async () => {
+  const { channel } = await client.createChannel({ userId, name: 'mobile-canvas' });
+  const pinnedFor = async (viewer: string) =>
+    (await client.bootstrap(viewer)).channels.find((row) => row.id === channel.id)?.pinned;
+  await client.setChannelPin(channel.id, userId, true);
+  expect(await pinnedFor(userId)).toBe(true);
+  expect(await pinnedFor('other')).toBe(false);
+  expect((await client.getPins(channel.id)).pins).toHaveLength(0);
+  await client.setChannelPin(channel.id, userId, false);
+  expect(await pinnedFor(userId)).toBe(false);
+
+  const cold = await client.getChannelCanvas(channel.id, userId);
+  expect(cold).toMatchObject({ content: '', revision: 0, editable: true });
+  const first = await client.saveChannelCanvas(channel.id, userId, '# Shared notes', cold.revision);
+  expect(await client.getChannelCanvas(channel.id, 'other')).toMatchObject({ content: '# Shared notes', editable: false });
+  await expect(client.saveChannelCanvas(channel.id, 'other', 'new', first.revision)).rejects.toThrow();
+  expect(await client.saveChannelCanvas(channel.id, userId, '# Shared notes', cold.revision)).toEqual(first);
+  await expect(client.saveChannelCanvas(channel.id, userId, 'stale draft', cold.revision)).rejects.toThrow();
+  const cleared = await client.saveChannelCanvas(channel.id, userId, '', first.revision);
+  expect(cleared).toMatchObject({ content: '', revision: first.revision + 1 });
+  await client.archiveChannel(channel.id, { userId, archived: true });
+  expect((await client.getChannelCanvas(channel.id, userId)).editable).toBe(false);
+  await expect(client.saveChannelCanvas(channel.id, userId, 'archived', cleared.revision)).rejects.toThrow();
+});
+
+test('message reminders upsert by owner and message, survive SDK restart and resolve replies', async () => {
+  const { channel } = await client.createChannel({ name: 'reminder-review', userId });
+  const socket = client.connectWebSocket({userId, heartbeatMs: 200, onEvent: () => {}});
+  try {
+    const root = crypto.randomUUID(), reply = crypto.randomUUID();
+    await socket.sendMessage({ channelId: channel.id, messageId: root, senderId: userId, content: 'Root' });
+    await socket.sendMessage({ channelId: channel.id, messageId: reply, senderId: userId, threadId: root, content: 'Check receipts' });
+    const at = Date.now() + 1800000;
+    await client.setMessageReminder(channel.id, reply, at, userId);
+    await client.setMessageReminder(channel.id, reply, at + 60000, userId);
+    const otherClient = new BubaiClient({baseUrl});
+    const rows = (await otherClient.listMessageReminders(userId)).reminders;
+    expect(rows.filter(row => row.messageId === reply)).toEqual([{messageId: reply, channelId: channel.id, threadId: root, preview:'Check receipts', dueAt: at + 60000}]);
+    expect((await client.bootstrap(userId)).channels.find(ch => ch.id === channel.id)?.lastMessageAt).toBeGreaterThanOrEqual(channel.createdAt);
+    expect((await client.listMessageReminders('someone-else')).reminders).toEqual([]);
+    await client.hideChannel(channel.id, { userId, hidden: true });
+    expect((await client.listMessageReminders(userId)).reminders.some(row => row.messageId === reply)).toBe(false);
+    await client.hideChannel(channel.id, { userId, hidden: false });
+    await client.clearMessageReminder(reply, userId);
+    expect((await client.listMessageReminders(userId)).reminders.some(row=>row.messageId===reply)).toBe(false);
+  } finally {
+    socket.close();
+    await client.deleteChannel(channel.id, userId);
+  }
+});

@@ -15,7 +15,16 @@ export interface InstanceInfo {
   };
 }
 
+export interface MessageReminder {
+  messageId: string;
+  channelId: string;
+  threadId: string | null;
+  preview: string;
+  dueAt: number;
+}
+
 export interface Channel {
+  lastMessageAt?: number | null;
   id: string;
   name: string;
   topic: string;

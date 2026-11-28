@@ -1,0 +1,16 @@
+appId: com.bubai.app.dev
+---
+- runFlow: ../../../../tests/native/parity-home.yaml
+- assertVisible:
+    id: "channel-row-design-review"
+- tapOn:
+    id: "section-team"
+- assertNotVisible:
+    id: "channel-row-design-review"
+- runFlow: ../../../../tests/native/parity-home.yaml
+- assertNotVisible:
+    id: "channel-row-design-review"
+- tapOn:
+    id: "section-team"
+- assertVisible:
+    id: "channel-row-design-review"

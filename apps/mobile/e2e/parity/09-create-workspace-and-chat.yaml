@@ -1,0 +1,144 @@
+appId: com.bubai.app.dev
+---
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "workspace-new"
+- assertVisible:
+    id: "new-solo"
+- assertVisible:
+    id: "new-channel"
+- assertVisible:
+    id: "new-dm"
+- tapOn:
+    id: "new-workspace"
+- tapOn:
+    id: "solo-workspace-name"
+- inputText: "Review plan"
+- tapOn:
+    id: "solo-workspace-create"
+- extendedWaitUntil:
+    visible: "Review plan"
+    timeout: 20000
+- tapOn:
+    id: "workspace-new"
+- tapOn:
+    id: "new-solo"
+- tapOn:
+    id: "solo-workspace-picker"
+- tapOn: "Review plan"
+- tapOn:
+    id: "solo-agent-picker"
+- tapOn:
+    id: "solo-option-${CORE_AGENT}"
+- tapOn:
+    id: "message-input"
+- inputText: "First review note"
+- tapOn:
+    id: "send-message"
+- extendedWaitUntil:
+    visible: ".*Your review was received.*"
+    timeout: 20000
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "channel-row-First review note"
+- assertVisible: ".*First review note.*"
+- extendedWaitUntil:
+    visible: ".*Your review was received.*"
+    timeout: 20000
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "workspace-new"
+- tapOn:
+    id: "new-channel"
+- tapOn:
+    id: "new-channel-name"
+- inputText: "private-review"
+- tapOn:
+    id: "create-channel-type"
+- tapOn:
+    id: "create-channel-type-temporary"
+- tapOn:
+    id: "create-channel-ttl"
+- tapOn:
+    id: "create-channel-ttl-1800"
+- tapOn:
+    id: "create-channel-visibility"
+- tapOn:
+    id: "create-channel-visibility-private"
+- tapOn:
+    id: "create-channel-submit"
+- extendedWaitUntil:
+    visible:
+      id: "conversation-details"
+    timeout: 20000
+- runScript:
+    file: ../../../../tests/native/parity-observation.js
+    env:
+      OBSERVATION: "creation"
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "workspace-new"
+- tapOn:
+    id: "new-dm"
+- tapOn:
+    id: "dm-recipient-search"
+- inputText: "Mira"
+- tapOn: "Mira"
+- extendedWaitUntil:
+    visible: ".*Review the trip receipts.*"
+    timeout: 20000
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "workspace-new"
+- tapOn:
+    id: "new-solo"
+- tapOn:
+    id: "solo-agent-picker"
+- tapOn:
+    id: "solo-option-${CORE_AGENT}"
+- tapOn: "添加附件"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: 文件
+      - runFlow:
+          when:
+            notVisible: ".*Bubai-QA-icon.png.*"
+          commands:
+            - tapOn: "Show roots|打开方式|显示根目录"
+            - tapOn: "Downloads|下载内容|下载"
+      - tapOn: ".*Bubai-QA-icon.png.*"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: 照片
+      - waitForAnimationToEnd
+      - tapOn:
+          point: "17%,25%"
+      - tapOn: "Add|添加|Done|完成"
+- extendedWaitUntil:
+    visible: ".*移除附件.*"
+    timeout: 20000
+- tapOn:
+    id: "send-message"
+- extendedWaitUntil:
+    visible: ".*Your review was received.*"
+    timeout: 20000
+- runScript:
+    file: ../../../../tests/native/parity-observation.js
+    env:
+      OBSERVATION: "attachment"
+- runFlow: ../../../../tests/native/parity-home.yaml
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://channel/${output.coreObservation.id}"
+- extendedWaitUntil:
+    visible: ".*Your review was received.*"
+    timeout: 20000
+- runScript:
+    file: ../../../../tests/native/parity-observation.js
+    env:
+      OBSERVATION: "attachment"

@@ -1,0 +1,44 @@
+appId: com.bubai.app.dev
+---
+- runFlow: ../../../../tests/native/parity-home.yaml
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://channel/${CORE_DISCUSSION}"
+- tapOn:
+    id: "conversation-details"
+- assertVisible:
+    id: "channel-member-list"
+- tapOn: "静音"
+- assertVisible: "取消静音"
+- tapOn: "取消静音"
+- scrollUntilVisible:
+    element: "置顶会话"
+    direction: DOWN
+- tapOn: "置顶会话"
+- assertVisible: "取消置顶会话"
+- scrollUntilVisible:
+    element: "编辑"
+    direction: UP
+- tapOn: "编辑"
+- scrollUntilVisible:
+    element: "添加画布"
+    direction: DOWN
+- tapOn: "添加画布"
+- tapOn: "Markdown 画布"
+- inputText: "Shared review checklist"
+- scrollUntilVisible:
+    element: "保存画布"
+    direction: DOWN
+- tapOn: "保存画布"
+- extendedWaitUntil:
+    visible: "编辑画布"
+    timeout: 20000
+- runFlow: ../../../../tests/native/parity-home.yaml
+- extendedWaitUntil:
+    visible: "置顶会话，design-review"
+    timeout: 20000
+- runScript:
+    file: ../../../../tests/native/parity-observation.js
+    env:
+      OBSERVATION: "canvas"

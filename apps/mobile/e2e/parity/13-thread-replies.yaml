@@ -1,0 +1,27 @@
+appId: com.bubai.app.dev
+---
+- runFlow: ../../../../tests/native/parity-home.yaml
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://channel/${CORE_DISCUSSION}"
+- tapOn: "(?s).*条回复.*Preview from Mira.*"
+- extendedWaitUntil:
+    visible: ".*Preview from Mira.*"
+    timeout: 20000
+- tapOn:
+    id: "message-input"
+- inputText: "Confirmed in the thread"
+- tapOn:
+    id: "send-message"
+- extendedWaitUntil:
+    visible: ".*Confirmed in the thread.*"
+    timeout: 20000
+- runFlow: ../../../../tests/native/parity-home.yaml
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://thread/${CORE_DISCUSSION}/${CORE_ROOT}"
+- extendedWaitUntil:
+    visible: ".*Confirmed in the thread.*"
+    timeout: 20000

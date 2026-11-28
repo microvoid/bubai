@@ -1,0 +1,47 @@
+appId: com.bubai.app.dev
+---
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "workspace-search"
+- extendedWaitUntil:
+    visible:
+      id: "message-search-input"
+    timeout: 20000
+- assertVisible:
+    id: "search-filter-all"
+- assertVisible:
+    id: "search-filter-people"
+- assertVisible:
+    id: "search-filter-messages"
+- tapOn:
+    id: "search-filter-channels"
+- tapOn:
+    id: "message-search-input"
+- inputText: "#release"
+- extendedWaitUntil:
+    visible:
+      id: "search-channels-${CORE_DIRECTORY}"
+    timeout: 20000
+- tapOn:
+    id: "search-channels-${CORE_DIRECTORY}"
+- extendedWaitUntil:
+    visible: ".*Release notes are ready.*"
+    timeout: 20000
+- assertVisible:
+    id: "directory-join"
+- assertNotVisible:
+    id: "message-input"
+- tapOn:
+    id: "directory-join"
+- extendedWaitUntil:
+    visible:
+      id: "message-input"
+    timeout: 20000
+- tapOn:
+    id: "message-input"
+- inputText: "Reviewed release notes"
+- tapOn:
+    id: "send-message"
+- extendedWaitUntil:
+    visible: ".*Reviewed release notes.*"
+    timeout: 20000

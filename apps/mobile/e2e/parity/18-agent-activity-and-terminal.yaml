@@ -1,0 +1,62 @@
+appId: com.bubai.app.dev
+---
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "workspace-more"
+- tapOn: "智能体"
+- extendedWaitUntil:
+    visible:
+      id: "agent-card-${CORE_AGENT}"
+    timeout: 20000
+- tapOn:
+    id: "agent-card-${CORE_AGENT}"
+- tapOn:
+    id: "agent-activity"
+- extendedWaitUntil:
+    visible:
+      id: "agent-activity-sheet"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ".*Your review was received.*"
+    timeout: 20000
+- runFlow: ../../../../tests/native/parity-home.yaml
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://agent/activity/${CORE_AGENT}?channelId=${CORE_ACTIVITY_CHAT}"
+- extendedWaitUntil:
+    visible:
+      id: "agent-activity-sheet"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ".*Your review was received.*"
+    timeout: 20000
+- tapOn: ".*已调用 1 次工具.*"
+- extendedWaitUntil:
+    visible: ".*Read the first message.*"
+    timeout: 20000
+- runFlow: ../../../../tests/native/parity-home.yaml
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://terminal/absent-native-session?agentId=${CORE_AGENT}"
+- extendedWaitUntil:
+    visible: "当前会话终端不可用。"
+    timeout: 20000
+- runFlow:
+    when:
+      platform: iOS
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://terminal/native-terminal-ios?agentId=${CORE_AGENT}"
+- runFlow:
+    when:
+      platform: Android
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://terminal/native-terminal-android?agentId=${CORE_AGENT}"
+- extendedWaitUntil:
+    visible: "Terminal connected"
+    timeout: 20000
+- tapOn: "Send terminal input"
+- assertVisible: "Terminal input acknowledged"

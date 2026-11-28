@@ -1,0 +1,24 @@
+appId: com.bubai.app.dev
+---
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "channel-row-design-review"
+- extendedWaitUntil:
+    visible: ".*Design review starts here.*"
+    timeout: 20000
+- tapOn:
+    id: "message-input"
+- inputText: "Channel review approved"
+- tapOn:
+    id: "send-message"
+- extendedWaitUntil:
+    visible: ".*Channel review approved.*"
+    timeout: 20000
+- runFlow: ../../../../tests/native/parity-home.yaml
+- runFlow:
+    file: ../../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://channel/${CORE_DISCUSSION}"
+- extendedWaitUntil:
+    visible: ".*Channel review approved.*"
+    timeout: 20000

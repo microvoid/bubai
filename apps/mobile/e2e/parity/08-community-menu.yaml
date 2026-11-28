@@ -1,0 +1,23 @@
+appId: com.bubai.app.dev
+---
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "workspace-more"
+- assertVisible:
+    id: "community-menu"
+- assertVisible: "智能体"
+- assertVisible: "外观"
+- assertVisible:
+    id: "settings-tab"
+- tapOn:
+    id: "community-menu"
+- assertVisible:
+    id: "change-connection"
+- assertVisible:
+    id: "${CORE_ORG}"
+- tapOn:
+    id: "${CORE_ORG}"
+- extendedWaitUntil:
+    visible:
+      id: "workspace-more"
+    timeout: 20000

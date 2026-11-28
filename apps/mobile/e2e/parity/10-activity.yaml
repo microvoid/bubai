@@ -1,0 +1,51 @@
+appId: com.bubai.app.dev
+---
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "activity-tab"
+- extendedWaitUntil:
+    visible:
+      id: "activity-row-${CORE_ACTIVITY}"
+    timeout: 20000
+- longPressOn:
+    id: "activity-row-${CORE_ACTIVITY}"
+- assertVisible:
+    id: "activity-toggle-read"
+- tapOn:
+    id: "activity-toggle-read"
+- longPressOn:
+    id: "activity-row-${CORE_ACTIVITY}"
+- tapOn:
+    id: "activity-start-solo"
+- extendedWaitUntil:
+    visible:
+      id: "message-input"
+    timeout: 20000
+- assertVisible: ".*Review the trip receipts.*"
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "activity-tab"
+- longPressOn:
+    id: "activity-row-${CORE_ACTIVITY}"
+- tapOn:
+    id: "activity-remind"
+- assertVisible:
+    id: "reminder-custom"
+- tapOn:
+    id: "reminder-custom"
+- assertVisible: "设置提醒"
+- tapOn:
+    id: "reminder-back"
+- tapOn:
+    id: "reminder-preset-0"
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "activity-tab"
+- tapOn:
+    id: "activity-filter-kind"
+- tapOn: "提醒"
+- tapOn:
+    id: "reminder-row-${CORE_ACTIVITY}"
+- extendedWaitUntil:
+    visible: ".*Review the trip receipts.*"
+    timeout: 20000

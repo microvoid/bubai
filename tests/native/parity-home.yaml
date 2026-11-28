@@ -1,0 +1,8 @@
+appId: com.bubai.app.dev
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: workspace-new
+    timeout: 30000

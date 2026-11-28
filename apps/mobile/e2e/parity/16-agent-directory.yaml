@@ -1,0 +1,18 @@
+appId: com.bubai.app.dev
+---
+- runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "workspace-more"
+- tapOn: "智能体"
+- extendedWaitUntil:
+    visible:
+      id: "agent-card-${CORE_AGENT}"
+    timeout: 20000
+- tapOn:
+    id: "agent-card-${CORE_AGENT}"
+- extendedWaitUntil:
+    visible:
+      id: "agent-profile-sheet"
+    timeout: 20000
+- assertVisible:
+    id: "agent-message"

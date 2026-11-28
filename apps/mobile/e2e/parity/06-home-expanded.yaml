@@ -1,0 +1,24 @@
+appId: com.bubai.app.dev
+---
+- runFlow: ../../../../tests/native/parity-home.yaml
+- assertVisible:
+    id: "section-team"
+- assertVisible:
+    id: "channel-row-design-review"
+- tapOn:
+    id: "workspace-display"
+- tapOn:
+    id: "messages-sort"
+- tapOn: "最近活动优先"
+- tapOn:
+    id: "workspace-display"
+- tapOn: "活跃会话"
+- tapOn:
+    id: "workspace-display"
+- tapOn: "活跃时间范围"
+- tapOn: "近 7 天"
+- assertVisible:
+    id: "channel-row-design-review"
+- tapOn:
+    id: "workspace-display"
+- tapOn: "全部"

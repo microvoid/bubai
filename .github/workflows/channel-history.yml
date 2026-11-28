@@ -1,0 +1,29 @@
+name: Channel history
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm install --global "$(node -p 'require("./package.json").packageManager')" bun@1.3.14
+      - run: pnpm --filter buzz-botmux --filter '@buzz-botmux/web...' --filter '@buzz-botmux/server...' install --frozen-lockfile
+      - run: pnpm --filter @bubai/better-auth-bot build
+      - run: pnpm --filter @bubai/auth build
+      - run: pnpm --filter @buzz-botmux/server typecheck
+      - run: pnpm --filter @buzz-botmux/web lint
+      - run: pnpm --filter @buzz-botmux/web typecheck
+      - run: bun test --timeout 30000 tests/unit/web-channel-history.test.ts tests/unit/timeline-reading.test.ts tests/unit/visible-read-queue.test.ts apps/server/src/visible-reads.test.ts
+      - run: pnpm run test:e2e:channel-history

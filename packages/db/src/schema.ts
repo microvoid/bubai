@@ -98,7 +98,7 @@ export const channelReads = pgTable(
       .notNull()
       .references(() => channels.id, { onDelete: 'cascade' }),
     userId: text('user_id').notNull(),
-    lastReadAt: timestamp('last_read_at', { withTimezone: true }).notNull().defaultNow(),
+    lastReadAt: timestamp('last_read_at', { withTimezone: true }).notNull().default(sql`'epoch'::timestamptz`),
     muted: boolean('muted').notNull().default(false),
     hidden: boolean('hidden').notNull().default(false),
     markedUnread: boolean('marked_unread').notNull().default(false),
@@ -179,6 +179,18 @@ export const messages = pgTable(
     index('messages_running_agent_created_idx').on(t.createdAt)
       .where(sql`${t.senderAgentId} IS NOT NULL AND ${t.deletedAt} IS NULL AND ${t.card}->>'status' = 'running'`),
   ]
+);
+
+// Rows actually seen since the last channel-wide "mark read". Separate from
+// channelReads so reading the newest page never acknowledges an older gap.
+export const visibleRootReads = pgTable(
+  'visible_root_reads',
+  {
+    messageId: uuid('message_id').notNull().references(() => messages.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
+    activityAt: timestamp('activity_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.userId] })],
 );
 
 export const messageReactions = pgTable(

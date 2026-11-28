@@ -32,6 +32,7 @@ export interface Channel {
   memberIds?: string[];
   organizationId?: string | null;
   lastReadAt?: number | null;
+  firstUnreadMessageId?: string;
   unreadCount: number;
   createdAt: number;
 }

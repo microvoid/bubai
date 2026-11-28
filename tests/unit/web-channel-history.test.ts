@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ChannelHistoryCache, type HistoryPage } from '../../apps/web/src/features/messages/channel-history';
+import type { ChatMessage } from '../../apps/web/src/features/messages/types';
+
+const row = (n: number, content = String(n)): ChatMessage => ({
+  id: String(n), createdAt: n, channelId: 'a', senderId: 'bot', senderRole: 'agent', content,
+});
+function page(messages: ChatMessage[], hasMore = false): HistoryPage {
+  return { messages, hasMore, nextCursor: hasMore ? messages[0].createdAt : null,
+    nextCursorId: hasMore ? messages[0].id : undefined };
+}
+
+test('returning to a fresh cached channel or confirmed empty channel issues no request', async () => {
+  const cache = new ChannelHistoryCache();
+  const a = cache.open('a');
+  await a.refresh(async () => page([]));
+  cache.open('b');
+  let calls = 0;
+  await cache.open('a').refresh(async () => { calls++; return page([]); });
+  assert.equal(calls, 0);
+  assert.equal(a.snapshot().hasPage, true);
+});
+
+test('refresh covers the cached range after a gap, applying concurrent edits and deletions', async () => {
+  const a = new ChannelHistoryCache().open('a');
+  await a.refresh(async () => page([row(1), row(2), row(3)]));
+  let release!: (p: HistoryPage) => void;
+  a.invalidate();
+  const loading = a.refresh(async cursor => {
+    if (!cursor) return new Promise<HistoryPage>(resolve => { release = resolve; });
+    return page([row(1, 'offline edit'), row(3), row(4)]);
+  });
+  a.mutate(rows => rows.filter(r => r.id !== '6'));
+  a.mutate(rows => rows.map(r => r.id === '5' ? { ...r, content: 'new progress' } : r));
+  release(page([row(5), row(6), row(7)], true));
+  await loading;
+  assert.deepEqual(a.snapshot().messages.map(r => r.content), ['offline edit', '3', '4', 'new progress', '7']);
+});
+
+test('a failed refresh preserves the last confirmed page and retry clears the error', async () => {
+  const a = new ChannelHistoryCache().open('a');
+  await a.refresh(async () => page([row(1)]));
+  a.invalidate();
+  await a.refresh(async () => { throw Error('offline'); });
+  assert.equal(a.snapshot().status, 'error');
+  assert.equal(a.snapshot().messages[0].id, '1');
+  await a.refresh(async () => page([]));
+  assert.equal(a.snapshot().status, 'ready');
+  assert.equal(a.snapshot().messages.length, 0);
+});
+
+test('inactive channels are evicted independently of the current workspace', () => {
+  const cache = new ChannelHistoryCache();
+  const first = cache.open('0');
+  for (let n = 1; n < 25; n++) cache.open(String(n));
+  assert.equal(cache.peek('0'), undefined);
+  assert.notEqual(new ChannelHistoryCache().open('0'), first);
+});
+
+test('simultaneous load-older calls share the page after an in-flight refresh', async () => {
+  const a = new ChannelHistoryCache().open('a');
+  let release!: (result: HistoryPage) => void;
+  const refresh = a.refresh(() => new Promise(resolve => { release = resolve; }));
+  let calls = 0;
+  const readOlder = async () => {
+    calls++;
+    await new Promise(resolve => setTimeout(resolve, 5));
+    return page([row(1)]);
+  };
+  const first = a.older(readOlder);
+  const second = a.older(readOlder);
+  release(page([row(2)], true));
+  await Promise.all([first, second, refresh]);
+  assert.equal(calls, 1);
+  assert.deepEqual(a.snapshot().messages.map(r => r.id), ['1', '2']);
+});
+
+test('a stale recheck keeps the existing reading range without gradually loading earlier pages', async () => {
+  const a = new ChannelHistoryCache().open('a');
+  await a.refresh(async () => page([row(5), row(6)], true));
+  a.invalidate();
+  await a.refresh(async cursor => cursor ? page([row(4), row(5)], true) : page([row(6), row(7)], true));
+  assert.deepEqual(a.snapshot().messages.map(r => r.id), ['5', '6', '7']);
+  assert.equal(a.snapshot().nextCursorId, '5');
+});
+
+test('reconnect reaches its actual boundary when database timestamps share a millisecond', async () => {
+  const a = new ChannelHistoryCache().open('a');
+  const sameTime = (id: string): ChatMessage => ({ ...row(1), id });
+  const original = [sameTime('z-old'), sameTime('m-middle')];
+  await a.refresh(async () => page(original, true));
+  a.invalidate();
+  await a.refresh(async cursor => cursor ? page(original, true) : page([sameTime('a-later'), sameTime('b-tail')], true));
+  assert.deepEqual(a.snapshot().messages.map(r => r.id), ['z-old', 'm-middle', 'a-later', 'b-tail']);
+});
+
+test('a loader that fails before returning a promise can be retried', async () => {
+  const a = new ChannelHistoryCache().open('a');
+  await a.refresh(() => { throw new Error('unavailable'); });
+  await a.refresh(async () => page([row(1)]));
+  assert.equal(a.snapshot().status, 'ready');
+});

@@ -286,7 +286,7 @@ describe('Timeline & Thread Message Positioning E2E', () => {
     }
   });
 
-  it('1. Opening and switching back to a tall channel always lands cleanly at the bottom', async () => {
+  it('1. Opening a tall channel follows the bottom and returning restores a reading position', async () => {
     const initial = await cdp!.waitFor(async () => {
       const m = await getScrollerMetrics();
       if (!m || m.scrollHeight <= m.clientHeight + 200) return false;
@@ -297,6 +297,7 @@ describe('Timeline & Thread Message Positioning E2E', () => {
     // Scroll up manually to the very top of primaryChannel
     await cdp!.eval(`(() => {
       const el = document.querySelector('[data-message-scroller]');
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -500, bubbles: true }));
       el.scrollTop = 0;
       el.dispatchEvent(new Event('scroll'));
     })()`);
@@ -315,12 +316,14 @@ describe('Timeline & Thread Message Positioning E2E', () => {
     const afterSwitchBack = await cdp!.waitFor(async () => {
       const m = await getScrollerMetrics();
       if (!m || m.scrollHeight <= m.clientHeight + 200) return false;
-      return m.distanceFromBottom < 80 && !m.jumpVisible ? m : false;
+      return m.scrollTop < 4 && m.jumpVisible ? m : false;
     }, 8000);
-    assert.ok(
-      afterSwitchBack.distanceFromBottom < 80 && !afterSwitchBack.jumpVisible,
-      `Switching back should always land at bottom (Option 1), got ${JSON.stringify(afterSwitchBack)}`,
-    );
+    assert.ok(afterSwitchBack.distanceFromBottom > 300, 'Switching back should restore the top of history');
+    await cdp!.eval(`document.querySelector('[data-jump-to-latest]').click()`);
+    await cdp!.waitFor(async () => {
+      const m = await getScrollerMetrics();
+      return m && m.distanceFromBottom < 2 && !m.jumpVisible;
+    });
   });
 
   it('2. Stick-to-bottom follows live new messages AND in-place tall message expansion', async () => {
@@ -405,6 +408,7 @@ describe('Timeline & Thread Message Positioning E2E', () => {
     // Scroll up away from bottom
     await cdp!.eval(`(() => {
       const el = document.querySelector('[data-message-scroller]');
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -500, bubbles: true }));
       el.scrollTop = 100;
       el.dispatchEvent(new Event('scroll'));
     })()`);

@@ -863,6 +863,16 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
 :where(.feed:has([data-agent-connection-setup])) .emptyConversation {
   display: none;
 }
+.historyError {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  color: var(--text-subtle);
+  font-size: var(--text-body-sm);
+}
 .emptyConversation {
   padding-block: var(--space-panel-inset);
 }

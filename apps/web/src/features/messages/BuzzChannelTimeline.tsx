@@ -24,15 +24,11 @@ import styles from './Messages.module.css';
 import type { UploadedAttachment } from './ProseMirrorComposer';
 import type { ChatMessage, MessageFocus, Participant } from './types';
 
-type ReadingAnchor = {
-  id: string;
-  y: number;
-};
-
-type ReadingPosition = {
-  bottom: boolean;
-  anchor?: ReadingAnchor;
-};
+import {
+  countMessagesAfter, measureVisibleRows,
+  type TimelineReadingState, type ReadingAnchor, type ReadingPosition,
+} from './timeline-reading';
+export type { TimelineReadingState } from './timeline-reading';
 
 const BOTTOM_THRESHOLD_PX = 80;
 
@@ -81,20 +77,24 @@ function positionAt(scroller: HTMLElement): ReadingPosition {
   const bottom =
     scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <
     BOTTOM_THRESHOLD_PX;
-  const scrollerTop = scroller.getBoundingClientRect().top;
-  const rows = scroller.querySelectorAll<HTMLElement>('[data-message-id]');
-  let anchor: ReadingAnchor | undefined;
-  for (const row of rows) {
-    const rect = row.getBoundingClientRect();
-    if (rect.bottom > scrollerTop) {
-      const id = row.dataset.messageId;
-      if (id) {
-        anchor = { id, y: Math.round(rect.top - scrollerTop) };
-      }
-      break;
-    }
-  }
+  const { anchor } = measureVisibleRows(
+    scroller.querySelectorAll<HTMLElement>('[data-message-id]'),
+    scroller.getBoundingClientRect(),
+  );
   return anchor ? { bottom, anchor } : { bottom };
+}
+
+function alignReadingAnchor(element: HTMLElement, anchor: ReadingAnchor): boolean {
+  const row = element.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(anchor.id)}"]`);
+  if (!row) return false;
+  const box = row.getBoundingClientRect();
+  if (!box.height) return false;
+  // An edit may shorten the message itself; keep its last pixel in view in that case.
+  const target = Math.max(1 - box.height, anchor.y);
+  const drift = box.top - element.getBoundingClientRect().top - target;
+  if (Math.abs(drift) <= 1) return true;
+  element.scrollTop += drift;
+  return false;
 }
 
 export interface BuzzChannelTimelineProps {
@@ -109,6 +109,7 @@ export interface BuzzChannelTimelineProps {
   activeThreadRootId: string | null;
   messageFocus?: MessageFocus;
   unreadSince?: number | null;
+  firstUnreadMessageId?: string | null;
   editingMessageId: string | null;
   editingDraft: string;
   onEditingDraftChange: (value: string) => void;
@@ -125,6 +126,11 @@ export interface BuzzChannelTimelineProps {
   onOpenAgentProfile?: (agentId: string) => void;
   onMentionParticipant?: (participant: { id: string; name: string; role: 'human' | 'agent' }) => void;
   emptyState: ReactNode;
+  readingState: TimelineReadingState;
+  historyStatus: 'loading' | 'ready' | 'error';
+  hasHistoryPage: boolean;
+  onRetryHistory: () => void;
+  onVisibleMessages: (ids: string[]) => void;
 }
 
 const EMPTY_MESSAGES: readonly ChatMessage[] = [];
@@ -135,7 +141,17 @@ export function BuzzChannelTimeline(props: BuzzChannelTimelineProps) {
   // History changes asynchronously after channel selection. Only position the
   // new timeline once its own rows arrive.
   const messages = props.messages[0]?.channelId === props.channelId ? props.messages : EMPTY_MESSAGES;
-  return <Timeline key={props.channelId || '__empty__'} {...props} messages={messages} />;
+  return (
+    <>
+      <Timeline key={props.channelId || '__empty__'} {...props} messages={messages} />
+      {props.historyStatus === 'error' && (
+        <div className={styles.historyError} data-history-error="" role="status">
+          {props.hasHistoryPage ? 'Could not refresh messages.' : 'Could not load messages.'}
+          <Button variant="outline" size="sm" onClick={props.onRetryHistory}>Retry</Button>
+        </div>
+      )}
+    </>
+  );
 }
 
 function Timeline({
@@ -149,6 +165,7 @@ function Timeline({
   activeThreadRootId,
   messageFocus,
   unreadSince,
+  firstUnreadMessageId,
   editingMessageId,
   editingDraft,
   onEditingDraftChange,
@@ -165,46 +182,52 @@ function Timeline({
   onOpenAgentProfile,
   onMentionParticipant,
   emptyState,
+  readingState,
+  historyStatus,
+  hasHistoryPage,
+  onVisibleMessages,
 }: BuzzChannelTimelineProps) {
   const scroller = useRef<HTMLElement | null>(null);
   const edge = useRef<HTMLDivElement | null>(null);
   const handle = useRef<VirtualizerHandle | null>(null);
 
   const [size, setSize] = useState({ width: 0, edgeHeight: 0 });
-  const [jumpVisible, setJumpVisible] = useState(false);
-  const [newMessageCount, setNewMessageCount] = useState(0);
-
-  const savedPosition = useRef<ReadingPosition | null>({ bottom: true });
+  const entryPosition = useRef(readingState.position);
+  const savedPosition = useRef<ReadingPosition>(entryPosition.current ?? { bottom: true });
+  const [jumpVisible, setJumpVisible] = useState(entryPosition.current?.bottom === false);
+  const newMessageCount = jumpVisible ? countMessagesAfter(messages, savedPosition.current.latestSeen) : 0;
+  const tail = useRef<ChatMessage | undefined>(undefined);
+  tail.current = messages.at(-1);
+  const rememberPosition = useCallback((position: ReadingPosition) => {
+    const latest = tail.current;
+    const latestSeen = (position.bottom || !savedPosition.current.latestSeen) && latest
+      ? { id: latest.id, createdAt: latest.createdAt }
+      : savedPosition.current.latestSeen;
+    const next = { ...position, latestSeen };
+    savedPosition.current = next;
+    readingState.position = next;
+  }, [readingState]);
   const settled = useRef(false);
-  const follow = useRef(true);
+  const follow = useRef(entryPosition.current?.bottom !== false);
   const userScrolled = useRef(false);
   const jumpingToLatest = useRef(false);
   const jumpTimer = useRef<number | undefined>(undefined);
-  const lastScrollTop = useRef(0);
   const touchStartY = useRef<number | undefined>(undefined);
-  const pendingPrependAnchor = useRef<ReadingAnchor | null>(null);
+  const layoutAnchor = useRef<ReadingAnchor | undefined>(undefined);
   const placedFocus = useRef<number | undefined>(undefined);
   const focusPending = !!messageFocus && messageFocus.sequence !== placedFocus.current;
 
-  // Track previous head/tail to detect prepends vs appends accurately during render
-  const prevIdsRef = useRef<{ firstId?: string; lastId?: string; count: number }>({
-    firstId: messages[0]?.id,
-    lastId: messages[messages.length - 1]?.id,
-    count: messages.length,
-  });
+  const previousMessages = useRef(messages);
+  const anchorId = !savedPosition.current.bottom ? savedPosition.current.anchor?.id : undefined;
+  const anchorIndex = useMemo(
+    () => anchorId ? messages.findIndex(message => message.id === anchorId) : -1,
+    [messages, anchorId],
+  );
 
   const isPrepending = useMemo(() => {
-    const prev = prevIdsRef.current;
-    if (
-      prev.count > 0 &&
-      messages.length > prev.count &&
-      prev.firstId &&
-      messages[0]?.id !== prev.firstId &&
-      messages.some((m) => m.id === prev.firstId)
-    ) {
-      return true;
-    }
-    return false;
+    const previous = previousMessages.current;
+    return previous.length > 0 && messages.length > previous.length &&
+      messages[0]?.id !== previous[0].id && messages.some(message => message.id === previous[0].id);
   }, [messages]);
 
   const participantMap = useMemo(
@@ -212,9 +235,16 @@ function Timeline({
     [participants],
   );
 
+  const unreadDividerId = useMemo(() => {
+    if (firstUnreadMessageId !== undefined || unreadSince == null) return firstUnreadMessageId;
+    return messages.find(message =>
+      message.createdAt > unreadSince && message.senderId !== currentUserId)?.id;
+  }, [firstUnreadMessageId, unreadSince, messages, currentUserId]);
+
+  const reportVisibility = useRef<() => void>(() => undefined);
+
   const pinToBottom = useCallback((el: HTMLElement) => {
     el.scrollTop = el.scrollHeight;
-    lastScrollTop.current = el.scrollTop;
   }, []);
 
   // Measure scroller width and edge header height so Virtua can mount immediately
@@ -244,16 +274,43 @@ function Timeline({
     };
   }, []);
 
-  // Initial scroll placement: always start at bottom unless an explicit messageFocus takes priority
+  // Explicit message navigation takes priority over the place saved by a normal visit.
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el || size.width === 0 || messages.length === 0 || settled.current || focusPending) return;
+    if (!el || !size.width || !messages.length || settled.current || focusPending) return;
+    const anchor = !entryPosition.current?.bottom && entryPosition.current?.anchor;
+    if (anchor && anchorIndex >= 0 && handle.current) {
+      follow.current = false;
+      userScrolled.current = true;
+      layoutAnchor.current = anchor;
+      handle.current.scrollToIndex(anchorIndex, { align: 'start', offset: -anchor.y });
+      let frame = 0;
+      let stable = 0;
+      let attempts = 0;
+      // Virtua initially estimates unmounted rows. Correct against the actual DOM as it measures.
+      const restore = () => {
+        if (layoutAnchor.current !== anchor) {
+          settled.current = true;
+          return;
+        }
+        stable = alignReadingAnchor(el, anchor) ? stable + 1 : 0;
+        if (stable < 2 && ++attempts < 24) {
+          frame = requestAnimationFrame(restore);
+          return;
+        }
+        settled.current = true;
+        setJumpVisible(true);
+        reportVisibility.current();
+      };
+      restore();
+      return () => cancelAnimationFrame(frame);
+    }
 
     follow.current = true;
     userScrolled.current = false;
     pinToBottom(el);
     settled.current = true;
-    savedPosition.current = { bottom: true };
+    rememberPosition({ bottom: true });
     setJumpVisible(false);
     const frame = requestAnimationFrame(() => {
       const current = scroller.current;
@@ -263,7 +320,7 @@ function Timeline({
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [messages.length, size.width, focusPending, pinToBottom]);
+  }, [messages, anchorIndex, size.width, focusPending, pinToBottom, rememberPosition]);
 
   // Stick-to-bottom observer: keep pinned when Virtua finishes measuring tall items,
   // images finish loading, or the latest message expands in place (e.g. Agent reply).
@@ -278,7 +335,9 @@ function Timeline({
     const observer = new ResizeObserver(() => {
       const current = scroller.current;
       if (!current) return;
-      if (follow.current && !userScrolled.current && !focusPending && !jumpingToLatest.current) {
+      if (layoutAnchor.current) {
+        alignReadingAnchor(current, layoutAnchor.current);
+      } else if (follow.current && !userScrolled.current && !focusPending && !jumpingToLatest.current) {
         const distanceFromBottom =
           current.scrollHeight - current.clientHeight - current.scrollTop;
         if (distanceFromBottom > 1) {
@@ -294,95 +353,45 @@ function Timeline({
 
   // Handle list mutations after initial settle: prepends, appends, and in-place tail updates
   useLayoutEffect(() => {
-    const prev = prevIdsRef.current;
-    const nextFirstId = messages[0]?.id;
-    const nextLastId = messages[messages.length - 1]?.id;
-
-    if (!focusPending && settled.current && messages.length > 0 && scroller.current) {
+    const previous = previousMessages.current;
+    previousMessages.current = messages;
+    if (previous === messages) return;
+    let frame = 0;
+    if (!focusPending && settled.current && messages.length && scroller.current) {
       const el = scroller.current;
-
-      // Case A: Older messages prepended at top -> verify/preserve anchor
-      if (isPrepending) {
-        const anchor = pendingPrependAnchor.current ?? savedPosition.current?.anchor;
-        pendingPrependAnchor.current = null;
-        if (anchor) {
-          const anchorIdx = messages.findIndex((m) => m.id === anchor.id);
-          if (anchorIdx >= 0) {
-            requestAnimationFrame(() => {
-              const current = scroller.current;
-              if (!current) return;
-              const row = current.querySelector<HTMLElement>(
-                `[data-message-id="${CSS.escape(anchor.id)}"]`,
-              );
-              if (row) {
-                const currentY =
-                  row.getBoundingClientRect().top - current.getBoundingClientRect().top;
-                const drift = currentY - anchor.y;
-                if (Math.abs(drift) > 1) {
-                  current.scrollTop += drift;
-                }
-              } else {
-                handle.current?.scrollToIndex(anchorIdx, { align: 'start' });
-              }
-              lastScrollTop.current = current.scrollTop;
-              const nextPos = positionAt(current);
-              savedPosition.current = { ...nextPos, bottom: false };
-              setJumpVisible(true);
-            });
-          }
-        }
-      }
-      // Case B: New message(s) appended at bottom
-      else if (
-        prev.count > 0 &&
-        messages.length > prev.count &&
-        nextLastId &&
-        nextLastId !== prev.lastId
-      ) {
-        const addedCount = messages.length - prev.count;
-        const latest = messages[messages.length - 1];
-        const isOwnNewMessage =
-          latest.senderRole === 'human' && latest.senderId === currentUserId;
-
-        if (follow.current || isOwnNewMessage) {
-          follow.current = true;
-          userScrolled.current = false;
-          pinToBottom(el);
-          requestAnimationFrame(() => {
-            if (scroller.current && follow.current && !userScrolled.current) {
-              pinToBottom(scroller.current);
-            }
-          });
-          setJumpVisible(false);
-          setNewMessageCount(0);
-          savedPosition.current = { bottom: true };
-        } else {
-          setNewMessageCount((n) => n + addedCount);
-          setJumpVisible(true);
-        }
-      }
-      // Case C: In-place update (e.g. Agent card expanding into full Markdown reply)
-      else if (follow.current && !userScrolled.current) {
-        requestAnimationFrame(() => {
-          if (scroller.current && follow.current && !userScrolled.current && !focusPending) {
-            const distanceFromBottom =
-              scroller.current.scrollHeight -
-              scroller.current.clientHeight -
-              scroller.current.scrollTop;
-            if (distanceFromBottom > 1) {
-              pinToBottom(scroller.current);
-            }
-          }
+      const latest = messages[messages.length - 1];
+      const ownAppend = previous.length > 0 && messages.length > previous.length &&
+        latest.id !== previous.at(-1)?.id && latest.senderRole === 'human' && latest.senderId === currentUserId;
+      if (ownAppend || (follow.current && !userScrolled.current)) {
+        follow.current = true;
+        userScrolled.current = false;
+        layoutAnchor.current = undefined;
+        pinToBottom(el);
+        rememberPosition({ bottom: true });
+        setJumpVisible(false);
+        frame = requestAnimationFrame(() => {
+          if (follow.current && !userScrolled.current) pinToBottom(el);
         });
+      } else if (savedPosition.current.anchor && anchorIndex >= 0) {
+        // Preserve the same pixels across prepends, edits and deletions before the reader.
+        // Subsequent measurements may change the list again; only reader input releases this anchor.
+        const anchor = savedPosition.current.anchor;
+        layoutAnchor.current = anchor;
+        if (!el.querySelector(`[data-message-id="${CSS.escape(anchor.id)}"]`)) {
+          handle.current?.scrollToIndex(anchorIndex, { align: 'start', offset: -anchor.y });
+        }
+        alignReadingAnchor(el, anchor);
+        setJumpVisible(true);
+        frame = requestAnimationFrame(() => {
+          if (layoutAnchor.current === anchor) alignReadingAnchor(el, anchor);
+        });
+      } else {
+        layoutAnchor.current = undefined;
       }
     }
 
-    prevIdsRef.current = {
-      firstId: nextFirstId,
-      lastId: nextLastId,
-      count: messages.length,
-    };
-  }, [messages, isPrepending, currentUserId, focusPending, pinToBottom]);
+    return () => cancelAnimationFrame(frame);
+  }, [messages, anchorIndex, currentUserId, focusPending, pinToBottom, rememberPosition]);
 
   useLayoutEffect(() => {
     if (!messageFocus || !focusPending || !size.width) return;
@@ -396,7 +405,7 @@ function Timeline({
       clearTimeout(jumpTimer.current);
       jumpTimer.current = undefined;
     }
-    pendingPrependAnchor.current = null;
+    layoutAnchor.current = undefined;
     settled.current = true;
     handle.current.scrollToIndex(index, { align: 'center' });
 
@@ -419,27 +428,81 @@ function Timeline({
         element.scrollTop += bounds.top - viewport.top + (bounds.height - element.clientHeight) / 2;
         if (!activeThreadRootId) row.focus({ preventScroll: true });
       }
-      lastScrollTop.current = element.scrollTop;
       const position = positionAt(element);
-      savedPosition.current = position;
+      follow.current = position.bottom;
+      rememberPosition(position);
       setJumpVisible(!position.bottom);
+      reportVisibility.current();
     };
     frame = requestAnimationFrame(settle);
     return () => cancelAnimationFrame(frame);
-  }, [activeThreadRootId, focusPending, messageFocus, messages, size.width]);
+  }, [activeThreadRootId, focusPending, messageFocus, messages, size.width, rememberPosition]);
+
+  const readCallback = useRef(onVisibleMessages);
+  readCallback.current = onVisibleMessages;
+  const lastReported = useRef(new Map<string, ChatMessage>());
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !size.width || !hasHistoryPage || activeThreadRootId) return;
+    const byId = new Map(messages.map(message => [message.id, message]));
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      if (document.visibilityState !== 'visible' || !settled.current || jumpingToLatest.current ||
+          (messageFocus && messageFocus.sequence !== placedFocus.current)) return;
+      const rect = el.getBoundingClientRect();
+      if (!el.clientHeight || !el.clientWidth || rect.right <= 0 || rect.left >= window.innerWidth ||
+          el.closest('[inert],[aria-hidden="true"]') || getComputedStyle(el).visibility !== 'visible') return;
+      const { visibleIds } = measureVisibleRows(
+        el.querySelectorAll<HTMLElement>('[data-message-id]'),
+        { top: Math.max(0, rect.top), bottom: Math.min(window.innerHeight, rect.bottom) },
+      );
+      // Virtua keeps extra rows mounted for smooth scrolling. Report only the visible row
+      // versions; a completed agent card, edit, or replacement should be observed again.
+      const visible = new Map<string, ChatMessage>();
+      const changed: string[] = [];
+      for (const id of visibleIds) {
+        const message = byId.get(id);
+        if (!message) continue;
+        visible.set(id, message);
+        if (lastReported.current.get(id) !== message) changed.push(id);
+      }
+      lastReported.current = visible;
+      if (changed.length) readCallback.current(changed);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    reportVisibility.current = schedule;
+    const observer = new ResizeObserver(schedule);
+    observer.observe(el);
+    const list = el.querySelector(':scope > ol');
+    if (list) observer.observe(list);
+    document.addEventListener('visibilitychange', schedule);
+    window.addEventListener('focus', schedule);
+    schedule();
+    return () => {
+      reportVisibility.current = () => undefined;
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', schedule);
+      window.removeEventListener('focus', schedule);
+    };
+  }, [messages, size.width, activeThreadRootId, hasHistoryPage, messageFocus]);
+
+  // Closing the mobile channel picker can reveal the same rows without a scroll or resize.
+  useEffect(() => { reportVisibility.current(); });
 
   const triggerLoadOlder = useCallback(() => {
     if (!hasMore || loadingMore) return;
     if (scroller.current) {
       const pos = positionAt(scroller.current);
-      if (pos.anchor) {
-        pendingPrependAnchor.current = pos.anchor;
-      }
+      if (pos.anchor) rememberPosition({ bottom: false, anchor: pos.anchor });
       follow.current = false;
       userScrolled.current = true;
     }
     onLoadOlder();
-  }, [hasMore, loadingMore, onLoadOlder]);
+  }, [hasMore, loadingMore, onLoadOlder, rememberPosition]);
 
   const jumpToLatest = useCallback(() => {
     const el = scroller.current;
@@ -447,10 +510,10 @@ function Timeline({
     follow.current = true;
     userScrolled.current = false;
     jumpingToLatest.current = true;
+    layoutAnchor.current = undefined;
     setJumpVisible(false);
-    setNewMessageCount(0);
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-    savedPosition.current = { bottom: true };
+    rememberPosition({ bottom: true });
     if (jumpTimer.current !== undefined) clearTimeout(jumpTimer.current);
     jumpTimer.current = window.setTimeout(() => {
       jumpTimer.current = undefined;
@@ -459,7 +522,7 @@ function Timeline({
       }
       jumpingToLatest.current = false;
     }, 350);
-  }, [pinToBottom]);
+  }, [pinToBottom, rememberPosition]);
 
   return (
     <section
@@ -470,6 +533,7 @@ function Timeline({
       tabIndex={0}
       aria-label="Channel message history"
       onWheel={(event) => {
+        if (event.deltaY) layoutAnchor.current = undefined;
         if (event.deltaY < 0) {
           userScrolled.current = true;
           jumpingToLatest.current = false;
@@ -479,7 +543,8 @@ function Timeline({
         jumpingToLatest.current = false;
         if (event.target === event.currentTarget) {
           const rect = event.currentTarget.getBoundingClientRect();
-          if (event.clientX >= rect.left + event.currentTarget.clientWidth) {
+          if (event.clientX >= rect.right - Math.max(12, event.currentTarget.offsetWidth - event.currentTarget.clientWidth)) {
+            layoutAnchor.current = undefined;
             userScrolled.current = true;
           }
         }
@@ -489,6 +554,7 @@ function Timeline({
         touchStartY.current = event.currentTarget.scrollTop > 0 ? event.touches[0]?.clientY : undefined;
       }}
       onTouchMove={(event) => {
+        layoutAnchor.current = undefined;
         const y = event.touches[0]?.clientY;
         if (touchStartY.current !== undefined && y !== undefined && y > touchStartY.current + 2) {
           userScrolled.current = true;
@@ -496,12 +562,19 @@ function Timeline({
         }
       }}
       onKeyDown={(event) => {
+        if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) {
+          layoutAnchor.current = undefined;
+        }
         if (event.key === 'ArrowUp' || event.key === 'PageUp' || event.key === 'Home') {
           userScrolled.current = true;
           jumpingToLatest.current = false;
         }
       }}
       onLoadCapture={() => {
+        if (scroller.current && layoutAnchor.current) {
+          alignReadingAnchor(scroller.current, layoutAnchor.current);
+          return;
+        }
         if (
           scroller.current &&
           follow.current &&
@@ -514,30 +587,30 @@ function Timeline({
       }}
       onScroll={(event) => {
         const element = event.currentTarget;
-        if (!settled.current || jumpingToLatest.current) {
-          lastScrollTop.current = element.scrollTop;
+        if (!settled.current || jumpingToLatest.current) return;
+        if (layoutAnchor.current) {
+          alignReadingAnchor(element, layoutAnchor.current);
+          reportVisibility.current();
           return;
         }
-        if (element.scrollTop < lastScrollTop.current - 2) {
-          userScrolled.current = true;
-        }
+        // A long row can change Virtua's estimated height enough to move scrollTop
+        // backwards on first paint. Only an actual scroll gesture can end following.
         const pos = positionAt(element);
         const distance = element.scrollHeight - element.clientHeight - element.scrollTop;
         if (pos.bottom && (!userScrolled.current || distance <= 1)) {
           follow.current = true;
           userScrolled.current = false;
-          savedPosition.current = { bottom: true };
+          rememberPosition({ bottom: true });
           setJumpVisible(false);
-          setNewMessageCount(0);
         } else if (follow.current && !userScrolled.current && !focusPending) {
           pinToBottom(element);
           setJumpVisible(false);
         } else {
           follow.current = false;
-          savedPosition.current = pos;
-          setJumpVisible(!pos.bottom);
+          if (pos.anchor) rememberPosition({ bottom: false, anchor: pos.anchor });
+          setJumpVisible(true);
         }
-        lastScrollTop.current = element.scrollTop;
+        reportVisibility.current();
       }}
     >
       <div
@@ -564,31 +637,29 @@ function Timeline({
         onClick={jumpToLatest}
       />
 
-      {messages.length === 0 ? (
+      {historyStatus === 'loading' && !hasHistoryPage && messages.length === 0 && (
+        <div className={styles.empty} data-history-loading="" role="status">Loading messages…</div>
+      )}
+      {messages.length === 0 && hasHistoryPage && historyStatus !== 'loading' && (
         <div className={styles.emptyConversation}>{emptyState}</div>
-      ) : (
-        size.width > 0 && (
+      )}
+      {messages.length > 0 && size.width > 0 && (
           <Virtualizer
             ref={handle}
             scrollRef={scroller}
             shift={isPrepending && !!handle.current?.viewportSize}
             bufferSize={1600}
+            keepMounted={anchorIndex >= 0 ? [anchorIndex] : undefined}
             as="ol"
             item="li"
             startMargin={size.edgeHeight}
+            onScrollEnd={() => reportVisibility.current()}
           >
             {messages.map((msg, index) => {
               const previous = messages[index - 1];
               const next = messages[index + 1];
               const replies = msg.replyPreviews;
-              const isFirstUnread =
-                unreadSince != null &&
-                msg.createdAt > unreadSince &&
-                msg.senderId !== currentUserId &&
-                (!previous || previous.createdAt <= unreadSince || previous.senderId === currentUserId) &&
-                !messages.slice(0, index).some(
-                  (m) => m.createdAt > unreadSince && m.senderId !== currentUserId,
-                );
+              const isFirstUnread = msg.id === unreadDividerId;
               const stackPrevious =
                 !isFirstUnread &&
                 !previous?.replyPreviews?.length &&
@@ -697,7 +768,6 @@ function Timeline({
               );
             })}
           </Virtualizer>
-        )
       )}
 
       <div className={styles.timelineEnd} aria-hidden="true" />

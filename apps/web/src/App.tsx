@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityPanel, type ActivityItem } from './features/activity/ActivityPanel';
 import { AgentProfilePanel } from './features/agent-profile/AgentProfilePanel';
 import { TerminalPane } from './features/terminal/TerminalPane';
@@ -27,7 +27,9 @@ import {
   MenuTrigger,
 } from './design-system/ui/Menu';
 import { Select } from './design-system/ui/Select';
-import { BuzzChannelTimeline } from './features/messages/BuzzChannelTimeline';
+import { ChannelHistoryCache, applyMessageEdit, type HistoryPage, type ReadPage } from './features/messages/channel-history';
+import { VisibleReadQueue } from './features/messages/visible-read-queue';
+import { BuzzChannelTimeline, type BuzzChannelTimelineProps } from './features/messages/BuzzChannelTimeline';
 import { BuzzInlineThreadSheet } from './features/messages/BuzzInlineThreadSheet';
 import {
   BuzzMediaViewer,
@@ -113,11 +115,20 @@ interface Channel {
   threadUnreadCount?: number;
   mentionCount?: number;
   lastReadAt?: number;
+  firstUnreadMessageId?: string;
   muted?: boolean;
   markedUnread?: boolean;
   starred?: boolean;
   groupId?: string;
   createdAt: number;
+}
+
+type ChannelUnreadSummary = Pick<Channel, 'id' | 'unreadCount' | 'threadUnreadCount' | 'mentionCount' | 'markedUnread' | 'lastReadAt' | 'firstUnreadMessageId'>;
+
+function sameUnreadState(a: ChannelUnreadSummary | undefined, b: ChannelUnreadSummary | undefined) {
+  return !!a && !!b && a.unreadCount === b.unreadCount && a.threadUnreadCount === b.threadUnreadCount &&
+    a.mentionCount === b.mentionCount && a.markedUnread === b.markedUnread && a.lastReadAt === b.lastReadAt &&
+    a.firstUnreadMessageId === b.firstUnreadMessageId;
 }
 
 interface BotmuxSession {
@@ -163,13 +174,6 @@ const MESSAGE_SEND_TIMEOUT_MS = 10_000;
 const THREAD_REPLY_PREVIEW_LIMIT = 5;
 const DESKTOP_NOTIFICATIONS_KEY = 'bubai.desktopNotifications';
 
-interface HistoryPage {
-  messages: Message[];
-  hasMore: boolean;
-  nextCursor: number | null;
-  nextCursorId?: string;
-}
-
 async function fetchMessagePage(
   channelId: string,
   signal: AbortSignal,
@@ -193,6 +197,7 @@ async function fetchMessagePage(
 
 function ConversationSurface({
   activeChannel,
+  historyView,
   messages,
   participants,
   channelMembers,
@@ -230,6 +235,8 @@ function ConversationSurface({
   onUnarchiveChannel,
 }: {
   activeChannel: Channel | undefined;
+  historyView: Pick<BuzzChannelTimelineProps,
+    'readingState' | 'historyStatus' | 'hasHistoryPage' | 'onRetryHistory' | 'onVisibleMessages' | 'firstUnreadMessageId'>;
   messages: readonly Message[];
   participants: readonly Participant[];
   channelMembers: readonly ChannelMember[];
@@ -351,6 +358,7 @@ function ConversationSurface({
   return (
     <div className={messageStyles.thread} style={{ flex: 1 }}>
       <BuzzChannelTimeline
+        {...historyView}
         channelId={activeChannel?.id || ''}
         messages={messages}
         participants={participants}
@@ -490,6 +498,11 @@ function ConversationSurface({
 }
 
 export default function App() {
+  const auth = useBubaiAuth();
+  return <Workspace key={JSON.stringify([auth.user?.id, auth.activeOrg?.id])} />;
+}
+
+function Workspace() {
   // Initialize Buzz appearance service (theme mode, accent color, bubble contrast / vibe level)
   const appearanceSnapshot = useAppearance();
   const auth = useBubaiAuth();
@@ -518,7 +531,7 @@ export default function App() {
   const [settingsReplyMode, setSettingsReplyMode] = useState('follow_source');
   const [settingsPending, setSettingsPending] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
-  const [unreadDivider, setUnreadDivider] = useState<{ channelId: string; since: number } | null>(null);
+  const [unreadDivider, setUnreadDivider] = useState<{ channelId: string; since?: number; firstUnreadMessageId?: string | null } | null>(null);
   const [typingByChannel, setTypingByChannel] = useState<Record<string, Record<string, number>>>({});
   const [runningMessageChannelMap, setRunningMessageChannelMap] = useState<Record<string, string>>({});
   const [deleteMessageTarget, setDeleteMessageTarget] = useState<Message | null>(null);
@@ -544,6 +557,9 @@ export default function App() {
   const settingsButton = useRef<HTMLButtonElement>(null);
   const lastTypingSentRef = useRef(0);
   const [participants, setParticipants] = useState<Participant[]>([]);
+  // A running card and its completion describe a single unread root.
+  const liveUnreadRoots = useRef(new Map<string, { channelId: string; activityAt: number }>());
+  const refreshUnreadRef = useRef<((channelId: string) => void) | null>(null);
   const channelsRef = useRef(channels);
   channelsRef.current = channels;
   const participantsRef = useRef(participants);
@@ -565,18 +581,18 @@ export default function App() {
 
   // Appearance popover
 
-  // Paginated root messages
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [hasMore, setHasMore] = useState(false);
-  const [nextCursor, setNextCursor] = useState<number | null>(null);
-  const [nextCursorId, setNextCursorId] = useState<string>();
-  const [loadedChannelId, setLoadedChannelId] = useState('');
-  const [loadingMore, setLoadingMore] = useState(false);
-  const history = useRef<HistoryPage>({ messages, hasMore, nextCursor, nextCursorId });
-  history.current = { messages, hasMore, nextCursor, nextCursorId };
+  const [historyCache] = useState(() => new ChannelHistoryCache());
+  const channelHistory = useMemo(() => historyCache.open(activeChannelId), [historyCache, activeChannelId]);
+  const timeline = useSyncExternalStore(channelHistory.subscribe, channelHistory.snapshot);
+  const { messages, hasMore, loadingMore } = timeline;
   const channelRef = useRef(activeChannelId);
   channelRef.current = activeChannelId;
-  const olderRequest = useRef<AbortController | null>(null);
+
+  const readPageFor = useCallback((id: string): ReadPage => (cursor, signal) =>
+    fetchMessagePage(id, signal, cursor, 50, currentUserIdRef.current), []);
+  const updateRows = useCallback((id: string, update: (rows: Message[]) => Message[]) => {
+    historyCache.peek(id)?.mutate(update);
+  }, [historyCache]);
 
   const [pins, setPins] = useState<Message[]>([]);
   const [showPinsPanel, setShowPinsPanel] = useState(false);
@@ -624,10 +640,10 @@ export default function App() {
       return Boolean(message.pinned) === pinned ? message : { ...message, pinned };
     };
     setPins(nextPins);
-    setMessages((current) => current.map(updatePin));
+    updateRows(channelRef.current, (current) => current.map(updatePin));
     setThreadRoot((current) => current && updatePin(current));
     setThreadReplies((current) => current.map(updatePin));
-  }, []);
+  }, [updateRows]);
 
   // In-app Media Viewer
   const [mediaViewer, setMediaViewer] = useState<MediaViewerSelection | null>(null);
@@ -710,12 +726,16 @@ export default function App() {
   }, [showActivityPanel, totalUnreadCount, loadActivity]);
 
   const markChannelRead = (channelId: string, userId: string, includeThreads = false) => {
+    for (const [id, root] of liveUnreadRoots.current) {
+      if (root.channelId === channelId) liveUnreadRoots.current.delete(id);
+    }
     setChannels((prev) =>
       prev.map((c) =>
         c.id === channelId
           ? {
               ...c,
               unreadCount: 0,
+              firstUnreadMessageId: undefined,
               ...(includeThreads ? { threadUnreadCount: 0, mentionCount: 0 } : c.threadUnreadCount ? {} : { mentionCount: 0 }),
               markedUnread: false,
               lastReadAt: Date.now(),
@@ -724,7 +744,7 @@ export default function App() {
       ),
     );
     if (includeThreads && channelRef.current === channelId) {
-      setMessages((prev) =>
+      updateRows(channelId, (prev) =>
         prev.map((m) => (m.unreadReplyCount ? { ...m, unreadReplyCount: 0 } : m)),
       );
     }
@@ -732,12 +752,12 @@ export default function App() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId, includeThreads }),
-    }).catch(() => undefined);
+    }).catch(() => undefined).finally(() => refreshUnreadRef.current?.(channelId));
   };
 
   const markThreadRead = useCallback((channelId: string, rootMessageId: string, userId: string) => {
     let clearedCount = 0;
-    setMessages((prev) =>
+    updateRows(channelId, (prev) =>
       prev.map((m) => {
         if (m.id !== rootMessageId || !m.unreadReplyCount) return m;
         clearedCount = m.unreadReplyCount;
@@ -816,47 +836,22 @@ export default function App() {
 
   useEffect(() => {
     if (!activeChannelId) return;
-    const controller = new AbortController();
     setActiveThreadRootId(null);
     setEditingMessageId(null);
     setShowPinsPanel(false);
     setShowMembersPanel(false);
-    setLoadedChannelId('');
-    setMessages([]);
-    setHasMore(false);
-    setNextCursor(null);
-    setNextCursorId(undefined);
-    setLoadingMore(false);
 
     const enteringChannel = channelsRef.current.find((c) => c.id === activeChannelId);
-    if (enteringChannel && enteringChannel.unreadCount > 0 && enteringChannel.lastReadAt) {
-      setUnreadDivider({ channelId: activeChannelId, since: enteringChannel.lastReadAt });
+    if (enteringChannel && enteringChannel.unreadCount > 0) {
+      setUnreadDivider({ channelId: activeChannelId, since: enteringChannel.lastReadAt,
+        firstUnreadMessageId: enteringChannel.firstUnreadMessageId });
     } else {
       setUnreadDivider(null);
     }
 
-    fetchMessagePage(activeChannelId, controller.signal, undefined, 50, currentUserId)
-      .then((page) => {
-        if (controller.signal.aborted) return;
-        setMessages((current) => {
-          const loaded = new Set(page.messages.map((message) => message.id));
-          return [...page.messages, ...current.filter((message) => !loaded.has(message.id))];
-        });
-        setHasMore(page.hasMore);
-        setNextCursor(page.nextCursor);
-        setNextCursorId(page.nextCursorId);
-        setLoadedChannelId(activeChannelId);
-        markChannelRead(activeChannelId, currentUserId);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setLoadedChannelId(activeChannelId);
-      });
-
-    return () => {
-      controller.abort();
-      olderRequest.current?.abort();
-    };
-  }, [activeChannelId]);
+    if (wsRef.current?.readyState !== WebSocket.OPEN) channelHistory.invalidate();
+    void channelHistory.refresh(readPageFor(activeChannelId));
+  }, [activeChannelId, channelHistory, readPageFor]);
 
   useEffect(() => {
     if (!activeChannelId) return;
@@ -921,35 +916,23 @@ export default function App() {
   }, [activeChannelId, membersRevision]);
 
   useEffect(() => {
-    if (!jumpTarget || loadedChannelId !== activeChannelId ||
+    if (!jumpTarget || !timeline.hasPage ||
         jumpTarget.message.channelId !== activeChannelId) return;
     const controller = new AbortController();
     const { message, sequence } = jumpTarget;
     const rootId = message.threadId || message.id;
 
     async function navigate() {
-      let page = history.current;
-      let found = page.messages.some((row) => row.id === rootId);
-      let older: Message[] = [];
-      while (!found && page.hasMore && page.nextCursor !== null) {
-        const cursor = page;
-        page = await fetchMessagePage(activeChannelId, controller.signal, cursor, 100, currentUserId);
-        older = [...page.messages, ...older];
-        found = page.messages.some((row) => row.id === rootId);
-        if (page.nextCursor === cursor.nextCursor && page.nextCursorId === cursor.nextCursorId) break;
+      let page = channelHistory.snapshot();
+      while (!page.messages.some(row => row.id === rootId) && page.hasMore) {
+        const previous = page;
+        await channelHistory.older(readPageFor(activeChannelId));
+        if (controller.signal.aborted) return;
+        page = channelHistory.snapshot();
+        if (page.nextCursor === previous.nextCursor && page.nextCursorId === previous.nextCursorId) break;
       }
       if (controller.signal.aborted) return;
-      if (!found) throw new Error('This message is no longer available');
-
-      if (older.length) {
-        setMessages((current) => {
-          const known = new Set(current.map((row) => row.id));
-          return [...older.filter((row) => !known.has(row.id)), ...current];
-        });
-        setHasMore(page.hasMore);
-        setNextCursor(page.nextCursor);
-        setNextCursorId(page.nextCursorId);
-      }
+      if (!page.messages.some(row => row.id === rootId)) throw new Error('This message is no longer available');
       setMessageFocus({
         channelId: activeChannelId,
         timeline: { id: rootId, sequence },
@@ -968,7 +951,7 @@ export default function App() {
         if (!controller.signal.aborted) setJumpTarget(null);
       });
     return () => controller.abort();
-  }, [activeChannelId, jumpTarget, loadedChannelId]);
+  }, [activeChannelId, channelHistory, jumpTarget, timeline.hasPage, readPageFor]);
 
   useEffect(() => {
     if (!activeChannelId || !activeThreadRootId) {
@@ -979,7 +962,7 @@ export default function App() {
     const belongsToThread = (message: Message) =>
       message.channelId === activeChannelId && message.threadId === activeThreadRootId;
     const cachedRoot =
-      history.current.messages.find(
+      channelHistory.snapshot().messages.find(
         (m) => m.channelId === activeChannelId && m.id === activeThreadRootId,
       ) ?? null;
     setThreadRoot((current) =>
@@ -1015,13 +998,59 @@ export default function App() {
     let closed = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const previewRequests = new Map<string, AbortController>();
+    const unreadRequests = new Map<string, AbortController>();
+    const unreadTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    const refreshUnread = (channelId = '', delay = 80) => {
+      if (closed || unreadTimers.has(channelId)) return;
+      unreadTimers.set(channelId, setTimeout(async () => {
+        unreadTimers.delete(channelId);
+        unreadRequests.get(channelId)?.abort();
+        const request = new AbortController();
+        unreadRequests.set(channelId, request);
+        const before = new Map(channelsRef.current.map(ch => [ch.id, ch]));
+        const query = new URLSearchParams({ userId: currentUserIdRef.current });
+        if (channelId) query.set('channelId', channelId);
+        try {
+          const response = await apiFetch(`${SERVER_HTTP}/api/unread?${query}`, { signal: request.signal });
+          if (!response.ok) throw new Error('Could not refresh unread counts');
+          const result = await response.json() as { channels?: ChannelUnreadSummary[] };
+          if (request.signal.aborted || !result?.channels) return;
+          const latest = new Map(channelsRef.current.map(ch => [ch.id, ch]));
+          const summaries = new Map<string, ChannelUnreadSummary>();
+          for (const summary of result.channels) {
+            if (!latest.has(summary.id)) continue;
+            if (sameUnreadState(before.get(summary.id), latest.get(summary.id))) summaries.set(summary.id, summary);
+            else refreshUnread(summary.id);
+          }
+          setChannels(list => list.map(ch => {
+            const summary = summaries.get(ch.id);
+            return summary && sameUnreadState(ch, before.get(ch.id)) ? { ...ch, ...summary,
+              firstUnreadMessageId: summary.firstUnreadMessageId, lastReadAt: summary.lastReadAt } : ch;
+          }));
+        } catch {
+          if (!request.signal.aborted && !closed && wsRef.current?.readyState === WebSocket.OPEN)
+            refreshUnread(channelId, Math.min(30_000, Math.max(delay * 2, 1000)));
+        } finally {
+          if (unreadRequests.get(channelId) === request) unreadRequests.delete(channelId);
+        }
+      }, delay));
+    };
+    refreshUnreadRef.current = refreshUnread;
+    function recordUnreadRoot(msg: Message) {
+      const roots = liveUnreadRoots.current;
+      const previous = roots.get(msg.id);
+      const activityAt = msg.card?.status === 'completed' ? msg.updatedAt ?? msg.createdAt : msg.createdAt;
+      roots.set(msg.id, { channelId: msg.channelId, activityAt: Math.max(previous?.activityAt ?? 0, activityAt) });
+      if (roots.size > 2048) roots.delete(roots.keys().next().value!);
+      return !previous;
+    }
+
     const failPendingSends = () => {
       const error = new Error('Connection lost. Try sending again.');
       for (const finish of pendingSends.current.values()) finish(error);
     };
 
-    const refreshThreadPreview = async (rootId: string) => {
-      const channelId = channelRef.current;
+    const refreshThreadPreview = async (channelId: string, rootId: string) => {
       previewRequests.get(rootId)?.abort();
       const controller = new AbortController();
       previewRequests.set(rootId, controller);
@@ -1032,8 +1061,8 @@ export default function App() {
         );
         if (!response.ok) return;
         const preview = (await response.json()) as Pick<Message, 'replyCount' | 'replyPreviews'>;
-        if (controller.signal.aborted || channelRef.current !== channelId) return;
-        setMessages((current) =>
+        if (controller.signal.aborted) return;
+        updateRows(channelId, (current) =>
           current.map((root) => root.id === rootId ? { ...root, ...preview } : root),
         );
       } catch (error) {
@@ -1082,9 +1111,16 @@ export default function App() {
         ws.send(
           JSON.stringify({ type: 'presence.identify', payload: { userId: currentUserIdRef.current } }),
         );
-        if (isReconnect && channelRef.current) {
-          setMembersRevision((revision) => revision + 1);
+        // A snapshot fetched before connection (or before reconnection) may
+        // have missed changes. Keep it visible while reconciling its full range.
+        for (const entry of historyCache.values()) {
+          entry.invalidate();
+          entry.cancel();
         }
+        const visibleChannel = channelRef.current;
+        if (visibleChannel) void historyCache.peek(visibleChannel)?.refresh(readPageFor(visibleChannel));
+        if (isReconnect) refreshUnread();
+        if (isReconnect && visibleChannel) setMembersRevision((revision) => revision + 1);
         for (const waiter of wsOpenWaitersRef.current) waiter(ws);
         wsOpenWaitersRef.current.clear();
         stopHeartbeat();
@@ -1152,8 +1188,7 @@ export default function App() {
                   ),
                 );
               }
-              if (msg.channelId !== activeChannelId) return;
-              setMessages((prev) => prev.map((root) => {
+              updateRows(msg.channelId, (prev) => prev.map((root) => {
                 const previews = root.replyPreviews ?? [];
                 if (root.id !== msg.threadId || previews.some((reply) => reply.id === msg.id)) {
                   return root;
@@ -1170,7 +1205,7 @@ export default function App() {
                     .slice(-THREAD_REPLY_PREVIEW_LIMIT),
                 };
               }));
-              if (previewRequests.has(msg.threadId)) void refreshThreadPreview(msg.threadId);
+              if (previewRequests.has(msg.threadId)) void refreshThreadPreview(msg.channelId, msg.threadId);
               if (isViewingThisThread) {
                 setThreadReplies((prev) =>
                   prev.some((r) => r.id === msg.id) ? prev : [...prev, msg],
@@ -1180,18 +1215,18 @@ export default function App() {
                 }
               }
             } else {
-              setMessages((prev) => {
-                if (msg.channelId !== activeChannelId) return prev;
+              updateRows(msg.channelId, (prev) => {
                 if (prev.some((m) => m.id === msg.id)) return prev;
                 return [...prev, msg];
               });
-              if (!isOwnHumanMessage) {
+              if (!isOwnHumanMessage && recordUnreadRoot(msg)) {
                 setChannels((prev) =>
                   prev.map((c) =>
-                    c.id === msg.channelId && msg.channelId !== activeChannelId
+                    c.id === msg.channelId
                       ? {
                           ...c,
                           unreadCount: (c.unreadCount || 0) + 1,
+                          firstUnreadMessageId: c.unreadCount ? c.firstUnreadMessageId : msg.id,
                           ...(mentionsMe ? { mentionCount: (c.mentionCount || 0) + 1 } : {}),
                         }
                       : c,
@@ -1226,32 +1261,31 @@ export default function App() {
                         : c,
                     ),
                   );
-                  if (msg.channelId === activeChannelId) {
-                    setMessages((prev) =>
-                      prev.map((root) =>
-                        root.id === msg.threadId
-                          ? { ...root, unreadReplyCount: (root.unreadReplyCount ?? 0) + 1 }
-                          : root,
-                      ),
-                    );
-                  }
+                  updateRows(msg.channelId, (prev) =>
+                    prev.map((root) =>
+                      root.id === msg.threadId
+                        ? { ...root, unreadReplyCount: (root.unreadReplyCount ?? 0) + 1 }
+                        : root,
+                    ),
+                  );
                 } else {
                   markThreadRead(msg.channelId, msg.threadId, currentUserIdRef.current);
                 }
-              } else if (msg.channelId !== activeChannelId) {
+              } else if (msg.senderId !== currentUserIdRef.current && recordUnreadRoot(msg)) {
                 setChannels((prev) =>
                   prev.map((c) =>
                     c.id === msg.channelId
-                      ? { ...c, unreadCount: (c.unreadCount || 0) + 1 }
+                      ? { ...c, unreadCount: (c.unreadCount || 0) + 1, firstUnreadMessageId: c.unreadCount ? c.firstUnreadMessageId : msg.id }
                       : c,
                   ),
                 );
               }
             }
-            const updateMessage = (row: Message) => row.id === msg.id
-              ? { ...row, ...msg, pinned: row.pinned, replyCount: row.replyCount, unreadReplyCount: row.unreadReplyCount }
-              : row;
-            setMessages((prev) =>
+            // Completions can revive an already-read old card. Its authoritative
+            // status can be unknown after eviction, another tab, or a reconnect.
+            if (msg.justCompleted || msg.senderRole === 'human') refreshUnread(msg.channelId);
+            const updateMessage = (row: Message) => applyMessageEdit(row, msg);
+            updateRows(msg.channelId, (prev) =>
               prev.map((root) =>
                 root.id === msg.threadId && root.replyPreviews
                   ? { ...root, replyPreviews: root.replyPreviews.map(updateMessage) }
@@ -1259,7 +1293,7 @@ export default function App() {
               ),
             );
             if (msg.threadId && previewRequests.has(msg.threadId)) {
-              void refreshThreadPreview(msg.threadId);
+              void refreshThreadPreview(msg.channelId, msg.threadId);
             }
             setThreadReplies((prev) => prev.map(updateMessage));
             setThreadRoot((prev) => prev && updateMessage(prev));
@@ -1270,9 +1304,10 @@ export default function App() {
               channelId: string;
               threadId?: string;
             };
-            if (channelId !== activeChannelId) return;
+            liveUnreadRoots.current.delete(id);
+            refreshUnread(channelId);
             if (threadId) {
-              setMessages((prev) => prev.map((root) =>
+              updateRows(channelId, (prev) => prev.map((root) =>
                 root.id === threadId
                   ? {
                     ...root,
@@ -1281,12 +1316,12 @@ export default function App() {
                   }
                   : root,
               ));
-              if (history.current.messages.some((root) => root.id === threadId)) {
-                void refreshThreadPreview(threadId);
+              if (historyCache.peek(channelId)?.snapshot().messages.some((root) => root.id === threadId)) {
+                void refreshThreadPreview(channelId, threadId);
               }
             } else {
               previewRequests.get(id)?.abort();
-              setMessages((prev) => prev.filter((m) => m.id !== id));
+              updateRows(channelId, (prev) => prev.filter((m) => m.id !== id));
             }
             setThreadReplies((prev) => prev.filter((r) => r.id !== id));
             setPins((prev) => prev.filter((pin) => pin.id !== id));
@@ -1296,11 +1331,12 @@ export default function App() {
               messageId: string;
               reactions: ReactionGroup[];
             };
-            setMessages((prev) =>
-              prev.some((m) => m.id === messageId)
-                ? prev.map((m) => (m.id === messageId ? { ...m, reactions } : m))
-                : prev,
-            );
+            const updateReaction = (row: Message) => row.id === messageId ? { ...row, reactions } : row;
+            for (const entry of historyCache.values()) {
+              entry.mutate(rows => rows.map(row => row.replyPreviews?.some(reply => reply.id === messageId)
+                ? { ...row, replyPreviews: row.replyPreviews.map(updateReaction) }
+                : updateReaction(row)));
+            }
             setThreadReplies((prev) =>
               prev.some((r) => r.id === messageId)
                 ? prev.map((r) => (r.id === messageId ? { ...r, reactions } : r))
@@ -1314,7 +1350,12 @@ export default function App() {
               channelId: string;
               pins: Message[];
             };
-            if (channelId === activeChannelId) applyPins(nextPins);
+            if (channelId === activeChannelId) {
+              applyPins(nextPins);
+            } else {
+              const pinned = new Set(nextPins.map(row => row.id));
+              updateRows(channelId, rows => rows.map(row => ({ ...row, pinned: pinned.has(row.id) })));
+            }
           } else if (event.type === 'channel.members.updated') {
             const { channelId, members, ownerId } = event.payload as {
               channelId: string;
@@ -1349,10 +1390,7 @@ export default function App() {
                     ? {
                         ...c,
                         ...ch,
-                        unreadCount:
-                          ch.id === channelRef.current
-                            ? 0
-                            : Math.max(c.unreadCount || 0, ch.unreadCount || 0),
+                        unreadCount: Math.max(c.unreadCount || 0, ch.unreadCount || 0),
                       }
                     : c,
                 );
@@ -1366,7 +1404,7 @@ export default function App() {
                   ...prev,
                   {
                     ...ch,
-                    unreadCount: ch.id === channelRef.current ? 0 : ch.unreadCount || 1,
+                    unreadCount: ch.unreadCount || 0,
                   },
                 ];
               }
@@ -1374,6 +1412,7 @@ export default function App() {
             });
           } else if (event.type === 'channel.deleted') {
             const { id } = event.payload as { id: string };
+            historyCache.remove(id);
             setChannels((prev) => {
               const remaining = prev.filter((c) => c.id !== id);
               if (channelRef.current === id) {
@@ -1416,6 +1455,7 @@ export default function App() {
       ws.onclose = () => {
         if (closed || wsRef.current !== ws) return;
         wsRef.current = null;
+        for (const entry of historyCache.values()) entry.invalidate();
         setWsConnected(false);
         stopHeartbeat();
         failPendingSends();
@@ -1470,17 +1510,21 @@ export default function App() {
     return () => {
       closed = true;
       wsReconnectRef.current = null;
+      refreshUnreadRef.current = null;
       window.removeEventListener('online', reconnectIfNeeded);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       stopHeartbeat();
       if (timer) clearTimeout(timer);
+      for (const entry of historyCache.values()) entry.cancel();
       for (const request of previewRequests.values()) request.abort();
+      for (const request of unreadRequests.values()) request.abort();
+      for (const handle of unreadTimers.values()) clearTimeout(handle);
       failPendingSends();
       const ws = wsRef.current;
       wsRef.current = null;
       ws?.close();
     };
-  }, [applyPins, auth.orgRevision]);
+  }, [applyPins, auth.orgRevision, historyCache, readPageFor, updateRows]);
 
   useEffect(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -1946,6 +1990,7 @@ export default function App() {
         setNavigationError(err?.error || 'Could not delete channel');
         return;
       }
+      historyCache.remove(channel.id);
       setChannels((prev) => {
         const remaining = prev.filter((c) => c.id !== channel.id);
         if (activeChannelId === channel.id) {
@@ -1975,6 +2020,7 @@ export default function App() {
         setNavigationError('Could not leave channel');
         return;
       }
+      historyCache.remove(channel.id);
       setChannels((prev) => {
         const remaining = prev.filter((c) => c.id !== channel.id);
         if (activeChannelId === channel.id) {
@@ -1999,6 +2045,7 @@ export default function App() {
       setNavigationError('Could not close conversation');
       return;
     }
+    historyCache.remove(channel.id);
     setChannels((prev) => {
       const remaining = prev.filter((c) => c.id !== channel.id);
       if (activeChannelId === channel.id) {
@@ -2026,7 +2073,6 @@ export default function App() {
 
   const openMessage = (message: Message) => {
     setMobileNavOpen(false);
-    olderRequest.current?.abort();
     setNavigationError(null);
     setShowPinsPanel(false);
     setJumpTarget({ message, sequence: ++jumpSequence.current });
@@ -2069,29 +2115,60 @@ export default function App() {
     return data.attachment || null;
   };
 
+  const visibleReads = useMemo(() => new VisibleReadQueue(async (channelId, rows, signal) => {
+    const previous = channelsRef.current.find(c => c.id === channelId);
+    if (!previous) return;
+    const response = await apiFetch(`${SERVER_HTTP}/api/channels/${encodeURIComponent(channelId)}/read-visible`, {
+      method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: currentUserId, messages: rows }),
+    });
+    if (response.status >= 400 && response.status < 500 && response.status !== 429) return;
+    if (!response.ok) throw new Error('Could not acknowledge visible messages');
+    const result = await response.json() as ChannelUnreadSummary & { acknowledgedIds: string[] };
+    if (signal.aborted) return;
+    const accepted = new Set(result.acknowledgedIds);
+    for (const row of rows) {
+      const root = liveUnreadRoots.current.get(row.id);
+      if (root && root.activityAt <= row.activityAt && accepted.has(row.id)) liveUnreadRoots.current.delete(row.id);
+    }
+    const unchanged = (c: Channel) =>
+      c.lastReadAt === previous.lastReadAt && c.markedUnread === previous.markedUnread &&
+      c.unreadCount === previous.unreadCount && c.mentionCount === previous.mentionCount;
+    const latest = channelsRef.current.find(c => c.id === channelId);
+    if (!latest) return;
+    // A concurrent push or manual mark-read can invalidate the counters in this
+    // response. An idempotent retry obtains the current counts without losing either.
+    if (!unchanged(latest)) throw new Error('Unread state changed during acknowledgement');
+    setChannels(list => list.map(c => c.id === channelId && unchanged(c) ? {
+      ...c, unreadCount: result.unreadCount, mentionCount: result.mentionCount,
+      markedUnread: result.markedUnread, firstUnreadMessageId: result.firstUnreadMessageId,
+    } : c));
+  }), [currentUserId]);
+  useEffect(() => () => visibleReads.clear(), [visibleReads]);
+
+  const markVisibleMessagesRead = useCallback((channelId: string, rows: readonly Message[]) => {
+    if (!currentUserId || channelRef.current !== channelId || document.visibilityState !== 'visible') return;
+    const channel = channelsRef.current.find(c => c.id === channelId);
+    if (!channel) return;
+    const receipts = rows.filter(row => row.channelId === channelId && !row.threadId &&
+      !(row.senderRole === 'human' && row.senderId === currentUserId)).map(row => ({
+        id: row.id, activityAt: row.card?.status === 'completed' ? row.updatedAt ?? row.createdAt : row.createdAt,
+      })).filter(row => channel.markedUnread || row.activityAt > (channel.lastReadAt ?? 0));
+    visibleReads.observe(channelId, receipts, channel.markedUnread);
+  }, [currentUserId, visibleReads]);
+
+  const handleVisibleMessages = useCallback((ids: string[]) => {
+    if (channelRef.current !== activeChannelId) return;
+    const visible = new Set(ids);
+    markVisibleMessagesRead(activeChannelId, channelHistory.snapshot().messages.filter(row => visible.has(row.id)));
+  }, [activeChannelId, channelHistory, markVisibleMessagesRead]);
+
   const handleLoadOlder = async () => {
-    if (!activeChannelId || nextCursor === null || loadingMore || jumpTarget) return;
-    const controller = new AbortController();
-    olderRequest.current = controller;
-    setLoadingMore(true);
+    if (!activeChannelId || loadingMore || jumpTarget) return;
     try {
-      const data = await fetchMessagePage(activeChannelId, controller.signal, { nextCursor, nextCursorId }, 50, currentUserId);
-      if (controller.signal.aborted) return;
-      setMessages((prev) => {
-        const existingIds = new Set(prev.map((m) => m.id));
-        const older = data.messages.filter((m) => !existingIds.has(m.id));
-        return [...older, ...prev];
-      });
-      setHasMore(data.hasMore);
-      setNextCursor(data.nextCursor);
-      setNextCursorId(data.nextCursorId);
+      await channelHistory.older(readPageFor(activeChannelId));
     } catch {
-      if (!controller.signal.aborted) setNavigationError('Could not load older messages');
-    } finally {
-      if (olderRequest.current === controller) {
-        olderRequest.current = null;
-        setLoadingMore(false);
-      }
+      if (channelRef.current === activeChannelId) setNavigationError('Could not load older messages');
     }
   };
 
@@ -3253,6 +3330,14 @@ export default function App() {
                   <ConversationSurface
                     activeChannel={activeChannel}
                     messages={messages}
+                    historyView={{
+                      readingState: channelHistory.readingState,
+                      historyStatus: timeline.status,
+                      firstUnreadMessageId: unreadDivider?.channelId === activeChannelId ? unreadDivider.firstUnreadMessageId : null,
+                      hasHistoryPage: timeline.hasPage,
+                      onRetryHistory: () => void channelHistory.refresh(readPageFor(activeChannelId)),
+                      onVisibleMessages: handleVisibleMessages,
+                    }}
                     participants={participants}
                     channelMembers={channelMembersList}
                     channelMembersState={

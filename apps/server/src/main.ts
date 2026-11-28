@@ -78,6 +78,8 @@ import {
   selectAgentReplyTargets,
 } from './agent-mentions';
 
+import { acknowledgeVisibleRoots, messageActivityAt, unreadRootCondition, type VisibleRoot } from './visible-reads';
+
 const PORT = Number(process.env.PORT || 4000);
 const AUTH_REQUIRED = process.env.BUBAI_AUTH_REQUIRED !== 'false';
 const BOTMUX_DISABLED = process.env.BOTMUX_DISABLED === 'true';
@@ -668,11 +670,34 @@ function messageMentionsUser(content: string, userName?: string): boolean {
   return pattern.test(content);
 }
 
+async function channelUnreadCounts(channelId: string, userId: string, displayName: string | undefined) {
+  const channelMessages = and(
+    eq(messages.channelId, channelId), isNull(messages.deletedAt),
+    sql`(${messages.senderUserId} IS NULL OR ${messages.senderUserId} <> ${userId})`,
+  );
+  const [roots, replies] = await Promise.all([
+    db.select({ id: messages.id, content: messages.content }).from(messages)
+      .where(and(channelMessages, isNull(messages.threadId), unreadRootCondition(userId)))
+      .orderBy(asc(messages.createdAt), asc(messages.id)),
+    db.select({ content: messages.content }).from(messages)
+      .leftJoin(threadReads, and(eq(threadReads.rootMessageId, messages.threadId), eq(threadReads.userId, userId)))
+      .leftJoin(channelReads, and(eq(channelReads.channelId, messages.channelId), eq(channelReads.userId, userId)))
+      .where(and(channelMessages, isNotNull(messages.threadId),
+        sql`${messageActivityAt} > COALESCE(${threadReads.lastReadAt}, ${channelReads.lastReadAt}, '-infinity'::timestamptz)`)),
+  ]);
+  const mentions = (row: { content: string }) => messageMentionsUser(row.content, displayName);
+  return {
+    rawUnread: roots.length,
+    firstUnreadMessageId: roots[0]?.id,
+    mentionCount: roots.filter(mentions).length + replies.filter(mentions).length,
+    threadUnreadCount: replies.length,
+  };
+}
+
 async function listChannelsWithUnread(userId: string, organizationId?: string | null) {
-  const [channelRows, readRows, threadReadRows, allMemberRows, userRows] = await Promise.all([
+  const [channelRows, readRows, allMemberRows, userRows] = await Promise.all([
     db.select().from(channels).orderBy(asc(channels.createdAt)),
     db.select().from(channelReads).where(eq(channelReads.userId, userId)),
-    db.select().from(threadReads).where(eq(threadReads.userId, userId)),
     db.select().from(channelMembers),
     db
       .select({ id: authSchema.user.id, name: authSchema.user.name, email: authSchema.user.email })
@@ -683,7 +708,6 @@ async function listChannelsWithUnread(userId: string, organizationId?: string | 
     ? resolveDisplayName(userRows[0].name, userRows[0].email)
     : undefined;
   const readMap = new Map(readRows.map((r) => [r.channelId, r]));
-  const threadReadMap = new Map(threadReadRows.map((r) => [r.rootMessageId, r.lastReadAt]));
   const memberIdsByChannel = new Map<string, Set<string>>();
   for (const row of allMemberRows) {
     let set = memberIdsByChannel.get(row.channelId);
@@ -703,67 +727,13 @@ async function listChannelsWithUnread(userId: string, organizationId?: string | 
     return true;
   });
 
-  const effectiveActivityAt = sql<Date>`CASE WHEN ${messages.card}->>'status' = 'completed' AND ${messages.updatedAt} IS NOT NULL THEN ${messages.updatedAt} ELSE ${messages.createdAt} END`;
-  const notOwnMessage = sql`(${messages.senderUserId} IS NULL OR ${messages.senderUserId} <> ${userId})`;
-
   return Promise.all(
     visibleChannels.map(async (ch) => {
       const readRow = readMap.get(ch.id);
       const lastRead = readRow?.lastReadAt;
-      const countWhere = lastRead
-        ? and(
-            eq(messages.channelId, ch.id),
-            isNull(messages.threadId),
-            isNull(messages.deletedAt),
-            notOwnMessage,
-            sql`${effectiveActivityAt} > ${lastRead}`
-          )
-        : and(
-            eq(messages.channelId, ch.id),
-            isNull(messages.threadId),
-            isNull(messages.deletedAt),
-            notOwnMessage
-          );
-      const [unreadTopRows, replyActivityRows] = await Promise.all([
-        db
-          .select({ content: messages.content })
-          .from(messages)
-          .where(countWhere),
-        db
-          .select({
-            threadId: messages.threadId,
-            content: messages.content,
-            activityAt: effectiveActivityAt,
-          })
-          .from(messages)
-          .where(
-            and(
-              eq(messages.channelId, ch.id),
-              isNotNull(messages.threadId),
-              isNull(messages.deletedAt),
-              notOwnMessage
-            )
-          ),
-      ]);
-      const rawUnread = unreadTopRows.length;
-      let mentionCount = 0;
-      for (const topRow of unreadTopRows) {
-        if (messageMentionsUser(topRow.content, currentUserName)) {
-          mentionCount += 1;
-        }
-      }
-      let threadUnreadCount = 0;
-      for (const reply of replyActivityRows) {
-        if (!reply.threadId) continue;
-        const watermark = threadReadMap.get(reply.threadId) ?? lastRead;
-        const activityTime = new Date(reply.activityAt).getTime();
-        if (!watermark || activityTime > watermark.getTime()) {
-          threadUnreadCount += 1;
-          if (messageMentionsUser(reply.content, currentUserName)) {
-            mentionCount += 1;
-          }
-        }
-      }
+      const { rawUnread, firstUnreadMessageId, mentionCount, threadUnreadCount } = await channelUnreadCounts(
+        ch.id, userId, currentUserName,
+      );
       const markedUnread = Boolean(readRow?.markedUnread);
       const memberIds = new Set(memberIdsByChannel.get(ch.id) ?? []);
       if (ch.createdByUserId) memberIds.add(ch.createdByUserId);
@@ -779,6 +749,7 @@ async function listChannelsWithUnread(userId: string, organizationId?: string | 
         organizationId: ch.organizationId || undefined,
         memberIds: Array.from(memberIds),
         unreadCount: markedUnread ? Math.max(1, rawUnread) : rawUnread,
+        firstUnreadMessageId,
         threadUnreadCount,
         mentionCount,
         lastReadAt: lastRead ? lastRead.getTime() : undefined,
@@ -1785,6 +1756,7 @@ app.get('/api/activity', async (c) => {
     .where(
       and(
         inArray(messages.channelId, activeChannels.map((ch) => ch.id)),
+        sql`(${messages.threadId} IS NOT NULL OR (${unreadRootCondition(userId)}))`,
         isNull(messages.deletedAt),
         sql`(${messages.senderUserId} IS NULL OR ${messages.senderUserId} <> ${userId})`
       )
@@ -2287,6 +2259,56 @@ app.post('/api/messages/:messageId/reactions', async (c) => {
   return c.json({ messageId, reactions });
 });
 
+// Reconcile sidebar badges after a WebSocket gap without reloading the workspace.
+app.get('/api/unread', async (c) => {
+  const userId = getRequestUserId(c, c.req.query('userId'));
+  const channelId = c.req.query('channelId');
+  if (channelId && !MESSAGE_ID_PATTERN.test(channelId)) return c.json({ error: 'Invalid channel ID' }, 400);
+  const orgId = c.get('authOrgId');
+  const [rows, [user]] = await Promise.all([
+    db.select({ channel: channels, read: channelReads }).from(channels)
+      .leftJoin(channelReads, and(eq(channelReads.channelId, channels.id), eq(channelReads.userId, userId)))
+      .where(and(channelId ? eq(channels.id, channelId) : undefined,
+        orgId ? sql`(${channels.organizationId} = ${orgId} OR ${channels.organizationId} IS NULL)` : undefined)),
+    db.select({ name: authSchema.user.name, email: authSchema.user.email }).from(authSchema.user).where(eq(authSchema.user.id, userId)),
+  ]);
+  const name = user && resolveDisplayName(user.name, user.email);
+  const visible = rows.filter(({ channel, read }) => !read?.hidden && channelVisibleTo(channel, userId) && channelBelongsToOrg(channel, orgId));
+  const summaries = await Promise.all(visible.map(async ({ channel, read }) => {
+    const { rawUnread, firstUnreadMessageId, mentionCount, threadUnreadCount } = await channelUnreadCounts(channel.id, userId, name);
+    const markedUnread = Boolean(read?.markedUnread);
+    return {
+      id: channel.id, markedUnread, firstUnreadMessageId, mentionCount, threadUnreadCount,
+      unreadCount: markedUnread ? Math.max(1, rawUnread) : rawUnread, lastReadAt: read?.lastReadAt.getTime(),
+    };
+  }));
+  return c.json({ channels: summaries });
+});
+
+app.post('/api/channels/:channelId/read-visible', async (c) => {
+  const channelId = c.req.param('channelId');
+  const body = await c.req.json<{ userId?: string; messages?: VisibleRoot[] }>().catch(() => null);
+  if (!body || !Array.isArray(body.messages) || !body.messages.length || body.messages.length > 100 ||
+    !body.messages.every(row => row && typeof row.id === 'string' && MESSAGE_ID_PATTERN.test(row.id)
+      && Number.isSafeInteger(row.activityAt))) {
+    return c.json({ error: 'Expected 1–100 visible message IDs and activity timestamps' }, 400);
+  }
+  const userId = getRequestUserId(c, body.userId);
+  const [channel] = await db.select().from(channels).where(eq(channels.id, channelId));
+  if (!channel || !channelVisibleTo(channel, userId) || !channelBelongsToOrg(channel, c.get('authOrgId'))) {
+    return c.json({ error: 'Channel not found' }, 404);
+  }
+  const acknowledgedIds = await acknowledgeVisibleRoots(db, channelId, userId, body.messages);
+  const [[user], [read]] = await Promise.all([
+    db.select({ name: authSchema.user.name, email: authSchema.user.email }).from(authSchema.user).where(eq(authSchema.user.id, userId)),
+    db.select().from(channelReads).where(and(eq(channelReads.channelId, channelId), eq(channelReads.userId, userId))),
+  ]);
+  const { rawUnread, firstUnreadMessageId, mentionCount } = await channelUnreadCounts(channelId, userId,
+    user && resolveDisplayName(user.name, user.email));
+  const markedUnread = Boolean(read?.markedUnread);
+  return c.json({ acknowledgedIds, unreadCount: markedUnread ? Math.max(1, rawUnread) : rawUnread, firstUnreadMessageId, mentionCount, markedUnread });
+});
+
 app.post('/api/channels/:channelId/read', async (c) => {
   const channelId = c.req.param('channelId');
   const body = await c.req
@@ -2298,7 +2320,7 @@ app.post('/api/channels/:channelId/read', async (c) => {
     .select({ lastReadAt: channelReads.lastReadAt })
     .from(channelReads)
     .where(and(eq(channelReads.channelId, channelId), eq(channelReads.userId, userId)));
-  const prevLastRead = existingRead?.lastReadAt;
+  const prevLastRead = existingRead?.lastReadAt ?? new Date(0);
 
   if (body.includeThreads) {
     const threadRows = await db
@@ -2312,13 +2334,12 @@ app.post('/api/channels/:channelId/read', async (c) => {
         .values({ channelId, rootMessageId: row.threadId, userId, lastReadAt: now })
         .onConflictDoUpdate({
           target: [threadReads.rootMessageId, threadReads.userId],
-          set: { lastReadAt: now },
+          set: { lastReadAt: sql`greatest(${threadReads.lastReadAt}, excluded.last_read_at)` },
         });
     }
-  } else if (prevLastRead) {
+  } else {
     // Preserve independent thread unread state for threads that already had unread replies
     // before entering this channel so opening the channel only clears top-level unread.
-    const effectiveActivityAt = sql<Date>`CASE WHEN ${messages.card}->>'status' = 'completed' AND ${messages.updatedAt} IS NOT NULL THEN ${messages.updatedAt} ELSE ${messages.createdAt} END`;
     const unreadThreadRows = await db
       .selectDistinct({ threadId: messages.threadId })
       .from(messages)
@@ -2328,7 +2349,7 @@ app.post('/api/channels/:channelId/read', async (c) => {
           isNotNull(messages.threadId),
           isNull(messages.deletedAt),
           sql`(${messages.senderUserId} IS NULL OR ${messages.senderUserId} <> ${userId})`,
-          sql`${effectiveActivityAt} > ${prevLastRead}`
+          sql`${messageActivityAt} > ${prevLastRead.toISOString()}::timestamptz`
         )
       );
     for (const row of unreadThreadRows) {
@@ -2345,8 +2366,11 @@ app.post('/api/channels/:channelId/read', async (c) => {
     .values({ channelId, userId, lastReadAt: now, markedUnread: false, hidden: false })
     .onConflictDoUpdate({
       target: [channelReads.channelId, channelReads.userId],
-      set: { lastReadAt: now, markedUnread: false, hidden: false },
+      set: { lastReadAt: sql`greatest(${channelReads.lastReadAt}, excluded.last_read_at)`, markedUnread: false, hidden: false },
     });
+  await db.execute(sql`DELETE FROM visible_root_reads r USING ${messages}
+    WHERE r.message_id = ${messages.id} AND ${messages.channelId} = ${channelId}
+      AND r.user_id = ${userId} AND r.activity_at <= ${now.toISOString()}::timestamptz`);
   return c.json({ ok: true, channelId, userId, lastReadAt: now.getTime() });
 });
 
@@ -2361,7 +2385,7 @@ app.post('/api/channels/:channelId/threads/:rootMessageId/read', async (c) => {
     .values({ channelId, rootMessageId, userId, lastReadAt: now })
     .onConflictDoUpdate({
       target: [threadReads.rootMessageId, threadReads.userId],
-      set: { lastReadAt: now },
+      set: { lastReadAt: sql`greatest(${threadReads.lastReadAt}, excluded.last_read_at)` },
     });
   return c.json({ ok: true, channelId, rootMessageId, userId, lastReadAt: now.getTime() });
 });
@@ -4398,16 +4422,6 @@ Bun.serve<WsClientData>({
               },
               channelRow.organizationId,
             );
-          }
-
-          if (!threadId) {
-            await db
-              .insert(channelReads)
-              .values({ channelId, userId: senderId, lastReadAt: new Date() })
-              .onConflictDoUpdate({
-                target: [channelReads.channelId, channelReads.userId],
-                set: { lastReadAt: new Date() },
-              });
           }
 
           await dispatchAgentTurnsForMessage({ channelRow, saved });

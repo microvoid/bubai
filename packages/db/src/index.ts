@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS push_devices (
 CREATE TABLE IF NOT EXISTS channel_reads (
   channel_id uuid NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
   user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
-  last_read_at timestamptz NOT NULL DEFAULT now(),
+  last_read_at timestamptz NOT NULL DEFAULT 'epoch'::timestamptz,
   muted boolean NOT NULL DEFAULT false,
   hidden boolean NOT NULL DEFAULT false,
   marked_unread boolean NOT NULL DEFAULT false,
@@ -122,6 +122,8 @@ CREATE TABLE IF NOT EXISTS channel_reads (
   PRIMARY KEY (channel_id, user_id)
 );
 
+-- Creating channel preferences (mute, star, membership) does not acknowledge any messages.
+ALTER TABLE channel_reads ALTER COLUMN last_read_at SET DEFAULT 'epoch'::timestamptz;
 ALTER TABLE channel_reads ADD COLUMN IF NOT EXISTS hidden boolean NOT NULL DEFAULT false;
 ALTER TABLE channel_reads ADD COLUMN IF NOT EXISTS marked_unread boolean NOT NULL DEFAULT false;
 ALTER TABLE channel_reads ADD COLUMN IF NOT EXISTS starred boolean NOT NULL DEFAULT false;
@@ -181,6 +183,13 @@ CREATE INDEX IF NOT EXISTS messages_channel_created_idx ON messages (channel_id,
 CREATE INDEX IF NOT EXISTS messages_thread_created_idx ON messages (thread_id, created_at);
 CREATE INDEX IF NOT EXISTS messages_running_agent_created_idx ON messages (created_at)
   WHERE sender_agent_id IS NOT NULL AND deleted_at IS NULL AND card->>'status' = 'running';
+
+CREATE TABLE IF NOT EXISTS visible_root_reads (
+  message_id uuid NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  activity_at timestamptz NOT NULL,
+  PRIMARY KEY (message_id, user_id)
+);
 
 CREATE TABLE IF NOT EXISTS message_reactions (
   message_id uuid NOT NULL REFERENCES messages(id) ON DELETE CASCADE,

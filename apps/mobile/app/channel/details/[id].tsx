@@ -17,7 +17,7 @@ export default function ChannelDetailsScreen() {
   const channel = channels.find((item) => item.id === id);
   const keys = channel?.dmKey?.split('|') ?? [];
   const peer =
-    channel?.kind === 'dm'
+    channel?.kind === 'dm' && keys.length <= 2
       ? participants.find(
           (p) => p.id !== currentUserId && keys.includes((p.role === 'agent' ? 'a:' : 'u:') + p.id),
         )

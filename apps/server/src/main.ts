@@ -58,6 +58,7 @@ import {
   resolveTerminalUpstreamUrl,
 } from './terminal-proxy';
 import { AUTH_DDL, authSchema, botCredentials } from '@bubai/auth';
+import { openDirectConversation, type DmChoice } from './group-dms';
 import { sessionChannelAccess } from './session-access';
 import { createUploadStorage } from './storage';
 import {
@@ -3409,91 +3410,47 @@ app.post('/api/bot/asks', async (c) => {
   return c.json({ ok: true, ask }, 201);
 });
 
+type DmResult = Awaited<ReturnType<typeof openDirectConversation>>;
+async function publishDirectConversation(result: DmResult) {
+  if (!('channel' in result) || !result.channel) return;
+  const dto = { ...channelMetadata(result.channel), unreadCount: 0 };
+  if (result.event) {
+    if (result.event === 'channel.updated') {
+      await broadcastChannel({ type: 'channel.created', payload: dto }, result.channel);
+    }
+    await broadcastChannel({ type: result.event, payload: dto }, result.channel);
+    await broadcastChannelMembers(result.channel.id);
+  }
+  return dto;
+}
+
 app.post('/api/dms', async (c) => {
-  const body = await c.req.json<{
-    userId?: string;
-    targetId?: string;
-    targetRole?: 'human' | 'agent';
-    targetName?: string;
-  }>();
-  const userId = getRequestUserId(c, body.userId);
-  const targetId = body.targetId;
-  const targetRole = body.targetRole || 'agent';
-  if (!targetId) return c.json({ error: 'targetId required' }, 400);
+  const body = await c.req.json<{ userId?: string; targetId?: string; targetRole?: 'human' | 'agent' }>();
+  const actor = getRequestUserId(c, body.userId);
+  const organizationId = c.get('authOrgId');
+  if (!(await hasWorkspaceAccess(actor, organizationId))) return c.json({error:'Select a community'}, 403);
+  if (!body.targetId || (body.targetRole && !['human', 'agent'].includes(body.targetRole))) return c.json({ error: 'Invalid recipient' }, 400);
+  const result = await openDirectConversation(db, organizationId, actor, await listParticipants(organizationId),
+    [(body.targetRole === 'human' ? 'u:' : 'a:') + body.targetId]);
+  if ('error' in result && result.error) return c.json({ error: result.error }, result.status!);
+  return c.json({ channel: await publishDirectConversation(result) }, result.event === 'channel.created' ? 201 : 200);
+});
 
-  const selfKey = `u:${userId}`;
-  const targetKey = targetRole === 'agent' ? `a:${targetId}` : `u:${targetId}`;
-  const dmKey = [selfKey, targetKey].sort().join('|');
-
-  const [existing] = await db.select().from(channels).where(eq(channels.dmKey, dmKey));
-  if (existing) {
-    // Reopening a closed/hidden DM brings it back into the user's sidebar with full history
-    await db
-      .insert(channelReads)
-      .values({ channelId: existing.id, userId, hidden: false })
-      .onConflictDoUpdate({
-        target: [channelReads.channelId, channelReads.userId],
-        set: { hidden: false },
-      });
-    return c.json({
-      channel: {
-        id: existing.id,
-        name: existing.name,
-        topic: existing.topic,
-        kind: 'dm' as const,
-        replyMode: parseReplyMode(existing.replyMode, DEFAULT_REPLY_MODE),
-        archived: false,
-        createdByUserId: existing.createdByUserId || undefined,
-        dmKey: existing.dmKey || undefined,
-        unreadCount: 0,
-        createdAt: existing.createdAt.getTime(),
-      },
-    });
+app.post('/api/channels/:channelId/dm-members', async (c) => {
+  const id = c.req.param('channelId');
+  const body = await c.req.json<{ participantKeys?: string[]; history?: DmChoice }>();
+  const actor = getRequestUserId(c);
+  const organizationId = c.get('authOrgId');
+  if (!(await hasWorkspaceAccess(actor, organizationId))) return c.json({error:'Select a community'}, 403);
+  if (!Array.isArray(body.participantKeys) || body.participantKeys.some(key => typeof key !== 'string') ||
+      (body.history !== undefined && !['ask', 'include', 'start-new'].includes(body.history))) {
+    return c.json({ error: 'Invalid participants or history selection' }, 400);
   }
-
-  const label = body.targetName || targetId;
-  const dmName = `dm-${label.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, '-')}-${Date.now().toString(36).slice(-4)}`;
-  const [created] = await db
-    .insert(channels)
-    .values({
-      name: dmName,
-      topic: `与 ${label} 的私聊`,
-      kind: 'dm',
-      visibility: 'private',
-      dmKey,
-      organizationId: c.get('authOrgId'),
-      createdByUserId: userId,
-    })
-    .returning();
-
-  await db
-    .insert(channelMembers)
-    .values({ channelId: created.id, userId, autoReply: false })
-    .onConflictDoNothing();
-
-  if (targetRole === 'agent') {
-    await db
-      .insert(channelMembers)
-      .values({ channelId: created.id, agentId: targetId, autoReply: true })
-      .onConflictDoNothing();
-  } else {
-    await db
-      .insert(channelMembers)
-      .values({ channelId: created.id, userId: targetId, autoReply: false })
-      .onConflictDoNothing();
-  }
-
-  const dto = {
-    id: created.id,
-    name: created.name,
-    topic: created.topic,
-    kind: 'dm' as const,
-    dmKey: created.dmKey || undefined,
-    unreadCount: 0,
-    createdAt: created.createdAt.getTime(),
-  };
-  await broadcastChannel({ type: 'channel.created', payload: dto }, created);
-  return c.json({ channel: dto }, 201);
+  const result = await openDirectConversation(db, organizationId, actor, await listParticipants(organizationId),
+    body.participantKeys, id, body.history);
+  if ('error' in result && result.error) return c.json({ error: result.error }, result.status!);
+  if (result.historyChoiceRequired) return c.json({ historyChoiceRequired: true });
+  return c.json({ channel: await publishDirectConversation(result) });
 });
 
 async function listChannelMembers(channelId: string) {

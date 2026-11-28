@@ -243,7 +243,7 @@ function WorkspaceMessages() {
   function conversationLabel(ch: Channel) {
     const keys = ch.dmKey?.split('|') ?? [];
     const person =
-      ch.kind === 'dm'
+      ch.kind === 'dm' && keys.length <= 2
         ? participants.find(
             (p) => p.id !== currentUserId && keys.includes((p.role === 'agent' ? 'a:' : 'u:') + p.id),
           )

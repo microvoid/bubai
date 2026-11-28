@@ -67,6 +67,7 @@ export default function ChannelScreen() {
   const dmPeer = useMemo(() => {
     if (channel?.kind !== 'dm' || !channel.dmKey) return undefined;
     const keys = channel.dmKey.split('|');
+    if (keys.length > 2) return undefined;
     return participants.find(p => p.id !== currentUserId && keys.includes((p.role === 'agent' ? 'a:' : 'u:') + p.id));
   }, [channel, currentUserId, participants]);
 

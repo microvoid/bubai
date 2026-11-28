@@ -111,7 +111,7 @@ export default function AgentActivity() {
         <Text
           style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}
         >
-          显示从现在起收到的智能体活动。
+          最近的消息和运行进度会在这里实时更新。
         </Text>
         <View
           style={{

@@ -1,5 +1,6 @@
 appId: com.bubai.app.dev
 ---
+- evalScript: ${output.creationRun = String(Date.now())}
 - runFlow: ../../../../tests/native/parity-home.yaml
 - tapOn:
     id: "workspace-new"
@@ -13,11 +14,11 @@ appId: com.bubai.app.dev
     id: "new-workspace"
 - tapOn:
     id: "solo-workspace-name"
-- inputText: "Review plan"
+- inputText: "Plan ${output.creationRun}"
 - tapOn:
     id: "solo-workspace-create"
 - extendedWaitUntil:
-    visible: "Review plan"
+    visible: "Plan ${output.creationRun}"
     timeout: 20000
 - tapOn:
     id: "workspace-new"
@@ -25,14 +26,14 @@ appId: com.bubai.app.dev
     id: "new-solo"
 - tapOn:
     id: "solo-workspace-picker"
-- tapOn: "Review plan"
+- tapOn: "Plan ${output.creationRun}"
 - tapOn:
     id: "solo-agent-picker"
 - tapOn:
     id: "solo-option-${CORE_AGENT}"
 - tapOn:
     id: "message-input"
-- inputText: "First review note"
+- inputText: "First ${output.creationRun}"
 - tapOn:
     id: "send-message"
 - extendedWaitUntil:
@@ -40,8 +41,8 @@ appId: com.bubai.app.dev
     timeout: 20000
 - runFlow: ../../../../tests/native/parity-home.yaml
 - tapOn:
-    id: "channel-row-First review note"
-- assertVisible: ".*First review note.*"
+    id: "channel-row-First ${output.creationRun}"
+- assertVisible: ".*First ${output.creationRun}.*"
 - extendedWaitUntil:
     visible: ".*Your review was received.*"
     timeout: 20000
@@ -52,7 +53,7 @@ appId: com.bubai.app.dev
     id: "new-channel"
 - tapOn:
     id: "new-channel-name"
-- inputText: "private-review"
+- inputText: "private-${output.creationRun}"
 - tapOn:
     id: "create-channel-type"
 - tapOn:
@@ -80,10 +81,9 @@ appId: com.bubai.app.dev
     id: "workspace-new"
 - tapOn:
     id: "new-dm"
-- tapOn:
+- assertVisible:
     id: "dm-recipient-search"
-- inputText: "Mira"
-- tapOn: "Mira"
+- tapOn: ".*Mira.*"
 - extendedWaitUntil:
     visible: ".*Review the trip receipts.*"
     timeout: 20000
@@ -104,11 +104,11 @@ appId: com.bubai.app.dev
       - tapOn: 文件
       - runFlow:
           when:
-            notVisible: ".*Bubai-QA-icon.png.*"
+            notVisible: ".*Bubai-Solo-Note.txt.*"
           commands:
             - tapOn: "Show roots|打开方式|显示根目录"
             - tapOn: "Downloads|下载内容|下载"
-      - tapOn: ".*Bubai-QA-icon.png.*"
+      - tapOn: ".*Bubai-Solo-Note.txt.*"
 - runFlow:
     when:
       platform: iOS

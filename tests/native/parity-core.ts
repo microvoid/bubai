@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { BubaiClient } from '../../packages/chat-client/src';
 import { mobileInviteMember, mobileInviteDecision, mobileSetActiveOrganization } from '../../apps/mobile/src/services/auth';
 import { registerTestUser } from '../e2e/account-mailbox';
-
 import type { ParityContext } from './parity-context';
 
 async function preparePeer(ctx: ParityContext, name: string) {
@@ -39,6 +38,10 @@ async function seedHumanMessages(sender: Awaited<ReturnType<typeof preparePeer>>
 export async function prepareCore(ctx: ParityContext) {
   assert.equal(new URL(ctx.strictUrl).hostname, '127.0.0.1', 'Only seed local disposable test instances');
   const owner = new BubaiClient({ baseUrl: ctx.strictUrl, token: ctx.owner.token });
+  const initial = await owner.bootstrap(ctx.owner.userId);
+  if (!initial.channels.some(ch => ch.name === 'general')) {
+    await owner.createChannel({ name: 'general', userId: ctx.owner.userId });
+  }
   const peer = await preparePeer(ctx, 'Mira');
   const third = await preparePeer(ctx, 'Robin');
   const discussion = (await owner.createChannel({ name: 'design-review', userId: ctx.owner.userId })).channel;
@@ -82,16 +85,16 @@ const contexts = new Map<string, {
   agentId: string; discussionId: string;
 }>();
 
-export async function handleCore(request: Request, ctx: ParityContext): Promise<Response | null> {
-  const path = new URL(request.url).pathname;
-  if (!path.startsWith('/core/')) return null;
-  const state = contexts.get(ctx.owner.organizationId)!;
-  const { owner, peer, third } = state;
+export async function observeCreation(request: Request, ctx: Pick<ParityContext, 'strictUrl' | 'owner'>,
+  owner: BubaiClient, peer: { id: string; client: BubaiClient }, agentId: string) {
+  const url = new URL(request.url), path = url.pathname;
+  const attempt = url.searchParams.get('attempt');
+  assert.match(attempt ?? '', /^\d{13}$/, 'A unique creation attempt is required');
   const boot = await owner.bootstrap(ctx.owner.userId);
   if (path === '/core/creation') {
-    const workspace = (await owner.getSolo()).workspaces.find(row => row.name === 'Review plan');
-    const solo = boot.channels.find(row => row.soloWorkspaceId === workspace?.id && row.name === 'First review note');
-    const room = boot.channels.find(row => row.name === 'private-review');
+    const workspace = (await owner.getSolo()).workspaces.find(row => row.name === 'Plan ' + attempt);
+    const solo = boot.channels.find(row => row.soloWorkspaceId === workspace?.id && row.name === 'First ' + attempt);
+    const room = boot.channels.find(row => row.name === 'private-' + attempt);
     assert.ok(workspace && solo && room, 'Workspace, Solo conversation and temporary channel must be saved');
     assert.equal(room.visibility, 'private');
     assert.equal(room.ttlSeconds, 1800);
@@ -99,10 +102,10 @@ export async function handleCore(request: Request, ctx: ParityContext): Promise<
     assert.ok(!outsider.channels.some(ch => ch.id === room.id || ch.id === solo.id));
     await assert.rejects(peer.client.getChannelMessages(room.id));
     const messages = (await owner.getChannelMessages(solo.id)).messages;
-    assert.equal(messages.filter(m => m.senderId === ctx.owner.userId && m.content === 'First review note').length, 1);
-    assert.ok(messages.some(m => m.senderId === state.agentId && m.content === 'Your review was received'));
+    assert.equal(messages.filter(m => m.senderId === ctx.owner.userId && m.content === 'First ' + attempt).length, 1);
+    assert.ok(messages.some(m => m.senderId === agentId && m.content === 'Your review was received'));
   } else if (path === '/core/attachment') {
-    for (const ch of boot.channels.filter(c => c.soloAgentId === state.agentId)) {
+    for (const ch of boot.channels.filter(c => c.soloAgentId === agentId && c.createdAt >= Number(attempt))) {
       const messages = (await owner.getChannelMessages(ch.id)).messages;
       const mine = messages.filter(m => m.senderId === ctx.owner.userId);
       if (mine.length !== 1 || mine[0].content !== '' || mine[0].attachments?.length !== 1) continue;
@@ -117,13 +120,26 @@ export async function handleCore(request: Request, ctx: ParityContext): Promise<
       return Response.json({ id: ch.id });
     }
     throw Error('Missing attachment-only first message');
+  }
+  return Response.json({ ok: true });
+}
+
+export async function handleCore(request: Request, ctx: ParityContext): Promise<Response | null> {
+  const path = new URL(request.url).pathname;
+  if (!path.startsWith('/core/')) return null;
+  const state = contexts.get(ctx.owner.organizationId)!;
+  const { owner, peer, third } = state;
+  if (path === '/core/creation' || path === '/core/attachment') {
+    return observeCreation(request, ctx, owner, peer, state.agentId);
   } else if (path === '/core/group') {
+    const boot = await owner.bootstrap(ctx.owner.userId);
     const groups = boot.channels.filter(ch => ch.kind === 'dm' && ch.memberIds?.includes(peer.id) && ch.memberIds.includes(third.id));
     assert.equal(groups.length, 1);
     const rows = (await third.client.getChannelMessages(groups[0].id)).messages;
     assert.equal(rows.some(m => m.content === 'Review the trip receipts'), ctx.platform === 'ios');
     assert.ok(rows.some(m => m.content === 'Group review started'));
   } else if (path === '/core/canvas') {
+    const boot = await owner.bootstrap(ctx.owner.userId);
     assert.ok(boot.channels.find(c => c.id === state.discussionId)?.pinned);
     const second = await peer.client.getChannelCanvas(state.discussionId, peer.id);
     assert.equal(second.content, 'Shared review checklist');

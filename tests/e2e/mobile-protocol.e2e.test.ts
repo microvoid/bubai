@@ -46,7 +46,6 @@ afterAll(async () => {
 });
 
 test('mobile SDK receives correlated receipts, heartbeats and thread history after reconnect', async () => {
-  const { channel } = await client.createChannel({ name: 'mobile-ws', userId });
   const events: ServerWsEvent[] = [];
   let opens = 0;
   const socket = client.connectWebSocket({
@@ -59,6 +58,10 @@ test('mobile SDK receives correlated receipts, heartbeats and thread history aft
   });
   try {
     await until(() => events.some((event) => event.type === 'pong'));
+    const { channel } = await client.createChannel({ name: 'mobile-ws', userId });
+    await until(() => events.some(e => e.type === 'channel.created' && e.payload.id === channel.id));
+    expect(events.find(e => e.type === 'channel.created' && e.payload.id === channel.id)?.payload)
+      .toMatchObject({ lastMessageAt: null });
     const payload = {
       messageId: crypto.randomUUID(),
       channelId: channel.id,

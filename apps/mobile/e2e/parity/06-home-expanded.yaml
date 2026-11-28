@@ -1,10 +1,15 @@
 appId: com.bubai.app.dev
 ---
 - runFlow: ../../../../tests/native/parity-home.yaml
+- tapOn:
+    id: "workspace-display"
+- tapOn: "全部"
 - assertVisible:
     id: "section-team"
 - assertVisible:
     id: "channel-row-design-review"
+- assertVisible:
+    id: "channel-row-general"
 - tapOn:
     id: "workspace-display"
 - tapOn:
@@ -19,6 +24,10 @@ appId: com.bubai.app.dev
 - tapOn: "近 7 天"
 - assertVisible:
     id: "channel-row-design-review"
+- assertNotVisible:
+    id: "channel-row-general"
 - tapOn:
     id: "workspace-display"
 - tapOn: "全部"
+- assertVisible:
+    id: "channel-row-general"

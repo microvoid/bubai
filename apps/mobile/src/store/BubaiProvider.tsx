@@ -299,7 +299,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
           settleQueued(key, item.messageId, { delivery: 'failed' });
         }
       }
-      if (event.type === 'message.created' || event.type === 'channel.members.updated') {
+      if (event.type === 'message.created' || event.type === 'channel.created' || event.type === 'channel.members.updated') {
         refreshWorkspaceSoon.current();
       }
       for (const listener of wsListenersRef.current) {

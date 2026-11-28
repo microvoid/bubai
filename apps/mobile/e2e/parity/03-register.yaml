@@ -16,12 +16,22 @@ name: 03 · Register and verify the delivered account email
 - tapOn:
     id: auth-name
 - inputText: "Tour Registration"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - scrollUntilVisible:
     element: "注册"
     centerElement: true
 - tapOn:
     id: auth-password
 - inputText: "${TEST_PASSWORD}"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - tapOn: "注册"
 - tapOn:
     text: "以后|Not Now"

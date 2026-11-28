@@ -9,14 +9,15 @@ export function activitySoloSeed(serverUrl: string, item: ActivityItem, channel?
     return { id: item.messageId, text: link.toString() + '\n\n' };
   }
   const quote = content.split('\n').map(line => line ? '> ' + line : '>').join('\n');
-  const encoder = new TextEncoder();
-  if (encoder.encode(quote).length <= 6144) return { id: item.messageId, text: quote + '\n\n' };
-  let size = 0;
-  let preview = '';
+  let bytes = 0;
+  let endBeforeEllipsis = 0;
+  let end = 0;
   for (const char of quote) {
-    size += encoder.encode(char).length;
-    if (size > 6141) break;
-    preview += char;
+    const code = char.codePointAt(0)!;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    end += char.length;
+    if (bytes <= 6141) endBeforeEllipsis = end;
+    if (bytes > 6144) return { id: item.messageId, text: quote.slice(0, endBeforeEllipsis).trimEnd() + '…\n\n' };
   }
-  return { id: item.messageId, text: preview.trimEnd() + '…\n\n' };
+  return { id: item.messageId, text: quote + '\n\n' };
 }

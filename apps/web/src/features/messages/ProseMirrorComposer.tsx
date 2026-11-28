@@ -530,6 +530,7 @@ export function ProseMirrorComposer({
   const [activeFormats, setActiveFormats] = useState<ComposerFormat[]>([]);
   const [attachments, setAttachments] = useState<UploadedAttachment[]>(() => readSavedDraft(draftScope).attachments);
   const loadedScopeRef = useRef<string>(draftScope);
+  const restoreCaretOnFocus = useRef(false);
   const skipNextAttachmentsPersistRef = useRef(false);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -871,6 +872,7 @@ export function ProseMirrorComposer({
 
     const initialDraft = readSavedDraft(stateRef.current.draftScope, composerSchema);
     loadedScopeRef.current = stateRef.current.draftScope;
+    restoreCaretOnFocus.current = Boolean(initialDraft.doc);
     const state = EditorState.create({
       schema: composerSchema,
       ...(initialDraft.doc
@@ -911,6 +913,20 @@ export function ProseMirrorComposer({
         setMentionState(ms);
         if (!ms) setMentionIndex(0);
       },
+      handleDOMEvents: {
+        mousedown() {
+          // A click selects the insertion point the user chose.
+          restoreCaretOnFocus.current = false;
+          return false;
+        },
+        focus(view) {
+          if (restoreCaretOnFocus.current) {
+            restoreCaretOnFocus.current = false;
+            view.focus(); // Apply the restored ProseMirror selection to the newly focused DOM.
+          }
+          return false;
+        },
+      },
       handlePaste(_view, event) {
         const files = event.clipboardData?.files;
         if (files && files.length > 0 && onUploadFile) {
@@ -946,6 +962,7 @@ export function ProseMirrorComposer({
       plugins: view.state.plugins,
     });
     view.updateState(nextState);
+    restoreCaretOnFocus.current = Boolean(restored.doc) && !view.hasFocus();
     skipNextAttachmentsPersistRef.current = true;
     setAttachments(restored.attachments);
     setIsEmpty(serializeDoc(nextState.doc).trim().length === 0);

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "node ../../scripts/lint-channel-history.mjs"
+    "lint": "node ../../scripts/lint-channel-history.mjs && node scripts/lint-markdown-renderers.mjs"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",

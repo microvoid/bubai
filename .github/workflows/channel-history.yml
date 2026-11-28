@@ -24,6 +24,7 @@ jobs:
       - run: pnpm --filter @bubai/auth build
       - run: pnpm --filter @buzz-botmux/server typecheck
       - run: pnpm --filter @buzz-botmux/web lint
+      - run: node --test apps/web/scripts/lint-markdown-renderers.test.mjs
       - run: pnpm --filter @buzz-botmux/web typecheck
       - run: bun test --timeout 30000 tests/unit/web-channel-history.test.ts tests/unit/timeline-reading.test.ts tests/unit/visible-read-queue.test.ts apps/server/src/visible-reads.test.ts
       - run: pnpm run test:e2e:channel-history

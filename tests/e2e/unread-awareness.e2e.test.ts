@@ -49,7 +49,8 @@ class CdpSession {
   }
 
   static async connect(port: number): Promise<CdpSession> {
-    for (let i = 0; i < 40; i += 1) {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
       try {
         const res = await fetch(`http://127.0.0.1:${port}/json/list`);
         const targets = (await res.json()) as Array<{ type: string; webSocketDebuggerUrl?: string }>;

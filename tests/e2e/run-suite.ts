@@ -46,7 +46,7 @@ try {
       BETTER_AUTH_SECRET: crypto.randomUUID(), EMAIL_FROM: '', CLOUDFLARE_EMAIL_API_TOKEN: '',
     });
     const client = new BubaiClient({ baseUrl: api });
-    const { agent } = await client.provisionAgent({ name: 'Browser Fixture', adapterType: 'gateway', channelName: 'general', autoReply: false });
+    const { agent } = await client.provisionAgent({ name: 'Local Browser Fixture', adapterType: 'gateway', channelName: 'general', autoReply: false });
     await client.sendBotMessage({ botId: agent.id, channelName: 'general', content: 'General discussion' });
     await start('web', web, viteCommand(webPort, join(directory, 'vite-cache')),
       join(root, 'apps/web'), { VITE_SERVER_URL: api });

@@ -40,7 +40,8 @@ export class CdpSession {
   }
 
   static async connect(port: number, targetId?: string): Promise<CdpSession> {
-    for (let i = 0; i < 40; i += 1) {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
       try {
         const res = await fetch(`http://127.0.0.1:${port}/json/list`);
         const targets = (await res.json()) as Array<{ id: string; type: string; webSocketDebuggerUrl?: string }>;
@@ -91,19 +92,8 @@ export class CdpSession {
     throw new Error('Timed out waiting for condition in E2E');
   }
 
-  async clickElement(selector: string): Promise<void> {
-    const point = await this.waitFor(() => this.eval<{ x: number; y: number } | null>(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
-      if (!el || el.disabled) return null;
-      el.scrollIntoView({ block: 'nearest' });
-      const rect = el.getBoundingClientRect();
-      const x = rect.left + rect.width / 2;
-      const y = rect.top + rect.height / 2;
-      return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
-    })()`));
-    for (const type of ['mousePressed', 'mouseReleased']) {
-      await this.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
-    }
+  clickElement(selector: string): Promise<void> {
+    return clickVisibleElement(this, selector);
   }
 
   async clearComposer(): Promise<void> {
@@ -151,5 +141,23 @@ export class CdpSession {
 
   close() {
     this.ws.close();
+  }
+}
+
+export async function clickVisibleElement(
+  page: Pick<CdpSession, 'eval' | 'send'> & { waitFor<T>(fn: () => Promise<T | null | undefined | false>): Promise<T> },
+  selector: string,
+): Promise<void> {
+  const point = await page.waitFor(() => page.eval<{ x: number; y: number } | null>(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el || el.disabled) return null;
+    el.scrollIntoView({ block: 'nearest' });
+    const rect = el.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+  })()`));
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await page.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
   }
 }

@@ -27,12 +27,17 @@ export function ProfileSettingsDialog({
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const editingUserId = useRef<string | null>(null);
   useEffect(() => {
-    if (open && user) {
-      setName(resolveDisplayName(user.name, user.email, ''));
-      setImage(user.image || '');
-      setError(null);
+    if (!open || !user) {
+      editingUserId.current = null;
+      return;
     }
+    if (editingUserId.current === user.id) return;
+    editingUserId.current = user.id;
+    setName(resolveDisplayName(user.name, user.email, ''));
+    setImage(user.image || '');
+    setError(null);
   }, [open, user]);
 
   const handleAvatarFileChange = async (e: ChangeEvent<HTMLInputElement>) => {

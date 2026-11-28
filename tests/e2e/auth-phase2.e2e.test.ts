@@ -1,3 +1,4 @@
+import { clickVisibleElement } from './browser-cdp';
 import { freePort, viteCommand } from './local-services';
 import { accountLink } from './account-mailbox';
 import assert from 'node:assert/strict';
@@ -5,7 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs, { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, describe, it } from 'node:test';
+import { afterAll, beforeAll, describe, it } from 'bun:test';
 
 const SERVER_PORT = Number(process.env.E2E_AUTH_SERVER_PORT || freePort());
 const WEB_PORT = Number(process.env.E2E_AUTH_WEB_PORT || freePort());
@@ -31,11 +32,12 @@ function findChromeBinary(): string | null {
   return null;
 }
 
-async function waitForHttp(url: string, timeoutMs = 75_000): Promise<void> {
+async function waitForHttp(url: string, child: ChildProcess, timeoutMs = 75_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (child.exitCode !== null || child.signalCode) throw new Error('Service stopped before listening at ' + url);
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(1000) });
       if (res.ok) return;
     } catch {
       // still starting
@@ -75,7 +77,8 @@ class CdpSession {
   }
 
   static async connect(port: number): Promise<CdpSession> {
-    for (let i = 0; i < 40; i += 1) {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
       try {
         const res = await fetch(`http://127.0.0.1:${port}/json/list`);
         const targets = (await res.json()) as Array<{ type: string; webSocketDebuggerUrl?: string }>;
@@ -173,14 +176,8 @@ class CdpSession {
     assert.ok(ok, `Input not found: ${selector}`);
   }
 
-  async click(selector: string): Promise<void> {
-    const ok = await this.eval<boolean>(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
-      if (!el) return false;
-      el.click();
-      return true;
-    })()`);
-    assert.ok(ok, `Clickable element not found: ${selector}`);
+  click(selector: string): Promise<void> {
+    return clickVisibleElement(this, selector);
   }
 
   close() {
@@ -196,17 +193,16 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
   let cdp: CdpSession | null = null;
   let serverLogPath = '';
 
-  before(async () => {
+  beforeAll(async () => {
     const chromeBin = findChromeBinary();
     assert.ok(chromeBin, 'Chrome binary not found');
 
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-auth-phase2-e2e-'));
     serverLogPath = path.join(tempDir, 'server.log');
-    fs.writeFileSync(serverLogPath, '');
-
+    const log = fs.openSync(serverLogPath, 'w');
     serverProc = spawn(
-      'sh',
-      ['-c', `exec bun ${JSON.stringify(SERVER_ENTRY)} >> ${JSON.stringify(serverLogPath)} 2>&1`],
+      process.execPath,
+      [SERVER_ENTRY],
       {
         cwd: tempDir,
         env: {
@@ -220,11 +216,12 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
           BETTER_AUTH_TRUSTED_ORIGINS: WEB_URL,
           BOTMUX_DISABLED: 'true',
         },
-        stdio: 'ignore',
+        stdio: ['ignore', log, log],
       },
     );
+    fs.closeSync(log);
 
-    await waitForHttp(`${SERVER_URL}/healthz`);
+    await waitForHttp(`${SERVER_URL}/healthz`, serverProc, 150_000);
 
     const [vite, ...viteArgs] = viteCommand(WEB_PORT, path.join(tempDir, 'vite-cache'));
     webProc = spawn(
@@ -240,7 +237,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
       },
     );
 
-    await waitForHttp(WEB_URL);
+    await waitForHttp(WEB_URL, webProc);
 
     chromeProc = spawn(
       chromeBin,
@@ -276,17 +273,18 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
       })();`,
     });
     await cdp.send('Page.navigate', { url: WEB_URL });
-  });
+  }, 210_000);
 
-  after(() => {
+  afterAll(async () => {
     cdp?.close();
-    chromeProc?.kill('SIGKILL');
-    webProc?.kill('SIGKILL');
-    serverProc?.kill('SIGKILL');
-    if (tempDir) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    }
-  });
+    await Promise.all([chromeProc, webProc, serverProc].map(async child => {
+      if (!child || child.exitCode !== null || child.signalCode) return;
+      const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+      child.kill('SIGKILL');
+      await exited;
+    }));
+    if (tempDir) await fs.promises.rm(tempDir, { recursive: true, force: true });
+  }, 60_000);
 
   it('walks through full Phase 2 Auth UX: OTP screen -> Password signup -> Onboarding -> Profile menu -> Profile settings -> Community members/invite -> Session expired overlay -> OTP sign-in -> Invite landing', async () => {
     assert.ok(cdp);
@@ -386,6 +384,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
         ),
       'Uploaded avatar URL populated in input',
     );
+    assert.equal(await cdp.eval(`document.querySelector('[data-auth-input="profile-name"]').value`), 'Alice Updated', 'Uploading an avatar must preserve the edited name');
     await cdp.screenshot('05-profile-settings-dialog.png');
     await cdp.click('[data-auth-action="save-profile"]');
     await cdp.waitFor(
@@ -777,5 +776,5 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     await cdp.click('[data-auth-action="close-community-members"]');
 
     assert.deepEqual(cdp.consoleErrors, [], `Unexpected console errors: ${cdp.consoleErrors.join('; ')}`);
-  });
+  }, 120_000);
 });

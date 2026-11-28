@@ -119,27 +119,25 @@ export function CommunityMembers({
                           size={36}
                           backgroundColor={colors.surfaceContainerLow}
                         />
-                        <View
-                          style={{ flex: 1 }}
-                          accessible
-                          accessibilityLabel={label}
-                        >
-                          <Text
-                            style={[
-                              buzzTypography.titleSmall,
-                              { color: colors.onSurface },
-                            ]}
-                          >
-                            {m.user.name}
-                          </Text>
-                          <Text
-                            style={[
-                              buzzTypography.caption,
-                              { color: colors.onSurfaceVariant },
-                            ]}
-                          >
-                            {displayLabel(m.role)}
-                          </Text>
+                        <View style={{ flex: 1 }}>
+                          <View accessible accessibilityLabel={label}>
+                            <Text
+                              style={[
+                                buzzTypography.titleSmall,
+                                { color: colors.onSurface },
+                              ]}
+                            >
+                              {m.user.name}
+                            </Text>
+                            <Text
+                              style={[
+                                buzzTypography.caption,
+                                { color: colors.onSurfaceVariant },
+                              ]}
+                            >
+                              {displayLabel(m.role)}
+                            </Text>
+                          </View>
                           <ProfileStatusLabel status={status} />
                         </View>
                         {editable && (

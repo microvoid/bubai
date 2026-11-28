@@ -127,7 +127,16 @@ export function channelApi(authRequired = false) {
     websocket: {
       open(socket) { sockets.add(socket); connections++; },
       close(socket) { sockets.delete(socket); },
-      message() {},
+      message(socket, raw) {
+        const event = JSON.parse(String(raw));
+        if (event.type !== 'message.send') return;
+        const { messageId, channelId, content, threadId } = event.payload;
+        const row: ChatMessage = {
+          id: messageId, channelId, content, threadId, senderId: viewer.id, senderRole: 'human', createdAt: Date.now(),
+        };
+        data.get(channelId)?.push(row);
+        socket.send(JSON.stringify({ type: 'message.created', payload: row }));
+      },
     },
   });
   return {
@@ -197,6 +206,7 @@ export async function openBrowser(apiOrigin: string) {
     rmSync(portFile, { force: true });
     chrome = spawn(executable!, [
       '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run', '--remote-debugging-port=0',
+      '--use-mock-keychain', '--password-store=basic',
       '--disable-dev-shm-usage', '--user-data-dir=' + profile, '--window-size=1440,900', 'about:blank',
     ], { stdio: 'ignore' });
     port = Number(await until('Chrome debugging port', () => existsSync(portFile) && Number(readFileSync(portFile, 'utf8').split('\n')[0])));

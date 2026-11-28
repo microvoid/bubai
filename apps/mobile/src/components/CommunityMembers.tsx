@@ -60,7 +60,9 @@ export function CommunityMembers({
     <View>
       {!initiallyExpanded && (
         <Pressable
+          testID="community-members-toggle"
           accessibilityRole="button"
+          accessibilityLabel={expanded ? '收起社区成员' : '社区成员与邀请'}
           accessibilityState={{ expanded }}
           onPress={() => setExpanded(!expanded)}
           style={styles.row}

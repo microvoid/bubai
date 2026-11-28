@@ -1,6 +1,10 @@
 appId: com.bubai.app.dev
 name: 03 · Register and verify the delivered account email
 ---
+- launchApp
+- extendedWaitUntil:
+    visible: "发送验证码"
+    timeout: 30000
 - runScript:
     file: ../../../../tests/native/parity-account.js
     env:
@@ -12,10 +16,13 @@ name: 03 · Register and verify the delivered account email
 - tapOn:
     id: auth-name
 - inputText: "Tour Registration"
+- scrollUntilVisible:
+    element: "注册"
+    centerElement: true
 - tapOn:
     id: auth-password
 - inputText: "${TEST_PASSWORD}"
-- pressKey: Enter
+- tapOn: "注册"
 - tapOn:
     text: "以后|Not Now"
     optional: true

@@ -143,6 +143,7 @@ export default function ConnectScreen() {
     try {
       if (step === 'signup') {
         if (!(await signUpWithPassword(email, password, name))) {
+          setPassword('');
           setStep('email');
           setError('请查收验证邮件，验证后登录。');
           return;
@@ -339,6 +340,7 @@ export default function ConnectScreen() {
                 <Pressable
                   onPress={() => {
                     setError(null);
+                    setPassword('');
                     setStep('password');
                   }}
                   style={styles.linkBtn}

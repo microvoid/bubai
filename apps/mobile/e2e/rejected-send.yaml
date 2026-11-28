@@ -1,23 +1,56 @@
 appId: com.bubai.app.dev
 ---
-- runFlow: ../../../tests/native/open-workspace.yaml
-- assertVisible:
-    id: channel-row-general
+- runScript:
+    file: ../../../tests/native/session-mode.js
+    env:
+      TARGET: "${FAULT_SERVER}"
+      MODE: normal
+- runFlow:
+    file: ../../../tests/native/open-workspace.yaml
+    env:
+      OPEN_SERVER: "${FAULT_SERVER}"
 - runFlow:
     file: ../../../tests/native/open-app-link.yaml
     env:
       LINK: "bubai://channel/${ARCHIVED_CHANNEL}"
+- assertVisible: "该频道已归档，仅可查看。"
+- assertNotVisible:
+    id: message-input
+# Archive a live room after the device queues a send but before the server receives it.
+- runScript:
+    file: ../../../tests/native/rejected-delivery.js
+    env:
+      STAGE: create
+- runFlow:
+    file: ../../../tests/native/open-app-link.yaml
+    env:
+      LINK: "bubai://channel/${output.rejectionChannel}"
+- assertVisible:
+    id: message-input
+- runScript:
+    file: ../../../tests/native/session-mode.js
+    env:
+      TARGET: "${FAULT_SERVER}"
+      MODE: hold-send
 - tapOn:
     id: message-input
-- eraseText
 - inputText: "Keep rejected draft"
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - hideKeyboard
 - tapOn:
     id: send-message
-- assertVisible: "This channel is archived."
-- tapOn: "OK|好|确定"
-- assertVisible: "Keep rejected draft"
+- runScript:
+    file: ../../../tests/native/rejected-delivery.js
+    env:
+      STAGE: archive
+- runScript:
+    file: ../../../tests/native/session-mode.js
+    env:
+      TARGET: "${FAULT_SERVER}"
+      MODE: normal
+- extendedWaitUntil:
+    visible: "发送失败 · 点击重试"
+    timeout: 20000
+- assertVisible: ".*Keep rejected draft.*"
+- runScript:
+    file: ../../../tests/native/rejected-delivery.js
+    env:
+      STAGE: restore

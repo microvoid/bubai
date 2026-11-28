@@ -47,8 +47,14 @@ appId: com.bubai.app.dev
       TARGET: "${FAULT_SERVER}"
       MODE: normal
 - extendedWaitUntil:
-    visible: "发送失败 · 点击重试"
+    visible: 'This channel is archived\.|发送失败 · 点击重试'
     timeout: 20000
+- runFlow:
+    when:
+      visible: 'This channel is archived\.'
+    commands:
+      - tapOn: "OK|好|确定"
+- assertVisible: "发送失败 · 点击重试"
 - assertVisible: ".*Keep rejected draft.*"
 - runScript:
     file: ../../../tests/native/rejected-delivery.js

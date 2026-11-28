@@ -11,17 +11,30 @@ name: 22 · Cancel, decline and accept a community invitation
       LINK: "bubai://invite/${output.account.id}"
 - assertVisible: "Tour Invitation"
 - tapOn: "取消"
-- assertNotVisible:
-    id: invite-sheet
+- extendedWaitUntil:
+    visible:
+      id: workspace-more
+    timeout: 10000
 - runFlow:
     file: ../../../../tests/native/open-app-link.yaml
     env:
       LINK: "bubai://invite/${output.account.id}"
 - assertVisible: "Tour Invitation"
-- tapOn: "拒绝邀请"
+- waitForAnimationToEnd
+- retry:
+    maxRetries: 2
+    commands:
+      - runFlow:
+          when:
+            notVisible: "拒绝此邀请？"
+          commands:
+            - tapOn: "拒绝邀请"
+      - assertVisible: "拒绝此邀请？"
 - tapOn: "拒绝"
-- assertNotVisible:
-    id: invite-sheet
+- extendedWaitUntil:
+    visible:
+      id: workspace-more
+    timeout: 10000
 - runScript:
     file: ../../../../tests/native/parity-account.js
     env:

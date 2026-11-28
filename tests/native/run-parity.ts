@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, copyFileSync, rmSync, openSync, closeSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, copyFileSync, rmSync, writeFileSync, openSync, closeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -24,7 +24,7 @@ const manifest = process.env.NATIVE_PARITY_EXISTING_ENV || join(temp, 'fixture.j
 const maestro = process.env.MAESTRO_BIN || 'maestro';
 const adb = process.env.ADB || 'adb';
 const reverses: string[] = [];
-const mediaName = 'Bubai-QA-icon.png';
+const mediaName = platform === 'ios' ? 'Bubai-QA-icon.png' : 'Bubai-Solo-Note.txt';
 let deviceMediaAdded = false;
 let fixture: ReturnType<typeof Bun.spawn> | undefined;
 let test: ReturnType<typeof Bun.spawn> | undefined;
@@ -63,7 +63,8 @@ try {
   }
   const values: Record<string, string> = JSON.parse(readFileSync(manifest, 'utf8'));
   const photo = join(temp, mediaName);
-  copyFileSync(join(root, 'apps/mobile/assets/icon.png'), photo);
+  if (platform === 'ios') copyFileSync(join(root, 'apps/mobile/assets/icon.png'), photo);
+  else writeFileSync(photo, 'Please review this first-message attachment.\n');
   const metroPort = process.env.NATIVE_METRO_PORT || '8081';
   if (platform === 'ios') {
     previousMetro = spawnSync('xcrun', [...simulator, 'read', 'com.bubai.app.dev', 'RCT_jsLocation'], { encoding: 'utf8' }).stdout.trim();

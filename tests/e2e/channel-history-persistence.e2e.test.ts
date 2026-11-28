@@ -37,7 +37,31 @@ const anchor = (page: CdpSession) => page.eval<{ id: string; y: number } | undef
   const first = Array.from(view.querySelectorAll('[data-message-id]')).find(el => el.getBoundingClientRect().bottom > top);
   if (first) return { id: first.dataset.messageId, y: first.getBoundingClientRect().top - top };
 })()`);
-const navigate = (page: CdpSession, url: string) => page.send('Page.navigate', { url });
+
+async function waitForDocument(page: CdpSession, predicate: string) {
+  await until('new document ready', async () => {
+    try {
+      return await page.eval<boolean>(`document.readyState !== 'loading' && (${predicate})`);
+    } catch (error) {
+      // Chrome can tear down the previous realm while this read-only check is in flight.
+      if (error instanceof Error && /^(Inspected target navigated or closed|Execution context was destroyed\.?|Cannot find context with specified id)$/.test(error.message)) return false;
+      throw error;
+    }
+  }, 30000);
+}
+
+async function navigate(page: CdpSession, url: string) {
+  const { errorText } = await page.send('Page.navigate', { url });
+  if (errorText) throw new Error(errorText);
+  // Channel selection can update the hash as soon as the target document opens.
+  await waitForDocument(page, 'location.href.split("#")[0] === ' + JSON.stringify(url.split('#')[0]));
+}
+
+async function reload(page: CdpSession) {
+  await page.eval('window.beforeHistoryReload = true');
+  await page.send('Page.reload');
+  await waitForDocument(page, 'window.beforeHistoryReload !== true');
+}
 
 // Visit each virtualized row and the seam between separately retained pages.
 const scanHistory = (page: CdpSession) => page.eval<{ contents: Record<string, string>; gap: boolean }>(`(async () => {
@@ -59,12 +83,6 @@ const scanHistory = (page: CdpSession) => page.eval<{ contents: Record<string, s
   return { contents, gap };
 })()`);
 
-async function reload(page: CdpSession) {
-  await page.eval('window.beforeHistoryReload = true');
-  await page.send('Page.reload');
-  await until('new document after reload', () => page.eval('window.beforeHistoryReload !== true'));
-}
-
 describe('Persistent web channel history', () => {
   const api = channelApi(true);
   let browser: Awaited<ReturnType<typeof openBrowser>>;
@@ -72,7 +90,7 @@ describe('Persistent web channel history', () => {
   afterAll(async () => { api.close(); await browser?.close(); });
   beforeEach(async () => {
     await navigate(browser.page, 'about:blank');
-    await until('blank document', () => browser.page.eval('location.href === "about:blank"'));
+    assert.equal(await browser.page.eval('location.href'), 'about:blank');
     api.reset();
     api.seed('general', 4);
     api.seed('design', 65);
@@ -264,8 +282,16 @@ describe('Persistent web channel history', () => {
   }, 60000);
 
   it('keeps network history usable when the browser refuses cache writes', async () => {
+    const releaseHistory = api.delay('design');
     const { identifier } = await browser.page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
       window.failedCacheWrites = 0;
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (...args) {
+        if (this.transaction.db.name === 'bubai-channel-history' && this.name === 'channels') {
+          this.transaction.addEventListener('complete', () => { window.historyStoreReady = true; }, { once: true });
+        }
+        return get.apply(this, args);
+      };
       const put = IDBObjectStore.prototype.put;
       IDBObjectStore.prototype.put = function (...args) {
         if (this.transaction.db.name === 'bubai-channel-history') {
@@ -276,13 +302,22 @@ describe('Persistent web channel history', () => {
       };
     ` });
     try {
-      await open('design');
+      // Exercise a write failure after a successful read, even on a cold Chrome profile.
+      await navigate(browser.page, browser.url + '#channel=design');
+      await until('initial design history request', () => api.requests.some(r => r.channel === 'design'), 30000);
+      await until('history cache read completed', () => browser.page.eval('window.historyStoreReady === true'));
+      releaseHistory();
+      await until('online history in design', () => has(browser.page, row('design-65')));
+      await until('connected socket', () => api.connected);
       await until('a simulated quota failure', () => browser.page.eval('window.failedCacheWrites > 0'));
       api.push('message.created', message('design', 66));
       await until('live update after quota failure', () => has(browser.page, row('design-66')));
       await reload(browser.page);
       await until('online history after reloading with a full disk', () => has(browser.page, row('design-65')));
-    } finally { await browser.page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }); }
+    } finally {
+      releaseHistory();
+      await browser.page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    }
   }, 45000);
 
   it('loads and switches channels when the browser disables IndexedDB', async () => {

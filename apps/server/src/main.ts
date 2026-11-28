@@ -2058,7 +2058,11 @@ app.get('/api/search', async (c) => {
       organizationId: channels.organizationId,
     })
     .from(channels)
-    .where(and(channelAccessCondition(userId), channelId ? eq(channels.id, channelId) : undefined));
+    .where(and(channelAccessCondition(userId), channelId ? eq(channels.id, channelId) : undefined,
+      sql`(NOT ${channels.archived} OR ${channels.createdByUserId} = ${userId} OR EXISTS (
+        SELECT 1 FROM ${channelMembers} WHERE ${channelMembers.channelId} = ${channels.id}
+          AND ${channelMembers.userId} = ${userId}))`,
+    ));
   const allowed = searchChannels.filter(
     (channel) => channelBelongsToOrg(channel, organizationId),
   );

@@ -31,11 +31,9 @@ appId: com.bubai.app.dev
     env:
       EMAIL: roster-owner@example.test
 - scrollUntilVisible:
-    element:
-      id: community-members-toggle
+    element: "社区成员与邀请.*"
     centerElement: true
-- tapOn:
-    id: community-members-toggle
+- tapOn: "社区成员与邀请.*"
 - scrollUntilVisible:
     element: "受邀人邮箱"
     centerElement: true
@@ -79,11 +77,9 @@ appId: com.bubai.app.dev
     env:
       EMAIL: roster-owner@example.test
 - scrollUntilVisible:
-    element:
-      id: community-members-toggle
+    element: "社区成员与邀请.*"
     centerElement: true
-- tapOn:
-    id: community-members-toggle
+- tapOn: "社区成员与邀请.*"
 - scrollUntilVisible:
     element: "Roster guest · 成员"
 - tapOn: "管理 Roster guest"

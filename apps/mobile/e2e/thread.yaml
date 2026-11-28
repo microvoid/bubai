@@ -18,7 +18,18 @@ appId: com.bubai.app.dev
       - hideKeyboard
 - tapOn:
     id: send-message
-- longPressOn: "${output.reply}.*"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 50%,40%
+          end: 50%,75%
+          duration: 350
+- scrollUntilVisible:
+    element: "${output.reply}"
+    centerElement: true
+- longPressOn: "${output.reply}"
 - tapOn:
     id: message-action-edit
 - tapOn:
@@ -33,7 +44,18 @@ appId: com.bubai.app.dev
       - hideKeyboard
 - tapOn:
     id: send-message
-- longPressOn: "${output.edit}.*"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 50%,40%
+          end: 50%,75%
+          duration: 350
+- scrollUntilVisible:
+    element: "${output.edit}"
+    centerElement: true
+- longPressOn: "${output.edit}"
 - tapOn:
     id: message-action-delete
 - tapOn: "删除"

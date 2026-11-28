@@ -225,18 +225,6 @@ interface WsClientData {
 
 const clients = new Set<ServerWebSocket<WsClientData>>();
 
-function broadcast(event: { type: string; payload: unknown }, targetOrgId?: string | null) {
-  const payload = JSON.stringify(event);
-  for (const ws of clients) {
-    if (targetOrgId) {
-      if (ws.data.organizationId !== targetOrgId) continue;
-    } else if (AUTH_REQUIRED && ws.data.organizationId) {
-      continue;
-    }
-    ws.send(payload);
-  }
-}
-
 type ChannelEvent = { type: string; payload: unknown };
 
 async function channelRecipients(channel: ChannelRow) {
@@ -348,19 +336,15 @@ function getConnectedOrgScopes(): Set<string | null> {
 }
 
 async function broadcastPresenceUpdated(targetOrgId?: string | null) {
-  if (targetOrgId !== undefined) {
-    const participants = await listParticipants(targetOrgId);
-    broadcast({ type: 'presence.updated', payload: { participants } }, targetOrgId);
-    return;
-  }
-  const scopes = getConnectedOrgScopes();
+  const scopes = targetOrgId === undefined ? getConnectedOrgScopes() : [targetOrgId];
   for (const orgId of scopes) {
     const participants = await listParticipants(orgId);
+    const memberIds = orgId ? new Set(participants.map(person => person.id)) : null;
     const payload = JSON.stringify({ type: 'presence.updated', payload: { participants } });
     for (const ws of clients) {
-      if ((ws.data.organizationId ?? null) === orgId) {
-        ws.send(payload);
-      }
+      if ((ws.data.organizationId ?? null) !== orgId || ws.readyState !== WebSocket.OPEN) continue;
+      if (memberIds && (!ws.data.userId || !memberIds.has(ws.data.userId))) continue;
+      ws.send(payload);
     }
   }
 }
@@ -2172,8 +2156,21 @@ app.post('/api/uploads', async (c) => {
   }
   const turnChannelId = c.get('uploadTurnChannelId');
   const channelId = turnChannelId ?? form.get('channelId');
+  const draftId = form.get('soloDraftId');
   let privateChannelId: string | null = null;
-  if (channelId) {
+  if (draftId !== null) {
+    const userId = c.get('authUserId');
+    const orgId = c.get('authOrgId');
+    if (!userId) return c.json({ error: 'Sign in to attach a Solo file' }, 401);
+    if (channelId || typeof draftId !== 'string' || !MESSAGE_ID_PATTERN.test(draftId)) {
+      return c.json({ error: 'Invalid Solo draft' }, 400);
+    }
+    if (!orgId || form.get('organizationId') !== orgId) return c.json({ error: 'The active community changed' }, 409);
+    if (!(await hasWorkspaceAccess(userId, orgId))) return c.json({ error: 'Community membership required' }, 403);
+    const [existing] = await db.select({ id: channels.id }).from(channels).where(eq(channels.id, draftId));
+    if (existing) return c.json({ error: 'This draft is no longer available' }, 409);
+    privateChannelId = draftId;
+  } else if (channelId) {
     if (typeof channelId !== 'string' || !MESSAGE_ID_PATTERN.test(channelId)) return c.json({ error: 'Invalid channel' }, 400);
     const [channel] = await db.select().from(channels).where(eq(channels.id, channelId)).limit(1);
     if (!channel || (!turnChannelId && (!channelBelongsToOrg(channel, c.get('authOrgId')) ||
@@ -2186,27 +2183,17 @@ app.post('/api/uploads', async (c) => {
   const storedName = `${id}-${safeName}`;
   const mimeType = file.type || 'application/octet-stream';
   const bytes = await file.arrayBuffer();
+  const fileInfo = { id, name: file.name, mimeType, size: file.size };
+  // Register access before writing the object. A failed database write must never
+  // leave private bytes available through the legacy unindexed download route.
+  await db.insert(uploads).values({
+    storedName, mimeType, privateChannelId,
+    organizationId: c.get('authOrgId'),
+    uploadedByUserId: c.get('authUserId'),
+    pendingAttachment: draftId ? { ...fileInfo, url: '/api/uploads/' + encodeURIComponent(storedName) } : null,
+  });
   const { url } = await uploadStorage.put(storedName, bytes, mimeType, Boolean(channelId && !privateChannelId));
-
-  await db
-    .insert(uploads)
-    .values({
-      storedName,
-      organizationId: c.get('authOrgId'),
-      uploadedByUserId: c.get('authUserId'),
-      privateChannelId,
-      mimeType,
-    })
-    .onConflictDoNothing();
-
-  const attachment: MessageAttachment = {
-    id,
-    name: file.name,
-    mimeType,
-    size: file.size,
-    url,
-  };
-  return c.json({ attachment }, 201);
+  return c.json({ attachment: { ...fileInfo, url } }, 201);
 });
 
 // A profile image follows its owner to the communities where the owner is a member.
@@ -2247,7 +2234,10 @@ app.get('/api/uploads/:filename', async (c) => {
   const authUserId = c.get('authUserId');
   let sharedAvatarType: string | undefined;
   const [meta] = await db.select().from(uploads).where(eq(uploads.storedName, filename)).limit(1);
-  if (meta?.privateChannelId) {
+  if (meta?.pendingAttachment) {
+    if (!authUserId || meta.uploadedByUserId !== authUserId || !authOrgId || meta.organizationId !== authOrgId ||
+        !(await hasWorkspaceAccess(authUserId, authOrgId))) return c.json({ error: 'Forbidden' }, 403);
+  } else if (meta?.privateChannelId) {
     if (c.get('uploadTurnChannelId') !== meta.privateChannelId) {
       const [channel] = await db.select().from(channels).where(eq(channels.id, meta.privateChannelId)).limit(1);
       const viewerId = getRequestUserId(c);
@@ -3952,6 +3942,10 @@ app.post('/api/agents/provision', async (c) => {
     }
   }
 
+  if (authOrgId && (!authUserId || !(await isOrgMember(authUserId, authOrgId)))) {
+    return c.json({ error: 'Community membership required' }, 403);
+  }
+
   // Validate requested channel BEFORE mutating DB so missing channel returns 404
   let targetChannel: typeof channels.$inferSelect | undefined;
   if (rawChannelId || rawChannelName) {
@@ -4454,13 +4448,7 @@ Bun.serve<WsClientData>({
           if (!ws.data.authenticated) {
             ws.data.userId = event.payload.userId;
           }
-          broadcast(
-            {
-              type: 'presence.updated',
-              payload: { participants: await listParticipants(ws.data.organizationId) },
-            },
-            ws.data.organizationId,
-          );
+          await broadcastPresenceUpdated(ws.data.organizationId ?? null);
           return;
         }
 

@@ -1,15 +1,25 @@
+import type { MessageAttachment } from '@buzz-botmux/chat-client';
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBubai } from '@/store/BubaiProvider';
 import { cached, saveSnapshot } from '@/store/localTimeline';
+import { pickAttachments, removeStaged, stagedUri, uploadStaged } from '@/services/pickAttachments';
+import type { StagedAttachment } from '@/store/reconcileTimeline';
 import { useSolo } from '@/store/useSolo';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { BuzzComposer } from './BuzzComposer';
 
-type Draft = { text: string; workspaceId?: string; agentId?: string; requestId?: string };
+type Draft = {
+  text: string;
+  workspaceId?: string;
+  agentId?: string;
+  requestId?: string;
+  staged?: StagedAttachment[];
+  uploaded?: MessageAttachment[];
+};
 type Choice = { id: string; name: string };
 
 export function SoloCreation({ kind, close, openChat }: {
@@ -30,9 +40,10 @@ export function SoloCreation({ kind, close, openChat }: {
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const mounted = useRef(true);
+  const upload = useRef<AbortController | null>(null);
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => { mounted.current = false; upload.current?.abort(); };
   }, []);
   const personal = kind === 'solo';
   const agentId = draft.agentId ?? (agents.length === 1 ? agents[0].id : undefined);
@@ -49,26 +60,70 @@ export function SoloCreation({ kind, close, openChat }: {
     Keyboard.dismiss();
     setPicker(which);
   }
+  async function addAttachments() {
+    if (busy.current || locked) return;
+    busy.current = true;
+    setSaving(true);
+    let picked: StagedAttachment[] = [];
+    try {
+      picked = await pickAttachments();
+      if (!mounted.current || !picked.length) return;
+      const staged = [...(draft.staged || []), ...picked];
+      if (staged.length > 16) throw new Error('每条消息最多可添加 16 个附件。');
+      edit({ staged });
+      picked = [];
+    } catch (error) {
+      if (mounted.current) setFailure(error instanceof Error ? error.message : String(error));
+    } finally {
+      busy.current = false;
+      if (mounted.current) setSaving(false);
+      void removeStaged(picked).catch(() => {});
+    }
+  }
+  function discard() {
+    const staged = draft.staged;
+    edit({ text: '', requestId: undefined, staged: undefined, uploaded: undefined });
+    void removeStaged(staged).catch(() => {});
+  }
   async function submit() {
-    if (busy.current || !client || !authToken || !activeOrgId || !draft.text.trim()) return;
+    const staged = draft.staged || [];
+    if (busy.current || !client || !authToken || !activeOrgId || (!draft.text.trim() && !(personal && staged.length))) return;
     if (personal && !agentId) { choose('agent'); return; }
     busy.current = true;
     setSaving(true);
     setFailure('');
     const requestId = draft.requestId ?? globalThis.expo.uuidv4();
+    const controller = new AbortController();
+    upload.current = controller;
     try {
-      const pending = { ...draft, requestId, agentId };
+      let pending = { ...draft, requestId, agentId };
       saveSnapshot(draftKey, pending);
       setDraft(pending);
       const scope = { id: requestId, organizationId: activeOrgId };
       if (personal) {
+        // Save each server-issued descriptor before the final send. A lost creation receipt
+        // can then replay the same chat ID with exactly the same attachment IDs.
+        const uploaded = [...(pending.uploaded || [])];
+        for (const file of staged.slice(uploaded.length)) {
+          const attachment = await uploadStaged(client, file, { soloDraftId: requestId, organizationId: activeOrgId }, controller.signal);
+          if (!mounted.current) return;
+          uploaded.push(attachment);
+          pending = { ...pending, uploaded: [...uploaded] };
+          saveSnapshot(draftKey, pending);
+          setDraft(pending);
+        }
+        if (!mounted.current) return;
         const { channel } = await client.createSoloChat({
           ...scope, workspaceId: draft.workspaceId || null, agentId: agentId!, content: draft.text.trim(),
+          ...(uploaded.length ? { attachments: uploaded } : {}),
         });
+        if (!mounted.current) return;
         saveSnapshot(draftKey, null);
-        if (mounted.current) openChat(channel.id);
+        void removeStaged(staged).catch(() => {});
+        openChat(channel.id);
       } else {
         const { workspace: created } = await client.createSoloWorkspace({ ...scope, name: draft.text.trim() });
+        if (!mounted.current) return;
         saveSnapshot(draftKey, null);
         const queryKey = ['solo', serverUrl, currentUserId, activeOrgId];
         queryClient.setQueryData<typeof directory.data>(queryKey, old =>
@@ -79,6 +134,7 @@ export function SoloCreation({ kind, close, openChat }: {
     } catch (error) {
       if (mounted.current) setFailure(error instanceof Error ? error.message : String(error));
     } finally {
+      upload.current = null;
       busy.current = false;
       if (mounted.current) setSaving(false);
     }
@@ -133,8 +189,23 @@ export function SoloCreation({ kind, close, openChat }: {
                 <View style={styles.center}>
                   <Text style={{ color: colors.onSurfaceVariant }}>{draft.requestId ? draft.text : '你想一起做点什么？'}</Text>
                 </View>
+                {!!draft.staged?.length && <ScrollView style={{ maxHeight: 160, flexGrow: 0 }} keyboardShouldPersistTaps="handled">
+                  {draft.staged.map(file => <View key={file.id} style={styles.file}>
+                    {file.mimeType.startsWith('image/') ? <Image source={{ uri: stagedUri(file.id) }}
+                      style={{ width: 32, height: 32, borderRadius: 4 }} /> : <Ionicons name="attach" size={18} color={colors.onSurfaceVariant} />}
+                    <Text numberOfLines={1} style={{ flex: 1, color: colors.onSurface }}>{file.name}</Text>
+                    {!locked && <Pressable accessibilityRole="button" accessibilityLabel={'移除附件 ' + file.name}
+                      style={styles.icon} onPress={() => {
+                        edit({ staged: draft.staged?.filter(item => item.id !== file.id) });
+                        void removeStaged([file]).catch(() => {});
+                      }}>
+                      <Ionicons name="close-circle" size={18} color={colors.onSurfaceVariant} />
+                    </Pressable>}
+                  </View>)}
+                </ScrollView>}
                 {!draft.requestId && <BuzzComposer value={draft.text} onChangeText={text => edit({ text })}
-                  onSend={() => void submit()} disabled={saving}
+                  onSend={() => void submit()} disabled={saving} onPickAttachment={() => void addAttachments()}
+                  uploading={saving} hasAttachments={Boolean(draft.staged?.length)}
                   placeholder={agent ? '发消息给 ' + agent.name : '选择智能体并发送消息'}
                   currentUserId={currentUserId} participants={participants.filter(p => p.id === currentUserId || p.id === agentId)} messages={[]} />}
               </> : <View style={styles.body}>
@@ -148,7 +219,7 @@ export function SoloCreation({ kind, close, openChat }: {
                 <Pressable testID="solo-retry" accessibilityRole="button" style={styles.icon} onPress={() => void submit()}>
                   <Text style={{ color: colors.onSurface }}>重试</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" style={styles.icon} onPress={() => edit({ text: '', requestId: undefined })}>
+                <Pressable accessibilityRole="button" style={styles.icon} onPress={discard}>
                   <Text style={{ color: colors.onSurfaceVariant }}>放弃此次请求</Text>
                 </Pressable>
               </View>)}
@@ -164,6 +235,7 @@ const styles = StyleSheet.create({
   icon: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
   body: { padding: 18, gap: 8 },
+  file: { paddingHorizontal: 16, minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8 },
   option: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: 8 },
   optionName: { flex: 1, fontSize: 16 },
   input: { minHeight: 46, fontSize: 16, borderRadius: 12, paddingHorizontal: 14 },

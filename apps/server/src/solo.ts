@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { authSchema } from '@bubai/auth';
-import { agentProfiles, and, asc, channelMembers, channels, eq, messages, soloWorkspaces, type ChatDb } from '@buzz-botmux/db';
+import { agentProfiles, and, asc, channelMembers, channels, eq, inArray, isNotNull, messages, soloWorkspaces, uploads, type ChatDb, type MessageAttachment } from '@buzz-botmux/db';
 
 type Scope = { organizationId: string; userId: string };
 type ChannelRow = typeof channels.$inferSelect;
@@ -89,9 +89,15 @@ export function soloRoutes(
   routes.post('/chats', async c => {
     const scope = c.get('soloScope');
     const body = await c.req.json().catch(() => null);
+    const files: unknown = body?.attachments ?? [];
+    if (!Array.isArray(files) || files.length > 16 || files.some(file => !file || !isId(file.id))) {
+      return c.json({ error: 'Invalid Solo attachments' }, 400);
+    }
+    const fileIds: string[] = files.map(file => file.id.toLowerCase());
+    if (new Set(fileIds).size !== fileIds.length) return c.json({ error: 'Duplicate Solo attachment' }, 400);
     if (!isId(body?.id) || (body.workspaceId != null && !isId(body.workspaceId)) ||
         typeof body.agentId !== 'string' || !body.agentId.trim() ||
-        typeof body.content !== 'string' || !body.content.trim()) {
+        typeof body.content !== 'string' || (!body.content.trim() && !fileIds.length)) {
       return c.json({ error: 'A chat ID, assistant, and first message are required' }, 400);
     }
     if (body.organizationId !== scope.organizationId) return c.json({ error: 'The active community changed' }, 409);
@@ -100,7 +106,7 @@ export function soloRoutes(
     const workspaceId = body.workspaceId?.toLowerCase() ?? null;
     const content = body.content.trim();
     // Matching the original intent remains possible after editing or deleting the first message.
-    const seedDigest = createHash('sha256').update(JSON.stringify([agentId, workspaceId, content])).digest('hex');
+    const seedDigest = createHash('sha256').update(JSON.stringify([agentId, workspaceId, content, ...fileIds])).digest('hex');
 
     try {
       const result = await db.transaction(async tx => {
@@ -127,10 +133,28 @@ export function soloRoutes(
           if (!workspace) throw new HTTPException(404, { message: 'Workspace unavailable' });
           await tx.update(channels).set({ soloWorkspaceId: workspaceId }).where(eq(channels.id, id));
         }
+        let attachments: MessageAttachment[] = [];
+        if (fileIds.length) {
+          const staged = await tx.select({ name: uploads.storedName, file: uploads.pendingAttachment }).from(uploads)
+            .where(and(eq(uploads.privateChannelId, id), eq(uploads.uploadedByUserId, scope.userId),
+              eq(uploads.organizationId, scope.organizationId), isNotNull(uploads.pendingAttachment))).for('update');
+          const byId = new Map(staged.map(row => [row.file!.id, row]));
+          const selected = fileIds.map(fileId => {
+            const row = byId.get(fileId);
+            if (!row) throw new HTTPException(404, { message: 'Draft attachment unavailable' });
+            return row;
+          });
+          attachments = selected.map(row => row.file!);
+          await tx.update(uploads).set({ pendingAttachment: null }).where(inArray(uploads.storedName, selected.map(row => row.name)));
+          if (!content) {
+            channel.soloTitle = startingTitle(attachments[0]!.name);
+            await tx.update(channels).set({ soloTitle: channel.soloTitle }).where(eq(channels.id, id));
+          }
+        }
         await tx.insert(channelMembers).values([
           { channelId: id, userId: scope.userId }, { channelId: id, agentId, autoReply: true },
         ]);
-        const [message] = await tx.insert(messages).values({ channelId: id, senderUserId: scope.userId, content }).returning();
+        const [message] = await tx.insert(messages).values({ channelId: id, senderUserId: scope.userId, content, attachments: attachments.length ? attachments : null }).returning();
         return { channel: { ...channel, soloWorkspaceId: workspaceId }, message };
       });
 

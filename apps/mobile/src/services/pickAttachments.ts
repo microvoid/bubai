@@ -10,7 +10,7 @@ function stagingDirectory() {
   return FileSystem.documentDirectory + 'bubai-outbox/';
 }
 
-function stagedUri(id: string) {
+export function stagedUri(id: string) {
   if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('无效的本地附件');
   return stagingDirectory() + id;
 }
@@ -19,13 +19,16 @@ export async function removeStaged(files: StagedAttachment[] = []) {
   await Promise.all(files.map(file => FileSystem.deleteAsync(stagedUri(file.id), { idempotent: true })));
 }
 
-export async function uploadStaged(client: BubaiClient, file: StagedAttachment, channelId: string) {
+export async function uploadStaged(client: BubaiClient, file: StagedAttachment,
+  target: string | { soloDraftId: string; organizationId: string }, signal?: AbortSignal) {
   const uri = stagedUri(file.id);
   if (!(await FileSystem.getInfoAsync(uri)).exists) throw new Error('本地附件已丢失，请重新选择文件');
+  const nativeFile = { uri, name: file.name, type: file.mimeType } as unknown as Blob;
+  if (typeof target !== 'string') return client.uploadSoloDraftFile(nativeFile, target, signal);
   const data = new FormData();
-  data.append('channelId', channelId);
-  data.append('file', { uri, name: file.name, type: file.mimeType } as unknown as Blob);
-  return client.uploadFile(data);
+  data.append('channelId', target);
+  data.append('file', nativeFile);
+  return client.uploadFile(data, { signal });
 }
 
 export async function pickAttachments() {

@@ -311,6 +311,8 @@ CREATE TABLE IF NOT EXISTS uploads (
 );
 -- Keep the file bound even if its message or its channel is later removed.
 ALTER TABLE uploads ADD COLUMN IF NOT EXISTS private_channel_id uuid;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS pending_attachment jsonb;
+CREATE INDEX IF NOT EXISTS uploads_pending_solo_idx ON uploads (private_channel_id) WHERE pending_attachment IS NOT NULL;
 CREATE OR REPLACE FUNCTION bind_private_attachments() RETURNS trigger AS $bind$
 BEGIN
   IF jsonb_typeof(NEW.attachments) = 'array' AND EXISTS (

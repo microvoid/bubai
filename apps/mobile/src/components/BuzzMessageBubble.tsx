@@ -143,6 +143,12 @@ export function BuzzMessageBubble({
   const imageAttachments = attachments.filter((a) => a.mimeType.startsWith('image/'));
   const audioAttachments = attachments.filter(a => a.mimeType.startsWith('audio/'));
   const fileAttachments = attachments.filter(a => !a.mimeType.startsWith('image/') && !a.mimeType.startsWith('audio/'));
+  const standaloneAttachment = !message.content && !message.card && !message.botmuxSessionId &&
+    !audioAttachments.length && Boolean(fileAttachments.length || imageAttachments.length);
+  const showActions = () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (!message.delivery) onLongPress(message);
+  };
 
 
 
@@ -225,11 +231,8 @@ export function BuzzMessageBubble({
           )}
 
           {/* Main Bubble */}
-          <Pressable
-            onLongPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              if (!message.delivery) onLongPress(message);
-            }}
+          {!standaloneAttachment && <Pressable
+            onLongPress={showActions}
             delayLongPress={260}
             style={({ pressed }) => [
               styles.bubble,
@@ -269,12 +272,7 @@ export function BuzzMessageBubble({
               </Pressable>
             )}
 
-          </Pressable>
-          {isOwn && !stackNext && !message.delivery && (
-            <Text accessibilityLabel={`已发送，${formatTime(message.createdAt)}`} style={[styles.ownTime,{color:colors.onSurfaceVariant}]}>
-              {formatTime(message.createdAt)}{message.updatedAt && message.updatedAt > message.createdAt + 1000 ? ' · 已编辑' : ''} ✓
-            </Text>
-          )}
+          </Pressable>}
           {message.delivery && <Pressable accessibilityRole="button" disabled={message.delivery!=='failed'}
             onPress={()=>onRetry?.(message)}>
             <Text style={{color:message.delivery==='failed'?colors.error:colors.onSurfaceVariant,fontSize:13}}>
@@ -297,6 +295,8 @@ export function BuzzMessageBubble({
               {imageAttachments.map((att) => (
                 <Pressable
                   key={att.id}
+                  accessibilityRole="button" accessibilityLabel={att.name}
+                  onLongPress={standaloneAttachment ? showActions : undefined} delayLongPress={260}
                   onPress={() => onOpenImage ? onOpenImage(att) : void openAttachment(serverBaseUrl, att, authToken).catch(error => Alert.alert('打开失败', String(error)))}
                   style={[styles.imageWrap, { borderColor: colors.outline }]}
                 >
@@ -315,6 +315,8 @@ export function BuzzMessageBubble({
             <Pressable
               onPress={() => void openAttachment(serverBaseUrl, att, authToken).catch(error => Alert.alert('打开失败', String(error)))}
               key={att.id}
+              accessibilityRole="button" accessibilityLabel={att.name}
+              onLongPress={standaloneAttachment ? showActions : undefined} delayLongPress={260}
               style={[
                 styles.fileChip,
                 { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline },
@@ -322,7 +324,7 @@ export function BuzzMessageBubble({
             >
               <Ionicons name="document-outline" size={14} color={colors.onSurfaceVariant} />
               <Text
-                style={[buzzTypography.caption, { color: colors.onSurface, flex: 1 }]}
+                style={[buzzTypography.caption, { color: colors.onSurface, flexShrink: 1 }]}
                 numberOfLines={1}
               >
                 {att.name}
@@ -330,6 +332,11 @@ export function BuzzMessageBubble({
             </Pressable>
           ))}
 
+          {isOwn && !stackNext && !message.delivery && (
+            <Text accessibilityLabel={`已发送，${formatTime(message.createdAt)}`} style={[styles.ownTime,{color:colors.onSurfaceVariant}]}>
+              {formatTime(message.createdAt)}{message.updatedAt && message.updatedAt > message.createdAt + 1000 ? ' · 已编辑' : ''} ✓
+            </Text>
+          )}
           {/* Reactions */}
           {message.reactions && message.reactions.length > 0 && (
             <View style={[styles.reactionsRow, isOwn && styles.reactionsOwn]}>

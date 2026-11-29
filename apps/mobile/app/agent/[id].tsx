@@ -1,3 +1,4 @@
+import { useCopyFeedback } from '@/components/CopyFeedback';
 import { Ionicons } from '@expo/vector-icons';
 import { buzzTypography } from '@buzz-botmux/design-tokens';
 import { useQuery } from '@tanstack/react-query';
@@ -6,7 +7,6 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Clipboard,
   Pressable,
   StyleSheet,
   Text,
@@ -40,7 +40,7 @@ export default function AgentProfile() {
     activeOrgId,
   } = useBubai();
   const [opening, setOpening] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const copy = useCopyFeedback();
   const details = useQuery({
     queryKey: ['agent-profile', serverUrl, activeOrgId, currentUserId, id],
     queryFn: async () =>
@@ -131,22 +131,20 @@ export default function AgentProfile() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="复制智能体 ID"
-              onPress={() => {
-                Clipboard.setString(agent.id);
-                setCopied(true);
-              }}
+              testID="agent-copy-id"
+              onPress={() => copy(agent.id, '已复制智能体 ID')}
               style={[
                 styles.tile,
                 { backgroundColor: colors.surfaceContainerHigh },
               ]}
             >
               <Ionicons
-                name={copied ? 'checkmark' : 'copy-outline'}
+                name="copy-outline"
                 size={23}
                 color={colors.onSurface}
               />
               <Text style={[buzzTypography.label, { color: colors.onSurface }]}>
-                {copied ? '已复制' : '复制 ID'}
+                复制 ID
               </Text>
             </Pressable>
           </View>

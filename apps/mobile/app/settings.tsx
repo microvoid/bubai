@@ -1,3 +1,4 @@
+import { useCopyFeedback } from '@/components/CopyFeedback';
 import { buzzAccentChoices, buzzTypography } from '@buzz-botmux/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
@@ -6,7 +7,6 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { type ReactNode, useRef, useState } from 'react';
 import {
   Alert,
-  Clipboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -130,7 +130,7 @@ export default function SettingsScreen() {
   } = useBubai();
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const copy = useCopyFeedback();
   const [communityName, setCommunityName] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const push = useQuery({
@@ -215,12 +215,10 @@ export default function SettingsScreen() {
         <Group>
           {authUser && <Row label={authUser.email} value="当前账号" />}
           <Row
-            label={copied ? '已复制账号 ID' : '复制账号 ID'}
+            label="复制账号 ID"
+            testID="profile-copy-id"
             icon="copy-outline"
-            onPress={() => {
-              Clipboard.setString(currentUserId);
-              setCopied(true);
-            }}
+            onPress={() => copy(currentUserId, '已复制账号 ID')}
           />
         </Group>
         {authUser && (

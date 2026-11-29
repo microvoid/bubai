@@ -1,0 +1,123 @@
+import * as Haptics from 'expo-haptics';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  AccessibilityInfo, Clipboard, Easing, Platform, StyleSheet, Text, View,
+  useColorScheme, useWindowDimensions,
+} from 'react-native';
+import { FullWindowOverlay } from 'react-native-screens';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
+import { islandFrame, toastContour, toastSurface } from '../services/islandGeometry';
+
+const CopyContext = createContext<((value: string, message: string) => void) | null>(null);
+const enter = Easing.bezier(0.2, 1.1, 0.4, 1);
+
+export function useCopyFeedback() {
+  const copy = useContext(CopyContext);
+  if (!copy) throw new Error('CopyFeedbackProvider is missing');
+  return copy;
+}
+
+export function CopyFeedbackProvider({ children }: { children: React.ReactNode }) {
+  const [notice, setNotice] = useState<{ id: number; message: string } | null>(null);
+  const serial = useRef(0);
+  const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
+  const [screenReader, setScreenReader] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    const reader = AccessibilityInfo.addEventListener('screenReaderChanged', setScreenReader);
+    void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (active) setReduceMotion(value); });
+    void AccessibilityInfo.isScreenReaderEnabled().then(value => { if (active) setScreenReader(value); });
+    return () => { active = false; motion.remove(); reader.remove(); };
+  }, []);
+  const copy = useCallback((value: string, message: string) => {
+    Clipboard.setString(value);
+    setNotice({ id: ++serial.current, message });
+    AccessibilityInfo.announceForAccessibility(message);
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  }, []);
+  const dismiss = useCallback(() => setNotice(null), []);
+  const feedback = notice && reduceMotion !== null && (
+    <CopyToast key={notice.id} message={notice.message} reduceMotion={reduceMotion} screenReader={screenReader} dismiss={dismiss} />
+  );
+  return (
+    <CopyContext.Provider value={copy}>
+      {children}
+      {feedback && (Platform.OS === 'ios' && !screenReader ? <FullWindowOverlay>{feedback}</FullWindowOverlay> : feedback)}
+    </CopyContext.Provider>
+  );
+}
+
+function CopyToast({ message, reduceMotion, screenReader, dismiss }: {
+  message: string; reduceMotion: boolean; screenReader: boolean; dismiss: () => void;
+}) {
+  const { width, height } = useWindowDimensions();
+  const { top } = useSafeAreaInsets();
+  const dark = useColorScheme() === 'dark';
+  const frame = reduceMotion ? null : islandFrame({ width, height, topInset: top, iosPhone: Platform.OS === 'ios' && !Platform.isPad });
+  const morph = frame !== null;
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [motion, setMotion] = useState({ value: 0, exiting: false });
+  const ready = size.width > 0 && size.height > 0;
+  useEffect(() => {
+    if (!ready) return;
+    let tick = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const hold = screenReader ? 6000 : 3000;
+    function animate(exiting: boolean) {
+      const start = performance.now();
+      const duration = (exiting ? 240 : 280) / (morph ? 0.75 : 1);
+      function step() {
+        const elapsed = Math.min(1, (performance.now() - start) / duration);
+        setMotion({ value: exiting ? 1 - elapsed : elapsed, exiting });
+        if (elapsed < 1) tick = requestAnimationFrame(step);
+        else if (exiting) dismiss();
+        else timer = setTimeout(() => animate(true), hold);
+      }
+      step();
+    }
+    if (reduceMotion) {
+      setMotion({ value: 1, exiting: false });
+      timer = setTimeout(dismiss, hold);
+    } else animate(false);
+    return () => { cancelAnimationFrame(tick); clearTimeout(timer); };
+  }, [ready, morph, reduceMotion, screenReader, dismiss]);
+
+  const { value, exiting } = motion;
+  const travel = exiting ? 1 - (1 - value) ** 2 : enter(value);
+  const reveal = exiting ? value ** 3 : 1 - (1 - value) ** 3;
+  const targetTop = top + 8;
+  const surface = frame && toastSurface(frame, size.width, size.height, targetTop, travel, reveal);
+  const toastTop = surface ? surface.toast.centerY - size.height / 2 : targetTop - (targetTop + size.height) * (1 - travel);
+  const textOpacity = exiting ? value * value : morph ? Math.max(0, Math.min(1, (value - 0.25) / 0.55)) : 1;
+  const drawing = surface && surface.blend > 0.001;
+  const background = morph ? '#000' : dark ? '#303034' : '#303033';
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill} accessible={false}>
+      {drawing && ready && (
+        <Svg width={width} height={Math.ceil(targetTop + size.height + 24)} style={styles.canvas}>
+          <Path d={toastContour(surface, width / 2)} fill="#000" />
+        </Svg>
+      )}
+      <View style={[styles.line, { top: toastTop }]} testID={morph ? 'copy-toast-island' : 'copy-toast-standard'}>
+        <View
+          testID="copy-toast"
+          onLayout={({ nativeEvent: { layout } }) =>
+            setSize(old => old.width === layout.width && old.height === layout.height ? old : { width: layout.width, height: layout.height })
+          }
+          style={[styles.capsule, { backgroundColor: drawing || !ready || (morph && value === 0) ? 'transparent' : background }]}
+        >
+          <Text style={[styles.text, { opacity: ready ? textOpacity : 0 }]}>{message}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  canvas: { position: 'absolute', left: 0, top: 0 },
+  line: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
+  capsule: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: 999, maxWidth: '100%' },
+  text: { fontSize: 14, lineHeight: 20, fontWeight: '600', textAlign: 'center', color: '#fff' },
+});

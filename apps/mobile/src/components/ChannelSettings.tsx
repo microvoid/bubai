@@ -1,12 +1,11 @@
+import { useCopyFeedback } from './CopyFeedback';
 import { Ionicons } from '@expo/vector-icons';
 import { buzzTypography } from '@buzz-botmux/design-tokens';
 import { groupDmLabel, type Channel, type ChannelMemberRow, type ChatMessage, type Participant } from '@buzz-botmux/chat-client';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigation, useFocusEffect, useRouter } from 'expo-router';
 import {
-  AccessibilityInfo,
   Alert,
-  Clipboard,
   KeyboardAvoidingView,
   BackHandler,
   Platform,
@@ -152,6 +151,7 @@ export function ChannelSettings({
 }: ChannelSettingsProps) {
   const { client, currentUserId: userId, participants, sidebarGroups, refreshBootstrap } = useBubai();
   const { colors } = useBuzzTheme();
+  const copy = useCopyFeedback();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -244,10 +244,6 @@ export function ChannelSettings({
       },
       operation === 'remove' ? closePanel : undefined,
     );
-  };
-  const copy = (value: string) => {
-    Clipboard.setString(value);
-    AccessibilityInfo.announceForAccessibility('已复制');
   };
   if (!client) return null;
   const star = () => void update(() => client.placeChannel(id, { userId, starred: !channel.starred }));
@@ -417,8 +413,8 @@ export function ChannelSettings({
               }
               onPress={() => setPanel('pins')}
             />
-            <Action icon="copy-outline" label="复制频道名称" onPress={() => copy(channel.name)} />
-            <Action icon="keypad-outline" label="复制频道 ID" onPress={() => copy(id)} />
+            <Action icon="copy-outline" label="复制频道名称" onPress={() => copy(channel.name, '已复制频道名称')} />
+            <Action icon="keypad-outline" label="复制频道 ID" onPress={() => copy(id, '已复制频道 ID')} />
           </Card>
           <Card>
             {regular && (

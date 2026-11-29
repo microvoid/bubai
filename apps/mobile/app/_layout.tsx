@@ -1,3 +1,4 @@
+import { CopyFeedbackProvider } from '@/components/CopyFeedback';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts } from 'expo-font';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -145,7 +146,9 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <BuzzThemeProvider>
           <BubaiProvider>
-            <RootNavigator />
+            <CopyFeedbackProvider>
+              <RootNavigator />
+            </CopyFeedbackProvider>
           </BubaiProvider>
         </BuzzThemeProvider>
       </QueryClientProvider>

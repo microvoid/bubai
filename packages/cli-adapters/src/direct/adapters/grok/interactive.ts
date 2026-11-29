@@ -2,10 +2,12 @@ import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { normalizeProgressSnapshot, type AgentProgressStep } from '../../../progress/index.js';
 import { attachmentInstructions } from '../../attachments.js';
+import { grokRuntimeArgs } from './index.js';
+import type { DirectRuntimeOptions } from '../../options.js';
 import type { CliProgress, GrokSessionHooks } from '../../types.js';
 
-export function grokInteractiveArgs(): string[] {
-  return ['--sandbox', 'workspace', '--permission-mode', 'acceptEdits', 'agent', '--no-leader', 'stdio'];
+export function grokInteractiveArgs(runtime?: DirectRuntimeOptions): string[] {
+  return ['--sandbox', 'workspace', '--permission-mode', 'acceptEdits', 'agent', ...grokRuntimeArgs(runtime), '--no-leader', 'stdio'];
 }
 
 export class GrokSessionNotFoundError extends Error {}
@@ -16,6 +18,7 @@ interface InteractiveTurn extends GrokSessionHooks {
   cwd: string;
   prompt: string;
   session?: string;
+  runtime?: DirectRuntimeOptions;
   signal: AbortSignal;
   progress: CliProgress;
 }
@@ -53,7 +56,15 @@ export async function runGrokInteractive(turn: InteractiveTurn) {
   let sessionId = turn.session;
   let lastRejection: string | undefined;
   let content = '';
-  let stage: 'initialize' | 'open' | 'prompt' = 'initialize';
+  let stage: 'initialize' | 'open' | 'configure' | 'prompt' = 'initialize';
+  let expectedId = 1;
+  // Loading a session can restore older choices. ACP can also silently choose a
+  // default at startup. Check its actual selections before sending the prompt.
+  const settings = [
+    { configId: 'model', value: turn.runtime?.model },
+    { configId: 'reasoning_effort', value: turn.runtime?.reasoningEffort },
+  ].filter(setting => setting.value !== undefined);
+  let settingIndex = 0;
   let permissionQueue = Promise.resolve();
 
   // Requests are serialized because a BubAI turn has one active approval card. The
@@ -111,11 +122,14 @@ export async function runGrokInteractive(turn: InteractiveTurn) {
         }
         continue;
       }
-      const expectedId = stage === 'initialize' ? 1 : stage === 'open' ? 2 : 3;
       if (packet.id !== expectedId) continue;
       if (packet.error) {
         if (stage === 'open' && turn.session && packet.error.data?.code === 'FS_NOT_FOUND') {
           throw new GrokSessionNotFoundError('Grok session not found: ' + turn.session);
+        }
+        if (stage === 'configure') {
+          const { configId, value } = settings[settingIndex];
+          throw new Error(`Grok rejected ${configId}=${value}: ${packet.error.message || 'configuration failed'}`);
         }
         throw new Error(packet.error.message || 'Grok request failed');
       }
@@ -123,18 +137,33 @@ export async function runGrokInteractive(turn: InteractiveTurn) {
         if (packet.result?.protocolVersion !== 1) throw new Error('Grok does not support ACP version 1');
         stage = 'open';
         send({
-          id: 2, method: sessionId ? 'session/load' : 'session/new',
+          id: ++expectedId, method: sessionId ? 'session/load' : 'session/new',
           params: {
             ...(sessionId ? { sessionId } : {}), cwd: turn.cwd, mcpServers: [],
             _meta: { rules: attachmentInstructions, yoloMode: false, autoMode: false },
           },
         });
-      } else if (stage === 'open') {
-        sessionId ??= packet.result?.sessionId;
-        if (typeof sessionId !== 'string' || !sessionId.trim()) throw new Error('Grok did not open a session');
-        turn.onSession?.(sessionId);
-        stage = 'prompt';
-        send({ id: 3, method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text: turn.prompt }] } });
+      } else if (stage === 'open' || stage === 'configure') {
+        if (stage === 'open') {
+          sessionId ??= packet.result?.sessionId;
+          if (typeof sessionId !== 'string' || !sessionId.trim()) throw new Error('Grok did not open a session');
+          turn.onSession?.(sessionId);
+        }
+        const options = Array.isArray(packet.result?.configOptions) ? packet.result.configOptions : [];
+        const selected = (key: string) => options.find((opt: { id?: string }) => opt?.id === key)?.currentValue;
+        if (stage === 'configure' && selected(settings[settingIndex].configId) !== settings[settingIndex].value) {
+          throw new Error(`Grok did not apply ${settings[settingIndex].configId}=${settings[settingIndex].value}`);
+        }
+        while (settingIndex < settings.length && selected(settings[settingIndex].configId) === settings[settingIndex].value) {
+          settingIndex++;
+        }
+        if (settingIndex < settings.length) {
+          stage = 'configure';
+          send({ id: ++expectedId, method: 'session/set_config_option', params: { sessionId, ...settings[settingIndex] } });
+        } else {
+          stage = 'prompt';
+          send({ id: ++expectedId, method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text: turn.prompt }] } });
+        }
       } else {
         const reason = packet.result?.stopReason;
         if (reason === 'cancelled' && lastRejection) throw new Error(`已拒绝 Grok 工具 ${lastRejection} 的本次执行。`);

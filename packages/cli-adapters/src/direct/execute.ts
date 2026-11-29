@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { normalizeProgressSnapshot, type AgentProgressStep } from '../progress/index.js';
 import type { CliAgent, CliExecutionOptions, CliProgress } from './types.js';
+import { validateDirectRuntime } from './options.js';
 import type { CliFiles } from './attachments.js';
 import { claude } from './adapters/claude.js';
 import { codex } from './adapters/codex.js';
@@ -12,6 +13,7 @@ import { GrokSessionNotFoundError, grokInteractiveArgs, runGrokInteractive } fro
 export { initialCliInstructions, type CliFiles } from './attachments.js';
 export { claude, codex, createGrokAdapter };
 export { superviseDirectCli } from './worker.js';
+export { directRuntimeValues, isDirectEnvKey, isDirectLocalEnvKey, validateDirectRuntime, type DirectRuntimeOptions } from './options.js';
 export { supportedCliIds } from './types.js';
 export type {
   CliAdapter, CliAgent, CliExecutionOptions, CliId, CliProgress, GrokPermissionRequest,
@@ -38,9 +40,10 @@ export async function executeCli(
   options: CliExecutionOptions = {},
 ) {
   signal.throwIfAborted();
+  validateDirectRuntime(agent.cliId, agent.runtime);
   const adapter = agent.cliId === 'grok' ? createGrokAdapter() : { claude, codex }[agent.cliId];
   const interactive = supportsPermissionRequests(agent);
-  const args = interactive ? grokInteractiveArgs() : adapter.args(agent.permissionMode, session);
+  const args = interactive ? grokInteractiveArgs(agent.runtime) : adapter.args(agent.permissionMode, session, agent.runtime);
   const workerCommand = options.workerCommand ?? [
     fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker-entry.ts' : './worker-entry.js', import.meta.url)),
   ];
@@ -50,15 +53,21 @@ export async function executeCli(
     env.BUBAI_OUTPUT_DIR = files.output;
     env.BUBAI_INPUT_FILES = JSON.stringify(files.inputs);
   }
+  const cliEnv = agent.runtime?.env;
+  const withEnv = cliEnv && Object.keys(cliEnv).length > 0;
   const child = spawn(
     process.execPath,
-    [...workerCommand, agent.cliId, agent.executable ?? agent.cliId, ...args],
+    [...workerCommand, ...(withEnv ? ['--with-env'] : []), agent.cliId, agent.executable ?? agent.cliId, ...args],
     {
       cwd: agent.workingDir,
       env,
       stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
     },
   );
+  if (withEnv) {
+    // Keep per-bot values out of argv and out of the Node supervisor's own environment.
+    child.send({ runtimeEnv: cliEnv }, error => { if (error && child.connected) child.disconnect(); });
+  }
   const exit = new Promise<number | null>((resolve, reject) => {
     child.once('error', reject);
     // stdout is drained below. Node may omit 'close' after the parent disconnects IPC.
@@ -82,7 +91,7 @@ export async function executeCli(
     if (interactive) {
       try {
         return await runGrokInteractive({
-          stdin: child.stdin!, stdout: child.stdout!, cwd: agent.workingDir, prompt, session, signal, progress,
+          stdin: child.stdin!, stdout: child.stdout!, cwd: agent.workingDir, prompt, session, signal, progress, runtime: agent.runtime,
           requestPermission: options.requestPermission ?? (async () => false),
           onSession: options.onSession,
         });
@@ -95,7 +104,7 @@ export async function executeCli(
     child.stdin!.end(prompt);
     for await (const line of createInterface({ input: child.stdout!, crlfDelay: Infinity })) {
       if (!line.trim()) continue;
-      const event = adapter.parse(JSON.parse(line));
+      const event = adapter.parse(JSON.parse(line), agent.runtime);
       if (event.session) sessionId = event.session;
       if (event.result !== undefined) result = event.result;
       if (event.error) error = event.error;

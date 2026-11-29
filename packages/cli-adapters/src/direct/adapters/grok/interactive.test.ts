@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { PassThrough } from 'node:stream';
 import { createInterface } from 'node:readline';
-import { GrokSessionNotFoundError, runGrokInteractive } from './interactive.js';
+import type { DirectRuntimeOptions } from '../../options.js';
+import { GrokSessionNotFoundError, grokInteractiveArgs, runGrokInteractive } from './interactive.js';
 
 const toolCall = {
   toolCallId: 'tool-1', title: 'Run the probe', kind: 'execute',
@@ -12,7 +13,7 @@ const options = [
   { kind: 'reject_once', optionId: 'no' }, { kind: 'reject_always', optionId: 'never' },
 ];
 
-function fixture(approved: boolean | ((signal: AbortSignal) => Promise<boolean>), session?: string) {
+function fixture(approved: boolean | ((signal: AbortSignal) => Promise<boolean>), session?: string, runtime?: DirectRuntimeOptions) {
   const stdin = new PassThrough(), stdout = new PassThrough();
   const inbound = createInterface({ input: stdin })[Symbol.asyncIterator]();
   const next = async () => JSON.parse((await inbound.next()).value!);
@@ -24,7 +25,7 @@ function fixture(approved: boolean | ((signal: AbortSignal) => Promise<boolean>)
   const requests: unknown[] = [], steps: string[] = [], sessions: string[] = [];
   const controller = new AbortController();
   const run = runGrokInteractive({
-    stdin, stdout, cwd: '/tmp/project', prompt: 'Run the probe', session, signal: controller.signal,
+    stdin, stdout, cwd: '/tmp/project', prompt: 'Run the probe', session, runtime, signal: controller.signal,
     onSession: id => { sessions.push(id); },
     progress: async ({ steps: list }) => { steps.push(list[0]!.status); },
     requestPermission: async (details, signal) => {
@@ -51,6 +52,47 @@ function fixture(approved: boolean | ((signal: AbortSignal) => Promise<boolean>)
 }
 
 describe('Grok ACP', () => {
+  test('applies and verifies configured model and effort before prompting a new or restored session', async () => {
+    const runtime = { model: 'grok-4.6', reasoningEffort: 'high' };
+    expect(grokInteractiveArgs(runtime)).toEqual([
+      '--sandbox', 'workspace', '--permission-mode', 'acceptEdits', 'agent',
+      '--model', 'grok-4.6', '--reasoning-effort', 'high', '--no-leader', 'stdio',
+    ]);
+    for (const session of [undefined, 'session']) {
+      const f = fixture(true, session, runtime);
+      const init = await f.next();
+      f.send({ id: init.id, result: { protocolVersion: 1 } });
+      const open = await f.next();
+      expect(open.method).toBe(session ? 'session/load' : 'session/new');
+      const options = [{ id: 'model', currentValue: 'grok-4.7' }, { id: 'reasoning_effort', currentValue: 'low' }];
+      f.send({ id: open.id, result: { sessionId: 'session', configOptions: options } });
+      for (const [index, value] of [runtime.model, runtime.reasoningEffort].entries()) {
+        const set = await f.next();
+        expect(set.method).toBe('session/set_config_option');
+        expect(set.params).toEqual({ sessionId: 'session', configId: options[index].id, value });
+        options[index].currentValue = value;
+        f.send({ id: set.id, result: { configOptions: options } });
+      }
+      const prompt = await f.next();
+      expect(prompt.method).toBe('session/prompt');
+      f.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } });
+      f.send({ id: prompt.id, result: { stopReason: 'end_turn' } });
+      expect((await f.run).content).toBe('ok');
+    }
+  });
+
+  test('does not prompt with a silently substituted model', async () => {
+    const f = fixture(true, 'session', { model: 'unknown-model' });
+    const init = await f.next();
+    f.send({ id: init.id, result: { protocolVersion: 1 } });
+    const open = await f.next();
+    f.send({ id: open.id, result: {} });
+    const set = await f.next();
+    expect(set.params.configId).toBe('model');
+    f.send({ id: set.id, result: { configOptions: [{ id: 'model', currentValue: 'fallback' }] } });
+    await expect(f.run).rejects.toThrow('Grok did not apply model=unknown-model');
+  });
+
   test('loads history silently, reports progress and approves only this exact call', async () => {
     const f = fixture(true, 'session');
     const turn = await f.init();

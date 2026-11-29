@@ -10,7 +10,7 @@ const toolKinds: Record<string, AgentProgressStepKind> = {
 };
 
 export const claude: CliAdapter = {
-  args(permission, session) {
+  args(permission, session, runtime) {
     const perms =
       permission === 'read-only'
         ? ['--permission-mode', 'plan', '--tools', 'Read,Glob,Grep', '--strict-mcp-config']
@@ -23,6 +23,8 @@ export const claude: CliAdapter = {
       'stream-json',
       '--verbose',
       ...perms,
+      ...(runtime?.model ? ['--model', runtime.model] : []),
+      ...(runtime?.reasoningEffort ? ['--effort', runtime.reasoningEffort] : []),
       ...(session ? ['--resume', session] : []),
     ];
   },

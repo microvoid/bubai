@@ -11,7 +11,7 @@ export function turnAbortSignal(signal: AbortSignal, deadline?: number): AbortSi
   return AbortSignal.any([signal, AbortSignal.timeout(remaining)]);
 }
 
-export type LocalAgentDescriptor = BotGatewayAgentDescriptor;
+export type LocalAgentDescriptor = BotGatewayAgentDescriptor & { systemPrompt?: string };
 export type GatewayOptions = {
   stateDir: string;
   limiter?: TurnLimiter;

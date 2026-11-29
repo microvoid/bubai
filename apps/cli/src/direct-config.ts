@@ -1,4 +1,6 @@
 import { supportedCliIds, type PermissionMode } from '@bubx/cli-adapters';
+import { validateDirectRuntime } from '@bubx/cli-adapters/direct';
+import { resolveDirectPreset, runtimeOverrides } from './direct-preset';
 import { findExecutable } from '@bubx/agent/process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,36 +30,56 @@ export function configuredAgents(selection?: string[]) {
         throw new Error(`Invalid permission mode for ${agent.name}`);
       if (!path.isAbsolute(agent.workingDir) || !fs.statSync(agent.workingDir).isDirectory())
         throw new Error(`Invalid working directory for ${agent.name}`);
+      validateDirectRuntime(agent.cliId, agent.runtime);
       return { ...agent, permissionMode, executable };
     });
 }
 
-export function configureAgents(flags: Flags) {
-  const agents = loadCliConfig().localAgents ?? [];
+export function configureAgents(flags: Flags, warnings: string[] = []) {
+  const config = loadCliConfig();
+  const agents = config.localAgents ?? [];
+  if (flags.cwd !== undefined && typeof flags.cwd !== 'string') throw new Error('Expected a directory after --cwd');
   const workingDir = fs.realpathSync(path.resolve(String(flags.cwd ?? '.')));
   if (!fs.statSync(workingDir).isDirectory()) throw new Error('Expected a working directory');
-  const permission = flags.permission;
+  const preset = flags.preset === undefined ? undefined : resolveDirectPreset(flags, warnings);
+  const permission = preset?.permissionMode ?? flags.permission;
   if (
     permission !== undefined &&
     !['workspace-write', 'read-only', 'full-access'].includes(String(permission))
   )
     throw new Error('Unknown permission mode');
   const selected: DirectCliAgentConfig[] = [];
-  for (const item of new Set(String(flags.cli ?? '').split(','))) {
+  const cliIds = preset ? [preset.cliId] : new Set(String(flags.cli ?? '').split(','));
+  for (const item of cliIds) {
     const cliId = supportedCliIds.find((id) => id === item.trim());
     const executable = cliId && findExecutable(cliId);
     if (!cliId || !executable)
       throw new Error(`Expected an installed CLI (${supportedCliIds.join(', ')}), got "${item}"`);
+    const name = preset?.name ?? flags.name;
     const existing = agents.find(
-      (a) => a.cliId === cliId && a.workingDir === workingDir && (!flags.name || a.name === flags.name),
+      (a) => a.cliId === cliId && a.workingDir === workingDir && (!name || a.name === name),
     );
+    // Presets supply a name even when --name is omitted: a reviewer and a developer
+    // can use the same CLI in the same directory without sharing an identity.
+    const runtime = preset ? preset.runtime : { ...existing?.runtime, ...runtimeOverrides(flags) };
+    validateDirectRuntime(cliId, runtime);
+    const profile = preset ? { ...preset.agent } : existing?.agent;
+    if (preset && profile) {
+      // Keep a clear instruction across an offline add, daemon restart or retry.
+      // An omitted field on a fresh local preset is still owned by the server.
+      for (const field of ['description', 'systemPrompt'] as const) {
+        if (profile[field] === undefined && existing?.agent?.[field] !== undefined) profile[field] = '';
+      }
+    }
     const agent: DirectCliAgentConfig = {
       externalId: existing?.externalId ?? `direct-${cliId}-${randomUUID()}`,
       cliId,
       executable,
       workingDir,
-      name: String(flags.name || existing?.name || `${cliId} (${os.hostname()})`),
+      name: String(name || existing?.name || `${cliId} (${os.hostname()})`),
       permissionMode: (permission || existing?.permissionMode || 'workspace-write') as PermissionMode,
+      ...(runtime && Object.keys(runtime).length && { runtime }),
+      ...(profile && Object.keys(profile).length && { agent: profile }),
     };
     if (existing) agents[agents.indexOf(existing)] = agent;
     else agents.push(agent);

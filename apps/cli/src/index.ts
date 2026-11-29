@@ -9,6 +9,7 @@ import { activateOnDaemon, daemonRequest, runDaemon, startDaemon } from './daemo
 import { activateLegacyAgents, combinedBridgeStatus, stopBridges } from './legacy-activation';
 import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, selectRuntime, type RuntimeMode } from './direct-config';
+import { effectiveDirectSettings } from './direct-preset';
 import { startRuntime } from './runtime';
 import { superviseDirectCli, supportedCliIds } from '@bubx/cli-adapters';
 import { listCommunities, resolveAndActivateCommunity } from './community';
@@ -77,6 +78,8 @@ Usage:
   bub agent add --profile default|dreamina|libtv
   bub agent wrap --bin <executable> --skill <SKILL.md> --name <name> [--cwd <directory>] [--timeout-ms <ms>]
   bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>]
+  bub agent add --preset <codex-review|codex-dev|file.json> [--name <name>] [--cwd <dir>] [--permission read-only|workspace-write]
+                [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--json]
   bub agent remove <externalId|name>
   bub stop
   bub status [--server <url>] [--token <token>] [--json]
@@ -247,7 +250,18 @@ async function prepareBridgeStart(flags: ParsedArgs['flags'], args: string[], fo
 }
 
 async function addAgents(flags: ParsedArgs['flags']) {
-  const saved = flags.profile ? configurePiAgent(flags, false) : configureAgents(flags);
+  const warnings: string[] = [];
+  if (flags.profile && ['preset', 'model', 'reasoning-effort', 'service-tier'].some(key => flags[key] !== undefined))
+    throw new Error('--profile selects a Pi agent. Use a separate agent add for Direct settings.');
+  if (flags.preset !== undefined) {
+    const options = ['preset', 'cli', 'cwd', 'name', 'permission', 'model', 'reasoning-effort', 'service-tier', 'json',
+      'server', 'token', 'bot-token', 'botmux', 'botmux-token', 'community', 'channel', 'auto-reply', 'concurrency', 'turn-timeout-ms'];
+    const unknown = Object.keys(flags).find(key => !options.includes(key));
+    if (unknown) throw new Error('Unknown Direct preset option --' + unknown.split('=')[0]);
+  }
+  const saved = flags.profile ? configurePiAgent(flags, false) : configureAgents(flags, warnings);
+  const hasDirectSettings = Array.isArray(saved) && (flags.preset !== undefined || saved.some(agent => agent.runtime || agent.agent));
+  for (const warning of warnings) console.error('Warning: ' + warning);
   const ids = (Array.isArray(saved) ? saved : [saved]).map(agent => agent.externalId);
   try {
     // --cli identifies what to add. Forwarding it to start would force Direct-only mode.
@@ -266,6 +280,8 @@ async function addAgents(flags: ParsedArgs['flags']) {
       running = await daemonRequest();
     }
     if (!running) throw new Error('The local bridge is no longer running.');
+    if (hasDirectSettings && !running.supportsDirectPresets)
+      throw new Error('Restart the bridge with the updated bub CLI (bub stop && bub start) to apply Direct presets.');
     if (running.supportsActivation) {
       await activateOnDaemon(ids);
     } else {
@@ -276,7 +292,10 @@ async function addAgents(flags: ParsedArgs['flags']) {
     throw new Error('Agent configuration saved, but activation failed: ' + (error instanceof Error ? error.message : String(error)));
   }
   if (!flags.json) console.error('Agent online: ' + (Array.isArray(saved) ? saved : [saved]).map(agent => agent.name).join(', '));
-  console.log(JSON.stringify(saved, null, 2));
+  const output = Array.isArray(saved) && hasDirectSettings
+    ? { agents: saved.map(effectiveDirectSettings), warnings }
+    : saved;
+  console.log(JSON.stringify(output, null, 2));
 }
 
 async function main() {
@@ -294,6 +313,8 @@ async function main() {
     return;
   }
 
+  if (flags.preset !== undefined && !(cmd === 'agent' && sub === 'add'))
+    throw new Error('Use --preset with bub agent add');
   if (cmd === 'config' && sub === 'set') {
     const serverUrl = getStringFlag(flags, 'server');
     const token = getStringFlag(flags, 'token');

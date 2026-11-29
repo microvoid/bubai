@@ -1,5 +1,7 @@
 import type { AgentProgressSnapshot, AgentProgressStep } from '../progress/index.js';
 
+import type { DirectRuntimeOptions } from './options.js';
+
 export const supportedCliIds = ['claude', 'codex', 'grok'] as const;
 export type CliId = (typeof supportedCliIds)[number];
 export type PermissionMode = 'read-only' | 'workspace-write' | 'full-access';
@@ -9,6 +11,8 @@ export interface CliAgent {
   executable?: string;
   workingDir: string;
   permissionMode: PermissionMode;
+  runtime?: DirectRuntimeOptions;
+  agent?: { description?: string; systemPrompt?: string; skills?: string[] };
 }
 
 export type CliProgress = (snapshot: AgentProgressSnapshot) => void | Promise<void>;
@@ -31,6 +35,6 @@ export interface StreamEvent {
   steps?: Partial<AgentProgressStep>[];
 }
 export interface CliAdapter {
-  args(permission: PermissionMode, session?: string): string[];
-  parse(record: Record<string, any>): StreamEvent;
+  args(permission: PermissionMode, session?: string, runtime?: DirectRuntimeOptions): string[];
+  parse(record: Record<string, any>, runtime?: DirectRuntimeOptions): StreamEvent;
 }

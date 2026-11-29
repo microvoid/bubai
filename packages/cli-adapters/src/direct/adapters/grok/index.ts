@@ -1,8 +1,16 @@
 import { attachmentInstructions } from '../../attachments.js';
 import { parseMessageStream } from '../claude.js';
+import type { DirectRuntimeOptions } from '../../options.js';
 import type { CliAdapter } from '../../types.js';
 
-const args: CliAdapter['args'] = (permission, session) => {
+export function grokRuntimeArgs(runtime?: DirectRuntimeOptions): string[] {
+  return [
+    ...(runtime?.model ? ['--model', runtime.model] : []),
+    ...(runtime?.reasoningEffort ? ['--reasoning-effort', runtime.reasoningEffort] : []),
+  ];
+}
+
+const args: CliAdapter['args'] = (permission, session, runtime) => {
   const perms = {
     'read-only': ['--sandbox', 'read-only', '--permission-mode', 'plan'],
     'workspace-write': ['--sandbox', 'workspace', '--permission-mode', 'acceptEdits'],
@@ -12,6 +20,7 @@ const args: CliAdapter['args'] = (permission, session) => {
     '--output-format', 'streaming-messages-json',
     '--rules', attachmentInstructions,
     ...perms[permission],
+    ...grokRuntimeArgs(runtime),
     ...(session ? ['--resume', session] : []),
     '-p',
   ];

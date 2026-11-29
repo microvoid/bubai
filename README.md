@@ -48,6 +48,45 @@ bub agent add --cli grok --name "Local Grok" --cwd "$PWD"
 `bub status` 显示服务地址和 Agent 在线数量，`bub status --json` 输出完整详情。
 `bub bridge botmux` 会在连接中断后自动重连。进程退出后，用相同的配置目录、BubAI 地址和 Botmux 地址启动即可接续已收到的任务，并将结果填回原消息。恢复未确认的派单需要 Botmux 支持触发请求去重。
 
+### Direct Agent 预设
+
+`codex-review` 创建只读评审 Agent，`codex-dev` 创建可写工作区的开发 Agent。两者各有自己的名称和角色，可以在同一个仓库并存。相同名称、CLI 和工作目录再次执行时会更新原 Agent，保留它的 ID。
+
+```bash
+bub agent add --preset codex-review --cwd .
+bub agent add --preset codex-dev --cwd . --model gpt-6.2-astra --reasoning-effort high
+botmux preset export <bot> --out ./review.botmux-preset.json
+bub agent add --preset ./review.botmux-preset.json --cwd . --permission read-only
+```
+
+也可以用本地 JSON 文件组合配置。例如：
+
+```json
+{
+  "schemaVersion": 2,
+  "name": "codex-reviewer",
+  "cli": "codex",
+  "runtime": {
+    "model": "gpt-6.2-astra",
+    "reasoningEffort": "high",
+    "serviceTier": "default",
+    "env": { "TZ": "Asia/Shanghai" }
+  },
+  "agent": {
+    "systemPrompt": "检查改动，把发现的问题和文件位置列出来。",
+    "description": "代码评审",
+    "skills": ["code-review"]
+  },
+  "workspace": { "permission": "read-only", "worktree": false }
+}
+```
+
+- 命令行参数优先，其次使用文件里的值。工作目录来自 `--cwd`，默认当前目录；预设未指定权限时默认为只读。模型或推理强度留空时沿用本机 CLI 的默认值。
+- 兼容 Botmux v1 的 `cliId`、`sourceName`、`model`、`teamRole` 和 `capability`。`claude-code` 映射为 Claude，`codex-app` 映射为本地 `codex exec`。AGY 走 Botmux。`--profile` 继续用于 Pi。
+- 可用 `--model`、`--reasoning-effort`、`--service-tier` 覆盖运行参数。服务档位仅 Codex 支持，各模型可用的档位和推理强度取决于本机 CLI 及其服务端。导入预设中其他 CLI 的已知设置时会列出未生效项；显式指定不支持的参数会报错。
+- 分享文件只接收语言环境和时区。可信的本机 `~/.bubai/config.json` 可在该 Agent 的 `runtime.env` 设置普通应用变量、服务商地址及凭证（例如 `ANTHROPIC_BASE_URL`、`OPENAI_API_KEY`），只传给这个 Agent 的 CLI 进程。桥接令牌、进程加载器和启动控制变量保留给宿主。有效配置摘要只显示变量名。
+- 技能名称会作为提示交给 CLI，技能需已安装。未支持的字段（含自动 worktree）会显示在警告中。独立工作目录可用 `--cwd` 选择。
+
 ## Docker Compose 部署
 
 1. 按 `.env.example` 配置 `PUBLIC_URL`、`DATABASE_URL` 和 `BETTER_AUTH_SECRET`。生产环境默认要求登录，验证码通过 [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/get-started/send-emails/) 发出。在 Cloudflare 启用发件域名后，配置 `CLOUDFLARE_ACCOUNT_ID`、有 `Email Sending: Edit` 权限的 `CLOUDFLARE_EMAIL_API_TOKEN`，以及该域名下的 `EMAIL_FROM`。向任意收件人发信需要 Workers Paid。

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { BubaiClient } from '../../packages/chat-client/src/index.ts';
-import { startBotmuxBridge } from '../../apps/cli/src/bridge-botmux.ts';
+import { startBotmuxBridge } from '../../packages/cli-adapters/src/botmux/index.ts';
 
 const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
 const CLI_ENTRY = path.resolve(import.meta.dir, '../../apps/cli/src/index.ts');
@@ -430,6 +430,7 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
     const sdk = new BubaiClient({ baseUrl: serverUrl, token: user.token });
     const { channel } = await sdk.createChannel({ name: 'bridge-timeout-room' });
     const options = {
+      stateDir: tmpConfigDir,
       serverUrl,
       token: user.token,
       botmuxEndpoint: fakeBotmuxUrl,

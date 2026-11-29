@@ -4,7 +4,7 @@ import type {
   BotmuxPendingAsk,
   BotmuxSession,
   DashboardAskAnswerRequest,
-} from '@buzz-botmux/botmux-client';
+} from '@bubx/cli-adapters/botmux/client';
 import type {
   AgentAdapterType,
   AgentRegistrationInput,

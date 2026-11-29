@@ -43,18 +43,20 @@ import {
 } from '@buzz-botmux/db';
 import {
   describeBotmuxTurnFailure,
-  finalizeProgressSnapshot,
   formatLegacyBotmuxTurnFailure,
   isIdleLocalAntigravitySession,
   isLocalBotmuxEndpoint,
-  normalizeProgressSnapshot,
-  progressSnapshotEquals,
-  readTurnProgress,
-  type AgentProgressSnapshot,
   type BotmuxSession,
   type BuzzTurnContext,
   type DashboardAskAnswerRequest,
-} from '@buzz-botmux/botmux-client';
+} from '@bubx/cli-adapters/botmux/client';
+import { readTurnProgress } from '@bubx/cli-adapters/botmux/progress';
+import {
+  finalizeProgressSnapshot,
+  normalizeProgressSnapshot,
+  progressSnapshotEquals,
+  type AgentProgressSnapshot,
+} from '@bubx/cli-adapters/progress';
 import { readAntigravityTurnOutcome } from './antigravity-result';
 import {
   buildProxiedTerminalUrl,

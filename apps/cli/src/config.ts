@@ -1,28 +1,13 @@
-import type { CliAgent } from '@bubx/cli-adapters';
-import { resolveModel, type PiAgentConfig, type PiModelConfig } from '@bubx/agent/config';
-export type { CliId, PermissionMode } from '@bubx/cli-adapters';
-export type { PiAgentConfig, PiModelConfig } from '@bubx/agent/config';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { resolveModel, type PiAgentConfig, type PiModelConfig } from '@bubx/agent/config';
+import { writeJson } from '@bubx/cli-adapters/bridge';
+import type { DirectCliAgentConfig } from '@bubx/cli-adapters/direct';
 
-import { randomUUID } from 'node:crypto';
-
-export interface DirectCliAgentConfig extends CliAgent {
-  externalId: string;
-  name: string;
-}
-
-export function writeJson(file: string, value: unknown) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = file + '.' + randomUUID();
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600, flag: 'wx' });
-    fs.renameSync(tmp, file);
-  } finally {
-    fs.rmSync(tmp, { force: true });
-  }
-}
+export { writeJson };
+export type { DirectCliAgentConfig, PiAgentConfig, PiModelConfig };
+export type { CliId, PermissionMode } from '@bubx/cli-adapters';
 
 export function resolvePiModel(config = loadCliConfig(), env = process.env) {
   return resolveModel(config, env);

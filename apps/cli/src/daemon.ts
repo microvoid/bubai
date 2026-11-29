@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { getConfigPath } from './config';
 import { startRuntime } from './runtime';
 import type { RuntimeMode } from './direct-config';
-import { type BotmuxBridgeOptions } from './bridge-botmux';
+import { type BotmuxBridgeOptions } from '@bubx/cli-adapters/botmux';
 
 export type Status = { supportsActivation?: boolean; legacyOwnerPid?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
 

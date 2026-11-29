@@ -1,1 +1,1 @@
-export { readAntigravityTurnOutcome } from '@buzz-botmux/botmux-client';
+export { readAntigravityTurnOutcome } from '@bubx/cli-adapters/botmux/client';

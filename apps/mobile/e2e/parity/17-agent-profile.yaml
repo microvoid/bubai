@@ -45,11 +45,26 @@ appId: com.bubai.app.dev
     visible:
       id: "message-input"
     timeout: 20000
-- tapOn:
-    id: "message-input"
-- inputText: "Agent profile message"
+- waitForAnimationToEnd
+- evalScript: ${output.agentMessage = "Agent profile message " + Date.now()}
+# The iOS dev client's clipboard warning can consume the first tap without exposing
+# an accessibility element. Verify the draft before trying to send.
+- retry:
+    maxRetries: 1
+    commands:
+      - tapOn:
+          id: "message-input"
+      - eraseText
+      - inputText: "${output.agentMessage}"
+      - assertVisible: "${output.agentMessage}"
+- assertVisible:
+    id: "send-message"
+    enabled: true
 - tapOn:
     id: "send-message"
+- extendedWaitUntil:
+    visible: ".*${output.agentMessage}.*"
+    timeout: 20000
 - extendedWaitUntil:
     visible: ".*Your review was received.*"
     timeout: 20000

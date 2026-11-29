@@ -1,3 +1,4 @@
+import { supportedCliIds, type PermissionMode } from '@bubx/cli-adapters';
 import { findExecutable } from '@bubx/agent/process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,13 +9,10 @@ import {
   loadCliConfig,
   resolvePiModel,
   saveCliConfig,
-  type CliId,
   type DirectCliAgentConfig,
-  type PermissionMode,
 } from './config';
 
 type Flags = Record<string, string | boolean>;
-const supported: CliId[] = ['claude', 'codex', 'grok'];
 export type RuntimeMode = 'botmux' | 'direct' | 'hybrid' | 'pi';
 
 export function configuredAgents(selection?: string[]) {
@@ -24,7 +22,7 @@ export function configuredAgents(selection?: string[]) {
     .map((agent) => {
       const permissionMode = agent.permissionMode ?? 'workspace-write';
       const executable = (agent.executable && findExecutable(agent.executable)) || findExecutable(agent.cliId);
-      if (!supported.includes(agent.cliId) || !executable)
+      if (!supportedCliIds.includes(agent.cliId) || !executable)
         throw new Error(`Install ${agent.cliId} or remove local agent ${agent.externalId}`);
       if (!['read-only', 'workspace-write', 'full-access'].includes(permissionMode))
         throw new Error(`Invalid permission mode for ${agent.name}`);
@@ -46,10 +44,10 @@ export function configureAgents(flags: Flags) {
     throw new Error('Unknown permission mode');
   const selected: DirectCliAgentConfig[] = [];
   for (const item of new Set(String(flags.cli ?? '').split(','))) {
-    const cliId = supported.find((id) => id === item.trim());
+    const cliId = supportedCliIds.find((id) => id === item.trim());
     const executable = cliId && findExecutable(cliId);
     if (!cliId || !executable)
-      throw new Error(`Expected an installed claude, codex or grok CLI, got "${item}"`);
+      throw new Error(`Expected an installed CLI (${supportedCliIds.join(', ')}), got "${item}"`);
     const existing = agents.find(
       (a) => a.cliId === cliId && a.workingDir === workingDir && (!flags.name || a.name === flags.name),
     );
@@ -105,12 +103,12 @@ export async function selectRuntime(
       .catch(() => false);
     if (
       reachable &&
-      (configured || !hasPi || !interactive || !supported.some((id) => findExecutable(id)))
+      (configured || !hasPi || !interactive || !supportedCliIds.some((id) => findExecutable(id)))
     )
       return { mode: configured ? 'hybrid' : 'botmux' };
   }
   if (!configured) {
-    const available = supported.filter((id) => findExecutable(id));
+    const available = supportedCliIds.filter((id) => findExecutable(id));
     if (mode === 'auto' && !interactive && hasPi) {
       resolvePiModel();
       return { mode: 'pi' };
@@ -121,7 +119,7 @@ export async function selectRuntime(
     }
     if (!available.length)
       throw new Error(
-        'No local runtime available. Start Botmux or install and sign in to Claude Code, Codex or Grok.',
+        `No local runtime available. Start Botmux or install and sign in to a local CLI (${supportedCliIds.join(', ')}).`,
       );
     if (!interactive)
       throw new Error(`Choose a local CLI: bub start --cli ${available.join(',')} --cwd <directory>`);

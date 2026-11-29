@@ -33,6 +33,7 @@
     "@types/bun": "^1.2.15",
     "esbuild": "0.28.2",
     "typescript": "^5.8.2",
-    "@bubx/agent": "workspace:*"
+    "@bubx/agent": "workspace:*",
+    "@bubx/cli-adapters": "workspace:*"
   }
 }

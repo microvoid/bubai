@@ -5,8 +5,6 @@ import path from 'node:path';
 import type { BotTurnRequestedEvent, BubaiClient } from '@buzz-botmux/chat-client';
 
 const MAX_BYTES = 64 * 1024 * 1024;
-export const attachmentInstructions =
-  'For greetings and requests you can answer from the conversation, reply directly without using tools. Only when returning a file attachment, write the file to $BUBAI_OUTPUT_DIR.';
 export type LocalArtifact = { path: string; name?: string; mimeType?: string };
 export type TurnFiles = { root: string; inputs: string[]; output: string; artifacts: LocalArtifact[] };
 

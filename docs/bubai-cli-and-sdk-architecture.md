@@ -79,6 +79,8 @@ flowchart LR
 
 ## 3. BubaiCLI（`apps/cli`）命令设计
 
+直连模式通过工作区包 `@bubx/cli-adapters`（`packages/cli-adapters`）运行 Claude Code、Codex 和 Grok。包入口 `executeCli` 接收提示词、可选会话 ID 和进度回调，返回最终回复和会话 ID。`apps/cli` 负责保存账号与会话、连接频道和转发权限确认。发布 `bub` 时会把适配器一起打进 CLI。
+
 | 命令 | 说明 |
 | :--- | :--- |
 | `bubai config set --server <url> [--token <token>]` | 保存 BubAI Server 地址与凭证到 `~/.bubai/config.json` |

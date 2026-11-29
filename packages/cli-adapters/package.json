@@ -1,0 +1,32 @@
+{
+  "name": "@bubx/cli-adapters",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Direct CLI adapters for Claude Code, Codex, and Grok",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "bun": "./src/index.ts",
+      "module": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts src/worker-entry.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist",
+    "test": "bun test src",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bubx/agent": "workspace:*",
+    "@buzz-botmux/botmux-client": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.15",
+    "esbuild": "0.28.2",
+    "typescript": "^5.8.2"
+  }
+}

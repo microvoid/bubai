@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { PassThrough } from 'node:stream';
 import { createInterface } from 'node:readline';
-import { GrokSessionNotFoundError, runGrokInteractive } from './grok-interactive';
+import { GrokSessionNotFoundError, runGrokInteractive } from './grok-interactive.js';
 
 const toolCall = {
   toolCallId: 'tool-1', title: 'Run the probe', kind: 'execute',

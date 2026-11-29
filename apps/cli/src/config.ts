@@ -1,4 +1,6 @@
+import type { CliAgent } from '@bubx/cli-adapters';
 import { resolveModel, type PiAgentConfig, type PiModelConfig } from '@bubx/agent/config';
+export type { CliId, PermissionMode } from '@bubx/cli-adapters';
 export type { PiAgentConfig, PiModelConfig } from '@bubx/agent/config';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,15 +8,9 @@ import path from 'node:path';
 
 import { randomUUID } from 'node:crypto';
 
-export type CliId = 'claude' | 'codex' | 'grok';
-export type PermissionMode = 'read-only' | 'workspace-write' | 'full-access';
-export interface DirectCliAgentConfig {
+export interface DirectCliAgentConfig extends CliAgent {
   externalId: string;
-  cliId: CliId;
-  executable?: string;
   name: string;
-  workingDir: string;
-  permissionMode: PermissionMode;
 }
 
 export function writeJson(file: string, value: unknown) {

@@ -1,4 +1,4 @@
-import type { CliAdapter } from './types';
+import type { CliAdapter } from './types.js';
 export const codex: CliAdapter = {
   args(permission, session) {
     const perms =

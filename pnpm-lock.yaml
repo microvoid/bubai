@@ -25,6 +25,9 @@ importers:
       '@bubx/agent':
         specifier: workspace:*
         version: link:../../packages/bub-agent
+      '@bubx/cli-adapters':
+        specifier: workspace:*
+        version: link:../../packages/cli-adapters
       '@buzz-botmux/botmux-client':
         specifier: workspace:*
         version: link:../../packages/botmux-client
@@ -382,6 +385,25 @@ importers:
       '@types/bun':
         specifier: ^1.2.15
         version: 1.4.5
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+
+  packages/cli-adapters:
+    dependencies:
+      '@bubx/agent':
+        specifier: workspace:*
+        version: link:../bub-agent
+      '@buzz-botmux/botmux-client':
+        specifier: workspace:*
+        version: link:../botmux-client
+    devDependencies:
+      '@types/bun':
+        specifier: ^1.2.15
+        version: 1.4.5
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       typescript:
         specifier: ^5.8.2
         version: 5.9.3

@@ -8,8 +8,7 @@
     "skipLibCheck": true,
     "noEmit": true,
     "paths": {
-      "@buzz-botmux/chat-client": ["../../packages/chat-client/src/index.ts"],
-      "@buzz-botmux/botmux-client": ["../../packages/botmux-client/src/index.ts"]
+      "@buzz-botmux/chat-client": ["../../packages/chat-client/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts"]

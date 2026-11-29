@@ -28,7 +28,6 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@buzz-botmux/botmux-client": "workspace:*",
     "@buzz-botmux/chat-client": "workspace:*",
     "@types/bun": "^1.2.15",
     "esbuild": "0.28.2",

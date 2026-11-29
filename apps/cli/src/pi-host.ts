@@ -1,7 +1,6 @@
-import { normalizeProgressSnapshot } from '@buzz-botmux/botmux-client';
+import { normalizeProgressSnapshot } from '@bubx/cli-adapters/progress';
 import { randomUUID } from 'node:crypto';
-import type { TurnContext } from './bridge-provider';
-import { readArtifact } from './bridge-attachments';
+import { readArtifact, type TurnContext } from '@bubx/cli-adapters/bridge';
 import type { AgentTurnHost } from '@bubx/agent';
 export function askRegistry() {
   const pending = new Map<string, { bot: string; finish: (answer: string[][]) => void }>();

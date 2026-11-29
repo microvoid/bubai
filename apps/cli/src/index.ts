@@ -1,9 +1,10 @@
 #!/usr/bin/env node
+import { dirname } from 'node:path';
 import { waitForProcessGroups } from '@bubx/agent/process';
 import { configurePiAgent, detectedProfiles } from './pi-profiles';
 import { BubaiClient } from '@buzz-botmux/chat-client';
 import { version } from '../package.json';
-import { loadCliConfig, saveCliConfig, resolvePiModel } from './config';
+import { getConfigPath, loadCliConfig, saveCliConfig, resolvePiModel } from './config';
 import { activateOnDaemon, daemonRequest, runDaemon, startDaemon } from './daemon';
 import { activateLegacyAgents, combinedBridgeStatus, stopBridges } from './legacy-activation';
 import { withAgentAddLock } from './agent-add-lock';
@@ -505,6 +506,7 @@ async function main() {
     const pollMs = pollMsRaw ? Number(pollMsRaw) : undefined;
 
     const options = {
+      stateDir: dirname(getConfigPath()),
       serverUrl,
       token,
       botToken,

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { saveCliConfig, loadCliConfig } from './config';
-import { openSessions } from './direct-sessions';
+import { openSessions } from '@bubx/cli-adapters/direct';
 
 test('old profiles keep login and new agents and bindings survive reload', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-config-'));
@@ -26,7 +26,9 @@ test('old profiles keep login and new agents and bindings survive reload', () =>
     );
     expect(loadCliConfig(dir).token).toBe('fixture');
     expect(loadCliConfig(dir).localAgents?.[0].externalId).toBe('stable');
+    fs.writeFileSync(path.join(dir, 'sessions.json'), JSON.stringify({ 'thread-one': 'legacy' }));
     const sessions = openSessions(dir);
+    expect(sessions.get('thread-one')).toBe('legacy');
     sessions.set('thread-one', 'one');
     sessions.set('thread-two', 'two');
     expect(openSessions(dir).get('thread-one')).toBe('one');

@@ -1,6 +1,7 @@
+import { fileURLToPath } from 'node:url';
 import { TurnLimiter } from '@bubx/agent/process';
-import { startBotmuxBridge, type BotmuxBridgeOptions } from './bridge-botmux';
-import { startDirectBridge } from './bridge-direct';
+import { startBotmuxBridge, type BotmuxBridgeOptions } from '@bubx/cli-adapters/botmux';
+import { startDirectBridge } from '@bubx/cli-adapters/direct';
 import { loadCliConfig, type DirectCliAgentConfig, type PiAgentConfig } from './config';
 import { configuredAgents, type RuntimeMode } from './direct-config';
 
@@ -35,7 +36,9 @@ export async function startRuntime(
   }
 
   async function addDirect(agents: DirectCliAgentConfig[]) {
-    attach('direct', agents, await startDirectBridge(localOptions, agents, concurrency, options.turnTimeoutMs));
+    // The single-file CLI re-enters its own binary to supervise the native CLI.
+    const workerCommand = import.meta.url.endsWith('.ts') ? undefined : [fileURLToPath(import.meta.url), '_direct-worker'];
+    attach('direct', agents, await startDirectBridge({ ...localOptions, workerCommand }, agents, concurrency, options.turnTimeoutMs));
   }
 
   async function addPi(configs?: PiAgentConfig[]) {

@@ -4,7 +4,7 @@ import type {
   BotmuxSession,
   BuzzTurnContext,
   DashboardAskAnswerRequest,
-} from '@buzz-botmux/botmux-client';
+} from '@bubx/cli-adapters/botmux/client';
 import type { MessageAttachment } from '@buzz-botmux/db';
 
 export type AgentAdapterType = 'botmux' | 'gateway' | 'webhook';

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ServerWebSocket } from 'bun';
-import type { BotmuxPendingAsk, DashboardAskAnswerRequest } from '@buzz-botmux/botmux-client';
+import type { BotmuxPendingAsk, DashboardAskAnswerRequest } from '@bubx/cli-adapters/botmux/client';
 import type {
   AgentAdapter,
   AgentRegistrationInput,

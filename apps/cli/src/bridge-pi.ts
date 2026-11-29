@@ -3,9 +3,7 @@ import { TurnLimiter } from '@bubx/agent/process';
 import { askRegistry, turnHost } from './pi-host';
 import { normalizeServerUrl } from '@buzz-botmux/chat-client';
 import { randomUUID } from 'node:crypto';
-import { startRuntimeBridge } from './bridge-core';
-import type { GatewayOptions, LocalRuntimeProvider } from './bridge-provider';
-import { openTurnJournal } from './bridge-turn-journal';
+import { openTurnJournal, startRuntimeBridge, type GatewayOptions, type LocalRuntimeProvider } from '@bubx/cli-adapters/bridge';
 import {
   loadCliConfig,
   resolvePiModel,
@@ -94,6 +92,6 @@ export function startPiBridge(options: GatewayOptions, concurrency = 3, timeoutM
   return startRuntimeBridge(
     { ...options, limiter: options.limiter ?? new TurnLimiter(concurrency) },
     provider,
-    openTurnJournal(scope, 'pi'),
+    openTurnJournal(scope, 'pi', options.stateDir),
   );
 }

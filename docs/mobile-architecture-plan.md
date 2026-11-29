@@ -21,7 +21,7 @@ bubai/
 │   └── mobile/                 # 【新增】Expo + React Native（iOS 先行 → Android 同步）
 └── packages/
     ├── db/                     # Drizzle Schema & PGlite/Postgres
-    ├── botmux-client/          # Botmux Daemon HTTP/SSE 客户端
+    ├── cli-adapters/           # 运行时桥接和 Botmux 客户端
     ├── chat-client/            # 【新增】Web 与 Mobile 共享的 REST/WS 客户端与领域类型
     └── design-tokens/          # 【新增】跨平台 Buzz Design Tokens（色板、圆角、字号、间距）
 ```

@@ -2,7 +2,7 @@
   "name": "@bubx/cli-adapters",
   "version": "0.1.0",
   "private": true,
-  "description": "Direct CLI adapters for Claude Code, Codex, and Grok",
+  "description": "BubAI runtime bridges, Botmux client, and direct CLI adapters",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -13,16 +13,52 @@
       "bun": "./src/index.ts",
       "module": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./bridge": {
+      "types": "./src/bridge/index.ts",
+      "bun": "./src/bridge/index.ts",
+      "module": "./src/bridge/index.ts",
+      "default": "./dist/bridge.js"
+    },
+    "./botmux": {
+      "types": "./src/botmux/index.ts",
+      "bun": "./src/botmux/index.ts",
+      "module": "./src/botmux/index.ts",
+      "default": "./dist/botmux.js"
+    },
+    "./botmux/client": {
+      "types": "./src/botmux/client/index.ts",
+      "bun": "./src/botmux/client/index.ts",
+      "module": "./src/botmux/client/index.ts",
+      "default": "./dist/botmux-client.js"
+    },
+    "./botmux/progress": {
+      "types": "./src/botmux/progress/index.ts",
+      "bun": "./src/botmux/progress/index.ts",
+      "module": "./src/botmux/progress/index.ts",
+      "default": "./dist/botmux-progress.js"
+    },
+    "./direct": {
+      "types": "./src/direct/index.ts",
+      "bun": "./src/direct/index.ts",
+      "module": "./src/direct/index.ts",
+      "default": "./dist/direct.js"
+    },
+    "./progress": {
+      "types": "./src/progress/index.ts",
+      "bun": "./src/progress/index.ts",
+      "module": "./src/progress/index.ts",
+      "default": "./dist/progress.js"
     }
   },
   "scripts": {
-    "build": "esbuild src/index.ts src/worker-entry.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist",
+    "build": "esbuild index=src/index.ts bridge=src/bridge/index.ts botmux=src/botmux/index.ts botmux-client=src/botmux/client/index.ts botmux-progress=src/botmux/progress/index.ts direct=src/direct/index.ts progress=src/progress/index.ts worker-entry=src/direct/worker-entry.ts --bundle --splitting --chunk-names=chunk-[hash] --platform=node --format=esm --target=node22 --outdir=dist",
     "test": "bun test src",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@bubx/agent": "workspace:*",
-    "@buzz-botmux/botmux-client": "workspace:*"
+    "@buzz-botmux/chat-client": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "^1.2.15",

@@ -264,7 +264,7 @@ test('tools deny other executables and escaped artifacts, and cancel an unanswer
     initial: { agentId: 'bot', messageId: 'msg' },
     files: { root, output, inputs: [], artifacts: [] },
     sdk: { createBotAsk: async () => ({}) },
-  } as unknown as import('./bridge-provider').TurnContext;
+  } as unknown as import('@bubx/cli-adapters/bridge').TurnContext;
   const tools = piTools(
     { id: 'test', name: 'test', allowedBins: [], systemPrompt: '', skillPaths: [], defaultTimeoutMs: 100 },
     ctx.files!,
@@ -285,7 +285,7 @@ test('tools deny other executables and escaped artifacts, and cancel an unanswer
 });
 
 test('input limits use streamed size and temporary files are removed on failure', async () => {
-  const { withTurnFiles } = await import('./bridge-attachments');
+  const { withTurnFiles } = await import('@bubx/cli-adapters/bridge');
   const event = turn('agent', 'reference');
   event.triggerMessage.attachments = [
     { id: 'test', name: '../../unsafe.txt', mimeType: 'text/plain', size: 0, url: '/api/uploads/test' },

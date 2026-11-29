@@ -1,7 +1,7 @@
+import type { GrokPermissionRequest } from '@bubx/cli-adapters';
 import { randomUUID } from 'node:crypto';
-import type { TurnContext } from '../bridge-provider';
+import type { TurnContext } from './bridge-provider';
 
-export type GrokPermissionRequest = { title: string; input: unknown };
 type Answer = { askId: string; larkAppId: string; permissionOwnerId?: string; selections: string[][] };
 type Ask = { askId: string; expiresAt: number; question: string };
 

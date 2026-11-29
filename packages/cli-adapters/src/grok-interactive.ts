@@ -1,9 +1,8 @@
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { normalizeProgressSnapshot, type AgentProgressStep } from '@buzz-botmux/botmux-client';
-import { attachmentInstructions } from '../bridge-attachments';
-import type { TurnContext } from '../bridge-provider';
-import type { GrokPermissionRequest } from './grok-approval';
+import { attachmentInstructions } from './attachments.js';
+import type { CliProgress, GrokSessionHooks } from './types.js';
 
 export function grokInteractiveArgs(): string[] {
   return ['--sandbox', 'workspace', '--permission-mode', 'acceptEdits', 'agent', '--no-leader', 'stdio'];
@@ -11,16 +10,14 @@ export function grokInteractiveArgs(): string[] {
 
 export class GrokSessionNotFoundError extends Error {}
 
-interface InteractiveTurn {
+interface InteractiveTurn extends GrokSessionHooks {
   stdin: Writable;
   stdout: Readable;
   cwd: string;
   prompt: string;
   session?: string;
   signal: AbortSignal;
-  progress: TurnContext['progress'];
-  onSession?(sessionId: string): void;
-  requestPermission(request: GrokPermissionRequest, signal: AbortSignal): Promise<boolean>;
+  progress: CliProgress;
 }
 
 interface PermissionOption {

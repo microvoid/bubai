@@ -1,5 +1,5 @@
 import type { AgentProgressStepKind } from '@buzz-botmux/botmux-client';
-import type { CliAdapter } from './types';
+import type { CliAdapter } from './types.js';
 const toolKinds: Record<string, AgentProgressStepKind> = {
   Read: 'read',
   Bash: 'shell',

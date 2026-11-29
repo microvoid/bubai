@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { TurnContext } from '../bridge-provider';
-import { grokApprovals } from './grok-approval';
+import type { TurnContext } from './bridge-provider';
+import { grokApprovals } from './bridge-grok-approval';
 
 const intent = { title: 'Shell', input: { command: 'pwd' } };
 function fixture(ttl = 10_000) {

@@ -2,29 +2,48 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { normalizeProgressSnapshot, type AgentProgressStep } from '@buzz-botmux/botmux-client';
-import type { DirectCliAgentConfig } from '../config';
-import type { TurnContext } from '../bridge-provider';
-import { claude } from './claude';
-import { codex } from './codex';
-import { createGrokAdapter } from './grok';
-import { grokInteractiveArgs, runGrokInteractive } from './grok-interactive';
+import type { CliAgent, CliExecutionOptions, CliProgress } from './types.js';
+import type { CliFiles } from './attachments.js';
+import { claude } from './claude.js';
+import { codex } from './codex.js';
+import { createGrokAdapter } from './grok.js';
+import { GrokSessionNotFoundError, grokInteractiveArgs, runGrokInteractive } from './grok-interactive.js';
+
+export { initialCliInstructions, type CliFiles } from './attachments.js';
+export { claude, codex, createGrokAdapter };
+export { superviseDirectCli } from './worker.js';
+export { supportedCliIds } from './types.js';
+export type {
+  CliAdapter, CliAgent, CliExecutionOptions, CliId, CliProgress, GrokPermissionRequest,
+  PermissionMode, StreamEvent,
+} from './types.js';
+
+export function supportsPermissionRequests(agent: CliAgent) {
+  return agent.cliId === 'grok' && agent.permissionMode === 'workspace-write';
+}
+
+export function isMissingCliSession(agent: CliAgent, error: unknown) {
+  if (supportsPermissionRequests(agent)) return error instanceof GrokSessionNotFoundError;
+  return error instanceof Error &&
+    /(no conversation found with session id|(?:session|thread|rollout)[^\n]{0,100}(?:not found|does not exist)|no rollout found for thread)/i.test(error.message);
+}
 
 export async function executeCli(
-  agent: DirectCliAgentConfig,
+  agent: CliAgent,
   prompt: string,
   session: string | undefined,
   signal: AbortSignal,
-  progress: TurnContext['progress'],
-  files?: TurnContext['files'],
-  grokHooks?: Pick<Parameters<typeof runGrokInteractive>[0], 'requestPermission' | 'onSession'>,
+  progress: CliProgress,
+  files?: CliFiles,
+  options: CliExecutionOptions = {},
 ) {
   signal.throwIfAborted();
   const adapter = agent.cliId === 'grok' ? createGrokAdapter() : { claude, codex }[agent.cliId];
-  const interactive = agent.cliId === 'grok' && agent.permissionMode === 'workspace-write';
+  const interactive = supportsPermissionRequests(agent);
   const args = interactive ? grokInteractiveArgs() : adapter.args(agent.permissionMode, session);
-  const entry = fileURLToPath(
-    import.meta.url.endsWith('.ts') ? new URL('../index.ts', import.meta.url) : import.meta.url,
-  );
+  const workerCommand = options.workerCommand ?? [
+    fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker-entry.ts' : './worker-entry.js', import.meta.url)),
+  ];
   const env = { ...process.env };
   for (const key of ['BUBAI_TOKEN', 'BUBAI_BOT_TOKEN', 'BUZZ_BOT_TOKEN', 'BOTMUX_TOKEN', 'BUBAI_LLM_API_KEY']) delete env[key];
   if (files) {
@@ -33,7 +52,7 @@ export async function executeCli(
   }
   const child = spawn(
     process.execPath,
-    [entry, '_direct-worker', agent.cliId, agent.executable ?? agent.cliId, ...args],
+    [...workerCommand, agent.cliId, agent.executable ?? agent.cliId, ...args],
     {
       cwd: agent.workingDir,
       env,
@@ -64,8 +83,8 @@ export async function executeCli(
       try {
         return await runGrokInteractive({
           stdin: child.stdin!, stdout: child.stdout!, cwd: agent.workingDir, prompt, session, signal, progress,
-          requestPermission: grokHooks?.requestPermission ?? (async () => false),
-          onSession: grokHooks?.onSession,
+          requestPermission: options.requestPermission ?? (async () => false),
+          onSession: options.onSession,
         });
       } catch (err) {
         signal.throwIfAborted();

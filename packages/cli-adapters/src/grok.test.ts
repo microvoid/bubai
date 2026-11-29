@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createGrokAdapter } from './grok';
+import { createGrokAdapter } from './grok.js';
 
 const terminal = {
   type: 'result', subtype: 'error_during_execution', is_error: true,

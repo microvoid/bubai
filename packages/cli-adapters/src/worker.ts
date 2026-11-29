@@ -1,11 +1,12 @@
 import { stopProcessGroup } from '@bubx/agent/process';
 import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
+import { supportedCliIds } from './types.js';
 
 // This process holds the daemon IPC pipe. Even SIGKILL of the daemon closes
 // the pipe, giving the worker a chance to reap the CLI's process group.
 export function superviseDirectCli([cli, executable, ...args]: string[]) {
-  if (!process.connected || (cli !== 'claude' && cli !== 'codex' && cli !== 'grok'))
+  if (!process.connected || !supportedCliIds.some((id) => id === cli))
     throw new Error('Invalid internal CLI worker');
   if (!executable || (executable !== cli && !isAbsolute(executable))) throw new Error('Invalid CLI executable');
   const child = spawn(executable, args, { detached: process.platform !== 'win32', stdio: 'inherit' });

@@ -1,6 +1,6 @@
-import { attachmentInstructions } from '../bridge-attachments';
-import { parseMessageStream } from './claude';
-import type { CliAdapter } from './types';
+import { attachmentInstructions } from './attachments.js';
+import { parseMessageStream } from './claude.js';
+import type { CliAdapter } from './types.js';
 
 const args: CliAdapter['args'] = (permission, session) => {
   const perms = {

@@ -2,15 +2,19 @@ import { TurnLimiter } from '@bubx/agent/process';
 import { readdir } from 'node:fs/promises';
 import { normalizeServerUrl } from '@buzz-botmux/chat-client';
 import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
-import { attachmentInstructions } from './bridge-attachments';
+import {
+  executeCli, initialCliInstructions, isMissingCliSession, supportsPermissionRequests,
+} from '@bubx/cli-adapters';
+import { fileURLToPath } from 'node:url';
 import { startRuntimeBridge } from './bridge-core';
 import type { GatewayOptions } from './bridge-provider';
 import { openTurnJournal } from './bridge-turn-journal';
 import type { DirectCliAgentConfig } from './config';
 import { openSessions } from './direct-sessions';
-import { executeCli } from './direct-adapters';
-import { grokApprovals } from './direct-adapters/grok-approval';
-import { GrokSessionNotFoundError } from './direct-adapters/grok-interactive';
+import { grokApprovals } from './bridge-grok-approval';
+
+// The npm CLI ships as one file and re-enters itself to supervise a child process.
+const workerCommand = import.meta.url.endsWith('.ts') ? undefined : [fileURLToPath(import.meta.url), '_direct-worker'];
 
 function promptFor(event: BotTurnRequestedEvent, cli: DirectCliAgentConfig['cliId'], resume: boolean, inputs?: string[]) {
   const { content, attachments } = event.triggerMessage;
@@ -21,7 +25,7 @@ function promptFor(event: BotTurnRequestedEvent, cli: DirectCliAgentConfig['cliI
   if (resume) return message;
   return [
     event.systemPrompt,
-    cli === 'grok' ? '' : attachmentInstructions,
+    initialCliInstructions(cli),
     event.history.length ? JSON.stringify(event.history) : '',
     message,
   ]
@@ -55,7 +59,7 @@ export async function startDirectBridge(
           name: agent.name,
           cliId: agent.cliId,
           workingDir: agent.workingDir,
-          capabilities: agent.cliId === 'grok' && agent.permissionMode === 'workspace-write'
+          capabilities: supportsPermissionRequests(agent)
             ? ['progress_steps', 'interactive_ask'] : ['progress_steps'],
         }));
       },
@@ -80,14 +84,12 @@ export async function startDirectBridge(
         const session = sessions.get(bindingKey);
         const invoke = (id?: string) =>
           executeCli(agent, promptFor(event, agent.cliId, Boolean(id), files?.inputs), id, signal, progress, files, {
+            workerCommand,
             requestPermission: (request, askSignal) => approvals.request(ctx, request, askSignal),
             onSession: (opened) => { if (opened !== id) sessions.set(bindingKey, opened); },
           });
         const reply = await invoke(session).catch((err) => {
-          const missing = agent.cliId === 'grok' && agent.permissionMode === 'workspace-write'
-            ? err instanceof GrokSessionNotFoundError
-            : /(no conversation found with session id|(?:session|thread|rollout)[^\n]{0,100}(?:not found|does not exist)|no rollout found for thread)/i.test(err.message);
-          if (!session || !missing) throw err;
+          if (!session || !isMissingCliSession(agent, err)) throw err;
           sessions.set(bindingKey);
           return invoke();
         });

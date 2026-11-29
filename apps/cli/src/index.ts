@@ -9,7 +9,7 @@ import { activateLegacyAgents, combinedBridgeStatus, stopBridges } from './legac
 import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, selectRuntime, type RuntimeMode } from './direct-config';
 import { startRuntime } from './runtime';
-import { superviseDirectCli } from './direct-adapters/worker';
+import { superviseDirectCli, supportedCliIds } from '@bubx/cli-adapters';
 import { listCommunities, resolveAndActivateCommunity } from './community';
 
 interface ParsedArgs {
@@ -70,12 +70,12 @@ Usage:
   bub community list [--server <url>] [--token <token>] [--json]
   bub community use <name|slug|id> [--server <url>] [--token <token>] [--json]
   bub config set [--server <url>] [--token <token>] [--llm-provider <provider> --llm-model <model> --llm-base-url <url> --llm-api-key <key>]
-  bub start [--mode auto|botmux|direct|pi] [--cli claude,codex,grok] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--concurrency <n>]
+  bub start [--mode auto|botmux|direct|pi] [--cli ${supportedCliIds.join(',')}] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--concurrency <n>]
   bub bridge pi
-  bub bridge direct [--cli claude,codex,grok] [--cwd <dir>]
+  bub bridge direct [--cli ${supportedCliIds.join(',')}] [--cwd <dir>]
   bub agent add --profile default|dreamina|libtv
   bub agent wrap --bin <executable> --skill <SKILL.md> --name <name> [--cwd <directory>] [--timeout-ms <ms>]
-  bub agent add --cli <claude|codex|grok> [--name <name>] [--cwd <dir>] [--permission <mode>]
+  bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>]
   bub agent remove <externalId|name>
   bub stop
   bub status [--server <url>] [--token <token>] [--json]

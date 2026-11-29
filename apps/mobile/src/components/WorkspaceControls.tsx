@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBubai } from '@/store/BubaiProvider';
 import { useActivity } from '@/store/useActivity';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
-import { VoiceShortcut } from './VoiceShortcut';
+import { useVoiceShortcut } from './VoiceShortcut';
 import { NavigationGlass } from './NavigationGlass';
 import type { ChannelOrder } from '@/services/activityViews';
 import { iosWorkspaceDockHeight, WorkspaceMenu, type WorkspaceMenuItem } from './WorkspaceMenu';
@@ -246,27 +246,31 @@ export function WorkspaceDock({ onCreate, menuOpen }: { onCreate: () => void; me
   const router = useRouter();
   const ios = Platform.OS === 'ios';
   const diameter = ios ? iosWorkspaceDockHeight : 54;
+  const voice = useVoiceShortcut(diameter);
   return (
-    <NavigationGlass grouped menuOpen={menuOpen} appearance={mode} pointerEvents="box-none"
-      style={[styles.dock, { bottom: Math.max(4, bottom), gap: ios ? 16 : 12 }]}>
-      {(['search', 'create'] as const).map((action) => (
-        <NavigationGlass key={action} appearance={mode} fallbackColor={colors.surfaceContainerLow}>
-          <Pressable
-            testID={action === 'create' ? 'workspace-new' : 'workspace-search'}
-            accessibilityRole="button"
-            accessibilityLabel={action === 'create' ? '新建' : '搜索消息'}
-            onPress={action === 'create' ? onCreate : () => router.push('/search')}
-            style={[styles.dockPress, { width: action === 'create' ? diameter * 2 : diameter, height: diameter }]}
-          >
-            <Ionicons name={action === 'create' ? 'add' : 'search'} size={22} color={colors.onSurface} />
-            {action === 'create' && (
-              <Text style={{ color: colors.onSurface, fontWeight: '600', fontSize: 15 }}>新建</Text>
-            )}
-          </Pressable>
-        </NavigationGlass>
-      ))}
-      <VoiceShortcut diameter={diameter} />
-    </NavigationGlass>
+    <>
+      <NavigationGlass grouped menuOpen={menuOpen} appearance={mode} pointerEvents="box-none"
+        style={[styles.dock, { bottom: Math.max(4, bottom), gap: ios ? 16 : 12 }]}>
+        {(['search', 'create'] as const).map((action) => (
+          <NavigationGlass key={action} appearance={mode} fallbackColor={colors.surfaceContainerLow}>
+            <Pressable
+              testID={action === 'create' ? 'workspace-new' : 'workspace-search'}
+              accessibilityRole="button"
+              accessibilityLabel={action === 'create' ? '新建' : '搜索消息'}
+              onPress={action === 'create' ? onCreate : () => router.push('/search')}
+              style={[styles.dockPress, { width: action === 'create' ? diameter * 2 : diameter, height: diameter }]}
+            >
+              <Ionicons name={action === 'create' ? 'add' : 'search'} size={22} color={colors.onSurface} />
+              {action === 'create' && (
+                <Text style={{ color: colors.onSurface, fontWeight: '600', fontSize: 15 }}>新建</Text>
+              )}
+            </Pressable>
+          </NavigationGlass>
+        ))}
+        {voice.button}
+      </NavigationGlass>
+      {voice.sheet}
+    </>
   );
 }
 const styles = StyleSheet.create({

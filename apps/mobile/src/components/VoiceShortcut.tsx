@@ -14,7 +14,7 @@ import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { NavigationGlass } from './NavigationGlass';
 
-export function VoiceShortcut({ diameter }: { diameter: number }) {
+export function useVoiceShortcut(diameter: number) {
   const { colors, mode } = useBuzzTheme();
   const { participants, client, currentUserId, sendWsMessage } = useBubai();
   const router = useRouter();
@@ -120,7 +120,9 @@ export function VoiceShortcut({ diameter }: { diameter: number }) {
     return (
       <Pressable
         key={label}
+        accessible
         accessibilityRole="button"
+        accessibilityLabel={label}
         onPress={action}
         style={{ paddingVertical: 14 }}
       >
@@ -128,92 +130,93 @@ export function VoiceShortcut({ diameter }: { diameter: number }) {
       </Pressable>
     );
   }
-  return (
-    <>
-      <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="智能体语音"
-          accessibilityHint="轻点选择智能体，长按录音，松开后选择接收者"
-          onPressIn={() => {
-            held.current = true;
-          }}
-          onLongPress={() => void perform(recordWhileHeld)}
-          onPressOut={() => {
-            held.current = false;
-            if (longRecording.current && !busy.current) void perform(finishHold);
-          }}
-          onPress={() => setOpen(true)}
-          style={{
-            width: diameter,
-            height: diameter,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Ionicons
-            name={recording ? 'mic' : 'mic-outline'}
-            size={24}
-            color={recording ? colors.error : colors.onSurface}
-          />
-        </Pressable>
-      </NavigationGlass>
-      <Modal
-        transparent
-        visible={open}
-        animationType="fade"
-        onRequestClose={() => void perform(close)}
+  const button = (
+    <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="智能体语音"
+        accessibilityHint="轻点选择智能体，长按录音，松开后选择接收者"
+        onPressIn={() => {
+          held.current = true;
+        }}
+        onLongPress={() => void perform(recordWhileHeld)}
+        onPressOut={() => {
+          held.current = false;
+          if (longRecording.current && !busy.current) void perform(finishHold);
+        }}
+        onPress={() => setOpen(true)}
+        style={{
+          width: diameter,
+          height: diameter,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
       >
-        <View
-          style={{
-            flex: 1,
-            justifyContent: 'flex-end',
-            backgroundColor: colors.scrim,
-          }}
-        >
-          <ScrollView
-            style={{
-              flexGrow: 0,
-              maxHeight: '80%',
-              borderTopLeftRadius: 24,
-              borderTopRightRadius: 24,
-              backgroundColor: colors.surface,
-            }}
-            contentContainerStyle={{ padding: 24, paddingBottom: 40 }}
-          >
-            <Text
-              style={{
-                fontSize: 20,
-                fontWeight: '600',
-                color: colors.onSurface,
-              }}
-            >
-              {agent?.name ?? '给智能体发语音'}
-            </Text>
-            {!agent &&
-              (agents.length ? (
-                agents.map((person) => row(person.name, () => setAgent(person)))
-              ) : (
-                <Text style={{ color: colors.onSurfaceVariant }}>
-                  当前社区暂无智能体
-                </Text>
-              ))}
-            {agent &&
-              row(
-                clip ? '发送语音' : recording ? '结束录音' : '开始录音',
-                () =>
-                  void perform(
-                    clip
-                      ? send
-                      : recording
-                        ? async () => setClip(await stop())
-                        : start,
-                  ),
-              )}
-            {row('取消', () => void perform(close))}
-          </ScrollView>
-        </View>
-      </Modal>
-    </>
+        <Ionicons
+          name={recording ? 'mic' : 'mic-outline'}
+          size={24}
+          color={recording ? colors.error : colors.onSurface}
+        />
+      </Pressable>
+    </NavigationGlass>
   );
+  const sheet = (
+    <Modal
+      transparent
+      visible={open}
+      animationType="fade"
+      onRequestClose={() => void perform(close)}
+    >
+      <View accessible={false} accessibilityViewIsModal
+        style={{
+          flex: 1,
+          justifyContent: 'flex-end',
+          backgroundColor: colors.scrim,
+        }}
+      >
+        <ScrollView accessible={false}
+          style={{
+            flexGrow: 0,
+            maxHeight: '80%',
+            borderTopLeftRadius: 24,
+            borderTopRightRadius: 24,
+            backgroundColor: colors.surface,
+          }}
+          contentContainerStyle={{ padding: 24, paddingBottom: 40 }}
+        >
+          <Text testID="voice-sheet-title" accessibilityRole="header"
+            style={{
+              fontSize: 20,
+              fontWeight: '600',
+              color: colors.onSurface,
+            }}
+          >
+            {agent?.name ?? '给智能体发语音'}
+          </Text>
+          {!agent &&
+            (agents.length ? (
+              agents.map((person) => row(person.name, () => setAgent(person)))
+            ) : (
+              <Text style={{ color: colors.onSurfaceVariant }}>
+                当前社区暂无智能体
+              </Text>
+            ))}
+          {agent &&
+            row(
+              clip ? '发送语音' : recording ? '结束录音' : '开始录音',
+              () =>
+                void perform(
+                  clip
+                    ? send
+                    : recording
+                      ? async () => setClip(await stop())
+                      : start,
+                ),
+            )}
+          {row('取消', () => void perform(close))}
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+  return { button, sheet };
 }

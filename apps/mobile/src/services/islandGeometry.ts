@@ -55,16 +55,34 @@ export function toastContour(surface: Surface, centerX: number) {
     if (right.length) paths.push('M' + right.concat(left.reverse()).join('L') + 'Z');
     right = []; left = [];
   }
-  for (let y = start; y <= end; y++) {
-    if (toastDistance(0, y, surface) > 0) { close(); continue; }
+  function addRow(y: number) {
     let lo = 0, hi = far;
-    while (hi - lo > 0.15) {
+    while (hi - lo > 0.05) {
       const mid = (lo + hi) / 2;
       if (toastDistance(mid, y, surface) <= 0) lo = mid;
       else hi = mid;
     }
-    right.push((centerX + lo).toFixed(1) + ' ' + y);
-    left.push((centerX - lo).toFixed(1) + ' ' + y);
+    right.push((centerX + lo).toFixed(2) + ' ' + y.toFixed(2));
+    left.push((centerX - lo).toFixed(2) + ' ' + y.toFixed(2));
+  }
+  // Include the true flat top and bottom of each capsule. Rounding their y
+  // positions to the nearest scan line shaves a visible strip off wide toasts.
+  function edge(inside: number, outside: number) {
+    while (Math.abs(outside - inside) > 0.005) {
+      const mid = (outside + inside) / 2;
+      if (toastDistance(0, mid, surface) <= 0) inside = mid;
+      else outside = mid;
+    }
+    return inside;
+  }
+  const step = 0.5;
+  let previousInside = false;
+  for (let y = start; y <= end; y += step) {
+    const inside = toastDistance(0, y, surface) <= 0;
+    if (inside && !previousInside) addRow(edge(y, y - step));
+    if (inside) addRow(y);
+    if (!inside && previousInside) { addRow(edge(y - step, y)); close(); }
+    previousInside = inside;
   }
   close();
   return paths.join('');

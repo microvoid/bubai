@@ -30,6 +30,14 @@ appId: com.bubai.app.dev
           notVisible:
             id: "com.android.systemui:id/(clipboard_ui|clipboard_preview|overlay_action_chip_text)"
           timeout: 15000
+      # The dev client's warning banner intercepts touches above its visible box.
+      - runFlow:
+          when:
+            visible: "!, Open debugger to view warnings."
+          commands:
+            - tapOn:
+                text: "!, Open debugger to view warnings."
+                point: "95%,50%"
 - tapOn:
     id: "agent-message"
     retryTapIfNoChange: true

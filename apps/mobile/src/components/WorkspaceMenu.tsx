@@ -1,8 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
+
+export const iosWorkspaceDockHeight = 56;
 
 export type WorkspaceMenuItem = {
   label: string;
@@ -37,7 +39,11 @@ export function WorkspaceMenu({
           top: Math.max(insets.top, Math.min(position.top, height / 2)),
         }
       : position === 'bottom'
-        ? { bottom: Math.max(8, insets.bottom), left: (width - menuWidth) / 2 }
+        ? {
+            // Keep the New capsule visible as its two neighbors merge into it.
+            bottom: Platform.OS === 'ios' ? Math.max(4, insets.bottom) + iosWorkspaceDockHeight + 8 : Math.max(8, insets.bottom),
+            left: (width - menuWidth) / 2,
+          }
         : sheet
           ? { bottom: 0, left: 0 }
           : { top: insets.top + 4, ...(position === 'top-right' ? { right: 16 } : { left: 16 }) };

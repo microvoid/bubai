@@ -11,7 +11,7 @@ import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { VoiceShortcut } from './VoiceShortcut';
 import { NavigationGlass } from './NavigationGlass';
 import type { ChannelOrder } from '@/services/activityViews';
-import { WorkspaceMenu, type WorkspaceMenuItem } from './WorkspaceMenu';
+import { iosWorkspaceDockHeight, WorkspaceMenu, type WorkspaceMenuItem } from './WorkspaceMenu';
 
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
 export type MessagesFilter = 'all' | 'unread' | 'active' | 'channels' | 'dms';
@@ -245,7 +245,7 @@ export function WorkspaceDock({ onCreate, menuOpen }: { onCreate: () => void; me
   const { bottom } = useSafeAreaInsets();
   const router = useRouter();
   const ios = Platform.OS === 'ios';
-  const diameter = ios ? 56 : 54;
+  const diameter = ios ? iosWorkspaceDockHeight : 54;
   return (
     <NavigationGlass grouped menuOpen={menuOpen} appearance={mode} pointerEvents="box-none"
       style={[styles.dock, { bottom: Math.max(4, bottom), gap: ios ? 16 : 12 }]}>

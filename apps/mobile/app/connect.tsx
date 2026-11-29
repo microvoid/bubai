@@ -6,9 +6,10 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   BackHandler,
   Keyboard,
   ScrollView,
@@ -51,6 +52,7 @@ export default function ConnectScreen() {
   const [step, setStep] = useState<ConnectStep>(
     authRequired && !authToken ? 'email' : 'welcome',
   );
+  const scanProgress = useRef(new Animated.Value(0)).current;
   const finish = (invite = invitation) => {
     if (invite) {
       setInvitation(null);
@@ -161,51 +163,57 @@ export default function ConnectScreen() {
     }
   };
 
-  if (step === 'scan') {
-    const CommunityScanner: typeof import('@/components/CommunityScanner').default =
-      require('@/components/CommunityScanner').default;
+  if (step === 'welcome' || step === 'server' || step === 'scan') {
+    const scanning = step === 'scan';
+    const Scanner: typeof import('@/components/CommunityScanner').default | null =
+      scanning ? require('@/components/CommunityScanner').default : null;
     return (
-      <View
-        style={{
-          flex: 1,
-          paddingTop: insets.top,
-          paddingBottom: insets.bottom,
-          backgroundColor: '#151519',
-        }}
-      >
-        <CommunityScanner
-          onBack={goBack}
-          onRead={(value) => {
-            setInputUrl(value);
-            try {
-              readCommunityLink(value, serverUrl);
+      <View style={[styles.root, { backgroundColor: '#d7d72e' }]}>
+        <Animated.View
+          style={[styles.root, scanning && {
+            opacity: scanProgress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+            transform: [{ scale: scanProgress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.96] }) }],
+          }]}
+          pointerEvents={scanning ? 'none' : 'auto'}
+          accessibilityElementsHidden={scanning}
+          importantForAccessibility={scanning ? 'no-hide-descendants' : 'auto'}
+        >
+          <CommunityWelcome
+            editing={step === 'server'}
+            address={inputUrl}
+            busy={busy}
+            error={error}
+            canClose={router.canGoBack()}
+            onAddress={(value) => {
+              setInputUrl(value);
               setError(null);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : '无效的社区链接');
-            }
-            setStep('server');
-          }}
-        />
+            }}
+            onEdit={() => setStep('server')}
+            onScan={() => {
+              scanProgress.setValue(0);
+              setStep('scan');
+            }}
+            onBack={goBack}
+            onContinue={() => void handleConnect()}
+          />
+        </Animated.View>
+        {Scanner && (
+          <Scanner
+            progress={scanProgress}
+            onBack={goBack}
+            onRead={(value) => {
+              setInputUrl(value);
+              try {
+                readCommunityLink(value, serverUrl);
+                setError(null);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : '无效的社区链接');
+              }
+              setStep('server');
+            }}
+          />
+        )}
       </View>
-    );
-  }
-  if (step === 'welcome' || step === 'server') {
-    return (
-      <CommunityWelcome
-        editing={step === 'server'}
-        address={inputUrl}
-        busy={busy}
-        error={error}
-        canClose={router.canGoBack()}
-        onAddress={(value) => {
-          setInputUrl(value);
-          setError(null);
-        }}
-        onEdit={() => setStep('server')}
-        onScan={() => setStep('scan')}
-        onBack={goBack}
-        onContinue={() => void handleConnect()}
-      />
     );
   }
   return (

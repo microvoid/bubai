@@ -12,9 +12,10 @@ import { deleteAsync } from 'expo-file-system';
 import { useRouter } from 'expo-router';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
+import { NavigationGlass } from './NavigationGlass';
 
-export function VoiceShortcut() {
-  const { colors } = useBuzzTheme();
+export function VoiceShortcut({ diameter }: { diameter: number }) {
+  const { colors, mode } = useBuzzTheme();
   const { participants, client, currentUserId, sendWsMessage } = useBubai();
   const router = useRouter();
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
@@ -129,32 +130,34 @@ export function VoiceShortcut() {
   }
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="智能体语音"
-        accessibilityHint="轻点选择智能体，长按录音，松开后选择接收者"
-        onPressIn={() => {
-          held.current = true;
-        }}
-        onLongPress={() => void perform(recordWhileHeld)}
-        onPressOut={() => {
-          held.current = false;
-          if (longRecording.current && !busy.current) void perform(finishHold);
-        }}
-        onPress={() => setOpen(true)}
-        style={{
-          width: 54,
-          height: 54,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Ionicons
-          name={recording ? 'mic' : 'mic-outline'}
-          size={24}
-          color={recording ? colors.error : colors.onSurface}
-        />
-      </Pressable>
+      <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="智能体语音"
+          accessibilityHint="轻点选择智能体，长按录音，松开后选择接收者"
+          onPressIn={() => {
+            held.current = true;
+          }}
+          onLongPress={() => void perform(recordWhileHeld)}
+          onPressOut={() => {
+            held.current = false;
+            if (longRecording.current && !busy.current) void perform(finishHold);
+          }}
+          onPress={() => setOpen(true)}
+          style={{
+            width: diameter,
+            height: diameter,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Ionicons
+            name={recording ? 'mic' : 'mic-outline'}
+            size={24}
+            color={recording ? colors.error : colors.onSurface}
+          />
+        </Pressable>
+      </NavigationGlass>
       <Modal
         transparent
         visible={open}

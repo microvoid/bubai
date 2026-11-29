@@ -40,30 +40,26 @@ function Tool({
   badge?: boolean;
   initial?: string;
 }) {
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
   return (
-    <Pressable
-      testID={id}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.tool,
-        {
-          backgroundColor: colors.surfaceContainerHigh,
-          opacity: pressed ? 0.65 : 1,
-        },
-      ]}
-    >
-      {initial ? (
-        <View style={[styles.avatar, { backgroundColor: colors.surfaceContainerLow }]}>
-          <Text style={{ color: colors.onSurface, fontSize: 15, fontWeight: '600' }}>{initial}</Text>
-        </View>
-      ) : (
-        icon && <Ionicons name={icon} size={22} color={colors.onSurface} />
-      )}
-      {badge && <View style={[styles.badge, { backgroundColor: colors.error }]} />}
-    </Pressable>
+    <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerHigh}>
+      <Pressable
+        testID={id}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={onPress}
+        style={({ pressed }) => [styles.tool, Platform.OS !== 'ios' && pressed && { opacity: 0.65 }]}
+      >
+        {initial ? (
+          <View style={[styles.avatar, { backgroundColor: colors.surfaceContainerLow }]}>
+            <Text style={{ color: colors.onSurface, fontSize: 15, fontWeight: '600' }}>{initial}</Text>
+          </View>
+        ) : (
+          icon && <Ionicons name={icon} size={22} color={colors.onSurface} />
+        )}
+        {badge && <View style={[styles.badge, { backgroundColor: colors.error }]} />}
+      </Pressable>
+    </NavigationGlass>
   );
 }
 
@@ -244,42 +240,33 @@ export function WorkspaceHeader({
     </>
   );
 }
-export function WorkspaceDock({ onCreate }: { onCreate: () => void }) {
-  const { colors } = useBuzzTheme();
+export function WorkspaceDock({ onCreate, menuOpen }: { onCreate: () => void; menuOpen: boolean }) {
+  const { colors, mode } = useBuzzTheme();
   const { bottom } = useSafeAreaInsets();
   const router = useRouter();
+  const ios = Platform.OS === 'ios';
+  const diameter = ios ? 56 : 54;
   return (
-    <View pointerEvents="box-none" style={[styles.dock, { bottom: Math.max(4, bottom) }]}>
-      {(['search', 'create', 'voice'] as const).map((action) => (
-        <View key={action} style={[styles.dockButton, { backgroundColor: colors.surfaceContainerLow }]}>
-          {Platform.OS === 'ios' && <NavigationGlass pointerEvents="none" style={StyleSheet.absoluteFill} />}
-          {action === 'voice' ? (
-            <VoiceShortcut />
-          ) : (
-            <Pressable
-              testID={action === 'create' ? 'workspace-new' : 'workspace-search'}
-              accessibilityRole="button"
-              accessibilityLabel={action === 'create' ? '新建' : '搜索消息'}
-              onPress={action === 'create' ? onCreate : () => router.push('/search')}
-              style={[styles.dockPress, { width: action === 'create' ? 108 : 54 }]}
-            >
-              <Ionicons name={action === 'create' ? 'add' : 'search'} size={22} color={colors.onSurface} />
-              {action === 'create' && (
-                <Text
-                  style={{
-                    color: colors.onSurface,
-                    fontWeight: '600',
-                    fontSize: 15,
-                  }}
-                >
-                  新建
-                </Text>
-              )}
-            </Pressable>
-          )}
-        </View>
+    <NavigationGlass grouped menuOpen={menuOpen} appearance={mode} pointerEvents="box-none"
+      style={[styles.dock, { bottom: Math.max(4, bottom), gap: ios ? 16 : 12 }]}>
+      {(['search', 'create'] as const).map((action) => (
+        <NavigationGlass key={action} appearance={mode} fallbackColor={colors.surfaceContainerLow}>
+          <Pressable
+            testID={action === 'create' ? 'workspace-new' : 'workspace-search'}
+            accessibilityRole="button"
+            accessibilityLabel={action === 'create' ? '新建' : '搜索消息'}
+            onPress={action === 'create' ? onCreate : () => router.push('/search')}
+            style={[styles.dockPress, { width: action === 'create' ? diameter * 2 : diameter, height: diameter }]}
+          >
+            <Ionicons name={action === 'create' ? 'add' : 'search'} size={22} color={colors.onSurface} />
+            {action === 'create' && (
+              <Text style={{ color: colors.onSurface, fontWeight: '600', fontSize: 15 }}>新建</Text>
+            )}
+          </Pressable>
+        </NavigationGlass>
       ))}
-    </View>
+      <VoiceShortcut diameter={diameter} />
+    </NavigationGlass>
   );
 }
 const styles = StyleSheet.create({
@@ -324,11 +311,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     alignSelf: 'center',
     flexDirection: 'row',
-    gap: 12,
   },
-  dockButton: { borderRadius: 32, overflow: 'hidden' },
   dockPress: {
-    height: 54,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

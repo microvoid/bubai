@@ -417,7 +417,7 @@ function WorkspaceMessages() {
           </Text>
         </Pressable>
       )}
-      <WorkspaceDock onCreate={() => setForm('menu')} />
+      <WorkspaceDock menuOpen={form === 'menu'} onCreate={() => setForm('menu')} />
       {form === 'menu' && (
         <WorkspaceMenu
           position="bottom"

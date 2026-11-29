@@ -49,8 +49,20 @@ name: 01 · Connect from the welcome screen
     commands:
       - tapOn:
           id: welcome-scan
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: scanner-camera
+          timeout: 15000
+      - assertNotVisible:
+          id: scanner-island
 - assertVisible: "返回"
 - tapOn: "返回"
+- assertNotVisible:
+    id: scanner-camera
 - tapOn:
     id: welcome-enter-link
 - tapOn:

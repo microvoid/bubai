@@ -25,6 +25,7 @@ final class BuzzGlassSurface: ExpoView {
   }
   private var menuOpen = false
   private var previousSize = CGSize.zero
+  private var menuAnimator: UIViewPropertyAnimator?
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -85,30 +86,45 @@ final class BuzzGlassSurface: ExpoView {
     }
     if grouped && bounds.size != previousSize {
       previousSize = bounds.size
-      positionShortcuts()
+      applyMenuState(animated: false)
     }
   }
 
   func setMenuOpen(_ open: Bool) {
     guard menuOpen != open else { return }
     menuOpen = open
-    if UIAccessibility.isReduceMotionEnabled {
-      UIView.performWithoutAnimation { positionShortcuts() }
-    } else {
-      UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
-        self.positionShortcuts()
-      }
-    }
+    applyMenuState(animated: !UIAccessibility.isReduceMotionEnabled)
   }
 
-  private func positionShortcuts() {
+  private func applyMenuState(animated: Bool) {
     let shortcuts = material.contentView.subviews.compactMap { $0 as? BuzzGlassSurface }
     guard shortcuts.count == 3 else { return }
-    for side in [shortcuts[0], shortcuts[2]] {
-      side.transform = menuOpen
-        ? CGAffineTransform(translationX: bounds.midX - side.center.x, y: 0).scaledBy(x: 0.9, y: 0.9)
-        : .identity
-      side.alpha = menuOpen ? 0 : 1
+    let sides = [shortcuts[0], shortcuts[2]]
+    let open = menuOpen
+    let middle = bounds.midX
+    let move = {
+      for side in sides {
+        side.transform = open
+          ? CGAffineTransform(translationX: middle - side.center.x, y: 0).scaledBy(x: 0.9, y: 0.9)
+          : .identity
+      }
     }
+    let fade = { for side in sides { side.alpha = open ? 0 : 1 } }
+    if let animator = menuAnimator, animator.state == .active {
+      animator.stopAnimation(false)
+      animator.finishAnimation(at: .current)
+    }
+    menuAnimator = nil
+    guard animated else {
+      UIView.performWithoutAnimation { move(); fade() }
+      return
+    }
+    let timing = UICubicTimingParameters(controlPoint1: CGPoint(x: 0.215, y: 0.61),
+                                        controlPoint2: CGPoint(x: 0.355, y: 1))
+    let animator = UIViewPropertyAnimator(duration: 0.18, timingParameters: timing)
+    animator.addAnimations(move)
+    animator.addAnimations(fade, delayFactor: open ? 0.5 : 0)
+    menuAnimator = animator
+    animator.startAnimation()
   }
 }

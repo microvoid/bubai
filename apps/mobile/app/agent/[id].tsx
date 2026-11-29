@@ -1,4 +1,4 @@
-import { useCopyFeedback } from '@/components/CopyFeedback';
+import { CopyFeedbackProvider, useCopyFeedback } from '@/components/CopyFeedback';
 import { Ionicons } from '@expo/vector-icons';
 import { buzzTypography } from '@buzz-botmux/design-tokens';
 import { useQuery } from '@tanstack/react-query';
@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -23,6 +24,14 @@ import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
 export default function AgentProfile() {
+  // Android presents this screen in a separate native modal layer above the app's toast host.
+  if (Platform.OS === 'android') {
+    return <CopyFeedbackProvider><AgentProfileContent /></CopyFeedbackProvider>;
+  }
+  return <AgentProfileContent />;
+}
+
+function AgentProfileContent() {
   const { id, channelId } = useLocalSearchParams<{
     id: string;
     channelId?: string;

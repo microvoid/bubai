@@ -63,6 +63,7 @@ export default function CommunityScanner({ progress, onRead, onBack }: {
   const camera = permission?.granted ? (
     <>
       <CameraView
+        testID="scanner-camera"
         style={StyleSheet.absoluteFill}
         facing="back"
         barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
@@ -78,7 +79,7 @@ export default function CommunityScanner({ progress, onRead, onBack }: {
         : <View pointerEvents="none" style={styles.frame} />}
     </>
   ) : (
-    <ScrollView contentContainerStyle={styles.request} style={styles.permissionScroll}>
+    <ScrollView testID="scanner-permission" contentContainerStyle={styles.request} style={styles.permissionScroll}>
       <Text style={styles.heading}>扫描社区二维码</Text>
       <Text style={styles.help}>允许 Bubai 使用相机，然后将社区二维码放入取景框。</Text>
       {permission && (

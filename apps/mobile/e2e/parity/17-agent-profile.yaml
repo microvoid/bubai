@@ -15,6 +15,10 @@ appId: com.bubai.app.dev
       id: "agent-profile-sheet"
     timeout: 20000
 - assertVisible: "复制智能体 ID"
+- tapOn:
+    id: agent-copy-id
+- assertVisible:
+    id: copy-toast
 - assertVisible:
     id: "agent-activity"
 - tapOn:

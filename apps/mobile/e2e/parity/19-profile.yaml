@@ -10,6 +10,14 @@ name: 19 · Profile status and appearance persist after relaunch
       id: profile-status
     timeout: 20000
 - tapOn:
+    id: profile-copy-id
+- assertVisible:
+    id: copy-toast
+- extendedWaitUntil:
+    notVisible:
+      id: copy-toast
+    timeout: 10000
+- tapOn:
     id: profile-status
 - tapOn:
     id: profile-status-preset-0

@@ -33,3 +33,11 @@ test('at rest only the toast is painted, with clear space above its flat top', (
     expect(toastDistance(x, 72, settled)).toBeLessThan(0);
   }
 });
+
+test('the parting toast keeps its fractional top and bottom at Retina scale', () => {
+  const parted = toastSurface(island, 144, 44, 70, 0.9, 0.98);
+  const toast = toastContour(parted, 201).split('M')[2]!;
+  const rows = toast.slice(0, -1).split('L').map(point => Number(point.split(' ')[1]));
+  expect(Math.min(...rows)).toBeCloseTo(parted.toast.centerY - parted.toast.height / 2, 1);
+  expect(Math.max(...rows)).toBeCloseTo(parted.toast.centerY + parted.toast.height / 2, 1);
+});

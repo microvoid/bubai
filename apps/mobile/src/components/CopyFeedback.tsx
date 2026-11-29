@@ -102,14 +102,28 @@ function CopyToast({ message, reduceMotion, screenReader, dismiss }: {
       )}
       <View style={[styles.line, { top: toastTop }]} testID={morph ? 'copy-toast-island' : 'copy-toast-standard'}>
         <View
-          testID="copy-toast"
+          accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
           onLayout={({ nativeEvent: { layout } }) =>
             setSize(old => old.width === layout.width && old.height === layout.height ? old : { width: layout.width, height: layout.height })
           }
-          style={[styles.capsule, { backgroundColor: drawing || !ready || (morph && value === 0) ? 'transparent' : background }]}
+          style={[styles.content, { opacity: 0 }]}
         >
-          <Text style={[styles.text, { opacity: ready ? textOpacity : 0 }]}>{message}</Text>
+          <Text style={styles.text}>{message}</Text>
         </View>
+        {ready && (
+          <View
+            testID="copy-toast"
+            style={[styles.clip, {
+              width: Math.min(size.height, size.width) * (1 - reveal) + size.width * reveal,
+              height: size.height,
+              backgroundColor: drawing || (morph && value === 0) ? 'transparent' : background,
+            }]}
+          >
+            <View style={[styles.content, { width: size.width, maxWidth: undefined }]}>
+              <Text style={[styles.text, { opacity: textOpacity }]}>{message}</Text>
+            </View>
+          </View>
+        )}
       </View>
     </View>
   );
@@ -118,6 +132,7 @@ function CopyToast({ message, reduceMotion, screenReader, dismiss }: {
 const styles = StyleSheet.create({
   canvas: { position: 'absolute', left: 0, top: 0 },
   line: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
-  capsule: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: 999, maxWidth: '100%' },
+  content: { paddingHorizontal: 16, paddingVertical: 12, maxWidth: '100%' },
+  clip: { position: 'absolute', alignItems: 'center', borderRadius: 999, overflow: 'hidden' },
   text: { fontSize: 14, lineHeight: 20, fontWeight: '600', textAlign: 'center', color: '#fff' },
 });

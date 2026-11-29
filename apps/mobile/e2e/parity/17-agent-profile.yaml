@@ -21,8 +21,18 @@ appId: com.bubai.app.dev
     id: copy-toast
 - assertVisible:
     id: "agent-activity"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # Android's clipboard preview covers the message button at the bottom left.
+      - extendedWaitUntil:
+          notVisible:
+            id: "com.android.systemui:id/(clipboard_ui|clipboard_preview|overlay_action_chip_text)"
+          timeout: 15000
 - tapOn:
     id: "agent-message"
+    retryTapIfNoChange: true
 - extendedWaitUntil:
     visible:
       id: "message-input"

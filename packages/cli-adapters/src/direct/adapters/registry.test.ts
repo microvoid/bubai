@@ -1,0 +1,181 @@
+import { describe, expect, test } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  antigravity,
+  cliExecutable,
+  copilot,
+  createGrokAdapter,
+  cursor,
+  executeCli,
+  kimi,
+  kiroCli,
+  opencode,
+  pi,
+  resolveCliId,
+  supportedCliIds,
+} from '../execute.js';
+
+describe('direct CLI adapter registry', () => {
+  test('resolves canonical CLI IDs, aliases, and executables', () => {
+    for (const id of supportedCliIds) {
+      expect(resolveCliId(id)).toBe(id);
+      expect(cliExecutable(id).length).toBeGreaterThan(0);
+    }
+    expect(resolveCliId('agy')).toBe('antigravity');
+    expect(resolveCliId('claude-code')).toBe('claude');
+    expect(resolveCliId('cursor-agent')).toBe('cursor');
+    expect(resolveCliId('kiro')).toBe('kiro-cli');
+    expect(cliExecutable('antigravity')).toBe('agy');
+    expect(cliExecutable('cursor')).toBe('cursor-agent');
+    expect(resolveCliId('unknown-cli')).toBeUndefined();
+  });
+
+  test('antigravity builds headless args and parses init, step_update, result, and error', () => {
+    expect(antigravity.args('read-only', undefined, 'hello')).toEqual([
+      '--output-format', 'stream-json', '--mode', 'plan', '--sandbox', '-p=hello',
+    ]);
+    expect(antigravity.args('full-access', 'conv-1', 'go')).toEqual([
+      '--output-format', 'stream-json', '--dangerously-skip-permissions', '--resume', 'conv-1', '-p=go',
+    ]);
+    expect(antigravity.parse({ event: 'init', conversation_id: 'conv-1' })).toEqual({ session: 'conv-1' });
+    expect(
+      antigravity.parse({
+        event: 'step_update',
+        step_update: { conversation_id: 'conv-1', step_index: 2, state: 'RUNNING', step_type: 'tool', tool_name: 'run_command' },
+      }),
+    ).toEqual({
+      session: 'conv-1',
+      steps: [{ id: '2', kind: 'shell', label: 'run_command', status: 'running' }],
+    });
+    expect(
+      antigravity.parse({
+        event: 'result',
+        result: { conversation_id: 'conv-1', status: 'OK', response: 'done' },
+      }),
+    ).toEqual({ session: 'conv-1', result: 'done' });
+    expect(
+      antigravity.parse({
+        event: 'result',
+        result: { conversation_id: 'conv-1', status: 'ERROR', error: 'Individual quota reached.' },
+      }),
+    ).toEqual({ session: 'conv-1', error: 'Individual quota reached.' });
+  });
+
+  test('opencode builds args and parses text deltas, tool_use, and errors', () => {
+    expect(opencode.args('full-access', 'ses_1', 'hi')).toEqual([
+      'run', '--format', 'json', '--auto', '--session', 'ses_1', '--', 'hi',
+    ]);
+    expect(
+      opencode.parse({ type: 'text', sessionID: 'ses_1', part: { type: 'text', text: 'hello' } }),
+    ).toEqual({ session: 'ses_1', delta: 'hello' });
+    expect(
+      opencode.parse({
+        type: 'tool_use',
+        sessionID: 'ses_1',
+        part: { callID: 'c1', tool: 'bash', state: { status: 'completed', title: 'Run tests' } },
+      }),
+    ).toEqual({
+      session: 'ses_1',
+      steps: [{ id: 'c1', kind: 'shell', label: 'Run tests', status: 'done' }],
+    });
+    expect(
+      opencode.parse({ type: 'error', sessionID: 'ses_1', error: { message: 'boom' } }),
+    ).toEqual({ session: 'ses_1', error: 'boom' });
+  });
+
+  test('grok uses headless streaming args with --no-plan and formats cancelled tool errors', () => {
+    const grok = createGrokAdapter();
+    expect(grok.args('workspace-write', 's-1')).toContain('--no-plan');
+    expect(grok.args('workspace-write', 's-1')).toContain('--resume');
+    grok.parse({
+      type: 'user',
+      message: {
+        content: [{ type: 'tool_result', is_error: true, content: 'User cancelled the execution for tool `run_terminal_command`.' }],
+      },
+    });
+    expect(grok.parse({ type: 'result', subtype: 'error', result: 'cancelled', errors: ['cancelled'] }).error)
+      .toBe('Grok 工具 run_terminal_command 的执行已取消。');
+  });
+
+  test('cursor, kimi, copilot, pi, and kiro-cli build expected headless args', () => {
+    expect(cursor.args('full-access', 'c-1', 'hi')).toEqual([
+      '-p', '--output-format', 'stream-json', '--force', '--resume', 'c-1', 'hi',
+    ]);
+    expect(kimi.args('full-access', 'k-1', 'hi')).toEqual([
+      '--print', '--output-format', 'stream-json', '--yolo', '--session', 'k-1', '-p', 'hi',
+    ]);
+    expect(copilot.args('full-access', 'cp-1', 'hi')).toEqual([
+      '--allow-all-tools', '--resume', 'cp-1', '-p', 'hi',
+    ]);
+    expect(pi.args('workspace-write', 'p-1', 'hi')).toEqual([
+      '-p', '--mode', 'json', '--session-id', 'p-1', 'hi',
+    ]);
+    expect(kiroCli.args('full-access', 'kr-1', 'hi')).toEqual([
+      'chat', '--no-interactive', '--trust-all-tools', '--resume-id', 'kr-1', 'hi',
+    ]);
+  });
+
+  test('executeCli runs arg-prompt JSON stream (antigravity), delta stream (opencode), and text mode (copilot)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-adapters-test-'));
+    try {
+      const agyBin = path.join(dir, 'agy');
+      fs.writeFileSync(
+        agyBin,
+        `#!/usr/bin/env node
+const promptArg = process.argv.find((a) => a.startsWith('-p=')) || '';
+console.log('non-json banner line');
+console.log(JSON.stringify({ event: 'init', conversation_id: 'agy-conv-1' }));
+console.log(JSON.stringify({ event: 'result', result: { conversation_id: 'agy-conv-1', status: 'OK', response: 'echo:' + promptArg.slice(3) } }));
+`,
+        { mode: 0o700 },
+      );
+      const agyRes = await executeCli(
+        { cliId: 'antigravity', executable: agyBin, workingDir: dir, permissionMode: 'full-access' },
+        'hello agy',
+        undefined,
+        AbortSignal.timeout(5000),
+        () => {},
+      );
+      expect(agyRes).toEqual({ sessionId: 'agy-conv-1', content: 'echo:hello agy' });
+
+      const opencodeBin = path.join(dir, 'opencode');
+      fs.writeFileSync(
+        opencodeBin,
+        `#!/usr/bin/env node
+console.log(JSON.stringify({ type: 'text', sessionID: 'ses-1', part: { type: 'text', text: 'part1 ' } }));
+console.log(JSON.stringify({ type: 'text', sessionID: 'ses-1', part: { type: 'text', text: 'part2' } }));
+`,
+        { mode: 0o700 },
+      );
+      const ocRes = await executeCli(
+        { cliId: 'opencode', executable: opencodeBin, workingDir: dir, permissionMode: 'workspace-write' },
+        'hello opencode',
+        undefined,
+        AbortSignal.timeout(5000),
+        () => {},
+      );
+      expect(ocRes).toEqual({ sessionId: 'ses-1', content: 'part1 part2' });
+
+      const copilotBin = path.join(dir, 'copilot');
+      fs.writeFileSync(
+        copilotBin,
+        `#!/usr/bin/env node
+process.stdout.write('plain reply\\n');
+`,
+        { mode: 0o700 },
+      );
+      const cpRes = await executeCli(
+        { cliId: 'copilot', executable: copilotBin, workingDir: dir, permissionMode: 'full-access' },
+        'hello copilot',
+        undefined,
+        AbortSignal.timeout(5000),
+        () => {},
+      );
+      expect(cpRes).toEqual({ sessionId: undefined, content: 'plain reply' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

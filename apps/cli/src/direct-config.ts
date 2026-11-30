@@ -1,4 +1,4 @@
-import { supportedCliIds, type PermissionMode } from '@bubx/cli-adapters';
+import { cliExecutable, resolveCliId, supportedCliIds, type PermissionMode } from '@bubx/cli-adapters';
 import { findExecutable } from '@bubx/agent/process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,15 +20,16 @@ export function configuredAgents(selection?: string[]) {
   return agents
     .filter((agent) => !selection || selection.includes(agent.externalId))
     .map((agent) => {
+      const cliId = resolveCliId(agent.cliId);
       const permissionMode = agent.permissionMode ?? 'workspace-write';
-      const executable = (agent.executable && findExecutable(agent.executable)) || findExecutable(agent.cliId);
-      if (!supportedCliIds.includes(agent.cliId) || !executable)
+      const executable = cliId && ((agent.executable && findExecutable(agent.executable)) || findExecutable(cliExecutable(cliId)));
+      if (!cliId || !executable)
         throw new Error(`Install ${agent.cliId} or remove local agent ${agent.externalId}`);
       if (!['read-only', 'workspace-write', 'full-access'].includes(permissionMode))
         throw new Error(`Invalid permission mode for ${agent.name}`);
       if (!path.isAbsolute(agent.workingDir) || !fs.statSync(agent.workingDir).isDirectory())
         throw new Error(`Invalid working directory for ${agent.name}`);
-      return { ...agent, permissionMode, executable };
+      return { ...agent, cliId, permissionMode, executable };
     });
 }
 
@@ -44,8 +45,8 @@ export function configureAgents(flags: Flags) {
     throw new Error('Unknown permission mode');
   const selected: DirectCliAgentConfig[] = [];
   for (const item of new Set(String(flags.cli ?? '').split(','))) {
-    const cliId = supportedCliIds.find((id) => id === item.trim());
-    const executable = cliId && findExecutable(cliId);
+    const cliId = resolveCliId(item);
+    const executable = cliId && findExecutable(cliExecutable(cliId));
     if (!cliId || !executable)
       throw new Error(`Expected an installed CLI (${supportedCliIds.join(', ')}), got "${item}"`);
     const existing = agents.find(
@@ -103,12 +104,12 @@ export async function selectRuntime(
       .catch(() => false);
     if (
       reachable &&
-      (configured || !hasPi || !interactive || !supportedCliIds.some((id) => findExecutable(id)))
+      (configured || !hasPi || !interactive || !supportedCliIds.some((id) => findExecutable(cliExecutable(id))))
     )
       return { mode: configured ? 'hybrid' : 'botmux' };
   }
   if (!configured) {
-    const available = supportedCliIds.filter((id) => findExecutable(id));
+    const available = supportedCliIds.filter((id) => findExecutable(cliExecutable(id)));
     if (mode === 'auto' && !interactive && hasPi) {
       resolvePiModel();
       return { mode: 'pi' };

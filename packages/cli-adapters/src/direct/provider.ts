@@ -3,14 +3,13 @@ import { readdir } from 'node:fs/promises';
 import { normalizeServerUrl } from '@buzz-botmux/chat-client';
 import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
 import {
-  executeCli, initialCliInstructions, isMissingCliSession, supportsPermissionRequests,
+  executeCli, initialCliInstructions, isMissingCliSession,
 } from './execute.js';
 import { startRuntimeBridge } from '../bridge/gateway.js';
 import type { GatewayOptions } from '../bridge/provider.js';
 import { openTurnJournal } from '../bridge/turn-journal.js';
 import type { CliAgent, CliExecutionOptions } from './types.js';
 import { openSessions } from './sessions.js';
-import { grokApprovals } from './adapters/grok/approval.js';
 
 export interface DirectCliAgentConfig extends CliAgent {
   externalId: string;
@@ -45,15 +44,10 @@ export async function startDirectBridge(
   const scope = normalizeServerUrl(options.serverUrl);
   const journal = openTurnJournal(scope, 'direct', options.stateDir);
   const sessions = openSessions(options.stateDir);
-  const approvals = grokApprovals();
   return startRuntimeBridge(
     {
       ...options,
       limiter: options.limiter ?? new TurnLimiter(concurrency),
-      onDisconnect(ids) {
-        approvals.disconnected(ids);
-        options.onDisconnect?.(ids);
-      },
     },
     {
       async discoverAgents() {
@@ -62,11 +56,9 @@ export async function startDirectBridge(
           name: agent.name,
           cliId: agent.cliId,
           workingDir: agent.workingDir,
-          capabilities: supportsPermissionRequests(agent)
-            ? ['progress_steps', 'interactive_ask'] : ['progress_steps'],
+          capabilities: ['progress_steps'],
         }));
       },
-      onAskAnswered: approvals.answered,
       prepareTurn(event) {
         return {
           stage: 'direct',
@@ -88,8 +80,6 @@ export async function startDirectBridge(
         const invoke = (id?: string) =>
           executeCli(agent, promptFor(event, agent.cliId, Boolean(id), files?.inputs), id, signal, progress, files, {
             workerCommand: options.workerCommand,
-            requestPermission: (request, askSignal) => approvals.request(ctx, request, askSignal),
-            onSession: (opened) => { if (opened !== id) sessions.set(bindingKey, opened); },
           });
         const reply = await invoke(session).catch((err) => {
           if (!session || !isMissingCliSession(agent, err)) throw err;

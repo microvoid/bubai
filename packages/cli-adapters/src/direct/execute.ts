@@ -4,28 +4,48 @@ import { fileURLToPath } from 'node:url';
 import { normalizeProgressSnapshot, type AgentProgressStep } from '../progress/index.js';
 import type { CliAgent, CliExecutionOptions, CliProgress } from './types.js';
 import type { CliFiles } from './attachments.js';
-import { claude } from './adapters/claude.js';
-import { codex } from './adapters/codex.js';
-import { createGrokAdapter } from './adapters/grok/index.js';
-import { GrokSessionNotFoundError, grokInteractiveArgs, runGrokInteractive } from './adapters/grok/interactive.js';
+import {
+  antigravity,
+  claude,
+  cliExecutable,
+  codex,
+  copilot,
+  createCliAdapter,
+  createGrokAdapter,
+  cursor,
+  kimi,
+  kiroCli,
+  opencode,
+  pi,
+  resolveCliId,
+} from './adapters/registry.js';
 
 export { initialCliInstructions, type CliFiles } from './attachments.js';
-export { claude, codex, createGrokAdapter };
+export {
+  antigravity,
+  claude,
+  cliExecutable,
+  codex,
+  copilot,
+  createCliAdapter,
+  createGrokAdapter,
+  cursor,
+  kimi,
+  kiroCli,
+  opencode,
+  pi,
+  resolveCliId,
+};
 export { superviseDirectCli } from './worker.js';
 export { supportedCliIds } from './types.js';
 export type {
-  CliAdapter, CliAgent, CliExecutionOptions, CliId, CliProgress, GrokPermissionRequest,
+  CliAdapter, CliAgent, CliExecutionOptions, CliId, CliProgress,
   PermissionMode, StreamEvent,
 } from './types.js';
 
-export function supportsPermissionRequests(agent: CliAgent) {
-  return agent.cliId === 'grok' && agent.permissionMode === 'workspace-write';
-}
-
-export function isMissingCliSession(agent: CliAgent, error: unknown) {
-  if (supportsPermissionRequests(agent)) return error instanceof GrokSessionNotFoundError;
+export function isMissingCliSession(_agent: CliAgent, error: unknown) {
   return error instanceof Error &&
-    /(no conversation found with session id|(?:session|thread|rollout)[^\n]{0,100}(?:not found|does not exist)|no rollout found for thread)/i.test(error.message);
+    /(no conversation found with session id|(?:session|thread|rollout|conversation)[^\n]{0,100}(?:not found|does not exist)|no rollout found for thread)/i.test(error.message);
 }
 
 export async function executeCli(
@@ -38,9 +58,10 @@ export async function executeCli(
   options: CliExecutionOptions = {},
 ) {
   signal.throwIfAborted();
-  const adapter = agent.cliId === 'grok' ? createGrokAdapter() : { claude, codex }[agent.cliId];
-  const interactive = supportsPermissionRequests(agent);
-  const args = interactive ? grokInteractiveArgs() : adapter.args(agent.permissionMode, session);
+  const adapter = createCliAdapter(agent.cliId);
+  const promptMode = adapter.promptMode ?? 'stdin';
+  const outputMode = adapter.outputMode ?? 'json-stream';
+  const args = adapter.args(agent.permissionMode, session, promptMode === 'arg' ? prompt : undefined);
   const workerCommand = options.workerCommand ?? [
     fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker-entry.ts' : './worker-entry.js', import.meta.url)),
   ];
@@ -50,9 +71,10 @@ export async function executeCli(
     env.BUBAI_OUTPUT_DIR = files.output;
     env.BUBAI_INPUT_FILES = JSON.stringify(files.inputs);
   }
+  const executable = agent.executable ?? cliExecutable(agent.cliId);
   const child = spawn(
     process.execPath,
-    [...workerCommand, agent.cliId, agent.executable ?? agent.cliId, ...args],
+    [...workerCommand, agent.cliId, executable, ...args],
     {
       cwd: agent.workingDir,
       env,
@@ -77,52 +99,60 @@ export async function executeCli(
   const steps = new Map<string, AgentProgressStep>();
   let sessionId = session;
   let result: string | undefined;
+  let accumulated = '';
   let error: string | undefined;
   try {
-    if (interactive) {
-      try {
-        return await runGrokInteractive({
-          stdin: child.stdin!, stdout: child.stdout!, cwd: agent.workingDir, prompt, session, signal, progress,
-          requestPermission: options.requestPermission ?? (async () => false),
-          onSession: options.onSession,
-        });
-      } catch (err) {
-        signal.throwIfAborted();
-        if (child.exitCode && stderr.trim()) throw new Error(stderr.trim(), { cause: err });
-        throw err;
-      }
+    if (promptMode === 'stdin') {
+      child.stdin!.end(prompt);
+    } else {
+      child.stdin!.end();
     }
-    child.stdin!.end(prompt);
-    for await (const line of createInterface({ input: child.stdout!, crlfDelay: Infinity })) {
-      if (!line.trim()) continue;
-      const event = adapter.parse(JSON.parse(line));
-      if (event.session) sessionId = event.session;
-      if (event.result !== undefined) result = event.result;
-      if (event.error) error = event.error;
-      for (const step of event.steps ?? []) {
-        if (!step.id) continue;
-        const previous = steps.get(step.id);
-        if (!previous && !step.label) continue;
-        steps.set(step.id, {
-          kind: 'tool',
-          label: 'Tool',
-          status: 'running',
-          ...previous,
-          ...step,
-          id: step.id,
-        });
+    if (outputMode === 'text') {
+      for await (const chunk of child.stdout!.setEncoding('utf8')) {
+        accumulated += chunk;
       }
-      if (event.steps?.length) {
-        const snapshot = normalizeProgressSnapshot({ steps: [...steps.values()], toolCount: steps.size });
-        if (snapshot) await progress(snapshot);
+    } else {
+      for await (const line of createInterface({ input: child.stdout!, crlfDelay: Infinity })) {
+        if (!line.trim()) continue;
+        let parsed: Record<string, any>;
+        try {
+          const value = JSON.parse(line);
+          if (!value || typeof value !== 'object') continue;
+          parsed = value as Record<string, any>;
+        } catch {
+          continue;
+        }
+        const event = adapter.parse(parsed);
+        if (event.session) sessionId = event.session;
+        if (event.result !== undefined) result = event.result;
+        if (event.delta) accumulated += event.delta;
+        if (event.error) error = event.error;
+        for (const step of event.steps ?? []) {
+          if (!step.id) continue;
+          const previous = steps.get(step.id);
+          if (!previous && !step.label) continue;
+          steps.set(step.id, {
+            kind: 'tool',
+            label: 'Tool',
+            status: 'running',
+            ...previous,
+            ...step,
+            id: step.id,
+          });
+        }
+        if (event.steps?.length) {
+          const snapshot = normalizeProgressSnapshot({ steps: [...steps.values()], toolCount: steps.size });
+          if (snapshot) await progress(snapshot);
+        }
       }
     }
     const code = await exit;
     signal.throwIfAborted();
     if (code !== 0 || error)
       throw new Error(error || stderr.trim() || `${agent.cliId} exited with code ${code}`);
-    if (!result?.trim()) throw new Error(`${agent.cliId} returned no final reply`);
-    return { content: result, sessionId };
+    const finalContent = result ?? accumulated;
+    if (!finalContent.trim()) throw new Error(`${agent.cliId} returned no final reply`);
+    return { content: finalContent.trim(), sessionId };
   } finally {
     abort();
     signal.removeEventListener('abort', abort);

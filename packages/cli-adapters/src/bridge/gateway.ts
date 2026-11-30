@@ -215,6 +215,7 @@ export async function startRuntimeBridge(
               headers: group.token ? { Authorization: `Bearer ${group.token}` } : {},
               signal: requestSignal(5_000),
             });
+            void probeRes.body?.cancel();
             if (probeRes.status !== 401) {
               console.error(
                 JSON.stringify({
@@ -231,7 +232,6 @@ export async function startRuntimeBridge(
             if (nextToken && !signal.aborted) {
               group.token = nextToken;
               groupSdk.setToken(nextToken);
-              gw.setToken(nextToken);
               console.log(
                 JSON.stringify({
                   ts: new Date().toISOString(),

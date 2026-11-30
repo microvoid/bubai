@@ -568,11 +568,12 @@ export class BubaiClient {
     const WS =
       params.WebSocketImpl ??
       (globalThis.WebSocket as unknown as new (url: string) => WsLike);
-    const wsUrl = toWebSocketUrl(this.baseUrl, this.token);
+    const heartbeatMs = params.heartbeatMs ?? 25_000;
 
     let closed = false;
     let socket: WsLike | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let connectTimer: ReturnType<typeof setTimeout> | null = null;
     const pending = new Map<string, (error?: Error) => void>();
     const cancelPending = () => {
       for (const finish of pending.values()) finish(new MessageUnconfirmedError('连接中断，消息尚未确认'));
@@ -583,10 +584,21 @@ export class BubaiClient {
     const clearTimer = () => {
       cancelPending();
       clearInterval(heartbeat);
+      if (connectTimer !== null) {
+        clearTimeout(connectTimer);
+        connectTimer = null;
+      }
       if (reconnectTimer !== null) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
+    };
+
+    const scheduleReconnect = () => {
+      attempt += 1;
+      params.onStateChange?.('reconnecting');
+      const delayMs = Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
+      reconnectTimer = setTimeout(connect, delayMs);
     };
 
     const connect = () => {
@@ -594,7 +606,13 @@ export class BubaiClient {
       clearTimer();
       params.onStateChange?.(attempt === 0 ? 'connecting' : 'reconnecting');
 
-      const ws = new WS(wsUrl);
+      let ws: WsLike;
+      try {
+        ws = new WS(toWebSocketUrl(this.baseUrl, this.token));
+      } catch {
+        scheduleReconnect();
+        return;
+      }
       socket = ws;
 
       let waitingForPong = false;
@@ -603,21 +621,24 @@ export class BubaiClient {
         clearTimer();
         socket = null;
         detachAndCloseWs(ws);
-        attempt += 1;
-        params.onStateChange?.('reconnecting');
-        const delayMs = Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
-        reconnectTimer = setTimeout(connect, delayMs);
+        scheduleReconnect();
       };
+
+      connectTimer = setTimeout(reconnect, heartbeatMs * 2);
 
       ws.onopen = () => {
         if (closed || socket !== ws) return;
+        if (connectTimer !== null) {
+          clearTimeout(connectTimer);
+          connectTimer = null;
+        }
         attempt = 0;
         heartbeat = setInterval(() => {
           if (socket !== ws || closed) return;
           if (waitingForPong) return reconnect();
           waitingForPong = true;
           try { ws.send(JSON.stringify({ type: 'ping' })); } catch { reconnect(); }
-        }, params.heartbeatMs ?? 25_000);
+        }, heartbeatMs);
         params.onStateChange?.('open');
         ws.send(
           JSON.stringify({
@@ -874,7 +895,6 @@ export class BubaiClient {
     const WS =
       params.WebSocketImpl ??
       (globalThis.WebSocket as unknown as new (url: string) => WsLike);
-    let currentToken = this.token;
     const heartbeatMs = params.heartbeatMs ?? 25_000;
     const responseTimeoutMs = heartbeatMs * 2;
 
@@ -905,13 +925,35 @@ export class BubaiClient {
       return true;
     };
 
+    const scheduleReconnect = (
+      reason: BotGatewayDisconnectInfo['reason'],
+      opened: boolean,
+      evt?: unknown,
+    ) => {
+      attempt += 1;
+      const delayMs = Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
+      reconnectTimer = setTimeout(connect, delayMs);
+      params.onDisconnect?.({
+        reason,
+        attempt,
+        opened,
+        ...extractWsEventDetails(evt),
+      });
+      params.onStateChange?.('reconnecting');
+    };
+
     const connect = () => {
       if (closed) return;
       clearTimers();
       params.onStateChange?.(attempt === 0 ? 'connecting' : 'reconnecting');
 
-      const wsUrl = toBotGatewayWebSocketUrl(this.baseUrl, currentToken);
-      const ws = new WS(wsUrl);
+      let ws: WsLike;
+      try {
+        ws = new WS(toBotGatewayWebSocketUrl(this.baseUrl, this.token));
+      } catch (err) {
+        scheduleReconnect('error', false, err);
+        return;
+      }
       socket = ws;
       let opened = false;
       let waitingForPong = false;
@@ -921,16 +963,7 @@ export class BubaiClient {
         socket = null;
         clearTimers();
         detachAndCloseWs(ws);
-        attempt += 1;
-        const delayMs = Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
-        reconnectTimer = setTimeout(connect, delayMs);
-        params.onDisconnect?.({
-          reason,
-          attempt,
-          opened,
-          ...extractWsEventDetails(evt),
-        });
-        params.onStateChange?.('reconnecting');
+        scheduleReconnect(reason, opened, evt);
       };
 
       const scheduleHeartbeat = () => {
@@ -1030,9 +1063,6 @@ export class BubaiClient {
           type: 'bot.ask.create',
           payload,
         });
-      },
-      setToken(token?: string) {
-        currentToken = token;
       },
       reconnectNow() {
         if (closed) return;

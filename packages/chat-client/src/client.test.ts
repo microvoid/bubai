@@ -300,7 +300,7 @@ describe('BubaiClient bot gateway', () => {
       ]);
       expect(first.readyState).toBe(3);
 
-      handle.setToken('bot_fresh');
+      client.setToken('bot_fresh');
       await waitFor(() => instances.length === 2);
       expect(instances[1].url).toBe('ws://localhost:4000/ws/bot?token=bot_fresh');
     } finally {

@@ -452,7 +452,6 @@ export interface BotGatewayHandle {
     prompt?: string;
     questions?: BotmuxPendingAskQuestion[];
   }): boolean;
-  setToken(token?: string): void;
   reconnectNow(): void;
   close(): void;
 }

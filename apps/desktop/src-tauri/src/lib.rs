@@ -5,6 +5,7 @@ mod shell_env;
 mod tray;
 
 use bridge_supervisor::BridgeSupervisor;
+use commands::http::HttpClientState;
 use shell_env::ShellEnvCache;
 use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -31,7 +32,7 @@ fn map_deeplink_to_hash(raw_url: &str) -> Option<String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
@@ -50,10 +51,15 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_window_state::Builder::default().build());
+
+    #[cfg(bubai_updater_enabled)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
+    builder
         .manage(ShellEnvCache::new())
         .manage(BridgeSupervisor::new())
+        .manage(HttpClientState::new())
         .setup(|app| {
             menu::install_app_menu(app.handle())?;
             tray::install_tray(app.handle())?;
@@ -93,6 +99,7 @@ pub fn run() {
             commands::auth::auth_save_token,
             commands::auth::auth_load_token,
             commands::auth::auth_clear_token,
+            commands::http::http_fetch,
             commands::bridge::bridge_get_status,
             commands::bridge::bridge_start,
             commands::bridge::bridge_stop,

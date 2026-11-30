@@ -42,34 +42,6 @@ importers:
         version: 5.9.3
 
   apps/desktop:
-    dependencies:
-      '@tauri-apps/api':
-        specifier: ^2.5.0
-        version: 2.13.0
-      '@tauri-apps/plugin-deep-link':
-        specifier: ^2.2.1
-        version: 2.6.3
-      '@tauri-apps/plugin-dialog':
-        specifier: ^2.2.1
-        version: 2.8.4
-      '@tauri-apps/plugin-global-shortcut':
-        specifier: ^2.2.0
-        version: 2.4.1
-      '@tauri-apps/plugin-notification':
-        specifier: ^2.2.2
-        version: 2.8.1
-      '@tauri-apps/plugin-opener':
-        specifier: ^2.2.6
-        version: 2.7.3
-      '@tauri-apps/plugin-shell':
-        specifier: ^2.2.1
-        version: 2.6.0
-      '@tauri-apps/plugin-updater':
-        specifier: ^2.7.1
-        version: 2.14.1
-      '@tauri-apps/plugin-window-state':
-        specifier: ^2.2.2
-        version: 2.5.0
     devDependencies:
       '@tauri-apps/cli':
         specifier: ^2.5.0
@@ -2557,9 +2529,6 @@ packages:
       '@types/react':
         optional: true
 
-  '@tauri-apps/api@2.13.0':
-    resolution: {integrity: sha512-O0uLpOZcFxbHMtkSv8sE6WNTuoUu4pOHtKQn0R6GPAFNJaOgaFa+LrR3emw1jRWA9ebVC8PZUS3Q2p881yFNrA==}
-
   '@tauri-apps/cli-darwin-arm64@2.13.0':
     resolution: {integrity: sha512-xqWG7E1j6HEcU0ZMXIxNP5MqtR3LKfvb+6iH5bvG6e3QgpaEP1Syz/j1fnX7M55Raqi6Rs4FJGTHlsG8C65Mtg==}
     engines: {node: '>= 10'}
@@ -2635,30 +2604,6 @@ packages:
     resolution: {integrity: sha512-NhPUU24BnPfofhfPlPCJFPHVG9sVq7B4V9zGCRXFEhXFeNnLtjwnHSDoiR3IXoJUumsKd/q6sNLsMr/rr88GBQ==}
     engines: {node: '>= 10'}
     hasBin: true
-
-  '@tauri-apps/plugin-deep-link@2.6.3':
-    resolution: {integrity: sha512-L+fjyGe5RPBtfh3VUSl1HslC0/xW7frDvdsZk37d9UdqOpKwD9P0PmblSk7Q/WCiAEHZ9J9Pn7VyiecBBdiy/A==}
-
-  '@tauri-apps/plugin-dialog@2.8.4':
-    resolution: {integrity: sha512-+6ZOiXenOaxXwb8qCbBPdT2jX2cFPaVVHGIskrpmJLpmWj+qKRTD6X/z9x7hTdSQn7NedcoXCkWGej4a7dC4lw==}
-
-  '@tauri-apps/plugin-global-shortcut@2.4.1':
-    resolution: {integrity: sha512-NVCoQ0ShDFncsj9f8iAzhRBTnsJj5sf60vOjcV6emeQHzmEFd6+RXH+fUHHuJAbEYP4mdT2vGlvVOG7tMr/e8g==}
-
-  '@tauri-apps/plugin-notification@2.8.1':
-    resolution: {integrity: sha512-B+OCJv17XCFQxAhe2+fn2bHqQ1fz/hGnYHeT++yv8+q0daOH5o1ghX7MmxWgoGFp7POaNn4UMONclHeZn65mJA==}
-
-  '@tauri-apps/plugin-opener@2.7.3':
-    resolution: {integrity: sha512-Nm+v7vLBCDzYZxrmCJhpMgtPsPsKt5myMs7SMU/aBjPOmAFI1RrHfhMz7t5KlxjMOzRcelyNq1/j0pmC9SmBVA==}
-
-  '@tauri-apps/plugin-shell@2.6.0':
-    resolution: {integrity: sha512-z9LZGSr8jfD0FWWJ+CdD99i2FQcmJ26ebNJlYJdrlFdMLcggUS29BYrfS4hJlXO1UAI6A6r084vJUAG5734Y6w==}
-
-  '@tauri-apps/plugin-updater@2.14.1':
-    resolution: {integrity: sha512-Hr7nlBm1wT6xbwzjZ/S36YULazu8MNlj5vvOwMl47fXI7HTa5Bjl1PbDEwVHaZTAKzE1VZsUy35UqnbrQxmYQw==}
-
-  '@tauri-apps/plugin-window-state@2.5.0':
-    resolution: {integrity: sha512-ySI/32fpC1ZTslIZ00/wf9HujyDnkG3OPL16uuLjG53y1hTgjIJ9G2VPuOL1IV8GVr3xeF6lnr6h2T73HuGXow==}
 
   '@tootallnate/quickjs-emscripten@0.23.0':
     resolution: {integrity: sha512-C5Mc6rdnsaJDjO3UpGW/CQTHtCKaYlScZTly4JIu97Jxo/odCiH0ITnDXSJPTOrEKk/ycSZ0AOgTmkDtkOsvIA==}
@@ -8561,8 +8506,6 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.0
 
-  '@tauri-apps/api@2.13.0': {}
-
   '@tauri-apps/cli-darwin-arm64@2.13.0':
     optional: true
 
@@ -8609,38 +8552,6 @@ snapshots:
       '@tauri-apps/cli-win32-arm64-msvc': 2.13.0
       '@tauri-apps/cli-win32-ia32-msvc': 2.13.0
       '@tauri-apps/cli-win32-x64-msvc': 2.13.0
-
-  '@tauri-apps/plugin-deep-link@2.6.3':
-    dependencies:
-      '@tauri-apps/api': 2.13.0
-
-  '@tauri-apps/plugin-dialog@2.8.4':
-    dependencies:
-      '@tauri-apps/api': 2.13.0
-
-  '@tauri-apps/plugin-global-shortcut@2.4.1':
-    dependencies:
-      '@tauri-apps/api': 2.13.0
-
-  '@tauri-apps/plugin-notification@2.8.1':
-    dependencies:
-      '@tauri-apps/api': 2.13.0
-
-  '@tauri-apps/plugin-opener@2.7.3':
-    dependencies:
-      '@tauri-apps/api': 2.13.0
-
-  '@tauri-apps/plugin-shell@2.6.0':
-    dependencies:
-      '@tauri-apps/api': 2.13.0
-
-  '@tauri-apps/plugin-updater@2.14.1':
-    dependencies:
-      '@tauri-apps/api': 2.13.0
-
-  '@tauri-apps/plugin-window-state@2.5.0':
-    dependencies:
-      '@tauri-apps/api': 2.13.0
 
   '@tootallnate/quickjs-emscripten@0.23.0': {}
 

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
+#[cfg(bubai_updater_enabled)]
 use tauri_plugin_updater::UpdaterExt;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -55,45 +56,63 @@ pub async fn app_pick_directory(app: AppHandle) -> Result<Option<String>, String
 }
 
 #[tauri::command]
-pub async fn updater_check(app: AppHandle) -> Result<UpdaterCheckResult, String> {
-    let updater = app.updater().map_err(|e| e.to_string())?;
-    match updater.check().await.map_err(|e| e.to_string())? {
-        Some(update) => Ok(UpdaterCheckResult {
-            available: true,
-            version: Some(update.version),
-            notes: update.body,
-        }),
-        None => Ok(UpdaterCheckResult {
+pub async fn updater_check(_app: AppHandle) -> Result<UpdaterCheckResult, String> {
+    #[cfg(bubai_updater_enabled)]
+    {
+        let updater = _app.updater().map_err(|e| e.to_string())?;
+        return match updater.check().await.map_err(|e| e.to_string())? {
+            Some(update) => Ok(UpdaterCheckResult {
+                available: true,
+                version: Some(update.version),
+                notes: update.body,
+            }),
+            None => Ok(UpdaterCheckResult {
+                available: false,
+                version: None,
+                notes: None,
+            }),
+        };
+    }
+    #[cfg(not(bubai_updater_enabled))]
+    {
+        Ok(UpdaterCheckResult {
             available: false,
             version: None,
             notes: None,
-        }),
+        })
     }
 }
 
 #[tauri::command]
 pub async fn updater_install(
-    app: AppHandle,
-    supervisor: State<'_, BridgeSupervisor>,
+    _app: AppHandle,
+    _supervisor: State<'_, BridgeSupervisor>,
 ) -> Result<bool, String> {
-    let updater = app.updater().map_err(|e| e.to_string())?;
-    let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
-        return Ok(false);
-    };
-    // Gracefully stop local sidecar before applying update
-    supervisor.stop().await;
-    let handle = app.clone();
-    update
-        .download_and_install(
-            move |chunk_length, content_length| {
-                let _ = handle.emit(
-                    "updater:progress",
-                    serde_json::json!({ "chunkLength": chunk_length, "contentLength": content_length }),
-                );
-            },
-            || {},
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    app.restart();
+    #[cfg(bubai_updater_enabled)]
+    {
+        let updater = _app.updater().map_err(|e| e.to_string())?;
+        let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+            return Ok(false);
+        };
+        // Gracefully stop local sidecar before applying update
+        _supervisor.stop().await;
+        let handle = _app.clone();
+        update
+            .download_and_install(
+                move |chunk_length, content_length| {
+                    let _ = handle.emit(
+                        "updater:progress",
+                        serde_json::json!({ "chunkLength": chunk_length, "contentLength": content_length }),
+                    );
+                },
+                || {},
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        _app.restart();
+    }
+    #[cfg(not(bubai_updater_enabled))]
+    {
+        Ok(false)
+    }
 }

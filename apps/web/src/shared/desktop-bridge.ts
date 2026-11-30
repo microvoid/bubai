@@ -149,6 +149,110 @@ export async function updaterInstall(): Promise<boolean> {
   return Boolean(await tauriInvoke<boolean>('updater_install'));
 }
 
+interface NativeHttpFetchResponse {
+  status: number;
+  headers: Array<[string, string]>;
+  bodyBase64: string;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(base64: string): Uint8Array {
+  if (!base64) return new Uint8Array(0);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+/**
+ * Native Rust `reqwest` fetch transport (Buzz-style) for Tauri WKWebView.
+ * Bypasses browser CORS/ITP restrictions and preserves headers like `set-auth-token`.
+ */
+export async function desktopFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  if (!isTauriDesktop()) {
+    return fetch(input, init);
+  }
+  const req = new Request(input, init);
+  if (req.signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
+
+  const headers: Array<[string, string]> = [];
+  req.headers.forEach((value, key) => {
+    headers.push([key, value]);
+  });
+
+  let bodyBase64: string | undefined;
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const buf = await req.arrayBuffer();
+    if (buf.byteLength > 0) {
+      bodyBase64 = bytesToBase64(new Uint8Array(buf));
+    }
+  }
+
+  const invokePromise = window.__TAURI_INTERNALS__!.invoke<NativeHttpFetchResponse>('http_fetch', {
+    req: {
+      url: req.url,
+      method: req.method,
+      headers,
+      bodyBase64,
+    },
+  });
+
+  const nativeResp = req.signal
+    ? await new Promise<NativeHttpFetchResponse>((resolve, reject) => {
+        const onAbort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+        if (req.signal.aborted) {
+          onAbort();
+          return;
+        }
+        req.signal.addEventListener('abort', onAbort, { once: true });
+        invokePromise.then(
+          (val) => {
+            req.signal.removeEventListener('abort', onAbort);
+            resolve(val);
+          },
+          (err) => {
+            req.signal.removeEventListener('abort', onAbort);
+            reject(err);
+          },
+        );
+      })
+    : await invokePromise;
+
+  const responseHeaders = new Headers();
+  for (const [k, v] of nativeResp.headers) {
+    try {
+      responseHeaders.append(k, v);
+    } catch {
+      // ignore invalid header names
+    }
+  }
+
+  const bodyBytes = base64ToBytes(nativeResp.bodyBase64);
+  const body =
+    nativeResp.status === 204 || nativeResp.status === 304 || bodyBytes.byteLength === 0
+      ? null
+      : (bodyBytes.buffer as ArrayBuffer);
+  return new Response(body, {
+    status: nativeResp.status,
+    headers: responseHeaders,
+  });
+}
+
 export function onDesktopEvent<T = unknown>(
   event: 'bridge:status' | 'bridge:log' | 'deeplink:navigate' | 'notification:clicked' | 'updater:progress',
   handler: (payload: T) => void,

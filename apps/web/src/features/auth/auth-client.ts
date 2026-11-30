@@ -8,6 +8,7 @@ import {
   authClearToken,
   authLoadToken,
   authSaveToken,
+  desktopFetch,
   isTauriDesktop,
 } from '../../shared/desktop-bridge';
 
@@ -133,10 +134,18 @@ function captureBearerFromResponse(response: Response): void {
   }
 }
 
+export const desktopAuthFetch: typeof fetch = async (input, init) => {
+  const transport = isTauriDesktop() ? desktopFetch : fetch;
+  const response = await transport(input, withDesktopAuthHeaders(init));
+  captureBearerFromResponse(response);
+  return response;
+};
+
 export const authClient = createAuthClient({
   baseURL: AUTH_SERVER_HTTP,
   fetchOptions: {
     credentials: 'include',
+    ...(isTauriDesktop() ? { customFetchImpl: desktopAuthFetch } : {}),
     auth: {
       type: 'Bearer',
       token: () => getDesktopBearerToken() ?? '',
@@ -175,7 +184,8 @@ export function notifyUnauthorized(): void {
 }
 
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const response = await fetch(input, withDesktopAuthHeaders(init));
+  const transport = isTauriDesktop() ? desktopFetch : fetch;
+  const response = await transport(input, withDesktopAuthHeaders(init));
   captureBearerFromResponse(response);
   if (response.status === 401) {
     notifyUnauthorized();

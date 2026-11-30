@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { apiFetch } from "../auth/auth-client";
 import type { ChatMessage } from "../messages/types";
 
 type SearchResult = {
@@ -50,7 +51,7 @@ export function useMessageSearch({
     const abort = new AbortController();
     const timeout = window.setTimeout(async () => {
       try {
-        const response = await fetch(url, { signal: abort.signal });
+        const response = await apiFetch(url, { signal: abort.signal });
         if (!response.ok) throw new Error("Message search failed");
         const data: { results: ChatMessage[] } = await response.json();
         if (!Array.isArray(data.results))

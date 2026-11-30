@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { apiFetch } from '../auth/auth-client';
 import { AlertDialog } from '../../design-system/ui/AlertDialog';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Badge } from '../../design-system/ui/Badge';
@@ -139,7 +140,7 @@ export function AgentProfilePanel({
     setError(null);
     setActionError(null);
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `${serverHttp}/api/agents/${encodeURIComponent(agentId)}?userId=${encodeURIComponent(currentUserId)}`,
         { signal: controller.signal },
       );
@@ -218,7 +219,7 @@ export function AgentProfilePanel({
     setSaving(true);
     setActionError(null);
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `${serverHttp}/api/agents/${encodeURIComponent(agent.id)}?userId=${encodeURIComponent(currentUserId)}`,
         {
           method: 'PATCH',
@@ -240,7 +241,7 @@ export function AgentProfilePanel({
     setBusyKey(key);
     setActionError(null);
     try {
-      const res = await fetch(`${serverHttp}/api/sessions/${encodeURIComponent(sessionId)}/${op}`, {
+      const res = await apiFetch(`${serverHttp}/api/sessions/${encodeURIComponent(sessionId)}/${op}`, {
         method: 'POST',
       });
       if (!res.ok) throw new Error(`操作 ${op} 失败 (HTTP ${res.status})`);
@@ -258,7 +259,7 @@ export function AgentProfilePanel({
     setHistoryLoading(true);
     setHistoryContent(null);
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `${serverHttp}/api/sessions/${encodeURIComponent(sessionId)}/history`,
       );
       const data = await res.json();
@@ -277,7 +278,7 @@ export function AgentProfilePanel({
     setBusyKey(`add:${selectedAddChannelId}`);
     setActionError(null);
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `${serverHttp}/api/channels/${encodeURIComponent(selectedAddChannelId)}/members`,
         {
           method: 'POST',
@@ -299,7 +300,7 @@ export function AgentProfilePanel({
     setBusyKey(`autoreply:${channelId}`);
     setActionError(null);
     try {
-      const res = await fetch(`${serverHttp}/api/channels/${encodeURIComponent(channelId)}/members`, {
+      const res = await apiFetch(`${serverHttp}/api/channels/${encodeURIComponent(channelId)}/members`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agentId, autoReply: enabled }),
@@ -327,7 +328,7 @@ export function AgentProfilePanel({
     setBusyKey(`remove:${channelId}`);
     setActionError(null);
     try {
-      const res = await fetch(`${serverHttp}/api/channels/${encodeURIComponent(channelId)}/members`, {
+      const res = await apiFetch(`${serverHttp}/api/channels/${encodeURIComponent(channelId)}/members`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agentId }),

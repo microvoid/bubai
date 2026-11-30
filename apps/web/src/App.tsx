@@ -62,7 +62,7 @@ import bubaiLogoUrl from './assets/bubai-logo.svg?no-inline';
 import workspaceStyles from './Workspace.module.css';
 import messageStyles from './features/messages/Messages.module.css';
 import { appearance, useAppearance } from './shared/theme/service';
-import { apiFetch, AUTH_SERVER_HTTP, buildAuthenticatedWsUrl, notifyUnauthorized } from './features/auth/auth-client';
+import { apiFetch, AUTH_SERVER_HTTP, buildAuthenticatedWsUrl, desktopAuthFetch, notifyUnauthorized } from './features/auth/auth-client';
 import { appSetBadge, isTauriDesktop, onDesktopEvent } from './shared/desktop-bridge';
 import { useBubaiAuth } from './features/auth/AuthGate';
 import { ProfileButton } from './features/auth/ProfileButton';
@@ -1682,7 +1682,7 @@ function Workspace() {
         if (auth.authRequired && !opened) {
           // Browser WebSocket hides HTTP 401 on handshake failure; probe session via raw fetch
           // (without mutating Better Auth's useSession store) so Workspace stays mounted under SessionExpiredOverlay.
-          void fetch(`${SERVER_HTTP}/api/auth/get-session`, { credentials: 'include' })
+          void desktopAuthFetch(`${SERVER_HTTP}/api/auth/get-session`, { credentials: 'include' })
             .then(async (res) => {
               if (closed) return;
               const data = res.ok

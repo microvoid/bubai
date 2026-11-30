@@ -19,6 +19,8 @@ import { AuthForm } from './AuthForms';
 import {
   AUTH_SERVER_HTTP,
   authClient,
+  desktopAuthFetch,
+  setDesktopBearerToken,
   type InstanceAuthInfo,
 } from './auth-client';
 import { DeviceApproveView } from './DeviceApproveView';
@@ -72,7 +74,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`${AUTH_SERVER_HTTP}/api/instance?authOnly=1`, { credentials: 'include' })
+    desktopAuthFetch(`${AUTH_SERVER_HTTP}/api/instance?authOnly=1`, { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data: Partial<InstanceAuthInfo> | null) => {
         if (cancelled) return;
@@ -182,6 +184,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     setSigningOut(true);
     try {
       await authClient.signOut();
+      setDesktopBearerToken(null);
       if (user?.id) {
         forgetLastChannels(user.id);
         await clearAccountHistory(user.id);
@@ -203,7 +206,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         const result = await authClient.organization.setActive({ organizationId: expiredScope.organizationId });
         if (!result.error && expiredScope.channelId) {
           const query = new URLSearchParams({ channelId: expiredScope.channelId });
-          const response = await fetch(`${AUTH_SERVER_HTTP}/api/startup?${query}`, { credentials: 'include' });
+          const response = await desktopAuthFetch(`${AUTH_SERVER_HTTP}/api/startup?${query}`, { credentials: 'include' });
           const grant = response.ok ? await response.json() : null;
           channelStillAllowed = grant?.userId === expiredScope.userId &&
             grant.organizationId === expiredScope.organizationId && grant.channel?.id === expiredScope.channelId;

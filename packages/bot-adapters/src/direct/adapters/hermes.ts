@@ -1,7 +1,6 @@
 import type { CliAdapter } from '../types.js';
 
 export const hermes: CliAdapter = {
-  executable: 'hermes',
   promptMode: 'arg',
   outputMode: 'text',
   args(permission, session, prompt = '') {

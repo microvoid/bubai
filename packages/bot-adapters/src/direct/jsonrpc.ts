@@ -4,6 +4,7 @@ import type { Readable, Writable } from 'node:stream';
 export interface JsonRpcHandlers {
   onNotification?: (method: string, params: Record<string, any>) => void;
   onRequest?: (id: unknown, method: string, params: Record<string, any>) => void;
+  onClose?: (err: Error) => void;
 }
 
 export interface JsonRpcClient {
@@ -89,7 +90,11 @@ export function createJsonRpcStdio(
 
   lines.once('close', () => {
     signal.removeEventListener('abort', onAbort);
-    failAll(new Error('JSON-RPC transport closed'));
+    const err = new Error('JSON-RPC transport closed');
+    if (!closed) {
+      failAll(err);
+      handlers.onClose?.(err);
+    }
   });
 
   return {
@@ -141,8 +146,8 @@ export function createJsonRpcStdio(
     },
     close() {
       signal.removeEventListener('abort', onAbort);
-      lines.close();
       failAll(new Error('JSON-RPC transport closed'));
+      lines.close();
     },
   };
 }

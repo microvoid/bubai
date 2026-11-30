@@ -12,8 +12,6 @@ function stepKindFor(stepType: string, toolName?: string): AgentProgressStepKind
 }
 
 export const antigravity: CliAdapter = {
-  executable: 'agy',
-  aliases: ['agy'],
   promptMode: 'arg',
   args(permission, session, prompt = '') {
     const perms =

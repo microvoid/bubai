@@ -21,7 +21,6 @@ const args: CliAdapter['args'] = (permission, session) => {
 export function createGrokAdapter(): CliAdapter {
   let cancelledTool: string | undefined;
   return {
-    executable: 'grok',
     args,
     parse(record) {
       const event = parseMessageStream(record, 'Grok');

@@ -4,7 +4,6 @@ import { createJsonRpcStdio } from '../jsonrpc.js';
 import type { CliAdapter } from '../types.js';
 
 export const dsh: CliAdapter = {
-  executable: 'dsh',
   args: () => [],
   parse: () => ({}),
   async run({ agent, prompt, session, stdin, stdout, signal, progress }) {
@@ -21,8 +20,10 @@ export const dsh: CliAdapter = {
       resolveTurn = () => { if (!settled) { settled = true; resolve(); } };
       rejectTurn = (err) => { if (!settled) { settled = true; reject(err); } };
     });
+    void turnDone.catch(() => {});
 
     const rpc = createJsonRpcStdio(stdin, stdout, signal, {
+      onClose: (err) => rejectTurn(err),
       onNotification(method, params) {
         if (params.sessionId && params.sessionId !== sessionId) return;
         if (method === 'session.event') {

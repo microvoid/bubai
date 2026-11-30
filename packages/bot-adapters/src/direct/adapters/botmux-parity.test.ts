@@ -244,6 +244,34 @@ rl.on('line', (line) => {
           () => {},
         ),
       ).rejects.toThrow('rate limit exceeded');
+
+      // Mid-turn process crash (EOF after ACK) must reject promptly instead of hanging.
+      const crashBin = writeFakeBin(
+        dir,
+        'dsh-crash',
+        `
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { serverInfo: { name: 'dsh', version: '1' } } });
+  if (msg.method === 'session/prompt') {
+    send({ id: msg.id, result: { messageId: 'm-crash' } });
+    process.stderr.write('dsh crashed mid-turn\\n');
+    process.exit(1);
+  }
+});
+`,
+      );
+      await expect(
+        executeCli(
+          { cliId: 'dsh', executable: crashBin, workingDir: dir, permissionMode: 'full-access' },
+          'crash',
+          'dsh-2',
+          AbortSignal.timeout(3000),
+          () => {},
+        ),
+      ).rejects.toThrow(/JSON-RPC transport closed|dsh crashed mid-turn/);
     }),
   );
 });

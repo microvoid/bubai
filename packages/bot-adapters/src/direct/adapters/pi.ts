@@ -1,7 +1,6 @@
 import type { CliAdapter } from '../types.js';
 
 export const pi: CliAdapter = {
-  executable: 'pi',
   promptMode: 'arg',
   args(_permission, session, prompt = '') {
     return [

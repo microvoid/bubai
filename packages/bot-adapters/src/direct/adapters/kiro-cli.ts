@@ -1,8 +1,6 @@
 import type { CliAdapter } from '../types.js';
 
 export const kiroCli: CliAdapter = {
-  executable: 'kiro-cli',
-  aliases: ['kiro'],
   promptMode: 'arg',
   outputMode: 'text',
   args(permission, session, prompt = '') {

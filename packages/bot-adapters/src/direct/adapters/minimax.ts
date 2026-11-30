@@ -3,8 +3,6 @@ import { createJsonRpcStdio } from '../jsonrpc.js';
 import type { CliAdapter } from '../types.js';
 
 export const minimax: CliAdapter = {
-  executable: 'mcode',
-  aliases: ['mcode'],
   args: () => ['acp'],
   parse: () => ({}),
   async run({ agent, prompt, session, stdin, stdout, signal, progress }) {

@@ -57,10 +57,6 @@ export interface CliRunContext {
 }
 
 export interface CliAdapter {
-  /** Default executable name on PATH (e.g. `agy` for `antigravity`). */
-  executable?: string;
-  /** Optional CLI ID aliases accepted by `bub agent add --cli <alias>`. */
-  aliases?: readonly string[];
   /** How the prompt is delivered: via stdin (default) or CLI args. */
   promptMode?: 'stdin' | 'arg';
   /** How stdout is parsed: NDJSON events (default) or plain text. */

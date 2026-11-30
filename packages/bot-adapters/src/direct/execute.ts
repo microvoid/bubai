@@ -4,52 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { normalizeProgressSnapshot, type AgentProgressStep } from '../progress/index.js';
 import type { CliAgent, CliExecutionOptions, CliProgress } from './types.js';
 import type { CliFiles } from './attachments.js';
-import {
-  antigravity,
-  claude,
-  cliExecutable,
-  codex,
-  codexApp,
-  copilot,
-  createCliAdapter,
-  createGrokAdapter,
-  cursor,
-  dsh,
-  hermes,
-  kimi,
-  kiroCli,
-  mimocode,
-  minimax,
-  ohMyPi,
-  opencode,
-  opencode2,
-  pi,
-  resolveCliId,
-} from './adapters/registry.js';
+import { cliExecutable, createCliAdapter } from './adapters/registry.js';
 
 export { initialCliInstructions, type CliFiles } from './attachments.js';
-export {
-  antigravity,
-  claude,
-  cliExecutable,
-  codex,
-  codexApp,
-  copilot,
-  createCliAdapter,
-  createGrokAdapter,
-  cursor,
-  dsh,
-  hermes,
-  kimi,
-  kiroCli,
-  mimocode,
-  minimax,
-  ohMyPi,
-  opencode,
-  opencode2,
-  pi,
-  resolveCliId,
-};
+export * from './adapters/registry.js';
 export { superviseDirectCli } from './worker.js';
 export { supportedCliIds } from './types.js';
 export type {

@@ -3,7 +3,6 @@ import { createJsonRpcStdio } from '../jsonrpc.js';
 import type { CliAdapter } from '../types.js';
 
 export const codexApp: CliAdapter = {
-  executable: 'codex',
   args: () => ['app-server', '--listen', 'stdio://'],
   parse: () => ({}),
   async run({ agent, prompt, session, stdin, stdout, signal, progress }) {
@@ -18,11 +17,13 @@ export const codexApp: CliAdapter = {
       resolveTurn = () => { if (!settled) { settled = true; resolve(); } };
       rejectTurn = (err) => { if (!settled) { settled = true; reject(err); } };
     });
+    void turnDone.catch(() => {});
 
     const sandbox = agent.permissionMode === 'full-access' ? 'danger-full-access' : agent.permissionMode;
     const approveDecision = agent.permissionMode === 'read-only' ? 'decline' : 'acceptForSession';
 
     const rpc = createJsonRpcStdio(stdin, stdout, signal, {
+      onClose: (err) => rejectTurn(err),
       onRequest(id, method) {
         if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
           rpc.respond(id, { decision: approveDecision });

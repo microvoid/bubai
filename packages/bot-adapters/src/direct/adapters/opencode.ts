@@ -12,7 +12,6 @@ function toolKindFor(tool: string): AgentProgressStepKind {
 }
 
 export const opencode: CliAdapter = {
-  executable: 'opencode',
   promptMode: 'arg',
   args(permission, session, prompt = '') {
     return [

@@ -4,6 +4,7 @@ import { Button } from '../../design-system/ui/Button';
 import { IconButton } from '../../design-system/ui/IconButton';
 import { Input } from '../../design-system/ui/Input';
 import {
+  ArrowsClockwiseIcon,
   ArrowsOutIcon,
   DownloadIcon,
   PinIcon,
@@ -29,6 +30,11 @@ const MAX_IMAGE_WIDTH = 360;
 const MAX_IMAGE_HEIGHT = 320;
 const MAX_DIMENSION_CACHE_SIZE = 500;
 const imageDimensionCache = new Map<string, { width: number; height: number }>();
+const deliveryLabels = {
+  queued: 'Waiting to send…',
+  unconfirmed: 'Delivery not yet confirmed.',
+  failed: 'Could not send this message.',
+};
 
 function rememberImageDimensions(src: string, width: number, height: number): void {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
@@ -175,6 +181,7 @@ export interface BuzzMessageRowProps {
   onDelete?: (messageId: string) => void;
   onTogglePin?: (msg: ChatMessage) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
+  onRetryDelivery?: (messageId: string) => void;
   onOpenThread?: (messageId: string, compose?: boolean) => void;
   replyQuote?: ReactNode;
   replyPreview?: ReactNode;
@@ -199,7 +206,7 @@ export function BuzzMessageRow({
   inThread = false,
   threadOpen = false,
   highlighted = false,
-  isEditing = false,
+  isEditing: editRequested = false,
   editingDraft = '',
   onEditingDraftChange,
   onStartEdit,
@@ -208,6 +215,7 @@ export function BuzzMessageRow({
   onDelete,
   onTogglePin,
   onToggleReaction,
+  onRetryDelivery,
   onOpenThread,
   replyQuote,
   replyPreview,
@@ -220,6 +228,8 @@ export function BuzzMessageRow({
 }: BuzzMessageRowProps) {
   const isAgent = msg.senderRole === 'agent';
   const isViewer = msg.senderRole === 'human' && msg.senderId === currentUserId;
+  const delivery = isViewer ? msg.delivery : undefined;
+  const isEditing = editRequested && !delivery;
   const senderName = sender?.name || msg.senderId;
   const terminalSessionId = msg.botmuxSessionId;
 
@@ -284,6 +294,7 @@ export function BuzzMessageRow({
   return (
     <div
       data-message-id={msg.id}
+      data-message-delivery={delivery}
       data-message-highlighted={highlighted || undefined}
       tabIndex={highlighted ? -1 : undefined}
       aria-current={threadOpen ? true : undefined}
@@ -305,26 +316,28 @@ export function BuzzMessageRow({
             data-bubble={hasBubble || undefined}
           >
             <div className={styles.messageHeader}>
-              <MessageActionBar
-                content={msg.content}
-                canEdit={isViewer}
-                pinned={Boolean(msg.pinned)}
-                replyLabel={inThread ? 'Reply to message' : 'Reply in thread'}
-                onReply={replyHandler}
-                onTogglePin={onTogglePin ? () => onTogglePin(msg) : undefined}
-                onOpenTerminal={
-                  terminalSessionId && onOpenTerminal
-                    ? () => onOpenTerminal(terminalSessionId)
-                    : undefined
-                }
-                onCopyLink={() => {
-                  const url = `${window.location.origin}${window.location.pathname}#channel=${encodeURIComponent(msg.channelId)}&message=${encodeURIComponent(msg.id)}`;
-                  void writeClipboardText(url).catch(() => undefined);
-                }}
-                onReact={(emoji) => onToggleReaction(msg.id, emoji)}
-                onEdit={onStartEdit ? () => onStartEdit(msg) : undefined}
-                onDelete={onDelete ? () => onDelete(msg.id) : undefined}
-              />
+              {!delivery && (
+                <MessageActionBar
+                  content={msg.content}
+                  canEdit={isViewer}
+                  pinned={Boolean(msg.pinned)}
+                  replyLabel={inThread ? 'Reply to message' : 'Reply in thread'}
+                  onReply={replyHandler}
+                  onTogglePin={onTogglePin ? () => onTogglePin(msg) : undefined}
+                  onOpenTerminal={
+                    terminalSessionId && onOpenTerminal
+                      ? () => onOpenTerminal(terminalSessionId)
+                      : undefined
+                  }
+                  onCopyLink={() => {
+                    const url = `${window.location.origin}${window.location.pathname}#channel=${encodeURIComponent(msg.channelId)}&message=${encodeURIComponent(msg.id)}`;
+                    void writeClipboardText(url).catch(() => undefined);
+                  }}
+                  onReact={(emoji) => onToggleReaction(msg.id, emoji)}
+                  onEdit={onStartEdit ? () => onStartEdit(msg) : undefined}
+                  onDelete={onDelete ? () => onDelete(msg.id) : undefined}
+                />
+              )}
               <div className={stackPrevious ? 'sr-only select-none' : styles.byline}>
                 {!stackPrevious && senderAvatar}
                 <span className={styles.authorWithStatus}>
@@ -390,7 +403,7 @@ export function BuzzMessageRow({
               </div>
             </div>
 
-            {msg.pinned && (
+            {!delivery && msg.pinned && (
               <div className={styles.pinnedMarker}>
                 <span>
                   <PinIcon size={12} aria-hidden="true" />
@@ -407,7 +420,7 @@ export function BuzzMessageRow({
               {hasBubble && (
                 <div
                   className={styles.messageBubble}
-                  data-message-action-anchor=""
+                  data-message-action-anchor={delivery ? undefined : ''}
                   data-own={ownBubble || undefined}
                 >
                   {isEditing ? (
@@ -455,11 +468,13 @@ export function BuzzMessageRow({
                     </>
                   )}
 
-                  <MessageReactions
-                    reactions={msg.reactions}
-                    currentUserId={currentUserId}
-                    onToggle={(emoji) => onToggleReaction(msg.id, emoji)}
-                  />
+                  {!delivery && (
+                    <MessageReactions
+                      reactions={msg.reactions}
+                      currentUserId={currentUserId}
+                      onToggle={(emoji) => onToggleReaction(msg.id, emoji)}
+                    />
+                  )}
                 </div>
               )}
 
@@ -568,7 +583,26 @@ export function BuzzMessageRow({
             </MessageTimestampHint>
           </div>
 
-          {!hasBubble && (
+          {delivery === 'sending' && (
+            <span className="sr-only" role="status">Sending message…</span>
+          )}
+          {delivery && delivery !== 'sending' && (
+            <div className={styles.delivery} data-message-delivery-notice={delivery}>
+              <span role="status">{msg.deliveryError || deliveryLabels[delivery]}</span>
+              {onRetryDelivery && delivery !== 'queued' && (
+                <Button
+                  size="inline"
+                  variant="ghost"
+                  aria-label="Retry message"
+                  onClick={() => onRetryDelivery(msg.id)}
+                >
+                  <ArrowsClockwiseIcon size={12} aria-hidden="true" /> Retry
+                </Button>
+              )}
+            </div>
+          )}
+
+          {!delivery && !hasBubble && (
             <MessageReactions
               reactions={msg.reactions}
               currentUserId={currentUserId}
@@ -576,8 +610,8 @@ export function BuzzMessageRow({
             />
           )}
 
-          {replyPreview}
-          {!inThread && (msg.replyCount ?? 0) > 0 && onOpenThread && (
+          {!delivery && replyPreview}
+          {!delivery && !inThread && (msg.replyCount ?? 0) > 0 && onOpenThread && (
             <Button
               variant="ghost"
               size="sm"

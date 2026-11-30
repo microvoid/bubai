@@ -17,6 +17,13 @@ function buildPgPoolConfig(databaseUrl: string): PoolConfig {
   const parsed = new URL(databaseUrl);
   const sslmode = (parsed.searchParams.get('sslmode') || '').toLowerCase();
   const sslnegotiation = (parsed.searchParams.get('sslnegotiation') || '').toLowerCase();
+  const configuredMax = Number(process.env.DB_POOL_MAX);
+  const basePoolConfig: PoolConfig = {
+    max: Number.isSafeInteger(configuredMax) && configuredMax > 0 ? configuredMax : 25,
+    idleTimeoutMillis: 30_000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+  };
 
   // Direct TLS (PostgreSQL 17+): immediately negotiate TLS with ALPN "postgresql"
   // instead of sending a plaintext SSLRequest packet.
@@ -27,6 +34,7 @@ function buildPgPoolConfig(databaseUrl: string): PoolConfig {
     parsed.searchParams.delete('sslmode');
     parsed.searchParams.delete('sslnegotiation');
     return {
+      ...basePoolConfig,
       connectionString: parsed.toString(),
       ssl: false,
       stream: () => {
@@ -48,6 +56,7 @@ function buildPgPoolConfig(databaseUrl: string): PoolConfig {
   if (sslmode === 'require' || sslmode === 'prefer') {
     parsed.searchParams.delete('sslmode');
     return {
+      ...basePoolConfig,
       connectionString: parsed.toString(),
       ssl: { rejectUnauthorized: false },
     };
@@ -56,12 +65,13 @@ function buildPgPoolConfig(databaseUrl: string): PoolConfig {
   if (sslmode === 'verify-full' || sslmode === 'verify-ca') {
     parsed.searchParams.delete('sslmode');
     return {
+      ...basePoolConfig,
       connectionString: parsed.toString(),
       ssl: { rejectUnauthorized: true },
     };
   }
 
-  return { connectionString: databaseUrl };
+  return { ...basePoolConfig, connectionString: databaseUrl };
 }
 
 const DDL = `
@@ -225,8 +235,16 @@ CREATE OR REPLACE TRIGGER refresh_temporary_channel_on_message AFTER INSERT ON m
 
 CREATE INDEX IF NOT EXISTS messages_channel_created_idx ON messages (channel_id, created_at);
 CREATE INDEX IF NOT EXISTS messages_thread_created_idx ON messages (thread_id, created_at);
+CREATE INDEX IF NOT EXISTS messages_channel_roots_created_idx
+  ON messages (channel_id, created_at DESC, id DESC)
+  WHERE thread_id IS NULL AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS messages_channel_thread_created_idx
+  ON messages (channel_id, thread_id, created_at DESC, id DESC)
+  WHERE thread_id IS NOT NULL AND deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS messages_running_agent_created_idx ON messages (created_at)
   WHERE sender_agent_id IS NOT NULL AND deleted_at IS NULL AND card->>'status' = 'running';
+CREATE INDEX IF NOT EXISTS channel_reads_user_idx ON channel_reads (user_id, channel_id);
+CREATE INDEX IF NOT EXISTS thread_reads_user_channel_idx ON thread_reads (user_id, channel_id, root_message_id);
 
 CREATE TABLE IF NOT EXISTS message_reminders (
   message_id uuid NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
@@ -242,6 +260,7 @@ CREATE TABLE IF NOT EXISTS visible_root_reads (
   activity_at timestamptz NOT NULL,
   PRIMARY KEY (message_id, user_id)
 );
+CREATE INDEX IF NOT EXISTS visible_root_reads_user_msg_idx ON visible_root_reads (user_id, message_id);
 
 CREATE TABLE IF NOT EXISTS message_reactions (
   message_id uuid NOT NULL REFERENCES messages(id) ON DELETE CASCADE,

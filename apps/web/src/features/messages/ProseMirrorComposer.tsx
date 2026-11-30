@@ -524,8 +524,8 @@ export function ProseMirrorComposer({
   candidates = [],
   draftScope,
   onSend,
-  isMessageDelivered,
-  onConfirmDelivery,
+  isMessageAccepted,
+  onDraftAccepted,
   onTyping,
   onUploadFile,
   serverHttp,
@@ -539,8 +539,8 @@ export function ProseMirrorComposer({
   candidates?: readonly MentionCandidate[];
   draftScope: string;
   onSend: (text: string, attachments: UploadedAttachment[], messageId: string) => Promise<boolean | void>;
-  isMessageDelivered: (messageId: string) => boolean;
-  onConfirmDelivery: (messageId: string, draftCleared: boolean) => void;
+  isMessageAccepted: (messageId: string) => boolean;
+  onDraftAccepted?: (draftCleared: boolean) => void;
   onTyping?: () => void;
   onUploadFile?: (file: File) => Promise<UploadedAttachment | null>;
   serverHttp: string;
@@ -584,8 +584,8 @@ export function ProseMirrorComposer({
     draftScope,
     uploading,
     onSend,
-    isMessageDelivered,
-    onConfirmDelivery,
+    isMessageAccepted,
+    onDraftAccepted,
     onTyping,
   });
   stateRef.current = {
@@ -597,8 +597,8 @@ export function ProseMirrorComposer({
     draftScope,
     uploading,
     onSend,
-    isMessageDelivered,
-    onConfirmDelivery,
+    isMessageAccepted,
+    onDraftAccepted,
     onTyping,
   };
 
@@ -739,7 +739,7 @@ export function ProseMirrorComposer({
     return true;
   };
 
-  const confirmDelivery = useCallback((attempt: ComposerSendAttempt) => {
+  const acceptDraft = useCallback((attempt: ComposerSendAttempt) => {
     const { messageId, scope, doc, files } = attempt;
     const view = viewRef.current;
     const current = stateRef.current;
@@ -764,7 +764,7 @@ export function ProseMirrorComposer({
     writeSavedDraft(scope, view.state.doc, remainingAttachments);
     if (files.length > 0) setAttachments((items) => items.filter((file) => !sentFileIds.has(file.id)));
     setSendError(null);
-    current.onConfirmDelivery(messageId, sentDocument && remainingAttachments.length === 0);
+    current.onDraftAccepted?.(sentDocument && remainingAttachments.length === 0);
   }, []);
 
   const triggerSend = async () => {
@@ -780,8 +780,8 @@ export function ProseMirrorComposer({
       ? previous
       : { messageId: createMessageId(), scope, doc, files };
     lastAttempt.current = attempt;
-    if (stateRef.current.isMessageDelivered(attempt.messageId)) {
-      confirmDelivery(attempt);
+    if (stateRef.current.isMessageAccepted(attempt.messageId)) {
+      acceptDraft(attempt);
       return;
     }
     writeSavedDraft(scope, doc, files, attempt.messageId);
@@ -797,7 +797,7 @@ export function ProseMirrorComposer({
         if (saved.messageId === attempt.messageId && saved.doc) writeSavedDraft(scope, saved.doc, saved.attachments);
         return;
       }
-      confirmDelivery(attempt);
+      acceptDraft(attempt);
     } catch (error) {
       if (viewRef.current === view && loadedScopeRef.current === scope && stateRef.current.draftScope === scope &&
           lastAttempt.current?.messageId === attempt.messageId) {
@@ -1025,11 +1025,11 @@ export function ProseMirrorComposer({
     } : null;
   }, [draftScope]);
 
-  // A server row can arrive through history or after the send promise has settled.
+  // Recover a draft whose message was already handed to the outbox or published.
   useEffect(() => {
     const attempt = lastAttempt.current;
-    if (attempt?.scope === draftScope && isMessageDelivered(attempt.messageId)) confirmDelivery(attempt);
-  }, [confirmDelivery, draftScope, isMessageDelivered]);
+    if (attempt?.scope === draftScope && isMessageAccepted(attempt.messageId)) acceptDraft(attempt);
+  }, [acceptDraft, draftScope, isMessageAccepted]);
 
   // Keep localStorage synced when attachments are added/removed
   useEffect(() => {

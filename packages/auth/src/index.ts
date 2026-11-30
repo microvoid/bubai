@@ -99,6 +99,12 @@ export function createAuth({
     database: drizzleAdapter(database, { provider: 'pg', schema }),
     secret,
     baseURL,
+    session: {
+      cookieCache: {
+        enabled: true,
+        maxAge: 60,
+      },
+    },
     emailAndPassword: {
       enabled: emailAndPassword,
       requireEmailVerification: Boolean(sendAccountLink),

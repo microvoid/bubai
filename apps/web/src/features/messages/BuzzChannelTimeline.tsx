@@ -120,6 +120,7 @@ export interface BuzzChannelTimelineProps {
   onDelete: (messageId: string) => void;
   onTogglePin: (msg: ChatMessage) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
+  onRetryDelivery?: (messageId: string) => void;
   onOpenThread: (messageId: string, compose?: boolean) => void;
   onOpenReply: (message: ChatMessage) => void;
   onOpenTerminal: (sessionId: string) => void;
@@ -137,6 +138,12 @@ export interface BuzzChannelTimelineProps {
 }
 
 const EMPTY_MESSAGES: readonly ChatMessage[] = [];
+
+function latestPublishedMessage(messages: readonly ChatMessage[]): ChatMessage | undefined {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (!messages[index].delivery) return messages[index];
+  }
+}
 
 /** Keyed by channelId (matching Buzz's ChannelTimeline) so switching channels
  * cleanly persists the outgoing position and restores the incoming channel's. */
@@ -178,6 +185,7 @@ function Timeline({
   onDelete,
   onTogglePin,
   onToggleReaction,
+  onRetryDelivery,
   onOpenThread,
   onOpenReply,
   onOpenTerminal,
@@ -200,9 +208,11 @@ function Timeline({
   const entryPosition = useRef(readingState.position);
   const savedPosition = useRef<ReadingPosition>(entryPosition.current ?? { bottom: true });
   const [jumpVisible, setJumpVisible] = useState(entryPosition.current?.bottom === false);
-  const newMessageCount = jumpVisible ? countMessagesAfter(messages, savedPosition.current.latestSeen) : 0;
+  const newMessageCount = jumpVisible
+    ? countMessagesAfter(messages.filter((message) => !message.delivery), savedPosition.current.latestSeen)
+    : 0;
   const tail = useRef<ChatMessage | undefined>(undefined);
-  tail.current = messages.at(-1);
+  tail.current = latestPublishedMessage(messages);
   const rememberPosition = useCallback((position: ReadingPosition) => {
     const latest = tail.current;
     const latestSeen = (position.bottom || !savedPosition.current.latestSeen) && latest
@@ -738,6 +748,7 @@ function Timeline({
                   onDelete={onDelete}
                   onTogglePin={onTogglePin}
                   onToggleReaction={onToggleReaction}
+                  onRetryDelivery={onRetryDelivery}
                   onOpenThread={onOpenThread}
                   hasRunningReply={Boolean(replies?.some((reply) => reply.card?.status === 'running'))}
                   replyPreview={replies?.length ? (

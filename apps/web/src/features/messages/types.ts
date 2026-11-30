@@ -77,6 +77,8 @@ export interface ChatMessage {
   reactions?: ReactionGroup[];
   pinned?: boolean;
   justCompleted?: boolean;
+  delivery?: 'queued' | 'sending' | 'unconfirmed' | 'failed';
+  deliveryError?: string;
   createdAt: number;
   updatedAt?: number;
 }

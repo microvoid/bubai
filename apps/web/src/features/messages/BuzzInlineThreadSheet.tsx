@@ -34,6 +34,7 @@ export interface BuzzInlineThreadSheetProps {
   onDelete: (messageId: string) => void;
   onTogglePin: (msg: ChatMessage) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
+  onRetryDelivery?: (messageId: string) => void;
   onOpenTerminal: (sessionId: string) => void;
   onOpenMedia: (attachments: readonly UploadedAttachment[], selectedId: string) => void;
   onOpenAgentProfile?: (agentId: string) => void;
@@ -45,7 +46,6 @@ export interface BuzzInlineThreadSheetProps {
     replyToId?: string,
     share?: boolean,
   ) => Promise<boolean | void>;
-  onConfirmDelivery: (messageId: string) => void;
   onClose: () => void;
 }
 
@@ -67,12 +67,12 @@ export function BuzzInlineThreadSheet({
   onDelete,
   onTogglePin,
   onToggleReaction,
+  onRetryDelivery,
   onOpenTerminal,
   onOpenMedia,
   onOpenAgentProfile,
   onUploadFile,
   onSendReply,
-  onConfirmDelivery,
   onClose,
 }: BuzzInlineThreadSheetProps) {
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
@@ -342,6 +342,7 @@ export function BuzzInlineThreadSheet({
             onDelete={onDelete}
             onTogglePin={onTogglePin}
             onToggleReaction={onToggleReaction}
+            onRetryDelivery={onRetryDelivery}
             onReply={() => setReplyTarget(row)}
             onOpenTerminal={onOpenTerminal}
             onOpenMedia={onOpenMedia}
@@ -442,6 +443,7 @@ export function BuzzInlineThreadSheet({
                     onDelete={onDelete}
                     onTogglePin={onTogglePin}
                     onToggleReaction={onToggleReaction}
+                    onRetryDelivery={onRetryDelivery}
                     onReply={() => setReplyTarget(null)}
                     onOpenTerminal={onOpenTerminal}
                     onOpenMedia={onOpenMedia}
@@ -486,12 +488,11 @@ export function BuzzInlineThreadSheet({
                 userScrolledRef.current = false;
                 return onSendReply(text, attachments, messageId, replyTarget?.id, share);
               }}
-              isMessageDelivered={(id) => replies.some((row) =>
+              isMessageAccepted={(id) => replies.some((row) =>
                 row.id === id && row.channelId === root.channelId && row.threadId === root.id &&
                 row.replyToId === replyTarget?.id && row.senderRole === 'human' && row.senderId === currentUserId
               )}
-              onConfirmDelivery={(id, draftCleared) => {
-                onConfirmDelivery(id);
+              onDraftAccepted={(draftCleared) => {
                 if (!draftCleared) return;
                 setShare(false);
                 setReplyTarget((current) => (current?.id === replyTarget?.id ? null : current));

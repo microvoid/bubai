@@ -1081,6 +1081,12 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
   letter-spacing: var(--text-caption--letter-spacing);
   margin-top: var(--space-1h);
 }
+.delivery[data-message-delivery-notice="failed"] {
+  color: var(--text-danger);
+}
+.delivery[data-message-delivery-notice="queued"] {
+  color: var(--text-subtle);
+}
 .dayCalendar {
   display: grid;
   flex: none;

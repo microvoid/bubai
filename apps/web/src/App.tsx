@@ -32,6 +32,7 @@ import {
 import { Select } from './design-system/ui/Select';
 import { ChannelHistoryCache, applyMessageEdit, type HistoryPage, type ReadPage } from './features/messages/channel-history';
 import { subscribeHistoryRevocations } from './features/messages/channel-history-storage';
+import { MessageOutbox, type OutboxMessage, type OutboxStatus } from './features/messages/message-outbox';
 import { VisibleReadQueue } from './features/messages/visible-read-queue';
 import { BuzzChannelTimeline, type BuzzChannelTimelineProps } from './features/messages/BuzzChannelTimeline';
 import { BuzzInlineThreadSheet } from './features/messages/BuzzInlineThreadSheet';
@@ -157,12 +158,13 @@ const SERVER_HTTP = AUTH_SERVER_HTTP;
 const SERVER_WS = SERVER_HTTP.replace(/^http/, 'ws') + '/ws';
 const MESSAGE_SEND_TIMEOUT_MS = 10_000;
 const MESSAGE_CONFIRMATION_LOOKUP_TIMEOUT_MS = 8_000;
+const MESSAGE_CONFIRMATION_RECHECK_DELAYS_MS = [500, 1_500, 4_000, 10_000];
 const THREAD_REPLY_PREVIEW_LIMIT = 5;
 const DESKTOP_NOTIFICATIONS_KEY = 'bubai.desktopNotifications';
 
 interface PendingMessageSend {
-  finish: (error?: Error) => void;
-  checkDelivery: (error: Error) => Promise<void>;
+  finish: (status?: OutboxStatus, error?: string) => void;
+  checkDelivery: () => Promise<void>;
 }
 
 class ChannelAccessError extends Error {}
@@ -171,6 +173,38 @@ function insertCreatedMessage(rows: Message[], message: Message): Message[] {
   if (rows.some((row) => row.id === message.id)) return rows;
   const next = rows.findIndex((row) => row.createdAt > message.createdAt);
   return next === -1 ? [...rows, message] : [...rows.slice(0, next), message, ...rows.slice(next)];
+}
+
+function matchesOutgoingMessage(entry: OutboxMessage, row: Message, senderId: string) {
+  return row.id === entry.messageId && row.channelId === entry.channelId &&
+    row.threadId === entry.threadId && row.replyToId === entry.replyToId &&
+    row.senderRole === 'human' && row.senderId === senderId;
+}
+
+function withOutgoingMessages(
+  rows: readonly Message[],
+  outgoing: readonly OutboxMessage[],
+  senderId: string,
+  channelId: string,
+  threadId?: string,
+): readonly Message[] {
+  const pending = outgoing.filter((entry) => entry.channelId === channelId && entry.threadId === threadId);
+  if (!pending.length) return rows;
+  const known = new Set(rows.map((row) => row.id));
+  const local = pending.filter((entry) => !known.has(entry.messageId)).map((entry): Message => ({
+    id: entry.messageId,
+    channelId: entry.channelId,
+    threadId: entry.threadId,
+    replyToId: entry.replyToId,
+    senderId,
+    senderRole: 'human',
+    content: entry.content,
+    createdAt: entry.createdAt,
+    attachments: entry.attachments,
+    delivery: entry.status,
+    deliveryError: entry.error,
+  }));
+  return local.length ? [...rows, ...local].sort((a, b) => a.createdAt - b.createdAt) : rows;
 }
 
 async function fetchMessagePage(
@@ -230,7 +264,7 @@ function ConversationSurface({
   onOpenAgentProfile,
   onUploadFile,
   onSendMessage,
-  onConfirmDelivery,
+  onRetryDelivery,
   onSendThreadReply, approvalActions,
   onTyping,
   onUnarchiveChannel,
@@ -270,7 +304,7 @@ function ConversationSurface({
   onOpenAgentProfile: (agentId: string) => void;
   onUploadFile: (file: File) => Promise<UploadedAttachment | null>;
   onSendMessage: (content: string, attachments: UploadedAttachment[], messageId: string) => Promise<boolean | void>;
-  onConfirmDelivery: (messageId: string) => void;
+  onRetryDelivery: (messageId: string) => void;
   onSendThreadReply: (
     content: string,
     attachments: UploadedAttachment[],
@@ -394,6 +428,7 @@ function ConversationSurface({
         onDelete={onDelete}
         onTogglePin={onTogglePin}
         onToggleReaction={onToggleReaction}
+        onRetryDelivery={onRetryDelivery}
         onOpenThread={(id, write) => {
           opener.current = document.activeElement as HTMLElement;
           setCompose(Boolean(write));
@@ -475,11 +510,10 @@ function ConversationSurface({
         onUploadFile={onUploadFile}
         onTyping={onTyping}
         onSend={onSendMessage}
-        isMessageDelivered={(id) => messages.some((row) =>
+        isMessageAccepted={(id) => messages.some((row) =>
           row.id === id && row.channelId === activeChannel?.id && !row.threadId &&
           row.senderRole === 'human' && row.senderId === currentUserId
         )}
-        onConfirmDelivery={onConfirmDelivery}
         placeholder={
           isArchived
             ? 'This channel is archived (read-only)'
@@ -519,7 +553,7 @@ function ConversationSurface({
         onOpenAgentProfile={onOpenAgentProfile}
         onUploadFile={onUploadFile}
         onSendReply={onSendThreadReply}
-        onConfirmDelivery={onConfirmDelivery}
+        onRetryDelivery={onRetryDelivery}
         onClose={onCloseThread}
       />
     </div>
@@ -601,6 +635,9 @@ function Workspace() {
   const [activeChannelId, setActiveChannelId] = useState<string>('');
   const currentUserId = auth.user?.id || (auth.authRequired ? '' : 'u-owner');
   const workspaceId = auth.activeOrganizationId || '@instance';
+  const outboxScope = JSON.stringify([SERVER_HTTP, currentUserId, workspaceId]);
+  const [outbox] = useState(() => new MessageOutbox(outboxScope));
+  const outgoing = useSyncExternalStore(outbox.subscribe, outbox.snapshot);
   const [sidebarReady, setSidebarReady] = useState(false);
   const [workspaceError, setWorkspaceError] = useState('');
   const [startupAttempt, setStartupAttempt] = useState(0);
@@ -773,11 +810,39 @@ function Workspace() {
 
   const wsRef = useRef<WebSocket | null>(null);
   const wsReconnectRef = useRef<(() => void) | null>(null);
-  const wsOpenWaitersRef = useRef<Set<(ws: WebSocket) => void>>(new Set());
   const pendingSends = useRef(new Map<string, PendingMessageSend>());
-  const confirmMessageDelivery = useCallback((messageId: string) => {
-    pendingSends.current.get(messageId)?.finish();
-  }, []);
+  const confirmMessageDelivery = useCallback((row: Message) => {
+    if (row.senderRole !== 'human' || row.senderId !== currentUserId) return;
+    const entry = outbox.get(row.id);
+    if (!entry || !matchesOutgoingMessage(entry, row, currentUserId)) return;
+    pendingSends.current.get(row.id)?.finish();
+    outbox.confirm(row.id);
+  }, [currentUserId, outbox]);
+
+  useEffect(() => {
+    if (!outgoing.length) return;
+    const byId = new Map<string, Message>();
+    for (const row of messages) {
+      byId.set(row.id, row);
+      for (const reply of row.replyPreviews ?? []) byId.set(reply.id, reply);
+    }
+    for (const row of threadReplies) byId.set(row.id, row);
+    for (const entry of outgoing) {
+      const row = byId.get(entry.messageId);
+      if (row) confirmMessageDelivery(row);
+    }
+  }, [confirmMessageDelivery, messages, outgoing, threadReplies]);
+
+  const visibleMessages = useMemo(
+    () => withOutgoingMessages(messages, outgoing, currentUserId, activeChannelId),
+    [activeChannelId, currentUserId, messages, outgoing],
+  );
+  const visibleReplies = useMemo(
+    () => activeThreadRootId
+      ? withOutgoingMessages(threadReplies, outgoing, currentUserId, activeChannelId, activeThreadRootId)
+      : threadReplies,
+    [activeChannelId, activeThreadRootId, currentUserId, outgoing, threadReplies],
+  );
 
   const contentMentionsCurrentUser = useCallback((content: string) => {
     if (!content) return false;
@@ -1210,8 +1275,6 @@ function Workspace() {
       return !previous;
     }
 
-    const connectionLost = new Error('Connection lost. Try sending again.');
-
     const refreshThreadPreview = async (channelId: string, rootId: string) => {
       previewRequests.get(rootId)?.abort();
       const controller = new AbortController();
@@ -1257,6 +1320,7 @@ function Workspace() {
         return;
       }
       stopHeartbeat();
+      setWsConnected(false);
       let opened = false;
       const ws = new WebSocket(SERVER_WS);
       wsRef.current = ws;
@@ -1283,8 +1347,6 @@ function Workspace() {
         if (visibleChannel) void historyCache.peek(visibleChannel)?.refresh(readPageFor(visibleChannel));
         if (isReconnect) refreshUnread();
         if (isReconnect && visibleChannel) setMembersRevision((revision) => revision + 1);
-        for (const waiter of wsOpenWaitersRef.current) waiter(ws);
-        wsOpenWaitersRef.current.clear();
         stopHeartbeat();
         heartbeatTimer = setInterval(() => {
           if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) {
@@ -1300,7 +1362,6 @@ function Workspace() {
           const event = JSON.parse(evt.data) as { type: string; payload: unknown };
           if (event.type === 'message.created') {
             const msg = event.payload as Message;
-            confirmMessageDelivery(msg.id);
             if (msg.card?.status === 'running') {
               setRunningMessageChannelMap((prev) => ({ ...prev, [msg.id]: msg.channelId }));
             }
@@ -1338,6 +1399,7 @@ function Workspace() {
               msg.channelId === activeChannelId && msg.threadId === activeThreadRootRef.current;
             const unreadReply = !isOwnHumanMessage && !isViewingThisThread;
             addCreatedMessage(msg, unreadReply, isViewingThisThread);
+            confirmMessageDelivery(msg);
             if (msg.threadId) {
               if (unreadReply) {
                 setChannels((prev) =>
@@ -1374,7 +1436,7 @@ function Workspace() {
             }
           } else if (event.type === 'message.send_failed') {
             const { messageId, message } = event.payload as { messageId: string; message: string };
-            pendingSends.current.get(messageId)?.finish(new Error(message));
+            pendingSends.current.get(messageId)?.finish('failed', message);
           } else if (event.type === 'message.updated') {
             const msg = event.payload as Message;
             const activeChannelId = channelRef.current;
@@ -1596,7 +1658,7 @@ function Workspace() {
         for (const entry of historyCache.values()) entry.invalidate();
         setWsConnected(false);
         stopHeartbeat();
-        for (const send of pendingSends.current.values()) void send.checkDelivery(connectionLost);
+        for (const send of pendingSends.current.values()) void send.checkDelivery();
         if (timer) clearTimeout(timer);
         if (auth.authRequired && !opened) {
           // Browser WebSocket hides HTTP 401 on handshake failure; probe session via raw fetch
@@ -1657,7 +1719,7 @@ function Workspace() {
       for (const request of previewRequests.values()) request.abort();
       for (const request of unreadRequests.values()) request.abort();
       for (const handle of unreadTimers.values()) clearTimeout(handle);
-      for (const send of pendingSends.current.values()) send.finish(connectionLost);
+      for (const send of pendingSends.current.values()) send.finish();
       const ws = wsRef.current;
       wsRef.current = null;
       ws?.close();
@@ -2330,30 +2392,158 @@ function Workspace() {
     }
   };
 
-  const ensureWsOpen = async (timeoutMs = 4000): Promise<WebSocket> => {
-    const current = wsRef.current;
-    if (current?.readyState === WebSocket.OPEN) {
-      return current;
-    }
-    if (!current || current.readyState !== WebSocket.CONNECTING) {
-      wsReconnectRef.current?.();
-    }
-    const afterReconnect = wsRef.current;
-    if (afterReconnect?.readyState === WebSocket.OPEN) {
-      return afterReconnect;
-    }
-    return await new Promise<WebSocket>((resolve, reject) => {
-      const onOpen = (openWs: WebSocket) => {
-        clearTimeout(waitTimer);
-        wsOpenWaitersRef.current.delete(onOpen);
-        resolve(openWs);
+  const startOutboxDelivery = useCallback((entry: OutboxMessage, ws?: WebSocket) => new Promise<void>((resolve) => {
+    const { messageId, channelId, threadId, replyToId, shareToChannel, content, attachments } = entry;
+    let receiptTimer: ReturnType<typeof setTimeout> | undefined;
+    let lookupTimer: ReturnType<typeof setTimeout> | undefined;
+    let recheckTimer: ReturnType<typeof setTimeout> | undefined;
+    let lookup: AbortController | undefined;
+    let recheck = 0;
+    let finished = false;
+
+    const finish = (status?: OutboxStatus, error?: string) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(receiptTimer);
+      clearTimeout(lookupTimer);
+      clearTimeout(recheckTimer);
+      lookup?.abort();
+      pendingSends.current.delete(messageId);
+      // Keep a retry queued from another tab while this attempt winds down.
+      if (status && outbox.get(messageId)?.status !== 'queued') outbox.update(messageId, status, error);
+      resolve();
+    };
+
+    const checkDelivery = async () => {
+      if (finished || lookup) return;
+      const stored = outbox.get(messageId);
+      if (!stored || stored.status === 'queued') {
+        finish();
+        return;
+      }
+      clearTimeout(recheckTimer);
+      const request = new AbortController();
+      lookup = request;
+      const lookupEnded = () => {
+        clearTimeout(lookupTimer);
+        request.abort();
+        lookup = undefined;
+        // After an early disconnect, allow the initial delivery window to
+        // elapse before concluding that a commit could not be confirmed.
+        if (receiptTimer) return;
+        const current = outbox.get(messageId);
+        if (!current || current.status === 'queued') {
+          finish();
+          return;
+        }
+        if (current.status === 'sending') outbox.update(messageId, 'unconfirmed');
+        const delay = MESSAGE_CONFIRMATION_RECHECK_DELAYS_MS[recheck++];
+        if (delay === undefined) finish('unconfirmed');
+        else recheckTimer = setTimeout(() => void checkDelivery(), delay);
       };
-      const waitTimer = setTimeout(() => {
-        wsOpenWaitersRef.current.delete(onOpen);
-        reject(new Error('Connection unavailable. Try sending again.'));
-      }, timeoutMs);
-      wsOpenWaitersRef.current.add(onOpen);
-    });
+      lookupTimer = setTimeout(lookupEnded, MESSAGE_CONFIRMATION_LOOKUP_TIMEOUT_MS);
+      try {
+        const response = await apiFetch(
+          `${SERVER_HTTP}/api/messages/${encodeURIComponent(messageId)}?userId=${encodeURIComponent(currentUserId)}`,
+          { signal: request.signal, cache: 'no-store' },
+        );
+        if (response.ok) {
+          const { message } = await response.json() as { message?: Message };
+          if (!request.signal.aborted && message && matchesOutgoingMessage(entry, message, currentUserId)) {
+            const viewingThread = Boolean(threadId) && channelRef.current === channelId &&
+              activeThreadRootRef.current === threadId;
+            addCreatedMessage(message, false, viewingThread);
+            finish();
+            outbox.confirm(messageId);
+            if (shareToChannel) {
+              const history = historyCache.peek(channelId);
+              history?.invalidate();
+              void history?.refresh(readPageFor(channelId));
+            }
+            return;
+          }
+        }
+      } catch {
+        // The message remains in the outbox and can still be confirmed by history.
+      }
+      if (!request.signal.aborted) lookupEnded();
+    };
+
+    pendingSends.current.set(messageId, { finish, checkDelivery });
+    if (!ws) {
+      // A previous page already tried to send this ID. Look for the saved row
+      // first; a missing receipt alone does not start another send.
+      void checkDelivery();
+      return;
+    }
+
+    outbox.update(messageId, 'sending');
+    receiptTimer = setTimeout(() => {
+      receiptTimer = undefined;
+      if (outbox.get(messageId)?.status === 'sending') outbox.update(messageId, 'unconfirmed');
+      void checkDelivery();
+    }, MESSAGE_SEND_TIMEOUT_MS);
+    try {
+      ws.send(JSON.stringify({
+        type: 'message.send',
+        payload: {
+          messageId, channelId, senderId: currentUserId, content, threadId, replyToId, shareToChannel,
+          attachments: attachments.length > 0 ? attachments : undefined,
+        },
+      }));
+    } catch {
+      finish('failed', 'Could not send this message.');
+    }
+  }), [addCreatedMessage, currentUserId, historyCache, outbox, readPageFor]);
+
+  const outboxWorker = useRef<{ signal: AbortSignal; scheduled: Set<string> } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    outboxWorker.current = { signal: controller.signal, scheduled: new Set() };
+    return () => {
+      controller.abort();
+      outboxWorker.current = null;
+    };
+  }, [outbox]);
+
+  useEffect(() => {
+    const worker = outboxWorker.current;
+    if (!worker || !wsConnected || !currentUserId) return;
+    const { signal, scheduled } = worker;
+
+    const schedule = (id: string) => {
+      if (signal.aborted || scheduled.has(id)) return;
+      scheduled.add(id);
+      const attempt = async () => {
+        const ws = wsRef.current;
+        if (signal.aborted || ws?.readyState !== WebSocket.OPEN) return;
+        const entry = outbox.get(id);
+        if (!entry || pendingSends.current.has(id)) return;
+        if (entry.status === 'queued') await startOutboxDelivery(entry, ws);
+        else if (entry.status === 'sending') await startOutboxDelivery(entry);
+      };
+      const run = navigator.locks
+        ? navigator.locks.request(`bubai-message-send:${outboxScope}:${id}`, { signal }, attempt)
+        : attempt();
+      void run.then(() => {
+        scheduled.delete(id);
+        if (wsRef.current?.readyState === WebSocket.OPEN && outbox.get(id)?.status === 'queued') schedule(id);
+      }, () => {
+        scheduled.delete(id);
+      });
+    };
+
+    for (const entry of outgoing) {
+      if (entry.status === 'queued' || entry.status === 'sending') schedule(entry.messageId);
+    }
+  }, [currentUserId, outbox, outboxScope, outgoing, startOutboxDelivery, wsConnected]);
+
+  const retryMessageDelivery = (messageId: string) => {
+    const entry = outbox.get(messageId);
+    if (!entry || (entry.status !== 'unconfirmed' && entry.status !== 'failed')) return;
+    pendingSends.current.get(messageId)?.finish();
+    outbox.update(messageId, 'queued');
+    wsReconnectRef.current?.();
   };
 
   useEffect(() => {
@@ -2412,75 +2602,17 @@ function Workspace() {
       }
     }
 
-    const ws = await ensureWsOpen();
-
-    await new Promise<void>((resolve, reject) => {
-      let lookup: AbortController | undefined;
-      let lookupTimer: ReturnType<typeof setTimeout> | undefined;
-      const finish = (error?: Error) => {
-        clearTimeout(timer);
-        clearTimeout(lookupTimer);
-        lookup?.abort();
-        pendingSends.current.delete(messageId);
-        if (error) reject(error);
-        else resolve();
-      };
-      const checkDelivery = async (unconfirmed: Error) => {
-        if (lookup) return;
-        const request = new AbortController();
-        lookup = request;
-        lookupTimer = setTimeout(() => finish(unconfirmed), MESSAGE_CONFIRMATION_LOOKUP_TIMEOUT_MS);
-        try {
-          // The server commits the row before sending the WebSocket receipt.
-          const response = await apiFetch(
-            `${SERVER_HTTP}/api/messages/${encodeURIComponent(messageId)}?userId=${encodeURIComponent(currentUserId)}`,
-            { signal: request.signal, cache: 'no-store' },
-          );
-          if (response.ok) {
-            const { message } = await response.json() as { message?: Message };
-            if (!request.signal.aborted && message?.id === messageId &&
-                message.channelId === targetChannelId && message.threadId === threadId &&
-                message.senderRole === 'human' && message.senderId === currentUserId) {
-              const viewingThread = Boolean(threadId) &&
-                channelRef.current === targetChannelId && activeThreadRootRef.current === threadId;
-              addCreatedMessage(message, false, viewingThread);
-              if (share) {
-                const history = historyCache.peek(targetChannelId);
-                history?.invalidate();
-                void history?.refresh(readPageFor(targetChannelId));
-              }
-              finish();
-              return;
-            }
-          }
-        } catch {
-          // Preserve the original send error when the lookup is unavailable.
-        }
-        if (!request.signal.aborted) finish(unconfirmed);
-      };
-      const timer = setTimeout(() => {
-        void checkDelivery(new Error('Message delivery was not confirmed. Try sending again.'));
-      }, MESSAGE_SEND_TIMEOUT_MS);
-
-      pendingSends.current.set(messageId, { finish, checkDelivery });
-      try {
-        ws.send(JSON.stringify({
-          type: 'message.send',
-          payload: {
-            messageId,
-            channelId: targetChannelId,
-            senderId: currentUserId,
-            content,
-            threadId,
-            replyToId,
-            shareToChannel: share || undefined,
-            attachments: attachments.length > 0 ? attachments : undefined,
-          },
-        }));
-      } catch {
-        finish(new Error('Could not send this message. Try again.'));
-      }
+    outbox.enqueue({
+      messageId,
+      channelId: targetChannelId,
+      threadId,
+      replyToId,
+      shareToChannel: share || undefined,
+      content,
+      attachments,
+      createdAt: Date.now(),
     });
+    wsReconnectRef.current?.();
   };
 
   const handleSendThreadReply = async (
@@ -3568,8 +3700,8 @@ function Workspace() {
                 <ComposerScopeProvider>
                   <ConversationSurface
                     activeChannel={activeChannel}
-                    messages={asks.length ? messages.map(root => root.replyPreviews?.length
-                      ? { ...root, replyPreviews: root.replyPreviews.map(showPendingAsk) } : root) : messages}
+                    messages={asks.length ? visibleMessages.map(root => root.replyPreviews?.length
+                      ? { ...root, replyPreviews: root.replyPreviews.map(showPendingAsk) } : root) : visibleMessages}
                     historyView={{
                       readingState: channelHistory.readingState,
                       historyStatus: timeline.status,
@@ -3597,7 +3729,7 @@ function Workspace() {
                     onLoadOlder={() => void handleLoadOlder()}
                     activeThreadRootId={activeThreadRootId}
                     threadRoot={threadRoot}
-                    threadReplies={asks.length ? threadReplies.map(showPendingAsk) : threadReplies}
+                    threadReplies={asks.length ? visibleReplies.map(showPendingAsk) : visibleReplies}
                     timelineFocus={messageFocus?.channelId === activeChannelId ? messageFocus.timeline : undefined}
                     replyFocus={messageFocus?.channelId === activeChannelId ? messageFocus.reply : undefined}
                     unreadSince={unreadDivider?.channelId === activeChannelId ? unreadDivider.since : null}
@@ -3636,7 +3768,7 @@ function Workspace() {
                     onOpenAgentProfile={openAgentProfile}
                     onUploadFile={handleUploadFile}
                     onSendMessage={handleSendMessage}
-                    onConfirmDelivery={confirmMessageDelivery}
+                    onRetryDelivery={retryMessageDelivery}
                     approvalActions={(reply) => asksForReply(reply).map(renderAsk)}
                     onSendThreadReply={handleSendThreadReply}
                     onTyping={handleTyping}

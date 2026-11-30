@@ -134,7 +134,10 @@ export const channelReads = pgTable(
     starred: boolean('starred').notNull().default(false),
     groupId: text('group_id'),
   },
-  (t) => [primaryKey({ columns: [t.channelId, t.userId] })]
+  (t) => [
+    primaryKey({ columns: [t.channelId, t.userId] }),
+    index('channel_reads_user_idx').on(t.userId, t.channelId),
+  ]
 );
 
 export const sidebarGroups = pgTable(
@@ -158,7 +161,10 @@ export const threadReads = pgTable(
     userId: text('user_id').notNull(),
     lastReadAt: timestamp('last_read_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.rootMessageId, t.userId] })]
+  (t) => [
+    primaryKey({ columns: [t.rootMessageId, t.userId] }),
+    index('thread_reads_user_channel_idx').on(t.userId, t.channelId, t.rootMessageId),
+  ]
 );
 
 export const channelMembers = pgTable(
@@ -205,6 +211,12 @@ export const messages = pgTable(
   (t) => [
     index().on(t.channelId, t.createdAt),
     index().on(t.threadId, t.createdAt),
+    index('messages_channel_roots_created_idx')
+      .on(t.channelId, t.createdAt, t.id)
+      .where(sql`${t.threadId} IS NULL AND ${t.deletedAt} IS NULL`),
+    index('messages_channel_thread_created_idx')
+      .on(t.channelId, t.threadId, t.createdAt, t.id)
+      .where(sql`${t.threadId} IS NOT NULL AND ${t.deletedAt} IS NULL`),
     index('messages_running_agent_created_idx').on(t.createdAt)
       .where(sql`${t.senderAgentId} IS NOT NULL AND ${t.deletedAt} IS NULL AND ${t.card}->>'status' = 'running'`),
   ]
@@ -225,7 +237,10 @@ export const visibleRootReads = pgTable(
     userId: text('user_id').notNull(),
     activityAt: timestamp('activity_at', { withTimezone: true }).notNull(),
   },
-  (t) => [primaryKey({ columns: [t.messageId, t.userId] })],
+  (t) => [
+    primaryKey({ columns: [t.messageId, t.userId] }),
+    index('visible_root_reads_user_msg_idx').on(t.userId, t.messageId),
+  ],
 );
 
 export const messageReactions = pgTable(

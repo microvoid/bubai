@@ -26,7 +26,8 @@ export function message(channel: string, seq: number, content = 'Message ' + seq
 
 const defaultViewer = { id: 'u-owner', name: 'Reader', email: 'reader@example.test' };
 const defaultOrg = { id: 'history-fixture', name: 'History', slug: 'history' };
-type SendMode = 'normal' | 'drop-send' | 'drop-receipt' | 'disconnect-after-save';
+type SendMode = 'normal' | 'drop-send' | 'drop-receipt' | 'disconnect-after-save' | 'reject';
+export const rejectedMessage = 'Fixture refused this send';
 
 export function channelApi(authRequired = false) {
   let viewer = { ...defaultViewer };
@@ -43,15 +44,20 @@ export function channelApi(authRequired = false) {
   const reads: Array<{ channel: string; resource: string; ids: string[] }> = [];
   const sendModes = new Map<string, SendMode>();
   const sendAttempts: Array<{ channelId: string; messageId: string }> = [];
+  const messageLookups: string[] = [];
   const acknowledged = new Set<string>();
   const sockets = new Set<Bun.ServerWebSocket<undefined>>();
   const responses = new Map<string, Promise<number>>();
   let connections = 0;
+  let acceptConnections = true;
   const api = Bun.serve({
     hostname: '127.0.0.1', port: 0, idleTimeout: 45,
     async fetch(req, server) {
       const { pathname, searchParams } = new URL(req.url);
-      if (pathname === '/ws' && server.upgrade(req)) return;
+      if (pathname === '/ws') {
+        if (acceptConnections && server.upgrade(req)) return;
+        return new Response(null, { status: 503 });
+      }
       const headers = {
         'Access-Control-Allow-Origin': req.headers.get('origin') ?? '*',
         'Access-Control-Allow-Credentials': 'true',
@@ -81,6 +87,7 @@ export function channelApi(authRequired = false) {
       }
       const targetId = pathname.match(/^\/api\/messages\/([^/]+)$/)?.[1];
       if (targetId) {
+        messageLookups.push(targetId);
         const status = (await responses.get(pathname)) ?? 200;
         if (status !== 200) return json({ error: 'Temporary fixture failure' }, status);
         for (const [id, rows] of data) {
@@ -136,14 +143,19 @@ export function channelApi(authRequired = false) {
       message(socket, raw) {
         const event = JSON.parse(String(raw));
         if (event.type !== 'message.send') return;
-        const { messageId, channelId, content, threadId } = event.payload;
+        const { messageId, channelId, content, threadId, replyToId, attachments } = event.payload;
         sendAttempts.push({ channelId, messageId });
         const mode = sendModes.get(channelId);
         if (mode === 'drop-send') return;
+        if (mode === 'reject') {
+          socket.send(JSON.stringify({ type: 'message.send_failed', payload: { messageId, message: rejectedMessage } }));
+          return;
+        }
         const rows = data.get(channelId);
         const existing = rows?.find(row => row.id === messageId);
         const row: ChatMessage = existing ?? {
-          id: messageId, channelId, content, threadId, senderId: viewer.id, senderRole: 'human', createdAt: Date.now(),
+          id: messageId, channelId, content, threadId, replyToId, attachments,
+          senderId: viewer.id, senderRole: 'human', createdAt: Date.now(),
         };
         if (!existing) rows?.push(row);
         if (mode === 'drop-receipt') return;
@@ -156,7 +168,7 @@ export function channelApi(authRequired = false) {
     },
   });
   return {
-    data, requests, reads, unread, startupRequests, denied, sendAttempts, origin: api.url.origin,
+    data, requests, reads, unread, startupRequests, denied, sendAttempts, messageLookups, origin: api.url.origin,
     setSendMode(channel: string, mode: SendMode) { sendModes.set(channel, mode); },
     identity(userId: string, orgId: string) {
       viewer = { ...viewer, id: userId };
@@ -174,7 +186,8 @@ export function channelApi(authRequired = false) {
       viewer = { ...defaultViewer };
       org = { ...defaultOrg, id: defaultOrg.id + '-' + ++generation };
       denied.clear(); startupRequests.length = 0;
-      sendModes.clear(); sendAttempts.length = 0;
+      sendModes.clear(); sendAttempts.length = messageLookups.length = 0;
+      acceptConnections = true;
       sockets.clear(); data.clear(); requests.length = reads.length = 0; unread.clear(); acknowledged.clear(); responses.clear();
     },
     delay(channel: string) {
@@ -188,6 +201,11 @@ export function channelApi(authRequired = false) {
     },
     sockets,
     disconnect() { for (const socket of sockets) socket.close(); },
+    pauseConnections() {
+      acceptConnections = false;
+      for (const socket of sockets) socket.close();
+    },
+    resumeConnections() { acceptConnections = true; },
     close() { api.stop(true); },
   };
 }

@@ -1,6 +1,18 @@
 import type { AgentProgressSnapshot, AgentProgressStep } from '../progress/index.js';
 
-export const supportedCliIds = ['claude', 'codex', 'grok'] as const;
+export const supportedCliIds = [
+  'claude',
+  'codex',
+  'grok',
+  'antigravity',
+  'opencode',
+  'cursor',
+  'kimi',
+  'copilot',
+  'pi',
+  'kiro-cli',
+] as const;
+
 export type CliId = (typeof supportedCliIds)[number];
 export type PermissionMode = 'read-only' | 'workspace-write' | 'full-access';
 
@@ -12,14 +24,8 @@ export interface CliAgent {
 }
 
 export type CliProgress = (snapshot: AgentProgressSnapshot) => void | Promise<void>;
-export type GrokPermissionRequest = { title: string; input: unknown };
 
-export interface GrokSessionHooks {
-  requestPermission(request: GrokPermissionRequest, signal: AbortSignal): Promise<boolean>;
-  onSession?(sessionId: string): void;
-}
-
-export interface CliExecutionOptions extends Partial<GrokSessionHooks> {
+export interface CliExecutionOptions {
   /** Arguments after process.execPath for a host that bundles its own worker entry. */
   workerCommand?: readonly string[];
 }
@@ -27,10 +33,20 @@ export interface CliExecutionOptions extends Partial<GrokSessionHooks> {
 export interface StreamEvent {
   session?: string;
   result?: string;
+  delta?: string;
   error?: string;
   steps?: Partial<AgentProgressStep>[];
 }
+
 export interface CliAdapter {
-  args(permission: PermissionMode, session?: string): string[];
+  /** Default executable name on PATH (e.g. `agy` for `antigravity`). */
+  executable?: string;
+  /** Optional CLI ID aliases accepted by `bub agent add --cli <alias>`. */
+  aliases?: readonly string[];
+  /** How the prompt is delivered: via stdin (default) or CLI args. */
+  promptMode?: 'stdin' | 'arg';
+  /** How stdout is parsed: NDJSON events (default) or plain text. */
+  outputMode?: 'json-stream' | 'text';
+  args(permission: PermissionMode, session?: string, prompt?: string): string[];
   parse(record: Record<string, any>): StreamEvent;
 }

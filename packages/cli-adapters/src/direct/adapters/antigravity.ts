@@ -1,0 +1,85 @@
+import type { AgentProgressStepKind } from '../../progress/index.js';
+import type { CliAdapter } from '../types.js';
+
+function stepKindFor(stepType: string, toolName?: string): AgentProgressStepKind {
+  const key = (toolName || stepType).toLowerCase();
+  if (/read|view|list_dir|list_resources/.test(key)) return 'read';
+  if (/grep|find|search/.test(key)) return 'search';
+  if (/command|shell|terminal|bash/.test(key)) return 'shell';
+  if (/write|edit|replace|notebook_edit/.test(key)) return 'edit';
+  if (/web|url|browser/.test(key)) return 'web';
+  return 'tool';
+}
+
+export const antigravity: CliAdapter = {
+  executable: 'agy',
+  aliases: ['agy'],
+  promptMode: 'arg',
+  args(permission, session, prompt = '') {
+    const perms =
+      permission === 'read-only'
+        ? ['--mode', 'plan', '--sandbox']
+        : permission === 'workspace-write'
+          ? ['--mode', 'accept-edits', '--sandbox']
+          : ['--dangerously-skip-permissions'];
+    return [
+      '--output-format', 'stream-json',
+      ...perms,
+      ...(session ? ['--resume', session] : []),
+      `-p=${prompt}`,
+    ];
+  },
+  parse(record) {
+    const session =
+      record.conversation_id ||
+      record.result?.conversation_id ||
+      record.step_update?.conversation_id;
+
+    if (record.event === 'init') {
+      return { session };
+    }
+
+    if (record.event === 'result' && record.result) {
+      const res = record.result;
+      const status = String(res.status || '').toUpperCase();
+      if (status === 'ERROR' || status === 'FAILED' || res.error) {
+        return { session, error: res.error || res.response || 'Antigravity turn failed' };
+      }
+      return { session, result: typeof res.response === 'string' ? res.response : '' };
+    }
+
+    if (record.event === 'step_update' && record.step_update) {
+      const update = record.step_update;
+      const stepType = String(update.step_type || '');
+      if (
+        !stepType ||
+        stepType === 'user_input' ||
+        stepType === 'planner_response' ||
+        stepType === 'error_message'
+      ) {
+        return { session };
+      }
+      const state = String(update.state || '').toUpperCase();
+      const status =
+        state === 'ERROR' || state === 'FAILED'
+          ? 'failed'
+          : state === 'DONE' || state === 'COMPLETED'
+            ? 'done'
+            : 'running';
+      const label = update.tool_name || update.title || stepType;
+      return {
+        session,
+        steps: [
+          {
+            id: String(update.step_index ?? label),
+            kind: stepKindFor(stepType, update.tool_name),
+            label,
+            status,
+          },
+        ],
+      };
+    }
+
+    return session ? { session } : {};
+  },
+};

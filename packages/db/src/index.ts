@@ -414,6 +414,28 @@ export async function runWithDbMetrics<T>(
   return { result, queries: store.queries };
 }
 
+function isWriteSql(sqlText: string): boolean {
+  const head = sqlText.trimStart().slice(0, 64).toUpperCase();
+  return /^(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/.test(head) ||
+    (head.startsWith('WITH ') && /\b(INSERT|UPDATE|DELETE)\b/i.test(sqlText));
+}
+
+function attachFaultInjection(
+  target: { query: (...args: any[]) => any },
+  readDelayMs: number,
+  writeDelayMs: number,
+) {
+  if (readDelayMs <= 0 && writeDelayMs <= 0) return;
+  const origQuery = target.query.bind(target);
+  target.query = async (...args: any[]) => {
+    const first = args[0];
+    const sqlText = typeof first === 'string' ? first : (typeof first?.text === 'string' ? first.text : '');
+    const delay = isWriteSql(sqlText) ? writeDelayMs : readDelayMs;
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    return origQuery(...args);
+  };
+}
+
 export interface OpenChatDatabaseOptions {
   dataDir?: string;
   databaseUrl?: string;
@@ -437,6 +459,8 @@ export async function openChatDatabase(
   const databaseUrl = opts.databaseUrl ?? process.env.DATABASE_URL?.trim();
   const fullDdl = opts.beforeDdl ? `${opts.beforeDdl}\n${DDL}` : DDL;
   const metricsEnabled = opts.enableMetrics ?? process.env.BUBAI_DB_METRICS === '1';
+  const readDelayMs = Number(process.env.BUBAI_DB_FAULT_READ_MS || 0);
+  const writeDelayMs = Number(process.env.BUBAI_DB_FAULT_WRITE_MS || 0);
   const logger = metricsEnabled
     ? {
         logQuery() {
@@ -449,6 +473,7 @@ export async function openChatDatabase(
   if (databaseUrl) {
     const pool = new Pool(buildPgPoolConfig(databaseUrl));
     await pool.query(fullDdl);
+    attachFaultInjection(pool, readDelayMs, writeDelayMs);
     const db = drizzlePg(pool, { schema, ...(logger ? { logger } : {}) });
     return {
       driver: 'postgres',
@@ -463,6 +488,7 @@ export async function openChatDatabase(
   const pglite = new PGlite(dir);
   await pglite.waitReady;
   await pglite.exec(fullDdl);
+  attachFaultInjection(pglite, readDelayMs, writeDelayMs);
   const db = drizzlePglite(pglite, { schema, ...(logger ? { logger } : {}) }) as unknown as ChatDb;
   return {
     driver: 'pglite',

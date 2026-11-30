@@ -2711,20 +2711,19 @@ app.post('/api/messages/:messageId/reactions', async (c) => {
     return c.json({ error: 'Forbidden' }, 403);
   }
 
-  const removed = await db
-    .delete(messageReactions)
-    .where(
-      and(
-        eq(messageReactions.messageId, messageId),
-        eq(messageReactions.userId, userId),
-        eq(messageReactions.emoji, emoji)
-      )
+  await db.execute(sql`
+    WITH deleted AS (
+      DELETE FROM ${messageReactions}
+      WHERE ${messageReactions.messageId} = ${messageId}
+        AND ${messageReactions.userId} = ${userId}
+        AND ${messageReactions.emoji} = ${emoji}
+      RETURNING ${messageReactions.emoji}
     )
-    .returning({ emoji: messageReactions.emoji });
-
-  if (removed.length === 0) {
-    await db.insert(messageReactions).values({ messageId, userId, emoji }).onConflictDoNothing();
-  }
+    INSERT INTO ${messageReactions} (message_id, user_id, emoji)
+    SELECT ${messageId}, ${userId}, ${emoji}
+    WHERE NOT EXISTS (SELECT 1 FROM deleted)
+    ON CONFLICT DO NOTHING
+  `);
 
   const reactions = (await getReactionsForMessages([messageId])).get(messageId) || [];
   void broadcastChannel({ type: 'reaction.updated', payload: { messageId, reactions } }, ch).catch((err) => {
@@ -2807,12 +2806,8 @@ app.post('/api/channels/:channelId/read', async (c) => {
     .catch(() => ({ userId: undefined, includeThreads: false }));
   const userId = getRequestUserId(c, body.userId);
   const now = new Date();
-  const [existingRead] = await db
-    .select({ lastReadAt: channelReads.lastReadAt })
-    .from(channelReads)
-    .where(and(eq(channelReads.channelId, channelId), eq(channelReads.userId, userId)));
-  const prevLastRead = existingRead?.lastReadAt ?? new Date(0);
 
+  let threadWritePromise: Promise<unknown> = Promise.resolve();
   if (body.includeThreads) {
     const threadRows = await db
       .selectDistinct({ threadId: messages.threadId })
@@ -2822,7 +2817,7 @@ app.post('/api/channels/:channelId/read', async (c) => {
       .filter((row): row is { threadId: string } => Boolean(row.threadId))
       .map((row) => ({ channelId, rootMessageId: row.threadId, userId, lastReadAt: now }));
     if (threadValues.length > 0) {
-      await db
+      threadWritePromise = db
         .insert(threadReads)
         .values(threadValues)
         .onConflictDoUpdate({
@@ -2831,6 +2826,11 @@ app.post('/api/channels/:channelId/read', async (c) => {
         });
     }
   } else {
+    const [existingRead] = await db
+      .select({ lastReadAt: channelReads.lastReadAt })
+      .from(channelReads)
+      .where(and(eq(channelReads.channelId, channelId), eq(channelReads.userId, userId)));
+    const prevLastRead = existingRead?.lastReadAt ?? new Date(0);
     // Preserve independent thread unread state for threads that already had unread replies
     // before entering this channel so opening the channel only clears top-level unread.
     const unreadThreadRows = await db
@@ -2849,23 +2849,26 @@ app.post('/api/channels/:channelId/read', async (c) => {
       .filter((row): row is { threadId: string } => Boolean(row.threadId))
       .map((row) => ({ channelId, rootMessageId: row.threadId, userId, lastReadAt: prevLastRead }));
     if (preserveValues.length > 0) {
-      await db
+      threadWritePromise = db
         .insert(threadReads)
         .values(preserveValues)
         .onConflictDoNothing();
     }
   }
 
-  await db
-    .insert(channelReads)
-    .values({ channelId, userId, lastReadAt: now, markedUnread: false, hidden: false })
-    .onConflictDoUpdate({
-      target: [channelReads.channelId, channelReads.userId],
-      set: { lastReadAt: sql`greatest(${channelReads.lastReadAt}, excluded.last_read_at)`, markedUnread: false, hidden: false },
-    });
-  await db.execute(sql`DELETE FROM visible_root_reads r USING ${messages}
-    WHERE r.message_id = ${messages.id} AND ${messages.channelId} = ${channelId}
-      AND r.user_id = ${userId} AND r.activity_at <= ${now.toISOString()}::timestamptz`);
+  await Promise.all([
+    threadWritePromise,
+    db
+      .insert(channelReads)
+      .values({ channelId, userId, lastReadAt: now, markedUnread: false, hidden: false })
+      .onConflictDoUpdate({
+        target: [channelReads.channelId, channelReads.userId],
+        set: { lastReadAt: sql`greatest(${channelReads.lastReadAt}, excluded.last_read_at)`, markedUnread: false, hidden: false },
+      }),
+    db.execute(sql`DELETE FROM visible_root_reads r USING ${messages}
+      WHERE r.message_id = ${messages.id} AND ${messages.channelId} = ${channelId}
+        AND r.user_id = ${userId} AND r.activity_at <= ${now.toISOString()}::timestamptz`),
+  ]);
   return c.json({ ok: true, channelId, userId, lastReadAt: now.getTime() });
 });
 

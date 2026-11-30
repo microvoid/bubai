@@ -35,7 +35,8 @@ describe('Activity unread badge', () => {
   });
   const start = async () => {
     await browser.page.send('Page.navigate', { url: browser.url + '#channel=general' });
-    await until('ordinary channel unread badge', async () => (await textOf(ordinary)) === '1', 30000);
+    await until('initial channel list', () => browser.page.eval(`Boolean(document.querySelector('[data-channel-id="ordinary"]'))`), 45000);
+    assert.equal(await textOf(ordinary), '1', 'the ordinary channel starts unread');
   };
 
   it('keeps a regular channel unread without adding a badge to an empty Activity inbox', async () => {

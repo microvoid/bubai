@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   RecordingPresets,
@@ -12,6 +12,7 @@ import { deleteAsync } from 'expo-file-system';
 import { useRouter } from 'expo-router';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
+import { BuzzBottomSheet } from './BuzzBottomSheet';
 import { NavigationGlass } from './NavigationGlass';
 
 export function useVoiceShortcut(diameter: number) {
@@ -161,62 +162,52 @@ export function useVoiceShortcut(diameter: number) {
     </NavigationGlass>
   );
   const sheet = (
-    <Modal
-      transparent
+    <BuzzBottomSheet
       visible={open}
-      animationType="fade"
-      onRequestClose={() => void perform(close)}
+      onClose={() => void perform(close)}
+      backdropLabel="关闭语音菜单"
+      bottomPadding={16}
     >
-      <View accessible={false} accessibilityViewIsModal
-        style={{
-          flex: 1,
-          justifyContent: 'flex-end',
-          backgroundColor: colors.scrim,
-        }}
+      <ScrollView
+        accessible={false}
+        style={{ flexGrow: 0, maxHeight: '100%' }}
+        contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 8, paddingBottom: 16 }}
       >
-        <ScrollView accessible={false}
+        <Text
+          testID="voice-sheet-title"
+          accessibilityRole="header"
           style={{
-            flexGrow: 0,
-            maxHeight: '80%',
-            borderTopLeftRadius: 24,
-            borderTopRightRadius: 24,
-            backgroundColor: colors.surface,
+            fontSize: 20,
+            fontWeight: '600',
+            color: colors.onSurface,
+            marginBottom: 6,
           }}
-          contentContainerStyle={{ padding: 24, paddingBottom: 40 }}
         >
-          <Text testID="voice-sheet-title" accessibilityRole="header"
-            style={{
-              fontSize: 20,
-              fontWeight: '600',
-              color: colors.onSurface,
-            }}
-          >
-            {agent?.name ?? '给智能体发语音'}
-          </Text>
-          {!agent &&
-            (agents.length ? (
-              agents.map((person) => row(person.name, () => setAgent(person)))
-            ) : (
-              <Text style={{ color: colors.onSurfaceVariant }}>
-                当前社区暂无智能体
-              </Text>
-            ))}
-          {agent &&
-            row(
-              clip ? '发送语音' : recording ? '结束录音' : '开始录音',
-              () =>
-                void perform(
-                  clip
-                    ? send
-                    : recording
-                      ? async () => setClip(await stop())
-                      : start,
-                ),
-            )}
-          {row('取消', () => void perform(close))}
-        </ScrollView>
-      </View>
-    </Modal>
+          {agent?.name ?? '给智能体发语音'}
+        </Text>
+        {!agent &&
+          (agents.length ? (
+            agents.map((person) => row(person.name, () => setAgent(person)))
+          ) : (
+            <Text style={{ color: colors.onSurfaceVariant }}>
+              当前社区暂无智能体
+            </Text>
+          ))}
+        {agent &&
+          row(
+            clip ? '发送语音' : recording ? '结束录音' : '开始录音',
+            () =>
+              void perform(
+                clip
+                  ? send
+                  : recording
+                    ? async () => setClip(await stop())
+                    : start,
+              ),
+          )}
+        {row('取消', () => void perform(close))}
+      </ScrollView>
+    </BuzzBottomSheet>
   );
   return { button, sheet };
 }

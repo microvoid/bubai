@@ -122,7 +122,15 @@ export async function startDirectBridge(
             if (item.isFile()) files.artifacts.push({ path: item.name });
           }
         }
-        return { status: 'completed', content: reply.content };
+        return {
+          status: 'completed',
+          content: reply.content,
+          adapterMeta: {
+            adapter: 'bubai-cli-direct',
+            cliId: agent.cliId,
+            ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
+          },
+        };
       },
       stop() {},
     },

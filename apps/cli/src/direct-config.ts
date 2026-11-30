@@ -15,6 +15,22 @@ import {
 type Flags = Record<string, string | boolean>;
 export type RuntimeMode = 'botmux' | 'direct' | 'hybrid' | 'pi';
 
+const MACOS_BUNDLED_CODEX = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
+
+function resolveCliBinary(cliId: Parameters<typeof cliExecutable>[0], explicit?: string): string | undefined {
+  if (explicit) {
+    const found = findExecutable(explicit);
+    if (found) return found;
+  }
+  const bin = cliExecutable(cliId);
+  const onPath = findExecutable(bin);
+  if (onPath) return onPath;
+  if (process.platform === 'darwin' && bin === 'codex') {
+    return findExecutable(MACOS_BUNDLED_CODEX);
+  }
+  return undefined;
+}
+
 export function configuredAgents(selection?: string[]) {
   const agents = loadCliConfig().localAgents ?? [];
   return agents
@@ -22,7 +38,7 @@ export function configuredAgents(selection?: string[]) {
     .map((agent) => {
       const cliId = resolveCliId(agent.cliId);
       const permissionMode = agent.permissionMode ?? 'workspace-write';
-      const executable = cliId && ((agent.executable && findExecutable(agent.executable)) || findExecutable(cliExecutable(cliId)));
+      const executable = cliId && resolveCliBinary(cliId, agent.executable);
       if (!cliId || !executable)
         throw new Error(`Install ${agent.cliId} or remove local agent ${agent.externalId}`);
       if (!['read-only', 'workspace-write', 'full-access'].includes(permissionMode))
@@ -46,7 +62,7 @@ export function configureAgents(flags: Flags) {
   const selected: DirectCliAgentConfig[] = [];
   for (const item of new Set(String(flags.cli ?? '').split(','))) {
     const cliId = resolveCliId(item);
-    const executable = cliId && findExecutable(cliExecutable(cliId));
+    const executable = cliId && resolveCliBinary(cliId);
     if (!cliId || !executable)
       throw new Error(`Expected an installed CLI (${supportedCliIds.join(', ')}), got "${item}"`);
     const existing = agents.find(
@@ -104,12 +120,12 @@ export async function selectRuntime(
       .catch(() => false);
     if (
       reachable &&
-      (configured || !hasPi || !interactive || !supportedCliIds.some((id) => findExecutable(cliExecutable(id))))
+      (configured || !hasPi || !interactive || !supportedCliIds.some((id) => resolveCliBinary(id)))
     )
       return { mode: configured ? 'hybrid' : 'botmux' };
   }
   if (!configured) {
-    const available = supportedCliIds.filter((id) => findExecutable(cliExecutable(id)));
+    const available = supportedCliIds.filter((id) => resolveCliBinary(id));
     if (mode === 'auto' && !interactive && hasPi) {
       resolvePiModel();
       return { mode: 'pi' };

@@ -5,7 +5,7 @@ import { openTurnJournal } from '../bridge/turn-journal.js';
 import { BotmuxClient, type BotmuxBot } from './client/index.js';
 import { createBotmuxTurns, type BotmuxTurnOptions } from './turn.js';
 
-export interface BotmuxBridgeOptions extends GatewayOptions, BotmuxTurnOptions {
+export interface BotmuxBridgeOptions extends GatewayOptions, Omit<BotmuxTurnOptions, 'stateDir' | 'sessionScope'> {
   botmuxEndpoint: string;
   botmuxToken?: string;
   botIds?: string[];
@@ -47,14 +47,21 @@ export async function startBotmuxBridge(options: BotmuxBridgeOptions): Promise<{
     ? discoveredBots.filter((bot) => requestedIds.has(bot.larkAppId))
     : discoveredBots;
   if (bots.length === 0) throw new Error('No Botmux bots found. Check that the Botmux dashboard is running.');
-  const journal = openTurnJournal(normalizeServerUrl(options.serverUrl), botmux.getEndpoint(), options.stateDir);
+  const normalizedServer = normalizeServerUrl(options.serverUrl);
+  const journal = openTurnJournal(normalizedServer, botmux.getEndpoint(), options.stateDir);
 
   return startRuntimeBridge(options, {
     async discoverAgents() {
       return bots.map(bot => ({ id: bot.larkAppId, name: bot.botName, cliId: bot.cliId,
         workingDir: bot.workingDir, capabilities: BOTMUX_CAPABILITIES }));
     },
-    ...createBotmuxTurns(botmux, bots, journal, options, controller.signal),
+    ...createBotmuxTurns(
+      botmux,
+      bots,
+      journal,
+      { ...options, sessionScope: `${normalizedServer}|${botmux.getEndpoint()}` },
+      controller.signal,
+    ),
     onAskAnswered: answer => { void botmux.answerAsk(answer); },
     stop: () => controller.abort(),
   }, journal);

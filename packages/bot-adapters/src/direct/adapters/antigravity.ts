@@ -53,7 +53,8 @@ export const antigravity: CliAdapter = {
         !stepType ||
         stepType === 'user_input' ||
         stepType === 'planner_response' ||
-        stepType === 'error_message'
+        stepType === 'error_message' ||
+        stepType === 'system_message'
       ) {
         return { session };
       }

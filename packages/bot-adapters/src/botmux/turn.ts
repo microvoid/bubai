@@ -3,6 +3,7 @@ import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
 import { isRetryable } from '../bridge/gateway.js';
 import type { TurnContext } from '../bridge/provider.js';
 import type { PendingTurn, TurnCompletion, TurnJournal } from '../bridge/turn-journal.js';
+import { openSessions } from '../direct/sessions.js';
 import {
   describeBotmuxTurnFailure,
   isIdleLocalAntigravitySession,
@@ -19,6 +20,8 @@ import { readTurnProgress } from './progress/index.js';
 export interface BotmuxTurnOptions {
   pollMs?: number;
   turnTimeoutMs?: number;
+  stateDir?: string;
+  sessionScope?: string;
 }
 
 // Older journals omitted createdAt and stored only the original 30-minute deadline.
@@ -64,6 +67,24 @@ export function createBotmuxTurns(
   const pollMs = options.pollMs ?? 500;
   const turnTimeoutMs = options.turnTimeoutMs;
   const sessionBindings = new Map<string, string>();
+  const persistedSessions = options.stateDir ? openSessions(options.stateDir) : undefined;
+  const sessionStorageKey = (bindingKey: string) =>
+    `botmux:${options.sessionScope ?? botmux.getEndpoint()}:${bindingKey}`;
+  const getBoundSession = (bindingKey: string): string | undefined => {
+    if (sessionBindings.has(bindingKey)) return sessionBindings.get(bindingKey);
+    const saved = persistedSessions?.get(sessionStorageKey(bindingKey));
+    if (saved) sessionBindings.set(bindingKey, saved);
+    return saved;
+  };
+  const setBoundSession = (bindingKey: string, sessionId: string) => {
+    sessionBindings.set(bindingKey, sessionId);
+    persistedSessions?.set(sessionStorageKey(bindingKey), sessionId);
+  };
+  const clearBoundSession = (bindingKey: string, expectedSessionId?: string) => {
+    if (expectedSessionId && getBoundSession(bindingKey) !== expectedSessionId) return;
+    sessionBindings.delete(bindingKey);
+    persistedSessions?.set(sessionStorageKey(bindingKey));
+  };
   const isLocalBotmux = isLocalBotmuxEndpoint(botmux.getEndpoint());
   const localAntigravityBots = new Set(isLocalBotmux
     ? bots.filter((bot) => bot.cliId === 'antigravity').map((bot) => bot.larkAppId)
@@ -89,7 +110,7 @@ export function createBotmuxTurns(
       request: botmux.buildTurnTrigger({
         botId: externalBotId,
         cliId: bot?.cliId,
-        sessionId: sessionBindings.get(bindingKey),
+        sessionId: getBoundSession(bindingKey),
         idempotencyKey: `bubai:${messageId}`,
         prompt: `${event.triggerMessage.content}${attachmentNote}`,
         senderName: event.triggerMessage.senderName,
@@ -160,7 +181,7 @@ export function createBotmuxTurns(
       // Botmux can wrap a definite pre-delivery rejection in HTTP 500.
       // For an unknown outcome, retain the original session and idempotency key.
       if (previousSession && reply && rejectedSession(reply.result, previousSession)) {
-        if (sessionBindings.get(bindingKey) === previousSession) sessionBindings.delete(bindingKey);
+        clearBoundSession(bindingKey, previousSession);
         const { sessionId: _, ...target } = request.target;
         const { turnIdempotencyKey, ...triggerOptions } = request.options ?? {};
         request = { ...request, target, options: { ...triggerOptions, idempotencyKey: turnIdempotencyKey } };
@@ -296,7 +317,7 @@ export function createBotmuxTurns(
         journal.save(turn);
       }
       if (turn.stage === 'poll') {
-        sessionBindings.set(turn.bindingKey, turn.sessionId);
+        setBoundSession(turn.bindingKey, turn.sessionId);
         return waitForResult(turn, progress);
       }
       if (turn.stage === 'deliver') return turn.completion;

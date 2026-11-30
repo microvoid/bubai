@@ -38,6 +38,7 @@ import {
   ChatUnreadIcon,
   CheckIcon,
   ChecksIcon,
+  CircleNotchIcon,
   DotsThreeIcon,
   FolderSimpleIcon,
   GearIcon,
@@ -46,7 +47,6 @@ import {
   MinusIcon,
   PlusIcon,
   SignOutIcon,
-  SparklesIcon,
   TrashIcon,
   XIcon,
 } from '../../design-system/icons/index';
@@ -340,7 +340,7 @@ export function SidebarChannelRow({
       data-working-indicator="true"
       style={{ color: 'var(--accent-standard, var(--text-accent, #f59e0b))' }}
     >
-      <SparklesIcon size={13} aria-hidden="true" />
+      <CircleNotchIcon size={13} className="motion-safe:animate-spin" aria-hidden="true" />
     </span>
   ) : null;
 

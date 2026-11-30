@@ -155,6 +155,34 @@ describe('Web channel history', () => {
     assert.equal(api.requests.filter(r => r.channel === 'general').length, requestsAfterRetry, 'a confirmed empty page is cacheable');
   }, 45000);
 
+  it('spins the sidebar indicator only in the working channel and respects reduced motion', async () => {
+    await start();
+    await until('sidebar channels', () => present('[data-channel-id="design"] button'));
+    const indicator = '[data-channel-id="design"] [data-working-indicator]';
+    const task = message('design', 2);
+    const motion = (value: string) => browser.page.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value }],
+    });
+    const animation = () => browser.page.eval<string>(
+      `getComputedStyle(document.querySelector('${indicator} svg')).animationName`,
+    );
+    await motion('no-preference');
+    try {
+      api.push('message.created', { ...task, card: { title: 'Work', status: 'running' } });
+      await until('working channel indicator', () => present(indicator + ' svg'));
+      assert.match(await animation(), /spin/i);
+      assert.equal(await present('[data-channel-id="general"] [data-working-indicator]'), false);
+
+      await motion('reduce');
+      await until('static working icon with reduced motion', async () => (await animation()) === 'none');
+
+      api.push('message.updated', { ...task, card: { title: 'Work', status: 'completed' } });
+      await until('completed channel clears its indicator', async () => !(await present(indicator)));
+    } finally {
+      await browser.page.send('Emulation.setEmulatedMedia', { features: [] });
+    }
+  }, 45000);
+
   it('keeps a live completion and deletion ahead of an older history response', async () => {
     const stored = api.data.get('general')!;
     stored[64].card = { title: 'Work', status: 'running' };

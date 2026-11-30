@@ -8,7 +8,7 @@ import { getConfigPath, loadCliConfig, saveCliConfig, resolvePiModel } from './c
 import { activateOnDaemon, daemonRequest, runDaemon, startDaemon } from './daemon';
 import { activateLegacyAgents, combinedBridgeStatus, stopBridges } from './legacy-activation';
 import { withAgentAddLock } from './agent-add-lock';
-import { configureAgents, selectRuntime, type RuntimeMode } from './direct-config';
+import { configureAgents, configureHydratedAgent, selectRuntime, type RuntimeMode } from './direct-config';
 import { effectiveDirectSettings } from './direct-preset';
 import { startRuntime } from './runtime';
 import { superviseDirectCli, supportedCliIds } from '@bubx/bot-adapters';
@@ -88,8 +88,8 @@ Usage:
   bub start [--mode auto|botmux|direct|pi] [--cli ${supportedCliIds.join(',')}] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--concurrency <n>]
   bub bridge pi
   bub bridge direct [--cli ${supportedCliIds.join(',')}] [--cwd <dir>]
-  bub agent add --profile default|dreamina|libtv [--json]
-  bub agent wrap --bin <executable> --skill <SKILL.md> --name <name> [--cwd <directory>] [--timeout-ms <ms>] [--json]
+  bub agent add --profile default|dreamina|libtv [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--cwd <dir>] [--timeout-ms <ms>] [--json]
+  bub agent wrap --bin <executable> --name <name> [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--instructions <text>] [--cwd <directory>] [--permission <mode>] [--timeout-ms <ms>] [--json]
   bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>] [--json]
   bub agent add --preset <codex-review|codex-dev|file.json> [--name <name>] [--cwd <dir>] [--permission read-only|workspace-write]
                 [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--json]
@@ -264,15 +264,21 @@ async function prepareBridgeStart(flags: ParsedArgs['flags'], args: string[], fo
 
 async function addAgents(flags: ParsedArgs['flags']) {
   const warnings: string[] = [];
-  if (flags.profile && ['preset', 'model', 'reasoning-effort', 'service-tier'].some(key => flags[key] !== undefined))
-    throw new Error('--profile selects a Pi agent. Use a separate agent add for Direct settings.');
+  const directHydration =
+    Boolean(flags.adapter && flags.adapter !== 'pi') && (Boolean(flags.profile) || Boolean(flags.bin));
+  if (flags.profile && !directHydration && ['preset', 'model', 'reasoning-effort', 'service-tier'].some(key => flags[key] !== undefined))
+    throw new Error('--profile selects a Pi agent. Use --adapter <cliId> or a separate agent add for Direct settings.');
   if (flags.preset !== undefined) {
     const options = ['preset', 'cli', 'cwd', 'name', 'permission', 'model', 'reasoning-effort', 'service-tier', 'json',
       'server', 'token', 'bot-token', 'botmux', 'botmux-token', 'community', 'channel', 'auto-reply', 'concurrency', 'turn-timeout-ms'];
     const unknown = Object.keys(flags).find(key => !options.includes(key));
     if (unknown) throw new Error('Unknown Direct preset option --' + unknown.split('=')[0]);
   }
-  const saved = flags.profile ? configurePiAgent(flags, false) : configureAgents(flags, warnings);
+  const saved = directHydration
+    ? [configureHydratedAgent(flags)]
+    : flags.profile
+      ? configurePiAgent(flags, false)
+      : configureAgents(flags, warnings);
   const hasDirectSettings = Array.isArray(saved) && (flags.preset !== undefined || saved.some(agent => agent.runtime || agent.agent));
   for (const warning of warnings) console.error('Warning: ' + warning);
   const ids = (Array.isArray(saved) ? saved : [saved]).map(agent => agent.externalId);
@@ -293,6 +299,8 @@ async function addAgents(flags: ParsedArgs['flags']) {
       running = await daemonRequest();
     }
     if (!running) throw new Error('The local bridge is no longer running.');
+    if (directHydration && !running.supportsToolHydration)
+      throw new Error('Restart the bridge with the updated bub CLI (bub stop && bub start) to apply the tool configuration.');
     if (hasDirectSettings && !running.supportsDirectPresets)
       throw new Error('Restart the bridge with the updated bub CLI (bub stop && bub start) to apply Direct presets.');
     if (running.supportsActivation) {
@@ -386,9 +394,15 @@ async function main() {
   }
 
   if (cmd === 'agent' && sub === 'wrap') {
-    const wrapped = configurePiAgent(flags, true);
+    const wrapped =
+      flags.adapter && flags.adapter !== 'pi'
+        ? configureHydratedAgent(flags)
+        : configurePiAgent(flags, true);
     if (flags.json) {
-      console.log(JSON.stringify(wrapped, null, 2));
+      const result = 'cliId' in wrapped && wrapped.runtime?.env
+        ? { ...wrapped, runtime: { ...wrapped.runtime, env: undefined, envKeys: Object.keys(wrapped.runtime.env) } }
+        : wrapped;
+      console.log(JSON.stringify(result, null, 2));
     } else {
       console.log(formatAgentWrap(wrapped));
     }

@@ -124,8 +124,21 @@ export function formatAgentJoin(
   ].join('\n');
 }
 
-export function formatAgentWrap(agent: PiAgentConfig): string {
+export function formatAgentWrap(agent: PiAgentConfig | DirectCliAgentConfig): string {
+  if ('cliId' in agent) {
+    const fields: Array<[string, string | undefined]> = [
+      ['Adapter', agent.cliId],
+      ['Binary', agent.hydration?.bin],
+      ['Skill', agent.hydration?.skills?.join(', ')],
+      ['Permission', agent.permissionMode],
+      ['Directory', agent.workingDir],
+      ['Timeout', agent.timeoutMs !== undefined ? `${agent.timeoutMs}ms` : undefined],
+      ['ID', agent.externalId],
+    ];
+    return [`Wrapped agent saved: ${agent.name}`, ...formatKeyValues(fields)].join('\n');
+  }
   const fields: Array<[string, string | undefined]> = [
+    ['Adapter', 'pi'],
     ['Binary', agent.bin],
     ['Skill', agent.skill],
     ['Directory', agent.workingDir],
@@ -144,8 +157,11 @@ export function formatAddedAgents(saved: DirectCliAgentConfig[] | PiAgentConfig)
           `Agent online: ${agent.name}`,
           ...formatKeyValues([
             ['CLI', agent.cliId],
+            ['Tool', agent.hydration?.bin],
+            ['Skill', agent.hydration?.skills?.join(', ')],
             ['Permission', agent.permissionMode],
             ['Directory', agent.workingDir],
+            ['Timeout', agent.timeoutMs !== undefined ? `${agent.timeoutMs}ms` : undefined],
             ['ID', agent.externalId],
           ]),
         ].join('\n');

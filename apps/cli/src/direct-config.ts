@@ -1,5 +1,6 @@
-import { cliExecutable, resolveCliId, supportedCliIds, type PermissionMode } from '@bubx/bot-adapters';
+import { cliExecutable, resolveCliId, supportedCliIds, type PermissionMode, type ToolHydrationSpec } from '@bubx/bot-adapters';
 import { validateDirectRuntime } from '@bubx/bot-adapters/direct';
+import { media } from '@bubx/agent/profiles';
 import { resolveDirectPreset, runtimeOverrides } from './direct-preset';
 import { findExecutable } from '@bubx/agent/process';
 import fs from 'node:fs';
@@ -8,6 +9,7 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import {
+  getConfigPath,
   loadCliConfig,
   resolvePiModel,
   saveCliConfig,
@@ -48,8 +50,122 @@ export function configuredAgents(selection?: string[]) {
       if (!path.isAbsolute(agent.workingDir) || !fs.statSync(agent.workingDir).isDirectory())
         throw new Error(`Invalid working directory for ${agent.name}`);
       validateDirectRuntime(cliId, agent.runtime);
+      if (agent.hydration) {
+        const toolBin = findExecutable(agent.hydration.bin);
+        if (!toolBin) throw new Error(`Missing hydrated tool executable "${agent.hydration.bin}" for ${agent.name}`);
+      }
       return { ...agent, cliId, permissionMode, executable };
     });
+}
+
+const DEFAULT_PROFILE_SKILLS: Record<string, string[]> = {
+  dreamina: [path.join(os.homedir(), '.agents', 'skills', 'dreamina-canvas-cli', 'SKILL.md')],
+  libtv: [
+    path.join(os.homedir(), '.agents', 'skills', 'libtv-cli', 'SKILL.md'),
+    path.join(os.homedir(), '.agents', 'skills', 'libtv', 'SKILL.md'),
+  ],
+};
+
+function resolveSkillPaths(rawSkill: string | boolean | undefined, profile?: string): string[] {
+  if (typeof rawSkill === 'string' && rawSkill.trim()) {
+    return rawSkill
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .map((item) => {
+        const resolved = fs.realpathSync(path.resolve(item));
+        return fs.statSync(resolved).isDirectory() ? path.join(resolved, 'SKILL.md') : resolved;
+      });
+  }
+  if (profile && DEFAULT_PROFILE_SKILLS[profile]) {
+    for (const candidate of DEFAULT_PROFILE_SKILLS[profile]!) {
+      if (fs.existsSync(candidate)) return [fs.realpathSync(candidate)];
+    }
+  }
+  return [];
+}
+
+function defaultHydratedWorkspace(slug: string): string {
+  const safe = slug.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'tool';
+  const dir = path.join(path.dirname(getConfigPath()), 'workspaces', safe);
+  fs.mkdirSync(dir, { recursive: true });
+  return fs.realpathSync(dir);
+}
+
+export function configureHydratedAgent(flags: Flags): DirectCliAgentConfig {
+  const adapterRaw = typeof flags.adapter === 'string' ? flags.adapter : '';
+  const cliId = resolveCliId(adapterRaw);
+  const executable = cliId && resolveCliBinary(cliId);
+  if (!cliId || !executable)
+    throw new Error(`Expected an installed adapter (${supportedCliIds.join(', ')}), got "${adapterRaw}"`);
+
+  const profile = typeof flags.profile === 'string' ? flags.profile : undefined;
+  const builtin = profile ? media[profile as keyof typeof media] : undefined;
+  if (profile && !builtin) throw new Error('Expected --profile dreamina|libtv when using --adapter');
+
+  const rawBin = typeof flags.bin === 'string' ? flags.bin : builtin?.bin;
+  if (!rawBin) throw new Error('Expected --bin <executable>');
+  const bin = findExecutable(rawBin);
+  if (!bin) throw new Error(`Executable not found: ${rawBin}`);
+
+  const name = String(typeof flags.name === 'string' && flags.name.trim() ? flags.name.trim() : builtin?.name || '');
+  if (!name) throw new Error('Expected --name <name>');
+
+  if (flags.cwd !== undefined && typeof flags.cwd !== 'string') throw new Error('Expected a directory after --cwd');
+  const workingDir = flags.cwd
+    ? fs.realpathSync(path.resolve(flags.cwd))
+    : defaultHydratedWorkspace(profile || path.basename(bin));
+  if (!fs.statSync(workingDir).isDirectory()) throw new Error('Expected a working directory');
+
+  const permission = flags.permission ?? 'full-access';
+  if (!['workspace-write', 'read-only', 'full-access'].includes(String(permission)))
+    throw new Error('Unknown permission mode');
+
+  const timeoutMs =
+    flags['timeout-ms'] !== undefined
+      ? Number(flags['timeout-ms'])
+      : builtin
+        ? 25 * 60_000
+        : undefined;
+  if (
+    timeoutMs !== undefined &&
+    (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
+  )
+    throw new Error('Invalid --timeout-ms');
+
+  const skills = resolveSkillPaths(flags.skill, profile);
+  const instructions = typeof flags.instructions === 'string' && flags.instructions.trim()
+    ? flags.instructions.trim()
+    : undefined;
+  const hydration: ToolHydrationSpec = {
+    bin,
+    ...(skills.length ? { skills } : {}),
+    ...(instructions ? { instructions } : {}),
+  };
+
+  const config = loadCliConfig();
+  const agents = config.localAgents ?? [];
+  const existing = agents.find(
+    (a) => a.name === name && a.cliId === cliId && a.hydration?.bin === bin,
+  );
+  const runtime = { ...existing?.runtime, ...runtimeOverrides(flags) };
+  validateDirectRuntime(cliId, runtime);
+
+  const agent: DirectCliAgentConfig = {
+    externalId: existing?.externalId ?? `direct-${cliId}-${randomUUID()}`,
+    cliId,
+    executable,
+    workingDir,
+    name,
+    permissionMode: permission as PermissionMode,
+    ...(runtime && Object.keys(runtime).length ? { runtime } : {}),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    hydration,
+  };
+  if (existing) agents[agents.indexOf(existing)] = agent;
+  else agents.push(agent);
+  saveCliConfig({ localAgents: agents });
+  return agent;
 }
 
 export function configureAgents(flags: Flags, warnings: string[] = []) {

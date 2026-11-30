@@ -11,7 +11,7 @@ import { startRuntime } from './runtime';
 import type { RuntimeMode } from './direct-config';
 import { type BotmuxBridgeOptions } from '@bubx/bot-adapters/botmux';
 
-export type Status = { supportsActivation?: boolean; supportsDirectPresets?: boolean; legacyOwnerPid?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
+export type Status = { supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; legacyOwnerPid?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
 
 export type DaemonScope = 'main' | 'companion';
 
@@ -69,6 +69,7 @@ export async function runDaemon(
     return {
       supportsActivation: true,
       supportsDirectPresets: true,
+      supportsToolHydration: true,
       ...(legacyOwnerPid ? { legacyOwnerPid } : {}),
       state: bridge && bridge.agentIds.every(id => online.has(id)) ? 'online' : 'connecting',
       mode: bridge?.mode ?? mode,

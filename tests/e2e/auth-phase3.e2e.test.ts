@@ -500,6 +500,7 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
         general.id,
         '--text',
         'Hello via Phase3 bot_ API key',
+        '--json',
       ],
       {
         env: {

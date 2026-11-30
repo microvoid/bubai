@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, it } from 'bun:test';
 import type { CdpSession } from './browser-cdp';
+import { installDesktopBridge } from './desktop-browser-fixture';
 import { channelApi, message, openBrowser, until } from './channel-history-fixture';
 
 const imagePath = fileURLToPath(new URL('../../apps/desktop/src-tauri/icons/32x32.png', import.meta.url));
@@ -23,25 +24,6 @@ function waitForPixels(page: CdpSession, selector: string) {
     const img = document.querySelector(${JSON.stringify(selector)});
     return img?.complete && img.naturalWidth === 32 && img.naturalHeight === 32;
   })()`));
-}
-
-// Exercise the web app's production Tauri transport, substituting only the OS-side
-// Keychain and HTTP IPC. There is deliberately no browser cookie in desktop mode.
-async function installDesktopBridge(page: CdpSession) {
-  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
-    window.__TAURI_INTERNALS__ = { async invoke(command, args) {
-      if (command === 'auth_load_token') return ${JSON.stringify(token)};
-      if (command !== 'http_fetch') return null;
-      const { url, method, headers, bodyBase64 } = args.req;
-      const body = bodyBase64 ? Uint8Array.from(atob(bodyBase64), c => c.charCodeAt(0)) : undefined;
-      const response = await fetch(url, { method, headers, body, credentials: 'omit' });
-      return {
-        status: response.status,
-        headers: Array.from(response.headers.entries()),
-        bodyBase64: btoa(String.fromCharCode(...new Uint8Array(await response.arrayBuffer()))),
-      };
-    } };
-  ` });
 }
 
 describe('Message image attachments', () => {
@@ -93,7 +75,7 @@ describe('Message image attachments', () => {
   it('decodes protected thumbnails and their full-size viewer in a bearer-only desktop session', async () => {
     const { tab, close } = await browser.newTab();
     try {
-      await installDesktopBridge(tab);
+      await installDesktopBridge(tab, token);
       await tab.send('Page.navigate', { url: browser.url + '#channel=images' });
       await until('desktop requested the protected thumbnail', () => attempts.some(r => r.path === upload));
       assert.ok(attempts.some(r => r.path === upload && r.bearer === 'Bearer ' + token && !r.cookie),
@@ -114,7 +96,7 @@ describe('Message image attachments', () => {
   it('decodes a protected Markdown image and composer attachment before sending on desktop', async () => {
     const { tab, close } = await browser.newTab();
     try {
-      await installDesktopBridge(tab);
+      await installDesktopBridge(tab, token);
       await tab.send('Page.navigate', { url: browser.url + '#channel=markdown' });
       await waitForPixels(tab, 'img[alt="embedded preview"]');
       const { root } = await tab.send('DOM.getDocument');
@@ -130,7 +112,7 @@ describe('Message image attachments', () => {
   it('waits until an off-screen thumbnail approaches the viewport to fetch its pixels', async () => {
     const { tab, close } = await browser.newTab();
     try {
-      await installDesktopBridge(tab);
+      await installDesktopBridge(tab, token);
       await tab.send('Page.navigate', { url: browser.url + '#channel=history' });
       await until('timeline positioned at the end of the long message', () => tab.eval(`
         document.querySelector('[data-message-scroller]')?.scrollTop > 1800

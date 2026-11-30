@@ -23,6 +23,12 @@
   width: 100%;
 }
 
+/* Leave room for the native macOS window buttons in the overlay title bar. */
+.titleBar[data-tauri-drag-region] {
+  padding-left: 80px;
+  user-select: none;
+}
+
 .workspace {
   display: flex;
   flex: 1;

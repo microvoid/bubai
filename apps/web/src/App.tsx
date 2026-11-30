@@ -2911,7 +2911,7 @@ function Workspace() {
 
   return (
     <div className={workspaceStyles.shell} data-thread-visible={activeThreadRootId ? true : undefined}>
-      <header className={workspaceStyles.titleBar}>
+      <header className={workspaceStyles.titleBar} data-tauri-drag-region={isTauriDesktop() ? 'deep' : undefined}>
         <div className={workspaceStyles.mobileNavToggle}>
           <IconButton
             aria-label="Workspace navigation"

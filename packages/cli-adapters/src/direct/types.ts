@@ -1,16 +1,24 @@
+import type { Readable, Writable } from 'node:stream';
 import type { AgentProgressSnapshot, AgentProgressStep } from '../progress/index.js';
 
 export const supportedCliIds = [
   'claude',
   'codex',
+  'codex-app',
   'grok',
   'antigravity',
   'opencode',
+  'opencode2',
+  'mimocode',
   'cursor',
   'kimi',
   'copilot',
   'pi',
+  'oh-my-pi',
   'kiro-cli',
+  'hermes',
+  'minimax',
+  'dsh',
 ] as const;
 
 export type CliId = (typeof supportedCliIds)[number];
@@ -38,6 +46,16 @@ export interface StreamEvent {
   steps?: Partial<AgentProgressStep>[];
 }
 
+export interface CliRunContext {
+  agent: CliAgent;
+  prompt: string;
+  session?: string;
+  stdin: Writable;
+  stdout: Readable;
+  signal: AbortSignal;
+  progress: CliProgress;
+}
+
 export interface CliAdapter {
   /** Default executable name on PATH (e.g. `agy` for `antigravity`). */
   executable?: string;
@@ -49,4 +67,6 @@ export interface CliAdapter {
   outputMode?: 'json-stream' | 'text';
   args(permission: PermissionMode, session?: string, prompt?: string): string[];
   parse(record: Record<string, any>): StreamEvent;
+  /** Optional custom stdio runner (e.g. JSON-RPC / ACP servers). */
+  run?: (ctx: CliRunContext) => Promise<{ content: string; sessionId?: string }>;
 }

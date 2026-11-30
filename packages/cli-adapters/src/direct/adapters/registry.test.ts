@@ -27,8 +27,16 @@ describe('direct CLI adapter registry', () => {
     expect(resolveCliId('claude-code')).toBe('claude');
     expect(resolveCliId('cursor-agent')).toBe('cursor');
     expect(resolveCliId('kiro')).toBe('kiro-cli');
+    expect(resolveCliId('omp')).toBe('oh-my-pi');
+    expect(resolveCliId('mimo')).toBe('mimocode');
+    expect(resolveCliId('mcode')).toBe('minimax');
     expect(cliExecutable('antigravity')).toBe('agy');
     expect(cliExecutable('cursor')).toBe('cursor-agent');
+    expect(cliExecutable('codex-app')).toBe('codex');
+    expect(cliExecutable('minimax')).toBe('mcode');
+    expect(cliExecutable('oh-my-pi')).toBe('omp');
+    expect(cliExecutable('mimocode')).toBe('mimo');
+    expect(cliExecutable('dsh')).toBe('dsh');
     expect(resolveCliId('unknown-cli')).toBeUndefined();
   });
 
@@ -174,6 +182,100 @@ process.stdout.write('plain reply\\n');
         () => {},
       );
       expect(cpRes).toEqual({ sessionId: undefined, content: 'plain reply' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('executeCli runs JSON-RPC stdio adapters (codex-app, minimax, dsh)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-rpc-test-'));
+    try {
+      const codexBin = path.join(dir, 'codex');
+      fs.writeFileSync(
+        codexBin,
+        `#!/usr/bin/env node
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { ok: true } });
+  if (msg.method === 'thread/start') return send({ id: msg.id, result: { thread: { id: 'thr-1' } } });
+  if (msg.method === 'turn/start') {
+    send({ id: msg.id, result: { turnId: 't-1' } });
+    send({ method: 'item/started', params: { item: { id: 'cmd-1', type: 'commandExecution', command: 'ls' } } });
+    send({ method: 'item/completed', params: { item: { id: 'cmd-1', type: 'commandExecution', command: 'ls', exitCode: 0 } } });
+    send({ method: 'item/agentMessage/delta', params: { itemId: 'm-1', delta: 'codex-app ok' } });
+    send({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
+  }
+});
+`,
+        { mode: 0o700 },
+      );
+      const codexSteps: string[] = [];
+      const codexRes = await executeCli(
+        { cliId: 'codex-app', executable: codexBin, workingDir: dir, permissionMode: 'full-access' },
+        'hi codex-app',
+        undefined,
+        AbortSignal.timeout(5000),
+        (s) => { codexSteps.push(s.steps[0].label); },
+      );
+      expect(codexRes).toEqual({ sessionId: 'thr-1', content: 'codex-app ok' });
+      expect(codexSteps).toContain('ls');
+
+      const mcodeBin = path.join(dir, 'mcode');
+      fs.writeFileSync(
+        mcodeBin,
+        `#!/usr/bin/env node
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { protocolVersion: 1 } });
+  if (msg.method === 'session/new') return send({ id: msg.id, result: { sessionId: 'mm-1', configOptions: [] } });
+  if (msg.method === 'session/prompt') {
+    send({ method: 'session/update', params: { sessionId: 'mm-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'minimax ok' } } } });
+    send({ id: msg.id, result: { stopReason: 'end_turn' } });
+  }
+});
+`,
+        { mode: 0o700 },
+      );
+      const mmRes = await executeCli(
+        { cliId: 'minimax', executable: mcodeBin, workingDir: dir, permissionMode: 'full-access' },
+        'hi minimax',
+        undefined,
+        AbortSignal.timeout(5000),
+        () => {},
+      );
+      expect(mmRes).toEqual({ sessionId: 'mm-1', content: 'minimax ok' });
+
+      const dshBin = path.join(dir, 'dsh');
+      fs.writeFileSync(
+        dshBin,
+        `#!/usr/bin/env node
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { serverInfo: { name: 'dsh', version: '1' } } });
+  if (msg.method === 'session/prompt') {
+    const sid = msg.params.sessionId;
+    send({ id: msg.id, result: { messageId: 'dm-1' } });
+    send({ method: 'session.event', params: { sessionId: sid, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'dsh ok' }] } } } } });
+    send({ method: 'session.status', params: { sessionId: sid, status: 'idle' } });
+  }
+});
+`,
+        { mode: 0o700 },
+      );
+      const dshRes = await executeCli(
+        { cliId: 'dsh', executable: dshBin, workingDir: dir, permissionMode: 'full-access' },
+        'hi dsh',
+        'dsh-sess-1',
+        AbortSignal.timeout(5000),
+        () => {},
+      );
+      expect(dshRes).toEqual({ sessionId: 'dsh-sess-1', content: 'dsh ok' });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

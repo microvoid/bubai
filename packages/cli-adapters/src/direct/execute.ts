@@ -9,13 +9,20 @@ import {
   claude,
   cliExecutable,
   codex,
+  codexApp,
   copilot,
   createCliAdapter,
   createGrokAdapter,
   cursor,
+  dsh,
+  hermes,
   kimi,
   kiroCli,
+  mimocode,
+  minimax,
+  ohMyPi,
   opencode,
+  opencode2,
   pi,
   resolveCliId,
 } from './adapters/registry.js';
@@ -26,13 +33,20 @@ export {
   claude,
   cliExecutable,
   codex,
+  codexApp,
   copilot,
   createCliAdapter,
   createGrokAdapter,
   cursor,
+  dsh,
+  hermes,
   kimi,
   kiroCli,
+  mimocode,
+  minimax,
+  ohMyPi,
   opencode,
+  opencode2,
   pi,
   resolveCliId,
 };
@@ -102,6 +116,23 @@ export async function executeCli(
   let accumulated = '';
   let error: string | undefined;
   try {
+    if (adapter.run) {
+      try {
+        return await adapter.run({
+          agent,
+          prompt,
+          session,
+          stdin: child.stdin!,
+          stdout: child.stdout!,
+          signal,
+          progress,
+        });
+      } catch (err) {
+        signal.throwIfAborted();
+        if (child.exitCode && stderr.trim()) throw new Error(stderr.trim(), { cause: err });
+        throw err;
+      }
+    }
     if (promptMode === 'stdin') {
       child.stdin!.end(prompt);
     } else {

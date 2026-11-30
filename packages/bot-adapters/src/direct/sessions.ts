@@ -15,15 +15,19 @@ export function openSessions(stateDir: string) {
     }
   }
   return {
-    get(key: string) {
-      const session = read<string | null>(fileFor(key));
-      if (session !== undefined) return session ?? undefined;
-      return read<Record<string, string>>(path.join(stateDir, 'sessions.json'))?.[key];
+    get(key: string, revision?: string, acceptLegacy = true) {
+      const binding = read<string | { session: string; revision: string } | null>(fileFor(key));
+      if (binding === null) return undefined;
+      if (binding && typeof binding === 'object') {
+        return revision === undefined || binding.revision === revision ? binding.session : undefined;
+      }
+      if (!acceptLegacy) return undefined;
+      return binding ?? read<Record<string, string>>(path.join(stateDir, 'sessions.json'))?.[key];
     },
-    set(key: string, session?: string) {
+    set(key: string, session?: string, revision?: string) {
       // Each conversation updates its own file, including while an older daemon
       // writes sessions.json. A cleared entry must mask any legacy binding.
-      writeJson(fileFor(key), session ?? null);
+      writeJson(fileFor(key), session && revision ? { session, revision } : session ?? null);
     },
   };
 }

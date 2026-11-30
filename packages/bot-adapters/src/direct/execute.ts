@@ -3,12 +3,14 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { normalizeProgressSnapshot, type AgentProgressStep } from '../progress/index.js';
 import type { CliAgent, CliExecutionOptions, CliProgress } from './types.js';
+import { validateDirectRuntime } from './options.js';
 import type { CliFiles } from './attachments.js';
 import { cliExecutable, createCliAdapter } from './adapters/registry.js';
 
 export { initialCliInstructions, type CliFiles } from './attachments.js';
 export * from './adapters/registry.js';
 export { superviseDirectCli } from './worker.js';
+export { directRuntimeValues, isDirectEnvKey, isDirectLocalEnvKey, validateDirectRuntime, type DirectRuntimeOptions } from './options.js';
 export { supportedCliIds } from './types.js';
 export type {
   CliAdapter, CliAgent, CliExecutionOptions, CliId, CliProgress,
@@ -30,10 +32,11 @@ export async function executeCli(
   options: CliExecutionOptions = {},
 ) {
   signal.throwIfAborted();
+  validateDirectRuntime(agent.cliId, agent.runtime);
   const adapter = createCliAdapter(agent.cliId);
   const promptMode = adapter.promptMode ?? 'stdin';
   const outputMode = adapter.outputMode ?? 'json-stream';
-  const args = adapter.args(agent.permissionMode, session, promptMode === 'arg' ? prompt : undefined);
+  const args = adapter.args(agent.permissionMode, session, promptMode === 'arg' ? prompt : undefined, agent.runtime);
   const workerCommand = options.workerCommand ?? [
     fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker-entry.ts' : './worker-entry.js', import.meta.url)),
   ];
@@ -44,15 +47,21 @@ export async function executeCli(
     env.BUBAI_INPUT_FILES = JSON.stringify(files.inputs);
   }
   const executable = agent.executable ?? cliExecutable(agent.cliId);
+  const cliEnv = agent.runtime?.env;
+  const withEnv = cliEnv && Object.keys(cliEnv).length > 0;
   const child = spawn(
     process.execPath,
-    [...workerCommand, agent.cliId, executable, ...args],
+    [...workerCommand, ...(withEnv ? ['--with-env'] : []), agent.cliId, executable, ...args],
     {
       cwd: agent.workingDir,
       env,
       stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
     },
   );
+  if (withEnv) {
+    // Keep per-bot values out of argv and out of the Node supervisor's own environment.
+    child.send({ runtimeEnv: cliEnv }, error => { if (error && child.connected) child.disconnect(); });
+  }
   const exit = new Promise<number | null>((resolve, reject) => {
     child.once('error', reject);
     // stdout is drained below. Node may omit 'close' after the parent disconnects IPC.
@@ -111,7 +120,7 @@ export async function executeCli(
         } catch {
           continue;
         }
-        const event = adapter.parse(parsed);
+        const event = adapter.parse(parsed, agent.runtime);
         if (event.session) sessionId = event.session;
         if (event.result !== undefined) result = event.result;
         if (event.delta) accumulated += event.delta;

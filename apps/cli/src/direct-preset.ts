@@ -1,0 +1,276 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { supportedCliIds } from '@bubx/bot-adapters';
+import {
+  directRuntimeValues,
+  isDirectEnvKey,
+  validateDirectRuntime,
+  type DirectRuntimeOptions,
+} from '@bubx/bot-adapters/direct';
+import type { DirectCliAgentConfig } from './config';
+
+type Flags = Record<string, string | boolean>;
+type JsonObject = Record<string, unknown>;
+type AgentSettings = NonNullable<DirectCliAgentConfig['agent']>;
+interface Preset {
+  name: string;
+  cli: string;
+  permission?: string;
+  runtime: DirectRuntimeOptions;
+  agent: AgentSettings;
+}
+
+const builtins = {
+  'codex-review': {
+    name: 'codex-review',
+    cli: 'codex',
+    permission: 'read-only',
+    runtime: {},
+    agent: {
+      systemPrompt: 'Review the requested changes. Report actionable issues with file references.',
+    },
+  },
+  'codex-dev': {
+    name: 'codex-dev',
+    cli: 'codex',
+    permission: 'workspace-write',
+    runtime: {},
+    agent: {
+      systemPrompt: 'Implement the requested changes in the workspace and verify the result.',
+    },
+  },
+} satisfies Record<string, Preset>;
+
+function object(value: unknown, field: string): JsonObject {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error(`Expected an object for ${field}`);
+  return value as JsonObject;
+}
+
+function optionalText(value: unknown, field: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !value.trim() || value.includes('\0'))
+    throw new Error(`Expected text for ${field}`);
+  return value.trim();
+}
+
+function fieldLabel(key: string): string {
+  return /^[a-zA-Z_][a-zA-Z0-9_.-]{0,100}$/.test(key) ? key : '[unrecognized key]';
+}
+
+function warnUnknown(input: JsonObject, known: string[], prefix: string, warnings: string[]) {
+  for (const key of Object.keys(input)) {
+    if (!known.includes(key))
+      warnings.push(`Skipped unsupported preset field ${prefix}${fieldLabel(key)}`);
+  }
+}
+
+function readAgent(input: JsonObject, warnings: string[]): AgentSettings {
+  warnUnknown(input, ['systemPrompt', 'description', 'skills'], 'agent.', warnings);
+  const skills = input.skills;
+  if (
+    skills !== undefined &&
+    (!Array.isArray(skills) ||
+      !skills.every(
+        (skill) => typeof skill === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}._:-]*$/u.test(skill),
+      ))
+  )
+    throw new Error('Expected agent.skills to contain skill names');
+  const systemPrompt = optionalText(input.systemPrompt, 'agent.systemPrompt');
+  const description = optionalText(input.description, 'agent.description');
+  if (description && description.length > 280)
+    throw new Error('Agent description is limited to 280 characters');
+  return {
+    ...(systemPrompt && { systemPrompt }),
+    ...(description && { description }),
+    ...(Array.isArray(skills) && skills.length ? { skills: [...new Set<string>(skills)] } : {}),
+  };
+}
+
+function portableEnvValue(key: string, value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  if (key === 'TZ') {
+    if (value.length > 64 || !/^[A-Za-z][A-Za-z0-9_+/-]*$/.test(value)) return false;
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: value });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return /^(?:C|POSIX|[a-z]{2,3}(?:_[A-Z]{2})?)(?:\.(?:[Uu][Tt][Ff]-?8|US-ASCII|ISO-8859-(?:[1-9]|1[0-6])))?$/.test(
+    value,
+  );
+}
+
+function readRuntime(input: JsonObject, warnings: string[]): DirectRuntimeOptions {
+  warnUnknown(input, ['model', 'reasoningEffort', 'serviceTier', 'env'], 'runtime.', warnings);
+  const env: Record<string, string> = {};
+  if (input.env !== undefined) {
+    for (const [key, value] of Object.entries(object(input.env, 'runtime.env'))) {
+      if (!isDirectEnvKey(key) || !portableEnvValue(key, value)) {
+        warnings.push(`Skipped unsupported environment variable ${fieldLabel(key)}`);
+      } else {
+        env[key] = value;
+      }
+    }
+  }
+  return {
+    model: optionalText(input.model, 'runtime.model'),
+    reasoningEffort: optionalText(input.reasoningEffort, 'runtime.reasoningEffort'),
+    serviceTier: optionalText(input.serviceTier, 'runtime.serviceTier'),
+    ...(Object.keys(env).length && { env }),
+  };
+}
+
+function loadPreset(source: string, warnings: string[]): Preset {
+  if (Object.hasOwn(builtins, source)) return builtins[source as keyof typeof builtins];
+  if (!fs.existsSync(source))
+    throw new Error('Unknown preset. Use codex-review, codex-dev, or a local preset JSON file.');
+  if (!fs.statSync(source).isFile()) throw new Error('Expected a local preset JSON file');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(source, 'utf8'));
+  } catch {
+    throw new Error('Cannot read preset JSON');
+  }
+  const value = object(parsed, 'preset');
+  if (value.botmuxPreset === 1 && value.schemaVersion === undefined) {
+    warnUnknown(
+      value,
+      ['botmuxPreset', 'cliId', 'model', 'teamRole', 'capability', 'sourceName', 'guide'],
+      '',
+      warnings,
+    );
+    const cli = optionalText(value.cliId, 'cliId');
+    if (!cli) throw new Error('Botmux preset needs cliId');
+    return {
+      name:
+        optionalText(value.sourceName, 'sourceName') ||
+        path.basename(source).replace(/(?:\.botmux-preset)?\.json$/i, '') ||
+        cli,
+      cli,
+      runtime: readRuntime({ model: value.model }, warnings),
+      agent: readAgent({ systemPrompt: value.teamRole, description: value.capability }, warnings),
+    };
+  }
+  if (value.schemaVersion !== 2 || value.botmuxPreset !== undefined)
+    throw new Error('Unsupported preset version. Expected botmuxPreset: 1 or schemaVersion: 2.');
+  warnUnknown(
+    value,
+    ['schemaVersion', 'name', 'cli', 'runtime', 'workspace', 'agent'],
+    '',
+    warnings,
+  );
+  const cli = optionalText(value.cli, 'cli');
+  const name = optionalText(value.name, 'name');
+  if (!cli || !name) throw new Error('Direct preset v2 requires cli and name');
+  const workspace = value.workspace === undefined ? {} : object(value.workspace, 'workspace');
+  warnUnknown(workspace, ['permission', 'worktree'], 'workspace.', warnings);
+  if (workspace.worktree !== undefined && typeof workspace.worktree !== 'boolean')
+    throw new Error('Expected workspace.worktree boolean');
+  if (workspace.worktree === true)
+    warnings.push('Skipped workspace.worktree; Direct uses the selected working directory.');
+  return {
+    name,
+    cli,
+    permission: optionalText(workspace.permission, 'workspace.permission'),
+    runtime: readRuntime(
+      value.runtime === undefined ? {} : object(value.runtime, 'runtime'),
+      warnings,
+    ),
+    agent: readAgent(value.agent === undefined ? {} : object(value.agent, 'agent'), warnings),
+  };
+}
+
+export function runtimeOverrides(flags: Flags): DirectRuntimeOptions {
+  const runtime: DirectRuntimeOptions = {};
+  for (const [flag, key] of [
+    ['model', 'model'],
+    ['reasoning-effort', 'reasoningEffort'],
+    ['service-tier', 'serviceTier'],
+  ] as const) {
+    if (flags[flag] !== undefined) runtime[key] = optionalText(flags[flag], '--' + flag);
+  }
+  return runtime;
+}
+
+export function resolveDirectPreset(
+  flags: Flags,
+  warnings: string[],
+): Pick<DirectCliAgentConfig, 'cliId' | 'name' | 'permissionMode' | 'runtime' | 'agent'> {
+  const source = optionalText(flags.preset, '--preset');
+  if (!source) throw new Error('Expected --preset name or path');
+  const preset = loadPreset(source, warnings);
+  const requestedCli = optionalText(flags.cli, '--cli') ?? preset.cli;
+  const mapped =
+    requestedCli === 'claude-code'
+      ? 'claude'
+      : requestedCli === 'codex-app'
+        ? 'codex'
+        : requestedCli;
+  const presetClis = ['codex', 'claude', 'grok'] as const;
+  const cli = presetClis.find((id) => id === mapped);
+  if (!cli) {
+    if (['agy', 'antigravity'].includes(mapped.toLowerCase()))
+      throw new Error('AGY presets are unsupported. Use bub agent add --cli antigravity for a local Direct agent.');
+    throw new Error(`Unsupported Direct preset CLI. Choose ${presetClis.join(', ')}.`);
+  }
+  if (cli === 'codex' && (requestedCli === 'codex-app' || preset.cli === 'codex-app'))
+    warnings.push(
+      'Mapped codex-app to codex exec. Botmux app-server sessions and controls are unavailable.',
+    );
+  const permission =
+    optionalText(flags.permission, '--permission') ?? preset.permission ?? 'read-only';
+  if (permission !== 'workspace-write' && permission !== 'read-only')
+    throw new Error('Direct presets support read-only or workspace-write permission');
+  const overrides = runtimeOverrides(flags);
+  const runtime = { ...preset.runtime, ...overrides };
+  for (const field of ['serviceTier', 'reasoningEffort'] as const) {
+    const value = runtime[field];
+    if (!value || overrides[field] !== undefined || directRuntimeValues(cli, field).includes(value))
+      continue;
+    if (!supportedCliIds.some((id) => directRuntimeValues(id, field).includes(value)))
+      throw new Error(`Invalid preset runtime.${field}`);
+    warnings.push(`Not applied: runtime.${field} is unsupported for Direct ${cli}.`);
+    delete runtime[field];
+  }
+  validateDirectRuntime(cli, runtime);
+  if (preset.agent.skills?.length)
+    warnings.push(
+      'Skills are requested by name for this CLI. Local installation and availability determine which can be used.',
+    );
+  const name = optionalText(flags.name, '--name') ?? preset.name;
+  if (/[\u0000-\u001f\u007f]/.test(name)) throw new Error('Invalid Direct agent name');
+  return {
+    name,
+    cliId: cli,
+    permissionMode: permission,
+    ...(Object.values(runtime).some((v) => v !== undefined) && { runtime }),
+    ...(Object.keys(preset.agent).length && { agent: preset.agent }),
+  };
+}
+
+export function effectiveDirectSettings(agent: DirectCliAgentConfig) {
+  return {
+    externalId: agent.externalId,
+    name: agent.name,
+    cli: agent.cliId,
+    mode:
+      agent.cliId === 'codex'
+        ? 'codex exec'
+        : agent.cliId === 'claude'
+          ? 'claude -p'
+          : agent.cliId === 'grok' ? 'grok -p' : agent.cliId,
+    runtime: {
+      model: agent.runtime?.model ?? 'CLI default',
+      reasoningEffort: agent.runtime?.reasoningEffort ?? 'CLI default',
+      serviceTier:
+        agent.cliId === 'codex' ? (agent.runtime?.serviceTier ?? 'CLI default') : 'unavailable',
+      envKeys: Object.keys(agent.runtime?.env ?? {}),
+    },
+    cwd: agent.workingDir,
+    permission: agent.permissionMode,
+    skills: agent.agent?.skills ?? [],
+  };
+}

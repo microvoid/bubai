@@ -1009,8 +1009,10 @@ async function listPinnedMessages(channelId: string) {
     .filter(Boolean);
 }
 
+type MessageDisplayRow = Omit<typeof messages.$inferSelect, 'agentRequestId'>;
+
 function formatMessageRow(
-  m: typeof messages.$inferSelect,
+  m: MessageDisplayRow,
   replyCount = 0,
   reactions: ReactionGroup[] = [],
   pinned = false
@@ -1063,7 +1065,7 @@ function slimPreviewCard(card: MessageCardData | null | undefined): MessageCardD
   };
 }
 
-function formatReplyPreviewRow(m: Omit<typeof messages.$inferSelect, 'adapterMeta'>) {
+function formatReplyPreviewRow(m: Omit<MessageDisplayRow, 'adapterMeta'>) {
   const formatted = formatMessageRow({ ...m, adapterMeta: null }, 0, [], false);
   const content =
     formatted.content.length > REPLY_PREVIEW_MAX_CONTENT_CHARS

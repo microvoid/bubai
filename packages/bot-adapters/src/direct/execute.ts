@@ -8,13 +8,14 @@ import type { CliFiles } from './attachments.js';
 import { cliExecutable, createCliAdapter } from './adapters/registry.js';
 
 export { initialCliInstructions, type CliFiles } from './attachments.js';
+export { buildHydrationPrompt } from './hydration.js';
 export * from './adapters/registry.js';
 export { superviseDirectCli } from './worker.js';
 export { directRuntimeValues, isDirectEnvKey, isDirectLocalEnvKey, validateDirectRuntime, type DirectRuntimeOptions } from './options.js';
 export { supportedCliIds } from './types.js';
 export type {
   CliAdapter, CliAgent, CliExecutionOptions, CliId, CliProgress,
-  PermissionMode, StreamEvent,
+  PermissionMode, StreamEvent, ToolHydrationSpec,
 } from './types.js';
 
 export function isMissingCliSession(_agent: CliAgent, error: unknown) {

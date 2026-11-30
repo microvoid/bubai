@@ -1,15 +1,16 @@
 import { TurnLimiter } from '@bubx/agent/process';
 import { createHash } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
+import path from 'node:path';
 import { normalizeServerUrl } from '@buzz-botmux/chat-client';
 import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
 import {
-  executeCli, initialCliInstructions, isMissingCliSession,
+  buildHydrationPrompt, executeCli, initialCliInstructions, isMissingCliSession,
 } from './execute.js';
 import { explicitGatewayToken, startRuntimeBridge } from '../bridge/gateway.js';
 import type { GatewayOptions, LocalAgentDescriptor } from '../bridge/provider.js';
 import { openTurnJournal } from '../bridge/turn-journal.js';
-import type { CliAgent, CliExecutionOptions } from './types.js';
+import type { CliAgent, CliExecutionOptions, ToolHydrationSpec } from './types.js';
 import { openSessions } from './sessions.js';
 
 export interface DirectCliAgentConfig extends CliAgent {
@@ -20,19 +21,25 @@ export interface DirectCliAgentConfig extends CliAgent {
 export type DirectBridgeOptions = GatewayOptions & Pick<CliExecutionOptions, 'workerCommand'>;
 
 function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
+  const defaultDesc = agent.hydration
+    ? `Hydrated CLI tool (${path.basename(agent.hydration.bin)}) via ${agent.cliId}`
+    : undefined;
   return {
     id: agent.externalId,
     name: agent.name,
     cliId: agent.cliId,
     workingDir: agent.workingDir,
-    description: agent.agent?.description,
+    description: agent.agent?.description ?? defaultDesc,
     systemPrompt: agent.agent?.systemPrompt,
     capabilities: ['progress_steps'],
   };
 }
 
 export function directInstructions(
-  profile: DirectCliAgentConfig['agent'], serverRole: string | undefined, botTokenOnly: boolean,
+  profile: DirectCliAgentConfig['agent'],
+  serverRole: string | undefined,
+  botTokenOnly: boolean,
+  hydration?: ToolHydrationSpec,
 ) {
   // User provisioning syncs the role to Bubai, where later UI edits are authoritative.
   // A scoped bot token can only announce descriptive metadata; apply its local role here.
@@ -41,7 +48,8 @@ export function directInstructions(
   const skillHint = skills?.length
     ? 'Use these skills when applicable and available locally: ' + skills.join(', ')
     : '';
-  return [role, skillHint].filter(Boolean).join('\n\n');
+  const hydrationGuide = buildHydrationPrompt(hydration);
+  return [role, skillHint, hydrationGuide].filter(Boolean).join('\n\n');
 }
 
 export function buildDirectTurnPrompt(
@@ -110,12 +118,14 @@ export async function startDirectBridge(
         return agents.map(descriptorFor);
       },
       prepareTurn(event) {
+        const agent = configs.get(event.externalId || event.botId);
+        const effectiveTimeout = agent?.timeoutMs ?? timeoutMs;
         return {
           stage: 'direct',
           messageId: event.replyTarget.messageId,
           agentId: event.botId,
           bindingKey: JSON.stringify([scope, event.botId, event.channel.id, event.threadId || '']),
-          deadline: timeoutMs === undefined ? undefined : Date.now() + timeoutMs,
+          deadline: effectiveTimeout === undefined ? undefined : Date.now() + effectiveTimeout,
         };
       },
       async executeTurn(ctx) {
@@ -126,13 +136,14 @@ export async function startDirectBridge(
         if (!agent) throw new Error('Unknown local agent');
         if (!signal) throw new Error('Missing turn signal');
         signal.throwIfAborted();
-        const instructions = directInstructions(agent.agent, event.systemPrompt, botTokenOnly);
+        const instructions = directInstructions(agent.agent, event.systemPrompt, botTokenOnly, agent.hydration);
         // A resumed CLI can retain the previous session's model, persona and permissions.
         // Start with the supplied conversation history whenever those settings change.
         const revision = createHash('sha256').update(JSON.stringify([
           agent.cliId, agent.executable, agent.workingDir, agent.permissionMode, agent.runtime, instructions,
+          ...(agent.hydration ? [agent.hydration] : []),
         ])).digest('hex');
-        const session = sessions.get(bindingKey, revision, !agent.runtime && !agent.agent && !instructions);
+        const session = sessions.get(bindingKey, revision, !agent.runtime && !agent.agent && !agent.hydration && !instructions);
         const invoke = (id?: string) =>
           executeCli(agent, buildDirectTurnPrompt({ ...event, systemPrompt: instructions }, agent.cliId, Boolean(id), files?.inputs), id, signal, progress, files, {
             workerCommand: options.workerCommand,

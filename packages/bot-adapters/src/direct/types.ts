@@ -26,6 +26,12 @@ export const supportedCliIds = [
 export type CliId = (typeof supportedCliIds)[number];
 export type PermissionMode = 'read-only' | 'workspace-write' | 'full-access';
 
+export interface ToolHydrationSpec {
+  bin: string;
+  skills?: string[];
+  instructions?: string;
+}
+
 export interface CliAgent {
   cliId: CliId;
   executable?: string;
@@ -33,6 +39,8 @@ export interface CliAgent {
   permissionMode: PermissionMode;
   runtime?: DirectRuntimeOptions;
   agent?: { description?: string; systemPrompt?: string; skills?: string[] };
+  timeoutMs?: number;
+  hydration?: ToolHydrationSpec;
 }
 
 export type CliProgress = (snapshot: AgentProgressSnapshot) => void | Promise<void>;

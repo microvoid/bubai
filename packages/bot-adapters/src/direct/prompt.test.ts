@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
-import { buildDirectTurnPrompt } from './provider.js';
+import { buildDirectTurnPrompt, directInstructions } from './provider.js';
+import { buildHydrationPrompt } from './hydration.js';
 
 function makeEvent(overrides: Partial<BotTurnRequestedEvent> = {}): BotTurnRequestedEvent {
   return {
@@ -114,5 +118,34 @@ describe('Direct turn prompt parity with Botmux', () => {
     expect(prompt).not.toContain('会话历史仅供理解上下文');
     // Grok receives attachment rules via --rules flag, not inline prompt.
     expect(prompt).not.toContain('$BUBAI_OUTPUT_DIR');
+  });
+
+  test('tool hydration injects CLI binary, $BUBAI_OUTPUT_DIR contract, and SKILL.md content into direct instructions', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hydration-skill-'));
+    const skillFile = path.join(dir, 'SKILL.md');
+    fs.writeFileSync(skillFile, '# Dreamina Canvas\nUse `dreamina-canvas image generate` to create images.');
+    try {
+      const hydration = {
+        bin: '/usr/local/bin/dreamina-canvas',
+        skills: [skillFile],
+        instructions: '你是专职即梦创作助手。',
+      };
+      const block = buildHydrationPrompt(hydration);
+      expect(block).toContain('你是专职即梦创作助手。');
+      expect(block).toContain('/usr/local/bin/dreamina-canvas');
+      expect(block).toContain('$BUBAI_OUTPUT_DIR');
+      expect(block).toContain('dreamina-canvas image generate');
+
+      // directInstructions always appends hydration even when botTokenOnly is false and serverRole is empty
+      const merged = directInstructions(undefined, undefined, false, hydration);
+      expect(merged).toContain('你是专职即梦创作助手。');
+      expect(merged).toContain('$BUBAI_OUTPUT_DIR');
+
+      const prompt = buildDirectTurnPrompt(makeEvent({ systemPrompt: merged }), 'codex', false);
+      expect(prompt).toContain('[Agent System Prompt]');
+      expect(prompt).toContain('dreamina-canvas image generate');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

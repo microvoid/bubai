@@ -1,6 +1,7 @@
 import { groupDmLabel, isPermissionAskFor, type BotmuxPendingAsk } from '@buzz-botmux/chat-client';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityPanel, type ActivityItem } from './features/activity/ActivityPanel';
+import { ActivityPanel } from './features/activity/ActivityPanel';
+import { useActivityFeed } from './features/activity/use-activity-feed';
 import { AgentProfilePanel } from './features/agent-profile/AgentProfilePanel';
 import { TerminalPane } from './features/terminal/TerminalPane';
 import { lastChannelId, rememberChannel } from './features/channel-navigation/last-channel';
@@ -786,8 +787,8 @@ function Workspace() {
   // Activity / Unreads Panel
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showActivityPanel, setShowActivityPanel] = useState(false);
-  const [activityItems, setActivityItems] = useState<ActivityItem[]>([]);
-  const [activityLoading, setActivityLoading] = useState(false);
+  const activity = useActivityFeed(SERVER_HTTP, currentUserId);
+  const { invalidate: invalidateActivity } = activity;
 
   // Agent Profile Panel
   const [selectedAgentProfileId, setSelectedAgentProfileId] = useState<string | null>(null);
@@ -860,37 +861,6 @@ function Workspace() {
     ).test(content);
   }, []);
 
-  const loadActivity = useCallback(async () => {
-    setActivityLoading(true);
-    try {
-      const res = await apiFetch(
-        `${SERVER_HTTP}/api/activity?userId=${encodeURIComponent(currentUserIdRef.current)}`,
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as { items?: ActivityItem[] };
-      setActivityItems(data.items || []);
-    } catch {
-      // ignore transient network error
-    } finally {
-      setActivityLoading(false);
-    }
-  }, []);
-
-  const totalUnreadCount = useMemo(
-    () =>
-      channels.reduce((sum, ch) => {
-        if (ch.archived || ch.muted) return sum;
-        return sum + (ch.unreadCount || 0) + (ch.threadUnreadCount || 0);
-      }, 0),
-    [channels],
-  );
-
-  useEffect(() => {
-    if (showActivityPanel) {
-      void loadActivity();
-    }
-  }, [showActivityPanel, totalUnreadCount, loadActivity]);
-
   const markChannelRead = (channelId: string, userId: string, includeThreads = false) => {
     for (const [id, root] of liveUnreadRoots.current) {
       if (root.channelId === channelId) liveUnreadRoots.current.delete(id);
@@ -918,7 +888,8 @@ function Workspace() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId, includeThreads }),
-    }).catch(() => undefined).finally(() => refreshUnreadRef.current?.(channelId));
+    }).then(response => { if (response.ok) invalidateActivity(); })
+      .catch(() => undefined).finally(() => refreshUnreadRef.current?.(channelId));
   };
 
   const markThreadRead = useCallback((channelId: string, rootMessageId: string, userId: string) => {
@@ -944,8 +915,8 @@ function Workspace() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId }),
       },
-    ).catch(() => undefined);
-  }, []);
+    ).then(response => { if (response.ok) invalidateActivity(); }).catch(() => undefined);
+  }, [invalidateActivity]);
 
   useEffect(() => {
     const totalUnread = channels.reduce((sum, ch) => {
@@ -1364,6 +1335,7 @@ function Workspace() {
         }
         const visibleChannel = channelRef.current;
         if (visibleChannel) void historyCache.peek(visibleChannel)?.refresh(readPageFor(visibleChannel));
+        invalidateActivity();
         if (isReconnect) refreshUnread();
         if (isReconnect && visibleChannel) setMembersRevision((revision) => revision + 1);
         stopHeartbeat();
@@ -1379,6 +1351,10 @@ function Workspace() {
         const activeChannelId = channelRef.current;
         try {
           const event = JSON.parse(evt.data) as { type: string; payload: unknown };
+          if (event.type.startsWith('channel.') || event.type === 'message.created' ||
+              event.type === 'message.updated' || event.type === 'message.deleted') {
+            invalidateActivity();
+          }
           if (event.type === 'message.created') {
             const msg = event.payload as Message;
             if (msg.card?.status === 'running') {
@@ -1743,7 +1719,7 @@ function Workspace() {
       wsRef.current = null;
       ws?.close();
     };
-  }, [addCreatedMessage, applyPins, auth.orgRevision, confirmMessageDelivery, historyCache, readPageFor, updateRows]);
+  }, [addCreatedMessage, applyPins, auth.orgRevision, confirmMessageDelivery, historyCache, invalidateActivity, readPageFor, updateRows]);
 
   useEffect(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -2026,6 +2002,7 @@ function Workspace() {
       setNavigationError('Could not update mute setting');
       return;
     }
+    invalidateActivity();
     setChannels((prev) => prev.map((c) => (c.id === channel.id ? { ...c, muted } : c)));
   };
 
@@ -2039,6 +2016,7 @@ function Workspace() {
       setNavigationError('Could not mark channel as unread');
       return;
     }
+    invalidateActivity();
     setChannels((prev) =>
       prev.map((c) =>
         c.id === channel.id
@@ -2212,6 +2190,7 @@ function Workspace() {
         setNavigationError(err?.error || 'Could not update channel archive state');
         return;
       }
+      invalidateActivity();
       setChannels((prev) => {
         const next = prev.map((c) => (c.id === channel.id ? { ...c, archived } : c));
         if (archived && activeChannelId === channel.id) {
@@ -2239,6 +2218,7 @@ function Workspace() {
         return;
       }
       historyCache.remove(channel.id);
+      invalidateActivity();
       setChannels((prev) => {
         const remaining = prev.filter((c) => c.id !== channel.id);
         if (activeChannelId === channel.id) {
@@ -2269,6 +2249,7 @@ function Workspace() {
         return;
       }
       historyCache.remove(channel.id);
+      invalidateActivity();
       setChannels((prev) => {
         const remaining = prev.filter((c) => c.id !== channel.id);
         if (activeChannelId === channel.id) {
@@ -2294,6 +2275,7 @@ function Workspace() {
       return;
     }
     historyCache.remove(channel.id);
+    invalidateActivity();
     setChannels((prev) => {
       const remaining = prev.filter((c) => c.id !== channel.id);
       if (activeChannelId === channel.id) {
@@ -2378,6 +2360,7 @@ function Workspace() {
     const result = await response.json() as ChannelUnreadSummary & { acknowledgedIds: string[] };
     if (signal.aborted) return;
     const accepted = new Set(result.acknowledgedIds);
+    if (accepted.size > 0) invalidateActivity();
     for (const row of rows) {
       const root = liveUnreadRoots.current.get(row.id);
       if (root && root.activityAt <= row.activityAt && accepted.has(row.id)) liveUnreadRoots.current.delete(row.id);
@@ -2394,7 +2377,7 @@ function Workspace() {
       ...c, unreadCount: result.unreadCount, mentionCount: result.mentionCount,
       markedUnread: result.markedUnread, firstUnreadMessageId: result.firstUnreadMessageId,
     } : c));
-  }), [currentUserId]);
+  }), [currentUserId, invalidateActivity]);
   useEffect(() => () => visibleReads.clear(), [visibleReads]);
 
   const markVisibleMessagesRead = useCallback((channelId: string, rows: readonly Message[]) => {
@@ -2959,13 +2942,13 @@ function Workspace() {
             data-activity-nav="true"
             label="Activity"
             selected={showActivityPanel}
-            unread={totalUnreadCount > 0 && !showActivityPanel}
+            unread={activity.totalUnread > 0 && !showActivityPanel}
             icon={<BellIcon size={16} aria-hidden="true" />}
             trailing={
-              totalUnreadCount > 0 ? (
+              activity.totalUnread > 0 ? (
                 <CountBadge
-                  count={totalUnreadCount}
-                  label={`${totalUnreadCount} unread items`}
+                  count={activity.totalUnread}
+                  label={`${activity.totalUnread} unread items`}
                 />
               ) : undefined
             }
@@ -2977,6 +2960,7 @@ function Workspace() {
                 setShowPinsPanel(false);
                 setSelectedAgentProfileId(null);
                 setTerminalSessionId(null);
+                activity.refresh();
                 setShowActivityPanel(true);
               }
             }}
@@ -3816,9 +3800,11 @@ function Workspace() {
                 >
                   {showActivityPanel && (
                     <ActivityPanel
-                      items={activityItems}
-                      loading={activityLoading}
-                      onRefresh={() => void loadActivity()}
+                      items={activity.items}
+                      totalUnread={activity.totalUnread}
+                      loading={activity.loading}
+                      failed={activity.failed}
+                      onRefresh={activity.refresh}
                       onClose={() => setShowActivityPanel(false)}
                       onOpenMessage={(msg) => {
                         setShowActivityPanel(false);

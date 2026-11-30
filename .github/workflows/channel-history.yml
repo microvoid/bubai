@@ -28,3 +28,4 @@ jobs:
       - run: pnpm --filter @buzz-botmux/web typecheck
       - run: bun test --timeout 30000 tests/unit/web-channel-history.test.ts tests/unit/timeline-reading.test.ts tests/unit/visible-read-queue.test.ts apps/server/src/visible-reads.test.ts
       - run: pnpm run test:e2e:channel-history
+      - run: bun test --timeout 60000 tests/e2e/activity-count.e2e.test.ts

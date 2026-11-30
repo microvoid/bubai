@@ -27,13 +27,17 @@ type ActivityFilter = 'all' | 'mention' | 'thread';
 
 export function ActivityPanel({
   items,
+  totalUnread,
   loading,
+  failed,
   onRefresh,
   onClose,
   onOpenMessage,
 }: {
   items: readonly ActivityItem[];
+  totalUnread: number;
   loading: boolean;
+  failed: boolean;
   onRefresh: () => void;
   onClose: () => void;
   onOpenMessage: (message: ChatMessage) => void;
@@ -90,7 +94,7 @@ export function ActivityPanel({
           variant={filter === 'all' ? 'primary' : 'quiet'}
           onClick={() => setFilter('all')}
         >
-          All ({items.length})
+          All ({totalUnread})
         </Button>
         <Button
           size="xs"
@@ -109,15 +113,21 @@ export function ActivityPanel({
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {failed && <div className="text-caption" role="alert">Could not update activity. Use Refresh to retry.</div>}
+        {filter === 'all' && totalUnread > items.length && (
+          <div className="text-caption text-subtle">Showing the latest {items.length} of {totalUnread} unread activities.</div>
+        )}
         {loading && items.length === 0 ? (
           <div className="text-caption text-subtle" style={{ padding: 16, textAlign: 'center' }}>
             Loading activity…
           </div>
-        ) : visible.length === 0 ? (
+        ) : failed && items.length === 0 ? null : visible.length === 0 ? (
           <EmptyState
             icon={<BellIcon size={24} />}
-            title="All caught up"
-            description="No unread mentions, thread replies, or direct messages."
+            title={totalUnread === 0 ? 'All caught up' : 'No matching activity in this list'}
+            description={totalUnread === 0
+              ? 'No unread mentions, thread replies, or direct messages.'
+              : 'Choose All to see other unread activity.'}
           />
         ) : (
           visible.map((item) => (

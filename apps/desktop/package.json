@@ -1,0 +1,31 @@
+{
+  "name": "@bubai/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "BubAI Desktop (Tauri v2 · macOS)",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "node scripts/build-sidecar.mjs && pnpm --filter @buzz-botmux/web build && tauri build",
+    "build:universal": "node scripts/build-sidecar.mjs --universal && pnpm --filter @buzz-botmux/web build && tauri build --target universal-apple-darwin",
+    "build:sidecar": "node scripts/build-sidecar.mjs",
+    "install:local": "bash scripts/install-local.sh",
+    "smoke": "node scripts/smoke.mjs",
+    "typecheck": "echo 'ok'",
+    "lint": "echo 'ok'"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/plugin-deep-link": "^2.2.1",
+    "@tauri-apps/plugin-dialog": "^2.2.1",
+    "@tauri-apps/plugin-global-shortcut": "^2.2.0",
+    "@tauri-apps/plugin-notification": "^2.2.2",
+    "@tauri-apps/plugin-opener": "^2.2.6",
+    "@tauri-apps/plugin-shell": "^2.2.1",
+    "@tauri-apps/plugin-updater": "^2.7.1",
+    "@tauri-apps/plugin-window-state": "^2.2.2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

@@ -62,7 +62,8 @@ import bubaiLogoUrl from './assets/bubai-logo.svg?no-inline';
 import workspaceStyles from './Workspace.module.css';
 import messageStyles from './features/messages/Messages.module.css';
 import { appearance, useAppearance } from './shared/theme/service';
-import { apiFetch, AUTH_SERVER_HTTP, notifyUnauthorized } from './features/auth/auth-client';
+import { apiFetch, AUTH_SERVER_HTTP, buildAuthenticatedWsUrl, notifyUnauthorized } from './features/auth/auth-client';
+import { appSetBadge, isTauriDesktop, onDesktopEvent } from './shared/desktop-bridge';
 import { useBubaiAuth } from './features/auth/AuthGate';
 import { ProfileButton } from './features/auth/ProfileButton';
 import {
@@ -952,7 +953,25 @@ function Workspace() {
       return sum + (ch.unreadCount || 0) + (ch.threadUnreadCount || 0);
     }, 0);
     document.title = totalUnread > 0 ? `(${totalUnread}) BubAI` : 'BubAI';
+    if (isTauriDesktop()) {
+      void appSetBadge(totalUnread);
+    }
   }, [channels]);
+
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    const handleRoute = (route: string) => {
+      if (typeof route === 'string' && route.startsWith('#')) {
+        window.location.hash = route;
+      }
+    };
+    const offDeepLink = onDesktopEvent<string>('deeplink:navigate', handleRoute);
+    const offNotify = onDesktopEvent<string>('notification:clicked', handleRoute);
+    return () => {
+      offDeepLink();
+      offNotify();
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1322,7 +1341,7 @@ function Workspace() {
       stopHeartbeat();
       setWsConnected(false);
       let opened = false;
-      const ws = new WebSocket(SERVER_WS);
+      const ws = new WebSocket(buildAuthenticatedWsUrl(SERVER_HTTP));
       wsRef.current = ws;
 
       ws.onopen = () => {

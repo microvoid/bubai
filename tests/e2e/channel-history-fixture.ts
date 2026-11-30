@@ -29,7 +29,10 @@ const defaultOrg = { id: 'history-fixture', name: 'History', slug: 'history' };
 type SendMode = 'normal' | 'drop-send' | 'drop-receipt' | 'disconnect-after-save' | 'reject';
 export const rejectedMessage = 'Fixture refused this send';
 
-export function channelApi(authRequired = false) {
+export function channelApi(
+  authRequired = false,
+  route?: (request: Request, headers: Record<string, string>) => Response | undefined,
+) {
   let viewer = { ...defaultViewer };
   let org = { ...defaultOrg };
   let generation = 0;
@@ -67,6 +70,8 @@ export function channelApi(authRequired = false) {
       };
       const json = (value: unknown, status = 200) => Response.json(value, { headers, status });
       if (req.method === 'OPTIONS') return new Response(null, { headers });
+      const custom = route?.(req, headers);
+      if (custom) return custom;
       if (pathname === '/api/instance') return json({ name: 'Fixture', authRequired });
       if (pathname === '/api/auth/get-session') return json({ user: viewer, session: { activeOrganizationId: org.id } });
       if (pathname === '/api/auth/organization/list') return json([org]);

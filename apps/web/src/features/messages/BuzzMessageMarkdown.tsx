@@ -8,6 +8,7 @@ import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import messageStyles from './Messages.module.css';
 import { CodeFence, observeTableOverflow } from '../markdown/CodeFence';
+import { UploadImage } from './upload-image';
 
 type HtmlNode = {
   type: string;
@@ -65,6 +66,9 @@ function rehypeMarkupNewlines() {
 // Keep the same table element (and its scroll position) when a message updates.
 const markdownComponents: Components = {
   pre: CodeFence,
+  img({ node: _node, ...props }) {
+    return <UploadImage {...props} />;
+  },
   table({ node: _node, ...props }) {
     return <table ref={observeTableOverflow} {...props} />;
   },

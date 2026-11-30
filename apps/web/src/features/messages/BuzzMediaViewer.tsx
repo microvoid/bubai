@@ -19,6 +19,7 @@ import styles from './Messages.module.css';
 import type { UploadedAttachment } from './ProseMirrorComposer';
 import { MIN_ZOOM, useImageViewport } from './use-image-viewport';
 import { useModalBoundary } from './useModalBoundary';
+import { resolveAttachmentSource, useUploadImage } from './upload-image';
 
 const ZOOM_STEP = 0.25;
 const ZOOM_PRESETS = [0.5, 1, 1.5, 2];
@@ -27,18 +28,6 @@ const CLICK_SLOP = 4;
 export interface MediaViewerSelection {
   attachments: readonly UploadedAttachment[];
   selectedId: string;
-}
-
-export function resolveAttachmentSource(url: string, serverHttp: string): string {
-  if (
-    url.startsWith('http://') ||
-    url.startsWith('https://') ||
-    url.startsWith('data:') ||
-    url.startsWith('blob:')
-  ) {
-    return url;
-  }
-  return `${serverHttp}${url}`;
 }
 
 export function BuzzMediaViewer({
@@ -185,7 +174,7 @@ function BuzzImageStage({
     0,
     attachments.findIndex((item) => item.id === selected.id),
   );
-  const source = resolveAttachmentSource(selected.url, serverHttp);
+  const { src: source, failed } = useUploadImage(resolveAttachmentSource(selected.url, serverHttp));
   const { zoom, offset, maxZoom, zoomTo, toggleZoomAt, panTo, constrain } =
     useImageViewport(stage, image, source);
   const pannable = zoom > 1;
@@ -265,21 +254,25 @@ function BuzzImageStage({
         setDragging(false);
       }}
     >
-      <img
-        ref={image}
-        data-review-media=""
-        src={source}
-        alt={selected.name}
-        aria-describedby={zoomHint}
-        draggable={false}
-        onLoad={constrain}
-        style={{
-          transform:
-            zoom === 1
-              ? 'none'
-              : `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
-        }}
-      />
+      {failed ? (
+        <p className={styles.mediaReviewUnavailable} role="status">Image unavailable</p>
+      ) : (
+        <img
+          ref={image}
+          data-review-media=""
+          src={source}
+          alt={selected.name}
+          aria-describedby={zoomHint}
+          draggable={false}
+          onLoad={constrain}
+          style={{
+            transform:
+              zoom === 1
+                ? 'none'
+                : `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
+          }}
+        />
+      )}
       <p id={zoomHint} className="sr-only">
         Click the image to zoom.
       </p>
@@ -344,6 +337,7 @@ function BuzzImageStage({
           nativeButton={false}
           role="link"
           render={<a href={source} download={selected.name} />}
+          disabled={!source}
           size="sm"
           aria-label="Download image"
           title="Download image"

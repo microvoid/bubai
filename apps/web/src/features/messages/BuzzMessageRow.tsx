@@ -12,7 +12,7 @@ import {
 } from '../../design-system/icons/index';
 import { BuzzMessageMarkdown } from './BuzzMessageMarkdown';
 import { AgentProgressCard } from './AgentProgressCard';
-import { resolveAttachmentSource } from './BuzzMediaViewer';
+import { resolveAttachmentSource, useUploadImage } from './upload-image';
 import { writeClipboardText } from '../../shared/clipboard';
 import { FileTypeIcon } from './FileTypeIcon';
 import { MessageActionBar } from './MessageActionBar';
@@ -59,6 +59,7 @@ function BuzzAttachmentImage({
   onClick: () => void;
 }) {
   const imgRef = useRef<HTMLImageElement>(null);
+  const image = useUploadImage(src, imgRef);
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | undefined>(() =>
     imageDimensionCache.get(src),
   );
@@ -118,13 +119,17 @@ function BuzzAttachmentImage({
       onClick={onClick}
     >
       <span className={styles.attachmentImagePixels}>
-        <img
-          ref={imgRef}
-          src={src}
-          alt={alt}
-          loading="lazy"
-          onLoad={(e) => syncFromImage(e.currentTarget)}
-        />
+        {image.failed ? (
+          <span className={styles.attachmentImageUnavailable}>Image unavailable</span>
+        ) : (
+          <img
+            ref={imgRef}
+            src={image.src}
+            alt={alt}
+            loading="lazy"
+            onLoad={(e) => syncFromImage(e.currentTarget)}
+          />
+        )}
       </span>
       <span className={styles.imageOutline} data-image-outline="" aria-hidden="true" />
     </button>

@@ -191,6 +191,7 @@ export const messages = pgTable(
       .references(() => channels.id, { onDelete: 'cascade' }),
     threadId: uuid('thread_id'),
     replyToId: uuid('reply_to_id'),
+    agentRequestId: uuid('agent_request_id'),
     senderUserId: text('sender_user_id'),
     senderAgentId: text('sender_agent_id'),
     content: text('content').notNull(),

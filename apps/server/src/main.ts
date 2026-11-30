@@ -1172,7 +1172,7 @@ async function dispatchAgentTurnsForMessage(params: {
       ? db
           .select()
           .from(messages)
-          .where(and(eq(messages.id, threadId), isNull(messages.deletedAt)))
+          .where(and(eq(messages.id, threadId), eq(messages.channelId, channelId), isNull(messages.deletedAt)))
       : Promise.resolve([]),
     db
       .select({ id: authSchema.user.id, name: authSchema.user.name, email: authSchema.user.email })
@@ -1183,15 +1183,38 @@ async function dispatchAgentTurnsForMessage(params: {
     allUsers.map((u) => [u.id, resolveDisplayName(u.name, u.email)]),
   );
 
+  const bareMention = !hasFiles && saved.senderUserId && targets.some(agent =>
+    [agent.name, agent.defaultName, agent.id].some(name => trimmed.toLowerCase() === `@${name.toLowerCase()}`),
+  );
+  const triggerIndex = historyRowsDesc.findIndex(row => row.id === saved.id);
+  const preceding = triggerIndex >= 0 ? historyRowsDesc[triggerIndex + 1] : undefined;
+  // A standalone @ can pick up the same author's immediately preceding unanswered request.
+  const request = bareMention && preceding?.senderUserId === saved.senderUserId &&
+    preceding.createdAt < saved.createdAt ? preceding : saved;
+
+  const [root] = threadRootRows;
+  // A channel-level agent card can itself become a thread root. Its trigger is
+  // outside the thread; use the saved link even if other requests arrived between them.
+  const [origin] = root?.agentRequestId
+    ? await db.select().from(messages).where(and(
+        eq(messages.id, root.agentRequestId), eq(messages.channelId, channelId), isNull(messages.deletedAt),
+      ))
+    : [];
   const rawHistoryRows = [
+    ...(origin ? [origin] : []),
     ...threadRootRows,
     ...historyRowsDesc
-      .filter((row) => row.id !== saved.id && row.id !== threadId)
+      .filter((row) => row.id !== saved.id && row.id !== threadId && row.id !== origin?.id)
       .slice(0, CONTEXT_HISTORY_LIMIT)
       .reverse(),
   ];
 
   const historyMessages: BuzzTurnContext['messages'] = rawHistoryRows
+    .map(row => {
+      if ((row.id !== origin?.id && row.id !== request.id) || !row.attachments?.length) return row;
+      const files = row.attachments.map(a => `- ${a.name} (${a.mimeType}, ${a.url})`);
+      return { ...row, content: [row.content, '[附件]', ...files].join('\n').trim() };
+    })
     .filter(
       (row) =>
         row.card?.status !== 'running' &&
@@ -1225,6 +1248,7 @@ async function dispatchAgentTurnsForMessage(params: {
       .values({
         channelId,
         threadId: replyThreadId,
+        agentRequestId: replyThreadId ? null : request.id,
         senderAgentId: agent.id,
         content: '',
         adapterMeta: initialAdapterMeta,

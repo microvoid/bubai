@@ -207,6 +207,7 @@ CREATE TABLE IF NOT EXISTS messages (
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachments jsonb;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id uuid;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS agent_request_id uuid;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS adapter_meta jsonb;
 
 -- AFTER INSERT runs only for a newly persisted message, including retried sends.

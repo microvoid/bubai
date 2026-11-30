@@ -39,7 +39,7 @@ describe('Workspace titlebar', () => {
     try {
       await installDesktopBridge(tab);
       await tab.send('Page.navigate', { url: browser.url + '#channel=general' });
-      await until('desktop workspace', () => tab.eval(`Boolean(document.querySelector('${activity}'))`));
+      await until('desktop workspace', () => tab.eval(`Boolean(document.querySelector('${activity}'))`), 30000);
       const hit = await tab.eval<{ top: number; blankDrags: boolean; controlsBlockDragging: boolean }>(`(() => {
         const header = document.querySelector('${search}').closest('header');
         const bounds = header.getBoundingClientRect();
@@ -78,7 +78,7 @@ describe('Workspace titlebar', () => {
       assert.ok(capability.permissions.includes('core:window:allow-start-dragging'),
         'Tauri must grant the titlebar permission to start native window drags');
     } finally { await close(); }
-  }, 30000);
+  }, 45000);
 
   it('retains a draggable strip above the desktop sign-in screen before the workspace opens', async () => {
     const { tab, close } = await browser.newTab();

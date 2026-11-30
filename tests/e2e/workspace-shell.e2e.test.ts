@@ -82,14 +82,14 @@ describe('Workspace shell', () => {
     const { pathname } = new URL(req.url);
     if (pathname === '/api/activity') {
       const includeRead = new URL(req.url).searchParams.get('includeRead') === 'true';
-      // Read replies can fill the server's recent-message window and collapse
-      // into one thread row. An older unread mention still exists in Unread.
+      // The recent window can be filled by read ordinary roots and one read
+      // DM. Their older unread mention still exists in the Unread feed.
       if (badgeScenario === 'mention' && includeRead) {
-        const reply = message('quiet', 2);
+        const direct = message('direct', 2);
         return Response.json({ totalUnread: 0, items: [{
-          id: 'read-thread', kind: 'thread', channelId: 'quiet', channelName: 'quiet', channelKind: 'channel',
-          threadId: 'quiet-1', messageId: reply.id, senderName: 'Shell agent',
-          unreadCount: 0, excerpt: reply.content, createdAt: reply.createdAt, message: reply,
+          id: 'read-dm', kind: 'dm', channelId: 'direct', channelName: 'direct', channelKind: 'dm',
+          messageId: direct.id, senderName: 'Shell agent',
+          unreadCount: 0, excerpt: direct.content, createdAt: direct.createdAt, message: direct,
         }] }, { headers });
       }
       const kinds = badgeScenario === 'ordinary' ? [] : badgeScenario === 'mention' ? ['mention'] : ['mention', 'dm', 'dm'];
@@ -304,7 +304,7 @@ describe('Workspace shell', () => {
       api.push('message.updated', message('unread', 1, '@Reader please review'));
       await visible(tab, `${activity} [aria-label="1 unread items"]`);
       await tab.clickElement(activity);
-      await visible(tab, '[data-activity-message-id="quiet-2"]');
+      await visible(tab, '[data-activity-message-id="direct-2"]');
       assert.equal(await tab.eval(`document.querySelector('${badge}').textContent`), '1');
       await tab.clickElement('[data-activity-panel] [role="switch"][aria-label="Unread"]');
       await visible(tab, '[data-activity-message-id="unread-1"]');

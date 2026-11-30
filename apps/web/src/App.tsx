@@ -2049,6 +2049,7 @@ function Workspace() {
       setNavigationError('Could not mark channel as unread');
       return;
     }
+    invalidateActivity();
     setChannels((prev) =>
       prev.map((c) =>
         c.id === channel.id
@@ -3096,7 +3097,7 @@ function Workspace() {
                 <AgentsPage agents={activeAgents} archived={archivedAgents} selected={selectedAgentProfileId} onSelect={openAgentProfile} />
               ) : showActivityPanel ? (
                 <main className={workspaceStyles.conversation}>
-                  <ActivityPanel items={activityFeed.items} loading={activityFeed.loading} failed={activityFeed.failed}
+                  <ActivityPanel items={activityFeed.items} totalUnread={unreadActivity.totalUnread} loading={activityFeed.loading} failed={activityFeed.failed}
                     onRefresh={() => { unreadActivity.refresh(); recentActivity.refresh(); }}
                     unreadOnly={activityUnreadOnly} onUnreadChange={setActivityUnreadOnly} onOpenMessage={openMessage} />
                 </main>

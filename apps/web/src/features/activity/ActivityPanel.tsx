@@ -34,8 +34,9 @@ const views = [
 const senders = { all: 'Anyone', human: 'People', agent: 'Agents' } as const;
 const descriptions = { mention: 'mentioned you', thread: 'replied in a thread', dm: 'sent you a message' };
 
-export function ActivityPanel({ items, loading, failed, onRefresh, unreadOnly, onUnreadChange, onOpenMessage }: {
+export function ActivityPanel({ items, totalUnread, loading, failed, onRefresh, unreadOnly, onUnreadChange, onOpenMessage }: {
   items: readonly ActivityItem[];
+  totalUnread: number;
   loading: boolean;
   failed: boolean;
   onRefresh: () => void;
@@ -48,12 +49,14 @@ export function ActivityPanel({ items, loading, failed, onRefresh, unreadOnly, o
   const visible = items.filter(item => (filter === 'all' || (filter === 'dm' ? item.channelKind === 'dm' : item.kind === filter))
     && (sender === 'all' || item.message.senderRole === sender)
     && (!unreadOnly || item.unreadCount > 0));
-  const caughtUp = unreadOnly && filter === 'all' && sender === 'all';
+  const allUnread = unreadOnly && filter === 'all' && sender === 'all';
+  const caughtUp = allUnread && totalUnread === 0;
+  const tabs = unreadOnly ? views.map(view => view.value === 'all' ? { ...view, label: `All (${totalUnread})` } : view) : views;
 
   return (
     <section className={styles.page} aria-label="Activity" data-activity-panel="true">
       <header className={styles.filters}>
-        <Tabs variant="panel" size="sm" label="Activity type" items={views} value={filter} onValueChange={setFilter} />
+        <Tabs variant="panel" size="sm" label="Activity type" items={tabs} value={filter} onValueChange={setFilter} />
         <MenuRoot>
           <MenuTrigger render={<Button size="sm" variant={sender === 'all' ? 'ghost' : 'subtle'}
             aria-label={`From ${senders[sender].toLowerCase()}`}>From <CaretDownIcon size={14} /></Button>} />
@@ -68,6 +71,9 @@ export function ActivityPanel({ items, loading, failed, onRefresh, unreadOnly, o
         {loading && <span className="text-caption text-subtle" role="status">Checking recent activity…</span>}
       </header>
       <div className={styles.list} aria-busy={loading}>
+        {allUnread && totalUnread > items.length && !loading && !failed && <p className="text-caption text-subtle">
+          Showing the latest {items.length} of {totalUnread} unread activities.
+        </p>}
         {failed && <div className={styles.notice} role="alert">Could not load activity.
           <Button size="sm" onClick={onRefresh}>Retry activity</Button></div>}
         {!failed && !loading && visible.length === 0 && <div className={styles.empty}>

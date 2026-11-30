@@ -11,9 +11,10 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzBadge, BuzzSectionGroup } from '@/components/BuzzComponents';
+import { BuzzBottomSheet } from '@/components/BuzzBottomSheet';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
@@ -377,32 +378,33 @@ export default function ActivityScreen() {
           </BuzzSectionGroup>
         )}
       </ScrollView>
-      {target && <Modal transparent animationType="fade" onRequestClose={() => setTarget(null)}>
-        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
-          <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="关闭提醒菜单" onPress={() => setTarget(null)} />
-          <SafeAreaView edges={['bottom']} accessibilityViewIsModal style={{ borderTopLeftRadius: 20, borderTopRightRadius: 20,
-            backgroundColor: colors.surface, paddingHorizontal: 16, paddingVertical: 12 }}>
-            {chooseTime ? <ReminderPicker target={target} close={() => setTarget(null)} /> : <>
-              {selected && <Pressable accessibilityRole="button" testID="activity-toggle-read" disabled={marking} style={styles.menuRow} onPress={() => void toggleRead()}>
-                <Ionicons name={selected.unreadCount > 0 ? 'mail-open-outline' : 'mail-outline'} size={21} color={colors.onSurface} />
-                <Text style={{ color: colors.onSurface }}>{selected.unreadCount > 0 ? '标为已读' : '标为未读'}</Text>
-              </Pressable>}
-              <Pressable accessibilityRole="button" testID="activity-remind" style={styles.menuRow} onPress={() => setChooseTime(true)}>
-                <Ionicons name="time-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>提醒我</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" style={styles.menuRow} onPress={() => { setTarget(null); openReminder(target); }}>
-                <Ionicons name="open-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>打开会话</Text>
-              </Pressable>
-              {seed && <Pressable accessibilityRole="button" testID="activity-start-solo" style={styles.menuRow} onPress={() => {
-                setTarget(null);
-                setSolo({ ...seed, scope });
-              }}>
-                <Ionicons name="chatbubble-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>新建个人聊天</Text>
-              </Pressable>}
-            </>}
-          </SafeAreaView>
-        </View>
-      </Modal>}
+      <BuzzBottomSheet
+        visible={Boolean(target)}
+        onClose={() => setTarget(null)}
+        backdropLabel="关闭提醒菜单"
+        dragAnywhere={!chooseTime}
+        sheetStyle={{ paddingHorizontal: 16 }}
+        bottomPadding={8}
+      >
+        {target && (chooseTime ? <ReminderPicker target={target} close={() => setTarget(null)} /> : <>
+          {selected && <Pressable accessibilityRole="button" testID="activity-toggle-read" disabled={marking} style={styles.menuRow} onPress={() => void toggleRead()}>
+            <Ionicons name={selected.unreadCount > 0 ? 'mail-open-outline' : 'mail-outline'} size={21} color={colors.onSurface} />
+            <Text style={{ color: colors.onSurface }}>{selected.unreadCount > 0 ? '标为已读' : '标为未读'}</Text>
+          </Pressable>}
+          <Pressable accessibilityRole="button" testID="activity-remind" style={styles.menuRow} onPress={() => setChooseTime(true)}>
+            <Ionicons name="time-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>提醒我</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={styles.menuRow} onPress={() => { setTarget(null); openReminder(target); }}>
+            <Ionicons name="open-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>打开会话</Text>
+          </Pressable>
+          {seed && <Pressable accessibilityRole="button" testID="activity-start-solo" style={styles.menuRow} onPress={() => {
+            setTarget(null);
+            setSolo({ ...seed, scope });
+          }}>
+            <Ionicons name="chatbubble-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>新建个人聊天</Text>
+          </Pressable>}
+        </>)}
+      </BuzzBottomSheet>
       {solo?.scope === scope && <SoloCreation key={scope + solo.id} kind="solo" seed={solo} close={() => setSolo(null)}
         openChat={id => { setSolo(null); router.push({ pathname: '/channel/[id]', params: { id } }); }} />}
     </SafeAreaView>

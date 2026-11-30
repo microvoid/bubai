@@ -13,6 +13,7 @@
  * - data-message-composer="" & dockRef for Buzz's inline ComposerSheet
  */
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { resolveAttachmentSource, UploadImage } from './upload-image';
 import {
   useCallback,
   useEffect,
@@ -1130,12 +1131,8 @@ export function ProseMirrorComposer({
                   }}
                 >
                   {att.mimeType.startsWith('image/') && (
-                    <img
-                      src={
-                        att.url.startsWith('http') || att.url.startsWith('data:')
-                          ? att.url
-                          : `${serverHttp}${att.url}`
-                      }
+                    <UploadImage
+                      src={resolveAttachmentSource(att.url, serverHttp)}
                       alt={att.name}
                       style={{ width: 24, height: 24, objectFit: 'cover', borderRadius: 4 }}
                     />

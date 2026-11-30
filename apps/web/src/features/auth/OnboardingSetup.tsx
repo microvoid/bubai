@@ -83,7 +83,7 @@ export function OnboardingSetup({
     e.preventDefault();
     const trimmed = orgNameInput.trim();
     if (!trimmed) {
-      setOnboardingError('请输入 Community 名称');
+      setOnboardingError('请输入工作区名称');
       return;
     }
     setOnboardingBusy(true);
@@ -94,7 +94,7 @@ export function OnboardingSetup({
         slug: slugifyOrgName(trimmed),
       });
       if (created.error || !created.data) {
-        setOnboardingError(created.error?.message || '创建 Community 失败');
+        setOnboardingError(created.error?.message || '创建工作区失败');
         return;
       }
       const orgId = (created.data as { id: string }).id;
@@ -145,7 +145,7 @@ export function OnboardingSetup({
             欢迎，{resolveDisplayName(user.name, user.email)}
           </h1>
           <p className="text-body text-subtle">
-            创建一个新的 Community，或通过邀请加入团队空间
+            创建工作区，或接受邀请加入已有工作区
           </p>
         </>
       }
@@ -163,7 +163,7 @@ export function OnboardingSetup({
               setOnboardingError(null);
             }}
           >
-            创建新 Community
+            创建工作区
           </button>
           <button
             type="button"
@@ -183,7 +183,7 @@ export function OnboardingSetup({
         {onboardingTab === 'create' ? (
           <form className={styles.form} onSubmit={(e) => void handleCreateOrg(e)}>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Community 名称</span>
+              <span className={styles.fieldLabel}>工作区名称</span>
               <Input
                 type="text"
                 value={orgNameInput}
@@ -222,7 +222,7 @@ export function OnboardingSetup({
                   >
                     <div style={{ minWidth: 0 }}>
                       <div className="text-label text-standard">
-                        {inv.organizationName || 'BubAI Community'}
+                        {inv.organizationName || 'BubAI 工作区'}
                       </div>
                       <div className="text-caption text-subtle">
                         {inv.inviterEmail

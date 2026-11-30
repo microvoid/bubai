@@ -1,6 +1,7 @@
+import type { RefObject } from 'react';
 import {
   CheckIcon,
-  DotsThreeIcon,
+  GearIcon,
   MonitorIcon,
   MoonIcon,
   PencilSimpleIcon,
@@ -46,11 +47,13 @@ export interface ProfileButtonProps {
   onOpenCreateOrg: () => void;
   onOpenCommunityMembers: () => void;
   onOpenProfileSettings: () => void;
+  onOpenSettings: () => void;
+  settingsTrigger: RefObject<HTMLButtonElement | null>;
   onSignOut: () => void;
 }
 
 /**
- * Sidebar footer profile & community switcher ported from
+ * Dock profile menu and workspace switcher ported from
  * references/buzz-app/src/app/shell/ProfileButton.tsx.
  */
 export function ProfileButton({
@@ -65,6 +68,8 @@ export function ProfileButton({
   onOpenCreateOrg,
   onOpenCommunityMembers,
   onOpenProfileSettings,
+  onOpenSettings,
+  settingsTrigger,
   onSignOut,
 }: ProfileButtonProps) {
   const displayName = user
@@ -76,32 +81,40 @@ export function ProfileButton({
   const ActiveModeIcon = activeMode.Icon;
 
   return (
-    <div className={styles.footerWrap}>
+    <>
       <MenuRoot>
-        <MenuTrigger
-          render={
-            <button
-              type="button"
-              className={styles.triggerRow}
-              data-profile-trigger=""
-              aria-label={`Account menu for ${displayName}`}
-            >
-              <Avatar
-                src={avatarUrl}
-                alt={displayName}
-                fallback={displayName}
-                size="small"
-                statusBadge="online"
-              />
-              <span className={styles.triggerMeta}>
-                <span className={styles.triggerName}>{displayName}</span>
-                {activeOrg && <span className={styles.triggerOrg}>{activeOrg.name}</span>}
-              </span>
-              <DotsThreeIcon size={16} aria-hidden="true" />
-            </button>
-          }
-        />
-        <MenuPopup side="top" align="start" sideOffset={8} data-profile-menu="">
+        <MenuTrigger render={<button type="button" className={styles.dockButton}
+          title={activeOrg?.name || 'Workspace'} aria-label={`Workspace switcher: ${activeOrg?.name || 'Workspace'}`}
+          data-workspace-switcher="">
+          <Avatar src={activeOrg?.logo} alt="" fallback={activeOrg?.name || 'Workspace'} size="compact" shape="squircle" />
+        </button>} />
+        <MenuPopup side="right" align="end" sideOffset={6} aria-label="Workspaces">
+          {organizations.map(org => (
+            <MenuItem key={org.id} data-profile-org-id={org.id} onClick={() => onSwitchOrg(org.id)}>
+              <MenuIcon>{activeOrg?.id === org.id ? <CheckIcon size={16} /> : null}</MenuIcon>
+              {org.name}
+            </MenuItem>
+          ))}
+          {!user && <MenuItem disabled>Local workspace</MenuItem>}
+          {user && <>
+            <MenuSeparator />
+            <MenuItem data-profile-action="create-community" onClick={onOpenCreateOrg}>
+              <MenuIcon><PlusIcon size={16} /></MenuIcon>新建工作区…
+            </MenuItem>
+            {activeOrg && <MenuItem data-profile-action="open-community-members" onClick={onOpenCommunityMembers}>
+              <MenuIcon><UsersIcon size={16} /></MenuIcon>成员与邀请…
+            </MenuItem>}
+          </>}
+        </MenuPopup>
+      </MenuRoot>
+      <MenuRoot>
+        <MenuTrigger render={
+          <button ref={settingsTrigger} type="button" className={styles.dockButton} data-profile-trigger=""
+            aria-label="Your profile" title={displayName}>
+            <Avatar src={avatarUrl} alt="" fallback={displayName} size="compact" statusBadge="online" />
+          </button>
+        } />
+        <MenuPopup side="right" align="end" sideOffset={6} data-profile-menu="">
           <div className={styles.profileHeader}>
             <div className={styles.profileAvatar}>
               <Avatar
@@ -120,57 +133,9 @@ export function ProfileButton({
 
           <MenuSeparator />
 
-          {user && (
-            <>
-              <MenuSubmenu>
-                <MenuSubmenuTrigger data-profile-action="community-switcher">
-                  <MenuIcon>
-                    <UsersIcon size={16} />
-                  </MenuIcon>
-                  Community: {activeOrg?.name || '选择空间'}
-                </MenuSubmenuTrigger>
-                <MenuSubmenuPopup>
-                  {organizations.map((org) => (
-                    <MenuItem
-                      key={org.id}
-                      data-profile-org-id={org.id}
-                      onClick={() => onSwitchOrg(org.id)}
-                    >
-                      <MenuIcon>
-                        {org.id === activeOrg?.id ? <CheckIcon size={14} /> : <span />}
-                      </MenuIcon>
-                      {org.name}
-                    </MenuItem>
-                  ))}
-                  {organizations.length > 0 && <MenuSeparator />}
-                  <MenuItem
-                    data-profile-action="create-community"
-                    onClick={onOpenCreateOrg}
-                  >
-                    <MenuIcon>
-                      <PlusIcon size={14} />
-                    </MenuIcon>
-                    新建 Community…
-                  </MenuItem>
-                </MenuSubmenuPopup>
-              </MenuSubmenu>
-
-              {activeOrg && (
-                <MenuItem
-                  data-profile-action="open-community-members"
-                  onClick={onOpenCommunityMembers}
-                >
-                  <MenuIcon>
-                    <UsersIcon size={16} />
-                  </MenuIcon>
-                  Community 成员与邀请…
-                </MenuItem>
-              )}
-
-              <MenuSeparator />
-            </>
-          )}
-
+          <MenuItem onClick={onOpenSettings} data-profile-action="settings">
+            <MenuIcon><GearIcon size={16} /></MenuIcon>Settings
+          </MenuItem>
           <MenuSubmenu>
             <MenuSubmenuTrigger data-profile-action="appearance-menu">
               <MenuIcon>
@@ -224,6 +189,6 @@ export function ProfileButton({
           )}
         </MenuPopup>
       </MenuRoot>
-    </div>
+    </>
   );
 }

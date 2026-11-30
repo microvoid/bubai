@@ -1,0 +1,20 @@
+.page { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.filters {
+  display: flex; flex: none; flex-wrap: wrap; align-items: center;
+  gap: var(--space-1) var(--space-2); min-height: var(--size-panel-header);
+  padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border-standard);
+}
+.list { flex: 1; min-height: 0; overflow: auto; padding-inline: var(--space-2); }
+.notice, .empty { padding: var(--space-page-section-gap) var(--space-panel-inset); }
+.notice { display: flex; align-items: center; gap: var(--space-2); }
+.row {
+  display: flex; align-items: flex-start; gap: var(--space-3); width: 100%;
+  padding: var(--space-3) var(--space-2); border-radius: var(--radius-row);
+  color: var(--text-standard); text-align: start; cursor: pointer;
+}
+.row:hover, .row:focus-visible { background: var(--affordance-panel-hover); }
+.copy { display: grid; gap: var(--space-half); flex: 1; min-width: 0; }
+.copy small, .excerpt, .row time { color: var(--text-subtle); }
+.excerpt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row time { font-size: 0.75rem; }
+.dot { margin-top: var(--space-1); width: 8px; height: 8px; border-radius: 50%; background: var(--text-standard); }

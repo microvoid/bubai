@@ -70,8 +70,11 @@
   user-select: none;
 }
 
-/* Reserve macOS Overlay titlebar & traffic-light safe area in Tauri Desktop */
-html[data-desktop="true"] #root {
-  padding-top: 28px;
-  box-sizing: border-box;
+/* Auth and startup screens have no workspace toolbar. Reserve a draggable row there. */
+.desktop-titlebar-fallback {
+  height: 28px;
+}
+
+#root:has(header[data-tauri-drag-region="deep"]) > .desktop-titlebar-fallback {
+  display: none;
 }

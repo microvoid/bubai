@@ -1,0 +1,20 @@
+import type { CdpSession } from './browser-cdp';
+
+// Exercise the web app's production Tauri transport, substituting only the OS-side
+// Keychain and HTTP IPC. There is deliberately no browser cookie in desktop mode.
+export async function installDesktopBridge(page: CdpSession, token: string | null = null) {
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    window.__TAURI_INTERNALS__ = { async invoke(command, args) {
+      if (command === 'auth_load_token') return ${JSON.stringify(token)};
+      if (command !== 'http_fetch') return null;
+      const { url, method, headers, bodyBase64 } = args.req;
+      const body = bodyBase64 ? Uint8Array.from(atob(bodyBase64), c => c.charCodeAt(0)) : undefined;
+      const response = await fetch(url, { method, headers, body, credentials: 'omit' });
+      return {
+        status: response.status,
+        headers: Array.from(response.headers.entries()),
+        bodyBase64: btoa(String.fromCharCode(...new Uint8Array(await response.arrayBuffer()))),
+      };
+    } };
+  ` });
+}

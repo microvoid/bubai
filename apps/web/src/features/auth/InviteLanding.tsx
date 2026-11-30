@@ -91,7 +91,7 @@ export function InviteLanding({
       intro={
         <>
           <h1 id="auth-invite-title" className="text-heading text-standard">
-            加入 Community 邀请
+            工作区邀请
           </h1>
           <p className="text-body text-subtle">当前已登录为 {user.email}</p>
         </>
@@ -102,7 +102,7 @@ export function InviteLanding({
           <img className={styles.brandIcon} src={bubaiLogoUrl} alt="" />
           <div>
             <div className="text-label text-standard">
-              {inviteInfo?.organizationName || 'BubAI Community'}
+              {inviteInfo?.organizationName || 'BubAI 工作区'}
             </div>
             <div className="text-caption text-subtle">
               {inviteInfo?.inviterEmail

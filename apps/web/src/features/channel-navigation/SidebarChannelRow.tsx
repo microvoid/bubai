@@ -71,6 +71,15 @@ export interface SidebarChannelItem {
   markedUnread?: boolean;
   starred?: boolean;
   groupId?: string;
+  soloAgentId?: string | null;
+}
+
+function channelHasUnread(ch: SidebarChannelItem) {
+  return ch.unreadCount > 0 || !!ch.markedUnread || (ch.threadUnreadCount ?? 0) > 0 || (ch.mentionCount ?? 0) > 0;
+}
+
+export function hasSidebarUnread(ch: SidebarChannelItem) {
+  return !ch.muted && channelHasUnread(ch);
 }
 
 export function SidebarChannelRow({
@@ -146,12 +155,12 @@ export function SidebarChannelRow({
   const threadUnread = channel.threadUnreadCount || 0;
   const mentionCount = channel.mentionCount || 0;
   const hasChannelUnread = channelUnread > 0 || Boolean(channel.markedUnread);
-  const hasUnread = hasChannelUnread || threadUnread > 0 || mentionCount > 0;
+  const hasUnread = channelHasUnread(channel);
   const showUnreadStyle = !isMuted && hasUnread && !selected;
   const canManage = !isDm && (!channel.createdByUserId || channel.createdByUserId === currentUserId);
   const label = isDm ? channel.topic || channel.name : channel.name;
-  const homeKey = isDm ? 'dm' : 'channels';
-  const homeLabel = isDm ? 'Direct Messages' : 'Channels';
+  const homeKey = channel.soloAgentId ? 'solo' : isDm ? 'dm' : 'channels';
+  const homeLabel = channel.soloAgentId ? 'Solo' : isDm ? 'Direct Messages' : 'Channels';
   const currentPlacementValue = isStarred
     ? 'starred'
     : channel.groupId

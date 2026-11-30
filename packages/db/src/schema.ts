@@ -217,6 +217,9 @@ export const messages = pgTable(
     index('messages_channel_thread_created_idx')
       .on(t.channelId, t.threadId, t.createdAt, t.id)
       .where(sql`${t.threadId} IS NOT NULL AND ${t.deletedAt} IS NULL`),
+    index('messages_sender_agent_created_idx')
+      .on(t.senderAgentId, t.createdAt, t.id)
+      .where(sql`${t.senderAgentId} IS NOT NULL AND ${t.deletedAt} IS NULL`),
     index('messages_running_agent_created_idx').on(t.createdAt)
       .where(sql`${t.senderAgentId} IS NOT NULL AND ${t.deletedAt} IS NULL AND ${t.card}->>'status' = 'running'`),
   ]

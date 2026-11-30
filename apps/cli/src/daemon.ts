@@ -172,14 +172,18 @@ export async function stopDaemonAndWait(scope: DaemonScope) {
 export async function startDaemon(prepareArgs: () => Promise<string[]>, scope: DaemonScope = 'main', quiet = false) {
   let status = await daemonRequest(false, scope);
   if (status) {
-    const deadline = Date.now() + 60_000;
+    const deadline = Date.now() + 10_000;
     while (status?.state === 'connecting' && Date.now() < deadline) {
       await delay(150);
       status = await daemonRequest(false, scope);
     }
-    if (status?.state !== 'online') throw new Error('The existing bridge did not reach the gateway. Check bridge.log in your CLI config directory.');
-    if (!quiet) console.log(`Bridge already running (${status.state}, PID ${status.pid}).`);
-    return;
+    if (status?.state === 'online') {
+      if (!quiet) console.log(`Bridge already running (${status.state}, PID ${status.pid}).`);
+      return;
+    }
+    if (status) {
+      await stopDaemonAndWait(scope);
+    }
   }
   const args = await prepareArgs();
   const dir = path.dirname(getConfigPath());

@@ -7,6 +7,7 @@ import type {
   AgentUpdateInput,
   BootstrapPayload,
   BotGatewayAgentDescriptor,
+  BotGatewayDisconnectInfo,
   BotGatewayHandle,
   BotmuxPendingAskQuestion,
   BotTurnRequestedEvent,
@@ -93,15 +94,51 @@ export class UploadHttpError extends Error {
   }
 }
 
+function detachAndCloseWs(ws: WsLike): void {
+  ws.onopen = null;
+  ws.onmessage = null;
+  ws.onclose = null;
+  ws.onerror = null;
+  try {
+    ws.close();
+  } catch {
+    // Reconnect even if the previous socket cannot close cleanly.
+  }
+}
+
+function extractWsEventDetails(evt: unknown): { code?: number; message?: string } {
+  if (!evt || typeof evt !== 'object') return {};
+  const rec = evt as {
+    code?: unknown;
+    reason?: unknown;
+    message?: unknown;
+    error?: { message?: unknown };
+  };
+  const code = typeof rec.code === 'number' ? rec.code : undefined;
+  const rawMessage =
+    (typeof rec.reason === 'string' && rec.reason.trim()) ||
+    (typeof rec.message === 'string' && rec.message.trim()) ||
+    (typeof rec.error?.message === 'string' && rec.error.message.trim()) ||
+    undefined;
+  return {
+    ...(code !== undefined ? { code } : {}),
+    ...(rawMessage ? { message: rawMessage } : {}),
+  };
+}
+
 export class BubaiClient {
   readonly baseUrl: string;
-  private readonly token?: string;
+  private token?: string;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: BubaiClientOptions) {
     this.baseUrl = normalizeServerUrl(options.baseUrl);
     this.token = options.token;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  }
+
+  setToken(token?: string): void {
+    this.token = token;
   }
 
   private async requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -561,14 +598,25 @@ export class BubaiClient {
       socket = ws;
 
       let waitingForPong = false;
+      const reconnect = () => {
+        if (closed || socket !== ws) return;
+        clearTimer();
+        socket = null;
+        detachAndCloseWs(ws);
+        attempt += 1;
+        params.onStateChange?.('reconnecting');
+        const delayMs = Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
+        reconnectTimer = setTimeout(connect, delayMs);
+      };
+
       ws.onopen = () => {
         if (closed || socket !== ws) return;
         attempt = 0;
         heartbeat = setInterval(() => {
           if (socket !== ws || closed) return;
-          if (waitingForPong) return ws.close();
+          if (waitingForPong) return reconnect();
           waitingForPong = true;
-          try { ws.send(JSON.stringify({ type: 'ping' })); } catch { ws.close(); }
+          try { ws.send(JSON.stringify({ type: 'ping' })); } catch { reconnect(); }
         }, params.heartbeatMs ?? 25_000);
         params.onStateChange?.('open');
         ws.send(
@@ -594,19 +642,9 @@ export class BubaiClient {
         }
       };
 
-      ws.onclose = () => {
-        if (closed || socket !== ws) return;
-        clearTimer();
-        socket = null;
-        attempt += 1;
-        params.onStateChange?.('reconnecting');
-        const delayMs = Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
-        reconnectTimer = setTimeout(connect, delayMs);
-      };
+      ws.onclose = reconnect;
 
-      ws.onerror = () => {
-        // onclose handles reconnect
-      };
+      ws.onerror = reconnect;
     };
 
     connect();
@@ -643,11 +681,7 @@ export class BubaiClient {
         if (socket) {
           const prev = socket;
           socket = null;
-          try {
-            prev.close();
-          } catch {
-            // ignore
-          }
+          detachAndCloseWs(prev);
         }
         connect();
       },
@@ -658,11 +692,7 @@ export class BubaiClient {
         if (socket) {
           const prev = socket;
           socket = null;
-          try {
-            prev.close();
-          } catch {
-            // ignore
-          }
+          detachAndCloseWs(prev);
         }
       },
     };
@@ -837,13 +867,14 @@ export class BubaiClient {
       by?: string;
     }) => void;
     onStateChange?: (state: WsConnectionState) => void;
+    onDisconnect?: (info: BotGatewayDisconnectInfo) => void;
     heartbeatMs?: number;
     WebSocketImpl?: new (url: string) => WsLike;
   }): BotGatewayHandle {
     const WS =
       params.WebSocketImpl ??
       (globalThis.WebSocket as unknown as new (url: string) => WsLike);
-    const wsUrl = toBotGatewayWebSocketUrl(this.baseUrl, this.token);
+    let currentToken = this.token;
     const heartbeatMs = params.heartbeatMs ?? 25_000;
     const responseTimeoutMs = heartbeatMs * 2;
 
@@ -879,22 +910,26 @@ export class BubaiClient {
       clearTimers();
       params.onStateChange?.(attempt === 0 ? 'connecting' : 'reconnecting');
 
+      const wsUrl = toBotGatewayWebSocketUrl(this.baseUrl, currentToken);
       const ws = new WS(wsUrl);
       socket = ws;
+      let opened = false;
       let waitingForPong = false;
 
-      const reconnect = () => {
+      const reconnect = (reason: BotGatewayDisconnectInfo['reason'] = 'close', evt?: unknown) => {
         if (closed || socket !== ws) return;
         socket = null;
         clearTimers();
-        try {
-          ws.close();
-        } catch {
-          // Reconnect even if the previous socket cannot close cleanly.
-        }
+        detachAndCloseWs(ws);
         attempt += 1;
         const delayMs = Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
         reconnectTimer = setTimeout(connect, delayMs);
+        params.onDisconnect?.({
+          reason,
+          attempt,
+          opened,
+          ...extractWsEventDetails(evt),
+        });
         params.onStateChange?.('reconnecting');
       };
 
@@ -903,20 +938,21 @@ export class BubaiClient {
         waitingForPong = false;
         healthTimer = setTimeout(() => {
           waitingForPong = true;
-          healthTimer = setTimeout(reconnect, responseTimeoutMs);
+          healthTimer = setTimeout(() => reconnect('timeout'), responseTimeoutMs);
           try {
             ws.send(JSON.stringify({ type: 'bot.ping' }));
-          } catch {
-            reconnect();
+          } catch (err) {
+            reconnect('error', err);
           }
         }, heartbeatMs);
       };
 
       // The transport can open without the gateway completing registration.
-      healthTimer = setTimeout(reconnect, responseTimeoutMs);
+      healthTimer = setTimeout(() => reconnect('timeout'), responseTimeoutMs);
 
       ws.onopen = () => {
         if (closed || socket !== ws) return;
+        opened = true;
         params.onStateChange?.('open');
         if (closed || socket !== ws) return;
 
@@ -930,8 +966,8 @@ export class BubaiClient {
               },
             }),
           );
-        } catch {
-          reconnect();
+        } catch (err) {
+          reconnect('error', err);
         }
       };
 
@@ -962,11 +998,9 @@ export class BubaiClient {
         }
       };
 
-      ws.onclose = reconnect;
+      ws.onclose = (evt) => reconnect('close', evt);
 
-      ws.onerror = () => {
-        // onclose handles reconnect
-      };
+      ws.onerror = (evt) => reconnect('error', evt);
     };
 
     connect();
@@ -997,6 +1031,9 @@ export class BubaiClient {
           payload,
         });
       },
+      setToken(token?: string) {
+        currentToken = token;
+      },
       reconnectNow() {
         if (closed) return;
         clearTimers();
@@ -1004,11 +1041,7 @@ export class BubaiClient {
         if (socket) {
           const prev = socket;
           socket = null;
-          try {
-            prev.close();
-          } catch {
-            // ignore
-          }
+          detachAndCloseWs(prev);
         }
         connect();
       },
@@ -1019,11 +1052,7 @@ export class BubaiClient {
         if (socket) {
           const prev = socket;
           socket = null;
-          try {
-            prev.close();
-          } catch {
-            // ignore
-          }
+          detachAndCloseWs(prev);
         }
       },
     };

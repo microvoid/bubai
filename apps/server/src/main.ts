@@ -14,6 +14,7 @@ import { cors } from 'hono/cors';
 import type { ServerWebSocket } from 'bun';
 import {
   openChatDatabase,
+  runWithDbMetrics,
   channels,
   channelReads,
   threadReads,
@@ -347,14 +348,24 @@ function getConnectedOrgScopes(): Set<string | null> {
   return scopes;
 }
 
-async function broadcastPresenceUpdated(targetOrgId?: string | null) {
+async function broadcastPresenceUpdated(
+  targetOrgId?: string | null,
+  preloadedParticipants?: Awaited<ReturnType<typeof listParticipants>>,
+) {
+  if (!clients.size) return;
   const scopes = targetOrgId === undefined ? getConnectedOrgScopes() : [targetOrgId];
   for (const orgId of scopes) {
-    const participants = await listParticipants(orgId);
+    const targetClients = [...clients].filter(
+      (ws) => (ws.data.organizationId ?? null) === orgId && ws.readyState === WebSocket.OPEN,
+    );
+    if (targetClients.length === 0) continue;
+    const participants =
+      targetOrgId !== undefined && orgId === targetOrgId && preloadedParticipants
+        ? preloadedParticipants
+        : await listParticipants(orgId);
     const memberIds = orgId ? new Set(participants.map(person => person.id)) : null;
     const payload = JSON.stringify({ type: 'presence.updated', payload: { participants } });
-    for (const ws of clients) {
-      if ((ws.data.organizationId ?? null) !== orgId || ws.readyState !== WebSocket.OPEN) continue;
+    for (const ws of targetClients) {
       if (memberIds && (!ws.data.userId || !memberIds.has(ws.data.userId))) continue;
       ws.send(payload);
     }
@@ -1679,6 +1690,16 @@ type AppEnv = {
 const trustedOriginSet = new Set(resolveTrustedOrigins({ port: PORT }));
 
 const app = new Hono<AppEnv>();
+if (process.env.BUBAI_DB_METRICS === '1') {
+  app.use('/api/*', async (c, next) => {
+    const startedAt = performance.now();
+    const { queries } = await runWithDbMetrics(async () => {
+      await next();
+    });
+    c.header('X-Bubai-Db-Queries', String(queries));
+    c.header('X-Bubai-Duration-Ms', (performance.now() - startedAt).toFixed(1));
+  });
+}
 app.use(
   '*',
   cors({
@@ -1861,10 +1882,7 @@ app.get('/api/bootstrap', async (c) => {
   const organizationId = c.get('authOrgId');
   if (!(await hasWorkspaceAccess(userId, organizationId))) return c.json({ error: 'Forbidden' }, 403);
   await syncBotmuxAndSeedDefaults();
-  if (organizationId) {
-    await ensureOrgDefaultChannel(organizationId, userId);
-  }
-  const [channelList, participants, sessions, asks, botmuxStatus, groupRows] = await Promise.all([
+  const [initialChannelList, participants, sessions, asks, botmuxStatus, groupRows] = await Promise.all([
     listChannelsWithUnread(userId, organizationId),
     listParticipants(organizationId),
     listSessionsForOrg(organizationId, userId),
@@ -1876,6 +1894,11 @@ app.get('/api/bootstrap', async (c) => {
       .where(eq(sidebarGroups.userId, userId))
       .orderBy(asc(sidebarGroups.createdAt)),
   ]);
+  let channelList = initialChannelList;
+  if (organizationId && channelList.length === 0) {
+    await ensureOrgDefaultChannel(organizationId, userId);
+    channelList = await listChannelsWithUnread(userId, organizationId);
+  }
   return c.json({
     channels: channelList,
     participants,
@@ -1988,29 +2011,21 @@ app.get('/api/activity', async (c) => {
   const organizationId = c.get('authOrgId');
   if (!(await hasWorkspaceAccess(userId, organizationId))) return c.json({ error: 'Forbidden' }, 403);
   const includeRead = c.req.query('includeRead') === 'true';
-  const [marks, channelRows, readRows, threadReadRows, userRows, profileRows] = await Promise.all([
+  const [marks, channelRows, readRows, threadReadRows, currentUserRows] = await Promise.all([
     loadActivityMarks(db, userId),
     db.select().from(channels).where(channelAccessCondition(userId)).orderBy(asc(channels.createdAt)),
     db.select().from(channelReads).where(eq(channelReads.userId, userId)),
     db.select().from(threadReads).where(eq(threadReads.userId, userId)),
     db
       .select({ id: authSchema.user.id, name: authSchema.user.name, email: authSchema.user.email })
-      .from(authSchema.user),
-    db
-      .select({
-        id: agentProfiles.agentId,
-        displayName: agentProfiles.displayName,
-        defaultName: agentProfiles.defaultName,
-      })
-      .from(agentProfiles),
+      .from(authSchema.user)
+      .where(eq(authSchema.user.id, userId))
+      .limit(1),
   ]);
 
-  const userNameMap = new Map(userRows.map((u) => [u.id, resolveDisplayName(u.name, u.email)]));
-  const botNameMap = new Map<string, string>();
-  for (const p of profileRows) {
-    botNameMap.set(p.id, p.displayName?.trim() || p.defaultName?.trim() || p.id);
-  }
-  const currentUserName = userNameMap.get(userId);
+  const currentUserName = currentUserRows[0]
+    ? resolveDisplayName(currentUserRows[0].name, currentUserRows[0].email)
+    : undefined;
   const readMap = new Map(readRows.map((r) => [r.channelId, r]));
   const threadReadMap = new Map(threadReadRows.map((r) => [r.rootMessageId, r.lastReadAt]));
 
@@ -2047,6 +2062,36 @@ app.get('/api/activity', async (c) => {
     )
     .orderBy(desc(effectiveActivityAt))
     .limit(300);
+
+  const senderUserIds = [...new Set(rows.map((r) => r.msg.senderUserId).filter((id): id is string => Boolean(id)))];
+  const senderAgentIds = [...new Set(rows.map((r) => r.msg.senderAgentId).filter((id): id is string => Boolean(id)))];
+  const [userRows, profileRows] = await Promise.all([
+    senderUserIds.length > 0
+      ? db
+          .select({ id: authSchema.user.id, name: authSchema.user.name, email: authSchema.user.email })
+          .from(authSchema.user)
+          .where(inArray(authSchema.user.id, senderUserIds))
+      : Promise.resolve([]),
+    senderAgentIds.length > 0
+      ? db
+          .select({
+            id: agentProfiles.agentId,
+            displayName: agentProfiles.displayName,
+            defaultName: agentProfiles.defaultName,
+          })
+          .from(agentProfiles)
+          .where(inArray(agentProfiles.agentId, senderAgentIds))
+      : Promise.resolve([]),
+  ]);
+
+  const userNameMap = new Map(userRows.map((u) => [u.id, resolveDisplayName(u.name, u.email)]));
+  if (currentUserRows[0]) {
+    userNameMap.set(currentUserRows[0].id, currentUserName!);
+  }
+  const botNameMap = new Map<string, string>();
+  for (const p of profileRows) {
+    botNameMap.set(p.id, p.displayName?.trim() || p.defaultName?.trim() || p.id);
+  }
 
   const senderNameFor = (m: typeof messages.$inferSelect) =>
     m.senderUserId
@@ -2251,7 +2296,10 @@ app.post('/api/channels/:channelId/pins', async (c) => {
     .onConflictDoNothing();
 
   const pins = await listPinnedMessages(channelId);
-  await broadcastChannel({ type: 'pins.updated', payload: { channelId, pins } }, channelId);
+  const channel = await resolveRouteChannel(c, channelId);
+  void broadcastChannel({ type: 'pins.updated', payload: { channelId, pins } }, channel ?? channelId).catch((err) => {
+    console.error('[Server] Broadcast pins failed:', err);
+  });
   return c.json({ pins });
 });
 
@@ -2263,7 +2311,10 @@ app.delete('/api/channels/:channelId/pins/:messageId', async (c) => {
     .where(and(eq(messagePins.channelId, channelId), eq(messagePins.messageId, messageId)));
 
   const pins = await listPinnedMessages(channelId);
-  await broadcastChannel({ type: 'pins.updated', payload: { channelId, pins } }, channelId);
+  const channel = await resolveRouteChannel(c, channelId);
+  void broadcastChannel({ type: 'pins.updated', payload: { channelId, pins } }, channel ?? channelId).catch((err) => {
+    console.error('[Server] Broadcast pins failed:', err);
+  });
   return c.json({ pins });
 });
 
@@ -2474,35 +2525,34 @@ app.get('/api/channels/:channelId/threads/:rootMessageId/preview', async (c) => 
 app.get('/api/channels/:channelId/threads/:rootMessageId', async (c) => {
   const channelId = c.req.param('channelId');
   const rootMessageId = c.req.param('rootMessageId');
-  const [root] = await db
-    .select()
-    .from(messages)
-    .where(
-      and(
-        eq(messages.channelId, channelId),
-        eq(messages.id, rootMessageId),
-        isNull(messages.deletedAt)
+  const [[root], replies, pinRows] = await Promise.all([
+    db
+      .select()
+      .from(messages)
+      .where(
+        and(
+          eq(messages.channelId, channelId),
+          eq(messages.id, rootMessageId),
+          isNull(messages.deletedAt)
+        )
+      ),
+    db
+      .select()
+      .from(messages)
+      .where(
+        and(
+          eq(messages.channelId, channelId),
+          eq(messages.threadId, rootMessageId),
+          isNull(messages.deletedAt)
+        )
       )
-    );
-  if (!root) return c.json({ error: 'Thread root not found' }, 404);
-
-  const replies = await db
-    .select()
-    .from(messages)
-    .where(
-      and(
-        eq(messages.channelId, channelId),
-        eq(messages.threadId, rootMessageId),
-        isNull(messages.deletedAt)
-      )
-    )
-    .orderBy(asc(messages.createdAt));
-
-  const [reactionMap, pinRows] = await Promise.all([
-    getReactionsForMessages([root.id, ...replies.map((r) => r.id)]),
+      .orderBy(asc(messages.createdAt)),
     db.select({ messageId: messagePins.messageId }).from(messagePins)
       .where(eq(messagePins.channelId, channelId)),
   ]);
+  if (!root) return c.json({ error: 'Thread root not found' }, 404);
+
+  const reactionMap = await getReactionsForMessages([root.id, ...replies.map((r) => r.id)]);
   const pinned = new Set(pinRows.map((pin) => pin.messageId));
 
   return c.json({
@@ -2519,13 +2569,14 @@ app.patch('/api/messages/:messageId', async (c) => {
   const content = body.content?.trim();
   if (!content) return c.json({ error: 'Content required' }, 400);
 
-  const [existing] = await db
-    .select()
+  const [found] = await db
+    .select({ msg: messages, ch: channels })
     .from(messages)
+    .innerJoin(channels, eq(channels.id, messages.channelId))
     .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)));
-  if (!existing) return c.json({ error: 'Message not found' }, 404);
-  const [ch] = await db.select().from(channels).where(eq(channels.id, existing.channelId));
-  if (!ch || !(await canReadChannel(ch, userId)) || !channelBelongsToOrg(ch, organizationId)) {
+  if (!found) return c.json({ error: 'Message not found' }, 404);
+  const { msg: existing, ch } = found;
+  if (!(await canReadChannel(ch, userId)) || !channelBelongsToOrg(ch, organizationId)) {
     return c.json({ error: 'Forbidden' }, 403);
   }
   if (existing.senderUserId && existing.senderUserId !== userId) {
@@ -2541,7 +2592,9 @@ app.patch('/api/messages/:messageId', async (c) => {
 
   const rx = (await getReactionsForMessages([updated.id])).get(updated.id) || [];
   const dto = formatMessageRow(updated, 0, rx);
-  await broadcastChannel({ type: 'message.updated', payload: dto }, ch);
+  void broadcastChannel({ type: 'message.updated', payload: dto }, ch).catch((err) => {
+    console.error('[Server] Broadcast message update failed:', err);
+  });
   return c.json({ message: dto });
 });
 
@@ -2549,13 +2602,14 @@ app.delete('/api/messages/:messageId', async (c) => {
   const messageId = c.req.param('messageId');
   const userId = getRequestUserId(c);
   const organizationId = c.get('authOrgId');
-  const [existing] = await db
-    .select()
+  const [found] = await db
+    .select({ msg: messages, ch: channels })
     .from(messages)
+    .innerJoin(channels, eq(channels.id, messages.channelId))
     .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)));
-  if (!existing) return c.json({ error: 'Message not found' }, 404);
-  const [ch] = await db.select().from(channels).where(eq(channels.id, existing.channelId));
-  if (!ch || !(await canReadChannel(ch, userId)) || !channelBelongsToOrg(ch, organizationId)) {
+  if (!found) return c.json({ error: 'Message not found' }, 404);
+  const { msg: existing, ch } = found;
+  if (!(await canReadChannel(ch, userId)) || !channelBelongsToOrg(ch, organizationId)) {
     return c.json({ error: 'Forbidden' }, 403);
   }
   if (existing.senderUserId && existing.senderUserId !== userId) {
@@ -2569,7 +2623,7 @@ app.delete('/api/messages/:messageId', async (c) => {
     .returning();
   if (!deleted) return c.json({ error: 'Message not found' }, 404);
 
-  await broadcastChannel(
+  void broadcastChannel(
     {
       type: 'message.deleted',
       payload: {
@@ -2579,7 +2633,9 @@ app.delete('/api/messages/:messageId', async (c) => {
       },
     },
     ch,
-  );
+  ).catch((err) => {
+    console.error('[Server] Broadcast message delete failed:', err);
+  });
   return c.json({ ok: true, id: deleted.id });
 });
 
@@ -2591,43 +2647,36 @@ app.post('/api/messages/:messageId/reactions', async (c) => {
   const emoji = body.emoji?.trim();
   if (!emoji) return c.json({ error: 'Emoji required' }, 400);
 
-  const [targetMsg] = await db
-    .select({ id: messages.id, channelId: messages.channelId })
+  const [found] = await db
+    .select({ id: messages.id, ch: channels })
     .from(messages)
+    .innerJoin(channels, eq(channels.id, messages.channelId))
     .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)));
-  if (!targetMsg) return c.json({ error: 'Message not found' }, 404);
-  const [ch] = await db.select().from(channels).where(eq(channels.id, targetMsg.channelId));
-  if (!ch || !(await canReadChannel(ch, userId)) || !channelBelongsToOrg(ch, organizationId)) {
+  if (!found) return c.json({ error: 'Message not found' }, 404);
+  const { ch } = found;
+  if (!(await canReadChannel(ch, userId)) || !channelBelongsToOrg(ch, organizationId)) {
     return c.json({ error: 'Forbidden' }, 403);
   }
 
-  const existing = await db
-    .select()
-    .from(messageReactions)
+  const removed = await db
+    .delete(messageReactions)
     .where(
       and(
         eq(messageReactions.messageId, messageId),
         eq(messageReactions.userId, userId),
         eq(messageReactions.emoji, emoji)
       )
-    );
+    )
+    .returning({ emoji: messageReactions.emoji });
 
-  if (existing.length > 0) {
-    await db
-      .delete(messageReactions)
-      .where(
-        and(
-          eq(messageReactions.messageId, messageId),
-          eq(messageReactions.userId, userId),
-          eq(messageReactions.emoji, emoji)
-        )
-      );
-  } else {
-    await db.insert(messageReactions).values({ messageId, userId, emoji });
+  if (removed.length === 0) {
+    await db.insert(messageReactions).values({ messageId, userId, emoji }).onConflictDoNothing();
   }
 
   const reactions = (await getReactionsForMessages([messageId])).get(messageId) || [];
-  await broadcastChannel({ type: 'reaction.updated', payload: { messageId, reactions } }, ch);
+  void broadcastChannel({ type: 'reaction.updated', payload: { messageId, reactions } }, ch).catch((err) => {
+    console.error('[Server] Broadcast reaction update failed:', err);
+  });
   return c.json({ messageId, reactions });
 });
 
@@ -2716,11 +2765,13 @@ app.post('/api/channels/:channelId/read', async (c) => {
       .selectDistinct({ threadId: messages.threadId })
       .from(messages)
       .where(and(eq(messages.channelId, channelId), isNotNull(messages.threadId), isNull(messages.deletedAt)));
-    for (const row of threadRows) {
-      if (!row.threadId) continue;
+    const threadValues = threadRows
+      .filter((row): row is { threadId: string } => Boolean(row.threadId))
+      .map((row) => ({ channelId, rootMessageId: row.threadId, userId, lastReadAt: now }));
+    if (threadValues.length > 0) {
       await db
         .insert(threadReads)
-        .values({ channelId, rootMessageId: row.threadId, userId, lastReadAt: now })
+        .values(threadValues)
         .onConflictDoUpdate({
           target: [threadReads.rootMessageId, threadReads.userId],
           set: { lastReadAt: sql`greatest(${threadReads.lastReadAt}, excluded.last_read_at)` },
@@ -2741,11 +2792,13 @@ app.post('/api/channels/:channelId/read', async (c) => {
           sql`${messageActivityAt} > ${prevLastRead.toISOString()}::timestamptz`
         )
       );
-    for (const row of unreadThreadRows) {
-      if (!row.threadId) continue;
+    const preserveValues = unreadThreadRows
+      .filter((row): row is { threadId: string } => Boolean(row.threadId))
+      .map((row) => ({ channelId, rootMessageId: row.threadId, userId, lastReadAt: prevLastRead }));
+    if (preserveValues.length > 0) {
       await db
         .insert(threadReads)
-        .values({ channelId, rootMessageId: row.threadId, userId, lastReadAt: prevLastRead })
+        .values(preserveValues)
         .onConflictDoNothing();
     }
   }
@@ -2831,23 +2884,28 @@ app.post('/api/channels/:channelId/placement', async (c) => {
     groupId?: string | null;
   }>();
   const userId = getRequestUserId(c, body.userId);
-  const [existing] = await db
-    .select()
-    .from(channelReads)
-    .where(and(eq(channelReads.channelId, channelId), eq(channelReads.userId, userId)));
+  const insertStarred = body.starred !== undefined ? Boolean(body.starred) : false;
+  const insertGroupId = body.groupId !== undefined ? (body.groupId ? body.groupId : null) : null;
+  const updateSet: { starred?: boolean; groupId?: string | null } = {};
+  if (body.starred !== undefined) updateSet.starred = Boolean(body.starred);
+  if (body.groupId !== undefined) updateSet.groupId = body.groupId ? body.groupId : null;
 
-  const nextStarred = body.starred !== undefined ? Boolean(body.starred) : Boolean(existing?.starred);
-  const nextGroupId =
-    body.groupId !== undefined ? (body.groupId ? body.groupId : null) : (existing?.groupId ?? null);
-
-  await db
+  const [saved] = await db
     .insert(channelReads)
-    .values({ channelId, userId, starred: nextStarred, groupId: nextGroupId })
+    .values({ channelId, userId, starred: insertStarred, groupId: insertGroupId })
     .onConflictDoUpdate({
       target: [channelReads.channelId, channelReads.userId],
-      set: { starred: nextStarred, groupId: nextGroupId },
-    });
-  return c.json({ ok: true, channelId, userId, starred: nextStarred, groupId: nextGroupId });
+      set: Object.keys(updateSet).length > 0 ? updateSet : { starred: sql`${channelReads.starred}` },
+    })
+    .returning({ starred: channelReads.starred, groupId: channelReads.groupId });
+
+  return c.json({
+    ok: true,
+    channelId,
+    userId,
+    starred: Boolean(saved?.starred),
+    groupId: saved?.groupId ?? null,
+  });
 });
 
 app.patch('/api/channels/:channelId/archive', async (c) => {
@@ -2856,7 +2914,7 @@ app.patch('/api/channels/:channelId/archive', async (c) => {
   const userId = getRequestUserId(c, body.userId);
   const archived = Boolean(body.archived);
 
-  const [existing] = await db.select().from(channels).where(eq(channels.id, channelId));
+  const existing = await resolveRouteChannel(c, channelId);
   if (!existing) return c.json({ error: 'Channel not found' }, 404);
   if (existing.kind === 'dm') {
     return c.json({ error: 'Direct messages cannot be archived; use hide instead' }, 400);
@@ -2872,7 +2930,9 @@ app.patch('/api/channels/:channelId/archive', async (c) => {
     .returning();
 
   const dto = channelInfo(updated);
-  await broadcastChannel({ type: 'channel.updated', payload: dto }, updated);
+  void broadcastChannel({ type: 'channel.updated', payload: dto }, updated).catch((err) => {
+    console.error('[Server] Broadcast channel archive failed:', err);
+  });
   return c.json({ channel: dto });
 });
 
@@ -2880,7 +2940,7 @@ app.delete('/api/channels/:channelId', async (c) => {
   const channelId = c.req.param('channelId');
   const userId = getRequestUserId(c, c.req.query('userId'));
 
-  const [existing] = await db.select().from(channels).where(eq(channels.id, channelId));
+  const existing = await resolveRouteChannel(c, channelId);
   if (!existing) return c.json({ error: 'Channel not found' }, 404);
   if (existing.kind === 'dm') {
     return c.json({ error: 'Direct messages cannot be deleted; use hide instead' }, 400);
@@ -3002,7 +3062,7 @@ app.patch('/api/channels/:channelId/settings', async (c) => {
     topic?: string;
     replyMode?: string;
   }>();
-  const [existing] = await db.select().from(channels).where(eq(channels.id, channelId));
+  const existing = await resolveRouteChannel(c, channelId);
   if (!existing) return c.json({ error: 'Channel not found' }, 404);
   if (
     body.replyMode !== undefined &&
@@ -3046,7 +3106,9 @@ app.patch('/api/channels/:channelId/settings', async (c) => {
   }
 
   const dto = channelInfo(updated);
-  await broadcastChannel({ type: 'channel.updated', payload: dto }, updated);
+  void broadcastChannel({ type: 'channel.updated', payload: dto }, updated).catch((err) => {
+    console.error('[Server] Broadcast channel settings failed:', err);
+  });
   return c.json({ channel: dto });
 });
 
@@ -4230,15 +4292,25 @@ app.post('/api/agents/provision', async (c) => {
   const externalId = body?.externalId?.trim() || body?.agentId?.trim() || undefined;
 
   // Idempotent lookup scoped to current organization by agentId or (adapterType, externalId)
+  const requestedAgentId = body?.agentId?.trim();
   const findExistingAgent = async () => {
-    const rows = await db.select().from(agentProfiles);
-    return rows.find(
-      (row) =>
-        (body?.agentId?.trim() && row.agentId === body.agentId.trim()) ||
-        (externalId &&
-          (row.organizationId ?? null) === (authOrgId ?? null) &&
-          row.adapterType === adapterType &&
-          row.externalId === externalId),
+    if (!requestedAgentId && !externalId) return undefined;
+    const matchConditions = [
+      ...(requestedAgentId ? [sql`${agentProfiles.agentId} = ${requestedAgentId}`] : []),
+      ...(externalId
+        ? [
+            sql`(COALESCE(${agentProfiles.organizationId}, '') = ${authOrgId ?? ''} AND ${agentProfiles.adapterType} = ${adapterType} AND ${agentProfiles.externalId} = ${externalId})`,
+          ]
+        : []),
+    ];
+    const rows = await db
+      .select()
+      .from(agentProfiles)
+      .where(sql.join(matchConditions, sql` OR `))
+      .limit(2);
+    return (
+      rows.find((row) => requestedAgentId && row.agentId === requestedAgentId) ??
+      rows[0]
     );
   };
 
@@ -4352,21 +4424,36 @@ app.post('/api/agents/provision', async (c) => {
     await broadcastChannelMembers(targetChannel.id, targetChannel);
   }
 
-  const participants = await listParticipants(authOrgId);
-  await broadcastPresenceUpdated(authOrgId);
-  const agent = participants.find((p) => p.id === agentId && p.role === 'agent');
+  const resolvedAgent = await dispatcher.getAgent(agentId);
+  void broadcastPresenceUpdated(authOrgId).catch((err) => {
+    console.error('[Server] Broadcast presence after provision failed:', err);
+  });
   return c.json(
     {
       ok: true,
       created: !existing,
-      agent: agent ?? {
-        id: agentId,
-        name,
-        role: 'agent' as const,
-        status: 'offline' as const,
-        adapterType,
-        capabilities: body?.capabilities ?? [],
-      },
+      agent: resolvedAgent
+        ? {
+            id: resolvedAgent.id,
+            name: resolvedAgent.name,
+            role: 'agent' as const,
+            avatarUrl: resolvedAgent.avatarUrl || undefined,
+            description: resolvedAgent.description || undefined,
+            archived: resolvedAgent.archived,
+            workingDir: resolvedAgent.workingDir || undefined,
+            status: resolvedAgent.online ? ('online' as const) : ('offline' as const),
+            cliId: resolvedAgent.cliId || undefined,
+            adapterType: resolvedAgent.adapterType,
+            capabilities: resolvedAgent.capabilities,
+          }
+        : {
+            id: agentId,
+            name,
+            role: 'agent' as const,
+            status: 'offline' as const,
+            adapterType,
+            capabilities: body?.capabilities ?? [],
+          },
       ...(authOrgId ? { organizationId: authOrgId } : {}),
       ...(joinedChannelId ? { channelId: joinedChannelId } : {}),
       ...(apiKey ? { apiKey } : {}),

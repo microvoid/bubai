@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -241,6 +242,9 @@ CREATE INDEX IF NOT EXISTS messages_channel_roots_created_idx
 CREATE INDEX IF NOT EXISTS messages_channel_thread_created_idx
   ON messages (channel_id, thread_id, created_at DESC, id DESC)
   WHERE thread_id IS NOT NULL AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS messages_sender_agent_created_idx
+  ON messages (sender_agent_id, created_at DESC, id DESC)
+  WHERE sender_agent_id IS NOT NULL AND deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS messages_running_agent_created_idx ON messages (created_at)
   WHERE sender_agent_id IS NOT NULL AND deleted_at IS NULL AND card->>'status' = 'running';
 CREATE INDEX IF NOT EXISTS channel_reads_user_idx ON channel_reads (user_id, channel_id);
@@ -396,11 +400,27 @@ BEGIN
 END $$;
 `;
 
+export interface DbRequestMetrics {
+  queries: number;
+}
+
+const dbMetricsStorage = new AsyncLocalStorage<DbRequestMetrics>();
+
+export async function runWithDbMetrics<T>(
+  fn: () => Promise<T>,
+): Promise<{ result: T; queries: number }> {
+  const store: DbRequestMetrics = { queries: 0 };
+  const result = await dbMetricsStorage.run(store, fn);
+  return { result, queries: store.queries };
+}
+
 export interface OpenChatDatabaseOptions {
   dataDir?: string;
   databaseUrl?: string;
   /** Optional SQL DDL executed before chat tables (e.g. AUTH_DDL from @bubai/auth). */
   beforeDdl?: string;
+  /** Enable per-request SQL query counting via AsyncLocalStorage (defaults to BUBAI_DB_METRICS=1). */
+  enableMetrics?: boolean;
 }
 
 export async function openChatDatabase(
@@ -416,11 +436,20 @@ export async function openChatDatabase(
     typeof options === 'string' ? { dataDir: options } : options || {};
   const databaseUrl = opts.databaseUrl ?? process.env.DATABASE_URL?.trim();
   const fullDdl = opts.beforeDdl ? `${opts.beforeDdl}\n${DDL}` : DDL;
+  const metricsEnabled = opts.enableMetrics ?? process.env.BUBAI_DB_METRICS === '1';
+  const logger = metricsEnabled
+    ? {
+        logQuery() {
+          const store = dbMetricsStorage.getStore();
+          if (store) store.queries += 1;
+        },
+      }
+    : undefined;
 
   if (databaseUrl) {
     const pool = new Pool(buildPgPoolConfig(databaseUrl));
     await pool.query(fullDdl);
-    const db = drizzlePg(pool, { schema });
+    const db = drizzlePg(pool, { schema, ...(logger ? { logger } : {}) });
     return {
       driver: 'postgres',
       pool,
@@ -434,7 +463,7 @@ export async function openChatDatabase(
   const pglite = new PGlite(dir);
   await pglite.waitReady;
   await pglite.exec(fullDdl);
-  const db = drizzlePglite(pglite, { schema }) as unknown as ChatDb;
+  const db = drizzlePglite(pglite, { schema, ...(logger ? { logger } : {}) }) as unknown as ChatDb;
   return {
     driver: 'pglite',
     pglite,

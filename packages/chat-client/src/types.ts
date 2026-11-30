@@ -424,6 +424,14 @@ export interface BotTurnRequestedEvent {
   };
 }
 
+export interface BotGatewayDisconnectInfo {
+  reason: 'close' | 'error' | 'timeout';
+  attempt: number;
+  opened: boolean;
+  code?: number;
+  message?: string;
+}
+
 export interface BotGatewayHandle {
   send(payload: Record<string, unknown>): boolean;
   sendPresence(agentId: string, status: 'online' | 'offline', capabilities?: string[]): boolean;
@@ -444,6 +452,7 @@ export interface BotGatewayHandle {
     prompt?: string;
     questions?: BotmuxPendingAskQuestion[];
   }): boolean;
+  setToken(token?: string): void;
   reconnectNow(): void;
   close(): void;
 }

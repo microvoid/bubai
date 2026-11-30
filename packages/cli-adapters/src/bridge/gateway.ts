@@ -3,6 +3,7 @@ import { withTurnFiles, uploadArtifacts, type TurnFiles } from './attachments.js
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   BubaiClient,
+  normalizeServerUrl,
   type BotGatewayAgentDescriptor,
   type BotGatewayHandle,
   type BotTurnRequestedEvent,
@@ -41,28 +42,30 @@ export async function startRuntimeBridge(
   }> = [];
 
   const provisionSdk = new BubaiClient({ baseUrl: options.serverUrl, token: humanToken });
+  const channel = options.channelRef;
+  const isUuid = channel && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(channel);
+  const provisionInputFor = (agent: BotGatewayAgentDescriptor) => ({
+    agentId: agent.externalId ?? agent.id,
+    adapterType: 'gateway' as const,
+    externalId: agent.externalId ?? agent.id,
+    name: agent.name,
+    cliId: agent.cliId,
+    workingDir: agent.workingDir || undefined,
+    capabilities: agent.capabilities,
+    ...(isUuid ? { channelId: channel } : channel ? { channelName: channel } : {}),
+    community: options.community,
+    autoReply: options.autoReply,
+    issueKey: Boolean(humanToken),
+    keyScope: 'bot' as const,
+  });
+
   for (const agent of agents) {
     const descriptor = { ...agent, externalId: agent.id };
     if (explicitBotToken) {
       provisionedEntries.push({ descriptor, gatewayToken: explicitBotToken });
       continue;
     }
-    const channel = options.channelRef;
-    const isUuid = channel && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(channel);
-    const provisioned = await provisionSdk.provisionAgent({
-      agentId: agent.id,
-      adapterType: 'gateway',
-      externalId: agent.id,
-      name: agent.name,
-      cliId: agent.cliId,
-      workingDir: agent.workingDir || undefined,
-      capabilities: agent.capabilities,
-      ...(isUuid ? { channelId: channel } : channel ? { channelName: channel } : {}),
-      community: options.community,
-      autoReply: options.autoReply,
-      issueKey: Boolean(humanToken),
-      keyScope: 'bot',
-    });
+    const provisioned = await provisionSdk.provisionAgent(provisionInputFor(descriptor));
     provisionedEntries.push({
       descriptor: { ...descriptor, id: provisioned.agent.id },
       gatewayToken: provisioned.apiKey || humanToken,
@@ -160,17 +163,106 @@ export async function startRuntimeBridge(
     }
   }
 
+  const wsProbeBaseUrl = `${normalizeServerUrl(options.serverUrl)}/ws/bot`;
+  const REPROVISION_COOLDOWN_MS = 30_000;
+
   for (const group of groups.values()) {
     const groupSdk = new BubaiClient({ baseUrl: options.serverUrl, token: group.token });
+    let lastDisconnectSig = '';
+    let lastReprovisionAt = 0;
+    let reprovisioning = false;
+
     const gw = groupSdk.connectBotGateway({
       agents: group.agents,
       onStateChange: (state) => {
         if (state === 'closed' || state === 'reconnecting')
           options.onDisconnect?.(group.agents.map((agent) => agent.id));
       },
+      onDisconnect: (info) => {
+        const sig = `${info.reason}:${info.opened}:${info.code ?? ''}:${info.message ?? ''}`;
+        const shouldLog =
+          info.attempt <= 3 || info.attempt % 10 === 0 || sig !== lastDisconnectSig;
+        lastDisconnectSig = sig;
+        if (shouldLog) {
+          console.error(
+            JSON.stringify({
+              ts: new Date().toISOString(),
+              event: 'bridge.disconnected',
+              agentIds: group.agents.map((agent) => agent.id),
+              ...info,
+            }),
+          );
+        }
+
+        // On handshake failure, probe `/ws/bot` over HTTP to surface the real status code
+        // and auto-reprovision the bot key if the server rejected it with 401.
+        if (
+          signal.aborted ||
+          info.opened ||
+          reprovisioning ||
+          !humanToken ||
+          explicitBotToken ||
+          group.agents.length !== 1 ||
+          Date.now() - lastReprovisionAt < REPROVISION_COOLDOWN_MS
+        ) {
+          return;
+        }
+        reprovisioning = true;
+        lastReprovisionAt = Date.now();
+        void (async () => {
+          try {
+            const probeRes = await fetch(wsProbeBaseUrl, {
+              headers: group.token ? { Authorization: `Bearer ${group.token}` } : {},
+              signal: requestSignal(5_000),
+            });
+            if (probeRes.status !== 401) {
+              console.error(
+                JSON.stringify({
+                  ts: new Date().toISOString(),
+                  event: 'bridge.handshake_probe',
+                  agentIds: group.agents.map((agent) => agent.id),
+                  httpStatus: probeRes.status,
+                }),
+              );
+              return;
+            }
+            const provisioned = await provisionSdk.provisionAgent(provisionInputFor(group.agents[0]!));
+            const nextToken = provisioned.apiKey || humanToken;
+            if (nextToken && !signal.aborted) {
+              group.token = nextToken;
+              groupSdk.setToken(nextToken);
+              gw.setToken(nextToken);
+              console.log(
+                JSON.stringify({
+                  ts: new Date().toISOString(),
+                  event: 'bridge.reprovisioned',
+                  agentIds: group.agents.map((agent) => agent.id),
+                }),
+              );
+              gw.reconnectNow();
+            }
+          } catch (error) {
+            if (signal.aborted) return;
+            const status = (error as { status?: number }).status;
+            console.error(
+              JSON.stringify({
+                ts: new Date().toISOString(),
+                event: status === 401 ? 'bridge.auth_expired' : 'bridge.reprovision_failed',
+                agentIds: group.agents.map((agent) => agent.id),
+                ...(status !== undefined ? { httpStatus: status } : {}),
+                error: error instanceof Error ? error.message : String(error),
+              }),
+            );
+          } finally {
+            reprovisioning = false;
+          }
+        })();
+      },
       onWelcome: (info) => {
+        lastDisconnectSig = '';
         console.log(
           JSON.stringify({
+            ts: new Date().toISOString(),
             event: 'bridge.ready',
             connectionId: info.connectionId,
             agentIds: info.agentIds,

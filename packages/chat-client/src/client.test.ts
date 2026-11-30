@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { BubaiClient, normalizeServerUrl, toWebSocketUrl } from './client';
-import type { ServerWsEvent, WsConnectionState } from './types';
+import type { BotGatewayDisconnectInfo, ServerWsEvent, WsConnectionState } from './types';
 
 function createWebSocketHarness() {
   const instances: FakeWs[] = [];
@@ -12,6 +12,7 @@ function createWebSocketHarness() {
     onclose: ((ev: unknown) => void) | null = null;
     onerror: ((ev: unknown) => void) | null = null;
     onSend?: (data: string) => void;
+    closeEmitsError = false;
 
     constructor(public url: string) {
       instances.push(this);
@@ -22,6 +23,9 @@ function createWebSocketHarness() {
     }
     close() {
       this.readyState = 3;
+      if (this.closeEmitsError) {
+        this.onerror?.({ message: 'Connection was closed before it was established.' });
+      }
     }
     emitOpen() {
       this.readyState = 1;
@@ -29,6 +33,9 @@ function createWebSocketHarness() {
     }
     emitMessage(data: unknown) {
       this.onmessage?.({ data: JSON.stringify(data) });
+    }
+    emitError(ev: unknown = { message: 'Received network error or non-101 status code.' }) {
+      this.onerror?.(ev);
     }
   }
   return { instances, FakeWs };
@@ -260,6 +267,42 @@ describe('BubaiClient bot gateway', () => {
       active.onSend = undefined;
       await waitFor(() => instances.length === 2);
       expect(active.readyState).toBe(3);
+    } finally {
+      handle.close();
+    }
+  });
+
+  test('reconnects on handshake error without onclose, avoids re-entrant error loops, and applies updated token', async () => {
+    const { instances, FakeWs } = createWebSocketHarness();
+    const disconnects: BotGatewayDisconnectInfo[] = [];
+    const client = new BubaiClient({ baseUrl: 'http://localhost:4000', token: 'bot_old' });
+    const handle = client.connectBotGateway({
+      agents: [{ id: 'a-1', name: 'Agent 1' }],
+      // Large heartbeatMs proves reconnect comes from onerror, not responseTimeoutMs.
+      heartbeatMs: 60_000,
+      WebSocketImpl: FakeWs,
+      onDisconnect: (info) => disconnects.push(info),
+    });
+
+    try {
+      const first = instances[0];
+      expect(first.url).toBe('ws://localhost:4000/ws/bot?token=bot_old');
+      first.closeEmitsError = true;
+      first.emitError({ message: 'Received network error or non-101 status code.' });
+
+      expect(disconnects).toEqual([
+        {
+          reason: 'error',
+          attempt: 1,
+          opened: false,
+          message: 'Received network error or non-101 status code.',
+        },
+      ]);
+      expect(first.readyState).toBe(3);
+
+      handle.setToken('bot_fresh');
+      await waitFor(() => instances.length === 2);
+      expect(instances[1].url).toBe('ws://localhost:4000/ws/bot?token=bot_fresh');
     } finally {
       handle.close();
     }

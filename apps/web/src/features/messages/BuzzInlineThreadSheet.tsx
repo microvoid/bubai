@@ -45,6 +45,7 @@ export interface BuzzInlineThreadSheetProps {
     replyToId?: string,
     share?: boolean,
   ) => Promise<boolean | void>;
+  onConfirmDelivery: (messageId: string) => void;
   onClose: () => void;
 }
 
@@ -71,6 +72,7 @@ export function BuzzInlineThreadSheet({
   onOpenAgentProfile,
   onUploadFile,
   onSendReply,
+  onConfirmDelivery,
   onClose,
 }: BuzzInlineThreadSheetProps) {
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
@@ -479,14 +481,20 @@ export function BuzzInlineThreadSheet({
                     }
                   : null
               }
-              onSend={async (text, attachments, messageId) => {
-                const targetId = replyTarget?.id;
+              onSend={(text, attachments, messageId) => {
                 followBottomRef.current = true;
                 userScrolledRef.current = false;
-                const sent = await onSendReply(text, attachments, messageId, targetId, share);
-                if (sent === false) return false;
+                return onSendReply(text, attachments, messageId, replyTarget?.id, share);
+              }}
+              isMessageDelivered={(id) => replies.some((row) =>
+                row.id === id && row.channelId === root.channelId && row.threadId === root.id &&
+                row.replyToId === replyTarget?.id && row.senderRole === 'human' && row.senderId === currentUserId
+              )}
+              onConfirmDelivery={(id, draftCleared) => {
+                onConfirmDelivery(id);
+                if (!draftCleared) return;
                 setShare(false);
-                setReplyTarget((current) => (current?.id === targetId ? null : current));
+                setReplyTarget((current) => (current?.id === replyTarget?.id ? null : current));
               }}
               placeholder={
                 replyTarget ? `Reply to ${targetAuthor}...` : `Reply to “${excerpt.slice(0, 52)}”…`

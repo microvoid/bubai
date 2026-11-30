@@ -230,6 +230,7 @@ function ConversationSurface({
   onOpenAgentProfile,
   onUploadFile,
   onSendMessage,
+  onConfirmDelivery,
   onSendThreadReply, approvalActions,
   onTyping,
   onUnarchiveChannel,
@@ -269,6 +270,7 @@ function ConversationSurface({
   onOpenAgentProfile: (agentId: string) => void;
   onUploadFile: (file: File) => Promise<UploadedAttachment | null>;
   onSendMessage: (content: string, attachments: UploadedAttachment[], messageId: string) => Promise<boolean | void>;
+  onConfirmDelivery: (messageId: string) => void;
   onSendThreadReply: (
     content: string,
     attachments: UploadedAttachment[],
@@ -473,6 +475,11 @@ function ConversationSurface({
         onUploadFile={onUploadFile}
         onTyping={onTyping}
         onSend={onSendMessage}
+        isMessageDelivered={(id) => messages.some((row) =>
+          row.id === id && row.channelId === activeChannel?.id && !row.threadId &&
+          row.senderRole === 'human' && row.senderId === currentUserId
+        )}
+        onConfirmDelivery={onConfirmDelivery}
         placeholder={
           isArchived
             ? 'This channel is archived (read-only)'
@@ -512,6 +519,7 @@ function ConversationSurface({
         onOpenAgentProfile={onOpenAgentProfile}
         onUploadFile={onUploadFile}
         onSendReply={onSendThreadReply}
+        onConfirmDelivery={onConfirmDelivery}
         onClose={onCloseThread}
       />
     </div>
@@ -767,6 +775,9 @@ function Workspace() {
   const wsReconnectRef = useRef<(() => void) | null>(null);
   const wsOpenWaitersRef = useRef<Set<(ws: WebSocket) => void>>(new Set());
   const pendingSends = useRef(new Map<string, PendingMessageSend>());
+  const confirmMessageDelivery = useCallback((messageId: string) => {
+    pendingSends.current.get(messageId)?.finish();
+  }, []);
 
   const contentMentionsCurrentUser = useCallback((content: string) => {
     if (!content) return false;
@@ -1289,7 +1300,7 @@ function Workspace() {
           const event = JSON.parse(evt.data) as { type: string; payload: unknown };
           if (event.type === 'message.created') {
             const msg = event.payload as Message;
-            pendingSends.current.get(msg.id)?.finish();
+            confirmMessageDelivery(msg.id);
             if (msg.card?.status === 'running') {
               setRunningMessageChannelMap((prev) => ({ ...prev, [msg.id]: msg.channelId }));
             }
@@ -1651,7 +1662,7 @@ function Workspace() {
       wsRef.current = null;
       ws?.close();
     };
-  }, [addCreatedMessage, applyPins, auth.orgRevision, historyCache, readPageFor, updateRows]);
+  }, [addCreatedMessage, applyPins, auth.orgRevision, confirmMessageDelivery, historyCache, readPageFor, updateRows]);
 
   useEffect(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -3625,6 +3636,7 @@ function Workspace() {
                     onOpenAgentProfile={openAgentProfile}
                     onUploadFile={handleUploadFile}
                     onSendMessage={handleSendMessage}
+                    onConfirmDelivery={confirmMessageDelivery}
                     approvalActions={(reply) => asksForReply(reply).map(renderAsk)}
                     onSendThreadReply={handleSendThreadReply}
                     onTyping={handleTyping}

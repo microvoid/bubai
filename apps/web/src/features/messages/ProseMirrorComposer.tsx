@@ -14,6 +14,7 @@
  */
 import { bytesToHex } from '@noble/hashes/utils.js';
 import {
+  useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -432,7 +433,20 @@ const DRAFT_STORAGE_PREFIX = 'buzz-draft.v1:';
 interface SavedComposerDraft {
   doc?: Record<string, unknown>;
   attachments?: UploadedAttachment[];
+  messageId?: string;
   updatedAt: number;
+}
+
+interface ComposerSendAttempt {
+  messageId: string;
+  scope: string;
+  doc: PMNode;
+  files: UploadedAttachment[];
+}
+
+function matchesDraft(attempt: ComposerSendAttempt, scope: string, doc: PMNode, files: UploadedAttachment[]) {
+  return attempt.scope === scope && attempt.doc.eq(doc) && attempt.files.length === files.length &&
+    attempt.files.every((file, index) => file.id === files[index].id);
 }
 
 function draftStorageKey(scope: string): string {
@@ -442,7 +456,7 @@ function draftStorageKey(scope: string): string {
 function readSavedDraft(
   scope: string,
   schema: Schema = composerSchema,
-): { doc?: PMNode; attachments: UploadedAttachment[] } {
+): { doc?: PMNode; attachments: UploadedAttachment[]; messageId?: string } {
   if (!scope || typeof localStorage === 'undefined') return { attachments: [] };
   try {
     const raw = localStorage.getItem(draftStorageKey(scope));
@@ -463,13 +477,15 @@ function readSavedDraft(
             Boolean(item && typeof item.id === 'string' && typeof item.url === 'string'),
         )
       : [];
-    return { doc, attachments };
+    const messageId = typeof parsed.messageId === 'string' &&
+      /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(parsed.messageId) ? parsed.messageId : undefined;
+    return { doc, attachments, messageId };
   } catch {
     return { attachments: [] };
   }
 }
 
-function writeSavedDraft(scope: string, doc: PMNode, attachments: UploadedAttachment[]): void {
+function writeSavedDraft(scope: string, doc: PMNode, attachments: UploadedAttachment[], messageId?: string): void {
   if (!scope || typeof localStorage === 'undefined') return;
   try {
     const hasText = serializeDoc(doc).trim().length > 0;
@@ -480,6 +496,7 @@ function writeSavedDraft(scope: string, doc: PMNode, attachments: UploadedAttach
     const payload: SavedComposerDraft = {
       doc: doc.toJSON() as Record<string, unknown>,
       ...(attachments.length > 0 ? { attachments } : {}),
+      ...(messageId ? { messageId } : {}),
       updatedAt: Date.now(),
     };
     localStorage.setItem(draftStorageKey(scope), JSON.stringify(payload));
@@ -507,6 +524,8 @@ export function ProseMirrorComposer({
   candidates = [],
   draftScope,
   onSend,
+  isMessageDelivered,
+  onConfirmDelivery,
   onTyping,
   onUploadFile,
   serverHttp,
@@ -520,6 +539,8 @@ export function ProseMirrorComposer({
   candidates?: readonly MentionCandidate[];
   draftScope: string;
   onSend: (text: string, attachments: UploadedAttachment[], messageId: string) => Promise<boolean | void>;
+  isMessageDelivered: (messageId: string) => boolean;
+  onConfirmDelivery: (messageId: string, draftCleared: boolean) => void;
   onTyping?: () => void;
   onUploadFile?: (file: File) => Promise<UploadedAttachment | null>;
   serverHttp: string;
@@ -532,12 +553,7 @@ export function ProseMirrorComposer({
   const viewRef = useRef<EditorView | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const sendInProgress = useRef(false);
-  const lastAttempt = useRef<{
-    messageId: string;
-    scope: string;
-    text: string;
-    files: UploadedAttachment[];
-  } | null>(null);
+  const lastAttempt = useRef<ComposerSendAttempt | null>(null);
 
   const [isEmpty, setIsEmpty] = useState(true);
   const [activeFormats, setActiveFormats] = useState<ComposerFormat[]>([]);
@@ -568,6 +584,8 @@ export function ProseMirrorComposer({
     draftScope,
     uploading,
     onSend,
+    isMessageDelivered,
+    onConfirmDelivery,
     onTyping,
   });
   stateRef.current = {
@@ -579,8 +597,16 @@ export function ProseMirrorComposer({
     draftScope,
     uploading,
     onSend,
+    isMessageDelivered,
+    onConfirmDelivery,
     onTyping,
   };
+
+  const persistDraft = useCallback((scope: string, doc: PMNode, files: UploadedAttachment[]) => {
+    const attempt = lastAttempt.current;
+    const messageId = attempt && matchesDraft(attempt, scope, doc, files) ? attempt.messageId : undefined;
+    writeSavedDraft(scope, doc, files, messageId);
+  }, []);
 
   const applyFormat = (format: ComposerFormat) => {
     const view = viewRef.current;
@@ -713,6 +739,34 @@ export function ProseMirrorComposer({
     return true;
   };
 
+  const confirmDelivery = useCallback((attempt: ComposerSendAttempt) => {
+    const { messageId, scope, doc, files } = attempt;
+    const view = viewRef.current;
+    const current = stateRef.current;
+    if (!view || loadedScopeRef.current !== scope || current.draftScope !== scope) {
+      if (readSavedDraft(scope).messageId === messageId) clearSavedDraft(scope);
+      return;
+    }
+    if (lastAttempt.current?.messageId !== messageId) return;
+
+    lastAttempt.current = null;
+    const sentFileIds = new Set(files.map((file) => file.id));
+    const remainingAttachments = current.attachments.filter((file) => !sentFileIds.has(file.id));
+    const sentDocument = view.state.doc.eq(doc);
+    if (sentDocument) {
+      const fresh = EditorState.create({ schema: view.state.schema, plugins: view.state.plugins });
+      view.updateState(fresh);
+      setIsEmpty(true);
+      setActiveFormats([]);
+      setMentionState(null);
+      setMentionIndex(0);
+    }
+    writeSavedDraft(scope, view.state.doc, remainingAttachments);
+    if (files.length > 0) setAttachments((items) => items.filter((file) => !sentFileIds.has(file.id)));
+    setSendError(null);
+    current.onConfirmDelivery(messageId, sentDocument && remainingAttachments.length === 0);
+  }, []);
+
   const triggerSend = async () => {
     const view = viewRef.current;
     const { disabled, draftScope: scope, uploading, attachments: files, onSend } = stateRef.current;
@@ -722,48 +776,31 @@ export function ProseMirrorComposer({
     if (!text && files.length === 0) return;
 
     const previous = lastAttempt.current;
-    const messageId =
-      previous?.scope === scope && previous.text === text && previous.files === files
-        ? previous.messageId
-        : createMessageId();
-    lastAttempt.current = { messageId, scope, text, files };
+    const attempt = previous && matchesDraft(previous, scope, doc, files)
+      ? previous
+      : { messageId: createMessageId(), scope, doc, files };
+    lastAttempt.current = attempt;
+    if (stateRef.current.isMessageDelivered(attempt.messageId)) {
+      confirmDelivery(attempt);
+      return;
+    }
+    writeSavedDraft(scope, doc, files, attempt.messageId);
     sendInProgress.current = true;
     setSending(true);
     setSendError(null);
 
     try {
-      const sent = await onSend(text, files, messageId);
+      const sent = await onSend(text, files, attempt.messageId);
       if (sent === false) {
-        lastAttempt.current = null;
+        if (lastAttempt.current?.messageId === attempt.messageId) lastAttempt.current = null;
+        const saved = readSavedDraft(scope);
+        if (saved.messageId === attempt.messageId && saved.doc) writeSavedDraft(scope, saved.doc, saved.attachments);
         return;
       }
-      lastAttempt.current = null;
-      const remainingAttachments =
-        files.length > 0
-          ? stateRef.current.attachments.filter((file) => !files.includes(file))
-          : stateRef.current.attachments;
-      if (viewRef.current !== view) {
-        if (remainingAttachments.length === 0) clearSavedDraft(scope);
-        return;
-      }
-      if (view.state.doc.eq(doc)) {
-        const fresh = EditorState.create({ schema: view.state.schema, plugins: view.state.plugins });
-        view.updateState(fresh);
-        setIsEmpty(true);
-        setActiveFormats([]);
-        setMentionState(null);
-        setMentionIndex(0);
-        if (remainingAttachments.length === 0) {
-          clearSavedDraft(scope);
-        } else {
-          writeSavedDraft(scope, fresh.doc, remainingAttachments);
-        }
-      }
-      if (files.length > 0) {
-        setAttachments((current) => current.filter((file) => !files.includes(file)));
-      }
+      confirmDelivery(attempt);
     } catch (error) {
-      if (viewRef.current === view) {
+      if (viewRef.current === view && loadedScopeRef.current === scope && stateRef.current.draftScope === scope &&
+          lastAttempt.current?.messageId === attempt.messageId) {
         setSendError(error instanceof Error ? error.message : 'Could not send. Try again.');
       }
     } finally {
@@ -883,6 +920,14 @@ export function ProseMirrorComposer({
         : {}),
       plugins: [history(), customKeymap, keymap(baseKeymap)],
     });
+    if (initialDraft.messageId) {
+      lastAttempt.current = {
+        messageId: initialDraft.messageId,
+        scope: loadedScopeRef.current,
+        doc: state.doc,
+        files: initialDraft.attachments,
+      };
+    }
     if (initialDraft.doc) {
       setIsEmpty(serializeDoc(initialDraft.doc).trim().length === 0);
     }
@@ -903,7 +948,7 @@ export function ProseMirrorComposer({
         setIsEmpty(text.trim().length === 0);
         if (tr.docChanged) {
           setSendError(null);
-          writeSavedDraft(
+          persistDraft(
             stateRef.current.draftScope,
             nextState.doc,
             stateRef.current.attachments,
@@ -968,14 +1013,23 @@ export function ProseMirrorComposer({
     view.updateState(nextState);
     restoreCaretOnFocus.current = Boolean(restored.doc) && !view.hasFocus();
     skipNextAttachmentsPersistRef.current = true;
+    stateRef.current.attachments = restored.attachments;
     setAttachments(restored.attachments);
     setIsEmpty(serializeDoc(nextState.doc).trim().length === 0);
     setActiveFormats(getActiveFormats(nextState));
     setMentionState(null);
     setMentionIndex(0);
     setSendError(null);
-    lastAttempt.current = null;
+    lastAttempt.current = restored.messageId ? {
+      messageId: restored.messageId, scope: draftScope, doc: nextState.doc, files: restored.attachments,
+    } : null;
   }, [draftScope]);
+
+  // A server row can arrive through history or after the send promise has settled.
+  useEffect(() => {
+    const attempt = lastAttempt.current;
+    if (attempt?.scope === draftScope && isMessageDelivered(attempt.messageId)) confirmDelivery(attempt);
+  }, [confirmDelivery, draftScope, isMessageDelivered]);
 
   // Keep localStorage synced when attachments are added/removed
   useEffect(() => {
@@ -985,8 +1039,8 @@ export function ProseMirrorComposer({
       skipNextAttachmentsPersistRef.current = false;
       return;
     }
-    writeSavedDraft(draftScope, view.state.doc, attachments);
-  }, [attachments, draftScope]);
+    persistDraft(draftScope, view.state.doc, attachments);
+  }, [attachments, draftScope, persistDraft]);
 
   // Re-evaluate ProseMirror's contenteditable attribute whenever `disabled` changes
   // (fixes initial channel load leaving contenteditable="false" after /api/bootstrap resolves).

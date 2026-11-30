@@ -81,6 +81,8 @@ export function channelApi(authRequired = false) {
       }
       const targetId = pathname.match(/^\/api\/messages\/([^/]+)$/)?.[1];
       if (targetId) {
+        const status = (await responses.get(pathname)) ?? 200;
+        if (status !== 200) return json({ error: 'Temporary fixture failure' }, status);
         for (const [id, rows] of data) {
           const target = rows.find(row => row.id === targetId);
           if (target && !denied.has(id)) return json({ message: target });

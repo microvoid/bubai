@@ -99,9 +99,19 @@ describe('Web composer', () => {
         await page.send('Input.insertText', { text });
         await page.clickElement(scope + ' button[aria-label="Send message"]');
       },
+      async replace(text: string) {
+        await page.clickElement(editor);
+        const selectAll = { key: 'a', code: 'KeyA', modifiers: process.platform === 'darwin' ? 4 : 2 };
+        await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...selectAll });
+        await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...selectAll });
+        await page.send('Input.insertText', { text });
+      },
       draft: () => page.eval<string>(`document.querySelector(${JSON.stringify(editor)}).textContent`),
       error: () => page.eval<string | null>(
         `document.querySelector(${JSON.stringify(scope + ' [data-composer-error]')})?.textContent ?? null`,
+      ),
+      sending: () => page.eval<boolean>(
+        `Boolean(document.querySelector(${JSON.stringify(scope + ' button[aria-label="Sending message"]')}))`,
       ),
       retry: () => page.clickElement(scope + ' [data-composer-error] button'),
     };
@@ -188,6 +198,105 @@ describe('Web composer', () => {
     assert.equal(await sender.error(), null);
     assert.equal(await sender.draft(), '');
     assert.equal(saved.threadId, root.id);
+    assert.equal(await displayedCount(saved.id), 1);
+    assert.deepEqual(attemptedIds(channel), [saved.id]);
+  }, 45000);
+
+  it('settles delivery from refreshed history while the receipt lookup is still pending', async () => {
+    const channel = 'send-history-before-timeout';
+    api.seed(channel, 1);
+    api.setSendMode(channel, 'drop-receipt');
+    await openChannel(channel, false);
+
+    const sender = composer();
+    await sender.send('This message should be confirmed by history');
+    const saved = await until('fixture saves the outgoing message', () => ownMessages(channel)[0]);
+    const releaseLookup = api.delay('/api/messages/' + saved.id);
+    try {
+      api.disconnect();
+      await until('the reconnected timeline displays the saved message', () => displayedCount(saved.id));
+      await until('history confirmation clears the draft and ends sending without a lookup response', async () =>
+        !(await sender.draft()) && !(await sender.sending()), 3000);
+      assert.equal(await sender.error(), null);
+      assert.equal(await displayedCount(saved.id), 1);
+      assert.deepEqual(attemptedIds(channel), [saved.id]);
+    } finally {
+      releaseLookup(503);
+    }
+  }, 45000);
+
+  it('clears the old draft and error only for its exact late receipt', async () => {
+    const channel = 'send-late-receipt';
+    const content = 'This text can match an unrelated sent message';
+    api.seed(channel, 1);
+    api.setSendMode(channel, 'drop-receipt');
+    await openChannel(channel, false);
+
+    const sender = composer();
+    await sender.send(content);
+    const saved = await until('fixture saves the outgoing message', () => ownMessages(channel)[0]);
+    api.delay('/api/messages/' + saved.id)(503);
+    const error = await until('composer reports missing confirmation', sender.error, 20000);
+    assert.match(error, /delivery was not confirmed/i);
+    assert.equal(await displayedCount(saved.id), 0);
+
+    const unrelated = { ...saved, id: crypto.randomUUID(), createdAt: saved.createdAt + 1 };
+    api.data.get(channel)!.push(unrelated);
+    api.push('message.created', unrelated);
+    await until('the same text with a different ID is displayed', () => displayedCount(unrelated.id));
+    assert.equal(await sender.error(), error);
+    assert.equal(await sender.draft(), content);
+
+    api.push('message.created', saved);
+    await until('the exact sent message is displayed', () => displayedCount(saved.id));
+    await until('the exact delivery clears the unchanged draft and the error', async () =>
+      !(await sender.draft()) && !(await sender.error()), 3000);
+    assert.deepEqual(attemptedIds(channel), [saved.id]);
+    assert.equal(await displayedCount(saved.id), 1);
+  }, 45000);
+
+  it('dismisses the error when history confirms delivery while preserving a newer draft', async () => {
+    const channel = 'send-history-after-timeout';
+    const nextDraft = 'Keep this new draft';
+    api.seed(channel, 1);
+    api.setSendMode(channel, 'drop-receipt');
+    await openChannel(channel, false);
+
+    const sender = composer();
+    await sender.send('This old draft ultimately reached the server');
+    const saved = await until('fixture saves the outgoing message', () => ownMessages(channel)[0]);
+    api.delay('/api/messages/' + saved.id)(503);
+    await sender.replace(nextDraft);
+    assert.equal(await sender.draft(), nextDraft);
+    await until('composer reports missing confirmation', sender.error, 20000);
+    assert.equal(await displayedCount(saved.id), 0);
+
+    api.disconnect();
+    await until('the reconnected timeline displays the saved message', () => displayedCount(saved.id));
+    await until('history confirmation dismisses the old send error', async () => !(await sender.error()), 3000);
+    assert.equal(await sender.draft(), nextDraft);
+    assert.deepEqual(attemptedIds(channel), [saved.id]);
+    assert.equal(await displayedCount(saved.id), 1);
+  }, 45000);
+
+  it('clears the restored sent draft from history after a reload without resending it', async () => {
+    const channel = 'send-history-after-reload';
+    const content = 'This draft was saved just before reloading';
+    api.seed(channel, 1);
+    api.setSendMode(channel, 'drop-receipt');
+    await openChannel(channel, false);
+
+    const sender = composer();
+    await sender.send(content);
+    const saved = await until('fixture saves the outgoing message', () => ownMessages(channel)[0]);
+    assert.equal(await sender.draft(), content);
+    assert.equal(await displayedCount(saved.id), 0);
+    const previousConnections = api.connections;
+    await browser.page.send('Page.reload', { ignoreCache: true });
+    await until('the reloaded tab connects', () => api.connections > previousConnections);
+    await until('the reloaded timeline displays the saved message', () => displayedCount(saved.id));
+    await until('the reloaded draft clears from history alone', async () => !(await sender.draft()), 3000);
+    assert.equal(await sender.error(), null);
     assert.equal(await displayedCount(saved.id), 1);
     assert.deepEqual(attemptedIds(channel), [saved.id]);
   }, 45000);

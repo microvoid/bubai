@@ -37,8 +37,8 @@ const config: ExpoConfig = {
   android: {
     package: `com.bubai.app${suffix}`,
     adaptiveIcon: {
-      foregroundImage: './assets/icon.png',
-      backgroundColor: '#121214',
+      foregroundImage: './assets/adaptive-icon.png',
+      backgroundColor: '#6846EF',
     },
     edgeToEdgeEnabled: true,
     softwareKeyboardLayoutMode: 'resize',

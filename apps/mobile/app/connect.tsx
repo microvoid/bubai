@@ -25,6 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DEFAULT_SERVER_URL, useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
+import { BubaiLogo } from '@/components/BubaiLogo';
 import { CommunityWelcome } from '@/components/CommunityWelcome';
 import { readCommunityLink } from '@/services/communityLink';
 
@@ -262,9 +263,7 @@ export default function ConnectScreen() {
           contentContainerStyle={{ paddingBottom: 16 }}
         >
           <View style={styles.hero}>
-            <View style={[styles.logoBox, { backgroundColor: colors.primary }]}>
-              <Ionicons name="sparkles" size={28} color={colors.onPrimary} />
-            </View>
+            <BubaiLogo size={64} />
             <Text
               style={[buzzTypography.largeTitle, { color: colors.onSurface }]}
             >
@@ -608,13 +607,6 @@ const styles = StyleSheet.create({
     gap: buzzGrid.twelve,
     marginTop: buzzGrid.md,
     marginBottom: buzzGrid.md,
-  },
-  logoBox: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   form: {
     gap: buzzGrid.twelve,

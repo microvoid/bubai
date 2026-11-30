@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
 import { IconButton } from '../../design-system/ui/IconButton';
@@ -193,7 +193,7 @@ export interface BuzzMessageRowProps {
   onMentionParticipant?: (participant: { id: string; name: string; role: 'human' | 'agent' }) => void;
 }
 
-export function BuzzMessageRow({
+export const BuzzMessageRow = memo(function BuzzMessageRow({
   msg,
   sender,
   currentUserId,
@@ -662,4 +662,4 @@ export function BuzzMessageRow({
       </div>
     </div>
   );
-}
+});

@@ -344,7 +344,7 @@ describe('API Query Budget, Load Benchmark & Index Verification E2E', () => {
 
   it('registers all expected performance indexes in PostgreSQL / PGlite', async () => {
     const idxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-idx-verify-'));
-    const handle = await openChatDatabase({ dataDir: idxDir, beforeDdl: AUTH_DDL });
+    const handle = await openChatDatabase({ dataDir: idxDir, databaseUrl: '', beforeDdl: AUTH_DDL });
     try {
       const res = await handle.db.execute<{ indexname: string }>(
         sql`SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`,

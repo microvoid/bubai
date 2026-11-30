@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
   CaretDownIcon,
   CaretRightIcon,
@@ -108,7 +108,7 @@ export interface AgentProgressCardProps {
   hasContent?: boolean;
 }
 
-export function AgentProgressCard({
+export const AgentProgressCard = memo(function AgentProgressCard({
   card,
   createdAt,
   sessionId,
@@ -305,4 +305,4 @@ export function AgentProgressCard({
       )}
     </div>
   );
-}
+});

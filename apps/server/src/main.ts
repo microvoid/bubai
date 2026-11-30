@@ -449,22 +449,35 @@ async function syncBotmuxAndSeedDefaults() {
 }
 
 async function listParticipants(organizationId?: string | null) {
-  const [dbUsers, resolvedAgents, allowedMemberIds] = await Promise.all([
-    db
-      .select({ user: authSchema.user, customStatus: profileStatuses })
-      .from(authSchema.user)
-      .leftJoin(profileStatuses, and(eq(profileStatuses.userId, authSchema.user.id), gt(profileStatuses.expiresAt, new Date())))
-      .where(eq(authSchema.user.kind, 'HUMAN'))
-      .orderBy(asc(authSchema.user.createdAt)),
-    dispatcher.listAgents(),
-    organizationId ? listOrgMemberIds(organizationId) : Promise.resolve(null),
+  const [filteredUsers, filteredAgents] = await Promise.all([
+    organizationId
+      ? db
+          .select({ user: authSchema.user, customStatus: profileStatuses })
+          .from(authSchema.user)
+          .innerJoin(
+            authSchema.member,
+            and(
+              eq(authSchema.member.userId, authSchema.user.id),
+              eq(authSchema.member.organizationId, organizationId),
+            ),
+          )
+          .leftJoin(
+            profileStatuses,
+            and(eq(profileStatuses.userId, authSchema.user.id), gt(profileStatuses.expiresAt, new Date())),
+          )
+          .where(eq(authSchema.user.kind, 'HUMAN'))
+          .orderBy(asc(authSchema.user.createdAt))
+      : db
+          .select({ user: authSchema.user, customStatus: profileStatuses })
+          .from(authSchema.user)
+          .leftJoin(
+            profileStatuses,
+            and(eq(profileStatuses.userId, authSchema.user.id), gt(profileStatuses.expiresAt, new Date())),
+          )
+          .where(eq(authSchema.user.kind, 'HUMAN'))
+          .orderBy(asc(authSchema.user.createdAt)),
+    dispatcher.listAgents(organizationId),
   ]);
-  const filteredUsers = allowedMemberIds
-    ? dbUsers.filter(({ user }) => allowedMemberIds.has(user.id))
-    : dbUsers;
-  const filteredAgents = allowedMemberIds
-    ? resolvedAgents.filter((a) => allowedMemberIds.has(a.id))
-    : resolvedAgents;
 
   const onlineUserIds = new Set<string>();
   for (const ws of clients) {
@@ -772,6 +785,12 @@ function messageMentionsUser(content: string, userName?: string): boolean {
   return pattern.test(content);
 }
 
+function buildMentionSqlRegex(userName?: string): string {
+  const cleanName = userName?.trim();
+  const target = cleanName ? `(?:all|channel|here|${escapeRegExp(cleanName)})` : '(?:all|channel|here)';
+  return `(?:^|[\\s(\\[{"'，。！？、])@${target}(?:$|[\\s)\\]}"'，。！？、:：,.;!?])`;
+}
+
 type ChannelUnreadSummary = {
   rawUnread: number;
   firstUnreadMessageId?: string;
@@ -786,19 +805,29 @@ async function batchChannelUnreadCounts(
 ): Promise<Map<string, ChannelUnreadSummary>> {
   const result = new Map<string, ChannelUnreadSummary>();
   if (channelIds.length === 0) return result;
+  const mentionRegex = buildMentionSqlRegex(displayName);
   const unreadBaseCondition = and(
     inArray(messages.channelId, channelIds),
     isNull(messages.deletedAt),
     sql`(${messages.senderUserId} IS NULL OR ${messages.senderUserId} <> ${userId})`,
   );
-  const [unreadRootRows, unreadReplyRows] = await Promise.all([
+  const [unreadRootAgg, unreadReplyAgg] = await Promise.all([
     db
-      .select({ channelId: messages.channelId, id: messages.id, content: messages.content })
+      .select({
+        channelId: messages.channelId,
+        rawUnread: sql<number>`count(*)::int`,
+        firstUnreadMessageId: sql<string>`(array_agg(${messages.id} ORDER BY ${messages.createdAt} ASC, ${messages.id} ASC))[1]`,
+        mentionCount: sql<number>`count(*) FILTER (WHERE ${messages.content} ~* ${mentionRegex})::int`,
+      })
       .from(messages)
       .where(and(unreadBaseCondition, isNull(messages.threadId), unreadRootCondition(userId)))
-      .orderBy(asc(messages.createdAt), asc(messages.id)),
+      .groupBy(messages.channelId),
     db
-      .select({ channelId: messages.channelId, content: messages.content })
+      .select({
+        channelId: messages.channelId,
+        threadUnreadCount: sql<number>`count(*)::int`,
+        mentionCount: sql<number>`count(*) FILTER (WHERE ${messages.content} ~* ${mentionRegex})::int`,
+      })
       .from(messages)
       .leftJoin(
         threadReads,
@@ -814,7 +843,8 @@ async function batchChannelUnreadCounts(
           isNotNull(messages.threadId),
           sql`${messageActivityAt} > COALESCE(${threadReads.lastReadAt}, ${channelReads.lastReadAt}, '-infinity'::timestamptz)`,
         ),
-      ),
+      )
+      .groupBy(messages.channelId),
   ]);
   const getBucket = (channelId: string) => {
     let bucket = result.get(channelId);
@@ -824,16 +854,16 @@ async function batchChannelUnreadCounts(
     }
     return bucket;
   };
-  for (const row of unreadRootRows) {
+  for (const row of unreadRootAgg) {
     const bucket = getBucket(row.channelId);
-    bucket.rawUnread += 1;
-    if (!bucket.firstUnreadMessageId) bucket.firstUnreadMessageId = row.id;
-    if (messageMentionsUser(row.content, displayName)) bucket.mentionCount += 1;
+    bucket.rawUnread = row.rawUnread;
+    bucket.firstUnreadMessageId = row.firstUnreadMessageId;
+    bucket.mentionCount += row.mentionCount;
   }
-  for (const row of unreadReplyRows) {
+  for (const row of unreadReplyAgg) {
     const bucket = getBucket(row.channelId);
-    bucket.threadUnreadCount += 1;
-    if (messageMentionsUser(row.content, displayName)) bucket.mentionCount += 1;
+    bucket.threadUnreadCount = row.threadUnreadCount;
+    bucket.mentionCount += row.mentionCount;
   }
   return result;
 }
@@ -1709,6 +1739,29 @@ app.use(
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   }),
 );
+
+// Compress JSON/text API responses >= 1KB using Bun's native gzip when client supports it.
+app.use('/api/*', async (c, next) => {
+  await next();
+  if (c.req.path.startsWith('/api/uploads/')) return;
+  const acceptEncoding = c.req.header('accept-encoding') || '';
+  if (!acceptEncoding.includes('gzip')) return;
+  const res = c.res;
+  if (!res || res.status === 204 || res.status === 304 || res.headers.has('content-encoding')) return;
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json') && !contentType.startsWith('text/')) return;
+  const raw = new Uint8Array(await res.arrayBuffer());
+  if (raw.byteLength < 1024) {
+    c.res = new Response(raw, { status: res.status, statusText: res.statusText, headers: res.headers });
+    return;
+  }
+  const compressed = Bun.gzipSync(raw);
+  const headers = new Headers(res.headers);
+  headers.set('Content-Encoding', 'gzip');
+  headers.set('Content-Length', String(compressed.byteLength));
+  headers.append('Vary', 'Accept-Encoding');
+  c.res = new Response(compressed, { status: res.status, statusText: res.statusText, headers });
+});
 
 // Mount Better Auth endpoints directly (cookie + bearer + OTP + org + device + apiKey)
 app.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw));
@@ -4128,13 +4181,7 @@ app.post('/api/asks/answer', async (c) => {
 
 app.get('/api/agents', async (c) => {
   const authOrgId = c.get('authOrgId');
-  const [allAgents, allowedMemberIds] = await Promise.all([
-    dispatcher.listAgents(),
-    authOrgId ? listOrgMemberIds(authOrgId) : Promise.resolve(null),
-  ]);
-  const visible = allowedMemberIds
-    ? allAgents.filter((a) => allowedMemberIds.has(a.id))
-    : allAgents;
+  const visible = await dispatcher.listAgents(authOrgId);
   const agents = visible.map((a) => ({
     id: a.id,
     name: a.name,

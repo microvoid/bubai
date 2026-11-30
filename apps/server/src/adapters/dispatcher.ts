@@ -1,4 +1,5 @@
-import { agentProfiles, asc, eq, sql, type ChatDb } from '@buzz-botmux/db';
+import { authSchema } from '@bubai/auth';
+import { agentProfiles, and, asc, eq, sql, type ChatDb } from '@buzz-botmux/db';
 import type {
   BotmuxHealthStatus,
   BotmuxPendingAsk,
@@ -170,14 +171,29 @@ export class AgentDispatcher {
   }
 
   /**
-   * List all known agents from DB merged with live adapter presence.
+   * List known agents from DB merged with live adapter presence.
+   * When `organizationId` is supplied, scopes the query to members of that org in SQL.
    * Offline agents are preserved with `online: false` instead of vanishing.
    */
-  async listAgents(): Promise<ResolvedAgent[]> {
-    const rows = await this.db
-      .select()
-      .from(agentProfiles)
-      .orderBy(asc(agentProfiles.createdAt));
+  async listAgents(organizationId?: string | null): Promise<ResolvedAgent[]> {
+    const rows = organizationId
+      ? (
+          await this.db
+            .select({ profile: agentProfiles })
+            .from(agentProfiles)
+            .innerJoin(
+              authSchema.member,
+              and(
+                eq(authSchema.member.userId, agentProfiles.agentId),
+                eq(authSchema.member.organizationId, organizationId),
+              ),
+            )
+            .orderBy(asc(agentProfiles.createdAt))
+        ).map((r) => r.profile)
+      : await this.db
+          .select()
+          .from(agentProfiles)
+          .orderBy(asc(agentProfiles.createdAt));
 
     const now = Date.now();
     const resolved: ResolvedAgent[] = [];

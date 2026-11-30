@@ -227,6 +227,7 @@ function Timeline({
   const userScrolled = useRef(false);
   const jumpingToLatest = useRef(false);
   const jumpTimer = useRef<number | undefined>(undefined);
+  const scrollAnchorFrame = useRef<number>(0);
   const touchStartY = useRef<number | undefined>(undefined);
   const layoutAnchor = useRef<ReadingAnchor | undefined>(undefined);
   const placedFocus = useRef<number | undefined>(undefined);
@@ -286,6 +287,7 @@ function Timeline({
   useEffect(() => {
     return () => {
       if (jumpTimer.current !== undefined) clearTimeout(jumpTimer.current);
+      if (scrollAnchorFrame.current) cancelAnimationFrame(scrollAnchorFrame.current);
     };
   }, []);
 
@@ -505,8 +507,10 @@ function Timeline({
     };
   }, [messages, size.width, activeThreadRootId, hasHistoryPage, readTrackingEnabled, messageFocus]);
 
-  // Closing the mobile channel picker can reveal the same rows without a scroll or resize.
-  useEffect(() => { reportVisibility.current(); });
+  // Closing overlays or toggling read tracking can reveal the same rows without a scroll or resize.
+  useEffect(() => {
+    reportVisibility.current();
+  }, [readTrackingEnabled, activeThreadRootId, hasHistoryPage, messages.length]);
 
   const triggerLoadOlder = useCallback(() => {
     if (!hasMore || loadingMore) return;
@@ -611,11 +615,15 @@ function Timeline({
         }
         // A long row can change Virtua's estimated height enough to move scrollTop
         // backwards on first paint. Only an actual scroll gesture can end following.
-        const pos = positionAt(element);
         const distance = element.scrollHeight - element.clientHeight - element.scrollTop;
-        if (pos.bottom && (!userScrolled.current || distance <= 1)) {
+        const atBottom = distance < BOTTOM_THRESHOLD_PX;
+        if (atBottom && (!userScrolled.current || distance <= 1)) {
           follow.current = true;
           userScrolled.current = false;
+          if (scrollAnchorFrame.current) {
+            cancelAnimationFrame(scrollAnchorFrame.current);
+            scrollAnchorFrame.current = 0;
+          }
           rememberPosition({ bottom: true });
           setJumpVisible(false);
         } else if (follow.current && !userScrolled.current && !focusPending) {
@@ -623,8 +631,16 @@ function Timeline({
           setJumpVisible(false);
         } else {
           follow.current = false;
-          if (pos.anchor) rememberPosition({ bottom: false, anchor: pos.anchor });
           setJumpVisible(true);
+          if (!scrollAnchorFrame.current) {
+            scrollAnchorFrame.current = requestAnimationFrame(() => {
+              scrollAnchorFrame.current = 0;
+              const current = scroller.current;
+              if (!current || follow.current) return;
+              const pos = positionAt(current);
+              if (pos.anchor) rememberPosition({ bottom: false, anchor: pos.anchor });
+            });
+          }
         }
         reportVisibility.current();
       }}

@@ -4,7 +4,7 @@ import { channelApi, message, openBrowser, until } from './channel-history-fixtu
 
 const iPhone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.0.0 Mobile/15E148 Safari/604.1';
 
-describe('Web composer Return', () => {
+describe('Web composer', () => {
   const api = channelApi();
   let browser: Awaited<ReturnType<typeof openBrowser>>;
 
@@ -89,4 +89,106 @@ describe('Web composer Return', () => {
     assert.doesNotMatch(await page.eval<string>("document.querySelector('.spike-editor').innerText"), /\n/);
     assert.equal(api.data.get(channel)!.filter(row => row.senderId === api.viewerId).length, 0);
   }, 90000);
+
+  function composer(scope = '[data-composer-dock]') {
+    const page = browser.page;
+    const editor = scope + ' [contenteditable="true"]';
+    return {
+      async send(text: string) {
+        await page.clickElement(editor);
+        await page.send('Input.insertText', { text });
+        await page.clickElement(scope + ' button[aria-label="Send message"]');
+      },
+      draft: () => page.eval<string>(`document.querySelector(${JSON.stringify(editor)}).textContent`),
+      error: () => page.eval<string | null>(
+        `document.querySelector(${JSON.stringify(scope + ' [data-composer-error]')})?.textContent ?? null`,
+      ),
+      retry: () => page.clickElement(scope + ' [data-composer-error] button'),
+    };
+  }
+
+  const ownMessages = (channel: string) => api.data.get(channel)!.filter(row => row.senderId === api.viewerId);
+  const attemptedIds = (channel: string) => api.sendAttempts
+    .filter(attempt => attempt.channelId === channel).map(attempt => attempt.messageId);
+  const displayedCount = (messageId: string) => browser.page.eval<number>(
+    `document.querySelectorAll(${JSON.stringify(`[data-message-id="${messageId}"]`)}).length`,
+  );
+
+  it('confirms a saved message without its WebSocket receipt or a retry', async () => {
+    const channel = 'send-lost-receipt';
+    api.seed(channel, 1);
+    api.setSendMode(channel, 'drop-receipt');
+    await openChannel(channel, false);
+
+    const sender = composer();
+    await sender.send('Saved with no WebSocket receipt');
+    const saved = await until('fixture saves the outgoing message', () => ownMessages(channel)[0]);
+    const newer = { ...message(channel, 2), createdAt: saved.createdAt + 1 };
+    api.data.get(channel)!.push(newer);
+    api.push('message.created', newer);
+    await until('a newer message reaches the timeline before recovery', () => displayedCount(newer.id));
+
+    await until('the composer either clears or reports a send error', async () =>
+      !(await sender.draft()) || Boolean(await sender.error()), 20000);
+    assert.equal(await sender.error(), null);
+    assert.equal(await sender.draft(), '');
+    assert.equal(await displayedCount(saved.id), 1);
+    const timelineIds = await browser.page.eval<string[]>(
+      "Array.from(document.querySelectorAll('[data-message-id]'), row => row.dataset.messageId)",
+    );
+    assert.deepEqual(timelineIds.slice(-2), [saved.id, newer.id]);
+    assert.deepEqual(attemptedIds(channel), [saved.id]);
+    assert.equal(ownMessages(channel).length, 1);
+
+    api.push('message.created', saved);
+    const next = { ...message(channel, 3, 'After the late receipt'), createdAt: newer.createdAt + 1 };
+    api.push('message.created', next);
+    await until('the next WebSocket event is displayed', () => displayedCount(next.id));
+    assert.equal(await displayedCount(saved.id), 1);
+  }, 45000);
+
+  it('retains an unconfirmed unsaved draft and retries with the same message ID', async () => {
+    const channel = 'send-lost-request';
+    const content = 'Save this on Retry';
+    api.seed(channel, 1);
+    api.setSendMode(channel, 'drop-send');
+    await openChannel(channel, false);
+
+    const sender = composer();
+    await sender.send(content);
+    const error = await until('error for the unsaved message', sender.error, 20000);
+    assert.match(error, /delivery was not confirmed/i);
+    assert.equal(await sender.draft(), content);
+    assert.equal(ownMessages(channel).length, 0);
+    const [messageId] = attemptedIds(channel);
+    assert.ok(messageId);
+
+    api.setSendMode(channel, 'normal');
+    await sender.retry();
+    await until('the draft clears after Retry', async () => !(await sender.draft()));
+    assert.equal(await sender.error(), null);
+    assert.deepEqual(attemptedIds(channel), [messageId, messageId]);
+    assert.deepEqual(ownMessages(channel).map(row => row.id), [messageId]);
+    assert.equal(await displayedCount(messageId), 1);
+  }, 45000);
+
+  it('confirms a saved thread reply when the receipt connection closes', async () => {
+    const channel = 'send-thread-disconnect';
+    const root = { ...message(channel, 1), replyCount: 1 };
+    api.data.set(channel, [root, { ...message(channel, 2), threadId: root.id }]);
+    api.setSendMode(channel, 'disconnect-after-save');
+    await openChannel(channel, false);
+    await browser.page.clickElement('[data-thread-summary]');
+
+    const sender = composer('[data-details-sheet-surface] [data-composer-dock]');
+    await sender.send('Thread reply saved before disconnect');
+    const saved = await until('fixture saves the reply', () => ownMessages(channel)[0]);
+    await until('the thread composer either clears or reports a send error', async () =>
+      !(await sender.draft()) || Boolean(await sender.error()));
+    assert.equal(await sender.error(), null);
+    assert.equal(await sender.draft(), '');
+    assert.equal(saved.threadId, root.id);
+    assert.equal(await displayedCount(saved.id), 1);
+    assert.deepEqual(attemptedIds(channel), [saved.id]);
+  }, 45000);
 });

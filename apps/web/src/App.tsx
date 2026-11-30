@@ -1777,18 +1777,23 @@ function Workspace() {
     return () => controller.abort();
   }, [terminalSessionId]);
 
+  const byCreatedDesc = (a: { createdAt?: number }, b: { createdAt?: number }) =>
+    (b.createdAt ?? 0) - (a.createdAt ?? 0);
+  const byOnlineThenCreatedDesc = (a: Participant, b: Participant) =>
+    (a.status === 'online' ? 0 : 1) - (b.status === 'online' ? 0 : 1) ||
+    byCreatedDesc(a, b);
   const humans = participants.filter((p) => p.role === 'human');
   const agents = participants.filter((p) => p.role === 'agent');
-  const activeAgents = agents.filter((a) => !a.archived);
-  const archivedAgents = agents.filter((a) => a.archived);
+  const activeAgents = agents.filter((a) => !a.archived).sort(byOnlineThenCreatedDesc);
+  const archivedAgents = agents.filter((a) => a.archived).sort(byCreatedDesc);
   const validGroupIds = new Set(sidebarGroups.map((g) => g.id));
   const matchesUnreadFilter = (c: Channel) =>
     !unreadOnly ||
     c.id === activeChannelId ||
     ((c.unreadCount > 0 || Boolean(c.markedUnread)) && !c.muted);
-  const starredChannels = channels.filter(
-    (c) => !c.archived && c.starred && matchesUnreadFilter(c),
-  );
+  const starredChannels = channels
+    .filter((c) => !c.archived && c.starred && matchesUnreadFilter(c))
+    .sort(byCreatedDesc);
   const groupedChannelsById = new Map<string, Channel[]>();
   for (const g of sidebarGroups) groupedChannelsById.set(g.id, []);
   for (const c of channels) {
@@ -1802,22 +1807,29 @@ function Workspace() {
       groupedChannelsById.get(c.groupId)!.push(c);
     }
   }
-  const regularChannels = channels.filter(
-    (c) =>
-      c.kind !== 'dm' &&
-      !c.archived &&
-      !c.starred &&
-      !(c.groupId && validGroupIds.has(c.groupId)) &&
-      matchesUnreadFilter(c),
-  );
-  const archivedChannels = channels.filter((c) => c.kind !== 'dm' && c.archived);
-  const dmChannels = channels.filter(
-    (c) =>
-      c.kind === 'dm' &&
-      !c.starred &&
-      !(c.groupId && validGroupIds.has(c.groupId)) &&
-      matchesUnreadFilter(c),
-  );
+  for (const list of groupedChannelsById.values()) list.sort(byCreatedDesc);
+  const regularChannels = channels
+    .filter(
+      (c) =>
+        c.kind !== 'dm' &&
+        !c.archived &&
+        !c.starred &&
+        !(c.groupId && validGroupIds.has(c.groupId)) &&
+        matchesUnreadFilter(c),
+    )
+    .sort(byCreatedDesc);
+  const archivedChannels = channels
+    .filter((c) => c.kind !== 'dm' && c.archived)
+    .sort(byCreatedDesc);
+  const dmChannels = channels
+    .filter(
+      (c) =>
+        c.kind === 'dm' &&
+        !c.starred &&
+        !(c.groupId && validGroupIds.has(c.groupId)) &&
+        matchesUnreadFilter(c),
+    )
+    .sort(byCreatedDesc);
   const displayChannel = useCallback((channel: Channel) => {
     const label = groupDmLabel(channel.dmKey, currentUserId, participants);
     return label ? { ...channel, topic: label } : channel;

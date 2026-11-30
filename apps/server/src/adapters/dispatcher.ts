@@ -263,6 +263,7 @@ export class AgentDispatcher {
         archived: row.archived,
         online,
         lastSeenAt: row.lastSeenAt ? row.lastSeenAt.getTime() : null,
+        createdAt: row.createdAt ? row.createdAt.getTime() : null,
         updatedAt: row.updatedAt ? row.updatedAt.getTime() : null,
       });
     }

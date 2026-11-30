@@ -63,6 +63,7 @@ export interface ResolvedAgent {
   archived: boolean;
   online: boolean;
   lastSeenAt: number | null;
+  createdAt?: number | null;
   updatedAt: number | null;
 }
 

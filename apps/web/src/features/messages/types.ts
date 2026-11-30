@@ -11,6 +11,7 @@ export interface Participant {
   workingDir?: string;
   status: 'online' | 'offline';
   cliId?: string;
+  createdAt?: number;
 }
 
 export type AgentProgressStepKind =

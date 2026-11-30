@@ -97,6 +97,7 @@ export interface Participant {
   cliId?: string;
   adapterType?: string;
   capabilities?: string[];
+  createdAt?: number;
 }
 
 export interface ReactionGroup {

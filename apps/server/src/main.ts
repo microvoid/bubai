@@ -494,6 +494,7 @@ async function listParticipants(organizationId?: string | null) {
     role: 'human' as const,
     avatarUrl: u.image || undefined,
     status: onlineUserIds.has(u.id) ? ('online' as const) : ('offline' as const),
+    createdAt: u.createdAt ? u.createdAt.getTime() : undefined,
   }));
 
   const agents = filteredAgents.map((a) => ({
@@ -508,6 +509,7 @@ async function listParticipants(organizationId?: string | null) {
     cliId: a.cliId || undefined,
     adapterType: a.adapterType,
     capabilities: a.capabilities,
+    createdAt: a.createdAt ?? undefined,
   }));
 
   return [...humans, ...agents];

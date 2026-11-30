@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@bubai/auth": "workspace:*",
-    "@bubx/cli-adapters": "workspace:*",
+    "@bubx/bot-adapters": "workspace:*",
     "@buzz-botmux/db": "workspace:*",
     "hono": "^4.7.4"
   },

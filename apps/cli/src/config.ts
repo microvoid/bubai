@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveModel, type PiAgentConfig, type PiModelConfig } from '@bubx/agent/config';
-import { writeJson } from '@bubx/cli-adapters/bridge';
-import type { DirectCliAgentConfig } from '@bubx/cli-adapters/direct';
+import { writeJson } from '@bubx/bot-adapters/bridge';
+import type { DirectCliAgentConfig } from '@bubx/bot-adapters/direct';
 
 export { writeJson };
 export type { DirectCliAgentConfig, PiAgentConfig, PiModelConfig };
-export type { CliId, PermissionMode } from '@bubx/cli-adapters';
+export type { CliId, PermissionMode } from '@bubx/bot-adapters';
 
 export function resolvePiModel(config = loadCliConfig(), env = process.env) {
   return resolveModel(config, env);

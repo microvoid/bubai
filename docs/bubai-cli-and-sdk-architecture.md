@@ -79,7 +79,7 @@ flowchart LR
 
 ## 3. BubaiCLI（`apps/cli`）命令设计
 
-工作区包 `@bubx/cli-adapters` 提供两条执行路径。`/direct` 启动本机 Claude Code、Codex 或 Grok，`/botmux` 通过 Botmux 派发任务、轮询进度并取回结果。两者和 CLI 内的 Pi 共用 `/bridge` 连接网关、传递附件和恢复未完成任务。CLI 负责登录、模式选择以及提供状态目录，已保存的话题会话和任务日志可以继续使用。
+工作区包 `@bubx/bot-adapters` 提供两条执行路径。`/direct` 启动本机 Claude Code、Codex 或 Grok，`/botmux` 通过 Botmux 派发任务、轮询进度并取回结果。两者和 CLI 内的 Pi 共用 `/bridge` 连接网关、传递附件和恢复未完成任务。CLI 负责登录、模式选择以及提供状态目录，已保存的话题会话和任务日志可以继续使用。
 
 Server 从 `/botmux/client` 导入 Botmux API，从 `/botmux/progress` 读取执行日志，并通过 `/progress` 处理统一的进度格式。需要直接执行单轮本机 CLI 的调用方仍可从包根入口导入 `executeCli`。
 

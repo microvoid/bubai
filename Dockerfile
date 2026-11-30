@@ -11,7 +11,7 @@ COPY packages/auth/package.json ./packages/auth/
 COPY packages/better-auth-bot/package.json ./packages/better-auth-bot/
 COPY packages/db/package.json ./packages/db/
 COPY packages/bub-agent/package.json ./packages/bub-agent/
-COPY packages/cli-adapters/package.json ./packages/cli-adapters/
+COPY packages/bot-adapters/package.json ./packages/bot-adapters/
 COPY packages/chat-client/package.json ./packages/chat-client/
 COPY packages/design-tokens/package.json ./packages/design-tokens/
 COPY apps/server/package.json ./apps/server/

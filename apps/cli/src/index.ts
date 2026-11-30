@@ -10,13 +10,25 @@ import { activateLegacyAgents, combinedBridgeStatus, stopBridges } from './legac
 import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, selectRuntime, type RuntimeMode } from './direct-config';
 import { startRuntime } from './runtime';
-import { superviseDirectCli, supportedCliIds } from '@bubx/cli-adapters';
+import { superviseDirectCli, supportedCliIds } from '@bubx/bot-adapters';
 import { listCommunities, resolveAndActivateCommunity } from './community';
+import {
+  formatAddedAgents,
+  formatAgentCreate,
+  formatAgentJoin,
+  formatAgentList,
+  formatAgentWrap,
+  formatChatSend,
+  formatCommunities,
+  formatConfigSet,
+} from './format';
 
 interface ParsedArgs {
   positionals: string[];
   flags: Record<string, string | boolean>;
 }
+
+const BOOLEAN_FLAGS = new Set(['json', 'version', 'help', 'auto-reply', 'issue-key', 'include-pi']);
 
 function parseArgs(argv: string[]): ParsedArgs {
   const positionals: string[] = [];
@@ -26,7 +38,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     if (arg.startsWith('--')) {
       const key = arg.slice(2);
       const next = argv[i + 1];
-      if (next && !next.startsWith('--')) {
+      if (!BOOLEAN_FLAGS.has(key) && next && !next.startsWith('--')) {
         flags[key] = next;
         i += 1;
       } else {
@@ -64,27 +76,28 @@ function printHelp() {
   console.log(`BubaiCLI — Unified BubAI client & Agent Adapter bridge
 
 Running “bub agent add” saves and connects the agent. “bub start” defaults to auto.
+Pass --json to print raw JSON output for scripting.
 
 Usage:
   bub --version
   bub login [--server <url>] [--client-id <id>] [--community <name|slug|id>] [--json]
   bub community list [--server <url>] [--token <token>] [--json]
   bub community use <name|slug|id> [--server <url>] [--token <token>] [--json]
-  bub config set [--server <url>] [--token <token>] [--llm-provider <provider> --llm-model <model> --llm-base-url <url> --llm-api-key <key>]
+  bub config set [--server <url>] [--token <token>] [--llm-provider <provider> --llm-model <model> --llm-base-url <url> --llm-api-key <key>] [--json]
   bub start [--mode auto|botmux|direct|pi] [--cli ${supportedCliIds.join(',')}] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--concurrency <n>]
   bub bridge pi
   bub bridge direct [--cli ${supportedCliIds.join(',')}] [--cwd <dir>]
-  bub agent add --profile default|dreamina|libtv
-  bub agent wrap --bin <executable> --skill <SKILL.md> --name <name> [--cwd <directory>] [--timeout-ms <ms>]
-  bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>]
-  bub agent remove <externalId|name>
-  bub stop
+  bub agent add --profile default|dreamina|libtv [--json]
+  bub agent wrap --bin <executable> --skill <SKILL.md> --name <name> [--cwd <directory>] [--timeout-ms <ms>] [--json]
+  bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>] [--json]
+  bub agent remove <externalId|name> [--json]
+  bub stop [--json]
   bub status [--server <url>] [--token <token>] [--json]
-  bub agent create --name <name> [--id <id>] [--external-id <ext>] [--community <name|slug|id>] [--channel <name|id>] [--auto-reply] [--issue-key]
-  bub agent list [--server <url>]
-  bub agent join --agent <id> --channel <name|id> [--auto-reply]
+  bub agent create --name <name> [--id <id>] [--external-id <ext>] [--community <name|slug|id>] [--channel <name|id>] [--auto-reply] [--issue-key] [--json]
+  bub agent list [--server <url>] [--token <token>] [--json]
+  bub agent join --agent <id> --channel <name|id> [--auto-reply] [--json]
   bub bridge botmux [--server <url>] [--token <token>] [--botmux <url>] [--bots <id,id>] [--community <name|slug|id>] [--channel <name|id>] [--auto-reply]
-  bub chat send --channel <name|id> --text <text> [--bot <agentId>] [--thread <threadId>]
+  bub chat send --channel <name|id> --text <text> [--bot <agentId>] [--thread <threadId>] [--json]
 `);
 }
 
@@ -275,8 +288,11 @@ async function addAgents(flags: ParsedArgs['flags']) {
   } catch (error) {
     throw new Error('Agent configuration saved, but activation failed: ' + (error instanceof Error ? error.message : String(error)));
   }
-  if (!flags.json) console.error('Agent online: ' + (Array.isArray(saved) ? saved : [saved]).map(agent => agent.name).join(', '));
-  console.log(JSON.stringify(saved, null, 2));
+  if (flags.json) {
+    console.log(JSON.stringify(saved, null, 2));
+  } else {
+    console.log(formatAddedAgents(saved));
+  }
 }
 
 async function main() {
@@ -313,16 +329,24 @@ async function main() {
       undefined,
       { clearTokenOnServerChange: true },
     );
-    console.log(
-      JSON.stringify({
-        ok: true,
-        config: {
-          serverUrl: next.serverUrl,
-          tokenSet: Boolean(next.token),
-          ...(next.piModel ? { llmProvider: next.piModel.provider, llmModel: next.piModel.model, llmKeySet: Boolean(next.piModel.apiKey) } : {}),
-        },
-      }),
-    );
+    if (flags.json) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            config: {
+              serverUrl: next.serverUrl,
+              tokenSet: Boolean(next.token),
+              ...(next.piModel ? { llmProvider: next.piModel.provider, llmModel: next.piModel.model, llmKeySet: Boolean(next.piModel.apiKey) } : {}),
+            },
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(formatConfigSet(next));
+    }
     return;
   }
 
@@ -332,12 +356,21 @@ async function main() {
   }
   if (cmd === 'stop') {
     const bridge = await stopBridges();
-    console.log(bridge ? 'Bridge stopped.' : 'Bridge is already stopped.');
+    if (flags.json) {
+      console.log(JSON.stringify({ ok: true, stopped: Boolean(bridge) }, null, 2));
+    } else {
+      console.log(bridge ? 'Bridge stopped.' : 'Bridge is already stopped.');
+    }
     return;
   }
 
   if (cmd === 'agent' && sub === 'wrap') {
-    console.log(JSON.stringify(configurePiAgent(flags, true), null, 2));
+    const wrapped = configurePiAgent(flags, true);
+    if (flags.json) {
+      console.log(JSON.stringify(wrapped, null, 2));
+    } else {
+      console.log(formatAgentWrap(wrapped));
+    }
     return;
   }
   if (cmd === 'agent' && sub === 'add') {
@@ -350,8 +383,13 @@ async function main() {
     const piAgents = config.piAgents ?? [];
     const matches = [...agents, ...piAgents].filter(agent => agent.externalId === positionals[2] || agent.name === positionals[2]);
     if (matches.length !== 1) throw new Error('Specify a unique local agent name or external ID');
-    saveCliConfig({ localAgents: agents.filter(agent => agent !== matches[0]), piAgents: piAgents.filter(agent => agent !== matches[0]) });
-    console.log('Removed local configuration. Restart the bridge to apply.');
+    const removed = matches[0]!;
+    saveCliConfig({ localAgents: agents.filter(agent => agent !== removed), piAgents: piAgents.filter(agent => agent !== removed) });
+    if (flags.json) {
+      console.log(JSON.stringify({ ok: true, removed }, null, 2));
+    } else {
+      console.log(`Removed local agent "${removed.name}" (${removed.externalId}). Restart the bridge to apply.`);
+    }
     return;
   }
   const { serverUrl, token } = resolveConnection(flags);
@@ -368,12 +406,8 @@ async function main() {
     const communities = await listCommunities(serverUrl, token);
     if (flags.json) {
       console.log(JSON.stringify({ ok: true, communities }, null, 2));
-    } else if (communities.length === 0) {
-      console.log('No communities found.');
     } else {
-      for (const community of communities) {
-        console.log(`${community.name}\t${community.slug}\t${community.id}`);
-      }
+      console.log(formatCommunities(communities));
     }
     return;
   }
@@ -420,7 +454,11 @@ async function main() {
 
   if (cmd === 'agent' && sub === 'list') {
     const res = await sdk.listAgents();
-    console.log(JSON.stringify(res, null, 2));
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(formatAgentList(res.agents));
+    }
     return;
   }
 
@@ -447,7 +485,11 @@ async function main() {
       autoReply: Boolean(flags['auto-reply']),
       issueKey: Boolean(flags['issue-key']),
     });
-    console.log(JSON.stringify(result, null, 2));
+    if (flags.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log(formatAgentCreate(result));
+    }
     return;
   }
 
@@ -463,7 +505,11 @@ async function main() {
       agentId,
       autoReply: Boolean(flags['auto-reply']),
     });
-    console.log(JSON.stringify({ ok: true, channelId, member: res.member }, null, 2));
+    if (flags.json) {
+      console.log(JSON.stringify({ ok: true, channelId, member: res.member }, null, 2));
+    } else {
+      console.log(formatAgentJoin(agentId, channelRef, channelId, res.member));
+    }
     return;
   }
 
@@ -487,7 +533,11 @@ async function main() {
       threadId: threadId || null,
       content: text,
     });
-    console.log(JSON.stringify({ ok: true, ...res }, null, 2));
+    if (flags.json) {
+      console.log(JSON.stringify({ ok: true, ...res }, null, 2));
+    } else {
+      console.log(formatChatSend(botId, channelId, res, threadId));
+    }
     return;
   }
 

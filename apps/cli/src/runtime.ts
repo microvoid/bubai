@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { TurnLimiter } from '@bubx/agent/process';
-import { startBotmuxBridge, type BotmuxBridgeOptions } from '@bubx/cli-adapters/botmux';
-import { startDirectBridge } from '@bubx/cli-adapters/direct';
+import { startBotmuxBridge, type BotmuxBridgeOptions } from '@bubx/bot-adapters/botmux';
+import { startDirectBridge } from '@bubx/bot-adapters/direct';
 import { loadCliConfig, type DirectCliAgentConfig, type PiAgentConfig } from './config';
 import { configuredAgents, type RuntimeMode } from './direct-config';
 

@@ -1,4 +1,4 @@
-import { cliExecutable, resolveCliId, supportedCliIds, type PermissionMode } from '@bubx/cli-adapters';
+import { cliExecutable, resolveCliId, supportedCliIds, type PermissionMode } from '@bubx/bot-adapters';
 import { findExecutable } from '@bubx/agent/process';
 import fs from 'node:fs';
 import path from 'node:path';

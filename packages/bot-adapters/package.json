@@ -1,5 +1,5 @@
 {
-  "name": "@bubx/cli-adapters",
+  "name": "@bubx/bot-adapters",
   "version": "0.1.0",
   "private": true,
   "description": "BubAI runtime bridges, Botmux client, and direct CLI adapters",

@@ -17,7 +17,7 @@ import {
   type BuzzTurnContext,
   type DashboardAskAnswerRequest,
   type TriggerResponse,
-} from '@bubx/cli-adapters/botmux/client';
+} from '@bubx/bot-adapters/botmux/client';
 import type {
   AgentAdapter,
   AgentRegistrationInput,

@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { type TriggerRequest, validateTriggerRequest } from '../../packages/cli-adapters/src/botmux/client/index.ts';
+import { type TriggerRequest, validateTriggerRequest } from '../../packages/bot-adapters/src/botmux/client/index.ts';
 import { BubaiClient, type ChatMessage } from '../../packages/chat-client/src/index.ts';
 
 const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
@@ -383,6 +383,7 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
         'ext-standalone-1',
         '--channel',
         channel.id,
+        '--json',
       ],
       cliEnv,
     );
@@ -411,6 +412,7 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
         'ext-standalone-1',
         '--channel',
         channel.id,
+        '--json',
       ],
       cliEnv,
     );

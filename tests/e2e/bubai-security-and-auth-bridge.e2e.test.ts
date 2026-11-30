@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { BubaiClient } from '../../packages/chat-client/src/index.ts';
-import { startBotmuxBridge } from '../../packages/cli-adapters/src/botmux/index.ts';
+import { startBotmuxBridge } from '../../packages/bot-adapters/src/botmux/index.ts';
 
 const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
 const CLI_ENTRY = path.resolve(import.meta.dir, '../../apps/cli/src/index.ts');
@@ -634,7 +634,7 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
 
       // Provisioning without --channel attaches the bot to org1 and makes it visible to Dave's web session
       const createRes = await runCli(
-        ['agent', 'create', '--name', 'CLI Auto Org Bot', '--id', 'bot_cli_auto_org'],
+        ['agent', 'create', '--name', 'CLI Auto Org Bot', '--id', 'bot_cli_auto_org', '--json'],
         { BUBAI_CONFIG_DIR: cliCfgDir, BUBAI_TOKEN: '', BUBAI_BOT_TOKEN: '', BUZZ_BOT_TOKEN: '' },
       );
       expect(createRes.code).toBe(0);

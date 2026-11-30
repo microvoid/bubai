@@ -50,14 +50,14 @@ import {
   type BotmuxSession,
   type BuzzTurnContext,
   type DashboardAskAnswerRequest,
-} from '@bubx/cli-adapters/botmux/client';
-import { readTurnProgress } from '@bubx/cli-adapters/botmux/progress';
+} from '@bubx/bot-adapters/botmux/client';
+import { readTurnProgress } from '@bubx/bot-adapters/botmux/progress';
 import {
   finalizeProgressSnapshot,
   normalizeProgressSnapshot,
   progressSnapshotEquals,
   type AgentProgressSnapshot,
-} from '@bubx/cli-adapters/progress';
+} from '@bubx/bot-adapters/progress';
 import { readAntigravityTurnOutcome } from './antigravity-result';
 import {
   buildProxiedTerminalUrl,

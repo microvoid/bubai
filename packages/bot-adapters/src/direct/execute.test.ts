@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { claude, codex, executeCli } from '@bubx/cli-adapters';
+import { claude, codex, executeCli } from '@bubx/bot-adapters';
 
 test('resume retains chosen permission settings and reads prompt from stdin', () => {
   expect(codex.args('workspace-write', 'abc')).toContain('workspace-write');

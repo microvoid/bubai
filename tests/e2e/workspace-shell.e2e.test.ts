@@ -77,19 +77,32 @@ describe('Workspace shell', () => {
   const dmRequests: Array<{ userId: string; targetId: string; targetRole: string }> = [];
   const workspaces: Array<{ id: string; name: string }> = [];
   const chats: Array<{ id: string; agentId: string; workspaceId: string; content: string }> = [];
+  let badgeScenario: 'ordinary' | 'mention' | undefined;
   const api = channelApi(true, async (req, headers) => {
     const { pathname } = new URL(req.url);
     if (pathname === '/api/activity') {
       const includeRead = new URL(req.url).searchParams.get('includeRead') === 'true';
-      const items = ['mention', 'dm', 'dm'].map((kind, index) => {
-        const row = message(kind === 'dm' ? 'direct' : 'general', index + 1);
+      // Read replies can fill the server's recent-message window and collapse
+      // into one thread row. An older unread mention still exists in Unread.
+      if (badgeScenario === 'mention' && includeRead) {
+        const reply = message('quiet', 2);
+        return Response.json({ totalUnread: 0, items: [{
+          id: 'read-thread', kind: 'thread', channelId: 'quiet', channelName: 'quiet', channelKind: 'channel',
+          threadId: 'quiet-1', messageId: reply.id, senderName: 'Shell agent',
+          unreadCount: 0, excerpt: reply.content, createdAt: reply.createdAt, message: reply,
+        }] }, { headers });
+      }
+      const kinds = badgeScenario === 'ordinary' ? [] : badgeScenario === 'mention' ? ['mention'] : ['mention', 'dm', 'dm'];
+      const items = kinds.map((kind, index) => {
+        const row = message(badgeScenario === 'mention' ? 'unread' : kind === 'dm' ? 'direct' : 'general', index + 1);
         return {
           id: 'activity-' + index, kind, channelId: row.channelId, channelName: row.channelId,
           channelKind: kind === 'dm' ? 'dm' : 'channel', messageId: row.id, senderName: 'Shell agent',
           unreadCount: index === 1 ? 0 : 1, excerpt: row.content, createdAt: row.createdAt, message: row,
         };
       });
-      return Response.json({ items: items.filter(item => includeRead || item.unreadCount > 0) }, { headers });
+      const unread = items.filter(item => item.unreadCount > 0);
+      return Response.json({ items: includeRead ? items : unread, totalUnread: unread.length }, { headers });
     }
     if (pathname === '/api/dms' && req.method === 'POST') {
       dmRequests.push(await req.json());
@@ -271,6 +284,35 @@ describe('Workspace shell', () => {
       await tab.clickElement(unread);
       await until('read DM returns', async () => (await rows()).join(',') === 'direct-2,direct-3');
     } finally { await close(); }
+  }, 45000);
+
+  it('counts unread Activity in the Messages sidebar independently of ordinary channel unreads', async () => {
+    badgeScenario = 'ordinary';
+    let page: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+      page = await open();
+      const { tab } = page;
+      const badge = `${activity} [role="img"]`;
+      await visible(tab, `${channel('unread')} [aria-label="2 unread messages"]`);
+      await tab.clickElement(activity);
+      await until('empty Activity feed loaded', () => tab.eval("document.body.innerText.includes('No recent activity in this view')"));
+      assert.equal(await tab.eval(`document.querySelector('${badge}')?.textContent ?? null`), null);
+
+      await tab.clickElement(channel('general') + ' button');
+      await visible(tab, '[data-message-id="general-2"]');
+      badgeScenario = 'mention';
+      api.push('message.updated', message('unread', 1, '@Reader please review'));
+      await visible(tab, `${activity} [aria-label="1 unread items"]`);
+      await tab.clickElement(activity);
+      await visible(tab, '[data-activity-message-id="quiet-2"]');
+      assert.equal(await tab.eval(`document.querySelector('${badge}').textContent`), '1');
+      await tab.clickElement('[data-activity-panel] [role="switch"][aria-label="Unread"]');
+      await visible(tab, '[data-activity-message-id="unread-1"]');
+      assert.equal(await tab.eval(`document.querySelector('${badge}').textContent`), '1');
+    } finally {
+      await page?.close();
+      badgeScenario = undefined;
+    }
   }, 45000);
 
   it('filters unread channels independently from direct messages and restores all rows', async () => {

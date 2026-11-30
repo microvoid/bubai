@@ -75,7 +75,7 @@ export function channelApi(
       if (pathname === '/api/instance') return json({ name: 'Fixture', authRequired });
       if (pathname === '/api/auth/get-session') return json({ user: viewer, session: { activeOrganizationId: org.id } });
       if (pathname === '/api/auth/organization/list') return json([org]);
-      if (pathname === '/api/activity') return json({ items: [] });
+      if (pathname === '/api/activity') return json({ items: [], totalUnread: 0 });
       if (pathname === '/api/startup') {
         const id = searchParams.get('channelId') || '';
         startupRequests.push(id);

@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BubaiLogo } from './BubaiLogo';
 import Svg, { Path } from 'react-native-svg';
 
 // Bee shape from block/buzz at ed29172, mobile/assets/images/welcome-bee.svg (Apache-2.0).
@@ -184,6 +185,7 @@ export function CommunityWelcome({
           </Pressable>
         )}
         <View pointerEvents="none" style={styles.brand}>
+          <BubaiLogo size={64} />
           <Text
             testID="welcome-brand"
             accessibilityLabel="Bubai"

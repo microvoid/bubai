@@ -31,7 +31,7 @@ export const rejectedMessage = 'Fixture refused this send';
 
 export function channelApi(
   authRequired = false,
-  route?: (request: Request, headers: Record<string, string>) => Response | undefined,
+  route?: (request: Request, headers: Record<string, string>) => Response | undefined | Promise<Response | undefined>,
 ) {
   let viewer = { ...defaultViewer };
   let org = { ...defaultOrg };
@@ -70,7 +70,7 @@ export function channelApi(
       };
       const json = (value: unknown, status = 200) => Response.json(value, { headers, status });
       if (req.method === 'OPTIONS') return new Response(null, { headers });
-      const custom = route?.(req, headers);
+      const custom = await route?.(req, headers);
       if (custom) return custom;
       if (pathname === '/api/instance') return json({ name: 'Fixture', authRequired });
       if (pathname === '/api/auth/get-session') return json({ user: viewer, session: { activeOrganizationId: org.id } });

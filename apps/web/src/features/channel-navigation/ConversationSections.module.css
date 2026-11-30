@@ -1,0 +1,101 @@
+@reference "../../design-system/styles/globals.css";
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.floating {
+  @apply interaction-floating;
+  position: absolute;
+  inset-block-end: var(--space-2);
+  inset-inline-start: var(--sidebar-padding-inline);
+  display: flex;
+  z-index: 2;
+}
+.floating::before {
+  @apply floating-surface;
+  --floating-radius: var(--radius-pill);
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.floating svg {
+  transition: transform var(--duration-settle) var(--ease-settle);
+}
+.floating [aria-expanded="true"] svg { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) {
+  .floating svg { transition: none; }
+}
+.fields {
+  display: grid;
+  gap: var(--space-3);
+}
+.fields label {
+  display: grid;
+  gap: var(--space-1);
+}
+.people {
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.solo {
+  container: solo-conversation / inline-size;
+  height: 100%;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.soloBody {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow-y: auto;
+  padding-block: var(--space-4);
+}
+.soloColumn {
+  width: 55%;
+  margin-block-start: auto;
+}
+.soloComposer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-standard);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-panel);
+}
+.soloComposer textarea {
+  width: 100%;
+  padding: var(--space-1);
+  resize: vertical;
+  color: var(--text-standard);
+  background: transparent;
+  outline: none;
+  font: inherit;
+}
+.soloComposer:focus-within { border-color: var(--border-strong, var(--border-standard)); }
+.soloTools { display: flex; width: 100%; min-width: 0; align-items: center; gap: var(--space-1); }
+.soloTools select {
+  min-width: 0;
+  max-width: 35%;
+  color: var(--text-subtle);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-caption);
+}
+.soloTools button[type="submit"] { margin-inline-start: auto; }
+@container solo-conversation (max-width: 47.5rem) {
+  .soloColumn { width: calc(100% - 2 * var(--space-2)); }
+  .soloBody { padding-block: var(--space-2); }
+}

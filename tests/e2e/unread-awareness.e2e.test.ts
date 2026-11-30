@@ -506,7 +506,7 @@ describe('Channel & Thread Unread Awareness E2E', () => {
     // Click "@Mentions" filter tab -> only mention items should be shown
     await cdp!.eval(`(() => {
       const panel = document.querySelector('[data-activity-panel="true"]');
-      const btn = Array.from(panel?.querySelectorAll('button') || []).find((b) => /@Mentions/.test(b.textContent || ''));
+      const btn = Array.from(panel?.querySelectorAll('[role=tab]') || []).find((b) => b.textContent?.trim() === 'Mentions');
       btn?.click();
     })()`);
     const mentionTabOk = await cdp!.waitFor(async () => {
@@ -709,5 +709,37 @@ describe('Channel & Thread Unread Awareness E2E', () => {
         }).catch(() => {});
       }
     }
+  });
+
+  it('7. DMs tab includes direct mentions and thread replies and opens the selected reply', async () => {
+    const dm = await apiJson<{ channel: { id: string } }>('/api/dms', {
+      method: 'POST',
+      body: JSON.stringify({ userId: 'u-owner', targetRole: 'agent', targetId: botId }),
+    });
+    const dmId = dm.channel.id;
+    const send = async (channelId: string, content: string, threadId?: string) =>
+      (await apiJson<{ message: { id: string } }>('/api/bot/messages', {
+        method: 'POST', body: JSON.stringify({ botId, channelId, content, threadId }),
+      })).message.id;
+    const mentionId = await send(dmId, '@all review the DM');
+    const replyId = await send(dmId, 'DM thread follow-up', mentionId);
+    const otherId = await send(channelAId, '@all public channel update');
+
+    await cdp!.eval(`document.querySelector('[data-activity-nav]').click()`);
+    await cdp!.waitFor(() => cdp!.eval(`Boolean(document.querySelector('[data-activity-message-id="${otherId}"]'))`));
+    await cdp!.eval(`Array.from(document.querySelectorAll('[data-activity-panel] [role=tab]'))
+      .find(tab => tab.textContent.trim() === 'DMs').click()`);
+    await cdp!.waitFor(() => cdp!.eval(`(() => {
+      const panel = document.querySelector('[data-activity-panel]');
+      return Boolean(panel.querySelector('[data-activity-item="mention"][data-activity-message-id="${mentionId}"]')
+        && panel.querySelector('[data-activity-item="thread"][data-activity-message-id="${replyId}"]')
+        && !panel.querySelector('[data-activity-message-id="${otherId}"]'));
+    })()`));
+    await cdp!.eval(`document.querySelector('[data-activity-message-id="${replyId}"]').click()`);
+    await cdp!.waitFor(() => cdp!.eval(`(() => {
+      const route = new URLSearchParams(location.hash.slice(1));
+      return route.get('channel') === '${dmId}' && route.get('message') === '${replyId}'
+        && Boolean(document.querySelector('[data-thread-rows] [data-message-id="${replyId}"]'));
+    })()`));
   });
 });

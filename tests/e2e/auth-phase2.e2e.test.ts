@@ -390,7 +390,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     await cdp.waitFor(
       () =>
         cdp!.eval<boolean>(
-          `document.querySelector('[data-profile-trigger]')?.textContent?.includes('Alice Updated')`,
+          `document.querySelector('[data-profile-trigger]')?.title === 'Alice Updated'`,
         ),
       'Updated profile name in ProfileButton',
     );
@@ -404,9 +404,9 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     );
 
     // 6. Open CommunityMembersDialog, verify human/bot grouping, invite bob@example.com as admin, capture invite link
-    await cdp.click('[data-profile-trigger]');
+    await cdp.click('[data-workspace-switcher]');
     await cdp.waitFor(
-      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-profile-menu]'))`),
+      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[role="menu"][aria-label="Workspaces"]'))`),
       'Profile menu for members',
     );
     await cdp.click('[data-profile-action="open-community-members"]');
@@ -494,6 +494,11 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
         ),
       'SessionExpiredOverlay dismissed',
     );
+    // Activity is a page. Return to the conversation where Alice was writing before checking its draft.
+    if (await cdp.eval(`Boolean(document.querySelector('[data-activity-panel]'))`)) {
+      await cdp.click('button[aria-label="Go back"]');
+    }
+    await cdp.waitFor(() => cdp!.eval(`Boolean(document.querySelector('.spike-editor'))`), 'Composer after re-authentication');
     const preservedDraft = await cdp.eval<string>(
       `document.querySelector('.spike-editor')?.textContent || ''`,
     );
@@ -645,16 +650,15 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
       12000,
     );
     const bobTriggerText = await cdp.eval<string>(
-      `document.querySelector('[data-profile-trigger]')?.textContent || ''`,
+      `document.querySelector('[data-profile-trigger]')?.title || ''`,
     );
     assert.ok(
       bobTriggerText.includes('bob') && !bobTriggerText.includes('Owner'),
       `Expected Bob's ProfileButton to show "bob" (not "Owner"), got "${bobTriggerText}"`,
     );
-    assert.ok(
-      bobTriggerText.includes('Bubai Team'),
-      `Expected Bob's ProfileButton to show active org "Bubai Team", got "${bobTriggerText}"`,
-    );
+    await cdp.waitFor(() => cdp!.eval(
+      `document.querySelector('[data-workspace-switcher]')?.title === 'Bubai Team'`,
+    ), 'Workspace switcher reflects the organization Bob joined');
     await cdp.screenshot('10-bob-joined-workspace.png');
 
     // 10. Sign out Bob -> Sign in as charlie@example.com via OTP -> Onboarding "Join existing" auto-lists pending invite!
@@ -699,17 +703,16 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     );
     await cdp.click('[data-auth-action="accept-pending-invite"]');
     await cdp.waitFor(
-      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-profile-trigger]'))`),
-      'Charlie entered Workspace via auto-fetched pending invite',
+      () => cdp!.eval<boolean>(`document.querySelector('[data-workspace-switcher]')?.title === 'Bubai Team' &&
+        Boolean(document.querySelector('.spike-editor'))`),
+      'Charlie entered the invited workspace and opened its conversation',
       12000,
     );
 
     // 11. Sign back in as Alice -> CommunityMembersDialog: change Charlie role admin -> member, then remove Charlie
     await cdp.click('[data-profile-trigger]');
-    await cdp.waitFor(
-      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-profile-menu]'))`),
-      'Charlie profile menu for sign-out',
-    );
+    await cdp.waitFor(() => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-profile-menu][data-open]'))`),
+      'Charlie profile menu for sign-out');
     await cdp.click('[data-profile-action="sign-out"]');
     await cdp.waitFor(
       () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-auth-screen="sign-in"]'))`),
@@ -736,10 +739,10 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
       'Alice back in Workspace',
       12000,
     );
-    await cdp.click('[data-profile-trigger]');
+    await cdp.click('[data-workspace-switcher]');
     await cdp.waitFor(
-      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-profile-menu]'))`),
-      'Alice profile menu',
+      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[role="menu"][aria-label="Workspaces"]'))`),
+      'Alice workspace menu',
     );
     await cdp.click('[data-profile-action="open-community-members"]');
     await cdp.waitFor(
@@ -761,7 +764,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     })()`), 'Role update finished');
     await cdp.send('Page.reload');
     await cdp.waitFor(() => cdp!.eval(`Boolean(document.querySelector('[data-profile-trigger]'))`), 'Workspace reloaded');
-    await cdp.click('[data-profile-trigger]');
+    await cdp.click('[data-workspace-switcher]');
     await cdp.waitFor(() => cdp!.eval(`Boolean(document.querySelector('[data-profile-action="open-community-members"]'))`), 'Members menu item');
     await cdp.click('[data-profile-action="open-community-members"]');
     await cdp.waitFor(() => cdp!.eval(`document.querySelector(${JSON.stringify(roleSelector)})?.value === 'member'`), 'Saved role after reload');

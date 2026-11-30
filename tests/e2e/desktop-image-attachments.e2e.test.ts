@@ -19,6 +19,17 @@ function attachment(name: string, url: string) {
   return { id: name, name, mimeType: 'image/png', size: png.byteLength, url };
 }
 
+async function scrollToPreview(page: CdpSession, selector: string) {
+  await until('attachment in the timeline: ' + selector, () => page.eval(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return false;
+    const scroller = el.closest('[data-message-scroller]');
+    scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -320, bubbles: true }));
+    el.scrollIntoView({ block: 'center' });
+    return true;
+  })()`), 30000);
+}
+
 function waitForPixels(page: CdpSession, selector: string) {
   return until('decoded 32×32 image in ' + selector, () => page.eval(`(() => {
     const img = document.querySelector(${JSON.stringify(selector)});
@@ -77,13 +88,18 @@ describe('Message image attachments', () => {
     try {
       await installDesktopBridge(tab, token);
       await tab.send('Page.navigate', { url: browser.url + '#channel=images' });
+      // The three thumbnails can exceed the available timeline height. Visit each
+      // attachment like a reader; off-screen thumbnails intentionally load lazily.
+      await scrollToPreview(tab, preview);
       await until('desktop requested the protected thumbnail', () => attempts.some(r => r.path === upload));
       assert.ok(attempts.some(r => r.path === upload && r.bearer === 'Bearer ' + token && !r.cookie),
         'Protected thumbnail must use the desktop session bearer');
       await waitForPixels(tab, preview + ' img');
+      await scrollToPreview(tab, '[aria-label="View image external.png"]');
       await waitForPixels(tab, '[aria-label="View image external.png"] img');
       assert.ok(externalRequests.length > 0);
       assert.ok(externalRequests.every(value => value === null), 'External image must never receive the server bearer');
+      await scrollToPreview(tab, '[aria-label="View image denied.png"]');
       await until('server denied the protected image', () => attempts.some(r => r.path === deniedUpload && r.bearer === 'Bearer ' + token));
       await until('an unavailable image is explained in its message', () => tab.eval(
         `document.querySelector('[aria-label="View image denied.png"]')?.textContent.includes('Image unavailable')`,

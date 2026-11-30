@@ -1,54 +1,16 @@
 /* Ported from references/buzz-app/src/app/shell/ProfileButton.module.css */
 @reference "../../design-system/styles/globals.css";
 
-.footerWrap {
-  padding: var(--space-2);
-  border-top: 1px solid var(--border-standard);
-  flex-shrink: 0;
-}
-
-.triggerRow {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2h, 10px);
-  padding: var(--space-1h) var(--space-2);
-  border-radius: var(--radius-control, 10px);
-  border: none;
-  background: transparent;
-  color: var(--text-standard);
+.dockButton {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 36px;
+  border-radius: var(--radius-control);
   cursor: pointer;
-  text-align: left;
-  transition: background 120ms ease;
 }
-
-.triggerRow:hover,
-.triggerRow[aria-expanded='true'] {
-  background: var(--affordance-subtle-hover, rgba(0, 0, 0, 0.04));
-}
-
-.triggerMeta {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.triggerName {
-  font-size: var(--text-body);
-  font-weight: 500;
-  color: var(--text-standard);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.triggerOrg {
-  font-size: var(--text-caption);
-  color: var(--text-subtle);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dockButton:hover, .dockButton[aria-expanded='true'] {
+  background: var(--affordance-backdrop-hover);
 }
 
 .profileHeader {

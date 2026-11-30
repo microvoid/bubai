@@ -41,20 +41,28 @@ describe('Workspace titlebar', () => {
       await tab.send('Page.navigate', { url: browser.url + '#channel=general' });
       await until('desktop workspace', () => tab.eval(`Boolean(document.querySelector('${activity}'))`));
       const hit = await tab.eval<{ top: number; blankDrags: boolean; controlsBlockDragging: boolean }>(`(() => {
-        const header = document.querySelector('${activity}').closest('header');
+        const header = document.querySelector('${search}').closest('header');
         const bounds = header.getBoundingClientRect();
         const y = bounds.top + bounds.height / 2;
-        // Probe a blank point after the macOS traffic lights and before Search.
+        // Find empty toolbar space beyond the macOS traffic lights.
         const searchButton = header.querySelector('button[aria-haspopup="dialog"]');
-        const x = (100 + searchButton.getBoundingClientRect().left) / 2;
-        const blank = document.elementFromPoint(x, y);
-        const controls = [searchButton, header.querySelector('${activity}')];
+        let blankDrags = false;
+        for (let x = 100; x < bounds.right; x += 16) {
+          const hit = document.elementFromPoint(x, y);
+          if (header.contains(hit) && !hit.closest('button, [role="button"], input, a') &&
+              hit.closest('[data-tauri-drag-region="deep"]') === header) {
+            blankDrags = true;
+            break;
+          }
+        }
+        const controls = [searchButton, header.querySelector('button[aria-label="Hide sidebar"]')];
         return {
           top: bounds.top,
-          blankDrags: header.contains(blank) && blank.closest('[data-tauri-drag-region="deep"]') === header,
+          blankDrags,
           // Tauri's deep drag contract stops at a clickable element unless the element
           // explicitly opts into dragging. Check the actual center hit, including icon children.
           controlsBlockDragging: controls.every(control => {
+            if (!control) return false;
             const rect = control.getBoundingClientRect();
             const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
             return target?.closest('button,[role="button"],[data-tauri-drag-region]') === control &&

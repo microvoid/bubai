@@ -1,10 +1,14 @@
 import { groupDmLabel, isPermissionAskFor, type BotmuxPendingAsk } from '@buzz-botmux/chat-client';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityPanel, type ActivityItem } from './features/activity/ActivityPanel';
 import { AgentProfilePanel } from './features/agent-profile/AgentProfilePanel';
 import { TerminalPane } from './features/terminal/TerminalPane';
 import { lastChannelId, rememberChannel } from './features/channel-navigation/last-channel';
 import { ResizableSidebar } from './features/channel-navigation/ResizableSidebar';
+import { ConversationSection, SidebarNewOptions, useConversationSections } from './features/channel-navigation/ConversationSections';
+import { SoloDraftPage } from './features/channel-navigation/SoloDraftPage';
+import { NewConversation, useSoloDirectory } from './features/channel-navigation/NewConversation';
+import { Dialog } from './design-system/ui/Dialog';
 import { SidebarFrame } from './features/channel-navigation/SidebarFrame';
 import {
   ChannelHeaderIdentity,
@@ -15,6 +19,7 @@ import { DmMembersDialog } from './features/channel-navigation/DmMembersDialog';
 import { ChannelPinsButton, ChannelPinsPanel } from './features/channel-navigation/ChannelPins';
 import {
   SidebarChannelRow,
+  hasSidebarUnread,
   type SidebarGroup,
 } from './features/channel-navigation/SidebarChannelRow';
 import sidebarRowStyles from './features/channel-navigation/SidebarChannelRow.module.css';
@@ -58,7 +63,9 @@ import {
 import type { ChatMessage as Message, MessageFocus, Participant } from './features/messages/types';
 import { BuzzPageSearch } from './features/search/BuzzPageSearch';
 import { NotificationSettingsDialog } from './features/settings/NotificationSettingsDialog';
-import bubaiLogoUrl from './assets/bubai-logo.svg?no-inline';
+import { AgentsPage } from './features/agent-profile/AgentsPage';
+import { useWorkspaceHistory, type WorkspacePage } from './features/channel-navigation/use-workspace-history';
+import { readView, writeView } from './shared/view-state';
 import workspaceStyles from './Workspace.module.css';
 import messageStyles from './features/messages/Messages.module.css';
 import { appearance, useAppearance } from './shared/theme/service';
@@ -71,7 +78,6 @@ import {
   CreateCommunityDialog,
   ProfileSettingsDialog,
 } from './features/auth/AuthDialogs';
-import { NavigationSection } from './design-system/ui/NavigationSection';
 import { NavigationItem } from './design-system/ui/NavigationItem';
 import { Panel } from './design-system/ui/Panel';
 import { PanelHeader } from './design-system/ui/PanelHeader';
@@ -83,26 +89,26 @@ import { IconButton } from './design-system/ui/IconButton';
 import { EmptyState } from './design-system/ui/EmptyState';
 import { Input } from './design-system/ui/Input';
 import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChatsCircleIcon,
+  RobotIcon,
   ArchiveIcon,
   ArchiveOffIcon,
   BellIcon,
   BellSlashIcon,
-  CaretDownIcon,
-  CaretRightIcon,
   ChatCircleIcon,
   ClockIcon,
   DotsThreeIcon,
   GearIcon,
   HashIcon,
   LinkIcon,
-  NotificationFilledIcon,
-  NotificationIcon,
+  FolderSimpleIcon,
+  StarFilledIcon,
   PencilSimpleIcon,
-  PlusIcon,
   SidebarIcon,
   SignOutIcon,
   SparklesIcon,
-  TerminalWindowIcon,
   TrashIcon,
   XIcon,
 } from './design-system/icons/index';
@@ -126,6 +132,8 @@ interface Channel {
   markedUnread?: boolean;
   starred?: boolean;
   groupId?: string;
+  soloWorkspaceId?: string | null;
+  soloAgentId?: string | null;
   createdAt: number;
 }
 
@@ -566,6 +574,13 @@ export default function App() {
   return <Workspace key={JSON.stringify([auth.user?.id, auth.activeOrganizationId])} />;
 }
 
+const isNarrowShell = () => window.matchMedia('(max-width: 650px)').matches;
+function subscribeNarrowShell(notify: () => void) {
+  const query = window.matchMedia('(max-width: 650px)');
+  query.addEventListener('change', notify);
+  return () => query.removeEventListener('change', notify);
+}
+
 function Workspace() {
   // Initialize Buzz appearance service (theme mode, accent color, bubble contrast / vibe level)
   const appearanceSnapshot = useAppearance();
@@ -577,13 +592,14 @@ function Workspace() {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [sidebarGroups, setSidebarGroups] = useState<SidebarGroup[]>([]);
   const [showArchivedChannels, setShowArchivedChannels] = useState(false);
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [newConversation, setNewConversation] = useState<'dm' | 'workspace' | null>(null);
+  const [soloStart, setSoloStart] = useState<{ workspace?: string }>();
   const [channelLifecycleDialog, setChannelLifecycleDialog] = useState<{
     action: 'archive' | 'delete' | 'leave';
     channel: Channel;
   } | null>(null);
   const [channelLifecyclePending, setChannelLifecyclePending] = useState(false);
-  const [createGroupTarget, setCreateGroupTarget] = useState<Channel | null>(null);
+  const [createGroupTarget, setCreateGroupTarget] = useState<Channel | 'empty' | null>(null);
   const [newGroupName, setNewGroupName] = useState('');
   const [creatingGroupPending, setCreatingGroupPending] = useState(false);
   const [renameGroupTarget, setRenameGroupTarget] = useState<SidebarGroup | null>(null);
@@ -632,11 +648,14 @@ function Workspace() {
   const [asks, setAsks] = useState<BotmuxPendingAsk[]>([]);
   const [answeringAsks, setAnsweringAsks] = useState<Set<string>>(() => new Set());
   const [wsConnected, setWsConnected] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
 
   const [activeChannelId, setActiveChannelId] = useState<string>('');
   const currentUserId = auth.user?.id || (auth.authRequired ? '' : 'u-owner');
   const workspaceId = auth.activeOrganizationId || '@instance';
   const outboxScope = JSON.stringify([SERVER_HTTP, currentUserId, workspaceId]);
+  const sectionView = useConversationSections(outboxScope);
+  const soloDirectory = useSoloDirectory(outboxScope, auth.activeOrganizationId);
   const [outbox] = useState(() => new MessageOutbox(outboxScope));
   const outgoing = useSyncExternalStore(outbox.subscribe, outbox.snapshot);
   const [sidebarReady, setSidebarReady] = useState(false);
@@ -785,14 +804,27 @@ function Workspace() {
 
   // Activity / Unreads Panel
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [showActivityPanel, setShowActivityPanel] = useState(false);
+  const shellHistory = useWorkspaceHistory();
+  const { page, visit } = shellHistory;
+  const openSoloChat = (workspace?: string) => {
+    setSoloStart({ workspace });
+    setMobileNavOpen(false);
+    visit('solo-draft', activeChannelId);
+  };
+  const showActivityPanel = page === 'activity';
+  const isNarrow = useSyncExternalStore(subscribeNarrowShell, isNarrowShell);
+  const [sidebarOpen, setSidebarOpen] = useState(() => readView(outboxScope, 'shell-sidebar-open', true));
+  const navButton = useRef<HTMLButtonElement>(null);
+  const navigationVisible = isNarrow ? mobileNavOpen : sidebarOpen;
+  const drawerOpen = isNarrow && mobileNavOpen;
   const [activityItems, setActivityItems] = useState<ActivityItem[]>([]);
   const [activityLoading, setActivityLoading] = useState(false);
+  const [activityFailed, setActivityFailed] = useState(false);
+  const [activityUnreadOnly, setActivityUnreadOnly] = useState(false);
+  const [activityRefresh, setActivityRefresh] = useState(0);
 
   // Agent Profile Panel
   const [selectedAgentProfileId, setSelectedAgentProfileId] = useState<string | null>(null);
-  const [showArchivedAgents, setShowArchivedAgents] = useState(false);
-  const archivedAgentsListId = useId();
   const [terminalReturnAgentId, setTerminalReturnAgentId] = useState<string | null>(null);
   const [terminalExpanded, setTerminalExpanded] = useState(false);
 
@@ -860,22 +892,6 @@ function Workspace() {
     ).test(content);
   }, []);
 
-  const loadActivity = useCallback(async () => {
-    setActivityLoading(true);
-    try {
-      const res = await apiFetch(
-        `${SERVER_HTTP}/api/activity?userId=${encodeURIComponent(currentUserIdRef.current)}`,
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as { items?: ActivityItem[] };
-      setActivityItems(data.items || []);
-    } catch {
-      // ignore transient network error
-    } finally {
-      setActivityLoading(false);
-    }
-  }, []);
-
   const totalUnreadCount = useMemo(
     () =>
       channels.reduce((sum, ch) => {
@@ -886,10 +902,22 @@ function Workspace() {
   );
 
   useEffect(() => {
-    if (showActivityPanel) {
-      void loadActivity();
-    }
-  }, [showActivityPanel, totalUnreadCount, loadActivity]);
+    if (!showActivityPanel) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const params = new URLSearchParams({ userId: currentUserId, includeRead: String(!activityUnreadOnly) });
+    setActivityLoading(true);
+    setActivityFailed(false);
+    void apiFetch(`${SERVER_HTTP}/api/activity?${params}`, { signal })
+      .then(async response => {
+        if (!response.ok) throw new Error('Activity unavailable');
+        const { items } = await response.json() as { items: ActivityItem[] };
+        if (!signal.aborted) setActivityItems(items);
+      })
+      .catch(() => { if (!signal.aborted) setActivityFailed(true); })
+      .finally(() => { if (!signal.aborted) setActivityLoading(false); });
+    return () => controller.abort();
+  }, [showActivityPanel, totalUnreadCount, currentUserId, workspaceId, activityUnreadOnly, activityRefresh]);
 
   const markChannelRead = (channelId: string, userId: string, includeThreads = false) => {
     for (const [id, root] of liveUnreadRoots.current) {
@@ -1351,6 +1379,7 @@ function Workspace() {
           return;
         }
         setWsConnected(true);
+        setReconnecting(false);
         const isReconnect = hasConnectedOnce;
         hasConnectedOnce = true;
         ws.send(
@@ -1676,6 +1705,7 @@ function Workspace() {
         wsRef.current = null;
         for (const entry of historyCache.values()) entry.invalidate();
         setWsConnected(false);
+        setReconnecting(true);
         stopHeartbeat();
         for (const send of pendingSends.current.values()) void send.checkDelivery();
         if (timer) clearTimeout(timer);
@@ -1786,54 +1816,40 @@ function Workspace() {
   const agents = participants.filter((p) => p.role === 'agent');
   const activeAgents = agents.filter((a) => !a.archived).sort(byOnlineThenCreatedDesc);
   const archivedAgents = agents.filter((a) => a.archived).sort(byCreatedDesc);
-  const validGroupIds = new Set(sidebarGroups.map((g) => g.id));
-  const matchesUnreadFilter = (c: Channel) =>
-    !unreadOnly ||
-    c.id === activeChannelId ||
-    ((c.unreadCount > 0 || Boolean(c.markedUnread)) && !c.muted);
-  const starredChannels = channels
-    .filter((c) => !c.archived && c.starred && matchesUnreadFilter(c))
-    .sort(byCreatedDesc);
-  const groupedChannelsById = new Map<string, Channel[]>();
-  for (const g of sidebarGroups) groupedChannelsById.set(g.id, []);
-  for (const c of channels) {
-    if (
-      !c.archived &&
-      !c.starred &&
-      c.groupId &&
-      validGroupIds.has(c.groupId) &&
-      matchesUnreadFilter(c)
-    ) {
-      groupedChannelsById.get(c.groupId)!.push(c);
+  const conversationSections = [
+    { key: 'solo', title: 'Solo' },
+    ...(soloDirectory.data?.workspaces ?? []).map(w => ({ key: 'solo-workspace:' + w.id, title: w.name })),
+    { key: 'starred', title: 'Starred' },
+    ...sidebarGroups.map(g => ({ key: 'group:' + g.id, title: g.name })),
+    { key: 'channels', title: 'Channels' },
+    { key: 'dms', title: 'Direct Messages' },
+  ];
+  const sectionRows = new Map(conversationSections.map(section => [section.key, [] as Channel[]]));
+  const archivedChannels = channels.filter(ch => ch.kind !== 'dm' && ch.archived).sort(byCreatedDesc);
+  for (const ch of channels) {
+    if (ch.archived) continue;
+    let key = ch.kind === 'dm' ? 'dms' : 'channels';
+    if (ch.starred) key = 'starred';
+    else if (ch.groupId && sectionRows.has('group:' + ch.groupId)) key = 'group:' + ch.groupId;
+    else if (ch.soloAgentId) key = ch.soloWorkspaceId && sectionRows.has('solo-workspace:' + ch.soloWorkspaceId)
+      ? 'solo-workspace:' + ch.soloWorkspaceId : 'solo';
+    if (!sectionView.unreads.includes(key) || hasSidebarUnread(ch) || (page === 'messages' && ch.id === activeChannelId)) {
+      sectionRows.get(key)?.push(ch);
     }
   }
-  for (const list of groupedChannelsById.values()) list.sort(byCreatedDesc);
-  const regularChannels = channels
-    .filter(
-      (c) =>
-        c.kind !== 'dm' &&
-        !c.archived &&
-        !c.starred &&
-        !(c.groupId && validGroupIds.has(c.groupId)) &&
-        matchesUnreadFilter(c),
-    )
-    .sort(byCreatedDesc);
-  const archivedChannels = channels
-    .filter((c) => c.kind !== 'dm' && c.archived)
-    .sort(byCreatedDesc);
-  const dmChannels = channels
-    .filter(
-      (c) =>
-        c.kind === 'dm' &&
-        !c.starred &&
-        !(c.groupId && validGroupIds.has(c.groupId)) &&
-        matchesUnreadFilter(c),
-    )
-    .sort(byCreatedDesc);
+  for (const rows of sectionRows.values()) rows.sort(byCreatedDesc);
+  const sidebarOrder = conversationSections.flatMap(({ key }) => sectionView.collapsed.includes(key) ? [] : sectionRows.get(key) ?? []);
+  const selfDmKey = ['u:' + currentUserId, 'u:' + currentUserId].join('|');
+  const selfDm = channels.find(ch => ch.kind === 'dm' && ch.dmKey === selfDmKey);
   const displayChannel = useCallback((channel: Channel) => {
+    if (channel.kind !== 'dm') return channel;
+    if (channel.dmKey === selfDmKey) return { ...channel, topic: 'Notes to self' };
     const label = groupDmLabel(channel.dmKey, currentUserId, participants);
-    return label ? { ...channel, topic: label } : channel;
-  }, [currentUserId, participants]);
+    if (label) return { ...channel, topic: label };
+    const peer = channel.dmKey?.split('|').find(key => key !== 'u:' + currentUserId);
+    const person = peer && participants.find(p => peer === (p.role === 'agent' ? 'a:' : 'u:') + p.id);
+    return person ? { ...channel, topic: person.name } : channel;
+  }, [currentUserId, participants, selfDmKey]);
   const activeChannel = useMemo(() => {
     const channel = channels.find(c => c.id === activeChannelId);
     return channel && displayChannel(channel);
@@ -1872,9 +1888,9 @@ function Workspace() {
     if (currentUserId) rememberChannel(currentUserId, workspaceId, activeChannelId);
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     if (hashParams.get('channel') === activeChannelId) return;
-    const nextUrl = `${window.location.pathname}${window.location.search}#channel=${encodeURIComponent(activeChannelId)}`;
-    window.history.replaceState(null, '', nextUrl);
-  }, [activeChannelId, currentUserId, workspaceId]);
+    if (hashParams.has('page') || hashParams.has('message')) return;
+    visit('messages', activeChannelId, undefined, true);
+  }, [activeChannelId, currentUserId, workspaceId, visit]);
 
   const closeThread = useCallback(() => {
     jumpSequence.current++;
@@ -1888,7 +1904,19 @@ function Workspace() {
     const onHashChange = () => {
       const hashRaw = window.location.hash.replace(/^#/, '');
       const hashParams = new URLSearchParams(hashRaw);
+      setMobileNavOpen(false);
+      setSelectedAgentProfileId(null);
+      setTerminalSessionId(null);
+      setShowPinsPanel(false);
       const hashChannelId = hashParams.get('channel') || '';
+      if (hashParams.get('page') === 'agents' || hashParams.get('page') === 'activity' || hashParams.get('page') === 'solo-draft') {
+        if (hashChannelId && channelsRef.current.some(channel => channel.id === hashChannelId)) {
+          openChannel(hashChannelId, { syncUrl: false });
+        } else {
+          closeThread();
+        }
+        return;
+      }
       const hashMessageId = hashParams.get('message') || '';
       if (hashMessageId) {
         const navigation = ++jumpSequence.current;
@@ -1905,10 +1933,8 @@ function Workspace() {
       }
     };
     window.addEventListener('hashchange', onHashChange);
-    window.addEventListener('popstate', onHashChange);
     return () => {
       window.removeEventListener('hashchange', onHashChange);
-      window.removeEventListener('popstate', onHashChange);
     };
   }, []);
 
@@ -1917,14 +1943,9 @@ function Workspace() {
       if (event.defaultPrevented) return;
       if (event.altKey && !event.metaKey && !event.ctrlKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
         if (activeModal(document)) return;
-        const ordered: Channel[] = [
-          ...starredChannels,
-          ...sidebarGroups.flatMap((g) => groupedChannelsById.get(g.id) || []),
-          ...regularChannels,
-          ...dmChannels,
-        ];
+        const ordered = sidebarOrder;
         const list = event.shiftKey
-          ? ordered.filter((c) => ((c.unreadCount > 0 || c.markedUnread) && !c.muted) || c.id === activeChannelId)
+          ? ordered.filter(c => hasSidebarUnread(c) || c.id === activeChannelId)
           : ordered;
         if (list.length <= 1) return;
         event.preventDefault();
@@ -1936,7 +1957,11 @@ function Workspace() {
       }
       if (event.key === 'Escape' && !event.altKey && !event.metaKey && !event.ctrlKey) {
         if (activeModal(document)) return;
-        if (showPinsPanel) {
+        if (drawerOpen) {
+          event.preventDefault();
+          setMobileNavOpen(false);
+          navButton.current?.focus();
+        } else if (showPinsPanel) {
           event.preventDefault();
           closePins();
         } else if (selectedAgentProfileId) {
@@ -1946,7 +1971,7 @@ function Workspace() {
           event.preventDefault();
           setTerminalSessionId(null);
           setTerminalReturnAgentId(null);
-        } else if (activeThreadRootId) {
+        } else if (page === 'messages' && activeThreadRootId) {
           if (document.querySelector('.buzz-popover-popup:not([data-closed])')) {
             return;
           }
@@ -1958,17 +1983,15 @@ function Workspace() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    starredChannels,
-    sidebarGroups,
-    groupedChannelsById,
-    regularChannels,
-    dmChannels,
+    sidebarOrder,
     activeChannelId,
     showPinsPanel,
     selectedAgentProfileId,
     terminalSessionId,
     activeThreadRootId,
+    page,
     closeThread,
+    drawerOpen,
   ]);
 
   const handleTyping = () => {
@@ -2098,7 +2121,7 @@ function Workspace() {
       const target = createGroupTarget;
       setCreateGroupTarget(null);
       setNewGroupName('');
-      if (target) {
+      if (target && target !== 'empty') {
         await handleSetChannelPlacement(target, { starred: false, groupId: data.group.id });
       }
     } finally {
@@ -2312,21 +2335,33 @@ function Workspace() {
     setMessageFocus(null);
     setNavigationError(null);
     setActiveChannelId(channelId);
-    if (options?.syncUrl !== false && channelId) {
-      const nextHash = `#channel=${encodeURIComponent(channelId)}`;
-      if (window.location.hash !== nextHash) {
-        const nextUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
-        window.history.pushState(null, '', nextUrl);
-      }
-    }
+    setSelectedAgentProfileId(null);
+    setShowPinsPanel(false);
+    setTerminalSessionId(null);
+    if (options?.syncUrl !== false) visit('messages', channelId);
   };
 
   const openMessage = (message: Message, openThread = false) => {
     setMobileNavOpen(false);
     setNavigationError(null);
+    setSelectedAgentProfileId(null);
+    setTerminalSessionId(null);
     setShowPinsPanel(false);
+    visit('messages', message.channelId, message.id);
     setJumpTarget({ message, sequence: ++jumpSequence.current, openThread });
     setActiveChannelId(message.channelId);
+  };
+
+  const openPage = (next: WorkspacePage) => {
+    setMobileNavOpen(false);
+    if (page === next && !selectedAgentProfileId && !terminalSessionId && !showPinsPanel) return;
+    setShowPinsPanel(false);
+    setSelectedAgentProfileId(null);
+    setTerminalSessionId(null);
+    setJumpTarget(null);
+    jumpSequence.current++;
+    setResolvingLink(false);
+    visit(next, activeChannelId);
   };
 
   const closePins = () => {
@@ -2714,7 +2749,9 @@ function Workspace() {
         prev.some((c) => c.id === data.channel.id) ? prev : [...prev, data.channel],
       );
       openChannel(data.channel.id);
+      return true;
     }
+    return false;
   };
 
   const changeChannelMember = async (
@@ -2796,10 +2833,31 @@ function Workspace() {
     }
   };
 
-  const toggleCreateChannelTarget = (target: string) => {
+  const sidebarChannelRow = (ch: Channel, sectionTitle: string) => {
+    const display = displayChannel(ch);
+    const keys = ch.kind === 'dm' ? ch.dmKey?.split('|').filter(key => key !== 'u:' + currentUserId) : undefined;
+    const peer = keys?.length === 1 ? participants.find(p => keys[0] === (p.role === 'agent' ? 'a:' : 'u:') + p.id) : undefined;
+    const icon = ch.kind === 'dm' && ch.dmKey === selfDmKey ? <ChatCircleIcon size={16} /> : ch.kind === 'dm'
+      ? <Avatar size="tiny" src={peer?.avatarUrl} alt="" fallback={display.topic || display.name} />
+      : ch.soloAgentId ? <ChatCircleIcon size={16} /> : undefined;
+    return <SidebarChannelRow key={ch.id} channel={display} icon={icon} selected={page === 'messages' && ch.id === activeChannelId}
+      currentUserId={currentUserId} sidebarGroups={sidebarGroups} sectionTitle={sectionTitle}
+      isWorking={workingChannelIds.has(ch.id)} onOpen={() => openChannel(ch.id)}
+      onToggleMute={muted => void handleToggleChannelMute(ch, muted)} onMarkRead={() => markChannelRead(ch.id, currentUserId, true)}
+      onMarkUnread={() => void handleMarkChannelUnread(ch)} onCopyLink={() => handleCopyChannelLink(ch)}
+      onSetPlacement={placement => void handleSetChannelPlacement(ch, placement)}
+      onRequestCreateGroup={() => { setCreateGroupTarget(ch); setNewGroupName(''); }}
+      onOpenSettings={() => openChannelSettings(ch)}
+      onRequestArchive={() => setChannelLifecycleDialog({ action: 'archive', channel: ch })}
+      onRequestUnarchive={() => void handleSetChannelArchived(ch, false)}
+      onRequestLeave={() => setChannelLifecycleDialog({ action: 'leave', channel: ch })}
+      onRequestDelete={() => setChannelLifecycleDialog({ action: 'delete', channel: ch })}
+      onCloseDm={() => void handleCloseDm(ch)} />;
+  };
+  const openChannelCreator = (target: string) => {
     setCreateChannelError(null);
     setNewChannelName('');
-    setCreatingChannelTarget((prev) => (prev === target ? null : target));
+    setCreatingChannelTarget(target);
   };
 
   const handleCreateChannel = async (targetGroupId?: string | null) => {
@@ -2819,21 +2877,20 @@ function Workspace() {
         return;
       }
       const data = (await res.json()) as { channel: Channel };
-      const createdChannel: Channel = {
-        ...data.channel,
-        ...(targetGroupId ? { groupId: targetGroupId, starred: false } : {}),
-      };
+      const starred = creatingChannelTarget === 'starred';
+      const createdChannel = data.channel;
       setChannels((prev) =>
         prev.some((c) => c.id === createdChannel.id)
           ? prev.map((c) => (c.id === createdChannel.id ? { ...c, ...createdChannel } : c))
           : [...prev, createdChannel],
       );
-      if (targetGroupId) {
+      if (targetGroupId || starred) {
         await handleSetChannelPlacement(createdChannel, {
-          starred: false,
-          groupId: targetGroupId,
+          starred,
+          groupId: targetGroupId ?? null,
         });
       }
+      sectionView.change(targetGroupId ? 'group:' + targetGroupId : starred ? 'starred' : 'channels', 'collapsed', false);
       openChannel(createdChannel.id);
       setNewChannelName('');
       setCreateChannelError(null);
@@ -2850,9 +2907,7 @@ function Workspace() {
     [messages],
   );
 
-  const detailPane = showActivityPanel
-    ? 'activity'
-    : showPinsPanel && activeChannel
+  const detailPane = showPinsPanel && activeChannel
       ? 'pins'
       : selectedAgentProfileId
         ? 'agent'
@@ -2922,25 +2977,24 @@ function Workspace() {
   };
 
   return (
-    <div className={workspaceStyles.shell} data-thread-visible={activeThreadRootId ? true : undefined}>
+    <div className={workspaceStyles.shell} data-thread-visible={page === 'messages' && activeThreadRootId ? true : undefined}>
       <header className={workspaceStyles.titleBar} data-tauri-drag-region={isTauriDesktop() ? 'deep' : undefined}>
-        <div className={workspaceStyles.mobileNavToggle}>
-          <IconButton
-            aria-label="Workspace navigation"
-            aria-expanded={mobileNavOpen}
-            aria-controls="workspace-navigation"
-            icon={mobileNavOpen ? <XIcon size={20} /> : <SidebarIcon size={20} />}
-            onClick={() => {
-              if (!mobileNavOpen) {
-                setShowActivityPanel(false);
-                setShowPinsPanel(false);
-                setSelectedAgentProfileId(null);
-                setTerminalSessionId(null);
-              }
-              setMobileNavOpen(!mobileNavOpen);
-            }}
-          />
-        </div>
+        <nav aria-label="Navigation history" className={workspaceStyles.history}>
+          {page !== 'agents' && (
+            <IconButton ref={navButton} data-highlight-expanded="false"
+              aria-label={isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar')}
+              aria-expanded={navigationVisible} aria-controls="workspace-navigation" icon={<SidebarIcon size={16} />}
+              onClick={() => {
+                if (isNarrow) setMobileNavOpen(!mobileNavOpen);
+                else {
+                  setSidebarOpen(!sidebarOpen);
+                  writeView(outboxScope, 'shell-sidebar-open', !sidebarOpen);
+                }
+              }} />
+          )}
+          <IconButton aria-label="Go back" title="Go back" disabled={!shellHistory.canGoBack} icon={<ArrowLeftIcon size={16} />} onClick={() => history.back()} />
+          <IconButton aria-label="Go forward" title="Go forward" disabled={!shellHistory.canGoForward} icon={<ArrowRightIcon size={16} />} onClick={() => history.forward()} />
+        </nav>
         <BuzzPageSearch
           serverHttp={SERVER_HTTP}
           activeChannelId={activeChannelId}
@@ -2954,536 +3008,106 @@ function Workspace() {
             else void handleOpenDm(participant);
           }}
         />
-        <div>
-          <NavigationItem
-            data-activity-nav="true"
-            label="Activity"
-            selected={showActivityPanel}
-            unread={totalUnreadCount > 0 && !showActivityPanel}
-            icon={<BellIcon size={16} aria-hidden="true" />}
-            trailing={
-              totalUnreadCount > 0 ? (
-                <CountBadge
-                  count={totalUnreadCount}
-                  label={`${totalUnreadCount} unread items`}
-                />
-              ) : undefined
-            }
-            onClick={() => {
-              setMobileNavOpen(false);
-              if (showActivityPanel) {
-                setShowActivityPanel(false);
-              } else {
-                setShowPinsPanel(false);
-                setSelectedAgentProfileId(null);
-                setTerminalSessionId(null);
-                setShowActivityPanel(true);
-              }
-            }}
-          />
-        </div>
       </header>
       <div className={workspaceStyles.workspace}>
+        <nav aria-label="Apps dock" className={workspaceStyles.dock}>
+          <div role="tablist" aria-label="Apps" aria-orientation="vertical" className={workspaceStyles.dockPages}
+            onKeyDown={event => {
+              if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === 'Home' ? 'messages' : event.key === 'End' ? 'agents' : page === 'agents' ? 'messages' : 'agents';
+              openPage(next);
+              event.currentTarget.querySelector<HTMLButtonElement>(`[data-app="${next}"]`)?.focus();
+            }}>
+            <button type="button" role="tab" data-app="messages" aria-label="Messages" title="Messages" aria-selected={page !== 'agents'} tabIndex={page === 'agents' ? -1 : 0}
+              onClick={() => openPage('messages')}><ChatsCircleIcon size={20} /></button>
+            <button type="button" role="tab" data-app="agents" aria-label="Agents" title="Agents" aria-selected={page === 'agents'} tabIndex={page === 'agents' ? 0 : -1}
+              onClick={() => openPage('agents')}><RobotIcon size={20} /></button>
+          </div>
+          <ProfileButton user={auth.user}
+            fallbackName={participants.find(p => p.id === currentUserId)?.name || 'Owner'}
+            fallbackAvatarUrl={participants.find(p => p.id === currentUserId)?.avatarUrl}
+            organizations={auth.organizations} activeOrg={auth.activeOrg}
+            colorMode={appearanceSnapshot.preference} onColorModeChange={mode => appearance.setMode(mode)}
+            onSwitchOrg={orgId => void auth.switchOrganization(orgId)}
+            onOpenCreateOrg={() => setShowCreateCommunity(true)} onOpenCommunityMembers={() => setShowCommunityMembers(true)}
+            onOpenProfileSettings={() => setShowProfileSettings(true)} onOpenSettings={() => setShowSettings(true)}
+            settingsTrigger={settingsButton} onSignOut={() => void auth.signOut()} />
+        </nav>
         <Panel as="div" joined>
-          <div className={workspaceStyles.columns} data-mobile-nav-open={mobileNavOpen}>
-            <ResizableSidebar id="workspace-navigation" scope="buzz-botmux-workspace">
-              <SidebarFrame
-                label="Workspace navigation"
-                footer={
-                  <ProfileButton
-                    user={auth.user}
-                    fallbackName={
-                      participants.find((p) => p.id === currentUserId)?.name || 'Owner'
-                    }
-                    fallbackAvatarUrl={
-                      participants.find((p) => p.id === currentUserId)?.avatarUrl
-                    }
-                    organizations={auth.organizations}
-                    activeOrg={auth.activeOrg}
-                    colorMode={appearanceSnapshot.preference}
-                    onColorModeChange={(mode) => appearance.setMode(mode)}
-                    onSwitchOrg={(orgId) => void auth.switchOrganization(orgId)}
-                    onOpenCreateOrg={() => setShowCreateCommunity(true)}
-                    onOpenCommunityMembers={() => setShowCommunityMembers(true)}
-                    onOpenProfileSettings={() => setShowProfileSettings(true)}
-                    onSignOut={() => void auth.signOut()}
-                  />
-                }
-                header={
-                  <div>
-                    <PanelHeader
-                      title="BubAI"
-                      icon={
-                        <img
-                          className={workspaceStyles.brandMark}
-                          src={bubaiLogoUrl}
-                          alt=""
-                          width={20}
-                          height={20}
-                        />
-                      }
-                      actions={
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <Badge tone={wsConnected ? 'success' : 'neutral'}>
-                            {wsConnected ? 'Live' : 'Offline'}
-                          </Badge>
-                          <IconButton
-                            ref={settingsButton}
-                            hint="familiar"
-                            size="sm"
-                            aria-label="Settings"
-                            aria-haspopup="dialog"
-                            title="Settings"
-                            icon={<GearIcon size={16} />}
-                            onClick={() => setShowSettings(true)}
-                          />
-                          <IconButton
-                            hint="familiar"
-                            size="sm"
-                            aria-label="Filter unread"
-                            aria-pressed={unreadOnly}
-                            title={unreadOnly ? 'Showing unread only (click to show all)' : 'Filter unread'}
-                            icon={
-                              unreadOnly ? (
-                                <NotificationFilledIcon size={16} />
-                              ) : (
-                                <NotificationIcon size={16} />
-                              )
-                            }
-                            onClick={() => setUnreadOnly((v) => !v)}
-                          />
-                        </div>
-                      }
-                    />
-                  </div>
-                }
-              >
-                  {starredChannels.length > 0 && (
-                    <NavigationSection label="Starred">
-                      {starredChannels.map((ch) => (
-                        <SidebarChannelRow
-                          key={ch.id}
-                          channel={displayChannel(ch)}
-                          selected={ch.id === activeChannelId}
-                          currentUserId={currentUserId}
-                          sidebarGroups={sidebarGroups}
-                          sectionTitle="Starred"
-                          isWorking={workingChannelIds.has(ch.id)}
-                          onOpen={() => openChannel(ch.id)}
-                          onToggleMute={(muted) => void handleToggleChannelMute(ch, muted)}
-                          onMarkRead={() => markChannelRead(ch.id, currentUserId, true)}
-                          onMarkUnread={() => void handleMarkChannelUnread(ch)}
-                          onCopyLink={() => handleCopyChannelLink(ch)}
-                          onSetPlacement={(p) => void handleSetChannelPlacement(ch, p)}
-                          onRequestCreateGroup={() => {
-                            setCreateGroupTarget(ch);
-                            setNewGroupName('');
-                          }}
-                          onOpenSettings={() => openChannelSettings(ch)}
-                          onRequestArchive={() =>
-                            setChannelLifecycleDialog({ action: 'archive', channel: ch })
-                          }
-                          onRequestUnarchive={() => void handleSetChannelArchived(ch, false)}
-                          onRequestLeave={() =>
-                            setChannelLifecycleDialog({ action: 'leave', channel: ch })
-                          }
-                          onRequestDelete={() =>
-                            setChannelLifecycleDialog({ action: 'delete', channel: ch })
-                          }
-                          onCloseDm={() => void handleCloseDm(ch)}
-                        />
-                      ))}
-                    </NavigationSection>
-                  )}
-
-                  {sidebarGroups.map((group) => {
-                    const groupItems = groupedChannelsById.get(group.id) || [];
-                    return (
-                      <NavigationSection
-                        key={group.id}
-                        label={group.name}
-                        action={
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                            <IconButton
-                              hint="familiar"
-                              size="sm"
-                              aria-label={`New channel in ${group.name}`}
-                              title={`New channel in ${group.name}`}
-                              icon={<PlusIcon size={16} />}
-                              onClick={() => toggleCreateChannelTarget(group.id)}
-                            />
-                            <MenuRoot>
-                              <MenuTrigger
-                                render={
-                                  <IconButton
-                                    hint="familiar"
-                                    size="sm"
-                                    aria-label={`More actions for ${group.name}`}
-                                    title={`More actions for ${group.name}`}
-                                    icon={<DotsThreeIcon size={16} aria-hidden="true" />}
-                                  />
-                                }
-                              />
-                              <MenuPopup side="bottom" align="end" size="compact">
-                                <MenuItem
-                                  onClick={() => {
-                                    setRenameGroupTarget(group);
-                                    setRenameGroupName(group.name);
-                                  }}
-                                >
-                                  <MenuIcon>
-                                    <PencilSimpleIcon size={14} />
-                                  </MenuIcon>
-                                  Rename section
-                                </MenuItem>
-                                <MenuSeparator />
-                                <MenuItem
-                                  tone="danger"
-                                  onClick={() => void handleDeleteSidebarGroup(group.id)}
-                                >
-                                  <MenuIcon>
-                                    <TrashIcon size={14} />
-                                  </MenuIcon>
-                                  Delete section
-                                </MenuItem>
-                              </MenuPopup>
-                            </MenuRoot>
-                          </div>
-                        }
-                      >
-                        {creatingChannelTarget === group.id && (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              void handleCreateChannel(group.id);
-                            }}
-                            style={{ padding: '4px 6px' }}
-                          >
-                            <Input
-                              value={newChannelName}
-                              disabled={creatingChannelPending}
-                              onChange={(e) => {
-                                setNewChannelName(e.target.value);
-                                if (createChannelError) setCreateChannelError(null);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Escape') {
-                                  e.preventDefault();
-                                  setCreatingChannelTarget(null);
-                                  setNewChannelName('');
-                                  setCreateChannelError(null);
-                                }
-                              }}
-                              placeholder="channel-name"
-                              autoFocus
-                            />
-                            {createChannelError && (
-                              <div
-                                className="text-caption"
-                                role="alert"
-                                style={{
-                                  color: 'var(--text-danger, #e5484d)',
-                                  marginTop: 4,
-                                  paddingLeft: 2,
-                                }}
-                              >
-                                {createChannelError}
-                              </div>
-                            )}
-                          </form>
-                        )}
-                        {groupItems.map((ch) => (
-                          <SidebarChannelRow
-                            key={ch.id}
-                            channel={displayChannel(ch)}
-                            selected={ch.id === activeChannelId}
-                            currentUserId={currentUserId}
-                            sidebarGroups={sidebarGroups}
-                            sectionTitle={group.name}
-                            isWorking={workingChannelIds.has(ch.id)}
-                            onOpen={() => openChannel(ch.id)}
-                            onToggleMute={(muted) => void handleToggleChannelMute(ch, muted)}
-                            onMarkRead={() => markChannelRead(ch.id, currentUserId, true)}
-                            onMarkUnread={() => void handleMarkChannelUnread(ch)}
-                            onCopyLink={() => handleCopyChannelLink(ch)}
-                            onSetPlacement={(p) => void handleSetChannelPlacement(ch, p)}
-                            onRequestCreateGroup={() => {
-                              setCreateGroupTarget(ch);
-                              setNewGroupName('');
-                            }}
-                            onOpenSettings={() => openChannelSettings(ch)}
-                            onRequestArchive={() =>
-                              setChannelLifecycleDialog({ action: 'archive', channel: ch })
-                            }
-                            onRequestUnarchive={() => void handleSetChannelArchived(ch, false)}
-                            onRequestLeave={() =>
-                              setChannelLifecycleDialog({ action: 'leave', channel: ch })
-                            }
-                            onRequestDelete={() =>
-                              setChannelLifecycleDialog({ action: 'delete', channel: ch })
-                            }
-                            onCloseDm={() => void handleCloseDm(ch)}
-                          />
-                        ))}
-                      </NavigationSection>
-                    );
-                  })}
-
-                  <NavigationSection
-                    label="Channels"
-                    action={
-                      <IconButton
-                        hint="familiar"
-                        size="sm"
-                        aria-label="New channel"
-                        icon={<PlusIcon size={16} />}
-                        onClick={() => toggleCreateChannelTarget('channels')}
-                      />
-                    }
-                  >
-                    {creatingChannelTarget === 'channels' && (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void handleCreateChannel(null);
-                        }}
-                        style={{ padding: '4px 6px' }}
-                      >
-                        <Input
-                          value={newChannelName}
-                          disabled={creatingChannelPending}
-                          onChange={(e) => {
-                            setNewChannelName(e.target.value);
-                            if (createChannelError) setCreateChannelError(null);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Escape') {
-                              e.preventDefault();
-                              setCreatingChannelTarget(null);
-                              setNewChannelName('');
-                              setCreateChannelError(null);
-                            }
-                          }}
-                          placeholder="channel-name"
-                          autoFocus
-                        />
-                        {createChannelError && (
-                          <div
-                            className="text-caption"
-                            role="alert"
-                            style={{
-                              color: 'var(--text-danger, #e5484d)',
-                              marginTop: 4,
-                              paddingLeft: 2,
-                            }}
-                          >
-                            {createChannelError}
-                          </div>
-                        )}
-                      </form>
-                    )}
-                    {regularChannels.map((ch) => (
-                      <SidebarChannelRow
-                        key={ch.id}
-                        channel={displayChannel(ch)}
-                        selected={ch.id === activeChannelId}
-                        currentUserId={currentUserId}
-                        sidebarGroups={sidebarGroups}
-                        sectionTitle="Channels"
-                        isWorking={workingChannelIds.has(ch.id)}
-                        onOpen={() => openChannel(ch.id)}
-                        onToggleMute={(muted) => void handleToggleChannelMute(ch, muted)}
-                        onMarkRead={() => markChannelRead(ch.id, currentUserId, true)}
-                        onMarkUnread={() => void handleMarkChannelUnread(ch)}
-                        onCopyLink={() => handleCopyChannelLink(ch)}
-                        onSetPlacement={(p) => void handleSetChannelPlacement(ch, p)}
-                        onRequestCreateGroup={() => {
-                          setCreateGroupTarget(ch);
-                          setNewGroupName('');
-                        }}
-                        onOpenSettings={() => openChannelSettings(ch)}
-                        onRequestArchive={() =>
-                          setChannelLifecycleDialog({ action: 'archive', channel: ch })
-                        }
-                        onRequestUnarchive={() => void handleSetChannelArchived(ch, false)}
-                        onRequestLeave={() =>
-                          setChannelLifecycleDialog({ action: 'leave', channel: ch })
-                        }
-                        onRequestDelete={() =>
-                          setChannelLifecycleDialog({ action: 'delete', channel: ch })
-                        }
-                        onCloseDm={() => void handleCloseDm(ch)}
-                      />
-                    ))}
-                    {archivedChannels.length > 0 && (
-                      <div style={{ padding: '4px 6px' }}>
-                        <Button
-                          variant="quiet"
-                          size="xs"
-                          onClick={() => setShowArchivedChannels((v) => !v)}
-                        >
-                          {showArchivedChannels
-                            ? `隐藏已归档频道 (${archivedChannels.length})`
-                            : `已归档频道 (${archivedChannels.length})`}
-                        </Button>
-                        {showArchivedChannels &&
-                          archivedChannels.map((ch) => (
-                            <SidebarChannelRow
-                              key={ch.id}
-                              channel={displayChannel(ch)}
-                              selected={ch.id === activeChannelId}
-                              currentUserId={currentUserId}
-                              sidebarGroups={sidebarGroups}
-                              sectionTitle="Archived"
-                              onOpen={() => openChannel(ch.id)}
-                              onToggleMute={(muted) => void handleToggleChannelMute(ch, muted)}
-                              onMarkRead={() => markChannelRead(ch.id, currentUserId, true)}
-                              onMarkUnread={() => void handleMarkChannelUnread(ch)}
-                              onCopyLink={() => handleCopyChannelLink(ch)}
-                              onSetPlacement={(p) => void handleSetChannelPlacement(ch, p)}
-                              onRequestCreateGroup={() => {
-                                setCreateGroupTarget(ch);
-                                setNewGroupName('');
-                              }}
-                              onOpenSettings={() => openChannelSettings(ch)}
-                              onRequestArchive={() =>
-                                setChannelLifecycleDialog({ action: 'archive', channel: ch })
-                              }
-                              onRequestUnarchive={() => void handleSetChannelArchived(ch, false)}
-                              onRequestLeave={() =>
-                                setChannelLifecycleDialog({ action: 'leave', channel: ch })
-                              }
-                              onRequestDelete={() =>
-                                setChannelLifecycleDialog({ action: 'delete', channel: ch })
-                              }
-                              onCloseDm={() => void handleCloseDm(ch)}
-                            />
-                          ))}
-                      </div>
-                    )}
-                  </NavigationSection>
-
-                  {dmChannels.length > 0 && (
-                    <NavigationSection label="Direct Messages">
-                      {dmChannels.map((dm) => (
-                        <SidebarChannelRow
-                          key={dm.id}
-                          channel={dm}
-                          selected={dm.id === activeChannelId}
-                          currentUserId={currentUserId}
-                          sidebarGroups={sidebarGroups}
-                          sectionTitle="Direct Messages"
-                          isWorking={workingChannelIds.has(dm.id)}
-                          onOpen={() => openChannel(dm.id)}
-                          onToggleMute={(muted) => void handleToggleChannelMute(dm, muted)}
-                          onMarkRead={() => markChannelRead(dm.id, currentUserId, true)}
-                          onMarkUnread={() => void handleMarkChannelUnread(dm)}
-                          onCopyLink={() => handleCopyChannelLink(dm)}
-                          onSetPlacement={(p) => void handleSetChannelPlacement(dm, p)}
-                          onRequestCreateGroup={() => {
-                            setCreateGroupTarget(dm);
-                            setNewGroupName('');
-                          }}
-                          onRequestArchive={() =>
-                            setChannelLifecycleDialog({ action: 'archive', channel: dm })
-                          }
-                          onRequestUnarchive={() => void handleSetChannelArchived(dm, false)}
-                          onRequestLeave={() =>
-                            setChannelLifecycleDialog({ action: 'leave', channel: dm })
-                          }
-                          onRequestDelete={() =>
-                            setChannelLifecycleDialog({ action: 'delete', channel: dm })
-                          }
-                          onCloseDm={() => void handleCloseDm(dm)}
-                        />
-                      ))}
-                    </NavigationSection>
-                  )}
-
-                <NavigationSection label="Agents">
-                  {activeAgents.map((agent) => {
-                    const activeSession = sessions.find((s) => s.larkAppId === agent.id);
-                    return (
-                      <NavigationItem
-                        key={agent.id}
-                        label={agent.name}
-                        selected={selectedAgentProfileId === agent.id}
-                        icon={
-                          <Avatar
-                            src={agent.avatarUrl}
-                            alt={agent.name}
-                            fallback={agent.name}
-                            size="tiny"
-                            shape="squircle"
-                            statusBadge={agent.status === 'online' ? 'online' : 'offline'}
-                          />
-                        }
-                        trailing={
-                          activeSession ? (
-                            <TerminalWindowIcon size={14} />
-                          ) : (
-                            <Badge>{agent.cliId || 'cli'}</Badge>
-                          )
-                        }
-                        onClick={() => openAgentProfile(agent.id)}
-                      />
-                    );
-                  })}
-                  {archivedAgents.length > 0 && (
-                    <>
-                      <NavigationItem
-                        label="已归档"
-                        icon={
-                          showArchivedAgents ? (
-                            <CaretDownIcon size={16} aria-hidden="true" />
-                          ) : (
-                            <CaretRightIcon size={16} aria-hidden="true" />
-                          )
-                        }
-                        trailing={
-                          <CountBadge
-                            count={archivedAgents.length}
-                            label={`${archivedAgents.length} 个`}
-                          />
-                        }
-                        aria-expanded={showArchivedAgents}
-                        aria-controls={archivedAgentsListId}
-                        onClick={() => setShowArchivedAgents((v) => !v)}
-                      />
-                      <div id={archivedAgentsListId} hidden={!showArchivedAgents}>
-                        {showArchivedAgents && archivedAgents.map((agent) => (
-                          <NavigationItem
-                            key={agent.id}
-                            label={agent.name}
-                            selected={selectedAgentProfileId === agent.id}
-                            inset
-                            icon={
-                              <Avatar
-                                src={agent.avatarUrl}
-                                alt={agent.name}
-                                fallback={agent.name}
-                                size="tiny"
-                                shape="squircle"
-                                statusBadge={agent.status === 'online' ? 'online' : 'offline'}
-                              />
-                            }
-                            trailing={<Badge tone="neutral">Archived</Badge>}
-                            onClick={() => openAgentProfile(agent.id)}
-                          />
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </NavigationSection>
+          <div className={workspaceStyles.columns} data-mobile-nav-open={drawerOpen}>
+            {page !== 'agents' && <div className={workspaceStyles.navigation} id="workspace-navigation" hidden={!navigationVisible}>
+            <ResizableSidebar scope={outboxScope}>
+              <SidebarFrame label="Workspace navigation"
+                header={<nav aria-label="Pages"><NavigationItem data-activity-nav="true" label="Activity"
+                  selected={showActivityPanel} icon={<BellIcon size={16} />}
+                  trailing={totalUnreadCount > 0 ? <CountBadge count={totalUnreadCount} label={`${totalUnreadCount} unread items`} /> : null}
+                  onClick={() => openPage('activity')} /></nav>}
+                footer={<SidebarNewOptions onNewChat={() => openSoloChat()} onNewChannel={() => openChannelCreator('channels')}
+                  onNewDm={() => setNewConversation('dm')} onNewWorkspace={() => setNewConversation('workspace')} />}>
+                {reconnecting && <div role="status" className={workspaceStyles.connection}>Reconnecting…</div>}
+                {conversationSections.map(({ key, title }) => {
+                  const group = key.startsWith('group:') ? sidebarGroups.find(g => 'group:' + g.id === key) : undefined;
+                  const soloSpace = key.startsWith('solo-workspace:') ? key.slice('solo-workspace:'.length) : undefined;
+                  const solo = key === 'solo' || !!soloSpace;
+                  const add = solo ? { label: soloSpace ? `New chat in ${title}` : 'New chat', run: () => openSoloChat(soloSpace) }
+                    : key === 'dms' ? { label: 'New message', run: () => setNewConversation('dm') }
+                    : { label: group ? `New channel in ${title}` : key === 'starred' ? 'New channel in Starred' : 'New channel',
+                        run: () => openChannelCreator(group?.id ?? key) };
+                  return <ConversationSection key={key} id={key} title={title} view={sectionView} add={add}
+                    icon={key === 'starred' ? <StarFilledIcon size={13} /> : (group || soloSpace) ? <FolderSimpleIcon size={14} /> : undefined}
+                    actions={group ? <>
+                      <MenuItem onClick={() => { setRenameGroupTarget(group); setRenameGroupName(group.name); }}>
+                        <MenuIcon><PencilSimpleIcon size={14} /></MenuIcon>Rename section
+                      </MenuItem>
+                      <MenuSeparator />
+                      <MenuItem tone="danger" onClick={() => void handleDeleteSidebarGroup(group.id)}>
+                        <MenuIcon><TrashIcon size={14} /></MenuIcon>Delete section
+                      </MenuItem>
+                    </> : key === 'channels' ? <MenuItem onClick={() => { setCreateGroupTarget('empty'); setNewGroupName(''); }}>
+                      <MenuIcon><FolderSimpleIcon size={14} /></MenuIcon>New section
+                    </MenuItem> : undefined}>
+                    {sectionRows.get(key)?.map(ch => sidebarChannelRow(ch, title))}
+                    {key === 'dms' && !selfDm && !sectionView.unreads.includes(key) && currentUserId &&
+                      <NavigationItem label="Notes to self" icon={<ChatCircleIcon size={16} />} onClick={() => {
+                        const me = participants.find(p => p.id === currentUserId && p.role === 'human');
+                        void handleOpenDm(me ?? { id: currentUserId, name: auth.user?.name || 'Notes to self', role: 'human', status: 'online' })
+                          .then(opened => { if (!opened) setNavigationError('Could not open Notes to self'); })
+                          .catch(() => setNavigationError('Could not open Notes to self'));
+                      }} />}
+                    {key === 'channels' && archivedChannels.length > 0 && <div>
+                      <Button variant="quiet" size="xs" onClick={() => setShowArchivedChannels(v => !v)}>
+                        {showArchivedChannels ? `隐藏已归档频道 (${archivedChannels.length})` : `已归档频道 (${archivedChannels.length})`}
+                      </Button>
+                      {showArchivedChannels && archivedChannels.map(ch => sidebarChannelRow(ch, 'Archived'))}
+                    </div>}
+                  </ConversationSection>;
+                })}
               </SidebarFrame>
             </ResizableSidebar>
-
-            <div className={workspaceStyles.conversationLayout}>
-              <main
-                className={workspaceStyles.conversation}
-                data-buzz-surface=""
-                data-overlay-boundary=""
-              >
+            </div>}
+            {drawerOpen && page !== 'agents' && <button type="button" aria-label="Dismiss navigation" className={workspaceStyles.scrim}
+              onClick={() => { setMobileNavOpen(false); navButton.current?.focus(); }} />}
+            <div className={workspaceStyles.conversationLayout} inert={drawerOpen && page !== 'agents'}>
+              <SoloDraftPage active={page === 'solo-draft'} start={soloStart} scope={outboxScope} organizationId={auth.activeOrganizationId}
+                directory={soloDirectory} close={() => shellHistory.canGoBack ? history.back() : visit('messages', activeChannelId)}
+                onCreated={(channel, reveal) => {
+                  setChannels(previous => [...previous.filter(ch => ch.id !== channel.id), {
+                    ...channel, lastReadAt: channel.lastReadAt ?? undefined, groupId: channel.groupId ?? undefined,
+                  }]);
+                  if (reveal) {
+                    sectionView.change(channel.soloWorkspaceId ? 'solo-workspace:' + channel.soloWorkspaceId : 'solo', 'collapsed', false);
+                    openChannel(channel.id);
+                  }
+                }} />
+              {page === 'solo-draft' ? null : page === 'agents' ? (
+                <AgentsPage agents={activeAgents} archived={archivedAgents} selected={selectedAgentProfileId} onSelect={openAgentProfile} />
+              ) : showActivityPanel ? (
+                <main className={workspaceStyles.conversation}>
+                  <ActivityPanel items={activityItems} loading={activityLoading} failed={activityFailed} onRefresh={() => setActivityRefresh(value => value + 1)}
+                    unreadOnly={activityUnreadOnly} onUnreadChange={setActivityUnreadOnly} onOpenMessage={openMessage} />
+                </main>
+              ) : <main className={workspaceStyles.conversation} data-buzz-surface="" data-overlay-boundary="">
                 <PanelHeader
                   title={activeChannel ? (
                     <ChannelHeaderIdentity
@@ -3570,7 +3194,7 @@ function Workspace() {
                         onToggle={() => {
                           if (showPinsPanel) closePins();
                           else {
-                            setShowActivityPanel(false);
+
                             setSelectedAgentProfileId(null);
                             setTerminalSessionId(null);
                             setShowPinsPanel(true);
@@ -3739,7 +3363,7 @@ function Workspace() {
                       firstUnreadMessageId: unreadDivider?.channelId === activeChannelId ? unreadDivider.firstUnreadMessageId : null,
                       hasHistoryPage: timeline.hasPage,
                       gapBeforeId: timeline.gapBeforeId,
-                      readTrackingEnabled: sidebarReady && !timeline.restored && !jumpTarget && !resolvingLink,
+                      readTrackingEnabled: !drawerOpen && sidebarReady && !timeline.restored && !jumpTarget && !resolvingLink,
                       onRetryHistory: () => void channelHistory.refresh(readPageFor(activeChannelId)),
                       onVisibleMessages: handleVisibleMessages,
                     }}
@@ -3806,7 +3430,7 @@ function Workspace() {
                     onUnarchiveChannel={(channel) => void handleSetChannelArchived(channel, false)}
                   />
                 </ComposerScopeProvider>
-              </main>
+              </main>}
 
               {detailPane && (
                 <div
@@ -3814,19 +3438,6 @@ function Workspace() {
                   data-pane={detailPane}
                   data-expanded={detailPane === 'terminal' && terminalExpanded ? 'true' : undefined}
                 >
-                  {showActivityPanel && (
-                    <ActivityPanel
-                      items={activityItems}
-                      loading={activityLoading}
-                      onRefresh={() => void loadActivity()}
-                      onClose={() => setShowActivityPanel(false)}
-                      onOpenMessage={(msg) => {
-                        setShowActivityPanel(false);
-                        openMessage(msg);
-                      }}
-                    />
-                  )}
-
                   {showPinsPanel && activeChannel && (
                     <ChannelPinsPanel
                       key={activeChannelId}
@@ -3955,7 +3566,7 @@ function Workspace() {
           if (!channel) throw new Error('Could not open direct conversation');
           setChannels(current => current.some(c => c.id === channel.id)
             ? current.map(c => c.id === channel.id ? { ...c, ...channel } : c) : [...current, channel]);
-          setActiveChannelId(channel.id);
+          openChannel(channel.id);
           return false;
         }} />}
       {activeChannel && (
@@ -4138,11 +3749,27 @@ function Workspace() {
         />
       )}
 
+      {newConversation && <NewConversation key={newConversation} mode={newConversation} organizationId={auth.activeOrganizationId}
+        participants={participants} currentUserId={currentUserId} onClose={() => setNewConversation(null)}
+        openDm={handleOpenDm} onWorkspace={soloDirectory.addWorkspace} />}
+      {creatingChannelTarget && <Dialog open size="compact" title="New channel" preventClose={creatingChannelPending}
+        onOpenChange={open => { if (!open) setCreatingChannelTarget(null); }}
+        actions={<Button type="submit" form="sidebar-create-channel" variant="primary" disabled={!newChannelName.trim()}
+          loading={creatingChannelPending}>Create channel</Button>}>
+        <form id="sidebar-create-channel" onSubmit={event => {
+          event.preventDefault();
+          void handleCreateChannel(['channels', 'starred'].includes(creatingChannelTarget) ? null : creatingChannelTarget);
+        }}>
+          <Input aria-label="Channel name" placeholder="channel-name" value={newChannelName} disabled={creatingChannelPending}
+            onChange={e => { setNewChannelName(e.target.value); setCreateChannelError(null); }} autoFocus />
+          {createChannelError && <p role="alert">{createChannelError}</p>}
+        </form>
+      </Dialog>}
       {/* Create Custom Sidebar Section Dialog */}
       {createGroupTarget && (
         <AlertDialog
           title="Create sidebar section"
-          description={`新建自定义分组并将「${createGroupTarget.kind === 'dm' ? createGroupTarget.topic || createGroupTarget.name : `#${createGroupTarget.name}`}」移动到该分组。`}
+          description={createGroupTarget === 'empty' ? 'Group conversations in your sidebar.' : `新建自定义分组并将「${createGroupTarget.kind === 'dm' ? createGroupTarget.topic || createGroupTarget.name : `#${createGroupTarget.name}`}」移动到该分组。`}
           pending={creatingGroupPending}
           onClose={() => {
             setCreateGroupTarget(null);
@@ -4168,7 +3795,7 @@ function Workspace() {
                 disabled={!newGroupName.trim()}
                 onClick={() => void handleCreateSidebarGroup()}
               >
-                Create &amp; Move
+                {createGroupTarget === 'empty' ? 'Create section' : 'Create & Move'}
               </Button>
             </div>
           }

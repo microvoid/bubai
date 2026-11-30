@@ -305,7 +305,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                 {deviceRouteActive
                   ? '请先登录，随后即可批准终端设备授权'
                   : inviteId
-                    ? '请先登录，随后即可接受 Community 邀请'
+                    ? '登录后即可接受工作区邀请'
                     : authFormMode === 'password'
                       ? '使用邮箱和密码登录或注册账号'
                       : '输入邮箱获取 6 位一次性验证码，快速进入工作空间'}

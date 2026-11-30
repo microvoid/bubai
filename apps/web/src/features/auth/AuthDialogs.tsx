@@ -452,7 +452,7 @@ export function CommunityMembersDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`${activeOrg?.name || 'Community'} · 成员与邀请`}
+      title={`${activeOrg?.name || '工作区'} · 成员与邀请`}
       size="default"
     >
       <div className={styles.form} data-community-members-dialog="">
@@ -647,7 +647,7 @@ export function CreateCommunityDialog({
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      setError('请输入 Community 名称');
+      setError('请输入工作区名称');
       return;
     }
     setBusy(true);
@@ -673,10 +673,10 @@ export function CreateCommunityDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="新建 Community" size="compact">
+    <Dialog open={open} onOpenChange={onOpenChange} title="新建工作区" size="compact">
       <form className={styles.form} onSubmit={(e) => void handleSubmit(e)}>
         <label className={styles.field}>
-          <span className={styles.fieldLabel}>Community 名称</span>
+          <span className={styles.fieldLabel}>工作区名称</span>
           <Input
             type="text"
             value={name}

@@ -108,6 +108,24 @@ describe('CLI terminal formatters', () => {
     expect(wrapped).toContain('Wrapped agent saved: Media');
     expect(wrapped).toContain('5000ms');
 
+    const hydratedWrap = formatAgentWrap({
+      externalId: 'direct-codex-dreamina',
+      cliId: 'codex',
+      executable: '/usr/local/bin/codex',
+      name: '即梦',
+      workingDir: '/tmp/dreamina',
+      permissionMode: 'full-access',
+      timeoutMs: 1500000,
+      hydration: {
+        bin: '/usr/local/bin/dreamina-canvas',
+        skills: ['/tmp/SKILL.md'],
+      },
+    });
+    expect(hydratedWrap).toContain('Wrapped agent saved: 即梦');
+    expect(hydratedWrap).toContain('codex');
+    expect(hydratedWrap).toContain('/usr/local/bin/dreamina-canvas');
+    expect(hydratedWrap).toContain('1500000ms');
+
     const added = formatAddedAgents([
       {
         externalId: 'direct-codex-1',

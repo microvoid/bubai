@@ -1,0 +1,65 @@
+appId: com.bubai.app.dev
+---
+- runFlow: ../../../tests/native/open-workspace.yaml
+- tapOn:
+    id: channel-row-native-discussion
+- assertVisible: ".*Native review.*"
+# Send a rich message containing a #channel token pill and a Markdown table
+- tapOn:
+    id: message-input
+- eraseText
+- evalScript: ${output.richTag = 'RichMsg-' + Date.now()}
+- inputText: "${output.richTag} check #native-discussion\n| ColA | ColB | ColC |\n| --- | --- | --- |\n| Alpha | Beta | Gamma |"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn:
+    id: send-message
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 50%,40%
+          end: 50%,75%
+          duration: 350
+- assertVisible: ".*${output.richTag}.*"
+- assertVisible: ".*#native-discussion.*"
+- assertVisible: ".*Gamma.*"
+# Long-press to open BuzzBottomSheet action menu, edit message, verify edited marker
+- longPressOn: ".*${output.richTag}.*"
+- assertVisible:
+    id: message-action-edit
+- tapOn:
+    id: message-action-edit
+- tapOn:
+    id: message-input
+    point: "98%,90%"
+- eraseText
+- evalScript: ${output.editedTag = 'EditedRich-' + Date.now()}
+- inputText: "${output.editedTag} in #native-discussion"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn:
+    id: send-message
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 50%,40%
+          end: 50%,75%
+          duration: 350
+- assertVisible: ".*${output.editedTag}.*"
+- assertVisible: ".*已编辑.*"
+# Clean up the test message via BuzzBottomSheet delete action
+- longPressOn: ".*${output.editedTag}.*"
+- tapOn:
+    id: message-action-delete
+- tapOn: "删除"
+- assertNotVisible: ".*${output.editedTag}.*"

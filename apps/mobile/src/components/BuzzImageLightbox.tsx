@@ -2,35 +2,57 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  FlatList,
   Image,
   Modal,
   PanResponder,
   Pressable,
   StyleSheet,
+  Text,
   View,
   type ImageSourcePropType,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BUZZ_EASING, BUZZ_MOTION, shouldDismissSheet, useReduceMotion } from '../theme/motion';
 
 interface BuzzImageLightboxProps {
-  source: ImageSourcePropType | null;
+  /** Single image convenience prop (kept for backward compatibility). */
+  source?: ImageSourcePropType | null;
+  /** Multi-image gallery items for horizontal paging. */
+  items?: ImageSourcePropType[] | null;
+  /** Initial page index when rendering `items`. */
+  initialIndex?: number;
   onClose: () => void;
 }
 
-export function BuzzImageLightbox({ source, onClose }: BuzzImageLightboxProps) {
+export function BuzzImageLightbox({
+  source,
+  items,
+  initialIndex = 0,
+  onClose,
+}: BuzzImageLightboxProps) {
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
-  const [cachedSource, setCachedSource] = useState<ImageSourcePropType | null>(source);
+
+  const resolvedItems = useMemo<ImageSourcePropType[]>(() => {
+    if (items && items.length > 0) return items;
+    if (source) return [source];
+    return [];
+  }, [items, source]);
+
+  const [cachedItems, setCachedItems] = useState<ImageSourcePropType[]>(resolvedItems);
+  const [activeIndex, setActiveIndex] = useState(initialIndex);
   const progress = useRef(new Animated.Value(0)).current;
   const dragY = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  const visible = Boolean(source);
+  const visible = resolvedItems.length > 0;
 
   const animateIn = useCallback(() => {
     closingRef.current = false;
@@ -56,7 +78,7 @@ export function BuzzImageLightbox({ source, onClose }: BuzzImageLightboxProps) {
       if (reduceMotion) {
         progress.setValue(0);
         dragY.setValue(0);
-        setCachedSource(null);
+        setCachedItems([]);
         if (notify) onCloseRef.current();
         return;
       }
@@ -74,7 +96,7 @@ export function BuzzImageLightbox({ source, onClose }: BuzzImageLightboxProps) {
           useNativeDriver: true,
         }),
       ]).start(() => {
-        setCachedSource(null);
+        setCachedItems([]);
         if (notify) onCloseRef.current();
       });
     },
@@ -82,19 +104,21 @@ export function BuzzImageLightbox({ source, onClose }: BuzzImageLightboxProps) {
   );
 
   useEffect(() => {
-    if (source) {
-      setCachedSource(source);
+    if (resolvedItems.length > 0) {
+      setCachedItems(resolvedItems);
+      setActiveIndex(Math.max(0, Math.min(initialIndex, resolvedItems.length - 1)));
       animateIn();
-    } else if (cachedSource) {
+    } else if (cachedItems.length > 0) {
       animateOut(false);
     }
-  }, [source, cachedSource, animateIn, animateOut]);
+  }, [resolvedItems, initialIndex, cachedItems.length, animateIn, animateOut]);
 
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 10 && Math.abs(g.dy) > Math.abs(g.dx),
+        onMoveShouldSetPanResponder: (_, g) =>
+          Math.abs(g.dy) > 12 && Math.abs(g.dy) > Math.abs(g.dx) * 1.4,
         onPanResponderMove: (_, g) => {
           dragY.setValue(g.dy);
         },
@@ -129,7 +153,16 @@ export function BuzzImageLightbox({ source, onClose }: BuzzImageLightboxProps) {
     [animateOut, dragY, windowHeight],
   );
 
-  if (!cachedSource && !visible) return null;
+  const handleMomentumScrollEnd = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (windowWidth <= 0) return;
+      const nextIndex = Math.round(event.nativeEvent.contentOffset.x / windowWidth);
+      setActiveIndex(Math.max(0, Math.min(nextIndex, cachedItems.length - 1)));
+    },
+    [cachedItems.length, windowWidth],
+  );
+
+  if (!cachedItems.length && !visible) return null;
 
   const scale = progress.interpolate({
     inputRange: [0, 1],
@@ -143,10 +176,11 @@ export function BuzzImageLightbox({ source, onClose }: BuzzImageLightboxProps) {
   });
 
   const backdropOpacity = Animated.multiply(progress, dragFade);
+  const clampedInitial = Math.max(0, Math.min(initialIndex, Math.max(0, cachedItems.length - 1)));
 
   return (
     <Modal
-      visible={Boolean(cachedSource)}
+      visible={cachedItems.length > 0}
       transparent
       statusBarTranslucent
       navigationBarTranslucent
@@ -164,6 +198,17 @@ export function BuzzImageLightbox({ source, onClose }: BuzzImageLightboxProps) {
           style={StyleSheet.absoluteFill}
           onPress={() => animateOut(true)}
         />
+        {cachedItems.length > 1 && (
+          <Animated.View
+            pointerEvents="none"
+            testID="lightbox-counter"
+            style={[styles.counterPill, { top: insets.top + 14, opacity: progress }]}
+          >
+            <Text style={styles.counterText}>
+              {activeIndex + 1} / {cachedItems.length}
+            </Text>
+          </Animated.View>
+        )}
         <Animated.View style={[styles.closeWrap, { top: insets.top + 12, opacity: progress }]}>
           <Pressable
             accessibilityRole="button"
@@ -174,20 +219,42 @@ export function BuzzImageLightbox({ source, onClose }: BuzzImageLightboxProps) {
             <Ionicons name="close" size={22} color="#fff" />
           </Pressable>
         </Animated.View>
-        {cachedSource && (
-          <Animated.View
-            {...panResponder.panHandlers}
-            style={[
-              styles.imageWrap,
-              {
-                opacity: progress,
-                transform: [{ translateY: dragY }, { scale }],
-              },
-            ]}
-          >
-            <Image source={cachedSource} style={styles.fullImage} resizeMode="contain" />
-          </Animated.View>
-        )}
+        <Animated.View
+          {...panResponder.panHandlers}
+          style={[
+            styles.galleryWrap,
+            {
+              opacity: progress,
+              transform: [{ translateY: dragY }, { scale }],
+            },
+          ]}
+        >
+          {cachedItems.length === 1 ? (
+            <View style={[styles.slide, { width: windowWidth }]}>
+              <Image source={cachedItems[0]} style={styles.fullImage} resizeMode="contain" />
+            </View>
+          ) : (
+            <FlatList
+              data={cachedItems}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              initialScrollIndex={clampedInitial}
+              getItemLayout={(_, index) => ({
+                length: windowWidth,
+                offset: windowWidth * index,
+                index,
+              })}
+              onMomentumScrollEnd={handleMomentumScrollEnd}
+              keyExtractor={(_, idx) => String(idx)}
+              renderItem={({ item }) => (
+                <View style={[styles.slide, { width: windowWidth }]}>
+                  <Image source={item} style={styles.fullImage} resizeMode="contain" />
+                </View>
+              )}
+            />
+          )}
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -202,6 +269,20 @@ const styles = StyleSheet.create({
   backdrop: {
     backgroundColor: 'rgba(0,0,0,0.94)',
   },
+  counterPill: {
+    position: 'absolute',
+    alignSelf: 'center',
+    zIndex: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  counterText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
   closeWrap: {
     position: 'absolute',
     right: 16,
@@ -215,11 +296,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  imageWrap: {
-    width: '94%',
+  galleryWrap: {
+    width: '100%',
     height: '82%',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  slide: {
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
   },
   fullImage: {
     width: '100%',

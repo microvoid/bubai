@@ -2,6 +2,7 @@ import { groupDmLabel } from '@buzz-botmux/chat-client';
 import { useTimeline } from '@/store/localTimeline';
 import { coalescedRefresh } from '@/store/coalescedRefresh';
 import { attachmentSource } from '@/services/attachments';
+import { findFirstUnreadIndex, shouldShowJumpToLatest } from '@/services/timelineHelpers';
 import { ConversationHeader } from '@/components/ConversationHeader';
 import { useMessageActions, useMessageScroll } from '@/store/useMessageActions';
 import type {
@@ -17,6 +18,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -24,6 +26,10 @@ import {
   StyleSheet,
   Text,
   View,
+  type ImageSourcePropType,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ViewToken,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzComposer } from '@/components/BuzzComposer';
@@ -101,7 +107,74 @@ export default function ChannelScreen() {
   const {draft, setDraft, editing: editingMessage, startEdit, cancelEdit, uploading, retry, send: handleSend, attach: handlePickAttachment, react: handleToggleReaction} =
     useMessageActions(channelId, null, setMessages, snapshot, (id, changes) => setMessages(prev => prev.map(m => m.id === id ? {...m, ...changes} : m)));
   const [actionMessage, setActionMessage] = useState<ChatMessage | null>(null);
-  const [previewAttachment, setPreviewAttachment] = useState<MessageAttachment | null>(null);
+  const [previewGallery, setPreviewGallery] = useState<{
+    sources: ImageSourcePropType[];
+    index: number;
+  } | null>(null);
+
+  const initialUnreadRef = useRef<{ channelId: string; count: number }>({
+    channelId: '',
+    count: 0,
+  });
+  if (initialUnreadRef.current.channelId !== channelId) {
+    initialUnreadRef.current = {
+      channelId,
+      count: channel?.unreadCount ?? 0,
+    };
+  }
+
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  const showJumpToLatestRef = useRef(false);
+  const [stickyDate, setStickyDate] = useState<string | null>(null);
+  const stickyOpacity = useRef(new Animated.Value(0)).current;
+  const stickyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showStickyDate = useCallback(
+    (label: string) => {
+      setStickyDate(label);
+      Animated.timing(stickyOpacity, {
+        toValue: 1,
+        duration: 140,
+        useNativeDriver: true,
+      }).start();
+      if (stickyTimerRef.current) clearTimeout(stickyTimerRef.current);
+      stickyTimerRef.current = setTimeout(() => {
+        Animated.timing(stickyOpacity, {
+          toValue: 0,
+          duration: 240,
+          useNativeDriver: true,
+        }).start();
+      }, 1200);
+    },
+    [stickyOpacity],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (stickyTimerRef.current) clearTimeout(stickyTimerRef.current);
+    };
+  }, []);
+
+  const handleListScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const next = shouldShowJumpToLatest(event.nativeEvent.contentOffset.y);
+      showJumpToLatestRef.current = next;
+      setShowJumpToLatest(next);
+    },
+    [],
+  );
+
+  const onViewableItemsRef = useRef(
+    (info: { viewableItems: ViewToken<ChatMessage>[]; changed: ViewToken<ChatMessage>[] }) => {
+      scrollRef.current.onViewableItemsChanged(info);
+      const topMost = info.viewableItems[info.viewableItems.length - 1]?.item;
+      if (topMost && showJumpToLatestRef.current) {
+        showStickyDateRef.current(formatDayLabel(topMost.createdAt));
+      }
+    },
+  );
+  const showStickyDateRef = useRef(showStickyDate);
+  showStickyDateRef.current = showStickyDate;
 
   const loadInitial = useCallback(async () => {
     if (!client || !channelId) return;
@@ -230,6 +303,17 @@ export default function ChannelScreen() {
   // Inverted list data: newest at index 0
   const invertedMessages = useMemo(() => [...messages].reverse(), [messages]);
   const scroll = useMessageScroll(invertedMessages, messageId);
+  const scrollRef = useRef(scroll);
+  scrollRef.current = scroll;
+  const jumpToLatest = useCallback(() => {
+    scrollRef.current.ref.current?.scrollToOffset({ offset: 0, animated: true });
+    showJumpToLatestRef.current = false;
+    setShowJumpToLatest(false);
+  }, []);
+  const firstUnreadIndex = useMemo(
+    () => findFirstUnreadIndex(invertedMessages.length, initialUnreadRef.current.count),
+    [invertedMessages.length],
+  );
 
   const soloAgent = channel?.soloAgentId ? participantMap.get(channel.soloAgentId) : undefined;
   const pair = useMemo(() => conversationPair(channel), [channel]);
@@ -260,82 +344,141 @@ export default function ChannelScreen() {
             <ActivityIndicator color={colors.onSurfaceVariant} />
           </View>
         ) : (
-          <FlatList
-            {...scroll}
-            inverted
-
-            data={invertedMessages}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={styles.listContent}
-            keyboardDismissMode="interactive"
-            keyboardShouldPersistTaps="handled"
-            onEndReached={() => void loadOlder()}
-            onEndReachedThreshold={0.2}
-            ListFooterComponent={
-              loadingOlder ? (
-                <View style={{ paddingVertical: 12 }}>
-                  <ActivityIndicator size="small" color={colors.onSurfaceVariant} />
-                </View>
-              ) : null
-            }
-            ListEmptyComponent={
-              <View style={styles.emptyState}>
-                <Ionicons name={groupTitle ? 'people-outline' : 'sparkles-outline'} size={28} color={colors.onSurfaceVariant} />
-                <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
-                  {title}
-                </Text>
-                <Text
+          <View style={{ flex: 1 }}>
+            {stickyDate && (
+              <Animated.View
+                pointerEvents="none"
+                testID="sticky-date-pill"
+                style={[
+                  styles.stickyDateWrap,
+                  { opacity: stickyOpacity },
+                ]}
+              >
+                <View
                   style={[
-                    buzzTypography.bodySmall,
-                    { color: colors.onSurfaceVariant, textAlign: 'center' },
+                    styles.stickyDatePill,
+                    {
+                      backgroundColor: colors.surfaceContainerHigh,
+                      borderColor: colors.outline,
+                    },
                   ]}
                 >
-                  {channel?.kind === 'dm'
-                    ? dmPeer?.role === 'agent' ? '可直接给智能体发消息。' : '发送第一条消息。'
-                    : '输入 @ 提及 Agent 开始协作对话。'}
-                </Text>
-              </View>
-            }
-            renderItem={({ item, index }) => {
-              // In inverted list, chronological previous is index + 1, next is index - 1
-              const chronoPrev = invertedMessages[index + 1];
-              const chronoNext = invertedMessages[index - 1];
-              const stackPrevious = messagesStack(chronoPrev, item);
-              const stackNext = messagesStack(item, chronoNext);
-              const showDayDivider =
-                !chronoPrev || formatDayLabel(chronoPrev.createdAt) !== formatDayLabel(item.createdAt);
+                  <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant, fontWeight: '600' }]}>
+                    {stickyDate}
+                  </Text>
+                </View>
+              </Animated.View>
+            )}
+            <FlatList
+              {...scroll}
+              onViewableItemsChanged={onViewableItemsRef.current}
+              onScroll={handleListScroll}
+              scrollEventThrottle={32}
+              inverted
 
-              return (
-                <BuzzMessageBubble
-                  message={item}
-                  onRetry={readOnly ? undefined : retry}
-                  sender={participantMap.get(item.senderId)}
-                  currentUserId={currentUserId}
-                  serverBaseUrl={serverUrl || ''}
-                  hideSender={!!pair?.has(currentUserId) && pair.has(item.senderId)}
-                  stackPrevious={stackPrevious}
-                  stackNext={stackNext}
-                  showDayDivider={showDayDivider}
-                  onLongPress={msg => { if (!readOnly) setActionMessage(msg); }}
-                  onToggleReaction={(mid, emoji) => { if (!readOnly) void handleToggleReaction(mid, emoji); }}
-                  onOpenThread={readOnly ? undefined : (msg) =>
-                    router.push(`/thread/${encodeURIComponent(channelId)}/${encodeURIComponent(msg.id)}`)
-                  }
-                  onOpenImage={setPreviewAttachment}
-                  onOpenAgentProfile={(aid) =>
-                    router.push(
-                      `/agent/${encodeURIComponent(aid)}?channelId=${encodeURIComponent(channelId)}`,
-                    )
-                  }
-                  onOpenTerminal={(sid) =>
-                    router.push(
-                      `/terminal/${encodeURIComponent(sid)}?agentId=${encodeURIComponent(item.senderId)}`,
-                    )
-                  }
-                />
-              );
-            }}
-          />
+              data={invertedMessages}
+              keyExtractor={(item) => item.id}
+              contentContainerStyle={styles.listContent}
+              keyboardDismissMode="interactive"
+              keyboardShouldPersistTaps="handled"
+              onEndReached={() => void loadOlder()}
+              onEndReachedThreshold={0.2}
+              ListFooterComponent={
+                loadingOlder ? (
+                  <View style={{ paddingVertical: 12 }}>
+                    <ActivityIndicator size="small" color={colors.onSurfaceVariant} />
+                  </View>
+                ) : null
+              }
+              ListEmptyComponent={
+                <View style={styles.emptyState}>
+                  <Ionicons name={groupTitle ? 'people-outline' : 'sparkles-outline'} size={28} color={colors.onSurfaceVariant} />
+                  <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
+                    {title}
+                  </Text>
+                  <Text
+                    style={[
+                      buzzTypography.bodySmall,
+                      { color: colors.onSurfaceVariant, textAlign: 'center' },
+                    ]}
+                  >
+                    {channel?.kind === 'dm'
+                      ? dmPeer?.role === 'agent' ? '可直接给智能体发消息。' : '发送第一条消息。'
+                      : '输入 @ 提及 Agent 开始协作对话。'}
+                  </Text>
+                </View>
+              }
+              renderItem={({ item, index }) => {
+                // In inverted list, chronological previous is index + 1, next is index - 1
+                const chronoPrev = invertedMessages[index + 1];
+                const chronoNext = invertedMessages[index - 1];
+                const stackPrevious = messagesStack(chronoPrev, item);
+                const stackNext = messagesStack(item, chronoNext);
+                const showDayDivider =
+                  !chronoPrev || formatDayLabel(chronoPrev.createdAt) !== formatDayLabel(item.createdAt);
+
+                return (
+                  <BuzzMessageBubble
+                    message={item}
+                    onRetry={readOnly ? undefined : retry}
+                    sender={participantMap.get(item.senderId)}
+                    currentUserId={currentUserId}
+                    serverBaseUrl={serverUrl || ''}
+                    hideSender={!!pair?.has(currentUserId) && pair.has(item.senderId)}
+                    stackPrevious={stackPrevious}
+                    stackNext={stackNext}
+                    showDayDivider={showDayDivider}
+                    showUnreadDivider={firstUnreadIndex >= 0 && index === firstUnreadIndex}
+                    onLongPress={msg => { if (!readOnly) setActionMessage(msg); }}
+                    onToggleReaction={(mid, emoji) => { if (!readOnly) void handleToggleReaction(mid, emoji); }}
+                    onOpenThread={readOnly ? undefined : (msg) =>
+                      router.push(`/thread/${encodeURIComponent(channelId)}/${encodeURIComponent(msg.id)}`)
+                    }
+                    onOpenImage={(att) =>
+                      setPreviewGallery({
+                        sources: [attachmentSource(serverUrl!, att.url, authToken)],
+                        index: 0,
+                      })
+                    }
+                    onOpenGallery={(sources, idx) => setPreviewGallery({ sources, index: idx })}
+                    onOpenChannel={(targetChannelId) => {
+                      if (targetChannelId !== channelId) {
+                        router.push(`/channel/${encodeURIComponent(targetChannelId)}`);
+                      }
+                    }}
+                    onOpenAgentProfile={(aid) =>
+                      router.push(
+                        `/agent/${encodeURIComponent(aid)}?channelId=${encodeURIComponent(channelId)}`,
+                      )
+                    }
+                    onOpenTerminal={(sid) =>
+                      router.push(
+                        `/terminal/${encodeURIComponent(sid)}?agentId=${encodeURIComponent(item.senderId)}`,
+                      )
+                    }
+                  />
+                );
+              }}
+            />
+            {showJumpToLatest && (
+              <Pressable
+                testID="jump-to-latest"
+                accessibilityRole="button"
+                accessibilityLabel="回到最新消息"
+                onPress={jumpToLatest}
+                style={({ pressed }) => [
+                  styles.jumpToLatestBtn,
+                  {
+                    backgroundColor: colors.surfaceContainerHigh,
+                    borderColor: colors.outline,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="chevron-down" size={20} color={colors.onSurface} />
+              </Pressable>
+            )}
+          </View>
         )}
 
         {readOnly ? (
@@ -384,10 +527,11 @@ export default function ChannelScreen() {
         onDelete={handleDelete}
       />
 
-      {/* Full-Screen Image Preview */}
+      {/* Full-Screen Image Gallery Lightbox */}
       <BuzzImageLightbox
-        source={previewAttachment ? attachmentSource(serverUrl!, previewAttachment.url, authToken) : null}
-        onClose={() => setPreviewAttachment(null)}
+        items={previewGallery?.sources ?? null}
+        initialIndex={previewGallery?.index ?? 0}
+        onClose={() => setPreviewGallery(null)}
       />
     </View>
   );
@@ -412,14 +556,39 @@ const styles = StyleSheet.create({
     paddingVertical: 80,
     gap: 8,
   },
-  imageModal: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.92)',
+  stickyDateWrap: {
+    position: 'absolute',
+    top: 10,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 10,
+  },
+  stickyDatePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
+  jumpToLatestBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 14,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  fullImage: {
-    width: '94%',
-    height: '80%',
+    shadowColor: '#000',
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
 });

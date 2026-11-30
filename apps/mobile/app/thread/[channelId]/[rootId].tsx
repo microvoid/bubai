@@ -171,6 +171,14 @@ export default function ThreadScreen() {
                   showDayDivider={index === 0 || formatDayLabel(allItems[index - 1].createdAt) !== formatDayLabel(item.createdAt)}
                   rootActions={item.id === rootId}
                   inThread
+                  onOpenChannel={(targetChannelId) =>
+                    router.push(`/channel/${encodeURIComponent(targetChannelId)}`)
+                  }
+                  onOpenAgentProfile={(aid) =>
+                    router.push(
+                      `/agent/${encodeURIComponent(aid)}?channelId=${encodeURIComponent(channelId)}`,
+                    )
+                  }
                   onOpenTerminal={sid => router.push(`/terminal/${encodeURIComponent(sid)}`)}
                   onLongPress={setActionMessage}
                   onToggleReaction={(mid, emoji) => void handleToggleReaction(mid, emoji)}

@@ -156,10 +156,22 @@ interface BotmuxStatus {
 const SERVER_HTTP = AUTH_SERVER_HTTP;
 const SERVER_WS = SERVER_HTTP.replace(/^http/, 'ws') + '/ws';
 const MESSAGE_SEND_TIMEOUT_MS = 10_000;
+const MESSAGE_CONFIRMATION_LOOKUP_TIMEOUT_MS = 8_000;
 const THREAD_REPLY_PREVIEW_LIMIT = 5;
 const DESKTOP_NOTIFICATIONS_KEY = 'bubai.desktopNotifications';
 
+interface PendingMessageSend {
+  finish: (error?: Error) => void;
+  checkDelivery: (error: Error) => Promise<void>;
+}
+
 class ChannelAccessError extends Error {}
+
+function insertCreatedMessage(rows: Message[], message: Message): Message[] {
+  if (rows.some((row) => row.id === message.id)) return rows;
+  const next = rows.findIndex((row) => row.createdAt > message.createdAt);
+  return next === -1 ? [...rows, message] : [...rows.slice(0, next), message, ...rows.slice(next)];
+}
 
 async function fetchMessagePage(
   channelId: string,
@@ -687,6 +699,29 @@ function Workspace() {
   const [threadRoot, setThreadRoot] = useState<Message | null>(null);
   const [threadReplies, setThreadReplies] = useState<Message[]>([]);
 
+  const addCreatedMessage = useCallback((message: Message, unreadReply: boolean, viewingThread: boolean) => {
+    if (!message.threadId) {
+      updateRows(message.channelId, (rows) => insertCreatedMessage(rows, message));
+      return;
+    }
+    updateRows(message.channelId, (rows) => rows.map((root) => {
+      const previews = root.replyPreviews ?? [];
+      if (root.id !== message.threadId || previews.some((reply) => reply.id === message.id)) return root;
+      return {
+        ...root,
+        replyCount: (root.replyCount ?? 0) + 1,
+        firstUnreadReplyId: root.firstUnreadReplyId || (unreadReply ? message.id : undefined),
+        unreadReplyCount: (root.unreadReplyCount ?? 0) + (unreadReply ? 1 : 0),
+        replyPreviews: [...previews, message]
+          .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+          .slice(-THREAD_REPLY_PREVIEW_LIMIT),
+      };
+    }));
+    if (viewingThread) {
+      setThreadReplies((rows) => insertCreatedMessage(rows, message));
+    }
+  }, [updateRows]);
+
   const applyPins = useCallback((nextPins: Message[]) => {
     const pinnedIds = new Set(nextPins.map((pin) => pin.id));
     const updatePin = (message: Message) => {
@@ -731,7 +766,7 @@ function Workspace() {
   const wsRef = useRef<WebSocket | null>(null);
   const wsReconnectRef = useRef<(() => void) | null>(null);
   const wsOpenWaitersRef = useRef<Set<(ws: WebSocket) => void>>(new Set());
-  const pendingSends = useRef(new Map<string, (error?: Error) => void>());
+  const pendingSends = useRef(new Map<string, PendingMessageSend>());
 
   const contentMentionsCurrentUser = useCallback((content: string) => {
     if (!content) return false;
@@ -1164,10 +1199,7 @@ function Workspace() {
       return !previous;
     }
 
-    const failPendingSends = () => {
-      const error = new Error('Connection lost. Try sending again.');
-      for (const finish of pendingSends.current.values()) finish(error);
-    };
+    const connectionLost = new Error('Connection lost. Try sending again.');
 
     const refreshThreadPreview = async (channelId: string, rootId: string) => {
       previewRequests.get(rootId)?.abort();
@@ -1257,7 +1289,7 @@ function Workspace() {
           const event = JSON.parse(evt.data) as { type: string; payload: unknown };
           if (event.type === 'message.created') {
             const msg = event.payload as Message;
-            pendingSends.current.get(msg.id)?.();
+            pendingSends.current.get(msg.id)?.finish();
             if (msg.card?.status === 'running') {
               setRunningMessageChannelMap((prev) => ({ ...prev, [msg.id]: msg.channelId }));
             }
@@ -1291,10 +1323,12 @@ function Workspace() {
             const isOwnHumanMessage =
               msg.senderRole === 'human' && msg.senderId === currentUserIdRef.current;
             const mentionsMe = !isOwnHumanMessage && contentMentionsCurrentUser(msg.content);
+            const isViewingThisThread = Boolean(msg.threadId) &&
+              msg.channelId === activeChannelId && msg.threadId === activeThreadRootRef.current;
+            const unreadReply = !isOwnHumanMessage && !isViewingThisThread;
+            addCreatedMessage(msg, unreadReply, isViewingThisThread);
             if (msg.threadId) {
-              const isViewingThisThread =
-                msg.channelId === activeChannelId && msg.threadId === activeThreadRootRef.current;
-              if (!isOwnHumanMessage && !isViewingThisThread) {
+              if (unreadReply) {
                 setChannels((prev) =>
                   prev.map((c) =>
                     c.id === msg.channelId
@@ -1307,38 +1341,11 @@ function Workspace() {
                   ),
                 );
               }
-              updateRows(msg.channelId, (prev) => prev.map((root) => {
-                const previews = root.replyPreviews ?? [];
-                if (root.id !== msg.threadId || previews.some((reply) => reply.id === msg.id)) {
-                  return root;
-                }
-                return {
-                  ...root,
-                  replyCount: (root.replyCount ?? 0) + 1,
-                  firstUnreadReplyId: root.firstUnreadReplyId || (!isOwnHumanMessage && !isViewingThisThread ? msg.id : undefined),
-                  unreadReplyCount:
-                    !isOwnHumanMessage && !isViewingThisThread
-                      ? (root.unreadReplyCount ?? 0) + 1
-                      : root.unreadReplyCount ?? 0,
-                  replyPreviews: [...previews, msg]
-                    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-                    .slice(-THREAD_REPLY_PREVIEW_LIMIT),
-                };
-              }));
               if (previewRequests.has(msg.threadId)) void refreshThreadPreview(msg.channelId, msg.threadId);
-              if (isViewingThisThread) {
-                setThreadReplies((prev) =>
-                  prev.some((r) => r.id === msg.id) ? prev : [...prev, msg],
-                );
-                if (!isOwnHumanMessage) {
-                  markThreadRead(msg.channelId, msg.threadId, currentUserIdRef.current);
-                }
+              if (isViewingThisThread && !isOwnHumanMessage) {
+                markThreadRead(msg.channelId, msg.threadId, currentUserIdRef.current);
               }
             } else {
-              updateRows(msg.channelId, (prev) => {
-                if (prev.some((m) => m.id === msg.id)) return prev;
-                return [...prev, msg];
-              });
               if (!isOwnHumanMessage && recordUnreadRoot(msg)) {
                 setChannels((prev) =>
                   prev.map((c) =>
@@ -1356,7 +1363,7 @@ function Workspace() {
             }
           } else if (event.type === 'message.send_failed') {
             const { messageId, message } = event.payload as { messageId: string; message: string };
-            pendingSends.current.get(messageId)?.(new Error(message));
+            pendingSends.current.get(messageId)?.finish(new Error(message));
           } else if (event.type === 'message.updated') {
             const msg = event.payload as Message;
             const activeChannelId = channelRef.current;
@@ -1578,7 +1585,7 @@ function Workspace() {
         for (const entry of historyCache.values()) entry.invalidate();
         setWsConnected(false);
         stopHeartbeat();
-        failPendingSends();
+        for (const send of pendingSends.current.values()) void send.checkDelivery(connectionLost);
         if (timer) clearTimeout(timer);
         if (auth.authRequired && !opened) {
           // Browser WebSocket hides HTTP 401 on handshake failure; probe session via raw fetch
@@ -1639,12 +1646,12 @@ function Workspace() {
       for (const request of previewRequests.values()) request.abort();
       for (const request of unreadRequests.values()) request.abort();
       for (const handle of unreadTimers.values()) clearTimeout(handle);
-      failPendingSends();
+      for (const send of pendingSends.current.values()) send.finish(connectionLost);
       const ws = wsRef.current;
       wsRef.current = null;
       ws?.close();
     };
-  }, [applyPins, auth.orgRevision, historyCache, readPageFor, updateRows]);
+  }, [addCreatedMessage, applyPins, auth.orgRevision, historyCache, readPageFor, updateRows]);
 
   useEffect(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -2397,17 +2404,54 @@ function Workspace() {
     const ws = await ensureWsOpen();
 
     await new Promise<void>((resolve, reject) => {
+      let lookup: AbortController | undefined;
+      let lookupTimer: ReturnType<typeof setTimeout> | undefined;
       const finish = (error?: Error) => {
         clearTimeout(timer);
+        clearTimeout(lookupTimer);
+        lookup?.abort();
         pendingSends.current.delete(messageId);
         if (error) reject(error);
         else resolve();
       };
+      const checkDelivery = async (unconfirmed: Error) => {
+        if (lookup) return;
+        const request = new AbortController();
+        lookup = request;
+        lookupTimer = setTimeout(() => finish(unconfirmed), MESSAGE_CONFIRMATION_LOOKUP_TIMEOUT_MS);
+        try {
+          // The server commits the row before sending the WebSocket receipt.
+          const response = await apiFetch(
+            `${SERVER_HTTP}/api/messages/${encodeURIComponent(messageId)}?userId=${encodeURIComponent(currentUserId)}`,
+            { signal: request.signal, cache: 'no-store' },
+          );
+          if (response.ok) {
+            const { message } = await response.json() as { message?: Message };
+            if (!request.signal.aborted && message?.id === messageId &&
+                message.channelId === targetChannelId && message.threadId === threadId &&
+                message.senderRole === 'human' && message.senderId === currentUserId) {
+              const viewingThread = Boolean(threadId) &&
+                channelRef.current === targetChannelId && activeThreadRootRef.current === threadId;
+              addCreatedMessage(message, false, viewingThread);
+              if (share) {
+                const history = historyCache.peek(targetChannelId);
+                history?.invalidate();
+                void history?.refresh(readPageFor(targetChannelId));
+              }
+              finish();
+              return;
+            }
+          }
+        } catch {
+          // Preserve the original send error when the lookup is unavailable.
+        }
+        if (!request.signal.aborted) finish(unconfirmed);
+      };
       const timer = setTimeout(() => {
-        finish(new Error('Message delivery was not confirmed. Try sending again.'));
+        void checkDelivery(new Error('Message delivery was not confirmed. Try sending again.'));
       }, MESSAGE_SEND_TIMEOUT_MS);
 
-      pendingSends.current.set(messageId, finish);
+      pendingSends.current.set(messageId, { finish, checkDelivery });
       try {
         ws.send(JSON.stringify({
           type: 'message.send',

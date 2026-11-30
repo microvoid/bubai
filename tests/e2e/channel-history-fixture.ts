@@ -26,6 +26,8 @@ export function message(channel: string, seq: number, content = 'Message ' + seq
 
 const defaultViewer = { id: 'u-owner', name: 'Reader', email: 'reader@example.test' };
 const defaultOrg = { id: 'history-fixture', name: 'History', slug: 'history' };
+type SendMode = 'normal' | 'drop-send' | 'drop-receipt' | 'disconnect-after-save';
+
 export function channelApi(authRequired = false) {
   let viewer = { ...defaultViewer };
   let org = { ...defaultOrg };
@@ -39,6 +41,8 @@ export function channelApi(authRequired = false) {
   const unread = new Map<string, number>();
   const requests: Array<{ channel: string; before: string | null }> = [];
   const reads: Array<{ channel: string; resource: string; ids: string[] }> = [];
+  const sendModes = new Map<string, SendMode>();
+  const sendAttempts: Array<{ channelId: string; messageId: string }> = [];
   const acknowledged = new Set<string>();
   const sockets = new Set<Bun.ServerWebSocket<undefined>>();
   const responses = new Map<string, Promise<number>>();
@@ -131,16 +135,27 @@ export function channelApi(authRequired = false) {
         const event = JSON.parse(String(raw));
         if (event.type !== 'message.send') return;
         const { messageId, channelId, content, threadId } = event.payload;
-        const row: ChatMessage = {
+        sendAttempts.push({ channelId, messageId });
+        const mode = sendModes.get(channelId);
+        if (mode === 'drop-send') return;
+        const rows = data.get(channelId);
+        const existing = rows?.find(row => row.id === messageId);
+        const row: ChatMessage = existing ?? {
           id: messageId, channelId, content, threadId, senderId: viewer.id, senderRole: 'human', createdAt: Date.now(),
         };
-        data.get(channelId)?.push(row);
+        if (!existing) rows?.push(row);
+        if (mode === 'drop-receipt') return;
+        if (mode === 'disconnect-after-save') {
+          socket.close(1012, 'Fixture network change');
+          return;
+        }
         socket.send(JSON.stringify({ type: 'message.created', payload: row }));
       },
     },
   });
   return {
-    data, requests, reads, unread, startupRequests, denied, origin: api.url.origin,
+    data, requests, reads, unread, startupRequests, denied, sendAttempts, origin: api.url.origin,
+    setSendMode(channel: string, mode: SendMode) { sendModes.set(channel, mode); },
     identity(userId: string, orgId: string) {
       viewer = { ...viewer, id: userId };
       org = { ...org, id: orgId };
@@ -157,6 +172,7 @@ export function channelApi(authRequired = false) {
       viewer = { ...defaultViewer };
       org = { ...defaultOrg, id: defaultOrg.id + '-' + ++generation };
       denied.clear(); startupRequests.length = 0;
+      sendModes.clear(); sendAttempts.length = 0;
       sockets.clear(); data.clear(); requests.length = reads.length = 0; unread.clear(); acknowledged.clear(); responses.clear();
     },
     delay(channel: string) {

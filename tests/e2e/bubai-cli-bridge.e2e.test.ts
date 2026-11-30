@@ -83,6 +83,7 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
   const polledTriggerIds = new Set<string>();
   const runningPrompts = new Set<string>();
   const heldTriggerAcks = new Map<string, Promise<void>>();
+  const nextTriggerError = new Map<string, { errorCode: string; error: string }>();
   let legacyBotmux = false;
 
   function launchBridge(channelId: string, configDir = tmpConfigDir, botId = BOT_ID) {
@@ -242,6 +243,11 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
           const botId = request.target.botId || BOT_ID;
           const prompt = (request.envelope.payload as { message?: string } | undefined)?.message || '';
           triggerRequests.push({ prompt, request });
+          const rejection = nextTriggerError.get(prompt);
+          if (rejection) {
+            nextTriggerError.delete(prompt);
+            return Response.json({ ok: false, ...rejection }, { status: 500 });
+          }
           const key = turnIdempotencyKey
             ? JSON.stringify([botId, request.target.sessionId, turnIdempotencyKey])
             : idempotencyKey ? JSON.stringify([botId, idempotencyKey]) : undefined;
@@ -793,6 +799,54 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
         runningPrompts.delete(prompt);
       }
     }, ANTIGRAVITY_BOT_ID);
+  }, 30_000);
+
+  test('recovers a rejected durable-owner follow-up without forking ambiguous or temporarily blocked turns', async () => {
+    await withRecoveryBridge('cli-bridge-rejected-follow-up', async ({ sdk, channelId, send }) => {
+      send('establish a session for the dispatch recovery test');
+      const first = await waitForReply(sdk, channelId, 'completed');
+      const originalSessionId = first.adapterMeta?.sessionId;
+      expect(typeof originalSessionId).toBe('string');
+
+      for (const [state, errorCode] of [
+        ['pending_repo', 'session_not_runnable'],
+        ['queued_backlog', 'session_not_runnable'],
+        ['durable_owner', 'trigger_failed'],
+        ['durable_owner', 'session_not_runnable'],
+      ]) {
+        const prompt = `follow up after ${errorCode} for ${state}`;
+        nextTriggerError.set(prompt, {
+          errorCode,
+          error: `target session ${originalSessionId} is not runnable (${state}); preserving its opening prompt`,
+        });
+        send(prompt);
+        const completed = await waitForCondition(async () => {
+          const { messages } = await sdk.getChannelMessages(channelId);
+          return messages.find(m => m.card?.status === 'completed' && m.content === `Botmux reply to: ${prompt}`);
+        }, prompt);
+        const attempts = triggerRequests.filter(entry => entry.prompt === prompt).map(entry => entry.request);
+        expect(attempts).toHaveLength(2);
+        const [followUp, retry] = attempts;
+        expect(followUp.target.sessionId).toBe(originalSessionId);
+        expect(followUp.options?.turnIdempotencyKey).toBe('bubai:' + completed.id);
+        expect(triggerRecords.filter(record => record.prompt === prompt)).toHaveLength(1);
+        if (errorCode === 'session_not_runnable' && state === 'durable_owner') {
+          expect(retry.target.sessionId).toBeUndefined();
+          expect(retry.options?.turnIdempotencyKey).toBeUndefined();
+          expect(retry.options?.idempotencyKey).toBe(followUp.options?.turnIdempotencyKey);
+          expect(retry.envelope).toEqual(followUp.envelope);
+          expect(completed.adapterMeta?.sessionId).not.toBe(originalSessionId);
+
+          const nextPrompt = 'continue on the replacement session';
+          send(nextPrompt);
+          const next = await waitForCondition(async () => triggerRecords.find(r => r.prompt === nextPrompt), nextPrompt);
+          expect(next.request.target.sessionId).toBe(completed.adapterMeta?.sessionId);
+        } else {
+          expect(retry).toEqual(followUp);
+          expect(completed.adapterMeta?.sessionId).toBe(originalSessionId);
+        }
+      }
+    });
   }, 30_000);
 
   for (const mode of ['fresh', 'follow-up', 'legacy'] as const) {

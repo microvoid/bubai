@@ -44,6 +44,16 @@ async function terminalResult(result: TriggerResponse, localCodexTurn?: LocalCod
   }
 }
 
+function rejectedSession(result: TriggerResponse, sessionId: string): boolean {
+  if (result.ok || result.state) return false;
+  // Botmux currently reports the reason only in the error text. A session
+  // starting a worker or waiting in the queue can still accept this turn later.
+  return result.errorCode === 'session_not_found' || (
+    result.errorCode === 'session_not_runnable' &&
+    result.error === `target session ${sessionId} is not runnable (durable_owner); preserving its opening prompt`
+  );
+}
+
 export function createBotmuxTurns(
   botmux: BotmuxClient,
   bots: BotmuxBot[],
@@ -146,21 +156,20 @@ export function createBotmuxTurns(
         : undefined;
       signal.throwIfAborted();
       replaying = true;
+      const previousSession = request.target.sessionId;
+      // Botmux can wrap a definite pre-delivery rejection in HTTP 500.
+      // For an unknown outcome, retain the original session and idempotency key.
+      if (previousSession && reply && rejectedSession(reply.result, previousSession)) {
+        if (sessionBindings.get(bindingKey) === previousSession) sessionBindings.delete(bindingKey);
+        const { sessionId: _, ...target } = request.target;
+        const { turnIdempotencyKey, ...triggerOptions } = request.options ?? {};
+        request = { ...request, target, options: { ...triggerOptions, idempotencyKey: turnIdempotencyKey } };
+        journal.save({ ...identity, stage: 'dispatch', request });
+        replaying = false;
+        continue;
+      }
       if (reply && !isRetryable(reply.httpStatus)) {
         const { result } = reply;
-        const previousSession = request.target.sessionId;
-        // Only a definite rejection can switch idempotency scopes. A lost response
-        // must be retried against the original session with the identical request.
-        if (previousSession && !result.ok && !result.state && result.errorCode === 'session_not_found') {
-          if (sessionBindings.get(bindingKey) === previousSession) sessionBindings.delete(bindingKey);
-          const { sessionId: _, ...target } = request.target;
-          const { turnIdempotencyKey, ...triggerOptions } = request.options ?? {};
-          request = { ...request, target, options: { ...triggerOptions, idempotencyKey: turnIdempotencyKey } };
-          journal.save({ ...identity, stage: 'dispatch', request });
-          replaying = false;
-          continue;
-        }
-
         const completion = await terminalResult(result);
         signal.throwIfAborted();
         const sessionId = result.target?.sessionId || result.async?.sessionId || previousSession;

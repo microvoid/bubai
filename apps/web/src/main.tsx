@@ -14,42 +14,19 @@ import App from './App';
 
 import { AccountEmailLanding } from './features/auth/AccountEmailForm';
 
-function DesktopTitlebarDragRegion() {
-  if (!isTauriDesktop()) return null;
-  return (
-    <div
-      data-tauri-drag-region=""
-      aria-hidden="true"
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        height: 28,
-        zIndex: 9999,
-        WebkitAppRegion: 'drag',
-      } as React.CSSProperties}
-    />
-  );
-}
-
 function RootApp() {
   useKeyboardFocusVisibility();
   const action = new URLSearchParams(window.location.search).get('account-email');
-  if (action === 'verify' || action === 'reset') {
-    return (
-      <TooltipProvider>
-        <DesktopTitlebarDragRegion />
-        <AccountEmailLanding action={action} />
-      </TooltipProvider>
-    );
-  }
   return (
     <TooltipProvider>
-      <DesktopTitlebarDragRegion />
-      <AuthGate>
-        <App />
-      </AuthGate>
+      {isTauriDesktop() && <div className="desktop-titlebar-fallback" data-tauri-drag-region="" aria-hidden="true" />}
+      {action === 'verify' || action === 'reset' ? (
+        <AccountEmailLanding action={action} />
+      ) : (
+        <AuthGate>
+          <App />
+        </AuthGate>
+      )}
     </TooltipProvider>
   );
 }

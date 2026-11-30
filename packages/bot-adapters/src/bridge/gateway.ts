@@ -10,10 +10,14 @@ import {
 } from '@buzz-botmux/chat-client';
 import { progressSnapshotEquals, type AgentProgressSnapshot } from '../progress/index.js';
 import type { PendingTurn, TurnJournal } from './turn-journal.js';
-import type { GatewayOptions, LocalRuntimeProvider } from './provider.js';
+import type { GatewayOptions, LocalAgentDescriptor, LocalRuntimeProvider } from './provider.js';
 
 function isBotCredential(token?: string): boolean {
   return Boolean(token && (token.startsWith('bot_') || token.startsWith('bot-server_')));
+}
+
+export function explicitGatewayToken(options: GatewayOptions): string | undefined {
+  return options.botToken || (isBotCredential(options.token) ? options.token : undefined);
 }
 
 export function isRetryable(status?: number): boolean {
@@ -33,7 +37,7 @@ export async function startRuntimeBridge(
   const { signal } = controller;
   const wait = (ms: number) => delay(ms, undefined, { signal });
   const requestSignal = (ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
-  const explicitBotToken = options.botToken || (isBotCredential(options.token) ? options.token : undefined);
+  const explicitBotToken = explicitGatewayToken(options);
   const humanToken = !isBotCredential(options.token) ? options.token : undefined;
 
   const provisionedEntries: Array<{
@@ -42,35 +46,34 @@ export async function startRuntimeBridge(
   }> = [];
 
   const provisionSdk = new BubaiClient({ baseUrl: options.serverUrl, token: humanToken });
-  const channel = options.channelRef;
-  const isUuid = channel && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(channel);
-  const provisionInputFor = (agent: BotGatewayAgentDescriptor) => ({
-    agentId: agent.externalId ?? agent.id,
-    adapterType: 'gateway' as const,
-    externalId: agent.externalId ?? agent.id,
-    name: agent.name,
-    cliId: agent.cliId,
-    workingDir: agent.workingDir || undefined,
-    capabilities: agent.capabilities,
-    ...(isUuid ? { channelId: channel } : channel ? { channelName: channel } : {}),
-    community: options.community,
-    autoReply: options.autoReply,
-    issueKey: Boolean(humanToken),
-    keyScope: 'bot' as const,
-  });
-
-  for (const agent of agents) {
-    const descriptor = { ...agent, externalId: agent.id };
-    if (explicitBotToken) {
-      provisionedEntries.push({ descriptor, gatewayToken: explicitBotToken });
-      continue;
-    }
-    const provisioned = await provisionSdk.provisionAgent(provisionInputFor(descriptor));
-    provisionedEntries.push({
+  async function register(agent: LocalAgentDescriptor, issueKey: boolean) {
+    const { systemPrompt, ...entry } = agent;
+    const descriptor = { ...entry, externalId: agent.id };
+    if (explicitBotToken) return { descriptor, gatewayToken: explicitBotToken };
+    const channel = options.channelRef;
+    const isUuid = channel && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(channel);
+    const provisioned = await provisionSdk.provisionAgent({
+      agentId: agent.id,
+      adapterType: 'gateway',
+      externalId: agent.id,
+      name: agent.name,
+      description: agent.description,
+      systemPrompt,
+      cliId: agent.cliId,
+      workingDir: agent.workingDir || undefined,
+      capabilities: agent.capabilities,
+      ...(isUuid ? { channelId: channel } : channel ? { channelName: channel } : {}),
+      community: options.community,
+      autoReply: options.autoReply,
+      issueKey: issueKey && Boolean(humanToken),
+      keyScope: 'bot',
+    });
+    return {
       descriptor: { ...descriptor, id: provisioned.agent.id },
       gatewayToken: provisioned.apiKey || humanToken,
-    });
+    };
   }
+  for (const agent of agents) provisionedEntries.push(await register(agent, true));
 
   const gateways: BotGatewayHandle[] = [];
 
@@ -166,6 +169,7 @@ export async function startRuntimeBridge(
   const wsProbeBaseUrl = `${normalizeServerUrl(options.serverUrl)}/ws/bot`;
   const REPROVISION_COOLDOWN_MS = 30_000;
 
+  const refreshers = new Map<string, (agent: LocalAgentDescriptor) => Promise<void>>();
   for (const group of groups.values()) {
     const groupSdk = new BubaiClient({ baseUrl: options.serverUrl, token: group.token });
     let lastDisconnectSig = '';
@@ -227,8 +231,8 @@ export async function startRuntimeBridge(
               );
               return;
             }
-            const provisioned = await provisionSdk.provisionAgent(provisionInputFor(group.agents[0]!));
-            const nextToken = provisioned.apiKey || humanToken;
+            const descriptor = group.agents[0]!;
+            const { gatewayToken: nextToken } = await register({ ...descriptor, id: descriptor.externalId ?? descriptor.id }, true);
             if (nextToken && !signal.aborted) {
               group.token = nextToken;
               groupSdk.setToken(nextToken);
@@ -286,11 +290,24 @@ export async function startRuntimeBridge(
       },
       onAskAnswered: provider.onAskAnswered,
     });
+    for (const [index, descriptor] of group.agents.entries()) {
+      refreshers.set(descriptor.externalId!, async agent => {
+        const next = await register(agent, false);
+        group.agents[index] = next.descriptor;
+        // Reannounce capabilities/description on this socket. A reconnect also uses this array.
+        gw.send({ type: 'bot.hello', payload: { adapterType: 'gateway', agents: group.agents } });
+      });
+    }
     gateways.push(gw);
   }
 
   return {
     agentIds: provisionedEntries.map((e) => e.descriptor.id),
+    async refreshAgent(agent: LocalAgentDescriptor) {
+      const refresh = refreshers.get(agent.id);
+      if (!refresh) throw new Error('Unknown gateway agent: ' + agent.id);
+      await refresh(agent);
+    },
     stop: () => {
       controller.abort();
       provider.stop();

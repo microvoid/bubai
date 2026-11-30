@@ -2,7 +2,8 @@ import { test, expect } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { claude, codex, executeCli } from '@bubx/bot-adapters';
+import { fileURLToPath } from 'node:url';
+import { claude, codex, createGrokAdapter, executeCli } from '@bubx/bot-adapters';
 
 test('resume retains chosen permission settings and reads prompt from stdin', () => {
   expect(codex.args('workspace-write', 'abc')).toContain('workspace-write');
@@ -44,6 +45,62 @@ console.log(JSON.stringify({type:'item.completed',item:{id:'msg',type:'agent_mes
     expect(steps).toEqual(['pwd']);
     expect((await invoke('continue', first.sessionId)).content).toBe('continued');
     await expect(invoke('fail')).rejects.toThrow('sign in first');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Direct passes explicit native runtime options on new and resumed turns', () => {
+  for (const session of [undefined, 'existing-session']) {
+    const runtime = { model: 'chosen-model', reasoningEffort: 'high' };
+    const args = codex.args('read-only', session, undefined, { ...runtime, serviceTier: 'priority' });
+    expect(args).toEqual([
+      'exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only', ...(session ? ['resume'] : []),
+      '--model', 'chosen-model', '-c', 'model_reasoning_effort="high"', '-c', 'service_tier="priority"',
+      ...(session ? [session] : []), '-',
+    ]);
+    expect(claude.args('read-only', session, undefined, runtime).join(' ')).toContain('--model chosen-model --effort high');
+    expect(createGrokAdapter().args('read-only', session, undefined, runtime).join(' ')).toContain('--model chosen-model --reasoning-effort high');
+  }
+  const warning = 'Configured service tier `priority` is not advertised as supported for model `example` and will be omitted from requests.';
+  const item = { type: 'item.completed', item: { type: 'error', message: warning } };
+  expect(codex.parse(item, { serviceTier: 'priority' })).toEqual({ error: warning });
+  expect(codex.parse(item).error).toBeUndefined();
+});
+
+test('runtime env reaches only the target process, and disallowed names fail before execution', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-runtime-'));
+  try {
+    const executable = path.join(dir, 'codex');
+    const worker = path.join(dir, 'probe.ts');
+    const snapshot = path.join(dir, 'worker.json');
+    const actualWorker = fileURLToPath(new URL('./worker.ts', import.meta.url));
+    fs.writeFileSync(worker, `
+      import { superviseDirectCli } from ${JSON.stringify(actualWorker)};
+      import { writeFileSync } from 'node:fs';
+      writeFileSync(${JSON.stringify(snapshot)}, JSON.stringify({ marker: process.env.BUILD_FLAVOR, argv: process.argv }));
+      superviseDirectCli(process.argv.slice(2));
+    `);
+    fs.writeFileSync(executable, `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.readFileSync(0);
+console.log(JSON.stringify({ type:'item.completed', item:{type:'agent_message',text:JSON.stringify({
+  marker: process.env.BUILD_FLAVOR, tz: process.env.TZ, argv: process.argv
+})}}));
+`, { mode: 0o700 });
+    const agent = { cliId: 'codex', executable, workingDir: dir, permissionMode: 'read-only' } as const;
+    const invoke = (env: Record<string, string>) => executeCli(
+      { ...agent, runtime: { env } }, 'check', undefined, AbortSignal.timeout(5000), () => {}, undefined, { workerCommand: [worker] },
+    );
+    await expect(invoke({ NODE_OPTIONS: '--no-warnings' })).rejects.toThrow(/reserved/);
+    expect(fs.existsSync(snapshot)).toBe(false);
+    const target = JSON.parse((await invoke({ BUILD_FLAVOR: 'sample-build-42', TZ: 'UTC' })).content);
+    expect(target.marker).toBe('sample-build-42');
+    expect(target.tz).toBe('UTC');
+    expect(target.argv).not.toContain('sample-build-42');
+    const supervisor = JSON.parse(fs.readFileSync(snapshot, 'utf8'));
+    expect(supervisor.marker).toBe(process.env.BUILD_FLAVOR);
+    expect(supervisor.argv).not.toContain('sample-build-42');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

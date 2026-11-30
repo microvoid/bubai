@@ -32,7 +32,7 @@ if (resume && message.includes('expire') && !fs.existsSync('expired')) {
   console.error('session not found'); process.exit(1);
 }
 fs.writeFileSync('busy', message, { flag: 'wx' });
-fs.appendFileSync('calls', JSON.stringify({args, prompt}) + '\\n');
+fs.appendFileSync('calls', JSON.stringify({args, prompt, locale: process.env.LANG}) + '\\n');
 const emit = value => console.log(JSON.stringify(value));
 emit(codex ? {type:'thread.started',thread_id:'session-1'} : {type:'system',session_id:'session-1'});
 emit(codex ? {type:'item.started',item:{id:'x',type:'command_execution',command:'fixture'}}
@@ -156,7 +156,12 @@ for (const cli of ['codex', 'claude', 'grok']) {
       const { channel } = await sdk.createChannel({ name: 'direct-room', userId });
       if (peer) await sdk.upsertChannelMember(channel.id, { userId: peer.id });
       const start = ['--channel', channel.id, '--turn-timeout-ms', cli === 'grok' ? '6500' : '4000'];
-      await bub('start', '--cli', cli, '--cwd', dir, '--name', 'LocalTest', ...start);
+      const preset = path.join(import.meta.dir, 'fixtures/codex-reviewer.botmux-preset.json');
+      if (cli === 'codex') {
+        await bub('agent', 'add', '--preset', preset, '--cwd', dir, ...start);
+      } else {
+        await bub('start', '--cli', cli, '--cwd', dir, '--name', 'LocalTest', ...start);
+      }
       const status = async () => JSON.parse(await bub('status', '--json')).bridge;
       expect((await status()).mode).toBe('direct');
       expect((await status()).directAgents).toHaveLength(1);
@@ -197,6 +202,17 @@ for (const cli of ['codex', 'claude', 'grok']) {
           .split('\n')
           .map((line) => JSON.parse(line));
       expect(calls()).toHaveLength(2);
+      if (cli === 'codex') {
+        const [agentId] = (await status()).directAgents;
+        const { agent } = await sdk.getAgentDetail(agentId, userId);
+        expect(agent.description).toBe('Repository reviewer');
+        expect(agent.systemPrompt).toBe('Review the repository without changing files.');
+        expect(calls()[0].prompt).toContain(agent.systemPrompt);
+        expect(calls()[0].prompt).toContain('code-review, security-audit');
+        expect(calls()[0].args).toContain('read-only');
+        expect(calls()[0].args).toContain('gpt-6.2-astra');
+        expect(calls()[0].locale).toBe('C');
+      }
       if (cli === 'grok') {
         const first = calls()[0];
         expect(first.prompt).toBe('@LocalTest first');
@@ -250,6 +266,28 @@ for (const cli of ['codex', 'claude', 'grok']) {
       await card('recreated session', (m) => m.content === 'reply @LocalTest expire');
       if (cli === 'grok') expect(calls().at(-1).session).toBeUndefined();
       else expect(calls().at(-1).args).not.toContain('session-1');
+      if (cli === 'codex') {
+        const previous = await status();
+        const updated = JSON.parse(fs.readFileSync(preset, 'utf8'));
+        updated.agent = { systemPrompt: 'Use the updated review rules.', description: 'Updated reviewer' };
+        const localPreset = path.join(dir, 'updated.json');
+        fs.writeFileSync(localPreset, JSON.stringify(updated));
+        await bub('agent', 'add', '--preset', localPreset, '--model', 'other-model', '--cwd', dir, ...start);
+        const [id] = previous.directAgents;
+        expect((await sdk.getAgentDetail(id, userId)).agent.description).toBe('Updated reviewer');
+        expect((await status()).directAgents).toEqual(previous.directAgents);
+        expect((await status()).pid).toBe(previous.pid);
+        send('reconfigured');
+        await card('profile update', m => m.content === 'reply @LocalTest reconfigured');
+        expect(calls().at(-1).args).toContain('other-model');
+        expect(calls().at(-1).args).not.toContain('resume');
+        expect(calls().at(-1).prompt).toContain('Use the updated review rules.');
+        expect(calls().at(-1).prompt).not.toContain('code-review, security-audit');
+        updated.agent = {};
+        fs.writeFileSync(localPreset, JSON.stringify(updated));
+        await bub('agent', 'add', '--preset', localPreset, '--cwd', dir, ...start);
+        expect((await sdk.getAgentDetail(id, userId)).agent).toMatchObject({ systemPrompt: '', description: '' });
+      }
       send('fail-me');
       await card('nonzero exit', (m) => m.card?.status === 'failed' && m.content.includes('fixture failure'));
       send('hang-timeout');

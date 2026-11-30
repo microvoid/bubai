@@ -1,6 +1,8 @@
 import type { Readable, Writable } from 'node:stream';
 import type { AgentProgressSnapshot, AgentProgressStep } from '../progress/index.js';
 
+import type { DirectRuntimeOptions } from './options.js';
+
 export const supportedCliIds = [
   'claude',
   'codex',
@@ -29,6 +31,8 @@ export interface CliAgent {
   executable?: string;
   workingDir: string;
   permissionMode: PermissionMode;
+  runtime?: DirectRuntimeOptions;
+  agent?: { description?: string; systemPrompt?: string; skills?: string[] };
 }
 
 export type CliProgress = (snapshot: AgentProgressSnapshot) => void | Promise<void>;
@@ -61,8 +65,8 @@ export interface CliAdapter {
   promptMode?: 'stdin' | 'arg';
   /** How stdout is parsed: NDJSON events (default) or plain text. */
   outputMode?: 'json-stream' | 'text';
-  args(permission: PermissionMode, session?: string, prompt?: string): string[];
-  parse(record: Record<string, any>): StreamEvent;
+  args(permission: PermissionMode, session?: string, prompt?: string, runtime?: DirectRuntimeOptions): string[];
+  parse(record: Record<string, any>, runtime?: DirectRuntimeOptions): StreamEvent;
   /** Optional custom stdio runner (e.g. JSON-RPC / ACP servers). */
   run?: (ctx: CliRunContext) => Promise<{ content: string; sessionId?: string }>;
 }

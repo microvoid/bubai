@@ -1,0 +1,105 @@
+sequenceDiagram
+    autonumber
+    actor owner as 验收账号
+    participant ui as Bubai Web
+    participant server as Bubai Server
+    participant bridge as Direct bridge
+    participant cli as 本机原生 CLI
+
+    Note over owner,cli: [browser] codex-v2-review — Codex 只读评审、模型、强度、档位、环境与技能 (SUCCESS)
+    owner->>ui: 从 Botmux 生成原始导出字节
+    owner->>ui: 点击新建频道
+    owner->>ui: 输入该例专用频道名称
+    owner->>ui: 回车提交并确认已选中频道 [shot: codex-v2-review-channel.png]
+    ui->>server: [HTTP] POST /api/channels
+    owner->>ui: 用导出的同一文件注册 Direct Agent
+    owner->>ui: 在频道选择预设对应的 Agent
+    owner->>ui: 输入含随机标记的文件和角色核验问题
+    owner->>ui: 通过频道发送一次请求
+    owner->>ui: 确认邀请新频道外的 Agent 并发送
+    ui->>server: [HTTP] POST /api/channels/:id/members
+    ui->>server: [WS] message.send
+    server->>bridge: [WS] turn.requested
+    bridge->>cli: [EVENT] spawn
+    owner->>ui: 在界面读取该 Agent 的最终回复并核验字段 [shot: codex-v2-review-reply.png]
+    owner->>ui: 查看详情页中的简介并对照导出
+
+    Note over owner,cli: [browser] codex-v2-write — Codex 显式可写权限与文件结果 (SUCCESS)
+    owner->>ui: 从 Botmux 生成原始导出字节
+    owner->>ui: 点击新建频道
+    owner->>ui: 输入该例专用频道名称
+    owner->>ui: 回车提交并确认已选中频道 [shot: codex-v2-write-channel.png]
+    ui->>server: [HTTP] POST /api/channels
+    owner->>ui: 用导出的同一文件注册 Direct Agent
+    owner->>ui: 在频道选择预设对应的 Agent
+    owner->>ui: 输入含随机标记的文件和角色核验问题
+    owner->>ui: 通过频道发送一次请求
+    owner->>ui: 确认邀请新频道外的 Agent 并发送
+    ui->>server: [HTTP] POST /api/channels/:id/members
+    ui->>server: [WS] message.send
+    server->>bridge: [WS] turn.requested
+    bridge->>cli: [EVENT] spawn
+    owner->>ui: 在界面读取该 Agent 的最终回复并核验字段 [shot: codex-v2-write-reply.png]
+    owner->>ui: 查看详情页中的简介并对照导出
+
+    Note over owner,cli: [browser] codex-v1 — Codex v1 角色、名称覆盖和默认权限 (SUCCESS)
+    owner->>ui: 从 Botmux 生成原始导出字节
+    owner->>ui: 点击新建频道
+    owner->>ui: 输入该例专用频道名称
+    owner->>ui: 回车提交并确认已选中频道 [shot: codex-v1-channel.png]
+    ui->>server: [HTTP] POST /api/channels
+    owner->>ui: 用导出的同一文件注册 Direct Agent
+    owner->>ui: 在频道选择预设对应的 Agent
+    owner->>ui: 输入含随机标记的文件和角色核验问题
+    owner->>ui: 通过频道发送一次请求
+    owner->>ui: 确认邀请新频道外的 Agent 并发送
+    ui->>server: [HTTP] POST /api/channels/:id/members
+    ui->>server: [WS] message.send
+    server->>bridge: [WS] turn.requested
+    bridge->>cli: [EVENT] spawn
+    owner->>ui: 在界面读取该 Agent 的最终回复并核验字段 [shot: codex-v1-reply.png]
+    owner->>ui: 查看详情页中的简介并对照导出
+
+    Note over owner,cli: [browser] grok — Grok 只读对话与角色 (SUCCESS)
+    owner->>ui: 从 Botmux 生成原始导出字节
+    owner->>ui: 点击新建频道
+    owner->>ui: 输入该例专用频道名称
+    owner->>ui: 回车提交并确认已选中频道 [shot: grok-channel.png]
+    ui->>server: [HTTP] POST /api/channels
+    owner->>ui: 用导出的同一文件注册 Direct Agent
+    owner->>ui: 在频道选择预设对应的 Agent
+    owner->>ui: 输入含随机标记的文件和角色核验问题
+    owner->>ui: 通过频道发送一次请求
+    owner->>ui: 确认邀请新频道外的 Agent 并发送
+    ui->>server: [HTTP] POST /api/channels/:id/members
+    ui->>server: [WS] message.send
+    server->>bridge: [WS] turn.requested
+    bridge->>cli: [EVENT] spawn
+    owner->>ui: 在界面读取该 Agent 的最终回复并核验字段 [shot: grok-reply.png]
+    owner->>ui: 查看详情页中的简介并对照导出
+
+    Note over owner,cli: [browser] claude — Claude 只读对话与角色 (SUCCESS)
+    owner->>ui: 从 Botmux 生成原始导出字节
+    owner->>ui: 点击新建频道
+    owner->>ui: 输入该例专用频道名称
+    owner->>ui: 回车提交并确认已选中频道 [shot: claude-channel.png]
+    ui->>server: [HTTP] POST /api/channels
+    owner->>ui: 用导出的同一文件注册 Direct Agent
+    owner->>ui: 在频道选择预设对应的 Agent
+    owner->>ui: 输入含随机标记的文件和角色核验问题
+    owner->>ui: 通过频道发送一次请求
+    owner->>ui: 确认邀请新频道外的 Agent 并发送
+    ui->>server: [HTTP] POST /api/channels/:id/members
+    ui->>server: [WS] message.send
+    server->>bridge: [WS] turn.requested
+    bridge->>cli: [EVENT] spawn
+    owner->>ui: 在界面读取该 Agent 的最终回复并核验字段 [shot: claude-reply.png]
+    owner->>ui: 查看详情页中的简介并对照导出
+
+    Note over owner,cli: [browser] agy — AGY 原生适配器缺失时的导入拒绝 (REJECTED)
+    owner->>ui: 从 Botmux 生成原始导出字节
+    owner->>ui: 点击新建频道
+    owner->>ui: 输入该例专用频道名称
+    owner->>ui: 回车提交并确认已选中频道 [shot: agy-channel.png]
+    ui->>server: [HTTP] POST /api/channels
+    owner->>ui: 用导出的同一文件注册 Direct Agent

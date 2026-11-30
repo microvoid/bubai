@@ -1,0 +1,29 @@
+kind: E2ESuite
+dslVersion: 1
+id: DirectPresetConversation
+title: Botmux 导出经 Direct 导入后的真实频道对话
+runner:
+  browser: Chrome CDP
+  command: bun tests/e2e/direct-preset-live.ts
+  mode: live
+  captured: [exported-json, import-result, UI-screenshots, visible-response, native-metadata, result-checks]
+  replay: disabled
+environment:
+  launchMode: isolatedLocalServices
+  database: {engine: pglite, fixtures: ./fixtures/presets.yaml}
+participants:
+  - {id: owner, type: actor, label: 验收账号}
+  - {id: ui, type: frontend, label: Bubai Web}
+  - {id: server, type: service, label: Bubai Server}
+  - {id: bridge, type: service, label: Direct bridge}
+  - {id: cli, type: external, label: 本机原生 CLI}
+# The v1 contract validator requires all three declarations below. The live runner only
+# emits runner.captured above. It does not record exchange bodies or produce a cassette.
+recording:
+  outputDir: ./runs
+  screenshots: {enabled: true, mode: onStep}
+  trace: {enabled: true, protocols: [http, ws, event], redactHeaders: [authorization, cookie]}
+  mock: {enabled: true, format: e2e-cassette-v1, useInLiveRun: false}
+diagrams: {sequence: ./diagrams/sequence.mmd, flow: ./diagrams/flow.mmd}
+suites:
+  browser: {$include: ./scenarios/ui.yaml}

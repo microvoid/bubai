@@ -1,0 +1,95 @@
+import type { CliId } from './types.js';
+
+export interface DirectRuntimeOptions {
+  model?: string;
+  reasoningEffort?: string;
+  serviceTier?: string;
+  env?: Record<string, string>;
+}
+
+// Locale and timezone changes do not select executables, hooks, providers or credentials.
+const envKeys = new Set([
+  'LANG',
+  'TZ',
+  'LC_ALL',
+  'LC_CTYPE',
+  'LC_COLLATE',
+  'LC_MESSAGES',
+  'LC_MONETARY',
+  'LC_NUMERIC',
+  'LC_TIME',
+  'LC_PAPER',
+  'LC_NAME',
+  'LC_ADDRESS',
+  'LC_TELEPHONE',
+  'LC_MEASUREMENT',
+  'LC_IDENTIFICATION',
+]);
+
+export function isDirectEnvKey(key: string): boolean {
+  return envKeys.has(key);
+}
+
+// Private records can supply provider URLs, credentials and application variables.
+// Keep the runtime bootstrap, child process loader, shell and bridge controls host-owned.
+export function isDirectLocalEnvKey(key: string): boolean {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return false;
+  const upper = key.toUpperCase();
+  if (/^(?:CODEX|GROK|CLAUDE(?:_CODE)?)_(?:API_KEY|AUTH_TOKEN|OAUTH_TOKEN|BASE_URL)$/.test(upper))
+    return true;
+  const reserved =
+    /^(BUBAI|BUB|BUZZ|BOTMUX|CODEX|GROK|CLAUDE|NODE|BUN|DYLD|LD|XDG|GIT|SSH|SSL|CURL|NPM|PYTHON|RUBY|PERL|BASH|ZDOTDIR|ZSH|ELECTRON)(?:_|$)/;
+  const processControl =
+    /^(PATH|PATHEXT|HOME|SHELL|PWD|OLDPWD|USERPROFILE|COMSPEC|SYSTEMROOT|IFS|ENV|FPATH|CDPATH|SHLVL|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|TMP|TEMP|TMPDIR|SSL_CERT_FILE|SSL_CERT_DIR|GCONV_PATH|LOCPATH|TZDIR|PERL5OPT|PERL5LIB|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|RUBYOPT|RUBYLIB|__PROTO__|CONSTRUCTOR|PROTOTYPE)$/;
+  return !reserved.test(upper) && !processControl.test(upper);
+}
+
+const efforts: Partial<Record<CliId, readonly string[]>> = {
+  codex: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  claude: ['low', 'medium', 'high', 'xhigh', 'max'],
+  grok: ['low', 'medium', 'high', 'xhigh'],
+};
+
+export function directRuntimeValues(
+  cli: CliId,
+  field: 'reasoningEffort' | 'serviceTier',
+): readonly string[] {
+  if (field === 'reasoningEffort') return efforts[cli] ?? [];
+  return cli === 'codex' ? ['default', 'priority', 'ultrafast'] : [];
+}
+
+export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions): void {
+  if (runtime === undefined) return;
+  if (!runtime || typeof runtime !== 'object' || Array.isArray(runtime))
+    throw new Error('Expected runtime settings');
+  if (
+    Object.keys(runtime).some(
+      (key) => !['model', 'reasoningEffort', 'serviceTier', 'env'].includes(key),
+    )
+  )
+    throw new Error('Unknown Direct runtime setting');
+  if (
+    runtime.model !== undefined &&
+    (typeof runtime.model !== 'string' ||
+      !runtime.model.trim() ||
+      /^-|[\u0000-\u001f\u007f]/.test(runtime.model))
+  )
+    throw new Error('Invalid Direct runtime.model');
+  if (runtime.model !== undefined && !efforts[cli]) throw new Error(`Direct ${cli} does not support model overrides`);
+  const choices = directRuntimeValues(cli, 'reasoningEffort');
+  if (runtime.reasoningEffort !== undefined && !choices.includes(runtime.reasoningEffort))
+    throw new Error(`Expected ${cli} reasoning effort: ${choices.join(', ')}`);
+  if (runtime.serviceTier !== undefined) {
+    if (cli !== 'codex') throw new Error(`Direct ${cli} does not support serviceTier`);
+    if (!directRuntimeValues(cli, 'serviceTier').includes(runtime.serviceTier))
+      throw new Error('Expected Codex service tier: default, priority, ultrafast');
+  }
+  if (runtime.env !== undefined) {
+    if (!runtime.env || typeof runtime.env !== 'object' || Array.isArray(runtime.env))
+      throw new Error('Expected runtime.env object');
+    for (const [key, value] of Object.entries(runtime.env)) {
+      if (!isDirectLocalEnvKey(key) || typeof value !== 'string' || value.includes('\0'))
+        throw new Error('Invalid or reserved local Direct runtime.env setting');
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "name": "LocalTest",
+  "cli": "codex-app",
+  "runtime": {
+    "model": "gpt-6.2-astra",
+    "reasoningEffort": "high",
+    "serviceTier": "default",
+    "env": {
+      "LANG": "C"
+    }
+  },
+  "agent": {
+    "systemPrompt": "Review the repository without changing files.",
+    "description": "Repository reviewer",
+    "skills": [
+      "code-review",
+      "security-audit"
+    ]
+  },
+  "workspace": {
+    "permission": "read-only",
+    "worktree": false
+  }
+}

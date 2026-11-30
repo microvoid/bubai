@@ -1,0 +1,207 @@
+- id: codex-v2-review
+  title: Codex 只读评审、模型、强度、档位、环境与技能
+  actorRef: owner
+  entryParticipant: ui
+  entrypoint: ui
+  outcome: success
+  steps:
+    - id: export-preset
+      title: 从 Botmux 生成原始导出字节
+      runCli: {argv: [node, "<generator.mjs>", "$fixtures.review.source", --format-version, "2"]}
+    - &open-create-channel
+      id: open-create-channel
+      title: 点击新建频道
+      click: {role: button, name: New channel}
+    - id: fill-channel-name
+      title: 输入该例专用频道名称
+      fill: {target: {role: textbox, name: channel-name}, value: "codex-v2-review-<run-id>"}
+    - id: create-channel
+      title: 回车提交并确认已选中频道
+      expectVisible: {role: button, name: "codex-v2-review-<run-id>"}
+      screenshot: codex-v2-review-channel.png
+      exchanges: [{from: ui, to: server, protocol: http, operation: POST /api/channels}]
+    - id: import-preset
+      title: 用导出的同一文件注册 Direct Agent
+      runCli: {argv: [node, "<bub>", agent, add, --preset, "<export>", --cwd, "<cwd>", --turn-timeout-ms, "115000", --json], exitCode: 0}
+    - id: select-agent
+      title: 在频道选择预设对应的 Agent
+      select: {target: {role: listbox, name: Mention suggestions}, value: "$fixtures.review.agent"}
+    - &compose-message
+      id: compose-message
+      title: 输入含随机标记的文件和角色核验问题
+      fill: {target: {role: textbox, name: Message}, value: "<probe prompt>"}
+    - &send-message
+      id: send-message
+      title: 通过频道发送一次请求
+      click: {role: button, name: Send message}
+    - &invite-and-send
+      id: invite-and-send
+      title: 确认邀请新频道外的 Agent 并发送
+      click: {role: button, name: 邀请并发送}
+      exchanges:
+        - {from: ui, to: server, protocol: http, operation: "POST /api/channels/:id/members"}
+        - {from: ui, to: server, protocol: ws, operation: message.send}
+        - {from: server, to: bridge, protocol: ws, operation: turn.requested}
+        - {from: bridge, to: cli, protocol: event, operation: spawn}
+    - id: observe-agent-reply
+      title: 在界面读取该 Agent 的最终回复并核验字段
+      expectText: {scope: channel, contains: "<input.txt nonce>"}
+      screenshot: codex-v2-review-reply.png
+    - &read-agent-profile
+      id: read-agent-profile
+      title: 查看详情页中的简介并对照导出
+      expectText: {scope: Agent details, contains: "<description from exported preset>"}
+- id: codex-v2-write
+  title: Codex 显式可写权限与文件结果
+  actorRef: owner
+  entryParticipant: ui
+  entrypoint: ui
+  outcome: success
+  steps:
+    - id: export-preset
+      title: 从 Botmux 生成原始导出字节
+      runCli: {argv: [node, "<generator.mjs>", "$fixtures.write.source", --format-version, "2"]}
+    - *open-create-channel
+    - id: fill-channel-name
+      title: 输入该例专用频道名称
+      fill: {target: {role: textbox, name: channel-name}, value: "codex-v2-write-<run-id>"}
+    - id: create-channel
+      title: 回车提交并确认已选中频道
+      expectVisible: {role: button, name: "codex-v2-write-<run-id>"}
+      screenshot: codex-v2-write-channel.png
+      exchanges: [{from: ui, to: server, protocol: http, operation: POST /api/channels}]
+    - id: import-preset
+      title: 用导出的同一文件注册 Direct Agent
+      runCli: {argv: [node, "<bub>", agent, add, --preset, "<export>", --cwd, "<cwd>", --turn-timeout-ms, "115000", --json, --permission, workspace-write], exitCode: 0}
+    - id: select-agent
+      title: 在频道选择预设对应的 Agent
+      select: {target: {role: listbox, name: Mention suggestions}, value: "$fixtures.write.agent"}
+    - *compose-message
+    - *send-message
+    - *invite-and-send
+    - id: observe-agent-reply
+      title: 在界面读取该 Agent 的最终回复并核验字段
+      expectText: {scope: channel, contains: "<input.txt nonce>"}
+      screenshot: codex-v2-write-reply.png
+    - *read-agent-profile
+- id: codex-v1
+  title: Codex v1 角色、名称覆盖和默认权限
+  actorRef: owner
+  entryParticipant: ui
+  entrypoint: ui
+  outcome: success
+  steps:
+    - id: export-preset
+      title: 从 Botmux 生成原始导出字节
+      runCli: {argv: [node, "<generator.mjs>", "$fixtures.legacy.source", --format-version, "1"]}
+    - *open-create-channel
+    - id: fill-channel-name
+      title: 输入该例专用频道名称
+      fill: {target: {role: textbox, name: channel-name}, value: "codex-v1-<run-id>"}
+    - id: create-channel
+      title: 回车提交并确认已选中频道
+      expectVisible: {role: button, name: "codex-v1-<run-id>"}
+      screenshot: codex-v1-channel.png
+      exchanges: [{from: ui, to: server, protocol: http, operation: POST /api/channels}]
+    - id: import-preset
+      title: 用导出的同一文件注册 Direct Agent
+      runCli: {argv: [node, "<bub>", agent, add, --preset, "<export>", --cwd, "<cwd>", --turn-timeout-ms, "115000", --json, --name, LocalLegacy], exitCode: 0}
+    - id: select-agent
+      title: 在频道选择预设对应的 Agent
+      select: {target: {role: listbox, name: Mention suggestions}, value: "$fixtures.legacy.agent"}
+    - *compose-message
+    - *send-message
+    - *invite-and-send
+    - id: observe-agent-reply
+      title: 在界面读取该 Agent 的最终回复并核验字段
+      expectText: {scope: channel, contains: "<input.txt nonce>"}
+      screenshot: codex-v1-reply.png
+    - *read-agent-profile
+- id: grok
+  title: Grok 只读对话与角色
+  actorRef: owner
+  entryParticipant: ui
+  entrypoint: ui
+  outcome: success
+  steps:
+    - id: export-preset
+      title: 从 Botmux 生成原始导出字节
+      runCli: {argv: [node, "<generator.mjs>", "$fixtures.grok.source", --format-version, "2"]}
+    - *open-create-channel
+    - id: fill-channel-name
+      title: 输入该例专用频道名称
+      fill: {target: {role: textbox, name: channel-name}, value: "grok-<run-id>"}
+    - id: create-channel
+      title: 回车提交并确认已选中频道
+      expectVisible: {role: button, name: "grok-<run-id>"}
+      screenshot: grok-channel.png
+      exchanges: [{from: ui, to: server, protocol: http, operation: POST /api/channels}]
+    - id: import-preset
+      title: 用导出的同一文件注册 Direct Agent
+      runCli: {argv: [node, "<bub>", agent, add, --preset, "<export>", --cwd, "<cwd>", --turn-timeout-ms, "115000", --json], exitCode: 0}
+    - id: select-agent
+      title: 在频道选择预设对应的 Agent
+      select: {target: {role: listbox, name: Mention suggestions}, value: "$fixtures.grok.agent"}
+    - *compose-message
+    - *send-message
+    - *invite-and-send
+    - id: observe-agent-reply
+      title: 在界面读取该 Agent 的最终回复并核验字段
+      expectText: {scope: channel, contains: "<input.txt nonce>"}
+      screenshot: grok-reply.png
+    - *read-agent-profile
+- id: claude
+  title: Claude 只读对话与角色
+  actorRef: owner
+  entryParticipant: ui
+  entrypoint: ui
+  outcome: success
+  steps:
+    - id: export-preset
+      title: 从 Botmux 生成原始导出字节
+      runCli: {argv: [node, "<generator.mjs>", "$fixtures.claude.source", --format-version, "2"]}
+    - *open-create-channel
+    - id: fill-channel-name
+      title: 输入该例专用频道名称
+      fill: {target: {role: textbox, name: channel-name}, value: "claude-<run-id>"}
+    - id: create-channel
+      title: 回车提交并确认已选中频道
+      expectVisible: {role: button, name: "claude-<run-id>"}
+      screenshot: claude-channel.png
+      exchanges: [{from: ui, to: server, protocol: http, operation: POST /api/channels}]
+    - id: import-preset
+      title: 用导出的同一文件注册 Direct Agent
+      runCli: {argv: [node, "<bub>", agent, add, --preset, "<export>", --cwd, "<cwd>", --turn-timeout-ms, "115000", --json], exitCode: 0}
+    - id: select-agent
+      title: 在频道选择预设对应的 Agent
+      select: {target: {role: listbox, name: Mention suggestions}, value: "$fixtures.claude.agent"}
+    - *compose-message
+    - *send-message
+    - *invite-and-send
+    - id: observe-agent-reply
+      title: 在界面读取该 Agent 的最终回复并核验字段
+      expectText: {scope: channel, contains: "<input.txt nonce>"}
+      screenshot: claude-reply.png
+    - *read-agent-profile
+- id: agy
+  title: AGY 原生适配器缺失时的导入拒绝
+  actorRef: owner
+  entryParticipant: ui
+  entrypoint: ui
+  outcome: rejected
+  steps:
+    - id: export-preset
+      title: 从 Botmux 生成原始导出字节
+      runCli: {argv: [node, "<generator.mjs>", "$fixtures.agy.source", --format-version, "2"]}
+    - *open-create-channel
+    - id: fill-channel-name
+      title: 输入该例专用频道名称
+      fill: {target: {role: textbox, name: channel-name}, value: "agy-<run-id>"}
+    - id: create-channel
+      title: 回车提交并确认已选中频道
+      expectVisible: {role: button, name: "agy-<run-id>"}
+      screenshot: agy-channel.png
+      exchanges: [{from: ui, to: server, protocol: http, operation: POST /api/channels}]
+    - id: import-preset
+      title: 用导出的同一文件注册 Direct Agent
+      runCli: {argv: [node, "<bub>", agent, add, --preset, "<export>", --cwd, "<cwd>", --turn-timeout-ms, "115000", --json], exitCode: 1}

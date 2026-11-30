@@ -15,6 +15,7 @@ export async function startRuntime(
   type Instance = Awaited<ReturnType<typeof startBotmuxBridge>>;
   const instances: Instance[] = [];
   const localAgents = new Map<string, { id: string; kind: 'direct' | 'pi' }>();
+  const directBridges = new Map<string, Awaited<ReturnType<typeof startDirectBridge>>>();
   const hasBotmux = mode === 'botmux' || mode === 'hybrid';
   let stopped = false;
   let activation = Promise.resolve();
@@ -23,6 +24,7 @@ export async function startRuntime(
     stopped = true;
     for (const instance of instances.splice(0)) instance.stop();
     localAgents.clear();
+    directBridges.clear();
   }
 
   function attach(kind: 'direct' | 'pi', configs: { externalId: string }[], instance: Instance) {
@@ -38,7 +40,9 @@ export async function startRuntime(
   async function addDirect(agents: DirectCliAgentConfig[]) {
     // The single-file CLI re-enters its own binary to supervise the native CLI.
     const workerCommand = import.meta.url.endsWith('.ts') ? undefined : [fileURLToPath(import.meta.url), '_direct-worker'];
-    attach('direct', agents, await startDirectBridge({ ...localOptions, workerCommand }, agents, concurrency, options.turnTimeoutMs));
+    const instance = await startDirectBridge({ ...localOptions, workerCommand }, agents, concurrency, options.turnTimeoutMs);
+    attach('direct', agents, instance);
+    for (const agent of agents) directBridges.set(agent.externalId, instance);
   }
 
   async function addPi(configs?: PiAgentConfig[]) {
@@ -50,14 +54,17 @@ export async function startRuntime(
   async function activate(ids: string[]) {
     if (stopped) throw new Error('Bridge stopped during agent activation');
     const missing = [...new Set(ids)].filter(id => !localAgents.has(id));
+    const direct = configuredAgents(ids);
+    for (const agent of direct) {
+      await directBridges.get(agent.externalId)?.reconfigure(agent);
+    }
     if (!missing.length) return;
-
-    const direct = configuredAgents(missing);
+    const additions = direct.filter(agent => missing.includes(agent.externalId));
     const pi = (loadCliConfig().piAgents ?? []).filter(agent => missing.includes(agent.externalId));
     const known = new Set([...direct, ...pi].map(agent => agent.externalId));
     const unknown = missing.filter(id => !known.has(id));
     if (unknown.length) throw new Error('Unknown local agent: ' + unknown.join(', '));
-    if (direct.length) await addDirect(direct);
+    if (additions.length) await addDirect(additions);
     if (pi.length) {
       if (stopped) throw new Error('Bridge stopped during agent activation');
       await addPi(pi);

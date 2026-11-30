@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { CdpSession, findChromeBinary } from './browser-cdp';
 import type { ChatMessage } from '../../apps/web/src/features/messages/types';
+import type { ActivityItem } from '../../apps/web/src/features/activity/ActivityPanel';
 
 export async function until<T>(label: string, predicate: () => T | Promise<T>, timeout = 10000) {
   const deadline = Date.now() + timeout;
@@ -49,6 +50,7 @@ export function channelApi(
   const sendAttempts: Array<{ channelId: string; messageId: string }> = [];
   const messageLookups: string[] = [];
   const acknowledged = new Set<string>();
+  const activity: ActivityItem[] = [];
   const sockets = new Set<Bun.ServerWebSocket<undefined>>();
   const responses = new Map<string, Promise<number>>();
   let connections = 0;
@@ -75,7 +77,11 @@ export function channelApi(
       if (pathname === '/api/instance') return json({ name: 'Fixture', authRequired });
       if (pathname === '/api/auth/get-session') return json({ user: viewer, session: { activeOrganizationId: org.id } });
       if (pathname === '/api/auth/organization/list') return json([org]);
-      if (pathname === '/api/activity') return json({ items: [] });
+      if (pathname === '/api/activity') {
+        const all = activity.map(item => acknowledged.has(item.messageId) ? { ...item, unreadCount: 0 } : item);
+        const unread = all.filter(item => item.unreadCount > 0);
+        return json({ totalUnread: unread.length, items: (searchParams.get('includeRead') === 'true' ? all : unread).slice(0, 50) });
+      }
       if (pathname === '/api/startup') {
         const id = searchParams.get('channelId') || '';
         startupRequests.push(id);
@@ -173,7 +179,7 @@ export function channelApi(
     },
   });
   return {
-    data, requests, reads, unread, startupRequests, denied, sendAttempts, messageLookups, origin: api.url.origin,
+    data, requests, reads, unread, activity, startupRequests, denied, sendAttempts, messageLookups, origin: api.url.origin,
     setSendMode(channel: string, mode: SendMode) { sendModes.set(channel, mode); },
     identity(userId: string, orgId: string) {
       viewer = { ...viewer, id: userId };
@@ -190,7 +196,7 @@ export function channelApi(
       for (const socket of sockets) socket.terminate();
       viewer = { ...defaultViewer };
       org = { ...defaultOrg, id: defaultOrg.id + '-' + ++generation };
-      denied.clear(); startupRequests.length = 0;
+      denied.clear(); startupRequests.length = activity.length = 0;
       sendModes.clear(); sendAttempts.length = messageLookups.length = 0;
       acceptConnections = true;
       sockets.clear(); data.clear(); requests.length = reads.length = 0; unread.clear(); acknowledged.clear(); responses.clear();

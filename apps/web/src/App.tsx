@@ -1,6 +1,7 @@
 import { groupDmLabel, isPermissionAskFor, type BotmuxPendingAsk } from '@buzz-botmux/chat-client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityPanel, type ActivityItem } from './features/activity/ActivityPanel';
+import { ActivityPanel } from './features/activity/ActivityPanel';
+import { useActivityFeed } from './features/activity/use-activity-feed';
 import { AgentProfilePanel } from './features/agent-profile/AgentProfilePanel';
 import { TerminalPane } from './features/terminal/TerminalPane';
 import { lastChannelId, rememberChannel } from './features/channel-navigation/last-channel';
@@ -654,6 +655,21 @@ function Workspace() {
   const currentUserId = auth.user?.id || (auth.authRequired ? '' : 'u-owner');
   const workspaceId = auth.activeOrganizationId || '@instance';
   const outboxScope = JSON.stringify([SERVER_HTTP, currentUserId, workspaceId]);
+  const shellHistory = useWorkspaceHistory();
+  const { page, visit } = shellHistory;
+  const showActivityPanel = page === 'activity';
+  const [activityUnreadOnly, setActivityUnreadOnly] = useState(false);
+  const unreadActivity = useActivityFeed(SERVER_HTTP, currentUserId);
+  const recentActivity = useActivityFeed(SERVER_HTTP, showActivityPanel && !activityUnreadOnly ? currentUserId : '', true);
+  const activityFeed = activityUnreadOnly ? unreadActivity : recentActivity;
+  const invalidateActivity = useCallback(() => {
+    unreadActivity.invalidate();
+    recentActivity.invalidate();
+  }, [unreadActivity.invalidate, recentActivity.invalidate]);
+  useEffect(() => {
+    if (showActivityPanel) unreadActivity.refresh();
+  }, [showActivityPanel, unreadActivity.refresh]);
+
   const sectionView = useConversationSections(outboxScope);
   const soloDirectory = useSoloDirectory(outboxScope, auth.activeOrganizationId);
   const [outbox] = useState(() => new MessageOutbox(outboxScope));
@@ -688,6 +704,7 @@ function Workspace() {
   channelRef.current = activeChannelId;
 
   const hideChannels = useCallback((ids: Set<string>) => {
+    invalidateActivity();
     setChannels(list => list.filter(channel => !ids.has(channel.id)));
     const remaining = channelsRef.current.filter(channel => !ids.has(channel.id));
     const next = remaining.find(channel => !channel.archived) || remaining[0];
@@ -695,7 +712,7 @@ function Workspace() {
     if (currentUserId && ids.has(lastChannelId(currentUserId, workspaceId))) {
       rememberChannel(currentUserId, workspaceId, '');
     }
-  }, [currentUserId, workspaceId]);
+  }, [currentUserId, workspaceId, invalidateActivity]);
 
   const revokeChannel = useCallback((id: string) => {
     historyCache.remove(id);
@@ -804,25 +821,16 @@ function Workspace() {
 
   // Activity / Unreads Panel
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const shellHistory = useWorkspaceHistory();
-  const { page, visit } = shellHistory;
   const openSoloChat = (workspace?: string) => {
     setSoloStart({ workspace });
     setMobileNavOpen(false);
     visit('solo-draft', activeChannelId);
   };
-  const showActivityPanel = page === 'activity';
   const isNarrow = useSyncExternalStore(subscribeNarrowShell, isNarrowShell);
   const [sidebarOpen, setSidebarOpen] = useState(() => readView(outboxScope, 'shell-sidebar-open', true));
   const navButton = useRef<HTMLButtonElement>(null);
   const navigationVisible = isNarrow ? mobileNavOpen : sidebarOpen;
   const drawerOpen = isNarrow && mobileNavOpen;
-  const [activityItems, setActivityItems] = useState<ActivityItem[]>([]);
-  const [activityLoading, setActivityLoading] = useState(false);
-  const [activityFailed, setActivityFailed] = useState(false);
-  const [activityUnreadOnly, setActivityUnreadOnly] = useState(false);
-  const [activityRefresh, setActivityRefresh] = useState(0);
-
   // Agent Profile Panel
   const [selectedAgentProfileId, setSelectedAgentProfileId] = useState<string | null>(null);
   const [terminalReturnAgentId, setTerminalReturnAgentId] = useState<string | null>(null);
@@ -892,33 +900,6 @@ function Workspace() {
     ).test(content);
   }, []);
 
-  const totalUnreadCount = useMemo(
-    () =>
-      channels.reduce((sum, ch) => {
-        if (ch.archived || ch.muted) return sum;
-        return sum + (ch.unreadCount || 0) + (ch.threadUnreadCount || 0);
-      }, 0),
-    [channels],
-  );
-
-  useEffect(() => {
-    if (!showActivityPanel) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const params = new URLSearchParams({ userId: currentUserId, includeRead: String(!activityUnreadOnly) });
-    setActivityLoading(true);
-    setActivityFailed(false);
-    void apiFetch(`${SERVER_HTTP}/api/activity?${params}`, { signal })
-      .then(async response => {
-        if (!response.ok) throw new Error('Activity unavailable');
-        const { items } = await response.json() as { items: ActivityItem[] };
-        if (!signal.aborted) setActivityItems(items);
-      })
-      .catch(() => { if (!signal.aborted) setActivityFailed(true); })
-      .finally(() => { if (!signal.aborted) setActivityLoading(false); });
-    return () => controller.abort();
-  }, [showActivityPanel, totalUnreadCount, currentUserId, workspaceId, activityUnreadOnly, activityRefresh]);
-
   const markChannelRead = (channelId: string, userId: string, includeThreads = false) => {
     for (const [id, root] of liveUnreadRoots.current) {
       if (root.channelId === channelId) liveUnreadRoots.current.delete(id);
@@ -946,7 +927,8 @@ function Workspace() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId, includeThreads }),
-    }).catch(() => undefined).finally(() => refreshUnreadRef.current?.(channelId));
+    }).then(response => { if (response.ok) invalidateActivity(); }).catch(() => undefined)
+      .finally(() => refreshUnreadRef.current?.(channelId));
   };
 
   const markThreadRead = useCallback((channelId: string, rootMessageId: string, userId: string) => {
@@ -972,8 +954,8 @@ function Workspace() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId }),
       },
-    ).catch(() => undefined);
-  }, []);
+    ).then(response => { if (response.ok) invalidateActivity(); }).catch(() => undefined);
+  }, [invalidateActivity, updateRows]);
 
   useEffect(() => {
     const totalUnread = channels.reduce((sum, ch) => {
@@ -1393,6 +1375,7 @@ function Workspace() {
         }
         const visibleChannel = channelRef.current;
         if (visibleChannel) void historyCache.peek(visibleChannel)?.refresh(readPageFor(visibleChannel));
+        invalidateActivity();
         if (isReconnect) refreshUnread();
         if (isReconnect && visibleChannel) setMembersRevision((revision) => revision + 1);
         stopHeartbeat();
@@ -1408,6 +1391,9 @@ function Workspace() {
         const activeChannelId = channelRef.current;
         try {
           const event = JSON.parse(evt.data) as { type: string; payload: unknown };
+          if (['message.created', 'message.updated', 'message.deleted'].includes(event.type) || event.type.startsWith('channel.')) {
+            invalidateActivity();
+          }
           if (event.type === 'message.created') {
             const msg = event.payload as Message;
             if (msg.card?.status === 'running') {
@@ -1773,7 +1759,7 @@ function Workspace() {
       wsRef.current = null;
       ws?.close();
     };
-  }, [addCreatedMessage, applyPins, auth.orgRevision, confirmMessageDelivery, historyCache, readPageFor, updateRows]);
+  }, [addCreatedMessage, applyPins, auth.orgRevision, confirmMessageDelivery, historyCache, invalidateActivity, readPageFor, updateRows]);
 
   useEffect(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -2049,6 +2035,7 @@ function Workspace() {
       setNavigationError('Could not update mute setting');
       return;
     }
+    invalidateActivity();
     setChannels((prev) => prev.map((c) => (c.id === channel.id ? { ...c, muted } : c)));
   };
 
@@ -2062,6 +2049,7 @@ function Workspace() {
       setNavigationError('Could not mark channel as unread');
       return;
     }
+    invalidateActivity();
     setChannels((prev) =>
       prev.map((c) =>
         c.id === channel.id
@@ -2235,6 +2223,7 @@ function Workspace() {
         setNavigationError(err?.error || 'Could not update channel archive state');
         return;
       }
+      invalidateActivity();
       setChannels((prev) => {
         const next = prev.map((c) => (c.id === channel.id ? { ...c, archived } : c));
         if (archived && activeChannelId === channel.id) {
@@ -2261,6 +2250,7 @@ function Workspace() {
         setNavigationError(err?.error || 'Could not delete channel');
         return;
       }
+      invalidateActivity();
       historyCache.remove(channel.id);
       setChannels((prev) => {
         const remaining = prev.filter((c) => c.id !== channel.id);
@@ -2291,6 +2281,7 @@ function Workspace() {
         setNavigationError('Could not leave channel');
         return;
       }
+      invalidateActivity();
       historyCache.remove(channel.id);
       setChannels((prev) => {
         const remaining = prev.filter((c) => c.id !== channel.id);
@@ -2316,6 +2307,7 @@ function Workspace() {
       setNavigationError('Could not close conversation');
       return;
     }
+    invalidateActivity();
     historyCache.remove(channel.id);
     setChannels((prev) => {
       const remaining = prev.filter((c) => c.id !== channel.id);
@@ -2413,6 +2405,7 @@ function Workspace() {
     const result = await response.json() as ChannelUnreadSummary & { acknowledgedIds: string[] };
     if (signal.aborted) return;
     const accepted = new Set(result.acknowledgedIds);
+    if (accepted.size) invalidateActivity();
     for (const row of rows) {
       const root = liveUnreadRoots.current.get(row.id);
       if (root && root.activityAt <= row.activityAt && accepted.has(row.id)) liveUnreadRoots.current.delete(row.id);
@@ -2429,7 +2422,7 @@ function Workspace() {
       ...c, unreadCount: result.unreadCount, mentionCount: result.mentionCount,
       markedUnread: result.markedUnread, firstUnreadMessageId: result.firstUnreadMessageId,
     } : c));
-  }), [currentUserId]);
+  }), [currentUserId, invalidateActivity]);
   useEffect(() => () => visibleReads.clear(), [visibleReads]);
 
   const markVisibleMessagesRead = useCallback((channelId: string, rows: readonly Message[]) => {
@@ -3041,7 +3034,7 @@ function Workspace() {
               <SidebarFrame label="Workspace navigation"
                 header={<nav aria-label="Pages"><NavigationItem data-activity-nav="true" label="Activity"
                   selected={showActivityPanel} icon={<BellIcon size={16} />}
-                  trailing={totalUnreadCount > 0 ? <CountBadge count={totalUnreadCount} label={`${totalUnreadCount} unread items`} /> : null}
+                  trailing={unreadActivity.totalUnread > 0 ? <CountBadge count={unreadActivity.totalUnread} label={`${unreadActivity.totalUnread} unread items`} /> : null}
                   onClick={() => openPage('activity')} /></nav>}
                 footer={<SidebarNewOptions onNewChat={() => openSoloChat()} onNewChannel={() => openChannelCreator('channels')}
                   onNewDm={() => setNewConversation('dm')} onNewWorkspace={() => setNewConversation('workspace')} />}>
@@ -3104,7 +3097,8 @@ function Workspace() {
                 <AgentsPage agents={activeAgents} archived={archivedAgents} selected={selectedAgentProfileId} onSelect={openAgentProfile} />
               ) : showActivityPanel ? (
                 <main className={workspaceStyles.conversation}>
-                  <ActivityPanel items={activityItems} loading={activityLoading} failed={activityFailed} onRefresh={() => setActivityRefresh(value => value + 1)}
+                  <ActivityPanel items={activityFeed.items} totalUnread={unreadActivity.totalUnread} loading={activityFeed.loading} failed={activityFeed.failed}
+                    onRefresh={() => { unreadActivity.refresh(); recentActivity.refresh(); }}
                     unreadOnly={activityUnreadOnly} onUnreadChange={setActivityUnreadOnly} onOpenMessage={openMessage} />
                 </main>
               ) : <main className={workspaceStyles.conversation} data-buzz-surface="" data-overlay-boundary="">

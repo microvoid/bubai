@@ -10,12 +10,19 @@ import Svg, { Path } from 'react-native-svg';
 import { islandFrame, toastContour, toastSurface } from '../services/islandGeometry';
 
 const CopyContext = createContext<((value: string, message: string) => void) | null>(null);
+const ToastContext = createContext<((message: string) => void) | null>(null);
 const enter = Easing.bezier(0.2, 1.1, 0.4, 1);
 
 export function useCopyFeedback() {
   const copy = useContext(CopyContext);
   if (!copy) throw new Error('CopyFeedbackProvider is missing');
   return copy;
+}
+
+export function useToast() {
+  const toast = useContext(ToastContext);
+  if (!toast) throw new Error('CopyFeedbackProvider is missing');
+  return toast;
 }
 
 export function CopyFeedbackProvider({ children }: { children: React.ReactNode }) {
@@ -31,21 +38,26 @@ export function CopyFeedbackProvider({ children }: { children: React.ReactNode }
     void AccessibilityInfo.isScreenReaderEnabled().then(value => { if (active) setScreenReader(value); });
     return () => { active = false; motion.remove(); reader.remove(); };
   }, []);
-  const copy = useCallback((value: string, message: string) => {
-    Clipboard.setString(value);
+  const showToast = useCallback((message: string) => {
     setNotice({ id: ++serial.current, message });
     AccessibilityInfo.announceForAccessibility(message);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
   }, []);
+  const copy = useCallback((value: string, message: string) => {
+    Clipboard.setString(value);
+    showToast(message);
+  }, [showToast]);
   const dismiss = useCallback(() => setNotice(null), []);
   const feedback = notice && reduceMotion !== null && (
     <CopyToast key={notice.id} message={notice.message} reduceMotion={reduceMotion} screenReader={screenReader} dismiss={dismiss} />
   );
   return (
-    <CopyContext.Provider value={copy}>
-      {children}
-      {feedback && (Platform.OS === 'ios' && !screenReader ? <FullWindowOverlay>{feedback}</FullWindowOverlay> : feedback)}
-    </CopyContext.Provider>
+    <ToastContext.Provider value={showToast}>
+      <CopyContext.Provider value={copy}>
+        {children}
+        {feedback && (Platform.OS === 'ios' && !screenReader ? <FullWindowOverlay>{feedback}</FullWindowOverlay> : feedback)}
+      </CopyContext.Provider>
+    </ToastContext.Provider>
   );
 }
 

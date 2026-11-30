@@ -2,10 +2,10 @@ import type { ProfileStatus } from '@buzz-botmux/chat-client';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { useBubai } from '@/store/BubaiProvider';
+import { BuzzBottomSheet } from './BuzzBottomSheet';
 import { CreationChoice } from './CreationChoice';
 import { LocalDateTimeField } from './LocalDateTimeField';
 
@@ -84,46 +84,55 @@ function StatusEditor({ initial, close, save }: {
     catch { setBusy(false); setError('状态未保存，请重试'); }
   };
   const canSave = !busy && Boolean(text.trim() || emoji.trim());
-  return <Modal visible transparent animationType="slide" onRequestClose={close}>
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.backdrop, { backgroundColor: colors.scrim }]}>
-      <Pressable accessibilityLabel="关闭状态编辑" onPress={close} style={StyleSheet.absoluteFill} />
-      <SafeAreaView edges={['bottom']} style={[styles.sheet, { backgroundColor: colors.surface }]}>
+  return (
+    <BuzzBottomSheet
+      visible
+      onClose={close}
+      backdropLabel="关闭状态编辑"
+      keyboardAvoiding
+      sheetStyle={styles.sheet}
+      bottomPadding={8}
+      header={
         <View style={styles.bar}>
-          <Pressable accessibilityRole="button" accessibilityLabel="关闭" onPress={close}><Ionicons name="close" size={24} color={colors.onSurface} /></Pressable>
-          <Text accessibilityRole="header" style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600' }}>设置状态</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭" onPress={close}>
+            <Ionicons name="close" size={24} color={colors.onSurface} />
+          </Pressable>
+          <Text accessibilityRole="header" style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600' }}>
+            设置状态
+          </Text>
           <Pressable testID="profile-status-save" accessibilityRole="button" accessibilityLabel="保存状态" disabled={!canSave} onPress={() => void set(false)}>
             <Ionicons name="checkmark" size={25} color={canSave ? colors.primary : colors.onSurfaceVariant} />
           </Pressable>
         </View>
-        <ScrollView keyboardShouldPersistTaps="handled">
-          <View style={[styles.fields, { backgroundColor: colors.surfaceContainerHigh }]}>
-            <TextInput testID="profile-status-emoji" accessibilityLabel="状态表情" placeholder="☺" value={emoji} onChangeText={setEmoji}
-              maxLength={64} style={{ color: colors.onSurface, fontSize: 24, minWidth: 48, textAlign: 'center' }} />
-            <TextInput testID="profile-status-text" accessibilityLabel="状态文字" placeholder="你现在在做什么？" placeholderTextColor={colors.onSurfaceVariant}
-              maxLength={280} value={text} onChangeText={setText} style={{ color: colors.onSurface, flex: 1, fontSize: 16 }} />
-          </View>
-          <CreationChoice id="profile-status-duration" label="持续时间" options={durations} value={duration} select={setDuration} disabled={busy} />
-          {duration === 'custom' && <LocalDateTimeField label="结束时间" initial={initialTime} onChange={setCustomTime} />}
-          <Text style={{ color: colors.onSurfaceVariant, marginVertical: 10 }}>常用状态</Text>
-          {presets.map(([glyph, label], index) => <Pressable key={label} testID={'profile-status-preset-' + index}
-            accessibilityRole="button" style={styles.row} onPress={() => { setEmoji(glyph); setText(label); }}>
-            <Text style={{ fontSize: 21 }}>{glyph}</Text><Text style={{ color: colors.onSurface, fontSize: 16 }}>{label}</Text>
-          </Pressable>)}
-          {initial && <Pressable testID="profile-status-clear" accessibilityRole="button" onPress={() => void set(true)} disabled={busy} style={styles.row}>
-            <Ionicons name="trash-outline" size={19} color={colors.error} /><Text style={{ color: colors.error }}>清除状态</Text>
-          </Pressable>}
-          {Boolean(error) && <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text>}
-        </ScrollView>
-      </SafeAreaView>
-    </KeyboardAvoidingView>
-  </Modal>;
+      }
+    >
+      <ScrollView keyboardShouldPersistTaps="handled">
+        <View style={[styles.fields, { backgroundColor: colors.surfaceContainerHigh }]}>
+          <TextInput testID="profile-status-emoji" accessibilityLabel="状态表情" placeholder="☺" value={emoji} onChangeText={setEmoji}
+            maxLength={64} style={{ color: colors.onSurface, fontSize: 24, minWidth: 48, textAlign: 'center' }} />
+          <TextInput testID="profile-status-text" accessibilityLabel="状态文字" placeholder="你现在在做什么？" placeholderTextColor={colors.onSurfaceVariant}
+            maxLength={280} value={text} onChangeText={setText} style={{ color: colors.onSurface, flex: 1, fontSize: 16 }} />
+        </View>
+        <CreationChoice id="profile-status-duration" label="持续时间" options={durations} value={duration} select={setDuration} disabled={busy} />
+        {duration === 'custom' && <LocalDateTimeField label="结束时间" initial={initialTime} onChange={setCustomTime} />}
+        <Text style={{ color: colors.onSurfaceVariant, marginVertical: 10 }}>常用状态</Text>
+        {presets.map(([glyph, label], index) => <Pressable key={label} testID={'profile-status-preset-' + index}
+          accessibilityRole="button" style={styles.row} onPress={() => { setEmoji(glyph); setText(label); }}>
+          <Text style={{ fontSize: 21 }}>{glyph}</Text><Text style={{ color: colors.onSurface, fontSize: 16 }}>{label}</Text>
+        </Pressable>)}
+        {initial && <Pressable testID="profile-status-clear" accessibilityRole="button" onPress={() => void set(true)} disabled={busy} style={styles.row}>
+          <Ionicons name="trash-outline" size={19} color={colors.error} /><Text style={{ color: colors.error }}>清除状态</Text>
+        </Pressable>}
+        {Boolean(error) && <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text>}
+      </ScrollView>
+    </BuzzBottomSheet>
+  );
 }
 
 const styles = StyleSheet.create({
   statusButton: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, flexDirection: 'row', alignItems: 'center', gap: 7 },
-  backdrop: { flex: 1, justifyContent: 'flex-end' },
-  sheet: { maxHeight: '86%', borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 20, paddingBottom: 12 },
-  bar: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sheet: { maxHeight: '86%', borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 20 },
+  bar: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
   fields: { flexDirection: 'row', borderRadius: 14, minHeight: 52, paddingHorizontal: 10, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 46, gap: 16, paddingHorizontal: 9 },
 });

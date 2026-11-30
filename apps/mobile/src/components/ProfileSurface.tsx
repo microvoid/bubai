@@ -1,17 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { buzzTypography } from '@buzz-botmux/design-tokens';
 import { useRouter } from 'expo-router';
-import React, { type ReactNode, useMemo } from 'react';
+import React, { type ReactNode } from 'react';
 import {
-  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
+import { BuzzBottomSheet } from './BuzzBottomSheet';
 
 export function RoundClose({
   onPress,
@@ -60,49 +59,31 @@ export function ProfileSheet({
   testID: string;
 }) {
   const { colors } = useBuzzTheme();
-  const insets = useSafeAreaInsets();
-  const pan = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          gesture.dy > 12 && Math.abs(gesture.dx) < gesture.dy,
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dy > 36 || gesture.vy > 0.8) onClose();
-        },
-      }),
-    [onClose],
-  );
   return (
-    <View style={styles.overlay} accessibilityViewIsModal>
-      <Pressable
-        accessible={false}
-        onPress={onClose}
-        style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]}
-      />
-      <View
-        testID={testID}
-        style={[
-          styles.sheet,
-          {
-            backgroundColor: colors.surfaceContainer,
-            paddingBottom: Math.max(insets.bottom, 8),
-          },
-        ]}
-      >
-        {closeButton && (
-          <View style={styles.sheetHeader} {...pan.panHandlers}>
+    <BuzzBottomSheet
+      visible
+      mode="embedded"
+      onClose={onClose}
+      testID={testID}
+      backdropLabel="关闭面板"
+      surfaceColor={colors.surfaceContainer}
+      bottomPadding={4}
+      header={
+        closeButton ? (
+          <View style={styles.sheetHeader}>
             <RoundClose onPress={onClose} testID="sheet-close" />
           </View>
-        )}
-        <ScrollView
-          bounces={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.sheetContent}
-        >
-          {children}
-        </ScrollView>
-      </View>
-    </View>
+        ) : undefined
+      }
+    >
+      <ScrollView
+        bounces={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.sheetContent}
+      >
+        {children}
+      </ScrollView>
+    </BuzzBottomSheet>
   );
 }
 

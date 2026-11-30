@@ -18,9 +18,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -29,6 +27,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzComposer } from '@/components/BuzzComposer';
+import { BuzzImageLightbox } from '@/components/BuzzImageLightbox';
 import { BuzzMessageBubble, conversationPair, formatDayLabel, messagesStack } from '@/components/BuzzMessageBubble';
 import { MessageActionSheet } from '@/components/MessageActionSheet';
 import { useBubai } from '@/store/BubaiProvider';
@@ -386,42 +385,10 @@ export default function ChannelScreen() {
       />
 
       {/* Full-Screen Image Preview */}
-      <Modal
-        visible={Boolean(previewAttachment)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPreviewAttachment(null)}
-      >
-        <Pressable
-          style={[styles.imageModal, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
-          onPress={() => setPreviewAttachment(null)}
-        >
-          <Pressable
-            onPress={() => setPreviewAttachment(null)}
-            style={{
-              position: 'absolute',
-              top: insets.top + 12,
-              right: 16,
-              zIndex: 10,
-              width: 36,
-              height: 36,
-              borderRadius: 18,
-              backgroundColor: 'rgba(255,255,255,0.18)',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Ionicons name="close" size={22} color="#fff" />
-          </Pressable>
-          {previewAttachment && (
-            <Image
-              source={attachmentSource(serverUrl!, previewAttachment.url, authToken)}
-              style={styles.fullImage}
-              resizeMode="contain"
-            />
-          )}
-        </Pressable>
-      </Modal>
+      <BuzzImageLightbox
+        source={previewAttachment ? attachmentSource(serverUrl!, previewAttachment.url, authToken) : null}
+        onClose={() => setPreviewAttachment(null)}
+      />
     </View>
   );
 }

@@ -3,27 +3,67 @@ import * as Haptics from 'expo-haptics';
 import React, { useRef } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { BUZZ_MOTION, rubberBandDistance } from '../theme/motion';
 import { useBuzzTheme } from '../theme/ThemeProvider';
+
+const { threshold, maxDistance, springBack } = BUZZ_MOTION.swipeReply;
 
 export function SwipeReply({ onReply, children }: { onReply?: () => void; children: React.ReactNode }) {
   const { colors } = useBuzzTheme();
   const offset = useRef(new Animated.Value(0)).current;
   const armed = useRef(false);
-  const gesture = Gesture.Pan().enabled(Boolean(onReply)).runOnJS(true)
-    .activeOffsetX(-14).failOffsetY([-12, 12])
+
+  const gesture = Gesture.Pan()
+    .enabled(Boolean(onReply))
+    .runOnJS(true)
+    .activeOffsetX(-14)
+    .failOffsetY([-12, 12])
     .onUpdate(({ translationX }) => {
-      offset.setValue(Math.min(0, Math.max(-72, translationX)));
-      if (translationX < -52 && !armed.current) void Haptics.selectionAsync();
-      armed.current = translationX < -52;
+      const pull = Math.max(0, -translationX);
+      const damped = rubberBandDistance(pull, threshold, maxDistance);
+      offset.setValue(-damped);
+      const isNowArmed = pull >= threshold;
+      if (isNowArmed && !armed.current) {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      }
+      armed.current = isNowArmed;
     })
-    .onEnd((_, success) => { if (success && armed.current) onReply?.(); })
+    .onEnd((_, success) => {
+      if (success && armed.current) onReply?.();
+    })
     .onFinalize(() => {
       armed.current = false;
-      Animated.spring(offset, { toValue: 0, useNativeDriver: true }).start();
+      Animated.spring(offset, {
+        toValue: 0,
+        ...springBack,
+        useNativeDriver: true,
+      }).start();
     });
+
+  const iconOpacity = offset.interpolate({
+    inputRange: [-threshold, -10, 0],
+    outputRange: [1, 0.25, 0],
+    extrapolate: 'clamp',
+  });
+
+  const iconScale = offset.interpolate({
+    inputRange: [-maxDistance, -threshold, -16, 0],
+    outputRange: [1.14, 1.06, 0.78, 0.65],
+    extrapolate: 'clamp',
+  });
+
   return (
     <View>
-      <Animated.View pointerEvents="none" style={[styles.icon, { opacity: offset.interpolate({inputRange: [-52, 0], outputRange: [1, 0], extrapolate: 'clamp'}) }]}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.icon,
+          {
+            opacity: iconOpacity,
+            transform: [{ scale: iconScale }],
+          },
+        ]}
+      >
         <Ionicons name="arrow-undo" size={22} color={colors.onSurfaceVariant} />
       </Animated.View>
       <GestureDetector gesture={gesture}>
@@ -32,4 +72,7 @@ export function SwipeReply({ onReply, children }: { onReply?: () => void; childr
     </View>
   );
 }
-const styles = StyleSheet.create({ icon: { position: 'absolute', right: 18, top: '40%' } });
+
+const styles = StyleSheet.create({
+  icon: { position: 'absolute', right: 18, top: '40%' },
+});

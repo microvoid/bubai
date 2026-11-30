@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type TriggerRequest, validateTriggerRequest } from '../../packages/bot-adapters/src/botmux/client/index.ts';
-import { BubaiClient, type ChatMessage } from '../../packages/chat-client/src/index.ts';
+import { BubaiClient, type ChatMessage, type MessageAttachment } from '../../packages/chat-client/src/index.ts';
 
 const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
 const CLI_ENTRY = path.resolve(import.meta.dir, '../../apps/cli/src/index.ts');
@@ -153,7 +153,7 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
       sdk: BubaiClient;
       channelId: string;
       homeDir: string;
-      send: (content: string) => void;
+      send: (content: string, threadId?: string, attachments?: MessageAttachment[]) => void;
       relaunch: () => void;
     }) => Promise<void>,
     botId = BOT_ID,
@@ -167,10 +167,10 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
       userId: 'u-owner',
       onStateChange: (state) => { humanWsOpen = state === 'open'; },
     });
-    const send = (content: string) => {
+    const send = (content: string, threadId?: string, attachments?: MessageAttachment[]) => {
       expect(humanWs.send({
         type: 'message.send',
-        payload: { channelId: channel.id, senderId: 'u-owner', content },
+        payload: { channelId: channel.id, senderId: 'u-owner', content, threadId, attachments },
       })).toBe(true);
     };
 
@@ -555,6 +555,71 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
     } finally {
       humanWs.close();
     }
+  });
+
+  test('a retry in a failed reply thread includes the exact original request', async () => {
+    await withRecoveryBridge('thread-retry-origin', async ({ sdk, channelId, send, relaunch }) => {
+      await stopBridge();
+      await waitForBridge(sdk, 'offline');
+      const original = '@E2E Botmux Agent compare both mobile scroll views';
+      send(original);
+      const failedCard = await waitForCondition(async () => {
+        const { messages } = await sdk.getChannelMessages(channelId);
+        return messages.find(m => m.card?.status === 'dispatch_failed');
+      }, 'failed root card for the original request');
+
+      const unrelated = '@E2E Botmux Agent rename the unrelated workspace';
+      send(unrelated);
+      await waitForCondition(async () => {
+        const { messages } = await sdk.getChannelMessages(channelId);
+        return messages.filter(m => m.card?.status === 'dispatch_failed').length === 2;
+      }, 'second failed root card');
+      relaunch();
+      await waitForBridge(sdk, 'online');
+      const retry = '@E2E Botmux Agent retry that request';
+      send(retry, failedCard.id);
+      const record = await waitForCondition(async () => triggerRecords.find(turn => turn.prompt === retry), 'retry received by Botmux');
+      const { conversation } = record.request.envelope.payload as {
+        conversation: { messages: Array<{ role: string; content: string }> };
+      };
+      expect(conversation.messages.map(({ role, content }) => ({ role, content }))).toEqual([
+        { role: 'human', content: original },
+        { role: 'agent', content: failedCard.content },
+      ]);
+    });
+  });
+
+  test('a bare mention carries the preceding request and its recording into a retry thread', async () => {
+    await withRecoveryBridge('thread-retry-recording', async ({ sdk, channelId, send, relaunch }) => {
+      await sdk.upsertChannelMember(channelId, { agentId: BOT_ID, autoReply: false });
+      await stopBridge();
+      await waitForBridge(sdk, 'offline');
+      const data = new FormData();
+      const bytes = new Uint8Array([0, 1, 2, 3]);
+      data.append('file', new Blob([bytes], { type: 'video/mp4' }), 'scroll.mp4');
+      data.append('channelId', channelId);
+      const file = await sdk.uploadFile(data);
+      const request = '请根据录屏复现 H5 滚动问题';
+      send(request, undefined, [file]);
+      await waitForCondition(async () => (await sdk.getChannelMessages(channelId)).messages.some(m => m.content === request), 'request saved');
+      send('@E2E Botmux Agent');
+      const failedCard = await waitForCondition(async () =>
+        (await sdk.getChannelMessages(channelId)).messages.find(m => m.card?.status === 'dispatch_failed'), 'bare mention failed');
+      relaunch();
+      await waitForBridge(sdk, 'online');
+      const retry = '@E2E Botmux Agent 重试一下';
+      send(retry, failedCard.id);
+      const record = await waitForCondition(async () => triggerRecords.find(turn => turn.prompt === retry), 'retry with recording');
+      const { conversation } = record.request.envelope.payload as {
+        conversation: { messages: Array<{ role: string; content: string }> };
+      };
+      const source = conversation.messages.find(m => m.role === 'human')?.content;
+      expect(source).toContain(request);
+      expect(source).toContain(`scroll.mp4 (video/mp4, ${file.url})`);
+      const download = await fetch(new URL(file.url, serverUrl));
+      expect(download.status).toBe(200);
+      expect(new Uint8Array(await download.arrayBuffer())).toEqual(bytes);
+    });
   });
 
   test('restarts the bridge and fills the original reply without reposting an accepted turn', async () => {

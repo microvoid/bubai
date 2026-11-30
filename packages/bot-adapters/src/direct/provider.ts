@@ -18,18 +18,46 @@ export interface DirectCliAgentConfig extends CliAgent {
 
 export type DirectBridgeOptions = GatewayOptions & Pick<CliExecutionOptions, 'workerCommand'>;
 
-function promptFor(event: BotTurnRequestedEvent, cli: DirectCliAgentConfig['cliId'], resume: boolean, inputs?: string[]) {
-  const { content, attachments } = event.triggerMessage;
+export function buildDirectTurnPrompt(
+  event: BotTurnRequestedEvent,
+  cli: DirectCliAgentConfig['cliId'],
+  resume: boolean,
+  inputs?: string[],
+) {
+  const { content, attachments, senderName } = event.triggerMessage;
   const message = [
     content,
     ...(inputs ?? attachments.map((item) => `[附件] ${item.name} (${item.mimeType}) ${item.url}`)),
-  ].join('\n');
-  if (resume) return message;
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const trimmedSystemPrompt = !resume ? event.systemPrompt?.trim() : undefined;
+  const initialGuide = !resume ? initialCliInstructions(cli) : '';
+  const channelParts = [
+    `频道: ${event.channel.name} (${event.channel.kind})`,
+    event.channel.topic?.trim() ? `主题: ${event.channel.topic.trim()}` : '',
+    event.threadId ? `话题: ${event.threadId}` : '',
+  ].filter(Boolean);
+
+  const historyBlock = event.history.length
+    ? [
+        '会话历史仅供理解上下文，请根据下面的最新消息回复。',
+        '如果最新消息只是在呼叫你，同一人紧接在前面有尚未得到回复的提问，请接着回答。',
+        `[近期会话历史]\n${JSON.stringify(event.history)}`,
+      ].join('\n')
+    : '';
+
+  const senderHeader = senderName?.trim()
+    ? `用户 ${senderName.trim()} 发送了消息：\n${message}`
+    : message;
+
   return [
-    event.systemPrompt,
-    initialCliInstructions(cli),
-    event.history.length ? JSON.stringify(event.history) : '',
-    message,
+    trimmedSystemPrompt ? `[Agent System Prompt]\n${trimmedSystemPrompt}` : '',
+    initialGuide,
+    `[会话上下文] ${channelParts.join(' | ')}`,
+    historyBlock,
+    senderHeader,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -78,7 +106,7 @@ export async function startDirectBridge(
         signal.throwIfAborted();
         const session = sessions.get(bindingKey);
         const invoke = (id?: string) =>
-          executeCli(agent, promptFor(event, agent.cliId, Boolean(id), files?.inputs), id, signal, progress, files, {
+          executeCli(agent, buildDirectTurnPrompt(event, agent.cliId, Boolean(id), files?.inputs), id, signal, progress, files, {
             workerCommand: options.workerCommand,
           });
         const reply = await invoke(session).catch((err) => {

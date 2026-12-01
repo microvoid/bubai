@@ -84,7 +84,7 @@ export function computeSheetDismissDistance(
   defaultThreshold: number = BUZZ_MOTION.sheet.dismissDistance,
 ): number {
   if (!sheetHeight || sheetHeight <= 0) return defaultThreshold;
-  return Math.min(defaultThreshold, Math.max(40, Math.round(sheetHeight * 0.32)));
+  return Math.min(defaultThreshold, Math.max(28, Math.round(sheetHeight * 0.28)));
 }
 
 /**

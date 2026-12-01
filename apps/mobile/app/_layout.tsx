@@ -1,4 +1,4 @@
-import { CopyFeedbackProvider } from '@/components/CopyFeedback';
+import { CopyFeedbackProvider, useToast } from '@/components/CopyFeedback';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts } from 'expo-font';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -7,7 +7,6 @@ import { notificationDestination } from '@/services/notificationRoute';
 import { Stack, useRouter, useNavigationContainerRef } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BubaiProvider, useBubai } from '@/store/BubaiProvider';
 import { BuzzThemeProvider, useBuzzTheme } from '@/theme/ThemeProvider';
@@ -18,6 +17,7 @@ Notifications.setNotificationHandler({handleNotification: async () => ({
 
 function RootNavigator() {
   const { mode, colors } = useBuzzTheme();
+  const toast = useToast();
   const { hydrated, instance, authRequired, authToken, activeOrgId, switchOrganization } = useBubai();
   const router = useRouter();
   const navigation = useNavigationContainerRef();
@@ -63,7 +63,7 @@ function RootNavigator() {
     if (destination.organizationId && destination.organizationId !== activeOrgId) {
       if (!authToken) {
         finish();
-        Alert.alert('无法打开通知', '请先登录通知所属的社区。');
+        toast('无法打开通知：请先登录通知所属的社区');
         return;
       }
       switching.current = true;
@@ -73,7 +73,7 @@ function RootNavigator() {
       }).catch(() => {
         if (latest.current !== response) return;
         finish();
-        Alert.alert('无法打开通知', '无法切换到这条通知所属的社区，请检查网络和社区访问权限。');
+        toast('无法切换到通知所属的社区，请检查网络和权限');
       }).finally(() => {
         switching.current = false;
         setSwitchAttempt(attempt => attempt + 1);
@@ -82,7 +82,7 @@ function RootNavigator() {
     }
     finish();
     router.push(destination.route);
-  }, [response, ready, hydrated, instance, authRequired, authToken, activeOrgId, switchOrganization, switchAttempt, router]);
+  }, [response, ready, hydrated, instance, authRequired, authToken, activeOrgId, switchOrganization, switchAttempt, router, toast]);
   if (!hydrated) return null;
   return (
     <>

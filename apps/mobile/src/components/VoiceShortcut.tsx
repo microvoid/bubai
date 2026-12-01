@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text } from 'react-native';
+import { Alert, Pressable, Text } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import {
   RecordingPresets,
@@ -13,10 +14,12 @@ import { useRouter } from 'expo-router';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { BuzzBottomSheet, useSheetScrollOffset } from './BuzzBottomSheet';
+import { useToast } from './CopyFeedback';
 import { NavigationGlass } from './NavigationGlass';
 
 export function useVoiceShortcut(diameter: number) {
   const { colors, mode } = useBuzzTheme();
+  const toast = useToast();
   const { participants, client, currentUserId, sendWsMessage } = useBubai();
   const router = useRouter();
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
@@ -37,7 +40,7 @@ export function useVoiceShortcut(diameter: number) {
     try {
       await action();
     } catch (error) {
-      Alert.alert('语音消息', String(error));
+      toast(`语音消息发送失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       busy.current = false;
     }

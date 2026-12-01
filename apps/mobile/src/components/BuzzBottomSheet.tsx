@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -309,8 +310,12 @@ export function BuzzBottomSheet({
       Gesture.Pan()
         .enabled(enableDrag)
         .runOnJS(true)
+        .shouldCancelWhenOutside(false)
         .activeOffsetY(6)
         .failOffsetX([-20, 20])
+        .onStart(() => {
+          Keyboard.dismiss();
+        })
         .onUpdate(({ translationY }) => {
           dragY.setValue(mapSheetDragOffset(translationY));
         })
@@ -335,8 +340,14 @@ export function BuzzBottomSheet({
       Gesture.Pan()
         .enabled(enableDrag && dragAnywhere)
         .runOnJS(true)
-        .activeOffsetY(10)
+        .shouldCancelWhenOutside(false)
+        .activeOffsetY(6)
         .failOffsetX([-20, 20])
+        .onStart(() => {
+          if (!scrollOffsetRef || scrollOffsetRef.current <= 2) {
+            Keyboard.dismiss();
+          }
+        })
         .onUpdate(({ translationY }) => {
           if (scrollOffsetRef && scrollOffsetRef.current > 2) return;
           dragY.setValue(mapSheetDragOffset(translationY));

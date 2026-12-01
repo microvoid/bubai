@@ -2,7 +2,7 @@
  * Pure timeline helpers for channel reading aids (unread divider, jump-to-latest).
  */
 
-export const JUMP_TO_LATEST_OFFSET = 240;
+const JUMP_TO_LATEST_OFFSET = 240;
 
 /**
  * Given an inverted message list (index 0 = newest) and the initial unread count

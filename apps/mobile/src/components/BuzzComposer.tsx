@@ -55,6 +55,12 @@ export function BuzzComposer({
   const [typingUserId, setTypingUserId] = useState('');
   const typingName = participants.find(p => p.id === typingUserId)?.name || typingUserId;
   const lastTyped = useRef(0);
+  const inputRef = useRef<TextInput>(null);
+  useEffect(() => {
+    if (!autoFocus) return;
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [autoFocus]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     setTypingUserId('');
@@ -193,7 +199,7 @@ export function BuzzComposer({
             />
           </Pressable>
         )}
-        <TextInput autoFocus={autoFocus} testID="message-input"
+        <TextInput ref={inputRef} testID="message-input"
           value={value}
           onChangeText={text => {
             onChangeText(text);

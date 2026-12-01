@@ -11,6 +11,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useToast } from '@/components/CopyFeedback';
 import {
   ProfileSheet,
   useCloseProfileScreen,
@@ -31,6 +32,7 @@ export default function Invite() {
     authUser,
   } = useBubai();
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const router = useRouter();
   const close = useCloseProfileScreen();
   const [refreshNeeded, setRefreshNeeded] = useState(false);
@@ -62,7 +64,7 @@ export default function Invite() {
         setRefreshNeeded(true);
       }
     } catch (error) {
-      Alert.alert('处理邀请失败', String(error));
+      toast(`处理邀请失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setPending(null);
     }
@@ -85,7 +87,7 @@ export default function Invite() {
         if (joined.id !== activeOrgId) await switchOrganization(joined.id);
         router.dismissTo('/(tabs)');
       } catch (err) {
-        Alert.alert('已加入社区，刷新失败', String(err));
+        toast(`已加入社区，刷新失败：${err instanceof Error ? err.message : String(err)}`);
       } finally {
         setPending(null);
       }

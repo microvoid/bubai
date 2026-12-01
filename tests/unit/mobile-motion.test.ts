@@ -57,8 +57,8 @@ describe('Buzz mobile shared motion spec', () => {
 
   it('scales dismiss threshold down for short sheets while capping at default', () => {
     expect(computeSheetDismissDistance(undefined)).toBe(96);
-    expect(computeSheetDismissDistance(100)).toBe(40);
-    expect(computeSheetDismissDistance(160)).toBe(51);
+    expect(computeSheetDismissDistance(100)).toBe(28);
+    expect(computeSheetDismissDistance(160)).toBe(45);
     expect(computeSheetDismissDistance(480)).toBe(96);
   });
 });

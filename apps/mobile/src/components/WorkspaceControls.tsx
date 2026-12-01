@@ -16,7 +16,7 @@ import { iosWorkspaceDockHeight, WorkspaceMenu, type WorkspaceMenuItem } from '.
 
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
 export type MessagesFilter = 'all' | 'unread' | 'active' | 'channels' | 'dms';
-export const messageFilters: ReadonlyArray<{
+const messageFilters: ReadonlyArray<{
   key: MessagesFilter;
   label: string;
 }> = [

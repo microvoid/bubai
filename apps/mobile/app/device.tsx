@@ -1,9 +1,10 @@
 import { buzzTypography } from '@buzz-botmux/design-tokens';
 import { BuzzButton, BuzzInput } from '@/components/BuzzComponents';
+import { useToast } from '@/components/CopyFeedback';
 import { RoundClose, useCloseProfileScreen } from '@/components/ProfileSurface';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { mobileDeviceDecision } from '@/services/auth';
 import { useBubai } from '@/store/BubaiProvider';
@@ -15,6 +16,7 @@ export default function Device() {
   const [busy, setBusy] = useState(false);
   const { serverUrl, authToken } = useBubai();
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const router = useRouter();
   const close = useCloseProfileScreen();
   React.useEffect(() => {
@@ -25,10 +27,10 @@ export default function Device() {
     setBusy(true);
     try {
       await mobileDeviceDecision(serverUrl, authToken, code, approve);
-      Alert.alert(approve ? '设备已授权' : '已拒绝授权');
+      toast(approve ? '设备已授权' : '已拒绝授权');
       router.replace('/(tabs)');
     } catch (error) {
-      Alert.alert('设备授权失败', String(error));
+      toast(`设备授权失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setBusy(false);
     }

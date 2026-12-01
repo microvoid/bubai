@@ -12,6 +12,7 @@ import {
   Text,
   useWindowDimensions,
 } from 'react-native';
+import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BUZZ_EASING, BUZZ_MOTION, useReduceMotion } from '@/theme/motion';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -93,46 +94,49 @@ export function WorkspaceMenu({
     });
   }, [progress, reduceMotion]);
 
-  const renderRows = (inSheet: boolean) => (
-    <>
-      {title && <Text style={[styles.title, { color: colors.onSurfaceVariant }]}>{title}</Text>}
-      <ScrollView
-        bounces={false}
-        keyboardShouldPersistTaps="handled"
-        onScroll={inSheet ? sheetScroll.onScroll : undefined}
-        scrollEventThrottle={inSheet ? sheetScroll.scrollEventThrottle : undefined}
-      >
-        {items.map((item) => (
-          <Pressable
-            key={item.id ?? item.label}
-            testID={item.id}
-            accessibilityRole="button"
-            accessibilityLabel={item.label}
-            accessibilityHint={item.hint}
-            accessibilityState={{ disabled: !item.onPress, selected: item.selected }}
-            disabled={!item.onPress}
-            onPress={() => {
-              void Haptics.selectionAsync().catch(() => {});
-              item.onPress?.();
-            }}
-            style={({ pressed }) => [
-              styles.row,
-              {
-                opacity: !item.onPress ? 0.4 : 1,
-                backgroundColor: pressed ? colors.surfaceContainerHighest : 'transparent',
-              },
-            ]}
-          >
-            {item.icon && <Ionicons name={item.icon} size={19} color={colors.onSurface} />}
-            <Text numberOfLines={2} style={[styles.label, { color: colors.onSurface }]}>
-              {item.label}
-            </Text>
-            {item.selected && <Ionicons name="checkmark" size={18} color={colors.onSurface} />}
-          </Pressable>
-        ))}
-      </ScrollView>
-    </>
-  );
+  const renderRows = (inSheet: boolean) => {
+    const ListScroll = inSheet ? GestureScrollView : ScrollView;
+    return (
+      <>
+        {title && <Text style={[styles.title, { color: colors.onSurfaceVariant }]}>{title}</Text>}
+        <ListScroll
+          bounces={false}
+          keyboardShouldPersistTaps="handled"
+          onScroll={inSheet ? sheetScroll.onScroll : undefined}
+          scrollEventThrottle={inSheet ? sheetScroll.scrollEventThrottle : undefined}
+        >
+          {items.map((item) => (
+            <Pressable
+              key={item.id ?? item.label}
+              testID={item.id}
+              accessibilityRole="button"
+              accessibilityLabel={item.label}
+              accessibilityHint={item.hint}
+              accessibilityState={{ disabled: !item.onPress, selected: item.selected }}
+              disabled={!item.onPress}
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => {});
+                item.onPress?.();
+              }}
+              style={({ pressed }) => [
+                styles.row,
+                {
+                  opacity: !item.onPress ? 0.4 : 1,
+                  backgroundColor: pressed ? colors.surfaceContainerHighest : 'transparent',
+                },
+              ]}
+            >
+              {item.icon && <Ionicons name={item.icon} size={19} color={colors.onSurface} />}
+              <Text numberOfLines={2} style={[styles.label, { color: colors.onSurface }]}>
+                {item.label}
+              </Text>
+              {item.selected && <Ionicons name="checkmark" size={18} color={colors.onSurface} />}
+            </Pressable>
+          ))}
+        </ListScroll>
+      </>
+    );
+  };
 
   if (sheet) {
     return (

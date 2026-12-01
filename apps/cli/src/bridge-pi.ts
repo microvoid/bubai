@@ -54,7 +54,7 @@ export function createPiProvider(
         stage: 'pi',
         messageId: event.replyTarget.messageId,
         agentId: event.botId,
-        bindingKey: JSON.stringify([scope, event.botId, event.channel.id, event.threadId || '']),
+        bindingKey: JSON.stringify([scope, event.botId, event.channel.id, event.replyTarget.threadId || event.threadId || '']),
         deadline: duration === undefined ? undefined : Date.now() + duration,
       };
     },

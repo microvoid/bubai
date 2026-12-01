@@ -314,3 +314,34 @@ test('input limits use streamed size and temporary files are removed on failure'
   ).rejects.toThrow('fixture abort');
   expect(existsSync(dir)).toBe(false);
 });
+
+test('Pi provider isolates auto-threaded top-level turns by replyTarget.threadId and matches follow-ups', async () => {
+  const { createPiProvider } = await import('./bridge-pi');
+  const provider = createPiProvider(
+    'https://bubai.app',
+    [{ externalId: 'pi-1', name: 'Pi', profile: 'default' }],
+    { provider: 'openai', model: 'gpt-4o-mini', apiKey: 'test', baseUrl: 'http://127.0.0.1:1/v1' },
+  );
+  const topA = {
+    ...turn('pi-1', 'turn-a'),
+    threadId: undefined,
+    replyTarget: { channelId: 'channel', threadId: 'msg-a', messageId: 'turn-a' },
+  } as unknown as BotTurnRequestedEvent;
+  const topB = {
+    ...turn('pi-1', 'turn-b'),
+    threadId: undefined,
+    replyTarget: { channelId: 'channel', threadId: 'msg-b', messageId: 'turn-b' },
+  } as unknown as BotTurnRequestedEvent;
+  const followUpA = {
+    ...turn('pi-1', 'turn-a2'),
+    threadId: 'msg-a',
+    replyTarget: { channelId: 'channel', threadId: 'msg-a', messageId: 'turn-a2' },
+  } as unknown as BotTurnRequestedEvent;
+
+  const prepA = provider.prepareTurn(topA);
+  const prepB = provider.prepareTurn(topB);
+  const prepFollowUpA = provider.prepareTurn(followUpA);
+
+  expect(prepA.bindingKey).not.toBe(prepB.bindingKey);
+  expect(prepA.bindingKey).toBe(prepFollowUpA.bindingKey);
+});

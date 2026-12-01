@@ -52,6 +52,11 @@ export function directInstructions(
   return [role, skillHint, hydrationGuide].filter(Boolean).join('\n\n');
 }
 
+export function directTurnBindingKey(scope: string, event: BotTurnRequestedEvent): string {
+  const threadId = event.replyTarget.threadId || event.threadId || '';
+  return JSON.stringify([scope, event.botId, event.channel.id, threadId]);
+}
+
 export function buildDirectTurnPrompt(
   event: BotTurnRequestedEvent,
   cli: DirectCliAgentConfig['cliId'],
@@ -68,10 +73,11 @@ export function buildDirectTurnPrompt(
 
   const trimmedSystemPrompt = !resume ? event.systemPrompt?.trim() : undefined;
   const initialGuide = !resume ? initialCliInstructions(cli) : '';
+  const threadId = event.replyTarget.threadId || event.threadId;
   const channelParts = [
     `频道: ${event.channel.name} (${event.channel.kind})`,
     event.channel.topic?.trim() ? `主题: ${event.channel.topic.trim()}` : '',
-    event.threadId ? `话题: ${event.threadId}` : '',
+    threadId ? `话题: ${threadId}` : '',
   ].filter(Boolean);
 
   const historyBlock = event.history.length
@@ -124,7 +130,7 @@ export async function startDirectBridge(
           stage: 'direct',
           messageId: event.replyTarget.messageId,
           agentId: event.botId,
-          bindingKey: JSON.stringify([scope, event.botId, event.channel.id, event.threadId || '']),
+          bindingKey: directTurnBindingKey(scope, event),
           deadline: effectiveTimeout === undefined ? undefined : Date.now() + effectiveTimeout,
         };
       },

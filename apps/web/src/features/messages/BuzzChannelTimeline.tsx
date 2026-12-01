@@ -390,7 +390,10 @@ function Timeline({
           if (follow.current && !userScrolled.current) pinToBottom(el);
         });
       } else if (savedPosition.current.anchor && anchorIndex >= 0) {
-        // Preserve the same pixels across prepends, edits and deletions before the reader.
+        // An update below the reader cannot shift the visible row. Pinning its
+        // offset here would also cancel the remaining momentum of a touch scroll.
+        const firstChange = messages.findIndex((row, index) => row !== previous[index]);
+        if (firstChange < 0 || firstChange > anchorIndex) return;
         // Subsequent measurements may change the list again; only reader input releases this anchor.
         const anchor = savedPosition.current.anchor;
         layoutAnchor.current = anchor;

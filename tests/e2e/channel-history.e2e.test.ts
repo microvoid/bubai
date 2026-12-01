@@ -84,6 +84,36 @@ describe('Web channel history', () => {
     await until('new messages reachable', () => present(row('general-68')));
   }, 45000);
 
+  it('lets momentum continue through a live arrival while reading a long reply on touch', async () => {
+    api.data.get('general')![59].content = Array.from({ length: 140 }, (_, i) => 'Paragraph ' + i).join('\n\n');
+    await start();
+    await until('long reply available', () => present(row('general-60')));
+    await browser.page.eval(`(() => {
+      const el = document.querySelector('[data-message-scroller]');
+      const tall = document.querySelector('[data-message-id=general-60]');
+      const touch = y => new Touch({ identifier: 1, target: el, clientY: y });
+      el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [touch(200)] }));
+      el.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, touches: [touch(320)] }));
+      el.scrollTop += tall.getBoundingClientRect().top - el.getBoundingClientRect().top + 1200;
+      el.dispatchEvent(new TouchEvent('touchend', { bubbles: true }));
+    })()`);
+    await until('reading earlier paragraphs', () => present('[data-message-scroller][data-jump-visible]'));
+    await settle();
+    const before = await anchor();
+    assert.equal(before?.id, 'general-60');
+    api.push('message.created', message('general', 66));
+    await until('arrival during the gesture', () => browser.page.eval(
+      'document.querySelector("[data-jump-to-latest]")?.textContent.includes("1 new message")',
+    ));
+    await settle();
+    // During momentum the browser changes scrollTop with no additional touchmove events.
+    const top = () => browser.page.eval<number>('document.querySelector("[data-message-scroller]").scrollTop');
+    const coastFrom = await top();
+    await browser.page.eval('document.querySelector("[data-message-scroller]").scrollBy(0, -180)');
+    await settle();
+    assert.ok(await top() < coastFrom - 175, 'live reply pinned the viewport against the remaining touch scroll');
+  }, 45000);
+
   it('keeps a wide table scrolled horizontally across live message updates', async () => {
     api.seed('general', 1);
     const original = api.data.get('general')![0];

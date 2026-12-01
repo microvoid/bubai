@@ -70,9 +70,22 @@
   user-select: none;
 }
 
-/* Auth and startup screens have no workspace toolbar. Reserve a draggable row there. */
+/* Auth and startup screens have no workspace toolbar. Reserve a draggable row there
+   without pushing full-viewport auth layouts 28px past the window height. */
 .desktop-titlebar-fallback {
   height: 28px;
+  flex: none;
+}
+
+#root:has(> .desktop-titlebar-fallback):not(:has(header[data-tauri-drag-region="deep"])) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+#root:has(> .desktop-titlebar-fallback):not(:has(header[data-tauri-drag-region="deep"])) > :not(.desktop-titlebar-fallback) {
+  flex: 1 0 auto;
+  min-height: 0;
 }
 
 #root:has(header[data-tauri-drag-region="deep"]) > .desktop-titlebar-fallback {

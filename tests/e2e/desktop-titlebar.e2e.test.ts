@@ -73,6 +73,20 @@ describe('Workspace titlebar', () => {
       assert.equal(hit.top, 0, 'The toolbar should occupy the macOS titlebar without an empty row above it');
       assert.ok(hit.blankDrags, 'A real hit in empty toolbar space must be inside the Tauri deep drag region');
       assert.ok(hit.controlsBlockDragging, 'Toolbar controls must receive pointer hits without starting a drag');
+      const workspaceOverflow = await tab.eval<{ scrollHeight: number; innerHeight: number; scrollWidth: number; innerWidth: number }>(`({
+        scrollHeight: document.documentElement.scrollHeight,
+        innerHeight: window.innerHeight,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      })`);
+      assert.ok(
+        workspaceOverflow.scrollHeight <= workspaceOverflow.innerHeight,
+        `Desktop workspace should not overflow vertically (${workspaceOverflow.scrollHeight} > ${workspaceOverflow.innerHeight})`,
+      );
+      assert.ok(
+        workspaceOverflow.scrollWidth <= workspaceOverflow.innerWidth,
+        `Desktop workspace should not overflow horizontally (${workspaceOverflow.scrollWidth} > ${workspaceOverflow.innerWidth})`,
+      );
       await openControls(tab);
       const capability = JSON.parse(readFileSync(new URL('../../apps/desktop/src-tauri/capabilities/default.json', import.meta.url), 'utf8'));
       assert.ok(capability.permissions.includes('core:window:allow-start-dragging'),
@@ -93,6 +107,14 @@ describe('Workspace titlebar', () => {
         return hit?.hasAttribute('data-tauri-drag-region') &&
           form && form.getBoundingClientRect().top >= hit.getBoundingClientRect().bottom;
       })()`), true);
+      const signInOverflow = await tab.eval<{ scrollHeight: number; innerHeight: number }>(`({
+        scrollHeight: document.documentElement.scrollHeight,
+        innerHeight: window.innerHeight,
+      })`);
+      assert.ok(
+        signInOverflow.scrollHeight <= signInOverflow.innerHeight,
+        `Desktop sign-in screen should not overflow vertically (${signInOverflow.scrollHeight} > ${signInOverflow.innerHeight})`,
+      );
       await tab.clickElement('input[type="email"]');
       assert.equal(await tab.eval("document.activeElement?.type === 'email'"), true);
     } finally { signedOut = false; await close(); }

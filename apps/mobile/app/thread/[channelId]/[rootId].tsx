@@ -1,3 +1,4 @@
+import { attachmentSource } from '@/services/attachments';
 import { ConversationAsks } from '@/components/ConversationAsks';
 import { ConversationHeader } from '@/components/ConversationHeader';
 import { useTimeline,type LocalMessage } from '@/store/localTimeline';
@@ -15,9 +16,11 @@ import {
   StyleSheet,
   Text,
   View,
+  type ImageSourcePropType,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzComposer } from '@/components/BuzzComposer';
+import { BuzzImageLightbox } from '@/components/BuzzImageLightbox';
 import { BuzzMessageBubble, formatDayLabel, conversationPair, messagesStack } from '@/components/BuzzMessageBubble';
 import { MessageActionSheet } from '@/components/MessageActionSheet';
 import { useBubai } from '@/store/BubaiProvider';
@@ -57,6 +60,10 @@ export default function ThreadScreen() {
   const setRoot=useCallback((fn:(prev:LocalMessage)=>LocalMessage)=>update(prev=>prev.map(m=>m.id===rootId?fn(m):m)),[update,rootId]);
   const setReplies=useCallback((fn:(prev:LocalMessage[])=>LocalMessage[])=>update(prev=>[...prev.filter(m=>m.id===rootId),...fn(prev.filter(m=>m.id!==rootId))]),[update,rootId]);
   const [loading, setLoading] = useState(true);
+  const [previewGallery, setPreviewGallery] = useState<{
+    sources: ImageSourcePropType[];
+    index: number;
+  } | null>(null);
   const revealNextReply = useRef(false);
   const {draft, setDraft, editing, startEdit, cancelEdit, uploading, retry, send: handleSendReply, attach, react: handleToggleReaction} =
     useMessageActions(channelId, rootId, update, snapshot, (id, changes) => {
@@ -171,6 +178,13 @@ export default function ThreadScreen() {
                   showDayDivider={index === 0 || formatDayLabel(allItems[index - 1].createdAt) !== formatDayLabel(item.createdAt)}
                   rootActions={item.id === rootId}
                   inThread
+                  onOpenImage={(att) =>
+                    setPreviewGallery({
+                      sources: [attachmentSource(serverUrl!, att.url, authToken)],
+                      index: 0,
+                    })
+                  }
+                  onOpenGallery={(sources, idx) => setPreviewGallery({ sources, index: idx })}
                   onOpenChannel={(targetChannelId) =>
                     router.push(`/channel/${encodeURIComponent(targetChannelId)}`)
                   }
@@ -226,6 +240,11 @@ export default function ThreadScreen() {
         ])}
         onClose={() => setActionMessage(null)}
         onReact={(mid, emoji) => void handleToggleReaction(mid, emoji)}
+      />
+      <BuzzImageLightbox
+        items={previewGallery?.sources ?? null}
+        initialIndex={previewGallery?.index ?? 0}
+        onClose={() => setPreviewGallery(null)}
       />
     </View>
   );

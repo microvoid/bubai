@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { useBubai } from '@/store/BubaiProvider';
-import { BuzzBottomSheet } from './BuzzBottomSheet';
+import { BuzzBottomSheet, useSheetScrollOffset } from './BuzzBottomSheet';
 import { CreationChoice } from './CreationChoice';
 import { LocalDateTimeField } from './LocalDateTimeField';
 
@@ -83,12 +83,14 @@ function StatusEditor({ initial, close, save }: {
     try { await save(clear ? null : { text: text.trim(), emoji: emoji.trim(), expiresAt: expiresAt! }); close(); }
     catch { setBusy(false); setError('状态未保存，请重试'); }
   };
+  const sheetScroll = useSheetScrollOffset();
   const canSave = !busy && Boolean(text.trim() || emoji.trim());
   return (
     <BuzzBottomSheet
       visible
       onClose={close}
       backdropLabel="关闭状态编辑"
+      scrollOffsetRef={sheetScroll.scrollOffsetRef}
       keyboardAvoiding
       sheetStyle={styles.sheet}
       bottomPadding={8}
@@ -106,7 +108,11 @@ function StatusEditor({ initial, close, save }: {
         </View>
       }
     >
-      <ScrollView keyboardShouldPersistTaps="handled">
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        onScroll={sheetScroll.onScroll}
+        scrollEventThrottle={sheetScroll.scrollEventThrottle}
+      >
         <View style={[styles.fields, { backgroundColor: colors.surfaceContainerHigh }]}>
           <TextInput testID="profile-status-emoji" accessibilityLabel="状态表情" placeholder="☺" value={emoji} onChangeText={setEmoji}
             maxLength={64} style={{ color: colors.onSurface, fontSize: 24, minWidth: 48, textAlign: 'center' }} />

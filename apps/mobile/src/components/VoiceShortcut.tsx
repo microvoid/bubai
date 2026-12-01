@@ -12,7 +12,7 @@ import { deleteAsync } from 'expo-file-system';
 import { useRouter } from 'expo-router';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
-import { BuzzBottomSheet } from './BuzzBottomSheet';
+import { BuzzBottomSheet, useSheetScrollOffset } from './BuzzBottomSheet';
 import { NavigationGlass } from './NavigationGlass';
 
 export function useVoiceShortcut(diameter: number) {
@@ -161,15 +161,19 @@ export function useVoiceShortcut(diameter: number) {
       </Pressable>
     </NavigationGlass>
   );
+  const sheetScroll = useSheetScrollOffset();
   const sheet = (
     <BuzzBottomSheet
       visible={open}
       onClose={() => void perform(close)}
       backdropLabel="关闭语音菜单"
+      scrollOffsetRef={sheetScroll.scrollOffsetRef}
       bottomPadding={16}
     >
       <ScrollView
         accessible={false}
+        onScroll={sheetScroll.onScroll}
+        scrollEventThrottle={sheetScroll.scrollEventThrottle}
         style={{ flexGrow: 0, maxHeight: '100%' }}
         contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 8, paddingBottom: 16 }}
       >

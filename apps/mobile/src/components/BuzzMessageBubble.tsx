@@ -12,19 +12,19 @@ import type { Channel, ChatMessage, MessageAttachment, Participant } from '@buzz
 import { buzzMessageLayout, buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   useWindowDimensions,
   Linking,
   Alert,
   Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
   type ImageSourcePropType,
 } from 'react-native';
+import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import { AgentProgressCard } from './AgentProgressCard';
 import Markdown, { type RenderRules } from 'react-native-markdown-display';
@@ -117,6 +117,7 @@ function MessageContent({
   tokenPillFg,
   onOpenChannel,
   onOpenAgentProfile,
+  onTableTouchChange,
 }: {
   content: string;
   textColor: string;
@@ -125,6 +126,7 @@ function MessageContent({
   tokenPillFg: string;
   onOpenChannel?: (channelId: string) => void;
   onOpenAgentProfile?: (agentId: string) => void;
+  onTableTouchChange?: (active: boolean) => void;
 }) {
   const { participants, channels } = useBubai();
   const processed = useMemo(
@@ -135,15 +137,23 @@ function MessageContent({
   const rules = useMemo<RenderRules>(
     () => ({
       table: (node, children, _parent, mdStyles) => (
-        <ScrollView
+        <GestureScrollView
           key={node.key}
           horizontal
           nestedScrollEnabled
-          showsHorizontalScrollIndicator={false}
+          showsHorizontalScrollIndicator
+          disallowInterruption
+          onTouchStart={() => onTableTouchChange?.(true)}
+          onTouchEnd={() => onTableTouchChange?.(false)}
+          onTouchCancel={() => onTableTouchChange?.(false)}
+          onScrollBeginDrag={() => onTableTouchChange?.(true)}
+          onScrollEndDrag={() => onTableTouchChange?.(false)}
+          onMomentumScrollEnd={() => onTableTouchChange?.(false)}
           style={styles.tableScroll}
+          contentContainerStyle={styles.tableScrollContent}
         >
           <View style={mdStyles.table}>{children}</View>
-        </ScrollView>
+        </GestureScrollView>
       ),
       link: (node, children, _parent, mdStyles, onLinkPress) => {
         const href = String(node.attributes?.href ?? '');
@@ -208,7 +218,7 @@ function MessageContent({
         );
       },
     }),
-    [onOpenAgentProfile, onOpenChannel, tokenPillBg, tokenPillFg],
+    [onOpenAgentProfile, onOpenChannel, onTableTouchChange, tokenPillBg, tokenPillFg],
   );
 
   return (
@@ -230,10 +240,19 @@ function MessageContent({
         ordered_list: { marginVertical: 3 },
         link: { color: textColor, textDecorationLine: 'underline' },
         hr: { backgroundColor: textColor, height: StyleSheet.hairlineWidth, opacity: 0.4 },
-        table: { borderColor: textColor, borderRadius: buzzRadii.xs, borderWidth: StyleSheet.hairlineWidth },
-        tr: { borderColor: textColor, borderBottomWidth: StyleSheet.hairlineWidth },
-        th: { paddingHorizontal: 8, paddingVertical: 4 },
-        td: { paddingHorizontal: 8, paddingVertical: 4 },
+        table: {
+          alignSelf: 'flex-start',
+          borderColor: textColor,
+          borderRadius: buzzRadii.xs,
+          borderWidth: StyleSheet.hairlineWidth,
+        },
+        tr: {
+          flexDirection: 'row',
+          borderColor: textColor,
+          borderBottomWidth: StyleSheet.hairlineWidth,
+        },
+        th: { flex: 0, width: 104, paddingHorizontal: 8, paddingVertical: 5 },
+        td: { flex: 0, width: 104, paddingHorizontal: 8, paddingVertical: 5 },
       }}
       onLinkPress={(url) => {
         if (/^https?:\/\//i.test(url)) {
@@ -296,6 +315,7 @@ export function BuzzMessageBubble({
   const { colors, accent } = useBuzzTheme();
   const { width } = useWindowDimensions();
   const [revealStackedTime, setRevealStackedTime] = useState(false);
+  const blockSwipeRef = useRef(false);
 
   const isAgent = message.senderRole === 'agent';
   const isOwn = !isAgent && message.senderId === currentUserId;
@@ -377,7 +397,10 @@ export function BuzzMessageBubble({
   const thumbHeight = imageAttachments.length > 1 ? 112 : 156;
 
   return (
-    <SwipeReply onReply={onOpenThread && !message.delivery ? () => onOpenThread(message) : undefined}>
+    <SwipeReply
+      blockSwipeRef={blockSwipeRef}
+      onReply={onOpenThread && !message.delivery ? () => onOpenThread(message) : undefined}
+    >
       <View style={styles.wrapper}>
         {showDayDivider && (
           <View style={styles.dayDivider}>
@@ -479,92 +502,195 @@ export function BuzzMessageBubble({
               </View>
             )}
 
-            {/* Main Bubble */}
-            {!standaloneAttachment && (
-              <Pressable
-                onPress={isTimestampHiddenByStack ? () => setRevealStackedTime((v) => !v) : undefined}
-                onLongPress={showActions}
-                delayLongPress={260}
-                style={({ pressed }) => [
-                  styles.bubble,
-                  {
-                    backgroundColor: bubbleBg,
-                    borderRadius: buzzRadii.card,
-                    opacity: pressed ? 0.88 : 1,
-                  },
-                ]}
-              >
-                {isAgent && message.card ? (
-                  <AgentProgressCard card={message.card} textColor={bubbleFg} />
-                ) : null}
+            {/* Ordered Message Body: preserves exact order of text bubbles and inline images */}
+            {(() => {
+              const hasExtras =
+                Boolean(isAgent && message.card) ||
+                audioAttachments.length > 0 ||
+                Boolean(message.botmuxSessionId && onOpenTerminal);
+              const renderBubbleWrapper = (key: string, inner: React.ReactNode) => (
+                <Pressable
+                  key={key}
+                  onPress={isTimestampHiddenByStack ? () => setRevealStackedTime((v) => !v) : undefined}
+                  onLongPress={showActions}
+                  delayLongPress={260}
+                  style={({ pressed }) => [
+                    styles.bubble,
+                    {
+                      backgroundColor: bubbleBg,
+                      borderRadius: buzzRadii.card,
+                      opacity: pressed ? 0.88 : 1,
+                    },
+                  ]}
+                >
+                  {inner}
+                </Pressable>
+              );
 
-                {markdownSegments.map((seg, idx) => (
-                  <MessageContent
-                    key={idx}
-                    content={seg.text}
-                    textColor={bubbleFg}
-                    codeBg={codeBg}
-                    tokenPillBg={tokenPillBg}
-                    tokenPillFg={tokenPillFg}
-                    onOpenChannel={onOpenChannel}
-                    onOpenAgentProfile={onOpenAgentProfile}
-                  />
-                ))}
+              if (contentSegments.length === 0) {
+                if (standaloneAttachment || !hasExtras) return null;
+                return renderBubbleWrapper(
+                  'extras-only',
+                  <>
+                    {isAgent && message.card ? (
+                      <AgentProgressCard card={message.card} textColor={bubbleFg} />
+                    ) : null}
+                    {audioAttachments.map((attachment) => (
+                      <VoiceMessage
+                        key={attachment.id}
+                        url={attachment.url}
+                        server={serverBaseUrl}
+                        token={authToken}
+                        color={bubbleFg}
+                      />
+                    ))}
+                    {message.botmuxSessionId && onOpenTerminal && (
+                      <Pressable
+                        onPress={() => onOpenTerminal(message.botmuxSessionId!)}
+                        style={[
+                          styles.terminalChip,
+                          {
+                            backgroundColor: isOwn ? 'rgba(0,0,0,0.16)' : colors.surfaceContainerHigh,
+                          },
+                        ]}
+                      >
+                        <Ionicons name="terminal-outline" size={13} color={bubbleFg} />
+                        <Text style={[buzzTypography.micro, { color: bubbleFg }]}>
+                          Terminal · {message.botmuxSessionId.slice(0, 8)}
+                        </Text>
+                      </Pressable>
+                    )}
+                  </>,
+                );
+              }
 
-                {audioAttachments.map((attachment) => (
-                  <VoiceMessage
-                    key={attachment.id}
-                    url={attachment.url}
-                    server={serverBaseUrl}
-                    token={authToken}
-                    color={bubbleFg}
-                  />
-                ))}
+              const firstMarkdownIdx = contentSegments.findIndex((s) => s.kind === 'markdown');
+              const lastMarkdownIdx =
+                contentSegments.length -
+                1 -
+                [...contentSegments].reverse().findIndex((s) => s.kind === 'markdown');
+              let inlineImgCursor = 0;
 
-                {/* Botmux Terminal shortcut on agent turn messages */}
-                {message.botmuxSessionId && onOpenTerminal && (
-                  <Pressable
-                    onPress={() => onOpenTerminal(message.botmuxSessionId!)}
-                    style={[
-                      styles.terminalChip,
-                      {
-                        backgroundColor: isOwn ? 'rgba(0,0,0,0.16)' : colors.surfaceContainerHigh,
-                      },
-                    ]}
-                  >
-                    <Ionicons name="terminal-outline" size={13} color={bubbleFg} />
-                    <Text style={[buzzTypography.micro, { color: bubbleFg }]}>
-                      Terminal · {message.botmuxSessionId.slice(0, 8)}
-                    </Text>
-                  </Pressable>
-                )}
-              </Pressable>
-            )}
-
-            {/* Standalone Inline Markdown Images (split out of text bubble) */}
-            {inlineImageSegments.length > 0 && (
-              <View style={styles.imageGrid}>
-                {inlineImageSegments.map((seg, idx) => (
-                  <Pressable
-                    key={`${seg.url}-${idx}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={seg.alt || '图片'}
-                    onLongPress={standaloneAttachment ? showActions : undefined}
-                    delayLongPress={260}
-                    onPress={() => openGalleryAt(idx)}
-                    style={[styles.imageWrap, { borderColor: colors.outline }]}
-                  >
-                    <MessageThumbImage
-                      source={{ uri: seg.url! }}
-                      width={204}
-                      height={156}
-                      placeholderBg={colors.surfaceContainerHigh}
-                      iconColor={colors.onSurfaceVariant}
-                    />
-                  </Pressable>
-                ))}
-              </View>
-            )}
+              return (
+                <>
+                  {firstMarkdownIdx === -1 && isAgent && message.card
+                    ? renderBubbleWrapper(
+                        'card-head',
+                        <AgentProgressCard card={message.card} textColor={bubbleFg} />,
+                      )
+                    : null}
+                  {contentSegments.map((seg, idx) => {
+                    if (seg.kind === 'image' && seg.url) {
+                      const imgGalleryIdx = inlineImgCursor++;
+                      return (
+                        <Pressable
+                          key={`inline-img-${idx}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={seg.alt || '图片'}
+                          onLongPress={showActions}
+                          delayLongPress={260}
+                          onPress={() => openGalleryAt(imgGalleryIdx)}
+                          style={[styles.imageWrap, { borderColor: colors.outline }]}
+                        >
+                          <MessageThumbImage
+                            source={{ uri: seg.url }}
+                            width={204}
+                            height={156}
+                            placeholderBg={colors.surfaceContainerHigh}
+                            iconColor={colors.onSurfaceVariant}
+                          />
+                        </Pressable>
+                      );
+                    }
+                    const isFirstMd = idx === firstMarkdownIdx;
+                    const isLastMd = idx === lastMarkdownIdx;
+                    return renderBubbleWrapper(
+                      `md-${idx}`,
+                      <>
+                        {isFirstMd && isAgent && message.card ? (
+                          <AgentProgressCard card={message.card} textColor={bubbleFg} />
+                        ) : null}
+                        <MessageContent
+                          content={seg.text}
+                          textColor={bubbleFg}
+                          codeBg={codeBg}
+                          tokenPillBg={tokenPillBg}
+                          tokenPillFg={tokenPillFg}
+                          onOpenChannel={onOpenChannel}
+                          onOpenAgentProfile={onOpenAgentProfile}
+                          onTableTouchChange={(active) => {
+                            blockSwipeRef.current = active;
+                          }}
+                        />
+                        {isLastMd &&
+                          audioAttachments.map((attachment) => (
+                            <VoiceMessage
+                              key={attachment.id}
+                              url={attachment.url}
+                              server={serverBaseUrl}
+                              token={authToken}
+                              color={bubbleFg}
+                            />
+                          ))}
+                        {isLastMd && message.botmuxSessionId && onOpenTerminal && (
+                          <Pressable
+                            onPress={() => onOpenTerminal(message.botmuxSessionId!)}
+                            style={[
+                              styles.terminalChip,
+                              {
+                                backgroundColor: isOwn
+                                  ? 'rgba(0,0,0,0.16)'
+                                  : colors.surfaceContainerHigh,
+                              },
+                            ]}
+                          >
+                            <Ionicons name="terminal-outline" size={13} color={bubbleFg} />
+                            <Text style={[buzzTypography.micro, { color: bubbleFg }]}>
+                              Terminal · {message.botmuxSessionId.slice(0, 8)}
+                            </Text>
+                          </Pressable>
+                        )}
+                      </>,
+                    );
+                  })}
+                  {firstMarkdownIdx === -1 &&
+                  (audioAttachments.length > 0 || Boolean(message.botmuxSessionId && onOpenTerminal))
+                    ? renderBubbleWrapper(
+                        'extras-tail',
+                        <>
+                          {audioAttachments.map((attachment) => (
+                            <VoiceMessage
+                              key={attachment.id}
+                              url={attachment.url}
+                              server={serverBaseUrl}
+                              token={authToken}
+                              color={bubbleFg}
+                            />
+                          ))}
+                          {message.botmuxSessionId && onOpenTerminal && (
+                            <Pressable
+                              onPress={() => onOpenTerminal(message.botmuxSessionId!)}
+                              style={[
+                                styles.terminalChip,
+                                {
+                                  backgroundColor: isOwn
+                                    ? 'rgba(0,0,0,0.16)'
+                                    : colors.surfaceContainerHigh,
+                                },
+                              ]}
+                            >
+                              <Ionicons name="terminal-outline" size={13} color={bubbleFg} />
+                              <Text style={[buzzTypography.micro, { color: bubbleFg }]}>
+                                Terminal · {message.botmuxSessionId.slice(0, 8)}
+                              </Text>
+                            </Pressable>
+                          )}
+                        </>,
+                      )
+                    : null}
+                </>
+              );
+            })()}
 
             {message.delivery && (
               <Pressable
@@ -703,7 +829,7 @@ export function BuzzMessageBubble({
             {/* Own message timestamp + edited marker */}
             {isOwn && (!stackNext || revealStackedTime || edited) && !message.delivery && (
               <Text
-                accessibilityLabel={`已发送，${formatTime(message.createdAt)}`}
+                accessibilityLabel={`已发送，${formatTime(message.createdAt)}${edited ? '，已编辑' : ''}`}
                 style={[styles.ownTime, { color: colors.onSurfaceVariant }]}
               >
                 {formatTime(message.createdAt)}
@@ -863,6 +989,10 @@ const styles = StyleSheet.create({
   },
   tableScroll: {
     marginVertical: 4,
+    maxWidth: '100%',
+  },
+  tableScrollContent: {
+    flexGrow: 0,
   },
   tokenPillText: {
     fontWeight: '600',

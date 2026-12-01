@@ -10,7 +10,7 @@ import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens'
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzBadge, BuzzSectionGroup } from '@/components/BuzzComponents';
@@ -46,6 +46,7 @@ export default function ActivityScreen() {
   const cache = useQueryClient();
   const scope = JSON.stringify([serverUrl, activeOrgId, currentUserId]);
   const [solo, setSolo] = useState<{ scope: string; id: string; text: string } | null>(null);
+  const pendingSoloRef = useRef<{ scope: string; id: string; text: string } | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const selected = activity.data?.items.find(item => item.id === selectedId);
   const [marking, setMarking] = useState(false);
@@ -381,6 +382,13 @@ export default function ActivityScreen() {
       <BuzzBottomSheet
         visible={Boolean(target)}
         onClose={() => setTarget(null)}
+        onDismissed={() => {
+          const next = pendingSoloRef.current;
+          if (next) {
+            pendingSoloRef.current = null;
+            requestAnimationFrame(() => setSolo(next));
+          }
+        }}
         backdropLabel="关闭提醒菜单"
         dragAnywhere={!chooseTime}
         sheetStyle={{ paddingHorizontal: 16 }}
@@ -398,8 +406,8 @@ export default function ActivityScreen() {
             <Ionicons name="open-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>打开会话</Text>
           </Pressable>
           {seed && <Pressable accessibilityRole="button" testID="activity-start-solo" style={styles.menuRow} onPress={() => {
+            pendingSoloRef.current = { ...seed, scope };
             setTarget(null);
-            setSolo({ ...seed, scope });
           }}>
             <Ionicons name="chatbubble-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>新建个人聊天</Text>
           </Pressable>}

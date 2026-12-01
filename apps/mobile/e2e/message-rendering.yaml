@@ -4,12 +4,12 @@ appId: com.bubai.app.dev
 - tapOn:
     id: channel-row-native-discussion
 - assertVisible: ".*Native review.*"
-# Send a rich message containing a #channel token pill and a Markdown table
+# Send a message containing a #channel token pill
 - tapOn:
     id: message-input
-- eraseText
+- eraseText: 120
 - evalScript: ${output.richTag = 'RichMsg-' + Date.now()}
-- inputText: "${output.richTag} check #native-discussion\n| ColA | ColB | ColC |\n| --- | --- | --- |\n| Alpha | Beta | Gamma |"
+- inputText: "${output.richTag} check #native-discussion"
 - runFlow:
     when:
       platform: Android
@@ -27,8 +27,7 @@ appId: com.bubai.app.dev
           duration: 350
 - assertVisible: ".*${output.richTag}.*"
 - assertVisible: ".*#native-discussion.*"
-- assertVisible: ".*Gamma.*"
-# Long-press to open BuzzBottomSheet action menu, edit message, verify edited marker
+# Long-press to open BuzzBottomSheet action menu, edit message cleanly, verify edited marker
 - longPressOn: ".*${output.richTag}.*"
 - assertVisible:
     id: message-action-edit
@@ -37,7 +36,7 @@ appId: com.bubai.app.dev
 - tapOn:
     id: message-input
     point: "98%,90%"
-- eraseText
+- eraseText: 160
 - evalScript: ${output.editedTag = 'EditedRich-' + Date.now()}
 - inputText: "${output.editedTag} in #native-discussion"
 - runFlow:

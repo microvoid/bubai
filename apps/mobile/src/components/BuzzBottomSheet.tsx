@@ -8,6 +8,8 @@ import {
   Pressable,
   StyleSheet,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type StyleProp,
   type ViewStyle,
   useWindowDimensions,
@@ -25,8 +27,10 @@ import { useBuzzTheme } from '../theme/ThemeProvider';
 export interface BuzzBottomSheetProps {
   /** Whether the sheet is open. */
   visible: boolean;
-  /** Called after the exit animation finishes (or immediately if reduceMotion). */
+  /** Called when the user dismisses the sheet (after exit animation finishes). */
   onClose: () => void;
+  /** Called after the modal has completely finished exiting and unmounted. */
+  onDismissed?: () => void;
   /**
    * 'modal' wraps in a transparent RN Modal (default).
    * 'embedded' renders directly inside an existing transparentModal route.
@@ -40,8 +44,13 @@ export interface BuzzBottomSheetProps {
   showHandle?: boolean;
   /** Allow dragging down to dismiss. Defaults to true. */
   enableDrag?: boolean;
-  /** Allow starting drag-to-dismiss anywhere on the sheet (best for non-scrolling sheets). */
+  /**
+   * Allow starting drag-to-dismiss anywhere on the sheet when content is at top.
+   * Defaults to true so sheets feel naturally draggable from both handle and body.
+   */
   dragAnywhere?: boolean;
+  /** Optional ref tracking inner ScrollView vertical offset (px). Drag-from-body activates only when <= 2. */
+  scrollOffsetRef?: React.MutableRefObject<number>;
   /** Wrap content in KeyboardAvoidingView (iOS padding). Defaults to false. */
   keyboardAvoiding?: boolean;
   /** Custom sheet surface background color (defaults to theme surface). */
@@ -55,15 +64,28 @@ export interface BuzzBottomSheetProps {
   children: React.ReactNode;
 }
 
+/**
+ * Helper to bind a ScrollView's vertical scroll offset to a BuzzBottomSheet scrollOffsetRef.
+ */
+export function useSheetScrollOffset() {
+  const scrollOffsetRef = useRef(0);
+  const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
+  }, []);
+  return { scrollOffsetRef, onScroll, scrollEventThrottle: 16 as const };
+}
+
 export function BuzzBottomSheet({
   visible,
   onClose,
+  onDismissed,
   mode = 'modal',
   backdropLabel = '关闭弹窗',
   testID,
   showHandle = true,
   enableDrag = true,
-  dragAnywhere = false,
+  dragAnywhere = true,
+  scrollOffsetRef,
   keyboardAvoiding = false,
   surfaceColor,
   sheetStyle,
@@ -75,20 +97,45 @@ export function BuzzBottomSheet({
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
+  const reduceMotionRef = useRef(reduceMotion);
+  reduceMotionRef.current = reduceMotion;
 
   const [mounted, setMounted] = useState(visible);
-  const progress = useRef(new Animated.Value(0)).current;
+  const progress = useRef(new Animated.Value(visible && reduceMotion ? 1 : 0)).current;
   const dragY = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
+  const wasVisibleRef = useRef(false);
+  const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onDismissedRef = useRef(onDismissed);
+  onDismissedRef.current = onDismissed;
 
   const offscreenY = Math.max(windowHeight * 0.7, 420);
 
+  const clearFallbackTimer = useCallback(() => {
+    if (fallbackTimerRef.current) {
+      clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+  }, []);
+
+  const finishClose = useCallback(
+    (notifyClose: boolean) => {
+      clearFallbackTimer();
+      setMounted(false);
+      if (notifyClose) onCloseRef.current();
+      onDismissedRef.current?.();
+    },
+    [clearFallbackTimer],
+  );
+
   const animateIn = useCallback(() => {
+    clearFallbackTimer();
     closingRef.current = false;
     dragY.setValue(0);
-    if (reduceMotion) {
+    if (reduceMotionRef.current) {
+      progress.stopAnimation();
       progress.setValue(1);
       return;
     }
@@ -99,21 +146,39 @@ export function BuzzBottomSheet({
       duration: BUZZ_MOTION.sheet.enterDurationMs,
       easing: BUZZ_EASING.sheetEnter,
       useNativeDriver: true,
-    }).start();
-  }, [dragY, progress, reduceMotion]);
+    }).start(({ finished }) => {
+      clearFallbackTimer();
+      if (finished && !closingRef.current) {
+        progress.setValue(1);
+      }
+    });
+    // Safety net for Android when system animator duration scale is 0.
+    fallbackTimerRef.current = setTimeout(() => {
+      if (!closingRef.current) {
+        progress.setValue(1);
+      }
+    }, BUZZ_MOTION.sheet.enterDurationMs + 90);
+  }, [clearFallbackTimer, dragY, progress]);
 
   const animateOut = useCallback(
     (notifyClose: boolean) => {
       if (closingRef.current) return;
       closingRef.current = true;
-      if (reduceMotion) {
+      clearFallbackTimer();
+      if (reduceMotionRef.current) {
+        progress.stopAnimation();
         progress.setValue(0);
         dragY.setValue(0);
-        setMounted(false);
-        if (notifyClose) onCloseRef.current();
+        finishClose(notifyClose);
         return;
       }
       progress.stopAnimation();
+      let completed = false;
+      const done = () => {
+        if (completed) return;
+        completed = true;
+        finishClose(notifyClose);
+      };
       Animated.parallel([
         Animated.timing(progress, {
           toValue: 0,
@@ -127,45 +192,70 @@ export function BuzzBottomSheet({
           easing: BUZZ_EASING.sheetExit,
           useNativeDriver: true,
         }),
-      ]).start(({ finished }) => {
-        if (!finished && !closingRef.current) return;
-        setMounted(false);
-        if (notifyClose) onCloseRef.current();
-      });
+      ]).start(done);
+      fallbackTimerRef.current = setTimeout(done, BUZZ_MOTION.sheet.exitDurationMs + 90);
     },
-    [dragY, progress, reduceMotion],
+    [clearFallbackTimer, dragY, finishClose, progress],
   );
 
+  // If reduceMotion turns on while visible, snap open immediately.
   useEffect(() => {
-    if (visible) {
+    if (reduceMotion && visible && !closingRef.current) {
+      clearFallbackTimer();
+      progress.stopAnimation();
+      progress.setValue(1);
+    }
+  }, [clearFallbackTimer, progress, reduceMotion, visible]);
+
+  useEffect(() => {
+    if (visible && !wasVisibleRef.current) {
+      wasVisibleRef.current = true;
       setMounted(true);
       animateIn();
-    } else if (mounted) {
+    } else if (!visible && wasVisibleRef.current) {
+      wasVisibleRef.current = false;
       animateOut(false);
     }
-  }, [visible, mounted, animateIn, animateOut]);
+  }, [visible, animateIn, animateOut]);
+
+  useEffect(() => () => clearFallbackTimer(), [clearFallbackTimer]);
 
   const requestClose = useCallback(() => {
     animateOut(true);
   }, [animateOut]);
 
-  const panResponder = useMemo(
-    () =>
+  const createDragResponder = useCallback(
+    (allowWhenScrolled: boolean) =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          enableDrag && gesture.dy > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.2,
+        onStartShouldSetPanResponderCapture: () => false,
+        onMoveShouldSetPanResponder: (_, gesture) => {
+          if (!enableDrag) return false;
+          if (!allowWhenScrolled && scrollOffsetRef && scrollOffsetRef.current > 2) return false;
+          return gesture.dy > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.15;
+        },
+        onMoveShouldSetPanResponderCapture: (_, gesture) => {
+          if (!enableDrag) return false;
+          if (!allowWhenScrolled && scrollOffsetRef && scrollOffsetRef.current > 2) return false;
+          return gesture.dy > 10 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.25;
+        },
         onPanResponderMove: (_, gesture) => {
           dragY.setValue(mapSheetDragOffset(gesture.dy));
         },
         onPanResponderRelease: (_, gesture) => {
           if (shouldDismissSheet(gesture.dy, gesture.vy)) {
-            if (reduceMotion) {
-              setMounted(false);
-              onCloseRef.current();
+            if (reduceMotionRef.current) {
+              finishClose(true);
               return;
             }
             closingRef.current = true;
+            clearFallbackTimer();
+            let completed = false;
+            const done = () => {
+              if (completed) return;
+              completed = true;
+              finishClose(true);
+            };
             Animated.parallel([
               Animated.timing(dragY, {
                 toValue: offscreenY,
@@ -179,10 +269,8 @@ export function BuzzBottomSheet({
                 easing: BUZZ_EASING.sheetExit,
                 useNativeDriver: true,
               }),
-            ]).start(() => {
-              setMounted(false);
-              onCloseRef.current();
-            });
+            ]).start(done);
+            fallbackTimerRef.current = setTimeout(done, BUZZ_MOTION.sheet.exitDurationMs + 90);
           } else {
             Animated.spring(dragY, {
               toValue: 0,
@@ -199,8 +287,11 @@ export function BuzzBottomSheet({
           }).start();
         },
       }),
-    [dragY, enableDrag, offscreenY, progress, reduceMotion],
+    [clearFallbackTimer, dragY, enableDrag, finishClose, offscreenY, progress, scrollOffsetRef],
   );
+
+  const headerResponder = useMemo(() => createDragResponder(true), [createDragResponder]);
+  const bodyResponder = useMemo(() => createDragResponder(false), [createDragResponder]);
 
   if (!mounted) return null;
 
@@ -217,14 +308,11 @@ export function BuzzBottomSheet({
 
   const backdropOpacity = Animated.multiply(progress, dragBackdropFade);
 
-  const sheetPanHandlers = enableDrag && dragAnywhere ? panResponder.panHandlers : {};
-  const headerPanHandlers = enableDrag && !dragAnywhere ? panResponder.panHandlers : {};
-
   const sheetNode = (
     <Animated.View
       testID={testID}
       accessibilityViewIsModal
-      {...sheetPanHandlers}
+      {...(enableDrag && dragAnywhere ? bodyResponder.panHandlers : {})}
       style={[
         styles.sheet,
         {
@@ -238,18 +326,17 @@ export function BuzzBottomSheet({
       ]}
     >
       {(showHandle || header) && (
-        <View {...headerPanHandlers} style={styles.dragZone}>
+        <View {...(enableDrag ? headerResponder.panHandlers : {})} style={styles.dragZone}>
           {showHandle && (
-            <View style={[styles.handle, { backgroundColor: colors.outlineVariant }]} />
+            <View
+              testID="sheet-drag-handle"
+              style={[styles.handle, { backgroundColor: colors.onSurface }]}
+            />
           )}
           {header}
         </View>
       )}
-      {!showHandle && !header && enableDrag && !dragAnywhere ? (
-        <View {...panResponder.panHandlers}>{children}</View>
-      ) : (
-        children
-      )}
+      {children}
     </Animated.View>
   );
 
@@ -316,13 +403,15 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   dragZone: {
-    paddingTop: 10,
+    paddingTop: 12,
+    paddingBottom: 6,
   },
   handle: {
-    width: 36,
+    width: 38,
     height: 4,
     borderRadius: 2,
     alignSelf: 'center',
-    marginBottom: 8,
+    marginBottom: 6,
+    opacity: 0.28,
   },
 });

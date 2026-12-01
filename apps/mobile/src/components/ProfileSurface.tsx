@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
-import { BuzzBottomSheet } from './BuzzBottomSheet';
+import { BuzzBottomSheet, useSheetScrollOffset } from './BuzzBottomSheet';
 
 export function RoundClose({
   onPress,
@@ -59,6 +59,7 @@ export function ProfileSheet({
   testID: string;
 }) {
   const { colors } = useBuzzTheme();
+  const sheetScroll = useSheetScrollOffset();
   return (
     <BuzzBottomSheet
       visible
@@ -66,6 +67,7 @@ export function ProfileSheet({
       onClose={onClose}
       testID={testID}
       backdropLabel="关闭面板"
+      scrollOffsetRef={sheetScroll.scrollOffsetRef}
       surfaceColor={colors.surfaceContainer}
       bottomPadding={4}
       header={
@@ -79,6 +81,8 @@ export function ProfileSheet({
       <ScrollView
         bounces={false}
         keyboardShouldPersistTaps="handled"
+        onScroll={sheetScroll.onScroll}
+        scrollEventThrottle={sheetScroll.scrollEventThrottle}
         contentContainerStyle={styles.sheetContent}
       >
         {children}

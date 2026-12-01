@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BUZZ_EASING, BUZZ_MOTION, useReduceMotion } from '@/theme/motion';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
-import { BuzzBottomSheet } from './BuzzBottomSheet';
+import { BuzzBottomSheet, useSheetScrollOffset } from './BuzzBottomSheet';
 
 export const iosWorkspaceDockHeight = 56;
 
@@ -44,7 +44,8 @@ export function WorkspaceMenu({
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
-  const progress = useRef(new Animated.Value(0)).current;
+  const sheetScroll = useSheetScrollOffset();
+  const progress = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
   const closingRef = useRef(false);
   const closeRef = useRef(close);
   closeRef.current = close;
@@ -55,17 +56,24 @@ export function WorkspaceMenu({
     if (sheet) return;
     closingRef.current = false;
     if (reduceMotion) {
+      progress.stopAnimation();
       progress.setValue(1);
       return;
     }
     progress.stopAnimation();
     progress.setValue(0);
+    const fallback = setTimeout(() => {
+      if (!closingRef.current) progress.setValue(1);
+    }, BUZZ_MOTION.popover.enterDurationMs + 80);
     Animated.timing(progress, {
       toValue: 1,
       duration: BUZZ_MOTION.popover.enterDurationMs,
       easing: BUZZ_EASING.popoverEnter,
       useNativeDriver: true,
-    }).start();
+    }).start(() => {
+      clearTimeout(fallback);
+    });
+    return () => clearTimeout(fallback);
   }, [progress, reduceMotion, sheet]);
 
   const animateClose = useCallback(() => {
@@ -85,10 +93,15 @@ export function WorkspaceMenu({
     });
   }, [progress, reduceMotion]);
 
-  const renderRows = (closeBeforePress: boolean) => (
+  const renderRows = (inSheet: boolean) => (
     <>
       {title && <Text style={[styles.title, { color: colors.onSurfaceVariant }]}>{title}</Text>}
-      <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        bounces={false}
+        keyboardShouldPersistTaps="handled"
+        onScroll={inSheet ? sheetScroll.onScroll : undefined}
+        scrollEventThrottle={inSheet ? sheetScroll.scrollEventThrottle : undefined}
+      >
         {items.map((item) => (
           <Pressable
             key={item.id ?? item.label}
@@ -100,11 +113,7 @@ export function WorkspaceMenu({
             disabled={!item.onPress}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => {});
-              if (closeBeforePress) {
-                item.onPress?.();
-              } else {
-                item.onPress?.();
-              }
+              item.onPress?.();
             }}
             style={({ pressed }) => [
               styles.row,
@@ -131,10 +140,11 @@ export function WorkspaceMenu({
         visible
         onClose={close}
         backdropLabel="关闭菜单"
+        scrollOffsetRef={sheetScroll.scrollOffsetRef}
         surfaceColor={colors.surfaceContainerHigh}
         bottomPadding={6}
       >
-        {renderRows(false)}
+        {renderRows(true)}
       </BuzzBottomSheet>
     );
   }
@@ -198,7 +208,7 @@ export function WorkspaceMenu({
           },
         ]}
       >
-        {renderRows(true)}
+        {renderRows(false)}
       </Animated.View>
     </Modal>
   );

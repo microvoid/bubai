@@ -117,8 +117,11 @@ export function BuzzImageLightbox({
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
+        onStartShouldSetPanResponderCapture: () => false,
         onMoveShouldSetPanResponder: (_, g) =>
-          Math.abs(g.dy) > 12 && Math.abs(g.dy) > Math.abs(g.dx) * 1.4,
+          Math.abs(g.dy) > 10 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
+        onMoveShouldSetPanResponderCapture: (_, g) =>
+          Math.abs(g.dy) > 12 && Math.abs(g.dy) > Math.abs(g.dx) * 1.35,
         onPanResponderMove: (_, g) => {
           dragY.setValue(g.dy);
         },

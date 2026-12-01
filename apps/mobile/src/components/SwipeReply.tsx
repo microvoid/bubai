@@ -8,7 +8,16 @@ import { useBuzzTheme } from '../theme/ThemeProvider';
 
 const { threshold, maxDistance, springBack } = BUZZ_MOTION.swipeReply;
 
-export function SwipeReply({ onReply, children }: { onReply?: () => void; children: React.ReactNode }) {
+export function SwipeReply({
+  onReply,
+  blockSwipeRef,
+  children,
+}: {
+  onReply?: () => void;
+  /** When true (e.g. horizontal scrolling inside a Markdown table), suppresses swipe-to-reply. */
+  blockSwipeRef?: React.MutableRefObject<boolean>;
+  children: React.ReactNode;
+}) {
   const { colors } = useBuzzTheme();
   const offset = useRef(new Animated.Value(0)).current;
   const armed = useRef(false);
@@ -19,6 +28,11 @@ export function SwipeReply({ onReply, children }: { onReply?: () => void; childr
     .activeOffsetX(-14)
     .failOffsetY([-12, 12])
     .onUpdate(({ translationX }) => {
+      if (blockSwipeRef?.current) {
+        armed.current = false;
+        offset.setValue(0);
+        return;
+      }
       const pull = Math.max(0, -translationX);
       const damped = rubberBandDistance(pull, threshold, maxDistance);
       offset.setValue(-damped);
@@ -29,7 +43,7 @@ export function SwipeReply({ onReply, children }: { onReply?: () => void; childr
       armed.current = isNowArmed;
     })
     .onEnd((_, success) => {
-      if (success && armed.current) onReply?.();
+      if (success && armed.current && !blockSwipeRef?.current) onReply?.();
     })
     .onFinalize(() => {
       armed.current = false;

@@ -195,6 +195,7 @@ interface ActiveWorkingTurnRecord {
   threadId: string | null;
   triggerMessageId: string;
   agentRequestId: string | null;
+  attachmentSourceId?: string | null;
   botId: string;
   botName: string;
   startedAt: number;
@@ -1588,10 +1589,6 @@ async function dispatchAgentTurnsForMessage(params: {
     senderName = senderUser ? resolveDisplayName(senderUser.name, senderUser.email) : senderId;
   }
 
-  const attachmentNote = hasFiles
-    ? `\n\n[附件]\n${attachments.map((a) => `- ${a.name} (${a.mimeType}, http://localhost:${PORT}${a.url})`).join('\n')}`
-    : '';
-
   // Build recent conversation history context for agent turns
   const historyWhere = threadId
     ? and(
@@ -1635,6 +1632,15 @@ async function dispatchAgentTurnsForMessage(params: {
   // A standalone @ can pick up the same author's immediately preceding unanswered request.
   const request = bareMention && preceding?.senderUserId === saved.senderUserId &&
     preceding.createdAt < saved.createdAt ? preceding : saved;
+  const inheritedAttachments =
+    !hasFiles && request.id !== saved.id && request.attachments?.length
+      ? request.attachments
+      : [];
+  const triggerAttachments = hasFiles ? attachments : inheritedAttachments;
+  const attachmentSourceId = inheritedAttachments.length ? request.id : null;
+  const attachmentNote = triggerAttachments.length
+    ? `\n\n[附件]\n${triggerAttachments.map((a) => `- ${a.name} (${a.mimeType}, http://localhost:${PORT}${a.url})`).join('\n')}`
+    : '';
 
   const [root] = threadRootRows;
   // A channel-level agent card can itself become a thread root. Its trigger is
@@ -1698,6 +1704,7 @@ async function dispatchAgentTurnsForMessage(params: {
         threadId: replyThreadId,
         triggerMessageId: saved.id,
         agentRequestId: replyThreadId ? null : request.id,
+        attachmentSourceId,
         botId: agent.id,
         botName: agent.name,
         startedAt: turnStartedAt,
@@ -1728,7 +1735,7 @@ async function dispatchAgentTurnsForMessage(params: {
           senderId,
           senderName,
           content: trimmed,
-          attachments,
+          attachments: triggerAttachments,
         },
         promptWithAttachments: `${trimmed}${attachmentNote}`,
         history: historyMessages,
@@ -1846,7 +1853,7 @@ async function dispatchAgentTurnsForMessage(params: {
         senderId,
         senderName,
         content: trimmed,
-        attachments,
+        attachments: triggerAttachments,
       },
       promptWithAttachments: `${trimmed}${attachmentNote}`,
       history: historyMessages,
@@ -2246,10 +2253,22 @@ app.use('/api/*', async (c, next) => {
     if (!bot.ok) return c.json({ error: 'Unauthorized' }, 401);
     const activeTurn = activeWorkingTurns.get(turnId);
     const turn = activeTurn
-      ? { channelId: activeTurn.channelId, senderAgentId: activeTurn.botId, running: true }
+      ? {
+          channelId: activeTurn.channelId,
+          senderAgentId: activeTurn.botId,
+          running: true,
+          triggerMessageId: activeTurn.triggerMessageId,
+          attachmentSourceId: activeTurn.attachmentSourceId ?? activeTurn.agentRequestId,
+        }
       : await findBotTurnMessage(turnId).then((row) =>
           row?.senderAgentId
-            ? { channelId: row.channelId, senderAgentId: row.senderAgentId, running: row.card?.status === 'running' }
+            ? {
+                channelId: row.channelId,
+                senderAgentId: row.senderAgentId,
+                running: row.card?.status === 'running',
+                triggerMessageId: row.card?.triggerMessageId ?? null,
+                attachmentSourceId: row.agentRequestId ?? null,
+              }
             : null,
         );
     if (!turn?.senderAgentId || !turn.running ||
@@ -2264,8 +2283,17 @@ app.use('/api/*', async (c, next) => {
       const source = await findBotTurnMessage(sourceId);
       const filename = decodeURIComponent(pathname.slice('/api/uploads/'.length));
       const [upload] = await db.select().from(uploads).where(eq(uploads.storedName, filename)).limit(1);
-      if (!upload || upload.organizationId !== (org ?? null) || source?.channelId !== turn.channelId ||
-          !source.attachments?.some(a => filename === a.id + '-' + a.name.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_').slice(0, 120))) {
+      const matchesFile = (msg: typeof messages.$inferSelect | undefined) =>
+        msg?.channelId === turn.channelId &&
+        Boolean(msg.attachments?.some(a => filename === a.id + '-' + a.name.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_').slice(0, 120)));
+      const inheritedSource =
+        !matchesFile(source) &&
+        turn.attachmentSourceId &&
+        turn.attachmentSourceId !== sourceId &&
+        (!turn.triggerMessageId || sourceId === turn.triggerMessageId)
+          ? await findBotTurnMessage(turn.attachmentSourceId)
+          : undefined;
+      if (!upload || upload.organizationId !== (org ?? null) || (!matchesFile(source) && !matchesFile(inheritedSource))) {
         return c.json({ error: 'Forbidden' }, 403);
       }
     }

@@ -38,6 +38,9 @@ function startServer(dataDir: string, port: number) {
       CLOUDFLARE_EMAIL_API_TOKEN: '',
       EMAIL_FROM: '',
       DATABASE_URL: '',
+      S3_BUCKET: '',
+      S3_ACCESS_KEY_ID: '',
+      S3_SECRET_ACCESS_KEY: '',
       PORT: String(port),
       BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
       BUBAI_AUTH_REQUIRED: 'true',
@@ -259,6 +262,68 @@ test('async_push bot emits ephemeral working state without DB placeholders, push
     const bootAfterMerged = await owner.bootstrap(userId);
     expect(bootAfterMerged.activeWorkingTurns?.some((w) => w.turnId === mergedFirst.turnId)).toBe(false);
 
+    // 4c. Bare @mention inherits attachments from the same author's immediately preceding message
+    const mentionOnlyChannel = (await owner.createChannel({ name: 'async-bare-mention', createdByUserId: userId })).channel;
+    await owner.provisionAgent({
+      agentId: 'bot_async_push_1',
+      name: 'Async Bot',
+      adapterType: 'gateway',
+      capabilities: ['progress_steps', 'async_push'],
+      channelId: mentionOnlyChannel.id,
+      autoReply: false,
+    });
+    const precedingForm = new FormData();
+    precedingForm.set('file', new File(['preceding-image-bytes'], 'screenshot.png', { type: 'image/png' }));
+    const precedingFile = await owner.uploadFile(precedingForm);
+    const precedingMsgId = crypto.randomUUID();
+    await humanWs.sendMessage({
+      messageId: precedingMsgId,
+      channelId: mentionOnlyChannel.id,
+      senderId: userId,
+      content: '看下这个，为什么没有外显到外面？',
+      attachments: [precedingFile],
+    } as any);
+    await until(() => createdMessages.find((m) => m.id === precedingMsgId), 'preceding message created');
+    expect(turns.length).toBe(4);
+
+    await humanWs.sendMessage({
+      messageId: crypto.randomUUID(),
+      channelId: mentionOnlyChannel.id,
+      senderId: userId,
+      content: '@Async Bot',
+      attachments: [],
+    } as any);
+    const bareMentionTurn = await until(() => turns[4], 'bare mention turn');
+    expect(bareMentionTurn.triggerMessage.attachments).toEqual([precedingFile]);
+    const inheritedStream = await bot.downloadTurnAttachment(
+      bareMentionTurn.turnId,
+      bareMentionTurn.triggerMessage.id,
+      precedingFile,
+      AbortSignal.timeout(3000),
+    );
+    expect(await new Response(inheritedStream).text()).toBe('preceding-image-bytes');
+    await expect(
+      otherBot.downloadTurnAttachment(
+        bareMentionTurn.turnId,
+        bareMentionTurn.triggerMessage.id,
+        precedingFile,
+        AbortSignal.timeout(3000),
+      ),
+    ).rejects.toThrow('403');
+    await bot.completeBotTurn(bareMentionTurn.turnId, {
+      status: 'completed',
+      content: 'Saw the inherited screenshot!',
+    });
+    await until(() => idleEvents.find((e) => e.turnId === bareMentionTurn.turnId), 'agent.idle for bare mention turn');
+    await expect(
+      bot.downloadTurnAttachment(
+        bareMentionTurn.turnId,
+        bareMentionTurn.triggerMessage.id,
+        precedingFile,
+        AbortSignal.timeout(3000),
+      ),
+    ).rejects.toThrow('403');
+
     // 5. Gateway disconnect mid-turn -> automatically emits agent.idle, ZERO stuck loading bubbles!
     await humanWs.sendMessage({
       messageId: crypto.randomUUID(),
@@ -267,7 +332,7 @@ test('async_push bot emits ephemeral working state without DB placeholders, push
       content: '@Async Bot crash mid turn',
       attachments: [],
     } as any);
-    const turn3 = await until(() => turns[4], 'fifth async_push turn');
+    const turn3 = await until(() => turns[5], 'sixth async_push turn');
     await until(() => workingEvents.find((w) => w.turnId === turn3.turnId), 'agent.working for turn3');
     gateway.close();
     gateway = undefined;

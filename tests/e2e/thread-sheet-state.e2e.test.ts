@@ -199,7 +199,7 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
               if (sheet) {
                 probe.sheetMounts += 1;
                 if (probe.initialOpenHadRoot === null) {
-                  const rows = sheet.querySelectorAll('[data-topic-context]').length;
+                  const rows = sheet.querySelectorAll('[data-thread-root]').length;
                   probe.initialOpenHadRoot = rows > 0;
                 }
               }
@@ -239,7 +239,7 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
     assert.ok(clickedReply, 'Reply in thread button should exist on timeline message');
 
     await session.waitFor(async () => {
-      return session.eval<boolean>(`Boolean(document.querySelector('[data-topic-context]'))`);
+      return session.eval<boolean>(`Boolean(document.querySelector('[data-thread-root]'))`);
     }, 5000);
     await new Promise((r) => setTimeout(r, 320));
     await session.screenshot('01-thread-opened.png');
@@ -261,11 +261,7 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
       };
     })()`);
 
-    await session.clickAt(...await session.eval<[number, number]>(`(() => {
-      const rect = document.querySelector('[data-topic-context]').getBoundingClientRect();
-      return [rect.x + 12, rect.y + 12];
-    })()`));
-    // 2. Click "Add reaction" inside open thread sheet
+    // 2. Click "Add reaction" inside open thread sheet (root message is already expanded)
     const clickedReaction = await session.eval<boolean>(`(() => {
       const sheet = document.querySelector('[data-details-sheet-surface]');
       const btn = sheet?.querySelector('button[aria-label="Add reaction"]');

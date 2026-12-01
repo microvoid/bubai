@@ -4838,17 +4838,45 @@ html[data-keyboard-navigation]
   inset-block-start: 0;
   inset-inline-start: -1px;
 }
-.topicHeader, .topicContext, .topicFooter {
+.topicHeader, .topicFooter {
   padding: 12px 16px;
   border-bottom: 1px solid var(--border-standard);
 }
 .topicHeader { display: flex; align-items: center; gap: 10px; }
-.topicHeader span, .topicContext small, .shareReply { font-size: 12px; color: var(--text-secondary); }
+.topicHeader span, .shareReply { font-size: 12px; color: var(--text-secondary); }
 .topicHeader button[aria-label="Close thread"] { margin-inline-start: auto; padding: 6px; }
-.topicContext { text-align: start; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; }
-.topicContext small { grid-column: 1 / -1; }
-.topicContext span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topicContext b { font-size: 12px; color: var(--text-secondary); }
+.threadRootWrap { padding-bottom: 4px; }
+.threadRepliesDivider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.threadRepliesDivider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border-standard);
+}
+.threadStatusNotice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.threadRetryButton {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
 .topicFooter { border-bottom: 0; border-top: 1px solid var(--border-standard); }
 .topicFooter [data-composer-dock] { margin: 0; width: 100%; }
 .shareReply { display: flex; align-items: center; gap: 6px; margin-top: 6px; }

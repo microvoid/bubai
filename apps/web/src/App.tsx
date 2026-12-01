@@ -253,6 +253,9 @@ function ConversationSurface({
   activeThreadRootId,
   threadRoot,
   threadReplies,
+  threadLoading,
+  threadError,
+  onRetryLoadThread,
   timelineFocus,
   replyFocus,
   unreadSince,
@@ -293,6 +296,9 @@ function ConversationSurface({
   activeThreadRootId: string | null;
   threadRoot: Message | null;
   threadReplies: readonly Message[];
+  threadLoading: boolean;
+  threadError: string | null;
+  onRetryLoadThread: () => void;
   timelineFocus?: MessageFocus;
   replyFocus?: MessageFocus;
   unreadSince?: number | null;
@@ -550,6 +556,9 @@ function ConversationSurface({
         open={Boolean(activeThreadRootId)}
         root={threadRoot}
         replies={threadReplies}
+        loading={threadLoading}
+        loadError={threadError}
+        onRetryLoad={onRetryLoadThread}
         messageFocus={replyFocus}
         participants={participants}
         mentionCandidates={threadMentionCandidates}
@@ -787,6 +796,9 @@ function Workspace() {
   activeThreadRootRef.current = activeThreadRootId;
   const [threadRoot, setThreadRoot] = useState<Message | null>(null);
   const [threadReplies, setThreadReplies] = useState<Message[]>([]);
+  const [threadLoading, setThreadLoading] = useState(false);
+  const [threadError, setThreadError] = useState<string | null>(null);
+  const [threadRetryNonce, setThreadRetryNonce] = useState(0);
 
   const addCreatedMessage = useCallback((message: Message, unreadReply: boolean, viewingThread: boolean) => {
     if (!message.threadId) {
@@ -1258,6 +1270,8 @@ function Workspace() {
     if (!activeChannelId || !activeThreadRootId) {
       setThreadRoot(null);
       setThreadReplies([]);
+      setThreadLoading(false);
+      setThreadError(null);
       return;
     }
     const belongsToThread = (message: Message) =>
@@ -1272,28 +1286,71 @@ function Workspace() {
         : cachedRoot,
     );
     setThreadReplies((current) => current.filter(belongsToThread));
+    setThreadLoading(true);
+    setThreadError(null);
     markThreadRead(activeChannelId, activeThreadRootId, currentUserId);
-    let cancelled = false;
-    apiFetch(
-      `${SERVER_HTTP}/api/channels/${encodeURIComponent(activeChannelId)}/threads/${encodeURIComponent(activeThreadRootId)}`,
-    )
-      .then((r) => r.json())
-      .then((data: { root?: Message; replies?: Message[] }) => {
-        if (cancelled) return;
-        setThreadRoot(data.root || null);
-        setThreadReplies((current) => {
-          const replies = new Map((data.replies || []).map((reply) => [reply.id, reply]));
-          for (const reply of current) {
-            if (belongsToThread(reply)) replies.set(reply.id, reply);
+    const controller = new AbortController();
+    const url = `${SERVER_HTTP}/api/channels/${encodeURIComponent(activeChannelId)}/threads/${encodeURIComponent(activeThreadRootId)}`;
+
+    async function loadThread() {
+      const delays = [0, 600, 1500];
+      let lastError: unknown;
+      for (let attempt = 0; attempt < delays.length; attempt++) {
+        if (controller.signal.aborted) return;
+        if (delays[attempt] > 0) {
+          await new Promise<void>((resolve) => {
+            const timer = window.setTimeout(resolve, delays[attempt]);
+            controller.signal.addEventListener('abort', () => {
+              window.clearTimeout(timer);
+              resolve();
+            }, { once: true });
+          });
+          if (controller.signal.aborted) return;
+        }
+        try {
+          const response = await apiFetch(url, { signal: controller.signal });
+          if (!response.ok) {
+            const err = Object.assign(new Error(`加载回复失败 (HTTP ${response.status})`), { status: response.status });
+            if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+              throw err;
+            }
+            lastError = err;
+            continue;
           }
-          return Array.from(replies.values());
-        });
-      })
-      .catch(console.error);
+          const data = (await response.json()) as { root?: Message; replies?: Message[] };
+          if (controller.signal.aborted) return;
+          setThreadRoot(data.root || cachedRoot);
+          setThreadReplies((current) => {
+            const replies = new Map((data.replies || []).map((reply) => [reply.id, reply]));
+            for (const reply of current) {
+              if (belongsToThread(reply)) replies.set(reply.id, reply);
+            }
+            return Array.from(replies.values()).sort(
+              (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+            );
+          });
+          setThreadError(null);
+          return;
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          lastError = err;
+          const status = (err as { status?: number })?.status;
+          if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) break;
+        }
+      }
+      if (!controller.signal.aborted) {
+        console.error('[Web] Could not load thread replies:', lastError);
+        setThreadError('回复加载失败，请重试');
+      }
+    }
+
+    void loadThread().finally(() => {
+      if (!controller.signal.aborted) setThreadLoading(false);
+    });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [activeChannelId, activeThreadRootId]);
+  }, [activeChannelId, activeThreadRootId, threadRetryNonce]);
 
   useEffect(() => {
     let closed = false;
@@ -3449,6 +3506,9 @@ function Workspace() {
                     activeThreadRootId={activeThreadRootId}
                     threadRoot={threadRoot}
                     threadReplies={asks.length ? visibleReplies.map(showPendingAsk) : visibleReplies}
+                    threadLoading={threadLoading}
+                    threadError={threadError}
+                    onRetryLoadThread={() => setThreadRetryNonce((n) => n + 1)}
                     timelineFocus={messageFocus?.channelId === activeChannelId ? messageFocus.timeline : undefined}
                     replyFocus={messageFocus?.channelId === activeChannelId ? messageFocus.reply : undefined}
                     unreadSince={unreadDivider?.channelId === activeChannelId ? unreadDivider.since : null}

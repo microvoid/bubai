@@ -73,7 +73,6 @@ describe('Web thread message layout', () => {
     await until('highlighted quoted message', () => page.eval(
       `document.querySelector('${row(first.id)}')?.hasAttribute('data-message-highlighted')`,
     ));
-    await page.clickElement('[data-topic-context]');
     await checkByline(root.id, false);
   }, 60000);
 });

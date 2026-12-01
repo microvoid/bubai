@@ -21,6 +21,9 @@ export interface BuzzInlineThreadSheetProps {
   approvalActions?: (reply: ChatMessage) => ReactNode;
   root: ChatMessage | null;
   replies: readonly ChatMessage[];
+  loading?: boolean;
+  loadError?: string | null;
+  onRetryLoad?: () => void;
   messageFocus?: MessageFocus;
   participants: readonly Participant[];
   mentionCandidates?: readonly MentionCandidate[];
@@ -55,6 +58,9 @@ export function BuzzInlineThreadSheet({
   open, channelName, compose, approvalActions,
   root,
   replies,
+  loading = false,
+  loadError = null,
+  onRetryLoad,
   messageFocus,
   participants,
   mentionCandidates,
@@ -78,7 +84,6 @@ export function BuzzInlineThreadSheet({
   onClose,
 }: BuzzInlineThreadSheetProps) {
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
-  const [expanded, setExpanded] = useState(false);
   const [share, setShare] = useState(false);
   const [newReplies, setNewReplies] = useState(false);
   const [jumpHighlightId, setJumpHighlightId] = useState<string | null>(null);
@@ -121,7 +126,6 @@ export function BuzzInlineThreadSheet({
   // Reset reply target & highlight state when switching threads
   useEffect(() => {
     setReplyTarget(null);
-    setExpanded(false);
     setShare(false);
     setNewReplies(false);
     clearJumpHighlight();
@@ -239,7 +243,7 @@ export function BuzzInlineThreadSheet({
     prevReplyCount.current = replies.length;
   }, [currentUserId, replies]);
 
-  const replyCount = replies.length;
+  const replyCount = Math.max(replies.length, root?.replyCount ?? 0);
   const description =
     replyCount > 0
       ? `${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}`
@@ -326,6 +330,7 @@ export function BuzzInlineThreadSheet({
           <BuzzMessageRow
             msg={row}
             sender={sender}
+            participantMap={participantMap}
             currentUserId={currentUserId}
             serverHttp={serverHttp}
             layout={layout}
@@ -370,19 +375,6 @@ export function BuzzInlineThreadSheet({
         <span>{channelName} · {description || 'New conversation'}</span>
         <button type="button" onClick={onClose} aria-label="Close thread"><XIcon size={18} /></button>
       </header>
-      <button type="button" className={styles.topicContext} data-topic-context="" aria-expanded={expanded}
-        onClick={() => {
-          setExpanded(!expanded);
-          if (!expanded && scrollerRef.current) {
-            followBottomRef.current = false;
-            userScrolledRef.current = true;
-            scrollerRef.current.scrollTop = 0;
-          }
-        }}>
-        <small>{participantMap.get(root.senderId)?.name || root.senderId} · Original message</small>
-        <span>{excerpt || 'Original message'}</span>
-        <b>{expanded ? 'Collapse' : 'Expand'}</b>
-      </button>
           <div className={styles.threadHistoryFrame} data-thread-history-frame="">
             <section
               ref={scrollerRef}
@@ -427,10 +419,11 @@ export function BuzzInlineThreadSheet({
               }}
             >
               <div data-thread-rows="">
-                {expanded && root && (
+                <div className={styles.threadRootWrap} data-thread-root="">
                   <BuzzMessageRow
                     msg={root}
                     sender={participantMap.get(root.senderId)}
+                    participantMap={participantMap}
                     currentUserId={currentUserId}
                     serverHttp={serverHttp}
                     layout="thread"
@@ -452,6 +445,29 @@ export function BuzzInlineThreadSheet({
                     onOpenAgentProfile={onOpenAgentProfile}
                     onMentionParticipant={(p) => threadComposerRef.current?.insertMention(p)}
                   />
+                </div>
+
+                {replyCount > 0 && (
+                  <div className={styles.threadRepliesDivider}>
+                    <span>{description}</span>
+                  </div>
+                )}
+
+                {loading && replies.length === 0 && (root.replyCount ?? 0) > 0 && (
+                  <div className={styles.threadStatusNotice} role="status">
+                    加载回复中...
+                  </div>
+                )}
+
+                {loadError && replies.length === 0 && (
+                  <div className={styles.threadStatusNotice} role="alert">
+                    <span>{loadError}</span>
+                    {onRetryLoad && (
+                      <button type="button" className={styles.threadRetryButton} onClick={onRetryLoad}>
+                        重试
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 <ol className={styles.threadList}>{renderReplies()}</ol>

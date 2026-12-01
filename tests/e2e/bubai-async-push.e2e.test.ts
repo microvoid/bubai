@@ -92,7 +92,7 @@ test('async_push bot emits ephemeral working state without DB placeholders, push
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-async-push-'));
   const port = findFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const server = startServer(dataDir, port);
+  let server = startServer(dataDir, port);
   let gateway: ReturnType<BubaiClient['connectBotGateway']> | undefined;
   let humanWs: ReturnType<BubaiClient['connectWebSocket']> | undefined;
 
@@ -269,14 +269,56 @@ test('async_push bot emits ephemeral working state without DB placeholders, push
     } as any);
     const turn3 = await until(() => turns[4], 'fifth async_push turn');
     await until(() => workingEvents.find((w) => w.turnId === turn3.turnId), 'agent.working for turn3');
+    // A later channel answer may clear merged channel turns, but not a still-working thread.
+    const threadId = turn1.turnId;
+    await humanWs.sendMessage({
+      messageId: crypto.randomUUID(), channelId: channel.id, threadId, senderId: userId,
+      content: '@Async Bot reply in thread', attachments: [],
+    });
+    const threadTurn = await until(() => turns[5], 'thread turn');
+    await humanWs.sendMessage({
+      messageId: crypto.randomUUID(), channelId: channel.id, senderId: userId,
+      content: '@Async Bot later channel answer', attachments: [],
+    });
+    const laterChannelTurn = await until(() => turns[6], 'later channel turn');
+    await bot.completeBotTurn(laterChannelTurn.turnId, { status: 'completed', content: 'Channel answer' });
+    expect((await owner.bootstrap(userId)).activeWorkingTurns?.some(t => t.turnId === threadTurn.turnId)).toBe(true);
     gateway.close();
     gateway = undefined;
 
-    await until(() => idleEvents.find((e) => e.turnId === turn3.turnId), 'agent.idle on gateway disconnect');
+    await until(() => idleEvents.find((e) => e.turnId === threadTurn.turnId), 'agent.idle on gateway disconnect');
     const bootAfterCrash = await owner.bootstrap(userId);
-    expect(bootAfterCrash.activeWorkingTurns?.some((w) => w.turnId === turn3.turnId)).toBe(false);
+    expect(bootAfterCrash.activeWorkingTurns?.some((w) => w.turnId === threadTurn.turnId)).toBe(false);
     const afterCrash = (await owner.getChannelMessages(channel.id, userId)).messages;
     expect(afterCrash.some((m) => m.id === turn3.turnId)).toBe(false);
+
+    // The bridge owns an accepted turn even when its socket and the server restart.
+    humanWs.close();
+    server.kill();
+    await server.exited;
+    server = startServer(dataDir, port);
+    await waitForServer(server, baseUrl, dataDir);
+    const other = await owner.provisionAgent({
+      agentId: 'wrong-owner', name: 'Other Bot', channelId: channel.id,
+      issueKey: true, keyScope: 'bot',
+    });
+    const unauthorized = await fetch(baseUrl + '/api/bot/messages/' + turn3.turnId + '/complete', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + other.apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'completed', content: 'Wrong agent' }),
+    });
+    expect(unauthorized.status).toBe(403);
+    const receipt = { status: 'completed' as const, content: 'Recovered original reply' };
+    const results = await Promise.all([bot.completeBotTurn(turn3.turnId, receipt), bot.completeBotTurn(turn3.turnId, receipt)]);
+    expect(results.filter(result => result.settled)).toHaveLength(1);
+    const delivered = (await owner.getChannelMessages(channel.id)).messages.filter(m => m.id === turn3.turnId);
+    expect(delivered.map(m => m.content)).toEqual([receipt.content]);
+    const silentReplay = await bot.completeBotTurn(turn2.turnId, { status: 'completed', content: 'Unexpected duplicate' });
+    expect(silentReplay.settled).toBe(false);
+    expect(silentReplay.message).toBeNull();
+    await bot.completeBotTurn(threadTurn.turnId, { status: 'completed', content: 'Recovered thread reply' });
+    const thread = await owner.getThread(channel.id, threadId);
+    expect(thread.replies.find(m => m.id === threadTurn.turnId)?.threadId).toBe(threadId);
   } finally {
     humanWs?.close();
     gateway?.close();

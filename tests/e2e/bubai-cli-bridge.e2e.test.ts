@@ -132,10 +132,17 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
     }, `Botmux AgentUser ${status}`);
   }
 
+  function waitForWorkingTurn(sdk: BubaiClient, channelId: string) {
+    return waitForCondition(async () => {
+      const snapshot = await sdk.bootstrap('u-owner');
+      return snapshot.activeWorkingTurns?.find(turn => turn.channelId === channelId);
+    }, 'Botmux working turn');
+  }
+
   function waitForReply(
     sdk: BubaiClient,
     channelId: string,
-    status: 'running' | 'completed' | 'failed',
+    status: 'completed' | 'failed',
     messageId?: string,
   ) {
     return waitForCondition(async () => {
@@ -628,7 +635,7 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
       runningPrompts.add(prompt);
       try {
         send(prompt);
-        const placeholder = await waitForReply(sdk, channelId, 'running');
+        const workingTurn = await waitForWorkingTurn(sdk, channelId);
         const turn = await waitForCondition(
           async () => triggerRecords.find((record) => record.prompt === prompt),
           'Botmux accepted the turn',
@@ -653,7 +660,7 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
         await new Promise((resolve) => setTimeout(resolve, 600));
         runningPrompts.delete(prompt);
 
-        const completed = await waitForReply(sdk, channelId, 'completed', placeholder.id);
+        const completed = await waitForReply(sdk, channelId, 'completed', workingTurn.turnId);
         expect(completed.content).toBe(`Botmux reply to: ${prompt}`);
         expect(completed.adapterMeta?.triggerId).toBe(turn.triggerId);
         expect(triggerRequests.filter((attempt) => attempt.prompt === prompt)).toHaveLength(1);
@@ -670,8 +677,8 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
       runningPrompts.add(prompt);
       try {
         send(prompt);
-        const placeholder = await waitForReply(sdk, channelId, 'running');
-        expect(placeholder.senderId).toBe(ANTIGRAVITY_BOT_ID);
+        const workingTurn = await waitForWorkingTurn(sdk, channelId);
+        expect(workingTurn.botId).toBe(ANTIGRAVITY_BOT_ID);
         const turn = await waitForCondition(
           async () => triggerRecords.find((record) => record.prompt === prompt),
           'Botmux accepted the Antigravity turn',
@@ -731,14 +738,14 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
         fs.mkdirSync(logDir, { recursive: true });
         const steps = [
           ...transcriptTurn('46bc1534-83aa-48be-a4ca-81cd3f1cc8ca', 'Different reply card'),
-          ...transcriptTurn(placeholder.id, answer),
+          ...transcriptTurn(workingTurn.turnId, answer),
         ];
         fs.writeFileSync(
           path.join(logDir, 'transcript_full.jsonl'),
           `${steps.map((step) => JSON.stringify(step)).join('\n')}\n`,
         );
 
-        const completed = await waitForReply(sdk, channelId, 'completed', placeholder.id);
+        const completed = await waitForReply(sdk, channelId, 'completed', workingTurn.turnId);
         expect(completed.content).toBe(answer);
         expect(completed.adapterMeta?.sessionId).toBe(turn.sessionId);
         expect(completed.adapterMeta?.triggerId).toBe(turn.triggerId);
@@ -755,8 +762,8 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
       runningPrompts.add(prompt);
       try {
         send(prompt);
-        const placeholder = await waitForReply(sdk, channelId, 'running');
-        expect(placeholder.senderId).toBe(ANTIGRAVITY_BOT_ID);
+        const workingTurn = await waitForWorkingTurn(sdk, channelId);
+        expect(workingTurn.botId).toBe(ANTIGRAVITY_BOT_ID);
         const turn = await waitForCondition(
           async () => triggerRecords.find((record) => record.prompt === prompt),
           'Botmux accepted the progress turn',
@@ -776,7 +783,7 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
                 outboundApi: {
                   botId: ANTIGRAVITY_BOT_ID,
                   channelId,
-                  placeholderMessageId: placeholder.id,
+                  placeholderMessageId: workingTurn.turnId,
                 },
               },
             },
@@ -825,15 +832,15 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
           `${[userInputStep, firstToolStep].map((step) => JSON.stringify(step)).join('\n')}\n`,
         );
 
-        const liveCard = await waitForCondition(async () => {
-          const { messages } = await sdk.getChannelMessages(channelId);
-          const msg = messages.find((m) => m.id === placeholder.id);
-          return msg?.card?.status === 'running' && (msg.card.progress?.toolCount ?? 0) >= 1 ? msg : undefined;
-        }, 'Live tool progress pushed to running placeholder');
-        expect(liveCard.card?.progress?.activeLabel).toBe('Check bridge status');
-        expect(liveCard.card?.progress?.steps).toHaveLength(1);
-        expect(liveCard.card?.progress?.steps[0]?.kind).toBe('shell');
-        expect(liveCard.card?.progress?.steps[0]?.status).toBe('running');
+        const liveProgress = await waitForCondition(async () => {
+          const snapshot = await sdk.bootstrap('u-owner');
+          const turn = snapshot.activeWorkingTurns?.find(t => t.turnId === workingTurn.turnId);
+          return (turn?.progress?.toolCount ?? 0) >= 1 ? turn?.progress : undefined;
+        }, 'Live tool progress pushed to the working turn');
+        expect(liveProgress.activeLabel).toBe('Check bridge status');
+        expect(liveProgress.steps).toHaveLength(1);
+        expect(liveProgress.steps[0]?.kind).toBe('shell');
+        expect(liveProgress.steps[0]?.status).toBe('running');
 
         const secondToolStep = {
           type: 'PLANNER_RESPONSE',
@@ -854,7 +861,7 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
         );
 
         runningPrompts.delete(prompt);
-        const completed = await waitForReply(sdk, channelId, 'completed', placeholder.id);
+        const completed = await waitForReply(sdk, channelId, 'completed', workingTurn.turnId);
         expect(completed.content).toBe(`Botmux reply to: ${prompt}`);
         expect(completed.card?.progress?.toolCount).toBe(2);
         expect(completed.card?.progress?.activeLabel).toBeUndefined();
@@ -936,7 +943,7 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
         legacyBotmux = mode === 'legacy';
         try {
           send(prompt);
-          const placeholder = await waitForReply(sdk, channelId, 'running');
+          const workingTurn = await waitForWorkingTurn(sdk, channelId);
           const turn = await waitForCondition(
             async () => triggerRecords.find((record) => record.prompt === prompt),
             'Botmux accepted the turn before sending its HTTP response',
@@ -955,14 +962,14 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
           relaunch();
 
           if (mode === 'legacy') {
-            const failed = await waitForReply(sdk, channelId, 'failed', placeholder.id);
+            const failed = await waitForReply(sdk, channelId, 'failed', workingTurn.turnId);
             expect(failed.content).toContain('无法确认');
             expect(triggerRequests.filter((attempt) => attempt.prompt === prompt)).toHaveLength(1);
             expect(triggerRecords.filter((record) => record.prompt === prompt)).toHaveLength(1);
             return;
           }
 
-          const completed = await waitForReply(sdk, channelId, 'completed', placeholder.id);
+          const completed = await waitForReply(sdk, channelId, 'completed', workingTurn.turnId);
           expect(completed.content).toBe(`Botmux reply to: ${prompt}`);
           expect(completed.adapterMeta?.triggerId).toBe(turn.triggerId);
           expect(triggerRecords.filter((record) => record.prompt === prompt)).toHaveLength(1);

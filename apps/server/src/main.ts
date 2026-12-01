@@ -92,6 +92,13 @@ import {
   selectAgentReplyTargets,
   type StructuredMention,
 } from './agent-mentions';
+import {
+  parseTurnReactionConfig,
+  resolveSettledTurnReaction,
+  resolveWorkingTurnReaction,
+  type TurnReactionTerminalStatus,
+  type TurnReactionTransition,
+} from './turn-reactions';
 
 import { archiveExpiredChannels } from './temporary-channels';
 import { channelCanvas } from './channel-canvas';
@@ -121,6 +128,7 @@ const BOTMUX_TRIGGER_SUMMARY_PREFIX = 'triggerId: ';
 const isLocalBotmux = isLocalBotmuxEndpoint(BOTMUX_ENDPOINT);
 const BOT_TURN_TERMINAL_STATUSES = ['completed', 'failed', 'interrupted', 'timeout', 'dispatch_failed'] as const;
 const MAX_AGENT_MENTION_HOPS = parseMaxAgentMentionHops(process.env.BUBAI_MAX_AGENT_MENTION_HOPS);
+const TURN_REACTION_CONFIG = parseTurnReactionConfig();
 const MESSAGE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type BotTurnCompletion = {
@@ -185,6 +193,7 @@ interface ActiveWorkingTurnRecord {
   turnId: string;
   channelId: string;
   threadId: string | null;
+  triggerMessageId: string;
   agentRequestId: string | null;
   botId: string;
   botName: string;
@@ -194,6 +203,98 @@ interface ActiveWorkingTurnRecord {
   initialAdapterMeta: Record<string, unknown> | null;
   nextHop: number;
   parallel?: boolean;
+}
+
+async function applyTurnReactionTransition(params: {
+  triggerMessageId?: string | null;
+  channel: ChannelRow | string;
+  botId: string;
+  transition: TurnReactionTransition | null;
+}) {
+  const { triggerMessageId, channel, botId, transition } = params;
+  if (!transition || !triggerMessageId || !MESSAGE_ID_PATTERN.test(triggerMessageId)) return;
+
+  try {
+    let changed = false;
+    if (transition.removeEmoji) {
+      const deleted = await db
+        .delete(messageReactions)
+        .where(
+          and(
+            eq(messageReactions.messageId, triggerMessageId),
+            eq(messageReactions.userId, botId),
+            eq(messageReactions.emoji, transition.removeEmoji),
+          ),
+        )
+        .returning({ emoji: messageReactions.emoji });
+      if (deleted.length > 0) changed = true;
+    }
+
+    if (transition.addEmoji) {
+      const [targetMsg] = await db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(eq(messages.id, triggerMessageId), isNull(messages.deletedAt)))
+        .limit(1);
+      if (targetMsg) {
+        const inserted = await db
+          .insert(messageReactions)
+          .values({
+            messageId: triggerMessageId,
+            userId: botId,
+            emoji: transition.addEmoji,
+          })
+          .onConflictDoNothing()
+          .returning({ emoji: messageReactions.emoji });
+        if (inserted.length > 0) changed = true;
+      }
+    }
+
+    if (changed) {
+      const reactions = (await getReactionsForMessages([triggerMessageId])).get(triggerMessageId) || [];
+      await broadcastChannel(
+        { type: 'reaction.updated', payload: { messageId: triggerMessageId, reactions } },
+        channel,
+      );
+    }
+  } catch (err) {
+    console.error('[Server] Turn reaction update failed:', err);
+  }
+}
+
+async function markTurnReactionWorking(params: {
+  triggerMessageId?: string | null;
+  channel: ChannelRow | string;
+  botId: string;
+  useAsyncPush: boolean;
+}) {
+  const transition = resolveWorkingTurnReaction(TURN_REACTION_CONFIG, {
+    useAsyncPush: params.useAsyncPush,
+  });
+  await applyTurnReactionTransition({
+    triggerMessageId: params.triggerMessageId,
+    channel: params.channel,
+    botId: params.botId,
+    transition,
+  });
+}
+
+async function settleTurnReaction(params: {
+  triggerMessageId?: string | null;
+  channel: ChannelRow | string;
+  botId: string;
+  status: TurnReactionTerminalStatus;
+  useAsyncPush: boolean;
+}) {
+  const transition = resolveSettledTurnReaction(TURN_REACTION_CONFIG, params.status, {
+    useAsyncPush: params.useAsyncPush,
+  });
+  await applyTurnReactionTransition({
+    triggerMessageId: params.triggerMessageId,
+    channel: params.channel,
+    botId: params.botId,
+    transition,
+  });
 }
 
 const activeWorkingTurns = new Map<string, ActiveWorkingTurnRecord>();
@@ -234,6 +335,13 @@ async function clearWorkingTurnsForAgents(agentIds: string[]) {
       },
       turn.channelId,
     );
+    await settleTurnReaction({
+      triggerMessageId: turn.triggerMessageId,
+      channel: turn.channelId,
+      botId: turn.botId,
+      status: 'disconnected',
+      useAsyncPush: true,
+    });
   }
 }
 
@@ -283,6 +391,13 @@ async function completeActiveWorkingTurn(
       },
       cleared.channelId,
     );
+    await settleTurnReaction({
+      triggerMessageId: cleared.triggerMessageId,
+      channel: cleared.channelId,
+      botId: cleared.botId,
+      status,
+      useAsyncPush: true,
+    });
   }
 
   const trimmed = content.trim();
@@ -309,6 +424,7 @@ async function completeActiveWorkingTurn(
         title: turn.botName || turn.botId,
         status,
         ...(turn.parallel ? { parallel: true } : {}),
+        triggerMessageId: turn.triggerMessageId,
         startedAt: turn.startedAt,
         finishedAt,
         summary: status === 'completed' ? 'Agent turn completed (gateway)' : trimmed || status,
@@ -1580,6 +1696,7 @@ async function dispatchAgentTurnsForMessage(params: {
         turnId,
         channelId,
         threadId: replyThreadId,
+        triggerMessageId: saved.id,
         agentRequestId: replyThreadId ? null : request.id,
         botId: agent.id,
         botName: agent.name,
@@ -1652,6 +1769,7 @@ async function dispatchAgentTurnsForMessage(params: {
               title: agent.name,
               status: 'dispatch_failed',
               ...(dispatched.parallel ? { parallel: true } : {}),
+              triggerMessageId: saved.id,
               startedAt: turnStartedAt,
               finishedAt: Date.now(),
               summary: errMsg,
@@ -1675,6 +1793,12 @@ async function dispatchAgentTurnsForMessage(params: {
           { type: 'agent.working', payload: toPublicWorkingTurn(workingTurn) },
           channelRow,
         );
+        await markTurnReactionWorking({
+          triggerMessageId: saved.id,
+          channel: channelRow,
+          botId: agent.id,
+          useAsyncPush: true,
+        });
       }
       if (dispatched.adapterType === 'botmux') {
         void dispatcher.getSessions().then((sessions) => broadcastSessionsUpdated(sessions));
@@ -1695,6 +1819,7 @@ async function dispatchAgentTurnsForMessage(params: {
           title: agent.name,
           status: 'running',
           phase: 'connecting',
+          triggerMessageId: saved.id,
           startedAt: turnStartedAt,
         },
       })
@@ -1747,6 +1872,7 @@ async function dispatchAgentTurnsForMessage(params: {
             title: agent.name,
             status: 'dispatch_failed',
             ...(dispatched.parallel ? { parallel: true } : {}),
+            triggerMessageId: saved.id,
             startedAt: turnStartedAt,
             finishedAt: Date.now(),
             summary: errMsg,
@@ -1783,6 +1909,7 @@ async function dispatchAgentTurnsForMessage(params: {
           status: 'running',
           phase: 'thinking',
           ...(dispatched.parallel ? { parallel: true } : {}),
+          triggerMessageId: saved.id,
           startedAt: turnStartedAt,
           summary,
         },
@@ -1794,6 +1921,12 @@ async function dispatchAgentTurnsForMessage(params: {
         { type: 'message.updated', payload: formatMessageRow(running) },
         channelRow,
       );
+      await markTurnReactionWorking({
+        triggerMessageId: saved.id,
+        channel: channelRow,
+        botId: agent.id,
+        useAsyncPush: false,
+      });
     }
 
     if (dispatched.adapterType === 'botmux') {
@@ -1930,6 +2063,7 @@ async function reconcileBotmuxTurn(
         title: card.title,
         status,
         ...(card.parallel ? { parallel: true } : {}),
+        ...(card.triggerMessageId ? { triggerMessageId: card.triggerMessageId } : {}),
         startedAt,
         finishedAt,
         summary: status === 'completed' ? `Botmux turn completed (${triggerId})` : content || status,
@@ -1947,6 +2081,13 @@ async function reconcileBotmuxTurn(
   if (updated) {
     const reactions = (await getReactionsForMessages([updated.id])).get(updated.id) || [];
     await broadcastChannel({ type: 'message.updated', payload: formatMessageRow(updated, 0, reactions) }, updated.channelId);
+    await settleTurnReaction({
+      triggerMessageId: card.triggerMessageId,
+      channel: updated.channelId,
+      botId,
+      status,
+      useAsyncPush: false,
+    });
     if (status === 'completed') {
       queueAgentMentionDispatch(updated);
     }
@@ -3624,6 +3765,7 @@ app.post('/api/bot/messages', async (c) => {
           title: pendingPlaceholder.card?.title || matchedAgent?.name || botId,
           status: 'completed',
           ...(pendingPlaceholder.card?.parallel ? { parallel: true } : {}),
+          ...(pendingPlaceholder.card?.triggerMessageId ? { triggerMessageId: pendingPlaceholder.card.triggerMessageId } : {}),
           startedAt,
           finishedAt,
           summary: 'Agent turn completed (outbound reply)',
@@ -3638,6 +3780,13 @@ app.post('/api/bot/messages', async (c) => {
       const dto = { ...formatMessageRow(settled, 0, reactions), justCompleted: true };
       queueMobileNotifications(channelRow, settled);
       await broadcastChannel({ type: 'message.updated', payload: dto }, channelRow);
+      await settleTurnReaction({
+        triggerMessageId: pendingPlaceholder.card?.triggerMessageId,
+        channel: channelRow,
+        botId,
+        status: 'completed',
+        useAsyncPush: false,
+      });
       queueAgentMentionDispatch(settled, channelRow);
       return c.json({ message: dto, settledPlaceholder: true }, 200);
     }
@@ -3783,6 +3932,7 @@ async function settleBotTurn(
         title: row.card.title || row.senderAgentId,
         status,
         ...(row.card.parallel ? { parallel: true } : {}),
+        ...(row.card.triggerMessageId ? { triggerMessageId: row.card.triggerMessageId } : {}),
         startedAt: row.card.startedAt ?? row.createdAt.getTime(),
         finishedAt,
         summary: status === 'completed' ? 'Agent turn completed (gateway)' : content || status,
@@ -3807,6 +3957,13 @@ async function settleBotTurn(
   const reactions = (await getReactionsForMessages([settled.id])).get(settled.id) || [];
   const message = { ...formatMessageRow(settled, 0, reactions), justCompleted: true };
   await broadcastChannel({ type: 'message.updated', payload: message }, settled.channelId);
+  await settleTurnReaction({
+    triggerMessageId: row.card.triggerMessageId,
+    channel: settled.channelId,
+    botId: settled.senderAgentId!,
+    status,
+    useAsyncPush: false,
+  });
   if (status === 'completed') {
     queueAgentMentionDispatch(settled);
   }
@@ -3977,10 +4134,117 @@ app.patch('/api/bot/messages/:messageId', async (c) => {
     ...(isTerminal ? { justCompleted: true } : {}),
   };
   await broadcastChannel({ type: 'message.updated', payload: dto }, updated.channelId);
+  if (row.card?.status === 'running' && isTerminal && updated.senderAgentId) {
+    await settleTurnReaction({
+      triggerMessageId: row.card.triggerMessageId,
+      channel: updated.channelId,
+      botId: updated.senderAgentId,
+      status: nextStatus,
+      useAsyncPush: false,
+    });
+  }
   if (transitioningCardToCompleted) {
     queueAgentMentionDispatch(updated);
   }
   return c.json({ ok: true, message: dto });
+});
+
+/** Standard Bot Protocol: allow bots to add, remove, or toggle reactions on a message. */
+app.post('/api/bot/messages/:messageId/reactions', async (c) => {
+  const botAuth = await verifyBotRequest(auth, c.req.raw.headers, BUZZ_BOT_TOKEN, null, AUTH_REQUIRED);
+  if (!botAuth.ok) return c.json({ error: 'Unauthorized' }, 401);
+
+  const messageId = c.req.param('messageId')?.trim();
+  if (!messageId || !MESSAGE_ID_PATTERN.test(messageId)) {
+    return c.json({ error: 'Invalid message ID' }, 400);
+  }
+
+  const body = await c.req
+    .json<{ botId?: string; emoji?: string; action?: 'toggle' | 'add' | 'remove' }>()
+    .catch(() => null);
+  const emoji = typeof body?.emoji === 'string' ? body.emoji.trim() : '';
+  if (!emoji || emoji.length > 64) {
+    return c.json({ error: 'Emoji required' }, 400);
+  }
+  const action = body?.action ?? 'toggle';
+  if (action !== 'toggle' && action !== 'add' && action !== 'remove') {
+    return c.json({ error: 'action must be toggle, add, or remove' }, 400);
+  }
+
+  const rawBotRef = typeof body?.botId === 'string' ? body.botId.trim() : '';
+  let botId = '';
+  if (botAuth.method === 'bot-key') {
+    if (!botAuth.botUserId) return c.json({ error: 'Unauthorized' }, 401);
+    if (rawBotRef && rawBotRef !== botAuth.botUserId) {
+      return c.json({ error: 'Forbidden: bot key does not match botId' }, 403);
+    }
+    botId = botAuth.botUserId;
+  } else {
+    if (!rawBotRef) {
+      return c.json({ error: 'botId is required' }, 400);
+    }
+    const knownAgents = await dispatcher.listAgents();
+    const matchedAgent = knownAgents.find(
+      (a) =>
+        a.id === rawBotRef ||
+        a.externalId === rawBotRef ||
+        a.name.toLowerCase() === rawBotRef.toLowerCase() ||
+        a.defaultName.toLowerCase() === rawBotRef.toLowerCase(),
+    );
+    botId = matchedAgent?.id || rawBotRef;
+  }
+
+  const [found] = await db
+    .select({ id: messages.id, ch: channels })
+    .from(messages)
+    .innerJoin(channels, eq(channels.id, messages.channelId))
+    .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)))
+    .limit(1);
+  if (!found) return c.json({ error: 'Message not found' }, 404);
+  const { ch } = found;
+  if (
+    (botAuth.method === 'bot-key' || ch.visibility === 'private') &&
+    !(await isBotChannelMember(ch.id, botId))
+  ) {
+    return c.json({ error: 'Forbidden: agent is not a member of this channel' }, 403);
+  }
+
+  if (action === 'add') {
+    await db
+      .insert(messageReactions)
+      .values({ messageId, userId: botId, emoji })
+      .onConflictDoNothing();
+  } else if (action === 'remove') {
+    await db
+      .delete(messageReactions)
+      .where(
+        and(
+          eq(messageReactions.messageId, messageId),
+          eq(messageReactions.userId, botId),
+          eq(messageReactions.emoji, emoji),
+        ),
+      );
+  } else {
+    await db.execute(sql`
+      WITH deleted AS (
+        DELETE FROM ${messageReactions}
+        WHERE ${messageReactions.messageId} = ${messageId}
+          AND ${messageReactions.userId} = ${botId}
+          AND ${messageReactions.emoji} = ${emoji}
+        RETURNING ${messageReactions.emoji}
+      )
+      INSERT INTO ${messageReactions} (message_id, user_id, emoji)
+      SELECT ${messageId}, ${botId}, ${emoji}
+      WHERE NOT EXISTS (SELECT 1 FROM deleted)
+      ON CONFLICT DO NOTHING
+    `);
+  }
+
+  const reactions = (await getReactionsForMessages([messageId])).get(messageId) || [];
+  void broadcastChannel({ type: 'reaction.updated', payload: { messageId, reactions } }, ch).catch((err) => {
+    console.error('[Server] Broadcast bot reaction update failed:', err);
+  });
+  return c.json({ ok: true, messageId, reactions });
 });
 
 /** Standard Bot Protocol: register or sync one or more external agents into BubAI's persistent registry. */
@@ -4373,7 +4637,8 @@ app.get('/api/messages/:messageId', async (c) => {
   if (!(await channelForHistory(row.channelId, userId, organizationId))) {
     return c.json({ error: 'Message not found' }, 404);
   }
-  return c.json({ message: formatMessageRow(row) });
+  const reactions = (await getReactionsForMessages([row.id])).get(row.id) || [];
+  return c.json({ message: formatMessageRow(row, 0, reactions) });
 });
 
 app.get('/api/sessions/:sessionId/write-link', async (c) => {

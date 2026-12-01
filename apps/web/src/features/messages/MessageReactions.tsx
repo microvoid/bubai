@@ -3,6 +3,7 @@
  * and Messages.module.css (.reactions, .reactionItem, .reactionGlyph, .reactionNativeEmoji, .reactionCount).
  */
 import { Button } from '../../design-system/ui/Button';
+import { Tooltip } from '../../design-system/ui/Tooltip';
 import styles from './Messages.module.css';
 
 export interface ReactionGroup {
@@ -10,13 +11,38 @@ export interface ReactionGroup {
   userIds: string[];
 }
 
+export interface ReactionParticipant {
+  name: string;
+  role?: 'human' | 'agent';
+}
+
+const MAX_TOOLTIP_NAMES = 6;
+
+function formatReactorSummary(
+  userIds: string[],
+  currentUserId: string,
+  participantMap?: ReadonlyMap<string, ReactionParticipant>,
+): string {
+  const names = userIds.map((id) => {
+    const resolved = participantMap?.get(id)?.name?.trim();
+    if (resolved) return resolved;
+    return id === currentUserId ? 'You' : id;
+  });
+  if (names.length <= MAX_TOOLTIP_NAMES) {
+    return names.join(', ');
+  }
+  return `${names.slice(0, MAX_TOOLTIP_NAMES - 1).join(', ')} +${names.length - (MAX_TOOLTIP_NAMES - 1)}`;
+}
+
 export function MessageReactions({
   reactions,
   currentUserId,
+  participantMap,
   onToggle,
 }: {
   reactions?: ReactionGroup[];
   currentUserId: string;
+  participantMap?: ReadonlyMap<string, ReactionParticipant>;
   onToggle: (emoji: string) => void;
 }) {
   if (!reactions || reactions.length === 0) return null;
@@ -32,38 +58,44 @@ export function MessageReactions({
       {reactions.map((r) => {
         const mine = r.userIds.includes(currentUserId);
         const grouped = r.userIds.length > 1;
+        const reactorSummary = formatReactorSummary(r.userIds, currentUserId, participantMap);
+        const ariaLabel = reactorSummary
+          ? `${r.emoji}: ${r.userIds.length} (${reactorSummary})`
+          : `${r.emoji}: ${r.userIds.length}`;
         return (
           <span
             key={r.emoji}
             className={styles.reactionItem}
             data-mine={mine || undefined}
           >
-            <Button
-              variant="plain"
-              size={grouped ? 'caption' : 'sm'}
-              shape={grouped ? 'capsule' : 'icon'}
-              data-reaction={r.emoji}
-              aria-label={`${r.emoji}: ${r.userIds.length}`}
-              aria-pressed={mine}
-              onClick={() => onToggle(r.emoji)}
-            >
-              <span
-                className={styles.reactionGlyph}
-                data-reaction-glyph=""
-                data-grouped={grouped || undefined}
+            <Tooltip content={reactorSummary} side="top" disableHoverablePopup>
+              <Button
+                variant="plain"
+                size={grouped ? 'caption' : 'sm'}
+                shape={grouped ? 'capsule' : 'icon'}
+                data-reaction={r.emoji}
+                aria-label={ariaLabel}
+                aria-pressed={mine}
+                onClick={() => onToggle(r.emoji)}
               >
                 <span
-                  className={styles.reactionNativeEmoji}
-                  data-reaction-artwork=""
-                  aria-hidden="true"
+                  className={styles.reactionGlyph}
+                  data-reaction-glyph=""
+                  data-grouped={grouped || undefined}
                 >
-                  {r.emoji}
+                  <span
+                    className={styles.reactionNativeEmoji}
+                    data-reaction-artwork=""
+                    aria-hidden="true"
+                  >
+                    {r.emoji}
+                  </span>
+                  {grouped && (
+                    <span className={styles.reactionCount}>{r.userIds.length}</span>
+                  )}
                 </span>
-                {grouped && (
-                  <span className={styles.reactionCount}>{r.userIds.length}</span>
-                )}
-              </span>
-            </Button>
+              </Button>
+            </Tooltip>
           </span>
         );
       })}

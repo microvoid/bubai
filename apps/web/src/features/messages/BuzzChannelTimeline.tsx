@@ -750,6 +750,7 @@ function Timeline({
                   <BuzzMessageRow
                     msg={msg}
                   sender={participantMap.get(msg.senderId)}
+                  participantMap={participantMap}
                   currentUserId={currentUserId}
                   serverHttp={serverHttp}
                   layout={stackPrevious ? 'continuation' : 'timeline'}

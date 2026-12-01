@@ -167,6 +167,7 @@ function formatWorkingDirShort(workingDir?: string): string | null {
 export interface BuzzMessageRowProps {
   msg: ChatMessage;
   sender?: Participant;
+  participantMap?: ReadonlyMap<string, Participant>;
   currentUserId: string;
   serverHttp: string;
   layout?: 'timeline' | 'thread' | 'continuation';
@@ -201,6 +202,7 @@ export interface BuzzMessageRowProps {
 export const BuzzMessageRow = memo(function BuzzMessageRow({
   msg,
   sender,
+  participantMap,
   currentUserId,
   serverHttp,
   layout = 'timeline',
@@ -477,6 +479,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                     <MessageReactions
                       reactions={msg.reactions}
                       currentUserId={currentUserId}
+                      participantMap={participantMap}
                       onToggle={(emoji) => onToggleReaction(msg.id, emoji)}
                     />
                   )}
@@ -611,6 +614,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
             <MessageReactions
               reactions={msg.reactions}
               currentUserId={currentUserId}
+              participantMap={participantMap}
               onToggle={(emoji) => onToggleReaction(msg.id, emoji)}
             />
           )}

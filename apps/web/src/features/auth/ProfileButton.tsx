@@ -35,17 +35,81 @@ const COLOR_MODES: Array<{ value: ColorModePreference; label: string; Icon: type
   { value: 'system', label: 'System', Icon: MonitorIcon },
 ];
 
+export interface WorkspaceSwitcherButtonProps {
+  user: AuthUserSummary | null;
+  organizations: readonly AuthOrgSummary[];
+  activeOrg: AuthOrgSummary | null;
+  onSwitchOrg: (orgId: string) => void;
+  onOpenCreateOrg: () => void;
+  onOpenCommunityMembers: () => void;
+}
+
+export function WorkspaceSwitcherButton({
+  user,
+  organizations,
+  activeOrg,
+  onSwitchOrg,
+  onOpenCreateOrg,
+  onOpenCommunityMembers,
+}: WorkspaceSwitcherButtonProps) {
+  const workspaceName = activeOrg?.name || 'Workspace';
+  const workspaceInitial = workspaceName.trim().charAt(0).toUpperCase() || 'W';
+
+  return (
+    <MenuRoot>
+      <MenuTrigger
+        render={
+          <button
+            type="button"
+            className={`${styles.dockButton} ${styles.workspaceTrigger}`}
+            title={workspaceName}
+            aria-label={`Workspace switcher: ${workspaceName}`}
+            data-workspace-switcher=""
+          >
+            {activeOrg?.logo ? (
+              <Avatar
+                src={activeOrg.logo}
+                alt=""
+                fallback={workspaceName}
+                size="compact"
+                shape="squircle"
+              />
+            ) : (
+              <span className={styles.workspaceBadge} aria-hidden="true">
+                {workspaceInitial}
+              </span>
+            )}
+          </button>
+        }
+      />
+      <MenuPopup side="right" align="start" sideOffset={6} aria-label="Workspaces">
+        {organizations.map(org => (
+          <MenuItem key={org.id} data-profile-org-id={org.id} onClick={() => onSwitchOrg(org.id)}>
+            <MenuIcon>{activeOrg?.id === org.id ? <CheckIcon size={16} /> : null}</MenuIcon>
+            {org.name}
+          </MenuItem>
+        ))}
+        {!user && <MenuItem disabled>Local workspace</MenuItem>}
+        {user && <>
+          <MenuSeparator />
+          <MenuItem data-profile-action="create-community" onClick={onOpenCreateOrg}>
+            <MenuIcon><PlusIcon size={16} /></MenuIcon>新建工作区…
+          </MenuItem>
+          {activeOrg && <MenuItem data-profile-action="open-community-members" onClick={onOpenCommunityMembers}>
+            <MenuIcon><UsersIcon size={16} /></MenuIcon>成员与邀请…
+          </MenuItem>}
+        </>}
+      </MenuPopup>
+    </MenuRoot>
+  );
+}
+
 export interface ProfileButtonProps {
   user: AuthUserSummary | null;
   fallbackName: string;
   fallbackAvatarUrl?: string;
-  organizations: readonly AuthOrgSummary[];
-  activeOrg: AuthOrgSummary | null;
   colorMode: ColorModePreference;
   onColorModeChange: (mode: ColorModePreference) => void;
-  onSwitchOrg: (orgId: string) => void;
-  onOpenCreateOrg: () => void;
-  onOpenCommunityMembers: () => void;
   onOpenProfileSettings: () => void;
   onOpenSettings: () => void;
   settingsTrigger: RefObject<HTMLButtonElement | null>;
@@ -53,20 +117,15 @@ export interface ProfileButtonProps {
 }
 
 /**
- * Dock profile menu and workspace switcher ported from
- * references/buzz-app/src/app/shell/ProfileButton.tsx.
+ * Dock profile menu (single user avatar at bottom of the rail).
+ * Workspace switcher is separated into WorkspaceSwitcherButton at the top of the rail.
  */
 export function ProfileButton({
   user,
   fallbackName,
   fallbackAvatarUrl,
-  organizations,
-  activeOrg,
   colorMode,
   onColorModeChange,
-  onSwitchOrg,
-  onOpenCreateOrg,
-  onOpenCommunityMembers,
   onOpenProfileSettings,
   onOpenSettings,
   settingsTrigger,
@@ -81,114 +140,87 @@ export function ProfileButton({
   const ActiveModeIcon = activeMode.Icon;
 
   return (
-    <>
-      <MenuRoot>
-        <MenuTrigger render={<button type="button" className={styles.dockButton}
-          title={activeOrg?.name || 'Workspace'} aria-label={`Workspace switcher: ${activeOrg?.name || 'Workspace'}`}
-          data-workspace-switcher="">
-          <Avatar src={activeOrg?.logo} alt="" fallback={activeOrg?.name || 'Workspace'} size="compact" shape="squircle" />
-        </button>} />
-        <MenuPopup side="right" align="end" sideOffset={6} aria-label="Workspaces">
-          {organizations.map(org => (
-            <MenuItem key={org.id} data-profile-org-id={org.id} onClick={() => onSwitchOrg(org.id)}>
-              <MenuIcon>{activeOrg?.id === org.id ? <CheckIcon size={16} /> : null}</MenuIcon>
-              {org.name}
-            </MenuItem>
-          ))}
-          {!user && <MenuItem disabled>Local workspace</MenuItem>}
-          {user && <>
-            <MenuSeparator />
-            <MenuItem data-profile-action="create-community" onClick={onOpenCreateOrg}>
-              <MenuIcon><PlusIcon size={16} /></MenuIcon>新建工作区…
-            </MenuItem>
-            {activeOrg && <MenuItem data-profile-action="open-community-members" onClick={onOpenCommunityMembers}>
-              <MenuIcon><UsersIcon size={16} /></MenuIcon>成员与邀请…
-            </MenuItem>}
-          </>}
-        </MenuPopup>
-      </MenuRoot>
-      <MenuRoot>
-        <MenuTrigger render={
-          <button ref={settingsTrigger} type="button" className={styles.dockButton} data-profile-trigger=""
-            aria-label="Your profile" title={displayName}>
-            <Avatar src={avatarUrl} alt="" fallback={displayName} size="compact" statusBadge="online" />
-          </button>
-        } />
-        <MenuPopup side="right" align="end" sideOffset={6} data-profile-menu="">
-          <div className={styles.profileHeader}>
-            <div className={styles.profileAvatar}>
-              <Avatar
-                src={avatarUrl}
-                alt={displayName}
-                fallback={displayName}
-                size="large"
-                statusBadge="online"
-              />
-            </div>
-            <div className={styles.profileDetails}>
-              <p className={styles.profileName}>{displayName}</p>
-              {displayEmail && <p className={styles.profileEmail}>{displayEmail}</p>}
-            </div>
+    <MenuRoot>
+      <MenuTrigger render={
+        <button ref={settingsTrigger} type="button" className={styles.dockButton} data-profile-trigger=""
+          aria-label="Your profile" title={displayName}>
+          <Avatar src={avatarUrl} alt="" fallback={displayName} size="compact" statusBadge="online" />
+        </button>
+      } />
+      <MenuPopup side="right" align="end" sideOffset={6} data-profile-menu="">
+        <div className={styles.profileHeader}>
+          <div className={styles.profileAvatar}>
+            <Avatar
+              src={avatarUrl}
+              alt={displayName}
+              fallback={displayName}
+              size="large"
+              statusBadge="online"
+            />
           </div>
+          <div className={styles.profileDetails}>
+            <p className={styles.profileName}>{displayName}</p>
+            {displayEmail && <p className={styles.profileEmail}>{displayEmail}</p>}
+          </div>
+        </div>
 
-          <MenuSeparator />
+        <MenuSeparator />
 
-          <MenuItem onClick={onOpenSettings} data-profile-action="settings">
-            <MenuIcon><GearIcon size={16} /></MenuIcon>Settings
+        <MenuItem onClick={onOpenSettings} data-profile-action="settings">
+          <MenuIcon><GearIcon size={16} /></MenuIcon>Settings
+        </MenuItem>
+        <MenuSubmenu>
+          <MenuSubmenuTrigger data-profile-action="appearance-menu">
+            <MenuIcon>
+              <ActiveModeIcon size={16} />
+            </MenuIcon>
+            外观：{activeMode.label}
+          </MenuSubmenuTrigger>
+          <MenuSubmenuPopup>
+            <MenuRadioGroup
+              value={colorMode}
+              onValueChange={(value) => onColorModeChange(value as ColorModePreference)}
+            >
+              {COLOR_MODES.map(({ value, label, Icon }) => (
+                <MenuRadioItem key={value} value={value}>
+                  <MenuIcon>
+                    <Icon size={14} />
+                  </MenuIcon>
+                  {label}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuSubmenuPopup>
+        </MenuSubmenu>
+
+        {user && (
+          <MenuItem
+            data-profile-action="open-profile-settings"
+            onClick={onOpenProfileSettings}
+          >
+            <MenuIcon>
+              <PencilSimpleIcon size={16} />
+            </MenuIcon>
+            个人资料设置…
           </MenuItem>
-          <MenuSubmenu>
-            <MenuSubmenuTrigger data-profile-action="appearance-menu">
-              <MenuIcon>
-                <ActiveModeIcon size={16} />
-              </MenuIcon>
-              外观：{activeMode.label}
-            </MenuSubmenuTrigger>
-            <MenuSubmenuPopup>
-              <MenuRadioGroup
-                value={colorMode}
-                onValueChange={(value) => onColorModeChange(value as ColorModePreference)}
-              >
-                {COLOR_MODES.map(({ value, label, Icon }) => (
-                  <MenuRadioItem key={value} value={value}>
-                    <MenuIcon>
-                      <Icon size={14} />
-                    </MenuIcon>
-                    {label}
-                  </MenuRadioItem>
-                ))}
-              </MenuRadioGroup>
-            </MenuSubmenuPopup>
-          </MenuSubmenu>
+        )}
 
-          {user && (
+        {user && (
+          <>
+            <MenuSeparator />
             <MenuItem
-              data-profile-action="open-profile-settings"
-              onClick={onOpenProfileSettings}
+              tone="danger"
+              data-profile-action="sign-out"
+              onClick={onSignOut}
             >
               <MenuIcon>
-                <PencilSimpleIcon size={16} />
+                <SignOutIcon size={16} />
               </MenuIcon>
-              个人资料设置…
+              退出登录
             </MenuItem>
-          )}
-
-          {user && (
-            <>
-              <MenuSeparator />
-              <MenuItem
-                tone="danger"
-                data-profile-action="sign-out"
-                onClick={onSignOut}
-              >
-                <MenuIcon>
-                  <SignOutIcon size={16} />
-                </MenuIcon>
-                退出登录
-              </MenuItem>
-            </>
-          )}
-        </MenuPopup>
-      </MenuRoot>
-    </>
+          </>
+        )}
+      </MenuPopup>
+    </MenuRoot>
   );
 }

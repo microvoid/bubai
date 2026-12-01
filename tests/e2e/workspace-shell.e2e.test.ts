@@ -209,8 +209,8 @@ describe('Workspace shell', () => {
         return {
           columns: rail && list && conversation && rail.width > 0 && rail.width < list.width &&
             rail.right <= list.left + 1 && list.right <= conversation.left + 1,
-          order: messages && agents && picker && account && messages.bottom <= agents.top + 1 &&
-            agents.bottom < picker.top && picker.bottom <= account.top + 1,
+          order: messages && agents && picker && account && picker.bottom <= messages.top + 16 &&
+            messages.bottom <= agents.top + 1 && agents.bottom < account.top,
           activityInSidebar: Boolean(document.querySelector('${sidebar} ${activity}')),
         };
       })()`);
@@ -233,8 +233,29 @@ describe('Workspace shell', () => {
       await tab.clickElement(`${sidebar} ${activity}`);
       await visible(tab, '[data-activity-panel]');
       assert.equal(await tab.eval(`document.querySelector('${sidebar} [data-channel-id] [aria-current="page"]')`), null);
+      const backLeftBefore = await tab.eval<number>(`document.querySelector('${button('Go back')}').getBoundingClientRect().left`);
+      const alignment = await tab.eval<{ activityIconLeft: number; sectionChevronLeft: number; channelIconLeft: number; activityTextLeft: number; sectionTextLeft: number; channelTextLeft: number }>(`(() => {
+        const act = document.querySelector('${sidebar} ${activity}');
+        const sec = document.querySelector('${sidebar} [data-sidebar-section="channels"] .navigation-section-heading button');
+        const ch = document.querySelector('${sidebar} ${channel('quiet')} button');
+        return {
+          activityIconLeft: Math.round(act.querySelector('svg').getBoundingClientRect().left),
+          sectionChevronLeft: Math.round(sec.querySelector('span').getBoundingClientRect().left),
+          channelIconLeft: Math.round(ch.querySelector('svg').getBoundingClientRect().left),
+          activityTextLeft: Math.round(act.querySelector('.navigation-item-label').getBoundingClientRect().left),
+          sectionTextLeft: Math.round(sec.querySelector('span:last-child').getBoundingClientRect().left),
+          channelTextLeft: Math.round(ch.querySelector('.navigation-item-label').getBoundingClientRect().left),
+        };
+      })()`);
+      assert.ok(Math.abs(alignment.activityIconLeft - alignment.sectionChevronLeft) <= 1, `Leading icon misaligned: ${JSON.stringify(alignment)}`);
+      assert.ok(Math.abs(alignment.activityIconLeft - alignment.channelIconLeft) <= 1, `Channel icon misaligned: ${JSON.stringify(alignment)}`);
+      assert.ok(Math.abs(alignment.activityTextLeft - alignment.sectionTextLeft) <= 1, `Section text misaligned: ${JSON.stringify(alignment)}`);
+      assert.ok(Math.abs(alignment.activityTextLeft - alignment.channelTextLeft) <= 1, `Channel text misaligned: ${JSON.stringify(alignment)}`);
       await tab.clickElement(`${dock} ${button('Agents')}`);
       await assertActiveTab(tab, 'Agents');
+      const backLeftOnAgents = await tab.eval<number>(`document.querySelector('${button('Go back')}').getBoundingClientRect().left`);
+      assert.equal(backLeftOnAgents, backLeftBefore, 'Go back button must not shift when switching to Agents');
+      assert.equal(await tab.eval<boolean>(`Boolean(document.querySelector('header nav[aria-label="Navigation history"] button')?.disabled)`), true);
       await visible(tab, channel('quiet'), false);
       await until('agent directory lists the fixture agent', () => tab.eval("document.body.innerText.includes('Shell test agent')"));
       await tab.clickElement(`${dock} ${button('Messages')}`);

@@ -46,8 +46,15 @@
   align-items: center;
   width: 52px;
   min-height: 0;
-  gap: 4px;
-  padding: 8px 6px;
+  gap: 6px;
+  padding: 6px 6px 8px;
+}
+.dockDivider {
+  width: 24px;
+  height: 1px;
+  flex: none;
+  background: var(--border-standard);
+  opacity: 0.7;
 }
 .dockPages { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
 .dockPages button {
@@ -59,7 +66,10 @@
 .dockPages button[aria-selected="true"] { color: var(--text-sidebar-selected); background: var(--surface-sidebar-selected); }
 .navigation { display: flex; flex: none; min-height: 0; }
 .navigation[hidden] { display: none; }
-.navigation nav[aria-label="Pages"] { padding: var(--space-3) var(--space-1h) 0; }
+.navigation nav[aria-label="Pages"] {
+  padding: var(--space-2) var(--space-1h);
+  border-bottom: 1px solid var(--border-subtle);
+}
 .connection { font-size: 0.75rem; padding: var(--space-2); color: var(--text-subtle); }
 .scrim { position: absolute; inset: 0; z-index: 6; background: transparent; }
 

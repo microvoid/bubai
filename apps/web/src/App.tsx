@@ -73,7 +73,7 @@ import { appearance, useAppearance } from './shared/theme/service';
 import { apiFetch, AUTH_SERVER_HTTP, buildAuthenticatedWsUrl, desktopAuthFetch, notifyUnauthorized } from './features/auth/auth-client';
 import { appSetBadge, isTauriDesktop, onDesktopEvent } from './shared/desktop-bridge';
 import { useBubaiAuth } from './features/auth/AuthGate';
-import { ProfileButton } from './features/auth/ProfileButton';
+import { ProfileButton, WorkspaceSwitcherButton } from './features/auth/ProfileButton';
 import {
   CommunityMembersDialog,
   CreateCommunityDialog,
@@ -105,7 +105,6 @@ import {
   HashIcon,
   LinkIcon,
   FolderSimpleIcon,
-  StarFilledIcon,
   PencilSimpleIcon,
   SidebarIcon,
   SignOutIcon,
@@ -3120,18 +3119,19 @@ function Workspace() {
     <div className={workspaceStyles.shell} data-thread-visible={page === 'messages' && activeThreadRootId ? true : undefined}>
       <header className={workspaceStyles.titleBar} data-tauri-drag-region={isTauriDesktop() ? 'deep' : undefined}>
         <nav aria-label="Navigation history" className={workspaceStyles.history}>
-          {page !== 'agents' && (
-            <IconButton ref={navButton} data-highlight-expanded="false"
-              aria-label={isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar')}
-              aria-expanded={navigationVisible} aria-controls="workspace-navigation" icon={<SidebarIcon size={16} />}
-              onClick={() => {
-                if (isNarrow) setMobileNavOpen(!mobileNavOpen);
-                else {
-                  setSidebarOpen(!sidebarOpen);
-                  writeView(outboxScope, 'shell-sidebar-open', !sidebarOpen);
-                }
-              }} />
-          )}
+          <IconButton ref={navButton} data-highlight-expanded="false"
+            disabled={page === 'agents'}
+            aria-label={isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar')}
+            title={page === 'agents' ? 'Sidebar unavailable on Agents' : (isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar'))}
+            aria-expanded={page === 'agents' ? false : navigationVisible} aria-controls="workspace-navigation" icon={<SidebarIcon size={16} />}
+            onClick={() => {
+              if (page === 'agents') return;
+              if (isNarrow) setMobileNavOpen(!mobileNavOpen);
+              else {
+                setSidebarOpen(!sidebarOpen);
+                writeView(outboxScope, 'shell-sidebar-open', !sidebarOpen);
+              }
+            }} />
           <IconButton aria-label="Go back" title="Go back" disabled={!shellHistory.canGoBack} icon={<ArrowLeftIcon size={16} />} onClick={() => history.back()} />
           <IconButton aria-label="Go forward" title="Go forward" disabled={!shellHistory.canGoForward} icon={<ArrowRightIcon size={16} />} onClick={() => history.forward()} />
         </nav>
@@ -3151,6 +3151,15 @@ function Workspace() {
       </header>
       <div className={workspaceStyles.workspace}>
         <nav aria-label="Apps dock" className={workspaceStyles.dock}>
+          <WorkspaceSwitcherButton
+            user={auth.user}
+            organizations={auth.organizations}
+            activeOrg={auth.activeOrg}
+            onSwitchOrg={orgId => void auth.switchOrganization(orgId)}
+            onOpenCreateOrg={() => setShowCreateCommunity(true)}
+            onOpenCommunityMembers={() => setShowCommunityMembers(true)}
+          />
+          <span className={workspaceStyles.dockDivider} aria-hidden="true" />
           <div role="tablist" aria-label="Apps" aria-orientation="vertical" className={workspaceStyles.dockPages}
             onKeyDown={event => {
               if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
@@ -3167,10 +3176,7 @@ function Workspace() {
           <ProfileButton user={auth.user}
             fallbackName={participants.find(p => p.id === currentUserId)?.name || 'Owner'}
             fallbackAvatarUrl={participants.find(p => p.id === currentUserId)?.avatarUrl}
-            organizations={auth.organizations} activeOrg={auth.activeOrg}
             colorMode={appearanceSnapshot.preference} onColorModeChange={mode => appearance.setMode(mode)}
-            onSwitchOrg={orgId => void auth.switchOrganization(orgId)}
-            onOpenCreateOrg={() => setShowCreateCommunity(true)} onOpenCommunityMembers={() => setShowCommunityMembers(true)}
             onOpenProfileSettings={() => setShowProfileSettings(true)} onOpenSettings={() => setShowSettings(true)}
             settingsTrigger={settingsButton} onSignOut={() => void auth.signOut()} />
         </nav>
@@ -3195,7 +3201,6 @@ function Workspace() {
                     : { label: group ? `New channel in ${title}` : key === 'starred' ? 'New channel in Starred' : 'New channel',
                         run: () => openChannelCreator(group?.id ?? key) };
                   return <ConversationSection key={key} id={key} title={title} view={sectionView} add={add}
-                    icon={key === 'starred' ? <StarFilledIcon size={13} /> : (group || soloSpace) ? <FolderSimpleIcon size={14} /> : undefined}
                     actions={group ? <>
                       <MenuItem onClick={() => { setRenameGroupTarget(group); setRenameGroupName(group.name); }}>
                         <MenuIcon><PencilSimpleIcon size={14} /></MenuIcon>Rename section

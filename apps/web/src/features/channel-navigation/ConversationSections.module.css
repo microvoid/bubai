@@ -1,5 +1,39 @@
 @reference "../../design-system/styles/globals.css";
 
+.sectionToggle {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-1) + var(--space-half));
+  width: calc(100% - var(--channel-row-fill-start, var(--space-1)) - var(--channel-row-fill-end, var(--space-1)));
+  margin-inline: var(--channel-row-fill-start, var(--space-1)) var(--channel-row-fill-end, var(--space-1));
+  padding-inline: calc(
+    var(--space-2) +
+    var(--space-half) -
+    var(--channel-row-fill-start, var(--space-1))
+  ) var(--space-2);
+  border-radius: var(--radius-row);
+}
+.sectionToggle:hover {
+  background: var(--interaction-row-hover);
+  color: var(--text-standard);
+}
+.chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--text-subtle);
+}
+.sectionIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
 .title {
   overflow: hidden;
   text-overflow: ellipsis;

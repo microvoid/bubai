@@ -12,6 +12,24 @@
 .dockButton:hover, .dockButton[aria-expanded='true'] {
   background: var(--affordance-backdrop-hover);
 }
+.workspaceTrigger {
+  height: 40px;
+}
+.workspaceBadge {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-standard);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  color: var(--text-standard);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
 
 .profileHeader {
   display: flex;

@@ -76,10 +76,13 @@ export function ConversationSection({ id, title, icon, view, add, actions, child
         {add && <IconButton hint="familiar" size="compact" aria-label={add.label} title={add.label}
           onClick={add.run} icon={<PlusIcon size={15} strokeWidth={2.5} />} />}
       </>}>
-        <button type="button" aria-expanded={!collapsed} aria-controls={rows}
+        <button type="button" className={styles.sectionToggle} aria-expanded={!collapsed} aria-controls={rows}
           onClick={() => view.change(id, 'collapsed', !collapsed)}>
-          {icon}<span className={styles.title}>{title}</span>
-          <span data-navigation-reveal="" aria-hidden="true">{collapsed ? <CaretRightIcon size={14} /> : <CaretDownIcon size={14} />}</span>
+          <span className={styles.chevron} aria-hidden="true">
+            {collapsed ? <CaretRightIcon size={12} /> : <CaretDownIcon size={12} />}
+          </span>
+          {icon ? <span className={styles.sectionIcon} aria-hidden="true">{icon}</span> : null}
+          <span className={styles.title}>{title}</span>
         </button>
       </NavigationSectionHeading>
       <div id={rows} hidden={collapsed} className="navigation-section-rows">{!collapsed && children}</div>

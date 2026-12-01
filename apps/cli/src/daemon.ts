@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { getConfigPath } from './config';
+import { getConfigPath, loadCliConfig } from './config';
 import { startRuntime } from './runtime';
 import type { RuntimeMode } from './direct-config';
 import { type BotmuxBridgeOptions } from '@bubx/bot-adapters/botmux';
@@ -121,11 +121,15 @@ export async function runDaemon(
     client.setEncoding('utf8').on('data', read);
   });
   let ownerWatch: NodeJS.Timeout | undefined;
+  let configWatcher: fs.FSWatcher | undefined;
+  let configReloadTimer: NodeJS.Timeout | undefined;
   let closing = false;
   function shutdown() {
     if (closing) return;
     closing = true;
     clearInterval(ownerWatch);
+    clearTimeout(configReloadTimer);
+    configWatcher?.close();
     bridge?.stop();
     server.close(() => { void waitForProcessGroups().then(() => process.exit(0)); });
   }
@@ -153,8 +157,58 @@ export async function runDaemon(
       onReady: info => info.agentIds.forEach(id => online.add(id)),
       onDisconnect: ids => ids.forEach(id => online.delete(id)),
     }, mode, concurrency, selectedAgents);
+
+    // Hot-reload Direct agent config changes (model, reasoningEffort, name, etc.) for subsequent turns.
+    const configPath = path.resolve(getConfigPath());
+    const configDir = path.dirname(configPath);
+    const configBase = path.basename(configPath);
+    if (fs.existsSync(configDir)) {
+      const scheduleConfigReload = () => {
+        if (closing || !bridge) return;
+        clearTimeout(configReloadTimer);
+        configReloadTimer = setTimeout(() => {
+          if (closing || !bridge) return;
+          try {
+            const hosted = new Set(bridge.directExternalIds);
+            const configured = (loadCliConfig().localAgents ?? [])
+              .map(agent => agent.externalId)
+              .filter(id => hosted.has(id));
+            if (!configured.length) return;
+            void bridge.activateAgents(configured).catch((err) => {
+              if (!closing) {
+                console.error(JSON.stringify({
+                  ts: new Date().toISOString(),
+                  event: 'bridge.config_reload_failed',
+                  error: err instanceof Error ? err.message : String(err),
+                }));
+              }
+            });
+          } catch (err) {
+            if (!closing) {
+              console.error(JSON.stringify({
+                ts: new Date().toISOString(),
+                event: 'bridge.config_reload_failed',
+                error: err instanceof Error ? err.message : String(err),
+              }));
+            }
+          }
+        }, 250);
+        configReloadTimer.unref();
+      };
+      try {
+        configWatcher = fs.watch(configDir, (_eventType, filename) => {
+          if (!filename || String(filename) === configBase) scheduleConfigReload();
+        });
+        configWatcher.on('error', () => {});
+        configWatcher.unref();
+      } catch {
+        // Ignore watch errors on unsupported filesystems; explicit `bub reload` still works.
+      }
+    }
   } catch (err) {
     clearInterval(ownerWatch);
+    clearTimeout(configReloadTimer);
+    configWatcher?.close();
     server.close();
     throw err;
   }

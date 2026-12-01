@@ -38,9 +38,17 @@ export async function startRuntime(
   }
 
   async function addDirect(agents: DirectCliAgentConfig[]) {
-    // The single-file CLI re-enters its own binary to supervise the native CLI.
-    const workerCommand = import.meta.url.endsWith('.ts') ? undefined : [fileURLToPath(import.meta.url), '_direct-worker'];
-    const instance = await startDirectBridge({ ...localOptions, workerCommand }, agents, concurrency, options.turnTimeoutMs);
+    // The single-file CLI re-enters its own binary to supervise the native CLI and load fresh adapter code per turn.
+    const bundled = !import.meta.url.endsWith('.ts');
+    const entry = bundled ? fileURLToPath(import.meta.url) : undefined;
+    const workerCommand = entry ? [entry, '_direct-worker'] : undefined;
+    const turnWorkerCommand = entry ? [entry, '_direct-turn'] : undefined;
+    const instance = await startDirectBridge(
+      { ...localOptions, workerCommand, turnWorkerCommand },
+      agents,
+      concurrency,
+      options.turnTimeoutMs,
+    );
     attach('direct', agents, instance);
     for (const agent of agents) directBridges.set(agent.externalId, instance);
   }
@@ -83,6 +91,7 @@ export async function startRuntime(
     return {
       get agentIds() { return instances.flatMap(instance => instance.agentIds); },
       get directIds() { return localIds('direct'); },
+      get directExternalIds() { return [...directBridges.keys()]; },
       get piIds() { return localIds('pi'); },
       get mode(): RuntimeMode {
         if (localIds('direct').length) return hasBotmux ? 'hybrid' : 'direct';

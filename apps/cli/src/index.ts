@@ -11,7 +11,7 @@ import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, configureHydratedAgent, selectRuntime, type RuntimeMode } from './direct-config';
 import { effectiveDirectSettings } from './direct-preset';
 import { startRuntime } from './runtime';
-import { superviseDirectCli, supportedCliIds } from '@bubx/bot-adapters';
+import { runDirectTurnWorker, superviseDirectCli, supportedCliIds } from '@bubx/bot-adapters';
 import { listCommunities, resolveAndActivateCommunity } from './community';
 import {
   formatAddedAgents,
@@ -94,6 +94,7 @@ Usage:
   bub agent add --preset <codex-review|codex-dev|file.json> [--name <name>] [--cwd <dir>] [--permission read-only|workspace-write]
                 [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--json]
   bub agent remove <externalId|name> [--json]
+  bub reload [--json]
   bub stop [--json]
   bub status [--server <url>] [--token <token>] [--json]
   bub agent create --name <name> [--id <id>] [--external-id <ext>] [--community <name|slug|id>] [--channel <name|id>] [--auto-reply] [--issue-key] [--json]
@@ -324,6 +325,7 @@ async function addAgents(flags: ParsedArgs['flags']) {
 
 async function main() {
   if (process.argv[2] === '_direct-worker') return superviseDirectCli(process.argv.slice(3));
+  if (process.argv[2] === '_direct-turn') return runDirectTurnWorker();
   const { positionals, flags } = parseArgs(process.argv.slice(2));
   const [cmd, sub] = positionals;
 
@@ -381,6 +383,26 @@ async function main() {
 
   if (cmd === 'start') {
     await startDaemon(() => prepareBridgeStart(flags, process.argv.slice(3)));
+    return;
+  }
+  if (cmd === 'reload') {
+    const running = await daemonRequest();
+    if (!running) throw new Error('Local bridge is not running. Start it with "bub start".');
+    if (!running.supportsActivation) {
+      throw new Error('Running bridge does not support live reload. Restart with "bub stop && bub start".');
+    }
+    const config = loadCliConfig();
+    const ids = [
+      ...(config.localAgents ?? []).map((agent) => agent.externalId),
+      ...(config.piAgents ?? []).map((agent) => agent.externalId),
+    ];
+    if (!ids.length) throw new Error('No local agents configured to reload.');
+    await activateOnDaemon(ids);
+    if (flags.json) {
+      console.log(JSON.stringify({ ok: true, reloaded: ids }, null, 2));
+    } else {
+      console.log(`Reloaded ${ids.length} local agent(s) on PID ${running.pid}. Changes apply on the next message.`);
+    }
     return;
   }
   if (cmd === 'stop') {

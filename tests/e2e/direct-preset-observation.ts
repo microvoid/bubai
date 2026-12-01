@@ -8,8 +8,10 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 type Cli = 'codex' | 'grok' | 'claude';
+export const presetEnvProbe = '/usr/bin/printenv PRESET_E2E_ENV_CHECK && /usr/bin/printenv LANG';
 export interface DirectTurnObservationRequest {
   cli: Cli;
   cwd: string;
@@ -32,6 +34,8 @@ export interface DirectTurnObservation {
   reasoningEffort?: string;
   /** A native runtime setting, not a measurement of the provider's billing lane. */
   serviceTier?: string;
+  /** Exact, allowlisted output from the dedicated printenv tool call. */
+  envProbe?: { exitCode: number; marker?: string; lang?: string };
 }
 
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
@@ -97,6 +101,28 @@ function sameDir(a: unknown, b: string) {
   );
 }
 
+function codexEnvProbe(item: any, cwd: string): DirectTurnObservation['envProbe'] {
+  if (!Array.isArray(item.command) || !(sameDir(item.cwd, cwd) || item.cwd === pathToFileURL(cwd).href))
+    return;
+  const [shell, flag, command] = item.command;
+  if (
+    item.command.length !== 3 ||
+    typeof shell !== 'string' ||
+    !['sh', 'bash', 'zsh'].includes(path.basename(shell)) ||
+    !['-c', '-lc'].includes(flag) ||
+    command !== presetEnvProbe ||
+    typeof item.exit_code !== 'number' ||
+    typeof item.aggregated_output !== 'string'
+  ) return;
+  const result: NonNullable<DirectTurnObservation['envProbe']> = { exitCode: item.exit_code };
+  const lines = item.aggregated_output.replace(/\r?\n$/, '').split(/\r?\n/);
+  if (lines.length === 2) {
+    result.marker = ['ok', 'host-control'].includes(lines[0]!) ? lines[0] : '<unexpected>';
+    result.lang = ['C', 'C.UTF-8'].includes(lines[1]!) ? lines[1] : '<unexpected>';
+  }
+  return result;
+}
+
 function codexTurn(
   req: DirectTurnObservationRequest,
   home: string,
@@ -135,6 +161,7 @@ function codexTurn(
       continue;
     let appliedTier: string | undefined;
     let context: any;
+    let envProbe: DirectTurnObservation['envProbe'];
     const matched: string[] = [];
     for (const record of records(row.rollout_path, req.startedAt)) {
       if (!(Date.parse(record.timestamp) >= req.startedAt - 1000)) continue;
@@ -150,10 +177,15 @@ function codexTurn(
         appliedTier = nativeValue(p.thread_settings.service_tier);
       } else if (record.type === 'turn_context' && sameDir(p?.cwd, req.cwd)) {
         context = p;
+      } else if (record.type === 'event_msg' && p?.type === 'item_completed' && p.item?.type === 'CommandExecution') {
+        if (matched.length && context && (!context.turn_id || p.turn_id === context.turn_id))
+          envProbe = codexEnvProbe(p.item, req.cwd) ?? envProbe;
       } else {
         const userText =
           record.type === 'event_msg' && p?.type === 'user_message'
             ? nativeUserText(p.message)
+            : record.type === 'event_msg' && p?.type === 'item_completed' && p.item?.type === 'UserMessage'
+              ? nativeUserText(p.item.content)
             : record.type === 'response_item' && p?.role === 'user'
               ? nativeUserText(p.content)
               : '';
@@ -180,6 +212,7 @@ function codexTurn(
           context.effort ?? context.reasoning_effort ?? rt?.reasoning_effort,
         ),
         serviceTier: nativeValue(context.service_tier) ?? appliedTier,
+        ...(envProbe && { envProbe }),
         ...matchedInstructions(req, matched),
       };
     }

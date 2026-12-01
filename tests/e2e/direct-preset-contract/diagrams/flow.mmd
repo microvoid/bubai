@@ -7,16 +7,20 @@ flowchart TD
         start_codex_v2_review(["Actor: owner"])
         st_codex_v2_review_export_preset["从 Botmux 生成原始导出字节 [runCli]"]
         start_codex_v2_review --> st_codex_v2_review_export_preset
-        st_codex_v2_review_open_create_channel["点击新建频道 [click]"]
-        st_codex_v2_review_export_preset --> st_codex_v2_review_open_create_channel
+        st_codex_v2_review_open_new_options["打开 New options 菜单 [click]"]
+        st_codex_v2_review_export_preset --> st_codex_v2_review_open_new_options
+        st_codex_v2_review_open_create_channel["在菜单选择 New channel [click]"]
+        st_codex_v2_review_open_new_options --> st_codex_v2_review_open_create_channel
         st_codex_v2_review_fill_channel_name["输入该例专用频道名称 [fill]"]
         st_codex_v2_review_open_create_channel --> st_codex_v2_review_fill_channel_name
         st_codex_v2_review_create_channel["回车提交并确认已选中频道 [expectVisible] (shot:codex-v2-review-channel.png, 1 exchange)"]
         st_codex_v2_review_fill_channel_name --> st_codex_v2_review_create_channel
         st_codex_v2_review_import_preset["用导出的同一文件注册 Direct Agent [runCli]"]
         st_codex_v2_review_create_channel --> st_codex_v2_review_import_preset
+        st_codex_v2_review_configure_private_env["记录隔离 bridge 中导入后设置的私有环境标记与父进程对照值 [expectRecord]"]
+        st_codex_v2_review_import_preset --> st_codex_v2_review_configure_private_env
         st_codex_v2_review_select_agent["在频道选择预设对应的 Agent [select]"]
-        st_codex_v2_review_import_preset --> st_codex_v2_review_select_agent
+        st_codex_v2_review_configure_private_env --> st_codex_v2_review_select_agent
         st_codex_v2_review_compose_message["输入含随机标记的文件和角色核验问题 [fill]"]
         st_codex_v2_review_select_agent --> st_codex_v2_review_compose_message
         st_codex_v2_review_send_message["通过频道发送一次请求 [click]"]
@@ -25,8 +29,14 @@ flowchart TD
         st_codex_v2_review_send_message --> st_codex_v2_review_invite_and_send
         st_codex_v2_review_observe_agent_reply["在界面读取该 Agent 的最终回复并核验字段 [expectText] (shot:codex-v2-review-reply.png)"]
         st_codex_v2_review_invite_and_send --> st_codex_v2_review_observe_agent_reply
+        st_codex_v2_review_verify_native_env["核对原生 printenv 的退出码、标记值和实际 LANG [expectRecord]"]
+        st_codex_v2_review_observe_agent_reply --> st_codex_v2_review_verify_native_env
+        st_codex_v2_review_open_agent_directory["切换到 Agents 目录 [click]"]
+        st_codex_v2_review_verify_native_env --> st_codex_v2_review_open_agent_directory
+        st_codex_v2_review_open_agent_profile["在目录中打开本例 Agent [click] (1 exchange)"]
+        st_codex_v2_review_open_agent_directory --> st_codex_v2_review_open_agent_profile
         st_codex_v2_review_read_agent_profile["查看详情页中的简介并对照导出 [expectText]"]
-        st_codex_v2_review_observe_agent_reply --> st_codex_v2_review_read_agent_profile
+        st_codex_v2_review_open_agent_profile --> st_codex_v2_review_read_agent_profile
         end_codex_v2_review(["Passed / State Verified"])
         class end_codex_v2_review success
         st_codex_v2_review_read_agent_profile --> end_codex_v2_review
@@ -36,13 +46,15 @@ flowchart TD
         start_codex_v2_write(["Actor: owner"])
         st_codex_v2_write_export_preset["从 Botmux 生成原始导出字节 [runCli]"]
         start_codex_v2_write --> st_codex_v2_write_export_preset
-        st_codex_v2_write_open_create_channel["点击新建频道 [click]"]
-        st_codex_v2_write_export_preset --> st_codex_v2_write_open_create_channel
+        st_codex_v2_write_open_new_options["打开 New options 菜单 [click]"]
+        st_codex_v2_write_export_preset --> st_codex_v2_write_open_new_options
+        st_codex_v2_write_open_create_channel["在菜单选择 New channel [click]"]
+        st_codex_v2_write_open_new_options --> st_codex_v2_write_open_create_channel
         st_codex_v2_write_fill_channel_name["输入该例专用频道名称 [fill]"]
         st_codex_v2_write_open_create_channel --> st_codex_v2_write_fill_channel_name
         st_codex_v2_write_create_channel["回车提交并确认已选中频道 [expectVisible] (shot:codex-v2-write-channel.png, 1 exchange)"]
         st_codex_v2_write_fill_channel_name --> st_codex_v2_write_create_channel
-        st_codex_v2_write_import_preset["用导出的同一文件注册 Direct Agent [runCli]"]
+        st_codex_v2_write_import_preset["通过工作目录符号链接注册可写 Agent [runCli]"]
         st_codex_v2_write_create_channel --> st_codex_v2_write_import_preset
         st_codex_v2_write_select_agent["在频道选择预设对应的 Agent [select]"]
         st_codex_v2_write_import_preset --> st_codex_v2_write_select_agent
@@ -54,8 +66,14 @@ flowchart TD
         st_codex_v2_write_send_message --> st_codex_v2_write_invite_and_send
         st_codex_v2_write_observe_agent_reply["在界面读取该 Agent 的最终回复并核验字段 [expectText] (shot:codex-v2-write-reply.png)"]
         st_codex_v2_write_invite_and_send --> st_codex_v2_write_observe_agent_reply
+        st_codex_v2_write_verify_writer_output["逐字核对物理工作目录内的输出文件并保留副本 [expectRecord]"]
+        st_codex_v2_write_observe_agent_reply --> st_codex_v2_write_verify_writer_output
+        st_codex_v2_write_open_agent_directory["切换到 Agents 目录 [click]"]
+        st_codex_v2_write_verify_writer_output --> st_codex_v2_write_open_agent_directory
+        st_codex_v2_write_open_agent_profile["在目录中打开本例 Agent [click] (1 exchange)"]
+        st_codex_v2_write_open_agent_directory --> st_codex_v2_write_open_agent_profile
         st_codex_v2_write_read_agent_profile["查看详情页中的简介并对照导出 [expectText]"]
-        st_codex_v2_write_observe_agent_reply --> st_codex_v2_write_read_agent_profile
+        st_codex_v2_write_open_agent_profile --> st_codex_v2_write_read_agent_profile
         end_codex_v2_write(["Passed / State Verified"])
         class end_codex_v2_write success
         st_codex_v2_write_read_agent_profile --> end_codex_v2_write
@@ -65,8 +83,10 @@ flowchart TD
         start_codex_v1(["Actor: owner"])
         st_codex_v1_export_preset["从 Botmux 生成原始导出字节 [runCli]"]
         start_codex_v1 --> st_codex_v1_export_preset
-        st_codex_v1_open_create_channel["点击新建频道 [click]"]
-        st_codex_v1_export_preset --> st_codex_v1_open_create_channel
+        st_codex_v1_open_new_options["打开 New options 菜单 [click]"]
+        st_codex_v1_export_preset --> st_codex_v1_open_new_options
+        st_codex_v1_open_create_channel["在菜单选择 New channel [click]"]
+        st_codex_v1_open_new_options --> st_codex_v1_open_create_channel
         st_codex_v1_fill_channel_name["输入该例专用频道名称 [fill]"]
         st_codex_v1_open_create_channel --> st_codex_v1_fill_channel_name
         st_codex_v1_create_channel["回车提交并确认已选中频道 [expectVisible] (shot:codex-v1-channel.png, 1 exchange)"]
@@ -83,8 +103,12 @@ flowchart TD
         st_codex_v1_send_message --> st_codex_v1_invite_and_send
         st_codex_v1_observe_agent_reply["在界面读取该 Agent 的最终回复并核验字段 [expectText] (shot:codex-v1-reply.png)"]
         st_codex_v1_invite_and_send --> st_codex_v1_observe_agent_reply
+        st_codex_v1_open_agent_directory["切换到 Agents 目录 [click]"]
+        st_codex_v1_observe_agent_reply --> st_codex_v1_open_agent_directory
+        st_codex_v1_open_agent_profile["在目录中打开本例 Agent [click] (1 exchange)"]
+        st_codex_v1_open_agent_directory --> st_codex_v1_open_agent_profile
         st_codex_v1_read_agent_profile["查看详情页中的简介并对照导出 [expectText]"]
-        st_codex_v1_observe_agent_reply --> st_codex_v1_read_agent_profile
+        st_codex_v1_open_agent_profile --> st_codex_v1_read_agent_profile
         end_codex_v1(["Passed / State Verified"])
         class end_codex_v1 success
         st_codex_v1_read_agent_profile --> end_codex_v1
@@ -94,8 +118,10 @@ flowchart TD
         start_grok(["Actor: owner"])
         st_grok_export_preset["从 Botmux 生成原始导出字节 [runCli]"]
         start_grok --> st_grok_export_preset
-        st_grok_open_create_channel["点击新建频道 [click]"]
-        st_grok_export_preset --> st_grok_open_create_channel
+        st_grok_open_new_options["打开 New options 菜单 [click]"]
+        st_grok_export_preset --> st_grok_open_new_options
+        st_grok_open_create_channel["在菜单选择 New channel [click]"]
+        st_grok_open_new_options --> st_grok_open_create_channel
         st_grok_fill_channel_name["输入该例专用频道名称 [fill]"]
         st_grok_open_create_channel --> st_grok_fill_channel_name
         st_grok_create_channel["回车提交并确认已选中频道 [expectVisible] (shot:grok-channel.png, 1 exchange)"]
@@ -112,8 +138,12 @@ flowchart TD
         st_grok_send_message --> st_grok_invite_and_send
         st_grok_observe_agent_reply["在界面读取该 Agent 的最终回复并核验字段 [expectText] (shot:grok-reply.png)"]
         st_grok_invite_and_send --> st_grok_observe_agent_reply
+        st_grok_open_agent_directory["切换到 Agents 目录 [click]"]
+        st_grok_observe_agent_reply --> st_grok_open_agent_directory
+        st_grok_open_agent_profile["在目录中打开本例 Agent [click] (1 exchange)"]
+        st_grok_open_agent_directory --> st_grok_open_agent_profile
         st_grok_read_agent_profile["查看详情页中的简介并对照导出 [expectText]"]
-        st_grok_observe_agent_reply --> st_grok_read_agent_profile
+        st_grok_open_agent_profile --> st_grok_read_agent_profile
         end_grok(["Passed / State Verified"])
         class end_grok success
         st_grok_read_agent_profile --> end_grok
@@ -123,8 +153,10 @@ flowchart TD
         start_claude(["Actor: owner"])
         st_claude_export_preset["从 Botmux 生成原始导出字节 [runCli]"]
         start_claude --> st_claude_export_preset
-        st_claude_open_create_channel["点击新建频道 [click]"]
-        st_claude_export_preset --> st_claude_open_create_channel
+        st_claude_open_new_options["打开 New options 菜单 [click]"]
+        st_claude_export_preset --> st_claude_open_new_options
+        st_claude_open_create_channel["在菜单选择 New channel [click]"]
+        st_claude_open_new_options --> st_claude_open_create_channel
         st_claude_fill_channel_name["输入该例专用频道名称 [fill]"]
         st_claude_open_create_channel --> st_claude_fill_channel_name
         st_claude_create_channel["回车提交并确认已选中频道 [expectVisible] (shot:claude-channel.png, 1 exchange)"]
@@ -141,8 +173,12 @@ flowchart TD
         st_claude_send_message --> st_claude_invite_and_send
         st_claude_observe_agent_reply["在界面读取该 Agent 的最终回复并核验字段 [expectText] (shot:claude-reply.png)"]
         st_claude_invite_and_send --> st_claude_observe_agent_reply
+        st_claude_open_agent_directory["切换到 Agents 目录 [click]"]
+        st_claude_observe_agent_reply --> st_claude_open_agent_directory
+        st_claude_open_agent_profile["在目录中打开本例 Agent [click] (1 exchange)"]
+        st_claude_open_agent_directory --> st_claude_open_agent_profile
         st_claude_read_agent_profile["查看详情页中的简介并对照导出 [expectText]"]
-        st_claude_observe_agent_reply --> st_claude_read_agent_profile
+        st_claude_open_agent_profile --> st_claude_read_agent_profile
         end_claude(["Passed / State Verified"])
         class end_claude success
         st_claude_read_agent_profile --> end_claude
@@ -152,8 +188,10 @@ flowchart TD
         start_agy(["Actor: owner"])
         st_agy_export_preset["从 Botmux 生成原始导出字节 [runCli]"]
         start_agy --> st_agy_export_preset
-        st_agy_open_create_channel["点击新建频道 [click]"]
-        st_agy_export_preset --> st_agy_open_create_channel
+        st_agy_open_new_options["打开 New options 菜单 [click]"]
+        st_agy_export_preset --> st_agy_open_new_options
+        st_agy_open_create_channel["在菜单选择 New channel [click]"]
+        st_agy_open_new_options --> st_agy_open_create_channel
         st_agy_fill_channel_name["输入该例专用频道名称 [fill]"]
         st_agy_open_create_channel --> st_agy_fill_channel_name
         st_agy_create_channel["回车提交并确认已选中频道 [expectVisible] (shot:agy-channel.png, 1 exchange)"]

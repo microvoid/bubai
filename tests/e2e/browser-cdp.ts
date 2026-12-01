@@ -21,6 +21,7 @@ export class CdpSession {
   private reqId = 0;
   private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   readonly consoleErrors: string[] = [];
+  onHttpResponse?: (url: string, status: number) => void;
 
   private constructor(ws: WebSocket) {
     this.ws = ws;
@@ -31,6 +32,9 @@ export class CdpSession {
         this.pending.delete(msg.id);
         if (msg.error) entry.reject(new Error(msg.error.message));
         else entry.resolve(msg.result);
+      } else if (msg.method === 'Network.responseReceived') {
+        const { url, status } = msg.params.response;
+        this.onHttpResponse?.(url, status);
       } else if (msg.method === 'Runtime.exceptionThrown') {
         this.consoleErrors.push(JSON.stringify(msg.params.exceptionDetails));
       } else if (msg.method === 'Console.messageAdded' && msg.params.message.level === 'error') {

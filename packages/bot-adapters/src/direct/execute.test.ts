@@ -4,6 +4,34 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claude, codex, createGrokAdapter, executeCli } from '@bubx/bot-adapters';
+import { codexSpawnOptions } from './adapters/codex.js';
+
+test('Codex uses physical workspace and temporary roots, including the parents of missing paths', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'direct-codex-paths-')));
+  try {
+    const work = path.join(dir, 'work');
+    const temp = path.join(dir, 'temp');
+    fs.mkdirSync(work);
+    fs.mkdirSync(temp);
+    const alias = path.join(dir, 'alias');
+    const tempLink = path.join(work, 'temp-link');
+    fs.symlinkSync(work, alias, 'dir');
+    fs.symlinkSync(temp, tempLink, 'dir');
+    const linkedParent = tempLink + path.sep + '..';
+    expect(codexSpawnOptions(linkedParent, {}).cwd).toBe(dir);
+    const env = { TMPDIR: path.join(alias, 'temp-link'), TMP: 'temp-link/a/b', TEMP: temp };
+    const launch = codexSpawnOptions(alias, env);
+    expect(launch.cwd).toBe(work);
+    expect(launch.env).toEqual({ TMPDIR: temp, TMP: path.join(temp, 'a/b'), TEMP: temp });
+    expect(codexSpawnOptions(alias, { TMPDIR: 'temp-link/../missing' }).env.TMPDIR).toBe(path.join(dir, 'missing'));
+    expect(env.TMPDIR).toBe(path.join(alias, 'temp-link'));
+    expect(codexSpawnOptions(path.join(alias, 'new'), {}).cwd).toBe(path.join(work, 'new'));
+    expect(fs.existsSync(path.join(work, 'new'))).toBe(false);
+    expect(fs.existsSync(path.join(temp, 'a'))).toBe(false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('resume retains chosen permission settings and reads prompt from stdin', () => {
   expect(codex.args('workspace-write', 'abc')).toContain('workspace-write');
@@ -70,7 +98,9 @@ test('Direct passes explicit native runtime options on new and resumed turns', (
 
 test('runtime env reaches only the target process, and disallowed names fail before execution', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-runtime-'));
+  const oldFlavor = process.env.BUILD_FLAVOR;
   try {
+    process.env.BUILD_FLAVOR = 'host-default';
     const executable = path.join(dir, 'codex');
     const worker = path.join(dir, 'probe.ts');
     const snapshot = path.join(dir, 'worker.json');
@@ -102,6 +132,8 @@ console.log(JSON.stringify({ type:'item.completed', item:{type:'agent_message',t
     expect(supervisor.marker).toBe(process.env.BUILD_FLAVOR);
     expect(supervisor.argv).not.toContain('sample-build-42');
   } finally {
+    if (oldFlavor === undefined) delete process.env.BUILD_FLAVOR;
+    else process.env.BUILD_FLAVOR = oldFlavor;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

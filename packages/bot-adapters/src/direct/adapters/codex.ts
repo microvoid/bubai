@@ -1,4 +1,18 @@
+import { physicalPath } from '@bubx/agent/process';
+import path from 'node:path';
 import type { CliAdapter } from '../types.js';
+
+export function codexSpawnOptions(workingDir: string, env: NodeJS.ProcessEnv) {
+  const cwd = physicalPath(workingDir);
+  const childEnv = { ...env };
+  // Codex's workspace-write policy also grants the inherited temporary directory.
+  for (const key of ['TMPDIR', 'TMP', 'TEMP']) {
+    const value = env[key];
+    if (value) childEnv[key] = physicalPath(path.isAbsolute(value) ? value : cwd + path.sep + value);
+  }
+  return { cwd, env: childEnv };
+}
+
 export const codex: CliAdapter = {
   args(permission, session, _prompt, runtime) {
     const perms =

@@ -9,7 +9,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { observeDirectTurn } from '../e2e/direct-preset-observation';
+import { pathToFileURL } from 'node:url';
+import { observeDirectTurn, presetEnvProbe } from '../e2e/direct-preset-observation';
 
 test('matches native Codex and Grok observations by cwd, user marker and native session', async () => {
   const home = realpathSync(
@@ -47,7 +48,22 @@ test('matches native Codex and Grok observations by cwd, user marker and native 
       rollout,
     ]);
     db.close();
+    const targetTurn = crypto.randomUUID();
+    const otherTurn = crypto.randomUUID();
+    const shellItem = {
+      type: 'CommandExecution',
+      cwd: pathToFileURL(cwd).href,
+      command: ['/bin/zsh', '-lc', presetEnvProbe],
+      aggregated_output: 'ok\nC.UTF-8\n',
+      exit_code: 0,
+    };
+    const completed = (turn_id: string, item: Record<string, unknown>) => ({
+      type: 'event_msg', payload: { type: 'item_completed', turn_id, item },
+    });
+    const turnEnd = { type: 'event_msg', payload: { type: 'task_complete' } };
     const records = [
+      // A valid probe in an earlier turn is unrelated to the requested user message.
+      completed(otherTurn, shellItem),
       { type: 'event_msg', payload: { type: 'task_started' } },
       {
         type: 'event_msg',
@@ -63,25 +79,27 @@ test('matches native Codex and Grok observations by cwd, user marker and native 
       {
         type: 'turn_context',
         payload: {
+          turn_id: targetTurn,
           cwd,
           model: 'gpt-test',
           effort: 'high',
           sandbox_policy: { type: 'read-only' },
         },
       },
-      {
-        type: 'event_msg',
-        payload: {
-          type: 'user_message',
-          message: 'review-only role\nreview-skill\n' + request.marker,
-        },
-      },
-      { type: 'event_msg', payload: { type: 'task_complete' } },
+      completed(targetTurn, {
+        type: 'UserMessage',
+        content: [{ type: 'text', text: 'review-only role\nreview-skill\n' + request.marker }],
+      }),
+      completed(targetTurn, { type: 'AgentMessage', content: [{ type: 'text', text: 'ok\nC.UTF-8' }] }),
+      completed(targetTurn, { ...shellItem, command: ['/usr/bin/printf', '%s', presetEnvProbe] }),
+      completed(otherTurn, shellItem),
+      turnEnd,
       { type: 'event_msg', payload: { type: 'task_started' } },
       {
         type: 'turn_context',
         payload: { cwd, model: 'different-turn', service_tier: 'priority' },
       },
+      completed(otherTurn, shellItem),
     ];
     writeFileSync(
       rollout,
@@ -107,6 +125,18 @@ test('matches native Codex and Grok observations by cwd, user marker and native 
         sessionId: crypto.randomUUID(),
       }),
     ).toEqual({ source: 'unobserved' });
+    const beforeEnd = records.indexOf(turnEnd);
+    for (const [stdout, expected] of [
+      ['ok\nC.UTF-8\n', { exitCode: 0, marker: 'ok', lang: 'C.UTF-8' }],
+      ['host-control\nC\n', { exitCode: 0, marker: 'host-control', lang: 'C' }],
+      ['anything-else\nother-locale\n', { exitCode: 0, marker: '<unexpected>', lang: '<unexpected>' }],
+      ['ok\nC.UTF-8\n\n', { exitCode: 0 }],
+    ] as const) {
+      const withProbe = [...records];
+      withProbe.splice(beforeEnd, 0, completed(targetTurn, { ...shellItem, aggregated_output: stdout }));
+      writeFileSync(rollout, withProbe.map(r => JSON.stringify({ timestamp, ...r })).join('\n'));
+      expect((await observeDirectTurn({ ...request, cli: 'codex' })).envProbe).toEqual(expected);
+    }
 
     const grokDir = path.join(home, 'sessions', encodeURIComponent(cwd), id);
     mkdirSync(grokDir, { recursive: true });

@@ -8,10 +8,14 @@
     - id: export-preset
       title: 从 Botmux 生成原始导出字节
       runCli: {argv: [node, "<generator.mjs>", "$fixtures.review.source", --format-version, "2"]}
+    - &open-new-options
+      id: open-new-options
+      title: 打开 New options 菜单
+      click: {role: button, name: New options}
     - &open-create-channel
       id: open-create-channel
-      title: 点击新建频道
-      click: {role: button, name: New channel}
+      title: 在菜单选择 New channel
+      click: {role: menuitem, name: New channel}
     - id: fill-channel-name
       title: 输入该例专用频道名称
       fill: {target: {role: textbox, name: channel-name}, value: "codex-v2-review-<run-id>"}
@@ -23,6 +27,9 @@
     - id: import-preset
       title: 用导出的同一文件注册 Direct Agent
       runCli: {argv: [node, "<bub>", agent, add, --preset, "<export>", --cwd, "<cwd>", --turn-timeout-ms, "115000", --json], exitCode: 0}
+    - id: configure-private-env
+      title: 记录隔离 bridge 中导入后设置的私有环境标记与父进程对照值
+      expectRecord: {source: env-probe-setup.json, parentMarker: "$fixtures.privateEnv.parentMarker", configuredMarker: "$fixtures.privateEnv.configuredMarker", startExit: 0}
     - id: select-agent
       title: 在频道选择预设对应的 Agent
       select: {target: {role: listbox, name: Mention suggestions}, value: "$fixtures.review.agent"}
@@ -47,6 +54,18 @@
       title: 在界面读取该 Agent 的最终回复并核验字段
       expectText: {scope: channel, contains: "<input.txt nonce>"}
       screenshot: codex-v2-review-reply.png
+    - id: verify-native-env
+      title: 核对原生 printenv 的退出码、标记值和实际 LANG
+      expectRecord: {source: native.json, path: envProbe, exitCode: 0, marker: "$fixtures.privateEnv.configuredMarker", langOneOf: [C, C.UTF-8]}
+    - &open-agent-directory
+      id: open-agent-directory
+      title: 切换到 Agents 目录
+      click: {role: tab, name: Agents}
+    - &open-agent-profile
+      id: open-agent-profile
+      title: 在目录中打开本例 Agent
+      click: {role: button, name: "<imported agent name>"}
+      exchanges: [{from: ui, to: server, protocol: http, operation: "GET /api/agents/:agentId with session cookie"}]
     - &read-agent-profile
       id: read-agent-profile
       title: 查看详情页中的简介并对照导出
@@ -61,6 +80,7 @@
     - id: export-preset
       title: 从 Botmux 生成原始导出字节
       runCli: {argv: [node, "<generator.mjs>", "$fixtures.write.source", --format-version, "2"]}
+    - *open-new-options
     - *open-create-channel
     - id: fill-channel-name
       title: 输入该例专用频道名称
@@ -71,8 +91,8 @@
       screenshot: codex-v2-write-channel.png
       exchanges: [{from: ui, to: server, protocol: http, operation: POST /api/channels}]
     - id: import-preset
-      title: 用导出的同一文件注册 Direct Agent
-      runCli: {argv: [node, "<bub>", agent, add, --preset, "<export>", --cwd, "<cwd>", --turn-timeout-ms, "115000", --json, --permission, workspace-write], exitCode: 0}
+      title: 通过工作目录符号链接注册可写 Agent
+      runCli: {argv: [node, "<bub>", agent, add, --preset, "<export>", --cwd, "<writer-alias>", --turn-timeout-ms, "115000", --json, --permission, workspace-write], exitCode: 0}
     - id: select-agent
       title: 在频道选择预设对应的 Agent
       select: {target: {role: listbox, name: Mention suggestions}, value: "$fixtures.write.agent"}
@@ -83,6 +103,11 @@
       title: 在界面读取该 Agent 的最终回复并核验字段
       expectText: {scope: channel, contains: "<input.txt nonce>"}
       screenshot: codex-v2-write-reply.png
+    - id: verify-writer-output
+      title: 逐字核对物理工作目录内的输出文件并保留副本
+      expectRecord: {source: workspace-observation.json, equalFields: [input, written], artifact: acceptance-output.txt}
+    - *open-agent-directory
+    - *open-agent-profile
     - *read-agent-profile
 - id: codex-v1
   title: Codex v1 角色、名称覆盖和默认权限
@@ -94,6 +119,7 @@
     - id: export-preset
       title: 从 Botmux 生成原始导出字节
       runCli: {argv: [node, "<generator.mjs>", "$fixtures.legacy.source", --format-version, "1"]}
+    - *open-new-options
     - *open-create-channel
     - id: fill-channel-name
       title: 输入该例专用频道名称
@@ -116,6 +142,8 @@
       title: 在界面读取该 Agent 的最终回复并核验字段
       expectText: {scope: channel, contains: "<input.txt nonce>"}
       screenshot: codex-v1-reply.png
+    - *open-agent-directory
+    - *open-agent-profile
     - *read-agent-profile
 - id: grok
   title: Grok 只读对话与角色
@@ -127,6 +155,7 @@
     - id: export-preset
       title: 从 Botmux 生成原始导出字节
       runCli: {argv: [node, "<generator.mjs>", "$fixtures.grok.source", --format-version, "2"]}
+    - *open-new-options
     - *open-create-channel
     - id: fill-channel-name
       title: 输入该例专用频道名称
@@ -149,6 +178,8 @@
       title: 在界面读取该 Agent 的最终回复并核验字段
       expectText: {scope: channel, contains: "<input.txt nonce>"}
       screenshot: grok-reply.png
+    - *open-agent-directory
+    - *open-agent-profile
     - *read-agent-profile
 - id: claude
   title: Claude 只读对话与角色
@@ -160,6 +191,7 @@
     - id: export-preset
       title: 从 Botmux 生成原始导出字节
       runCli: {argv: [node, "<generator.mjs>", "$fixtures.claude.source", --format-version, "2"]}
+    - *open-new-options
     - *open-create-channel
     - id: fill-channel-name
       title: 输入该例专用频道名称
@@ -182,6 +214,8 @@
       title: 在界面读取该 Agent 的最终回复并核验字段
       expectText: {scope: channel, contains: "<input.txt nonce>"}
       screenshot: claude-reply.png
+    - *open-agent-directory
+    - *open-agent-profile
     - *read-agent-profile
 - id: agy
   title: AGY 原生适配器缺失时的导入拒绝
@@ -193,6 +227,7 @@
     - id: export-preset
       title: 从 Botmux 生成原始导出字节
       runCli: {argv: [node, "<generator.mjs>", "$fixtures.agy.source", --format-version, "2"]}
+    - *open-new-options
     - *open-create-channel
     - id: fill-channel-name
       title: 输入该例专用频道名称

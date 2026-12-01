@@ -33,6 +33,18 @@ function preset(data: unknown) {
   return file;
 }
 
+test('preset import resolves a symlink before its parent component and rejects a missing cwd', () => {
+  const physical = path.join(dir, 'physical');
+  fs.mkdirSync(path.join(physical, 'child'), { recursive: true });
+  const alias = path.join(dir, 'link');
+  fs.symlinkSync(path.join(physical, 'child'), alias, 'dir');
+  const [agent] = configureAgents({ preset: 'codex-dev', cwd: alias + path.sep + '..' });
+  expect(agent.workingDir).toBe(fs.realpathSync(physical));
+  expect(() => configureAgents({ preset: 'codex-dev', cwd: path.join(alias, 'missing') })).toThrow();
+  expect(() => configureAgents({ preset: 'codex-dev', cwd: path.join(alias, 'missing') + path.sep + '..' })).toThrow();
+  expect(configuredAgents()).toHaveLength(1);
+});
+
 test('named reviewer and developer coexist, explicit overrides update only the selected record', () => {
   const [review] = configureAgents({ preset: 'codex-review', cwd: dir });
   const [dev] = configureAgents({ preset: 'codex-dev', cwd: dir });

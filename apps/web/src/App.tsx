@@ -1,4 +1,4 @@
-import { groupDmLabel, isPermissionAskFor, type BotmuxPendingAsk } from '@buzz-botmux/chat-client';
+import { groupDmLabel, isPermissionAskFor, type ActiveWorkingTurn, type BotmuxPendingAsk } from '@buzz-botmux/chat-client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityPanel } from './features/activity/ActivityPanel';
 import { useActivityFeed } from './features/activity/use-activity-feed';
@@ -615,6 +615,7 @@ function Workspace() {
   const [unreadDivider, setUnreadDivider] = useState<{ channelId: string; since?: number; firstUnreadMessageId?: string | null } | null>(null);
   const [typingByChannel, setTypingByChannel] = useState<Record<string, Record<string, number>>>({});
   const [runningMessageChannelMap, setRunningMessageChannelMap] = useState<Record<string, string>>({});
+  const [activeWorkingTurns, setActiveWorkingTurns] = useState<Record<string, ActiveWorkingTurn>>({});
   const [deleteMessageTarget, setDeleteMessageTarget] = useState<Message | null>(null);
   const [deleteMessagePending, setDeleteMessagePending] = useState(false);
   const [mentionInviteDialog, setMentionInviteDialog] = useState<{
@@ -874,16 +875,46 @@ function Workspace() {
     }
   }, [confirmMessageDelivery, messages, outgoing, threadReplies]);
 
-  const visibleMessages = useMemo(
-    () => withOutgoingMessages(messages, outgoing, currentUserId, activeChannelId),
-    [activeChannelId, currentUserId, messages, outgoing],
-  );
-  const visibleReplies = useMemo(
-    () => activeThreadRootId
+  const ephemeralWorkingMessage = useCallback((turn: ActiveWorkingTurn): Message => ({
+    id: turn.turnId,
+    channelId: turn.channelId,
+    threadId: turn.threadId ?? undefined,
+    senderId: turn.botId,
+    senderRole: 'agent',
+    content: '',
+    createdAt: turn.startedAt,
+    updatedAt: turn.startedAt,
+    card: {
+      title: turn.botName,
+      status: 'running',
+      phase: turn.phase === 'connecting' ? 'connecting' : 'thinking',
+      startedAt: turn.startedAt,
+      ...(turn.progress ? { progress: turn.progress } : {}),
+    },
+  }), []);
+
+  const visibleMessages = useMemo(() => {
+    const base = withOutgoingMessages(messages, outgoing, currentUserId, activeChannelId);
+    const existingIds = new Set(base.map((m) => m.id));
+    const extras = Object.values(activeWorkingTurns)
+      .filter((turn) => turn.channelId === activeChannelId && !turn.threadId && !existingIds.has(turn.turnId))
+      .sort((a, b) => a.startedAt - b.startedAt)
+      .map(ephemeralWorkingMessage);
+    return extras.length ? [...base, ...extras] : base;
+  }, [activeChannelId, activeWorkingTurns, currentUserId, ephemeralWorkingMessage, messages, outgoing]);
+
+  const visibleReplies = useMemo(() => {
+    const base = activeThreadRootId
       ? withOutgoingMessages(threadReplies, outgoing, currentUserId, activeChannelId, activeThreadRootId)
-      : threadReplies,
-    [activeChannelId, activeThreadRootId, currentUserId, outgoing, threadReplies],
-  );
+      : threadReplies;
+    if (!activeThreadRootId) return base;
+    const existingIds = new Set(base.map((m) => m.id));
+    const extras = Object.values(activeWorkingTurns)
+      .filter((turn) => turn.channelId === activeChannelId && turn.threadId === activeThreadRootId && !existingIds.has(turn.turnId))
+      .sort((a, b) => a.startedAt - b.startedAt)
+      .map(ephemeralWorkingMessage);
+    return extras.length ? [...base, ...extras] : base;
+  }, [activeChannelId, activeThreadRootId, activeWorkingTurns, currentUserId, ephemeralWorkingMessage, outgoing, threadReplies]);
 
   const contentMentionsCurrentUser = useCallback((content: string) => {
     if (!content) return false;
@@ -1079,6 +1110,11 @@ function Workspace() {
         setParticipants(data.participants || []);
         setSessions(data.sessions || []);
         setAsks(data.asks || []);
+        const initialWorking: Record<string, ActiveWorkingTurn> = {};
+        for (const turn of (data as { activeWorkingTurns?: ActiveWorkingTurn[] }).activeWorkingTurns || []) {
+          initialWorking[turn.turnId] = turn;
+        }
+        setActiveWorkingTurns(initialWorking);
         const fallback = data.channels.find(ch => ch.id === preferred) ||
           data.channels.find(ch => !ch.archived) || data.channels[0];
         setActiveChannelId(active => data.channels.some(ch => ch.id === active) ? active : fallback?.id || '');
@@ -1396,6 +1432,12 @@ function Workspace() {
           }
           if (event.type === 'message.created') {
             const msg = event.payload as Message;
+            setActiveWorkingTurns((prev) => {
+              if (!prev[msg.id]) return prev;
+              const next = { ...prev };
+              delete next[msg.id];
+              return next;
+            });
             if (msg.card?.status === 'running') {
               setRunningMessageChannelMap((prev) => ({ ...prev, [msg.id]: msg.channelId }));
             }
@@ -1655,6 +1697,21 @@ function Workspace() {
               }
               return remaining;
             });
+          } else if (event.type === 'agent.working') {
+            const turn = event.payload as ActiveWorkingTurn;
+            if (turn?.turnId) {
+              setActiveWorkingTurns((prev) => ({ ...prev, [turn.turnId]: turn }));
+            }
+          } else if (event.type === 'agent.idle') {
+            const { turnId } = event.payload as { turnId: string };
+            if (turnId) {
+              setActiveWorkingTurns((prev) => {
+                if (!prev[turnId]) return prev;
+                const next = { ...prev };
+                delete next[turnId];
+                return next;
+              });
+            }
           } else if (event.type === 'typing.updated') {
             const { channelId: tChannelId, userId: tUserId } = event.payload as {
               channelId: string;
@@ -1840,7 +1897,10 @@ function Workspace() {
     const channel = channels.find(c => c.id === activeChannelId);
     return channel && displayChannel(channel);
   }, [channels, activeChannelId, displayChannel]);
-  const workingChannelIds = new Set(Object.values(runningMessageChannelMap));
+  const workingChannelIds = new Set([
+    ...Object.values(runningMessageChannelMap),
+    ...Object.values(activeWorkingTurns).map((turn) => turn.channelId),
+  ]);
   const activeTypingMap = typingByChannel[activeChannelId] || {};
   const activeTypingLabels = Object.entries(activeTypingMap)
     .filter(([, expiresAt]) => expiresAt > Date.now())

@@ -31,7 +31,7 @@ function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
     workingDir: agent.workingDir,
     description: agent.agent?.description ?? defaultDesc,
     systemPrompt: agent.agent?.systemPrompt,
-    capabilities: ['progress_steps'],
+    capabilities: ['progress_steps', 'async_push'],
   };
 }
 

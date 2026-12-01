@@ -104,6 +104,7 @@ export interface StandardTurnEvent {
     channelId: string;
     threadId?: string;
     placeholderMessageId: string;
+    asyncPush?: boolean;
   };
 }
 

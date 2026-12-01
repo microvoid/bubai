@@ -46,6 +46,7 @@ import {
   describeBotmuxTurnFailure,
   formatLegacyBotmuxTurnFailure,
   isIdleLocalAntigravitySession,
+  isLocalAntigravitySession,
   isLocalBotmuxEndpoint,
   type BotmuxSession,
   type BuzzTurnContext,
@@ -179,6 +180,158 @@ const botmuxAdapter = new BotmuxAgentAdapter({
   enabled: !BOTMUX_DISABLED,
 });
 const webhookAdapter = new WebhookAgentAdapter();
+interface ActiveWorkingTurnRecord {
+  turnId: string;
+  channelId: string;
+  threadId: string | null;
+  agentRequestId: string | null;
+  botId: string;
+  botName: string;
+  startedAt: number;
+  phase: 'connecting' | 'thinking' | 'working';
+  progress?: AgentProgressSnapshot;
+  initialAdapterMeta: Record<string, unknown> | null;
+  nextHop: number;
+  parallel?: boolean;
+}
+
+const activeWorkingTurns = new Map<string, ActiveWorkingTurnRecord>();
+
+function toPublicWorkingTurn(turn: ActiveWorkingTurnRecord) {
+  return {
+    turnId: turn.turnId,
+    channelId: turn.channelId,
+    threadId: turn.threadId,
+    botId: turn.botId,
+    botName: turn.botName,
+    startedAt: turn.startedAt,
+    phase: turn.phase,
+    ...(turn.progress ? { progress: turn.progress } : {}),
+  };
+}
+
+async function clearWorkingTurnsForAgents(agentIds: string[]) {
+  if (!agentIds.length) return;
+  const targets = new Set(agentIds);
+  const removed: ActiveWorkingTurnRecord[] = [];
+  for (const [turnId, turn] of activeWorkingTurns.entries()) {
+    if (targets.has(turn.botId)) {
+      activeWorkingTurns.delete(turnId);
+      removed.push(turn);
+    }
+  }
+  for (const turn of removed) {
+    await broadcastChannel(
+      {
+        type: 'agent.idle',
+        payload: {
+          turnId: turn.turnId,
+          channelId: turn.channelId,
+          threadId: turn.threadId,
+          botId: turn.botId,
+        },
+      },
+      turn.channelId,
+    );
+  }
+}
+
+async function applyActiveTurnProgress(turn: ActiveWorkingTurnRecord, rawProgress: unknown) {
+  const normalized = normalizeProgressSnapshot(rawProgress);
+  if (!normalized) return null;
+  turn.progress = normalized;
+  turn.phase = 'working';
+  const payload = toPublicWorkingTurn(turn);
+  await broadcastChannel({ type: 'agent.working', payload }, turn.channelId);
+  return payload;
+}
+
+async function completeActiveWorkingTurn(
+  turn: ActiveWorkingTurnRecord,
+  { content, status, adapterMeta, attachments }: BotTurnCompletion,
+  options?: { requireChannelMembership: boolean },
+) {
+  if (options?.requireChannelMembership && !(await isBotChannelMember(turn.channelId, turn.botId))) {
+    return { forbidden: true as const };
+  }
+  activeWorkingTurns.delete(turn.turnId);
+  await gatewayAdapter.removeTurnPermissions(turn.turnId);
+  // Also clear any earlier working turns for the same (channelId, botId) that were
+  // merged/superseded into this completed response so no stale working state lingers.
+  const clearedTurns: ActiveWorkingTurnRecord[] = [turn];
+  for (const [otherId, other] of activeWorkingTurns.entries()) {
+    if (
+      other.channelId === turn.channelId &&
+      other.botId === turn.botId &&
+      other.startedAt <= turn.startedAt
+    ) {
+      activeWorkingTurns.delete(otherId);
+      clearedTurns.push(other);
+    }
+  }
+  for (const cleared of clearedTurns) {
+    await broadcastChannel(
+      {
+        type: 'agent.idle',
+        payload: {
+          turnId: cleared.turnId,
+          channelId: cleared.channelId,
+          threadId: cleared.threadId,
+          botId: cleared.botId,
+        },
+      },
+      cleared.channelId,
+    );
+  }
+
+  const trimmed = content.trim();
+  const hasAttachments = Boolean(attachments && attachments.length > 0);
+  if (status === 'completed' && !trimmed && !hasAttachments) {
+    return { settled: true as const, message: null };
+  }
+
+  const progress = finalizeProgressSnapshot(turn.progress, status === 'completed' ? 'completed' : 'failed');
+  const finishedAt = Date.now();
+  const [inserted] = await db
+    .insert(messages)
+    .values({
+      id: turn.turnId,
+      channelId: turn.channelId,
+      threadId: turn.threadId,
+      agentRequestId: turn.agentRequestId,
+      senderAgentId: turn.botId,
+      content: trimmed || (status === 'completed' ? '' : `Agent turn ${status}`),
+      adapterMeta: mergeAgentMentionHop(adapterMeta, turn.initialAdapterMeta, turn.nextHop),
+      ...(attachments ? { attachments } : {}),
+      updatedAt: new Date(finishedAt),
+      card: {
+        title: turn.botName || turn.botId,
+        status,
+        ...(turn.parallel ? { parallel: true } : {}),
+        startedAt: turn.startedAt,
+        finishedAt,
+        summary: status === 'completed' ? 'Agent turn completed (gateway)' : trimmed || status,
+        ...(progress ? { progress } : {}),
+      },
+    })
+    .onConflictDoNothing({ target: messages.id })
+    .returning();
+
+  if (!inserted) {
+    const existing = await findBotTurnMessage(turn.turnId);
+    if (!existing) return { settled: false as const, message: null };
+    const reactions = (await getReactionsForMessages([existing.id])).get(existing.id) || [];
+    return { settled: false as const, message: formatMessageRow(existing, 0, reactions) };
+  }
+
+  const message = { ...formatMessageRow(inserted, 0, []), justCompleted: true };
+  await broadcastChannel({ type: 'message.created', payload: message }, inserted.channelId);
+  if (status === 'completed') {
+    queueAgentMentionDispatch(inserted);
+  }
+  return { settled: true as const, message };
+}
+
 const gatewayAdapter = new BotGatewayAdapter({
   onAgentsRegistered: async (agents) => {
     await dispatcher.upsertAgents(agents);
@@ -186,10 +339,19 @@ const gatewayAdapter = new BotGatewayAdapter({
   onPresenceChanged: async () => {
     await broadcastPresenceUpdated();
   },
+  onAgentsDisconnected: async (agentIds) => {
+    await clearWorkingTurnsForAgents(agentIds);
+  },
   onAsksChanged: async () => {
     await broadcastAsksUpdated();
   },
   onTurnProgress: async (botId, messageId, progress) => {
+    const activeTurn = activeWorkingTurns.get(messageId);
+    if (activeTurn && activeTurn.botId === botId &&
+        (!(await gatewayRequiresMembership(activeTurn.channelId)) || await isBotChannelMember(activeTurn.channelId, botId))) {
+      await applyActiveTurnProgress(activeTurn, progress);
+      return;
+    }
     const [row] = await db
       .select()
       .from(messages)
@@ -202,6 +364,12 @@ const gatewayAdapter = new BotGatewayAdapter({
   },
   onTurnComplete: async ({ botId, messageId, content, status, adapterMeta }) => {
     if (!MESSAGE_ID_PATTERN.test(messageId)) return;
+    const activeTurn = activeWorkingTurns.get(messageId);
+    if (activeTurn && activeTurn.botId === botId) {
+      await completeActiveWorkingTurn(activeTurn, { content, status: status ?? 'completed', adapterMeta },
+        { requireChannelMembership: await gatewayRequiresMembership(activeTurn.channelId) });
+      return;
+    }
     const row = await findBotTurnMessage(messageId);
     if (!row || row.senderAgentId !== botId) return;
     await settleBotTurn(row, { content, status: status ?? 'completed', adapterMeta },
@@ -1400,6 +1568,117 @@ async function dispatchAgentTurnsForMessage(params: {
     );
 
     const turnStartedAt = Date.now();
+    const useAsyncPush =
+      Boolean(agent.capabilities?.includes('async_push')) || process.env.BUBAI_ASYNC_PUSH === '1';
+
+    if (useAsyncPush) {
+      const turnId = randomUUID();
+      const workingTurn: ActiveWorkingTurnRecord = {
+        turnId,
+        channelId,
+        threadId: replyThreadId,
+        agentRequestId: replyThreadId ? null : request.id,
+        botId: agent.id,
+        botName: agent.name,
+        startedAt: turnStartedAt,
+        phase: 'connecting',
+        initialAdapterMeta,
+        nextHop,
+      };
+      activeWorkingTurns.set(turnId, workingTurn);
+      await broadcastChannel(
+        { type: 'agent.working', payload: toPublicWorkingTurn(workingTurn) },
+        channelRow,
+      );
+
+      const dispatched = await dispatcher.dispatchTurn({
+        agent,
+        turnId,
+        channel: {
+          id: channelId,
+          name: channelRow.soloTitle || channelRow.name || channelId,
+          kind: channelRow.kind || 'channel',
+          topic: channelRow.topic || '',
+          replyMode: channelReplyMode,
+        },
+        ...(threadId ? { threadId } : {}),
+        replyThreadId,
+        triggerMessage: {
+          id: saved.id,
+          senderId,
+          senderName,
+          content: trimmed,
+          attachments,
+        },
+        promptWithAttachments: `${trimmed}${attachmentNote}`,
+        history: historyMessages,
+        outboundApi: {
+          endpoint: `${(process.env.PUBLIC_URL || `http://127.0.0.1:${PORT}`).replace(/\/+$/, '')}/api/bot/messages`,
+          progressEndpoint: `${(process.env.PUBLIC_URL || `http://127.0.0.1:${PORT}`).replace(/\/+$/, '')}/api/bot/messages/${turnId}/progress`,
+          cliScriptPath: BUZZ_SEND_CLI_PATH,
+          botId: agent.id,
+          channelId,
+          ...(replyThreadId ? { threadId: replyThreadId } : {}),
+          placeholderMessageId: turnId,
+          asyncPush: true,
+        },
+        turnStartedAt,
+      });
+
+      if (!dispatched.ok) {
+        activeWorkingTurns.delete(turnId);
+        await broadcastChannel(
+          {
+            type: 'agent.idle',
+            payload: { turnId, channelId, threadId: replyThreadId, botId: agent.id },
+          },
+          channelRow,
+        );
+        const errMsg = dispatched.error || 'Agent 派发失败';
+        const [failed] = await db
+          .insert(messages)
+          .values({
+            id: turnId,
+            channelId,
+            threadId: replyThreadId,
+            agentRequestId: replyThreadId ? null : request.id,
+            senderAgentId: agent.id,
+            content: errMsg,
+            adapterMeta: initialAdapterMeta,
+            card: {
+              title: agent.name,
+              status: 'dispatch_failed',
+              ...(dispatched.parallel ? { parallel: true } : {}),
+              startedAt: turnStartedAt,
+              finishedAt: Date.now(),
+              summary: errMsg,
+            },
+          })
+          .onConflictDoNothing({ target: messages.id })
+          .returning();
+        if (failed) {
+          await broadcastChannel(
+            { type: 'message.created', payload: formatMessageRow(failed) },
+            channelRow,
+          );
+        }
+        continue;
+      }
+
+      if (activeWorkingTurns.has(turnId)) {
+        workingTurn.phase = 'thinking';
+        workingTurn.parallel = dispatched.parallel;
+        await broadcastChannel(
+          { type: 'agent.working', payload: toPublicWorkingTurn(workingTurn) },
+          channelRow,
+        );
+      }
+      if (dispatched.adapterType === 'botmux') {
+        void dispatcher.getSessions().then((sessions) => broadcastSessionsUpdated(sessions));
+      }
+      continue;
+    }
+
     const [placeholder] = await db
       .insert(messages)
       .values({
@@ -1599,13 +1878,21 @@ async function reconcileBotmuxTurn(
   ) {
     // In Botmux's default reply mode, Antigravity can go idle without reporting a final.
     const session = (await getSessions()).find((item) => item.sessionId === sessionId);
-    if (isIdleLocalAntigravitySession(session, botId)) {
-      const outcome = await readAntigravityTurnOutcome({ triggerId, botId, channelId, createdAt: row.createdAt });
+    if (isLocalAntigravitySession(session, botId)) {
+      const sessionIdle = isIdleLocalAntigravitySession(session, botId);
+      const outcome = await readAntigravityTurnOutcome({
+        triggerId,
+        botId,
+        channelId,
+        placeholderMessageId: row.id,
+        createdAt: row.createdAt,
+        requireSealedTurn: !sessionIdle,
+      });
       if (outcome?.status === 'completed') {
         content = outcome.content;
         status = 'completed';
         settled = true;
-      } else if (outcome?.status === 'no_reply' && !session.backgroundTaskCount && !session.busySinceAt) {
+      } else if (sessionIdle && outcome?.status === 'no_reply' && !session.backgroundTaskCount && !session.busySinceAt) {
         content = '会话已返回空闲，本轮未生成回复';
         status = 'failed';
         settled = true;
@@ -1980,11 +2267,16 @@ app.get('/api/bootstrap', async (c) => {
     await ensureOrgDefaultChannel(organizationId, userId);
     channelList = await listChannelsWithUnread(userId, organizationId);
   }
+  const visibleChannelIds = new Set(channelList.map((ch) => ch.id));
+  const visibleWorkingTurns = Array.from(activeWorkingTurns.values())
+    .filter((turn) => visibleChannelIds.has(turn.channelId))
+    .map(toPublicWorkingTurn);
   return c.json({
     channels: channelList,
     participants,
     sessions,
     asks,
+    activeWorkingTurns: visibleWorkingTurns,
     botmuxStatus,
     sidebarGroups: groupRows.map((g) => ({ id: g.id, name: g.name })),
     auth: {
@@ -3422,6 +3714,16 @@ app.post('/api/bot/messages/:messageId/progress', async (c) => {
     return c.json({ error: 'Invalid progress payload: expected { activeLabel?, toolCount, steps[] }' }, 400);
   }
 
+  const activeTurn = activeWorkingTurns.get(messageId);
+  if (activeTurn) {
+    if (botAuth.method === 'bot-key' && (activeTurn.botId !== botAuth.botUserId ||
+        !(await isBotChannelMember(activeTurn.channelId, activeTurn.botId)))) {
+      return c.json({ error: 'Forbidden: message belongs to another agent' }, 403);
+    }
+    const working = await applyActiveTurnProgress(activeTurn, normalized);
+    return c.json({ ok: true, updated: Boolean(working), working });
+  }
+
   const [row] = await db
     .select()
     .from(messages)
@@ -3531,10 +3833,27 @@ app.post('/api/bot/messages/:messageId/complete', async (c) => {
     return c.json({ error: 'adapterMeta must be an object' }, 400);
   }
 
+  const requireChannelMembership = botAuth.method === 'bot-key';
+  const activeTurn = activeWorkingTurns.get(messageId);
+  if (activeTurn) {
+    if (requireChannelMembership && activeTurn.botId !== botAuth.botUserId) {
+      return c.json({ error: 'Forbidden: message belongs to another agent' }, 403);
+    }
+    const outcome = await completeActiveWorkingTurn(activeTurn, {
+      content,
+      status,
+      attachments: body.attachments,
+      adapterMeta: adapterMeta as Record<string, unknown> | undefined,
+    }, { requireChannelMembership });
+    if ('forbidden' in outcome) {
+      return c.json({ error: 'Forbidden: agent is not a member of this channel' }, 403);
+    }
+    return c.json({ ok: true, settled: outcome.settled, message: outcome.message });
+  }
+
   const row = await findBotTurnMessage(messageId);
   if (!row) return c.json({ error: 'Message not found' }, 404);
   if (!row.senderAgentId) return c.json({ error: 'Forbidden: bots cannot update human messages' }, 403);
-  const requireChannelMembership = botAuth.method === 'bot-key';
   if (requireChannelMembership && row.senderAgentId !== botAuth.botUserId) {
     return c.json({ error: 'Forbidden: message belongs to another agent' }, 403);
   }

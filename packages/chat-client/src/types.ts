@@ -254,12 +254,24 @@ export interface StartupPayload {
   channel: Omit<Channel, 'unreadCount'> | null;
 }
 
+export interface ActiveWorkingTurn {
+  turnId: string;
+  channelId: string;
+  threadId?: string | null;
+  botId: string;
+  botName: string;
+  startedAt: number;
+  phase?: 'connecting' | 'thinking' | 'working';
+  progress?: AgentProgressSnapshot;
+}
+
 export interface BootstrapPayload {
   sidebarGroups?: { id: string; name: string }[];
   auth?: { required: boolean; authenticated: boolean; userId: string; organizationId?: string | null };
   channels: Channel[];
   participants: Participant[];
   sessions: BotmuxSession[];
+  activeWorkingTurns?: ActiveWorkingTurn[];
   asks: BotmuxPendingAsk[];
   botmuxStatus: BotmuxStatus;
 }
@@ -325,6 +337,8 @@ export type ServerWsEvent =
   | { type: 'message.created'; payload: ChatMessage }
   | { type: 'message.updated'; payload: ChatMessage }
   | { type: 'message.deleted'; payload: { id: string; channelId: string; threadId?: string } }
+  | { type: 'agent.working'; payload: ActiveWorkingTurn }
+  | { type: 'agent.idle'; payload: { turnId: string; channelId: string; threadId?: string | null; botId: string } }
   | { type: 'reaction.updated'; payload: { messageId: string; reactions: NonNullable<ChatMessage['reactions']> } }
   | { type: 'channel.created'; payload: Channel }
   | { type: 'channel.updated'; payload: Channel }
@@ -422,6 +436,7 @@ export interface BotTurnRequestedEvent {
     channelId: string;
     threadId?: string;
     placeholderMessageId: string;
+    asyncPush?: boolean;
   };
 }
 

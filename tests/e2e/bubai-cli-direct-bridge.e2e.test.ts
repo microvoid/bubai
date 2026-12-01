@@ -188,10 +188,16 @@ for (const cli of ['codex', 'claude', 'grok']) {
           label,
         );
       send('first');
-      await card(
-        'live progress',
-        (m) => m.card?.status === 'running' && m.card.progress?.steps[0]?.status === 'running',
-      );
+      await until(async () => {
+        const boot = await sdk.bootstrap(userId);
+        const working = boot.activeWorkingTurns?.find(
+          (t) => t.channelId === channel.id && t.progress?.steps[0]?.status === 'running',
+        );
+        if (working) return working;
+        return (await sdk.getChannelMessages(channel.id)).messages.find(
+          (m) => m.card?.status === 'running' && m.card.progress?.steps[0]?.status === 'running',
+        );
+      }, 'live progress');
       send('second');
       const second = await card('queued second reply', (m) => m.content === 'reply @LocalTest second');
       expect(second.card?.progress?.steps[0]?.status).toBe('done');

@@ -21,6 +21,7 @@ export interface BotGatewayWsData {
 export interface GatewayCallbacks {
   onAgentsRegistered: (agents: AgentRegistrationInput[]) => Promise<void>;
   onPresenceChanged: () => Promise<void>;
+  onAgentsDisconnected?: (agentIds: string[]) => Promise<void>;
   onAsksChanged: () => Promise<void>;
   onTurnProgress?: (botId: string, messageId: string, progress: unknown) => Promise<void>;
   onTurnComplete?: (payload: {
@@ -327,7 +328,7 @@ export class BotGatewayAdapter implements AgentAdapter {
 
   async handleClose(ws: ServerWebSocket<BotGatewayWsData>) {
     this.connections.delete(ws.data.connectionId);
-    let changed = false;
+    const disconnectedAgentIds: string[] = [];
     let asksRemoved = false;
     for (const agentId of ws.data.boundAgentIds) {
       const state = this.agentConnections.get(agentId);
@@ -339,11 +340,12 @@ export class BotGatewayAdapter implements AgentAdapter {
           }
         }
         this.agentConnections.delete(agentId);
-        changed = true;
+        disconnectedAgentIds.push(agentId);
       }
     }
     if (asksRemoved) await this.callbacks.onAsksChanged();
-    if (changed) {
+    if (disconnectedAgentIds.length > 0) {
+      await this.callbacks.onAgentsDisconnected?.(disconnectedAgentIds);
       await this.callbacks.onPresenceChanged();
     }
   }

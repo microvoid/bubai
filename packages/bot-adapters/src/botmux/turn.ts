@@ -7,6 +7,7 @@ import { openSessions } from '../direct/sessions.js';
 import {
   describeBotmuxTurnFailure,
   isIdleLocalAntigravitySession,
+  isLocalAntigravitySession,
   isLocalBotmuxEndpoint,
   readAntigravityTurnOutcome,
   type BotmuxBot,
@@ -229,7 +230,8 @@ export function createBotmuxTurns(
       sessionsLookup = { checkedAt: now, sessions: botmux.getSessions() };
     }
     const session = (await sessionsLookup.sessions).find((item) => item.sessionId === turn.sessionId);
-    if (!session || !isIdleLocalAntigravitySession(session, runtimeBotId)) return;
+    if (!session || !isLocalAntigravitySession(session, runtimeBotId)) return;
+    const sessionIdle = isIdleLocalAntigravitySession(session, runtimeBotId);
     signal.throwIfAborted();
     const outcome = await readAntigravityTurnOutcome({
       triggerId: turn.triggerId,
@@ -237,9 +239,10 @@ export function createBotmuxTurns(
       botId: turn.agentId,
       placeholderMessageId: turn.messageId,
       createdAt: new Date(pollStartTime(turn)),
+      requireSealedTurn: !sessionIdle,
     });
     if (outcome?.status === 'completed') return outcome;
-    if (outcome?.status === 'no_reply' && !session.backgroundTaskCount && !session.busySinceAt) {
+    if (sessionIdle && outcome?.status === 'no_reply' && !session.backgroundTaskCount && !session.busySinceAt) {
       return { content: '会话已返回空闲，本轮未生成回复', status: 'failed' };
     }
   }

@@ -20,6 +20,8 @@ const LOCAL_BOTMUX_BACKENDS = new Set(['pty', 'tmux', 'herdr', 'zellij', 'zmx'])
 interface ResultLookup extends BotmuxHeadlessTurn {
   createdAt: Date;
   brainDir?: string;
+  /** When true, only return a turn that has already been sealed by a subsequent USER_INPUT. */
+  requireSealedTurn?: boolean;
 }
 
 interface TranscriptStep {
@@ -38,13 +40,20 @@ export function isLocalBotmuxEndpoint(endpoint: string): boolean {
   return URL.canParse(endpoint) && LOCAL_BOTMUX_HOSTS.has(new URL(endpoint).hostname);
 }
 
-export function isIdleLocalAntigravitySession(
+export function isLocalAntigravitySession(
   session: BotmuxSession | undefined,
   botId: string,
 ): session is BotmuxSession {
   return session?.larkAppId === botId && session.cliId === 'antigravity' &&
-    session.state === 'idle' && !session.queued && !session.tuiPromptActive &&
     LOCAL_BOTMUX_BACKENDS.has(session.backendType ?? '');
+}
+
+export function isIdleLocalAntigravitySession(
+  session: BotmuxSession | undefined,
+  botId: string,
+): session is BotmuxSession {
+  return isLocalAntigravitySession(session, botId) &&
+    session.state === 'idle' && !session.queued && !session.tuiPromptActive;
 }
 
 function requestTimestamp(step: TranscriptStep, lookup: ResultLookup, earliest: number): number | undefined {
@@ -138,6 +147,14 @@ function readOutcome(
     }
   }
 
+  if (lookup.requireSealedTurn) {
+    // Only trust turns that have already been followed by a subsequent USER_INPUT.
+    if (matchedAt === undefined && result !== undefined) {
+      return { status: 'completed', content: result };
+    }
+    return undefined;
+  }
+
   const answer = matchedAt === undefined ? result : candidate;
   if (answer !== undefined && !pendingTask && !interrupted) {
     return { status: 'completed', content: answer };
@@ -177,7 +194,7 @@ export async function readAntigravityTurnOutcome(lookup: ResultLookup): Promise<
   const recent = logs
     .filter((log) => log !== undefined)
     .filter((log) => log.info.mtimeMs >= earliest &&
-      log.info.mtimeMs <= quietBefore && log.info.size <= MAX_LOG_BYTES)
+      (lookup.requireSealedTurn || log.info.mtimeMs <= quietBefore) && log.info.size <= MAX_LOG_BYTES)
     .sort((a, b) => b.info.mtimeMs - a.info.mtimeMs)
     .slice(0, MAX_RECENT_LOGS);
 

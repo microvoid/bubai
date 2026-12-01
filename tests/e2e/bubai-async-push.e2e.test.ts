@@ -1,0 +1,256 @@
+import { registerTestUser } from './account-mailbox';
+import { expect, test } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  BubaiClient,
+  type ActiveWorkingTurn,
+  type BotTurnRequestedEvent,
+  type ChatMessage,
+} from '../../packages/chat-client/src/index';
+
+const serverEntry = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
+
+async function until<T>(read: () => T | undefined | Promise<T | undefined>, description: string, timeout = 15_000): Promise<T> {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const value = await read();
+    if (value !== undefined) return value;
+    await Bun.sleep(50);
+  }
+  throw new Error(`Timed out waiting for ${description}`);
+}
+
+function findFreePort(): number {
+  const listener = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+  const port = listener.port;
+  listener.stop();
+  return port;
+}
+
+function startServer(dataDir: string, port: number) {
+  return Bun.spawn([process.execPath, serverEntry], {
+    cwd: dataDir,
+    env: {
+      ...process.env,
+      CLOUDFLARE_ACCOUNT_ID: '',
+      CLOUDFLARE_EMAIL_API_TOKEN: '',
+      EMAIL_FROM: '',
+      DATABASE_URL: '',
+      PORT: String(port),
+      BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
+      BUBAI_AUTH_REQUIRED: 'true',
+      BOTMUX_DISABLED: 'true',
+      BUZZ_BOT_TOKEN: '',
+      NODE_ENV: 'development',
+    },
+    stdout: Bun.file(path.join(dataDir, 'server.out')),
+    stderr: Bun.file(path.join(dataDir, 'server.err')),
+  });
+}
+
+async function waitForServer(server: ReturnType<typeof startServer>, baseUrl: string, dataDir: string) {
+  await until(async () => {
+    if (server.exitCode !== null) {
+      throw new Error(fs.readFileSync(path.join(dataDir, 'server.err'), 'utf8'));
+    }
+    const healthy = await fetch(`${baseUrl}/healthz`).then((res) => res.ok).catch(() => false);
+    return healthy || undefined;
+  }, 'test server', 75_000);
+}
+
+async function signUpOwner(baseUrl: string, dataDir: string) {
+  const signup = await registerTestUser(
+    baseUrl,
+    'async-push@example.com',
+    'Owner',
+    'Password123!',
+    () => fs.readFileSync(path.join(dataDir, 'server.out'), 'utf8'),
+  );
+  const identity = (await signup.json()) as { token?: string; user: { id: string } };
+  const token = signup.headers.get('set-auth-token') ?? identity.token;
+  if (!signup.ok || !token) throw new Error(`Sign-up failed (${signup.status})`);
+  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, Origin: baseUrl };
+  const created = await fetch(baseUrl + '/api/auth/organization/create', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ name: 'Async Push E2E', slug: 'async-push-e2e' }),
+  });
+  expect(created.status).toBe(200);
+  const { id } = (await created.json()) as { id: string };
+  const active = await fetch(baseUrl + '/api/auth/organization/set-active', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ organizationId: id }),
+  });
+  expect(active.status).toBe(200);
+  return { owner: new BubaiClient({ baseUrl, token }), userId: identity.user.id };
+}
+
+test('async_push bot emits ephemeral working state without DB placeholders, pushes real message on complete, and clears working state on disconnect', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-async-push-'));
+  const port = findFreePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const server = startServer(dataDir, port);
+  let gateway: ReturnType<BubaiClient['connectBotGateway']> | undefined;
+  let humanWs: ReturnType<BubaiClient['connectWebSocket']> | undefined;
+
+  try {
+    await waitForServer(server, baseUrl, dataDir);
+    const { owner, userId } = await signUpOwner(baseUrl, dataDir);
+    const channel = (await owner.createChannel({ name: 'async-room', createdByUserId: userId })).channel;
+    const provisioned = await owner.provisionAgent({
+      agentId: 'bot_async_push_1',
+      name: 'Async Bot',
+      adapterType: 'gateway',
+      capabilities: ['progress_steps', 'async_push'],
+      channelId: channel.id,
+      autoReply: true,
+      issueKey: true,
+      keyScope: 'bot',
+    });
+    expect(provisioned.apiKey).toBeTruthy();
+
+    const bot = new BubaiClient({ baseUrl, token: provisioned.apiKey });
+    const turns: BotTurnRequestedEvent[] = [];
+    let gatewayReady = false;
+    gateway = bot.connectBotGateway({
+      agents: [{ id: provisioned.agent.id, name: 'Async Bot', capabilities: ['progress_steps', 'async_push'] }],
+      onWelcome: () => { gatewayReady = true; },
+      onTurnRequested: (evt) => { turns.push(evt); },
+    });
+    await until(() => (gatewayReady ? true : undefined), 'bot gateway ready');
+
+    const workingEvents: ActiveWorkingTurn[] = [];
+    const idleEvents: Array<{ turnId: string; channelId: string; botId: string }> = [];
+    const createdMessages: ChatMessage[] = [];
+    let wsOpen = false;
+    humanWs = owner.connectWebSocket({
+      userId,
+      onStateChange: (s) => { if (s === 'open') wsOpen = true; },
+      onEvent: (evt) => {
+        if (evt.type === 'agent.working') workingEvents.push(evt.payload);
+        if (evt.type === 'agent.idle') idleEvents.push(evt.payload);
+        if (evt.type === 'message.created') createdMessages.push(evt.payload);
+      },
+    });
+    await until(() => (wsOpen ? true : undefined), 'human websocket open');
+
+    // 1. Send message -> server dispatches async_push turn WITHOUT creating a DB placeholder row
+    await humanWs.sendMessage({
+      messageId: crypto.randomUUID(),
+      channelId: channel.id,
+      senderId: userId,
+      content: '@Async Bot hello async',
+      attachments: [],
+    } as any);
+
+    const turn1 = await until(() => turns[0], 'first async_push turn');
+    expect(turn1.outboundApi.asyncPush).toBe(true);
+    await until(() => workingEvents.find((w) => w.turnId === turn1.turnId), 'agent.working event');
+
+    // Verify ZERO empty placeholder rows exist in DB messages!
+    const duringMessages = (await owner.getChannelMessages(channel.id, userId)).messages;
+    expect(duringMessages.some((m) => m.senderId === provisioned.agent.id)).toBe(false);
+
+    // Verify bootstrap snapshot includes activeWorkingTurns
+    const bootDuring = await owner.bootstrap(userId);
+    expect(bootDuring.activeWorkingTurns?.some((w) => w.turnId === turn1.turnId)).toBe(true);
+
+    // 2. Bot reports progress -> updates ephemeral working turn, still ZERO DB placeholder rows
+    await bot.sendBotProgress(turn1.turnId, {
+      activeLabel: 'Running tool',
+      toolCount: 1,
+      steps: [{ id: 's1', kind: 'tool', label: 'dreamina-canvas', status: 'running' }],
+    });
+    await until(
+      () => workingEvents.find((w) => w.turnId === turn1.turnId && w.progress?.toolCount === 1),
+      'agent.working progress update',
+    );
+    expect((await owner.getChannelMessages(channel.id, userId)).messages.some((m) => m.senderId === provisioned.agent.id)).toBe(false);
+
+    // 3. Bot completes turn -> clears working state (agent.idle) and pushes real message (message.created)
+    const completed = await bot.completeBotTurn(turn1.turnId, {
+      status: 'completed',
+      content: 'Async reply delivered cleanly!',
+    });
+    expect(completed.settled).toBe(true);
+    expect(completed.message?.content).toBe('Async reply delivered cleanly!');
+    await until(() => idleEvents.find((e) => e.turnId === turn1.turnId), 'agent.idle after complete');
+    await until(() => createdMessages.find((m) => m.id === turn1.turnId), 'message.created on complete');
+
+    // Replay is idempotent and does not duplicate messages
+    const replay = await bot.completeBotTurn(turn1.turnId, {
+      status: 'completed',
+      content: 'Duplicate attempt',
+    });
+    expect(replay.settled).toBe(false);
+    expect(replay.message?.content).toBe('Async reply delivered cleanly!');
+
+    // 4. Silent empty completion -> clears working state and inserts ZERO blank messages
+    await humanWs.sendMessage({
+      messageId: crypto.randomUUID(),
+      channelId: channel.id,
+      senderId: userId,
+      content: '@Async Bot silent turn',
+      attachments: [],
+    } as any);
+    const turn2 = await until(() => turns[1], 'second async_push turn');
+    await bot.completeBotTurn(turn2.turnId, { status: 'completed', content: '' });
+    await until(() => idleEvents.find((e) => e.turnId === turn2.turnId), 'agent.idle after silent turn');
+    const afterSilent = (await owner.getChannelMessages(channel.id, userId)).messages;
+    expect(afterSilent.some((m) => m.id === turn2.turnId)).toBe(false);
+
+    // 4b. Merged turns: two back-to-back triggers, only the later one completes -> earlier working turn is also cleared
+    await humanWs.sendMessage({
+      messageId: crypto.randomUUID(),
+      channelId: channel.id,
+      senderId: userId,
+      content: '@Async Bot merged first',
+      attachments: [],
+    } as any);
+    const mergedFirst = await until(() => turns[2], 'merged first turn');
+    await humanWs.sendMessage({
+      messageId: crypto.randomUUID(),
+      channelId: channel.id,
+      senderId: userId,
+      content: '@Async Bot merged second',
+      attachments: [],
+    } as any);
+    const mergedSecond = await until(() => turns[3], 'merged second turn');
+    await bot.completeBotTurn(mergedSecond.turnId, {
+      status: 'completed',
+      content: 'Combined answer for merged first + second',
+    });
+    await until(() => idleEvents.find((e) => e.turnId === mergedSecond.turnId), 'agent.idle for merged second');
+    await until(() => idleEvents.find((e) => e.turnId === mergedFirst.turnId), 'agent.idle auto-cleared for merged first');
+    const bootAfterMerged = await owner.bootstrap(userId);
+    expect(bootAfterMerged.activeWorkingTurns?.some((w) => w.turnId === mergedFirst.turnId)).toBe(false);
+
+    // 5. Gateway disconnect mid-turn -> automatically emits agent.idle, ZERO stuck loading bubbles!
+    await humanWs.sendMessage({
+      messageId: crypto.randomUUID(),
+      channelId: channel.id,
+      senderId: userId,
+      content: '@Async Bot crash mid turn',
+      attachments: [],
+    } as any);
+    const turn3 = await until(() => turns[4], 'fifth async_push turn');
+    await until(() => workingEvents.find((w) => w.turnId === turn3.turnId), 'agent.working for turn3');
+    gateway.close();
+    gateway = undefined;
+
+    await until(() => idleEvents.find((e) => e.turnId === turn3.turnId), 'agent.idle on gateway disconnect');
+    const bootAfterCrash = await owner.bootstrap(userId);
+    expect(bootAfterCrash.activeWorkingTurns?.some((w) => w.turnId === turn3.turnId)).toBe(false);
+    const afterCrash = (await owner.getChannelMessages(channel.id, userId)).messages;
+    expect(afterCrash.some((m) => m.id === turn3.turnId)).toBe(false);
+  } finally {
+    humanWs?.close();
+    gateway?.close();
+    server.kill();
+    await server.exited;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+}, 90_000);

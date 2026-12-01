@@ -94,6 +94,7 @@ function StatusEditor({ initial, close, save }: {
       onClose={close}
       backdropLabel="关闭状态编辑"
       scrollOffsetRef={sheetScroll.scrollOffsetRef}
+      scrollAtTop={sheetScroll.atTop}
       keyboardAvoiding
       sheetStyle={styles.sheet}
       bottomPadding={8}

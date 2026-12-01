@@ -68,6 +68,7 @@ export function ProfileSheet({
       testID={testID}
       backdropLabel="关闭面板"
       scrollOffsetRef={sheetScroll.scrollOffsetRef}
+      scrollAtTop={sheetScroll.atTop}
       surfaceColor={colors.surfaceContainer}
       bottomPadding={4}
       header={

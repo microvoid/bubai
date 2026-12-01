@@ -34,13 +34,13 @@ export function useVoiceShortcut(diameter: number) {
   const agents = participants.filter(
     (person) => person.role === 'agent' && !person.archived,
   );
-  async function perform(action: () => Promise<void>) {
+  async function perform(action: () => Promise<void>, errorTitle = '语音消息失败') {
     if (busy.current) return;
     busy.current = true;
     try {
       await action();
     } catch (error) {
-      toast(`语音消息发送失败：${error instanceof Error ? error.message : String(error)}`);
+      toast(`${errorTitle}：${error instanceof Error ? error.message : String(error)}`, 'error');
     } finally {
       busy.current = false;
     }
@@ -171,6 +171,7 @@ export function useVoiceShortcut(diameter: number) {
       onClose={() => void perform(close)}
       backdropLabel="关闭语音菜单"
       scrollOffsetRef={sheetScroll.scrollOffsetRef}
+      scrollAtTop={sheetScroll.atTop}
       bottomPadding={16}
     >
       <ScrollView
@@ -210,6 +211,7 @@ export function useVoiceShortcut(diameter: number) {
                   : recording
                     ? async () => setClip(await stop())
                     : start,
+                clip ? '发送语音失败' : '录音操作失败',
               ),
           )}
         {row('取消', () => void perform(close))}

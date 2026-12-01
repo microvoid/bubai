@@ -145,6 +145,7 @@ export function WorkspaceMenu({
         onClose={close}
         backdropLabel="关闭菜单"
         scrollOffsetRef={sheetScroll.scrollOffsetRef}
+        scrollAtTop={sheetScroll.atTop}
         surfaceColor={colors.surfaceContainerHigh}
         bottomPadding={6}
       >

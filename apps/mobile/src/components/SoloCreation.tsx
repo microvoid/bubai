@@ -11,6 +11,7 @@ import type { StagedAttachment } from '@/store/reconcileTimeline';
 import { useSolo } from '@/store/useSolo';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { BuzzComposer } from './BuzzComposer';
+import { ToastModalHost } from './CopyFeedback';
 
 type Draft = {
   text: string;
@@ -227,6 +228,7 @@ export function SoloCreation({ kind, close, openChat, seed }: {
               </View>)}
             </>}
         </KeyboardAvoidingView>
+        <ToastModalHost />
       </SafeAreaView>
     </Modal>
   );

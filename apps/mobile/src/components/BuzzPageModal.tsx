@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useBuzzTheme } from '../theme/ThemeProvider';
+import { ToastModalHost } from './CopyFeedback';
 
 export interface BuzzPageModalProps {
   visible: boolean;
@@ -121,6 +122,7 @@ export function BuzzPageModal({
         ) : (
           body
         )}
+        {visible && <ToastModalHost />}
       </SafeAreaView>
     </Modal>
   );

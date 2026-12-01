@@ -10,9 +10,20 @@ import Svg, { Path } from 'react-native-svg';
 import { islandFrame, toastContour, toastSurface } from '../services/islandGeometry';
 import { useReduceMotion } from '../theme/motion';
 
+export type ToastTone = 'info' | 'success' | 'error';
+
 const CopyContext = createContext<((value: string, message: string) => void) | null>(null);
-const ToastContext = createContext<((message: string) => void) | null>(null);
+const ToastContext = createContext<((message: string, tone?: ToastTone) => void) | null>(null);
+const ToastOverlayContext = createContext<{
+  feedback: React.ReactNode;
+  registerModalHost: () => () => void;
+} | null>(null);
 const enter = Easing.bezier(0.2, 1.1, 0.4, 1);
+
+function inferToastTone(message: string, tone?: ToastTone): ToastTone {
+  if (tone) return tone;
+  return /失败|无法|未能/.test(message) ? 'error' : 'info';
+}
 
 export function useCopyFeedback() {
   const copy = useContext(CopyContext);
@@ -26,8 +37,24 @@ export function useToast() {
   return toast;
 }
 
+/**
+ * Renders the active toast inside an Android native Modal window so it is not
+ * occluded behind the modal's separate Window layer. No-op on iOS (which uses FullWindowOverlay).
+ */
+export function ToastModalHost() {
+  const overlay = useContext(ToastOverlayContext);
+  const register = overlay?.registerModalHost;
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !register) return;
+    return register();
+  }, [register]);
+  if (Platform.OS !== 'android' || !overlay?.feedback) return null;
+  return <>{overlay.feedback}</>;
+}
+
 export function CopyFeedbackProvider({ children }: { children: React.ReactNode }) {
-  const [notice, setNotice] = useState<{ id: number; message: string } | null>(null);
+  const [notice, setNotice] = useState<{ id: number; message: string; tone: ToastTone } | null>(null);
+  const [modalHostCount, setModalHostCount] = useState(0);
   const serial = useRef(0);
   const reduceMotion = useReduceMotion();
   const [screenReader, setScreenReader] = useState(false);
@@ -37,26 +64,40 @@ export function CopyFeedbackProvider({ children }: { children: React.ReactNode }
     void AccessibilityInfo.isScreenReaderEnabled().then(value => { if (active) setScreenReader(value); });
     return () => { active = false; reader.remove(); };
   }, []);
-  const showToast = useCallback((message: string) => {
-    setNotice({ id: ++serial.current, message });
+  const registerModalHost = useCallback(() => {
+    setModalHostCount(count => count + 1);
+    return () => setModalHostCount(count => Math.max(0, count - 1));
+  }, []);
+  const showToast = useCallback((message: string, tone?: ToastTone) => {
+    const resolvedTone = inferToastTone(message, tone);
+    setNotice({ id: ++serial.current, message, tone: resolvedTone });
     AccessibilityInfo.announceForAccessibility(message);
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    if (resolvedTone === 'error') {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+    } else if (resolvedTone === 'success') {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    } else {
+      void Haptics.selectionAsync().catch(() => {});
+    }
   }, []);
   const copy = useCallback((value: string, message: string) => {
     Clipboard.setString(value);
-    showToast(message);
+    showToast(message, 'success');
   }, [showToast]);
   const dismiss = useCallback(() => setNotice(null), []);
   const feedback = notice && (
     <CopyToast key={notice.id} message={notice.message} reduceMotion={reduceMotion} screenReader={screenReader} dismiss={dismiss} />
   );
+  const showAtRoot = Platform.OS !== 'android' || modalHostCount === 0;
   return (
-    <ToastContext.Provider value={showToast}>
-      <CopyContext.Provider value={copy}>
-        {children}
-        {feedback && (Platform.OS === 'ios' && !screenReader ? <FullWindowOverlay>{feedback}</FullWindowOverlay> : feedback)}
-      </CopyContext.Provider>
-    </ToastContext.Provider>
+    <ToastOverlayContext.Provider value={{ feedback, registerModalHost }}>
+      <ToastContext.Provider value={showToast}>
+        <CopyContext.Provider value={copy}>
+          {children}
+          {showAtRoot && feedback && (Platform.OS === 'ios' && !screenReader ? <FullWindowOverlay>{feedback}</FullWindowOverlay> : feedback)}
+        </CopyContext.Provider>
+      </ToastContext.Provider>
+    </ToastOverlayContext.Provider>
   );
 }
 

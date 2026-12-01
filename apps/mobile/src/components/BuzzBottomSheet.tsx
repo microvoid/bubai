@@ -30,6 +30,7 @@ import {
   useReduceMotion,
 } from '../theme/motion';
 import { useBuzzTheme } from '../theme/ThemeProvider';
+import { ToastModalHost } from './CopyFeedback';
 
 export interface BuzzBottomSheetProps {
   /** Whether the sheet is open. */
@@ -58,6 +59,8 @@ export interface BuzzBottomSheetProps {
   dragAnywhere?: boolean;
   /** Optional ref tracking inner ScrollView vertical offset (px). Drag-from-body activates only when <= 2. */
   scrollOffsetRef?: React.MutableRefObject<number>;
+  /** Whether the inner ScrollView is currently at top (scrollY <= 2). Defaults to true. */
+  scrollAtTop?: boolean;
   /** Wrap content in KeyboardAvoidingView (iOS padding). Defaults to false. */
   keyboardAvoiding?: boolean;
   /** Custom sheet surface background color (defaults to theme surface). */
@@ -76,10 +79,18 @@ export interface BuzzBottomSheetProps {
  */
 export function useSheetScrollOffset() {
   const scrollOffsetRef = useRef(0);
+  const [atTop, setAtTop] = useState(true);
+  const atTopRef = useRef(true);
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
+    const y = event.nativeEvent.contentOffset.y;
+    scrollOffsetRef.current = y;
+    const nextAtTop = y <= 2;
+    if (nextAtTop !== atTopRef.current) {
+      atTopRef.current = nextAtTop;
+      setAtTop(nextAtTop);
+    }
   }, []);
-  return { scrollOffsetRef, onScroll, scrollEventThrottle: 16 as const };
+  return { scrollOffsetRef, atTop, onScroll, scrollEventThrottle: 16 as const };
 }
 
 export function BuzzBottomSheet({
@@ -93,6 +104,7 @@ export function BuzzBottomSheet({
   enableDrag = true,
   dragAnywhere = true,
   scrollOffsetRef,
+  scrollAtTop = true,
   keyboardAvoiding = false,
   surfaceColor,
   sheetStyle,
@@ -108,6 +120,7 @@ export function BuzzBottomSheet({
   reduceMotionRef.current = reduceMotion;
 
   const [mounted, setMounted] = useState(visible);
+  const [modalVisible, setModalVisible] = useState(visible);
   const progress = useRef(new Animated.Value(visible && reduceMotion ? 1 : 0)).current;
   const dragY = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
@@ -141,6 +154,9 @@ export function BuzzBottomSheet({
       clearTimeout(dismissTimerRef.current);
       dismissTimerRef.current = null;
     }
+    if (!wasVisibleRef.current) {
+      setMounted(false);
+    }
     onDismissedRef.current?.();
   }, []);
 
@@ -151,12 +167,14 @@ export function BuzzBottomSheet({
         fallbackTimerRef.current = null;
       }
       pendingDismissedRef.current = true;
-      setMounted(false);
+      setModalVisible(false);
       if (notifyClose) onCloseRef.current();
       if (mode === 'modal' && Platform.OS === 'ios') {
-        // Wait for UIKit Modal.onDismiss (with a safety fallback) before presenting another Modal.
+        // Keep the <Modal visible={false}> mounted until UIKit fires onDismiss
+        // (with a safety fallback) before unmounting and presenting another Modal.
         dismissTimerRef.current = setTimeout(fireDismissedOnce, 320);
       } else {
+        setMounted(false);
         fireDismissedOnce();
       }
     },
@@ -248,6 +266,7 @@ export function BuzzBottomSheet({
     if (visible && !wasVisibleRef.current) {
       wasVisibleRef.current = true;
       setMounted(true);
+      setModalVisible(true);
       animateIn();
     } else if (!visible && wasVisibleRef.current) {
       wasVisibleRef.current = false;
@@ -334,11 +353,12 @@ export function BuzzBottomSheet({
     [dragY, enableDrag, handleDragEnd],
   );
 
-  // Native RNGH pan gesture on the body area (activates when scroll is at top).
+  // Native RNGH pan gesture on the body area (activates exclusively when scroll is at top,
+  // cancelling child TextInput/Pressable touches on downward drag while allowing taps & upward scroll).
   const bodyPan = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(enableDrag && dragAnywhere)
+        .enabled(enableDrag && dragAnywhere && scrollAtTop)
         .runOnJS(true)
         .shouldCancelWhenOutside(false)
         .activeOffsetY(6)
@@ -368,13 +388,7 @@ export function BuzzBottomSheet({
             }).start();
           }
         }),
-    [dragAnywhere, dragY, enableDrag, handleDragEnd, scrollOffsetRef],
-  );
-
-  // Combine bodyPan with Native gesture so inner ScrollViews can scroll freely when offset > 0.
-  const bodyGesture = useMemo(
-    () => Gesture.Simultaneous(bodyPan, Gesture.Native()),
-    [bodyPan],
+    [dragAnywhere, dragY, enableDrag, handleDragEnd, scrollAtTop, scrollOffsetRef],
   );
 
   const handleSheetLayout = useCallback((event: LayoutChangeEvent) => {
@@ -427,7 +441,7 @@ export function BuzzBottomSheet({
         </GestureDetector>
       )}
       {enableDrag && dragAnywhere ? (
-        <GestureDetector gesture={bodyGesture}>
+        <GestureDetector gesture={bodyPan}>
           <View collapsable={false} style={styles.bodyWrap}>
             {children}
           </View>
@@ -473,7 +487,7 @@ export function BuzzBottomSheet({
 
   return (
     <Modal
-      visible={mounted}
+      visible={modalVisible}
       transparent
       statusBarTranslucent
       navigationBarTranslucent
@@ -481,7 +495,10 @@ export function BuzzBottomSheet({
       onDismiss={fireDismissedOnce}
       onRequestClose={requestClose}
     >
-      <GestureHandlerRootView style={styles.flexOne}>{overlay}</GestureHandlerRootView>
+      <GestureHandlerRootView style={styles.flexOne}>
+        {overlay}
+        {modalVisible && <ToastModalHost />}
+      </GestureHandlerRootView>
     </Modal>
   );
 }

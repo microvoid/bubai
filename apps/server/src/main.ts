@@ -5255,7 +5255,7 @@ setInterval(() => {
   void notifyExpiredChannels().catch(error => console.error('[Server] Could not archive temporary channels', error));
 }, 30_000).unref();
 
-Bun.serve<WsClientData>({
+const server = Bun.serve<WsClientData>({
   port: PORT,
   hostname: BIND_HOST,
   async fetch(req, server) {
@@ -5668,3 +5668,27 @@ if (STATIC_DIR) console.log(`[Server] Serving static frontend from ${STATIC_DIR}
 console.log(
   `[Server] Bot Gateway WS enabled at /ws/bot; Botmux direct adapter ${botmuxAdapter.isEnabled() ? `connected to ${BOTMUX_ENDPOINT} (${botmuxAdapter.getCachedBots().length} bots)` : 'disabled'}`,
 );
+
+let shuttingDown = false;
+function handleGracefulShutdown(signalName: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[Server] Received ${signalName}, draining connections with WS 1012 (Service Restart)...`);
+  for (const ws of clients) {
+    try {
+      ws.close(1012, 'Service Restart');
+    } catch {
+      // ignore
+    }
+  }
+  gatewayAdapter.closeAll(1012, 'Service Restart');
+  const forceExit = setTimeout(() => process.exit(0), 10_000);
+  forceExit.unref();
+  void Promise.resolve(server.stop(false)).finally(() => {
+    clearTimeout(forceExit);
+    process.exit(0);
+  });
+}
+
+process.once('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
+process.once('SIGINT', () => handleGracefulShutdown('SIGINT'));

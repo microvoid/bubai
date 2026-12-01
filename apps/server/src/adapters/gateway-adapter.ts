@@ -89,6 +89,16 @@ export class BotGatewayAdapter implements AgentAdapter {
     return ids;
   }
 
+  closeAll(code = 1012, reason = 'Service Restart'): void {
+    for (const ws of this.connections.values()) {
+      try {
+        ws.close(code, reason);
+      } catch {
+        // ignore already-closing sockets
+      }
+    }
+  }
+
   async getPendingAsks(): Promise<BotmuxPendingAsk[]> {
     return Array.from(this.nativeAsks.values());
   }

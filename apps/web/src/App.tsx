@@ -1806,8 +1806,9 @@ function Workspace() {
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (evt) => {
         if (closed || wsRef.current !== ws) return;
+        const reconnectDelay = evt.code === 1012 ? 200 + Math.floor(Math.random() * 300) : 1000;
         wsRef.current = null;
         for (const entry of historyCache.values()) entry.invalidate();
         setWsConnected(false);
@@ -1828,16 +1829,16 @@ function Workspace() {
                 notifyUnauthorized();
                 return;
               }
-              timer = setTimeout(connect, 1000);
+              timer = setTimeout(connect, reconnectDelay);
             })
             .catch(() => {
               if (!closed) {
-                timer = setTimeout(connect, 1000);
+                timer = setTimeout(connect, reconnectDelay);
               }
             });
           return;
         }
-        timer = setTimeout(connect, 1000);
+        timer = setTimeout(connect, reconnectDelay);
       };
 
       ws.onerror = () => {
@@ -2637,6 +2638,7 @@ function Workspace() {
             addCreatedMessage(message, false, viewingThread);
             finish();
             outbox.confirm(messageId);
+            autoRetriedOutboxIds.current.delete(messageId);
             if (shareToChannel) {
               const history = historyCache.peek(channelId);
               history?.invalidate();
@@ -2644,6 +2646,13 @@ function Workspace() {
             }
             return;
           }
+        } else if (response.status === 404 && !autoRetriedOutboxIds.current.has(messageId)) {
+          // Server definitively confirmed this messageId was not persisted (e.g. dropped mid-deploy);
+          // automatically re-queue once so the outbox worker resends seamlessly when WS is open.
+          autoRetriedOutboxIds.current.add(messageId);
+          finish();
+          outbox.update(messageId, 'queued');
+          return;
         }
       } catch {
         // The message remains in the outbox and can still be confirmed by history.
@@ -2680,6 +2689,7 @@ function Workspace() {
   }), [addCreatedMessage, currentUserId, historyCache, outbox, readPageFor]);
 
   const outboxWorker = useRef<{ signal: AbortSignal; scheduled: Set<string> } | null>(null);
+  const autoRetriedOutboxIds = useRef(new Set<string>());
   useEffect(() => {
     const controller = new AbortController();
     outboxWorker.current = { signal: controller.signal, scheduled: new Set() };

@@ -596,10 +596,14 @@ export class BubaiClient {
       }
     };
 
-    const scheduleReconnect = () => {
-      attempt += 1;
+    const scheduleReconnect = (evt?: unknown) => {
+      const code = extractWsEventDetails(evt).code;
+      const isServiceRestart = code === 1012;
+      attempt = isServiceRestart ? 0 : attempt + 1;
       params.onStateChange?.('reconnecting');
-      const delayMs = Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
+      const delayMs = isServiceRestart
+        ? 200 + Math.floor(Math.random() * 300)
+        : Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
       reconnectTimer = setTimeout(connect, delayMs);
     };
 
@@ -618,12 +622,12 @@ export class BubaiClient {
       socket = ws;
 
       let waitingForPong = false;
-      const reconnect = () => {
+      const reconnect = (evt?: unknown) => {
         if (closed || socket !== ws) return;
         clearTimer();
         socket = null;
         detachAndCloseWs(ws);
-        scheduleReconnect();
+        scheduleReconnect(evt);
       };
 
       connectTimer = setTimeout(reconnect, heartbeatMs * 2);
@@ -932,14 +936,18 @@ export class BubaiClient {
       opened: boolean,
       evt?: unknown,
     ) => {
-      attempt += 1;
-      const delayMs = Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
+      const details = extractWsEventDetails(evt);
+      const isServiceRestart = reason === 'close' && details.code === 1012;
+      attempt = isServiceRestart ? 0 : attempt + 1;
+      const delayMs = isServiceRestart
+        ? 200 + Math.floor(Math.random() * 300)
+        : Math.min(1000 * 2 ** Math.min(attempt - 1, 4), 15_000);
       reconnectTimer = setTimeout(connect, delayMs);
       params.onDisconnect?.({
         reason,
-        attempt,
+        attempt: isServiceRestart ? 1 : attempt,
         opened,
-        ...extractWsEventDetails(evt),
+        ...details,
       });
       params.onStateChange?.('reconnecting');
     };

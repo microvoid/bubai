@@ -307,4 +307,25 @@ describe('BubaiClient bot gateway', () => {
       handle.close();
     }
   });
+
+  test('reconnects quickly with reset backoff when server closes with 1012 Service Restart', async () => {
+    const { instances, FakeWs } = createWebSocketHarness();
+    const client = new BubaiClient({ baseUrl: 'http://localhost:4000', token: 'bot_1' });
+    const handle = client.connectBotGateway({
+      agents: [{ id: 'a-1', name: 'Agent 1' }],
+      heartbeatMs: 60_000,
+      WebSocketImpl: FakeWs,
+    });
+
+    try {
+      const first = instances[0];
+      first.emitOpen();
+      const t0 = Date.now();
+      first.onclose?.({ code: 1012, reason: 'Service Restart' });
+      await waitFor(() => instances.length === 2);
+      expect(Date.now() - t0).toBeLessThan(900);
+    } finally {
+      handle.close();
+    }
+  });
 });

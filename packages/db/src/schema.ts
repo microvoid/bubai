@@ -100,6 +100,27 @@ export const channels = pgTable(
   },
 );
 
+// The bridge may deliver an accepted turn after its gateway connection has gone away.
+export interface AsyncAgentTurnContext {
+  threadId: string | null;
+  agentRequestId: string | null;
+  botId: string;
+  botName: string;
+  startedAt: number;
+  phase: 'connecting' | 'thinking' | 'working';
+  progress?: AgentProgressSnapshot;
+  initialAdapterMeta: Record<string, unknown> | null;
+  nextHop: number;
+  parallel?: boolean;
+}
+
+export const asyncAgentTurns = pgTable('async_agent_turns', {
+  id: uuid('id').primaryKey(),
+  channelId: uuid('channel_id').notNull().references(() => channels.id, { onDelete: 'cascade' }),
+  context: jsonb('context').$type<AsyncAgentTurnContext>().notNull(),
+  settledSilently: boolean('settled_silently').notNull().default(false),
+});
+
 export const profileStatuses = pgTable('profile_statuses', {
   userId: text('user_id').primaryKey(),
   text: text('text').notNull(),

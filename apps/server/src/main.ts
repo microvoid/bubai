@@ -24,6 +24,8 @@ import {
   messagePins,
   botmuxBindings,
   agentProfiles,
+  asyncAgentTurns,
+  type AsyncAgentTurnContext,
   sidebarGroups,
   pushDevices,
   profileStatuses,
@@ -181,22 +183,19 @@ const botmuxAdapter = new BotmuxAgentAdapter({
   enabled: !BOTMUX_DISABLED,
 });
 const webhookAdapter = new WebhookAgentAdapter();
-interface ActiveWorkingTurnRecord {
+interface ActiveWorkingTurnRecord extends AsyncAgentTurnContext {
   turnId: string;
   channelId: string;
-  threadId: string | null;
-  agentRequestId: string | null;
-  botId: string;
-  botName: string;
-  startedAt: number;
-  phase: 'connecting' | 'thinking' | 'working';
-  progress?: AgentProgressSnapshot;
-  initialAdapterMeta: Record<string, unknown> | null;
-  nextHop: number;
-  parallel?: boolean;
 }
 
 const activeWorkingTurns = new Map<string, ActiveWorkingTurnRecord>();
+
+async function findAsyncTurnForCompletion(turnId: string): Promise<ActiveWorkingTurnRecord | undefined> {
+  const active = activeWorkingTurns.get(turnId);
+  if (active) return active;
+  const [saved] = await db.select().from(asyncAgentTurns).where(eq(asyncAgentTurns.id, turnId));
+  if (saved) return { ...saved.context, turnId: saved.id, channelId: saved.channelId };
+}
 
 function toPublicWorkingTurn(turn: ActiveWorkingTurnRecord) {
   return {
@@ -255,13 +254,68 @@ async function completeActiveWorkingTurn(
   if (options?.requireChannelMembership && !(await isBotChannelMember(turn.channelId, turn.botId))) {
     return { forbidden: true as const };
   }
+  const trimmed = content.trim();
+  const silent = status === 'completed' && !trimmed && !attachments?.length;
+  const progress = finalizeProgressSnapshot(turn.progress, status === 'completed' ? 'completed' : 'failed');
+  const finishedAt = Date.now();
+  const result = await db.transaction(async tx => {
+    // Claim the exact routing record once. Keep a tombstone only for silent turns,
+    // whose completion has no visible message to identify subsequent retries.
+    const [claimed] = await tx.update(asyncAgentTurns).set({ settledSilently: true }).where(and(
+      eq(asyncAgentTurns.id, turn.turnId),
+      eq(asyncAgentTurns.settledSilently, false),
+      options?.requireChannelMembership ? sql`exists (
+        select 1 from ${channelMembers} where ${channelMembers.channelId} = ${turn.channelId}
+          and ${channelMembers.agentId} = ${turn.botId}
+      )` : undefined,
+    )).returning({ id: asyncAgentTurns.id });
+    if (!claimed) return { settled: false };
+    if (silent) return { settled: true };
+    const [inserted] = await tx
+      .insert(messages)
+      .values({
+        id: turn.turnId,
+        channelId: turn.channelId,
+        threadId: turn.threadId,
+        agentRequestId: turn.agentRequestId,
+        senderAgentId: turn.botId,
+        content: trimmed || (status === 'completed' ? '' : `Agent turn ${status}`),
+        adapterMeta: mergeAgentMentionHop(adapterMeta, turn.initialAdapterMeta, turn.nextHop),
+        ...(attachments ? { attachments } : {}),
+        updatedAt: new Date(finishedAt),
+        card: {
+          title: turn.botName || turn.botId,
+          status,
+          ...(turn.parallel ? { parallel: true } : {}),
+          startedAt: turn.startedAt,
+          finishedAt,
+          summary: status === 'completed' ? 'Agent turn completed (gateway)' : trimmed || status,
+          ...(progress ? { progress } : {}),
+        },
+      })
+      .onConflictDoNothing({ target: messages.id })
+      .returning();
+    await tx.delete(asyncAgentTurns).where(eq(asyncAgentTurns.id, turn.turnId));
+    return { settled: Boolean(inserted), inserted };
+  });
+  if (!result.settled) {
+    if (options?.requireChannelMembership && !(await isBotChannelMember(turn.channelId, turn.botId))) {
+      return { forbidden: true as const };
+    }
+    const existing = await findBotTurnMessage(turn.turnId);
+    if (!existing) return { settled: false as const, message: null };
+    const reactions = (await getReactionsForMessages([existing.id])).get(existing.id) || [];
+    return { settled: false as const, message: formatMessageRow(existing, 0, reactions) };
+  }
   activeWorkingTurns.delete(turn.turnId);
   await gatewayAdapter.removeTurnPermissions(turn.turnId);
-  // Also clear any earlier working turns for the same (channelId, botId) that were
-  // merged/superseded into this completed response so no stale working state lingers.
+  // A merged answer can clear earlier indicators in the same conversation.
+  // Those turns can still receive their own completion.
   const clearedTurns: ActiveWorkingTurnRecord[] = [turn];
   for (const [otherId, other] of activeWorkingTurns.entries()) {
     if (
+      status === 'completed' &&
+      other.threadId === turn.threadId &&
       other.channelId === turn.channelId &&
       other.botId === turn.botId &&
       other.startedAt <= turn.startedAt
@@ -285,46 +339,8 @@ async function completeActiveWorkingTurn(
     );
   }
 
-  const trimmed = content.trim();
-  const hasAttachments = Boolean(attachments && attachments.length > 0);
-  if (status === 'completed' && !trimmed && !hasAttachments) {
-    return { settled: true as const, message: null };
-  }
-
-  const progress = finalizeProgressSnapshot(turn.progress, status === 'completed' ? 'completed' : 'failed');
-  const finishedAt = Date.now();
-  const [inserted] = await db
-    .insert(messages)
-    .values({
-      id: turn.turnId,
-      channelId: turn.channelId,
-      threadId: turn.threadId,
-      agentRequestId: turn.agentRequestId,
-      senderAgentId: turn.botId,
-      content: trimmed || (status === 'completed' ? '' : `Agent turn ${status}`),
-      adapterMeta: mergeAgentMentionHop(adapterMeta, turn.initialAdapterMeta, turn.nextHop),
-      ...(attachments ? { attachments } : {}),
-      updatedAt: new Date(finishedAt),
-      card: {
-        title: turn.botName || turn.botId,
-        status,
-        ...(turn.parallel ? { parallel: true } : {}),
-        startedAt: turn.startedAt,
-        finishedAt,
-        summary: status === 'completed' ? 'Agent turn completed (gateway)' : trimmed || status,
-        ...(progress ? { progress } : {}),
-      },
-    })
-    .onConflictDoNothing({ target: messages.id })
-    .returning();
-
-  if (!inserted) {
-    const existing = await findBotTurnMessage(turn.turnId);
-    if (!existing) return { settled: false as const, message: null };
-    const reactions = (await getReactionsForMessages([existing.id])).get(existing.id) || [];
-    return { settled: false as const, message: formatMessageRow(existing, 0, reactions) };
-  }
-
+  if (!result.inserted) return { settled: true as const, message: null };
+  const inserted = result.inserted;
   const message = { ...formatMessageRow(inserted, 0, []), justCompleted: true };
   await broadcastChannel({ type: 'message.created', payload: message }, inserted.channelId);
   if (status === 'completed') {
@@ -365,7 +381,7 @@ const gatewayAdapter = new BotGatewayAdapter({
   },
   onTurnComplete: async ({ botId, messageId, content, status, adapterMeta }) => {
     if (!MESSAGE_ID_PATTERN.test(messageId)) return;
-    const activeTurn = activeWorkingTurns.get(messageId);
+    const activeTurn = await findAsyncTurnForCompletion(messageId);
     if (activeTurn && activeTurn.botId === botId) {
       await completeActiveWorkingTurn(activeTurn, { content, status: status ?? 'completed', adapterMeta },
         { requireChannelMembership: await gatewayRequiresMembership(activeTurn.channelId) });
@@ -1576,9 +1592,7 @@ async function dispatchAgentTurnsForMessage(params: {
 
     if (useAsyncPush) {
       const turnId = randomUUID();
-      const workingTurn: ActiveWorkingTurnRecord = {
-        turnId,
-        channelId,
+      const context: AsyncAgentTurnContext = {
         threadId: replyThreadId,
         agentRequestId: replyThreadId ? null : request.id,
         botId: agent.id,
@@ -1588,6 +1602,8 @@ async function dispatchAgentTurnsForMessage(params: {
         initialAdapterMeta,
         nextHop,
       };
+      await db.insert(asyncAgentTurns).values({ id: turnId, channelId, context });
+      const workingTurn = { ...context, turnId, channelId };
       activeWorkingTurns.set(turnId, workingTurn);
       await broadcastChannel(
         { type: 'agent.working', payload: toPublicWorkingTurn(workingTurn) },
@@ -1629,42 +1645,11 @@ async function dispatchAgentTurnsForMessage(params: {
       });
 
       if (!dispatched.ok) {
-        activeWorkingTurns.delete(turnId);
-        await broadcastChannel(
-          {
-            type: 'agent.idle',
-            payload: { turnId, channelId, threadId: replyThreadId, botId: agent.id },
-          },
-          channelRow,
-        );
-        const errMsg = dispatched.error || 'Agent 派发失败';
-        const [failed] = await db
-          .insert(messages)
-          .values({
-            id: turnId,
-            channelId,
-            threadId: replyThreadId,
-            agentRequestId: replyThreadId ? null : request.id,
-            senderAgentId: agent.id,
-            content: errMsg,
-            adapterMeta: initialAdapterMeta,
-            card: {
-              title: agent.name,
-              status: 'dispatch_failed',
-              ...(dispatched.parallel ? { parallel: true } : {}),
-              startedAt: turnStartedAt,
-              finishedAt: Date.now(),
-              summary: errMsg,
-            },
-          })
-          .onConflictDoNothing({ target: messages.id })
-          .returning();
-        if (failed) {
-          await broadcastChannel(
-            { type: 'message.created', payload: formatMessageRow(failed) },
-            channelRow,
-          );
-        }
+        workingTurn.parallel = dispatched.parallel;
+        await completeActiveWorkingTurn(workingTurn, {
+          content: dispatched.error || 'Agent 派发失败',
+          status: 'dispatch_failed',
+        });
         continue;
       }
 
@@ -3837,7 +3822,7 @@ app.post('/api/bot/messages/:messageId/complete', async (c) => {
   }
 
   const requireChannelMembership = botAuth.method === 'bot-key';
-  const activeTurn = activeWorkingTurns.get(messageId);
+  const activeTurn = await findAsyncTurnForCompletion(messageId);
   if (activeTurn) {
     if (requireChannelMembership && activeTurn.botId !== botAuth.botUserId) {
       return c.json({ error: 'Forbidden: message belongs to another agent' }, 403);

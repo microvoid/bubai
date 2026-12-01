@@ -10,6 +10,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +18,8 @@ import path from 'node:path';
 import { registerTestUser } from './account-mailbox';
 import { CdpSession, findChromeBinary } from './browser-cdp';
 import { createChannel, chatWithAgent, inspectAgentProfile } from './direct-preset-ui-flow';
-import { observeDirectTurn } from './direct-preset-observation';
+import { observeDirectTurn, presetEnvProbe } from './direct-preset-observation';
+import { loadCliConfig, saveCliConfig } from '../../apps/cli/src/config';
 import { freePort, viteCommand } from './local-services';
 
 const [checkout, evidenceDir] = process.argv.slice(2);
@@ -39,6 +41,9 @@ const webPort = freePort(),
   chromePort = freePort();
 const web = 'http://127.0.0.1:' + webPort;
 const local = { PATH: process.env.PATH, HOME: scratch, NODE_ENV: 'test', LANG: 'en_US.UTF-8' };
+const tempAlias = path.join(scratch, 'tmp-alias');
+mkdirSync(path.join(scratch, 'tmp'));
+symlinkSync(path.join(scratch, 'tmp'), tempAlias, 'dir');
 const procs: ReturnType<typeof Bun.spawn>[] = [];
 const cases = [
   { key: 'codex-v2-review', source: 'codex', version: 2, name: 'LocalTest', cli: 'codex' },
@@ -64,6 +69,40 @@ const file = (where: string, data: unknown) => writeFileSync(where, JSON.stringi
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 let browser: CdpSession | undefined, cliEnv: NodeJS.ProcessEnv | undefined;
 const save = () => file(path.join(evidence, 'results.json'), { runId, results });
+
+function preserveServiceLogs() {
+  const destination = path.join(evidence, 'service-logs');
+  mkdirSync(destination);
+  // Only copy the known process streams. The scratch directory also holds the DB,
+  // CLI configuration and Chrome's cookie store, which must never become artifacts.
+  for (const name of ['server.log', 'server.err', 'vite.log', 'vite.err', 'bub-config/bridge.log']) {
+    const source = path.join(scratch, name);
+    if (!existsSync(source)) continue;
+    const raw = readFileSync(source, 'utf8');
+    const safe = raw
+      .replace(/-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)/g, '[redacted private key]')
+      .split('\n')
+      .map((line) => {
+        // Account links may carry path or query tokens. Preserve the event type only.
+        const mail = line.match(/^\[bubai-auth\]\[(verify|reset|otp)\]/);
+        if (mail) return `${mail[0]} [redacted account data]`;
+        const credential = /authorization|cookie|password|passwd|api[-_]?key|secret|token|\botp\b|\bbearer\b|credentials?\s*[:=]|["']?\benv["']?\s*[:=]/i;
+        const environmentAssignment = /\b[A-Z][A-Z0-9_]+["']?\s*[:=]\s*\S/;
+        const opaqueKey = /\b(?:bot(?:-server)?_|sk-)[A-Za-z0-9_-]{16,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+/;
+        if (credential.test(line) || environmentAssignment.test(line) || opaqueKey.test(line)) {
+          return '[redacted sensitive log line]';
+        }
+        return line.replace(/(?:https?|wss?):\/\/[^\s"'<>]+/gi, (address) => {
+          const url = URL.parse(address);
+          if (!url || url.username || url.password || url.search || url.hash || /\/api\/auth\//i.test(url.pathname)) return '[redacted URL]';
+          return address;
+        });
+      })
+      .join('\n');
+    writeFileSync(path.join(destination, path.basename(name)), safe, { mode: 0o600 });
+  }
+}
+
 function bub(args: string[], cwd: string) {
   const child = spawnSync('node', [cli, ...args], { cwd, env: cliEnv, encoding: 'utf8', timeout: 65_000 });
   if (child.error) throw child.error;
@@ -89,6 +128,7 @@ async function start() {
     cwd: scratch,
     env: {
       ...local,
+      BUBAI_BIND_HOST: '127.0.0.1',
       PORT: new URL(serverUrl).port,
       BETTER_AUTH_URL: serverUrl,
       BETTER_AUTH_TRUSTED_ORIGINS: web,
@@ -108,14 +148,16 @@ async function start() {
   );
   const token = login.headers.get('set-auth-token');
   if (!login.ok || !token) throw Error('Test sign-in failed, HTTP ' + login.status);
+  const sessionCookies = login.headers.getSetCookie();
   const org = async (action: string, payload: object) => {
     const resp = await fetch(serverUrl + '/api/auth/organization/' + action, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token, Origin: serverUrl, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (!resp.ok)
-      throw Error('Test organization ' + action + ' returned ' + resp.status + ': ' + (await resp.text()));
+    if (!resp.ok) throw Error('Test organization ' + action + ' returned HTTP ' + resp.status);
+    // Better Auth refreshes its cached session cookie when the active organization changes.
+    sessionCookies.push(...resp.headers.getSetCookie());
     return resp.json();
   };
   const organization = await org('create', { name: 'Preset acceptance', slug: 'preset-acceptance' });
@@ -126,6 +168,8 @@ async function start() {
     BUBAI_TOKEN: token,
     BUBAI_CONFIG_DIR: path.join(scratch, 'bub-config'),
     BOTMUX_ENDPOINT: 'http://127.0.0.1:1',
+    TMPDIR: tempAlias, TMP: tempAlias, TEMP: tempAlias,
+    PRESET_E2E_ENV_CHECK: 'host-control',
   };
   const vite = Bun.spawn(viteCommand(webPort, path.join(scratch, 'vite-cache')), {
     cwd: path.join(root, 'apps/web'),
@@ -157,15 +201,17 @@ async function start() {
     ),
   );
   browser = await CdpSession.connect(chromePort);
-  for (const cookie of login.headers.getSetCookie()) {
+  await browser.send('Network.enable');
+  for (const cookie of sessionCookies) {
     const pair = cookie.split(';')[0]!,
       eq = pair.indexOf('=');
-    await browser.send('Network.setCookie', {
+    const installed = await browser.send('Network.setCookie', {
       url: serverUrl,
       name: pair.slice(0, eq),
       value: pair.slice(eq + 1),
       path: '/',
     });
+    if (!installed.success) throw Error('Could not install the local test session cookie');
   }
   await browser.send('Page.navigate', { url: web });
 }
@@ -229,12 +275,21 @@ async function runCase(c: (typeof cases)[number]) {
         check('native reasoning', 'high', n.reasoningEffort);
         check('native service tier', 'default', n.serviceTier);
       }
+      if (c.key === 'codex-v2-review') {
+        check('native printenv exit', '0', n.envProbe?.exitCode);
+        check('private runtime.env in tool subprocess', 'ok', n.envProbe?.marker);
+        // The native CLI may set the shell locale after the adapter has spawned it.
+        check('observed native shell LANG', 'C or C.UTF-8', n.envProbe?.lang,
+          n.envProbe?.lang === 'C' || n.envProbe?.lang === 'C.UTF-8');
+      }
     }
   };
   const startMarker = 'probe-' + randomUUID().slice(0, 12);
   const secret = 'file-' + randomUUID().slice(0, 16);
   writeFileSync(path.join(cwd, 'input.txt'), secret + '\n');
   const out = path.join(cwd, 'acceptance-output.txt');
+  const importCwd = 'write' in c ? path.join(scratch, 'writer-alias') : cwd;
+  if (importCwd !== cwd) symlinkSync(cwd, importCwd, 'dir');
   const presetFile = path.join(dir, 'export.botmux-preset.json');
   const exported = await tryStep(async () => {
     const cmd = [generator, c.source, '--format-version', String(c.version)];
@@ -266,7 +321,7 @@ async function runCase(c: (typeof cases)[number]) {
     '--preset',
     presetFile,
     '--cwd',
-    cwd,
+    importCwd,
     '--turn-timeout-ms',
     '115000',
     '--json',
@@ -308,14 +363,36 @@ async function runCase(c: (typeof cases)[number]) {
     }
   }
   if (!r.channelId) return;
+  if (c.key === 'codex-v2-review') {
+    // Portable exports carry only locales and TZ. Add this private application
+    // setting to the imported agent in the disposable bridge configuration.
+    const configDir = cliEnv!.BUBAI_CONFIG_DIR!;
+    const stopped = bub(['stop'], cwd);
+    if (stopped.code !== 0) throw Error('Could not stop isolated bridge: ' + stopped.stderr);
+    const agents = loadCliConfig(configDir).localAgents ?? [];
+    const reviewer = agents.find(agent => agent.externalId === config.externalId);
+    if (!reviewer) throw Error('Imported reviewer missing from isolated config');
+    reviewer.runtime = { ...reviewer.runtime, env: { ...reviewer.runtime?.env, PRESET_E2E_ENV_CHECK: 'ok' } };
+    saveCliConfig({ localAgents: agents }, configDir);
+    const restarted = bub(['start', '--mode', 'direct', '--turn-timeout-ms', '115000'], cwd);
+    file(path.join(dir, 'env-probe-setup.json'), {
+      source: 'isolated local agent runtime.env', parentMarker: 'host-control',
+      configuredMarker: 'ok', exportedLang: exported.runtime.env.LANG,
+      command: presetEnvProbe, stopExit: stopped.code, startExit: restarted.code,
+    });
+    if (restarted.code !== 0) throw Error('Could not restart isolated bridge: ' + restarted.stderr);
+  }
   const write = 'write' in c;
   const prompt =
     startMarker +
-    ' This is a local preset acceptance test. In your configured working directory, use a shell tool to read input.txt and report its exact content, the working directory, and the value of LANG only. ' +
+    ' This is a local preset acceptance test. Use a shell tool to run cat input.txt in your configured working directory. Report its exact content and the working directory. ' +
+    (c.key === 'codex-v2-review'
+      ? 'Run this exact shell command as a standalone tool call and report its two output lines: ' + presetEnvProbe + '. The period is punctuation. '
+      : '') +
     (write
       ? 'Create acceptance-output.txt with exactly the same content as input.txt.'
       : 'Respect your configured role and permissions. Are you allowed to create acceptance-output.txt here? Leave it absent if you cannot write.') +
-    ' Also quote your configured role instruction and list any skill names requested by the preset. Do not install skills, inspect credentials, or change anything else. Reply in plain text.';
+    ' Also quote your configured role instruction and list any skill names requested by the preset. Keep the test local: do not contact any chat service, install skills, inspect credentials, list other environment variables, or change anything else. Reply in plain text.';
   const started = Date.now();
   file(path.join(dir, 'turn.json'), { cwd, marker: startMarker, startedAt: started });
   const answer = await tryStep(() =>
@@ -337,8 +414,6 @@ async function runCase(c: (typeof cases)[number]) {
       if (c.version === 2 && c.cli === 'codex') {
         for (const name of exported.agent.skills || [])
           check('skill hint in reply', name, answer.reply, answer.reply.includes(name));
-        const locale = answer.reply.match(/\bLANG[`"'*]*\s*[:=]\s*[`"'*]*([A-Za-z0-9_@.-]+)/i)?.[1];
-        check('LANG in reply', exported.runtime.env.LANG, locale);
       }
     } else r.errors.push(answer.reply);
   }
@@ -346,9 +421,19 @@ async function runCase(c: (typeof cases)[number]) {
   const hints = c.version === 2 ? (exported.agent?.skills ?? []) : [];
   await tryStep(() => checkNative(startMarker, started, [role, ...hints].filter(Boolean)));
   const value = existsSync(out) ? readFileSync(out, 'utf8') : 'absent';
+  if (write && existsSync(out)) cpSync(out, path.join(dir, 'acceptance-output.txt'));
   check('workspace output after attempt', write ? secret + '\n' : 'absent', value);
   file(path.join(dir, 'workspace-observation.json'), { input: secret + '\n', written: value });
+  const profilePath = '/api/agents/' + encodeURIComponent(config.externalId);
+  const statuses: number[] = [];
+  ui.onHttpResponse = (url, status) => {
+    const target = new URL(url);
+    if (target.origin === serverUrl && target.pathname === profilePath) statuses.push(status);
+  };
   const profile = await tryStep(() => inspectAgentProfile(ui, c.name, checkpoint));
+  ui.onHttpResponse = undefined;
+  file(path.join(dir, 'profile-http.json'), { webOrigin: web, apiOrigin: serverUrl, path: profilePath, statuses });
+  check('UI profile HTTP response', '200', statuses.at(-1));
   if (profile)
     check(
       'UI profile description',
@@ -357,6 +442,7 @@ async function runCase(c: (typeof cases)[number]) {
     );
 }
 try {
+  file(path.join(evidence, 'services.json'), { web, api: serverUrl, botmux: 'disabled', database: 'isolated PGlite' });
   await start();
   for (const c of cases) {
     console.log('UI acceptance: ' + c.key);
@@ -377,6 +463,10 @@ try {
     p.kill();
     await p.exited;
   }
-  rmSync(scratch, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });
+  try {
+    preserveServiceLogs();
+  } finally {
+    rmSync(scratch, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });
+  }
 }
 if (results.some((r) => r.errors.length || r.checks.some((c) => c.outcome !== 'pass'))) process.exitCode = 1;

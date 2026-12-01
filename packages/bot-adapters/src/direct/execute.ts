@@ -5,6 +5,7 @@ import { normalizeProgressSnapshot, type AgentProgressStep } from '../progress/i
 import type { CliAgent, CliExecutionOptions, CliProgress } from './types.js';
 import { validateDirectRuntime } from './options.js';
 import type { CliFiles } from './attachments.js';
+import { codexSpawnOptions } from './adapters/codex.js';
 import { cliExecutable, createCliAdapter } from './adapters/registry.js';
 
 export { initialCliInstructions, type CliFiles } from './attachments.js';
@@ -180,12 +181,14 @@ export async function executeCli(
   const executable = agent.executable ?? cliExecutable(agent.cliId);
   const cliEnv = agent.runtime?.env;
   const withEnv = cliEnv && Object.keys(cliEnv).length > 0;
+  const spawnOptions = agent.cliId === 'codex' || agent.cliId === 'codex-app'
+    ? codexSpawnOptions(agent.workingDir, env)
+    : { cwd: agent.workingDir, env };
   const child = spawn(
     process.execPath,
     [...workerCommand, ...(withEnv ? ['--with-env'] : []), agent.cliId, executable, ...args],
     {
-      cwd: agent.workingDir,
-      env,
+      ...spawnOptions,
       stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
     },
   );
@@ -217,7 +220,7 @@ export async function executeCli(
     if (adapter.run) {
       try {
         return await adapter.run({
-          agent,
+          agent: { ...agent, workingDir: spawnOptions.cwd },
           prompt,
           session,
           stdin: child.stdin!,

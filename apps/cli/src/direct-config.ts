@@ -2,7 +2,7 @@ import { cliExecutable, resolveCliId, supportedCliIds, type PermissionMode, type
 import { validateDirectRuntime } from '@bubx/bot-adapters/direct';
 import { media } from '@bubx/agent/profiles';
 import { resolveDirectPreset, runtimeOverrides } from './direct-preset';
-import { findExecutable } from '@bubx/agent/process';
+import { findExecutable, physicalPath } from '@bubx/agent/process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -92,6 +92,11 @@ function defaultHydratedWorkspace(slug: string): string {
   return fs.realpathSync(dir);
 }
 
+function existingWorkingDir(input: string) {
+  if (!fs.statSync(input).isDirectory()) throw new Error('Expected a working directory');
+  return physicalPath(input);
+}
+
 export function configureHydratedAgent(flags: Flags): DirectCliAgentConfig {
   const adapterRaw = typeof flags.adapter === 'string' ? flags.adapter : '';
   const cliId = resolveCliId(adapterRaw);
@@ -113,9 +118,8 @@ export function configureHydratedAgent(flags: Flags): DirectCliAgentConfig {
 
   if (flags.cwd !== undefined && typeof flags.cwd !== 'string') throw new Error('Expected a directory after --cwd');
   const workingDir = flags.cwd
-    ? fs.realpathSync(path.resolve(flags.cwd))
+    ? existingWorkingDir(flags.cwd)
     : defaultHydratedWorkspace(profile || path.basename(bin));
-  if (!fs.statSync(workingDir).isDirectory()) throw new Error('Expected a working directory');
 
   const permission = flags.permission ?? 'full-access';
   if (!['workspace-write', 'read-only', 'full-access'].includes(String(permission)))
@@ -172,8 +176,7 @@ export function configureAgents(flags: Flags, warnings: string[] = []) {
   const config = loadCliConfig();
   const agents = config.localAgents ?? [];
   if (flags.cwd !== undefined && typeof flags.cwd !== 'string') throw new Error('Expected a directory after --cwd');
-  const workingDir = fs.realpathSync(path.resolve(String(flags.cwd ?? '.')));
-  if (!fs.statSync(workingDir).isDirectory()) throw new Error('Expected a working directory');
+  const workingDir = existingWorkingDir(String(flags.cwd || '.'));
   const preset = flags.preset === undefined ? undefined : resolveDirectPreset(flags, warnings);
   const permission = preset?.permissionMode ?? flags.permission;
   if (

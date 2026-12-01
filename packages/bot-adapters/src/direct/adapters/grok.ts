@@ -13,12 +13,11 @@ export function grokRuntimeArgs(runtime?: DirectRuntimeOptions): string[] {
 const args: CliAdapter['args'] = (permission, session, _prompt, runtime) => {
   const perms = {
     'read-only': ['--sandbox', 'read-only', '--permission-mode', 'plan'],
-    'workspace-write': ['--sandbox', 'workspace', '--permission-mode', 'acceptEdits'],
-    'full-access': ['--permission-mode', 'bypassPermissions'],
+    'workspace-write': ['--no-plan', '--sandbox', 'workspace', '--permission-mode', 'acceptEdits'],
+    'full-access': ['--no-plan', '--permission-mode', 'bypassPermissions'],
   };
   return [
     '--output-format', 'streaming-messages-json',
-    '--no-plan',
     '--rules', attachmentInstructions,
     ...perms[permission],
     ...grokRuntimeArgs(runtime),

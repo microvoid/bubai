@@ -6,7 +6,7 @@ runner:
   browser: Chrome CDP
   command: bun tests/e2e/direct-preset-live.ts
   mode: live
-  captured: [exported-json, import-result, UI-screenshots, visible-response, native-metadata, result-checks]
+  captured: [exported-json, import-result, UI-screenshots, visible-response, native-metadata, native-tool-observation, writer-output, sanitized-service-logs, result-checks]
   replay: disabled
 environment:
   launchMode: isolatedLocalServices

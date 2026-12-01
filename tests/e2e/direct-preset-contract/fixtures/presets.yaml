@@ -8,7 +8,10 @@ records:
     values: {source: codex, version: 2, agent: LocalTest, cli: codex, permission: read-only, model: gpt-6.2-astra, effort: high, tier: default, lang: C, skills: [code-review, security-audit]}
   write:
     model: BotmuxExport
-    values: {source: codex-dev, version: 2, agent: LocalWriter, cli: codex, permission: workspace-write, model: gpt-6.2-astra, effort: high, tier: default, lang: C, skills: [code-review, security-audit], output: acceptance-output.txt}
+    values: {source: codex-dev, version: 2, agent: LocalWriter, cli: codex, permission: workspace-write, model: gpt-6.2-astra, effort: high, tier: default, lang: C, skills: [], cwd: writer-alias, output: acceptance-output.txt}
+  privateEnv:
+    model: LocalRuntimeConfig
+    values: {variable: PRESET_E2E_ENV_CHECK, parentMarker: host-control, configuredMarker: ok}
   legacy:
     model: BotmuxExport
     values: {source: codex, version: 1, agent: LocalLegacy, cli: codex, model: gpt-6.2-astra, permission: read-only}

@@ -41,7 +41,8 @@ async function clickTextButton(browser: CdpSession, selector: string, label: str
 }
 
 export async function createChannel(browser: CdpSession, name: string, onStep?: UiCheckpoint): Promise<string> {
-  await uiStep('open-create-channel', onStep, () => browser.clickElement('button[aria-label="New channel"]'));
+  await uiStep('open-new-options', onStep, () => browser.clickElement('button[aria-label="New options"]'));
+  await uiStep('open-create-channel', onStep, () => clickTextButton(browser, '[role="menuitem"]', 'New channel'));
   const input = 'input[placeholder="channel-name"]';
   await uiStep('fill-channel-name', onStep, async () => {
     await browser.clickElement(input);
@@ -66,7 +67,9 @@ export async function createChannel(browser: CdpSession, name: string, onStep?: 
 }
 
 export async function inspectAgentProfile(browser: CdpSession, agentName: string, onStep?: UiCheckpoint) {
-  await uiStep('open-agent-profile', onStep, () => clickTextButton(browser, 'button.navigation-item', agentName));
+  await uiStep('open-agent-directory', onStep, () => browser.clickElement('button[data-app="agents"]'));
+  await uiStep('open-agent-profile', onStep, () =>
+    browser.clickElement('main[aria-label="Agents"] button[aria-label=' + q(agentName) + ']'));
   let readError: unknown;
   try {
     return await uiStep('read-agent-profile', onStep, () => browser.waitFor(async () => {
@@ -91,6 +94,7 @@ export async function inspectAgentProfile(browser: CdpSession, agentName: string
       await uiStep('close-agent-profile', onStep, async () => {
         await browser.clickElement('button[aria-label="Close agent profile"]');
         await browser.waitFor(() => browser.eval('!document.querySelector(\'aside[aria-label="Agent details"]\')'));
+        await browser.clickElement('button[data-app="messages"]');
       });
     } catch (closeError) {
       if (readError) throw new AggregateError([readError, closeError], String(readError) + ' / ' + String(closeError));

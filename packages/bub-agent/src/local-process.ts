@@ -3,6 +3,21 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
+/** Resolve existing symlinks and preserve any missing suffix without creating it. */
+export function physicalPath(input: string): string {
+  // Bun and Node may fold ".." before following links. Resolve its parent first.
+  if (input.split(path.sep === '\\' ? /[\\/]/ : '/').includes('..')) {
+    input = path.join(physicalPath(path.dirname(input)), path.basename(input));
+  }
+  try {
+    return fs.realpathSync(input);
+  } catch (error) {
+    const parent = path.dirname(input);
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || parent === input) throw error;
+    return path.join(physicalPath(parent), path.basename(input));
+  }
+}
+
 export function findExecutable(bin: string): string | undefined {
   const names = process.platform === 'win32' && !path.extname(bin) ? [bin + '.exe', bin] : [bin];
   const dirs = path.isAbsolute(bin)

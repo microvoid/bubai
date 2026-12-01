@@ -93,9 +93,16 @@ describe('direct CLI adapter registry', () => {
     ).toEqual({ session: 'ses_1', error: 'boom' });
   });
 
-  test('grok uses headless streaming args with --no-plan and formats cancelled tool errors', () => {
+  test('grok keeps its read-only plan mode enabled', () => {
+    const args = createGrokAdapter().args('read-only');
+    expect(args).toEqual(expect.arrayContaining(['--sandbox', 'read-only', '--permission-mode', 'plan']));
+    expect(args).not.toContain('--no-plan');
+  });
+
+  test('grok uses headless streaming args with --no-plan in writable modes and formats cancelled tool errors', () => {
     const grok = createGrokAdapter();
     expect(grok.args('workspace-write', 's-1')).toContain('--no-plan');
+    expect(grok.args('full-access')).toContain('--no-plan');
     expect(grok.args('workspace-write', 's-1')).toContain('--resume');
     grok.parse({
       type: 'user',

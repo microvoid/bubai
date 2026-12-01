@@ -1466,6 +1466,7 @@ function Workspace() {
         ws.send(
           JSON.stringify({ type: 'presence.identify', payload: { userId: currentUserIdRef.current } }),
         );
+        for (const send of pendingSends.current.values()) void send.checkDelivery();
         // A snapshot fetched before connection (or before reconnection) may
         // have missed changes. Keep it visible while reconciling its full range.
         for (const entry of historyCache.values()) {
@@ -1814,7 +1815,9 @@ function Workspace() {
         setWsConnected(false);
         setReconnecting(true);
         stopHeartbeat();
-        for (const send of pendingSends.current.values()) void send.checkDelivery();
+        if (opened) {
+          for (const send of pendingSends.current.values()) void send.checkDelivery();
+        }
         if (timer) clearTimeout(timer);
         if (auth.authRequired && !opened) {
           // Browser WebSocket hides HTTP 401 on handshake failure; probe session via raw fetch
@@ -2713,7 +2716,7 @@ function Workspace() {
         const entry = outbox.get(id);
         if (!entry || pendingSends.current.has(id)) return;
         if (entry.status === 'queued') await startOutboxDelivery(entry, ws);
-        else if (entry.status === 'sending') await startOutboxDelivery(entry);
+        else if (entry.status === 'sending' || entry.status === 'unconfirmed') await startOutboxDelivery(entry);
       };
       const run = navigator.locks
         ? navigator.locks.request(`bubai-message-send:${outboxScope}:${id}`, { signal }, attempt)
@@ -2727,13 +2730,20 @@ function Workspace() {
     };
 
     for (const entry of outgoing) {
-      if (entry.status === 'queued' || entry.status === 'sending') schedule(entry.messageId);
+      if (
+        entry.status === 'queued' ||
+        entry.status === 'sending' ||
+        (entry.status === 'unconfirmed' && !autoRetriedOutboxIds.current.has(entry.messageId))
+      ) {
+        schedule(entry.messageId);
+      }
     }
   }, [currentUserId, outbox, outboxScope, outgoing, startOutboxDelivery, wsConnected]);
 
   const retryMessageDelivery = (messageId: string) => {
     const entry = outbox.get(messageId);
     if (!entry || (entry.status !== 'unconfirmed' && entry.status !== 'failed')) return;
+    autoRetriedOutboxIds.current.delete(messageId);
     pendingSends.current.get(messageId)?.finish();
     outbox.update(messageId, 'queued');
     wsReconnectRef.current?.();

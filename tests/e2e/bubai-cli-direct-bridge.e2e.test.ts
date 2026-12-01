@@ -44,6 +44,12 @@ if (message.includes('hang')) {
 } else {
   setTimeout(() => {
     fs.unlinkSync('busy');
+    if (message.includes('cancel-tool')) {
+      const cancelled = 'User cancelled the execution for tool \`Read\`.';
+      emit({type:'user',message:{content:[{type:'tool_result',tool_use_id:'x',is_error:true,content:cancelled}]}});
+      emit({type:'result',subtype:'error',result:'cancelled',is_error:true});
+      return;
+    }
     if (message.includes('fail-me')) { console.error('fixture failure'); process.exit(2); }
     emit(codex ? {type:'item.completed',item:{id:'x',type:'command_execution',command:'fixture',exit_code:0}}
       : {type:'user',message:{content:[{type:'tool_result',tool_use_id:'x'}]}});
@@ -66,8 +72,7 @@ for (const cli of ['codex', 'claude', 'grok']) {
       '--outfile=' + bundle,
     ]);
     const executable = path.join(dir, cli);
-    fs.writeFileSync(executable, cli === 'grok'
-      ? fs.readFileSync(path.join(import.meta.dir, 'fixtures/grok-acp.cjs')) : fixture, { mode: 0o700 });
+    fs.writeFileSync(executable, fixture, { mode: 0o700 });
     const port = 31000 + Math.floor(Math.random() * 10000);
     const serverUrl = `http://127.0.0.1:${port}`;
     const env = {
@@ -125,7 +130,6 @@ for (const cli of ['codex', 'claude', 'grok']) {
         75_000,
       );
       let userId = 'u-owner';
-      let peer: { id: string; token: string } | undefined;
       if (cli === 'grok') {
         const res = await registerTestUser(serverUrl, 'owner@example.test', 'Grok Owner', 'fixture-password-123',
           () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'));
@@ -139,22 +143,11 @@ for (const cli of ['codex', 'claude', 'grok']) {
         });
         expect(org.ok).toBe(true);
         const organizationId = (await org.json()).id;
-        const authPost = (route: string, token: string, body: object) => fetch(serverUrl + '/api/auth/organization/' + route, {
-          method: 'POST', headers: { ...headers, Authorization: 'Bearer ' + token }, body: JSON.stringify(body),
-        });
-        expect((await authPost('set-active', env.BUBAI_TOKEN, { organizationId })).ok).toBe(true);
-        const email = 'channel-peer@example.test';
-        const signedIn = await registerTestUser(serverUrl, email, 'Channel Peer', 'fixture-peer-password',
-          () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'));
-        expect(signedIn.ok).toBe(true);
-        peer = { id: (await signedIn.json()).user.id, token: signedIn.headers.get('set-auth-token')! };
-        const invitation = await authPost('invite-member', env.BUBAI_TOKEN, { organizationId, email, role: 'member' });
-        expect(invitation.ok).toBe(true);
-        expect((await authPost('accept-invitation', peer.token, { invitationId: (await invitation.json()).id })).ok).toBe(true);
-        expect((await authPost('set-active', peer.token, { organizationId })).ok).toBe(true);
+        expect((await fetch(serverUrl + '/api/auth/organization/set-active', {
+          method: 'POST', headers, body: JSON.stringify({ organizationId }),
+        })).ok).toBe(true);
       }
       const { channel } = await sdk.createChannel({ name: 'direct-room', userId });
-      if (peer) await sdk.upsertChannelMember(channel.id, { userId: peer.id });
       const start = ['--channel', channel.id, '--turn-timeout-ms', cli === 'grok' ? '6500' : '4000'];
       const preset = path.join(import.meta.dir, 'fixtures/codex-reviewer.botmux-preset.json');
       if (cli === 'codex') {
@@ -219,59 +212,22 @@ for (const cli of ['codex', 'claude', 'grok']) {
         expect(calls()[0].args).toContain('gpt-6.2-astra');
         expect(calls()[0].locale).toBe('C');
       }
+      const resumed = calls()[1];
+      expect(resumed.args).toContain('session-1');
+      expect(resumed.prompt).toContain('频道: direct-room (channel)');
+      expect(resumed.prompt).toContain('@LocalTest first');
+      expect(resumed.prompt.trimEnd().endsWith('\n@LocalTest second')).toBe(true);
       if (cli === 'grok') {
-        const first = calls()[0];
-        expect(first.prompt).toBe('@LocalTest first');
-        expect(first.args).toContain('stdio');
-        expect(first.rules).toContain('$BUBAI_OUTPUT_DIR');
-        expect(calls()[1].session).toBe('session-1');
-        const marker = path.join(dir, 'approved-executions');
-        const headers = { Authorization: 'Bearer ' + env.BUBAI_TOKEN };
-        for (const key of ['reject', 'allow_once']) {
-          const text = 'needs-approval-' + key;
-          send(text);
-          const ask = await until(async () => {
-            const payload = await (await fetch(serverUrl + '/api/asks/pending', { headers })).json();
-            return payload.asks?.find((entry: { permissionOwnerId?: string }) => entry.permissionOwnerId === userId);
-          }, 'permission card');
-          expect(ask.questions[0].question).toContain('printf approval-fixture');
-          expect(fs.existsSync(marker)).toBe(false);
-          if (key === 'allow_once') {
-            const peerHeaders = { Authorization: 'Bearer ' + peer!.token, 'Content-Type': 'application/json' };
-            const roster = await (await fetch(serverUrl + '/api/channels/' + channel.id + '/members', { headers: peerHeaders })).json();
-            expect(roster.members.some((member: { userId: string }) => member.userId === peer!.id)).toBe(true);
-            const pending = await fetch(serverUrl + '/api/asks/pending', { headers: peerHeaders });
-            expect(pending.ok).toBe(true);
-            const visible = await pending.json();
-            expect(visible.asks.map((a: { askId: string }) => a.askId)).not.toContain(ask.askId);
-            const spoofed = await fetch(serverUrl + '/api/asks/answer', {
-              method: 'POST', headers: peerHeaders,
-              body: JSON.stringify({ askId: ask.askId, larkAppId: ask.larkAppId,
-                by: userId, permissionOwnerId: userId, selections: [['allow_once']] }),
-            });
-            expect(spoofed.status).toBe(404);
-            expect(fs.existsSync(marker)).toBe(false);
-          }
-          await sdk.answerAsk({ askId: ask.askId, larkAppId: ask.larkAppId, selections: [[key]] });
-          const result = await card('permission outcome', m => m.id === ask.sessionId && m.card?.status !== 'running');
-          if (key === 'allow_once') {
-            expect(result.content).toBe('reply @LocalTest ' + text);
-            expect(fs.readFileSync(marker, 'utf8').trim()).toBe('@LocalTest ' + text);
-          } else {
-            expect(result.card?.status).toBe('failed');
-            expect(result.content).toContain('拒绝');
-            expect(fs.existsSync(marker)).toBe(false);
-          }
-        }
-        fs.writeFileSync(path.join(dir, 'expire-on-load'), '');
-      } else {
-        expect(calls()[1].args).toContain('session-1');
+        const args = calls()[0].args as string[];
+        expect(args[args.indexOf('--output-format') + 1]).toBe('streaming-messages-json');
+        expect(args[args.indexOf('--rules') + 1]).toContain('$BUBAI_OUTPUT_DIR');
+        expect(args[args.indexOf('--permission-mode') + 1]).toBe('acceptEdits');
+        send('cancel-tool');
+        await card('cancelled Grok tool', m => m.card?.status === 'failed' && m.content.includes('Grok 工具 Read 的执行已取消'));
       }
-      expect(calls()[1].prompt).toBe('@LocalTest second');
       send('expire');
       await card('recreated session', (m) => m.content === 'reply @LocalTest expire');
-      if (cli === 'grok') expect(calls().at(-1).session).toBeUndefined();
-      else expect(calls().at(-1).args).not.toContain('session-1');
+      expect(calls().at(-1).args).not.toContain('session-1');
       if (cli === 'codex') {
         const previous = await status();
         const updated = JSON.parse(fs.readFileSync(preset, 'utf8'));
@@ -314,10 +270,16 @@ for (const cli of ['codex', 'claude', 'grok']) {
       await reap();
       send('hang-crash');
       await until(async () => fs.existsSync(path.join(dir, 'descendant')), 'second child spawned');
+      const interrupted = (await sdk.bootstrap(userId)).activeWorkingTurns?.find(t => t.channelId === channel.id);
+      expect(interrupted).toBeDefined();
       process.kill((await status()).pid, 'SIGKILL');
       await reap();
       await bub('start', ...start);
-      await card('recovered card', (m) => m.card?.status === 'failed' && m.content.includes('重启'));
+      await until(async () => !(await sdk.bootstrap(userId)).activeWorkingTurns?.some(t => t.turnId === interrupted!.turnId),
+        'interrupted turn leaves the working state');
+      expect((await sdk.getChannelMessages(channel.id)).messages.some(m => m.id === interrupted!.turnId)).toBe(false);
+      send('after-restart');
+      await card('first reply after restart', m => m.card?.status === 'completed' && m.content === 'reply @LocalTest after-restart');
       await bub('stop');
       expect(await status()).toBeNull();
     } finally {

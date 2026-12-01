@@ -117,6 +117,7 @@ function MessageContent({
   tokenPillFg,
   onOpenChannel,
   onOpenAgentProfile,
+  onLongPress,
   onTableTouchChange,
 }: {
   content: string;
@@ -126,6 +127,7 @@ function MessageContent({
   tokenPillFg: string;
   onOpenChannel?: (channelId: string) => void;
   onOpenAgentProfile?: (agentId: string) => void;
+  onLongPress?: () => void;
   onTableTouchChange?: (active: boolean) => void;
 }) {
   const { participants, channels } = useBubai();
@@ -165,6 +167,7 @@ function MessageContent({
             <Text
               key={node.key}
               testID={`mention-pill-${targetId}`}
+              onLongPress={onLongPress}
               onPress={() => {
                 if (isAgentTarget && onOpenAgentProfile) {
                   void Haptics.selectionAsync().catch(() => {});
@@ -187,6 +190,7 @@ function MessageContent({
             <Text
               key={node.key}
               testID={`channel-pill-${targetChannelId}`}
+              onLongPress={onLongPress}
               onPress={() => {
                 if (onOpenChannel) {
                   void Haptics.selectionAsync().catch(() => {});
@@ -207,6 +211,7 @@ function MessageContent({
           <Text
             key={node.key}
             style={mdStyles.link}
+            onLongPress={onLongPress}
             onPress={() => {
               if (onLinkPress) {
                 onLinkPress(href);
@@ -218,7 +223,7 @@ function MessageContent({
         );
       },
     }),
-    [onOpenAgentProfile, onOpenChannel, onTableTouchChange, tokenPillBg, tokenPillFg],
+    [onLongPress, onOpenAgentProfile, onOpenChannel, onTableTouchChange, tokenPillBg, tokenPillFg],
   );
 
   return (
@@ -618,6 +623,7 @@ export function BuzzMessageBubble({
                           tokenPillFg={tokenPillFg}
                           onOpenChannel={onOpenChannel}
                           onOpenAgentProfile={onOpenAgentProfile}
+                          onLongPress={showActions}
                           onTableTouchChange={(active) => {
                             blockSwipeRef.current = active;
                           }}

@@ -4,6 +4,7 @@ import { BUZZ_MOTION } from '../services/motionSpec';
 
 export {
   BUZZ_MOTION,
+  computeSheetDismissDistance,
   mapSheetDragOffset,
   rubberBandDistance,
   shouldDismissSheet,

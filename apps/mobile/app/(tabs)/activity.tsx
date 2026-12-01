@@ -386,7 +386,7 @@ export default function ActivityScreen() {
           const next = pendingSoloRef.current;
           if (next) {
             pendingSoloRef.current = null;
-            requestAnimationFrame(() => setSolo(next));
+            setSolo(next);
           }
         }}
         backdropLabel="关闭提醒菜单"

@@ -76,6 +76,18 @@ export function mapSheetDragOffset(
 }
 
 /**
+ * Computes an adaptive drag-to-dismiss distance threshold so short sheets
+ * (e.g. 1-2 row pickers) can be dismissed comfortably without needing a full 96px drag.
+ */
+export function computeSheetDismissDistance(
+  sheetHeight?: number,
+  defaultThreshold: number = BUZZ_MOTION.sheet.dismissDistance,
+): number {
+  if (!sheetHeight || sheetHeight <= 0) return defaultThreshold;
+  return Math.min(defaultThreshold, Math.max(40, Math.round(sheetHeight * 0.32)));
+}
+
+/**
  * Determines whether a sheet drag release should dismiss the sheet.
  */
 export function shouldDismissSheet(

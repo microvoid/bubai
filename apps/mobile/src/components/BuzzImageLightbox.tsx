@@ -2,10 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
-  FlatList,
   Image,
   Modal,
-  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -15,6 +13,12 @@ import {
   type NativeSyntheticEvent,
   useWindowDimensions,
 } from 'react-native';
+import {
+  FlatList,
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BUZZ_EASING, BUZZ_MOTION, shouldDismissSheet, useReduceMotion } from '../theme/motion';
 
@@ -37,6 +41,8 @@ export function BuzzImageLightbox({
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
+  const reduceMotionRef = useRef(reduceMotion);
+  reduceMotionRef.current = reduceMotion;
 
   const resolvedItems = useMemo<ImageSourcePropType[]>(() => {
     if (items && items.length > 0) return items;
@@ -49,15 +55,26 @@ export function BuzzImageLightbox({
   const progress = useRef(new Animated.Value(0)).current;
   const dragY = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
+  const wasVisibleRef = useRef(false);
+  const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   const visible = resolvedItems.length > 0;
 
+  const clearFallback = useCallback(() => {
+    if (fallbackTimerRef.current) {
+      clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+  }, []);
+
   const animateIn = useCallback(() => {
+    clearFallback();
     closingRef.current = false;
     dragY.setValue(0);
-    if (reduceMotion) {
+    if (reduceMotionRef.current) {
+      progress.stopAnimation();
       progress.setValue(1);
       return;
     }
@@ -68,20 +85,36 @@ export function BuzzImageLightbox({
       duration: BUZZ_MOTION.lightbox.enterDurationMs,
       easing: BUZZ_EASING.sheetEnter,
       useNativeDriver: true,
-    }).start();
-  }, [dragY, progress, reduceMotion]);
+    }).start(({ finished }) => {
+      clearFallback();
+      if (finished && !closingRef.current) progress.setValue(1);
+    });
+    fallbackTimerRef.current = setTimeout(() => {
+      if (!closingRef.current) progress.setValue(1);
+    }, BUZZ_MOTION.lightbox.enterDurationMs + 90);
+  }, [clearFallback, dragY, progress]);
 
   const animateOut = useCallback(
     (notify: boolean, targetDragY = 0) => {
       if (closingRef.current) return;
       closingRef.current = true;
-      if (reduceMotion) {
+      clearFallback();
+      if (reduceMotionRef.current) {
+        progress.stopAnimation();
         progress.setValue(0);
         dragY.setValue(0);
         setCachedItems([]);
         if (notify) onCloseRef.current();
         return;
       }
+      let completed = false;
+      const done = () => {
+        if (completed) return;
+        completed = true;
+        clearFallback();
+        setCachedItems([]);
+        if (notify) onCloseRef.current();
+      };
       Animated.parallel([
         Animated.timing(progress, {
           toValue: 0,
@@ -95,39 +128,39 @@ export function BuzzImageLightbox({
           easing: BUZZ_EASING.sheetExit,
           useNativeDriver: true,
         }),
-      ]).start(() => {
-        setCachedItems([]);
-        if (notify) onCloseRef.current();
-      });
+      ]).start(done);
+      fallbackTimerRef.current = setTimeout(done, BUZZ_MOTION.lightbox.exitDurationMs + 90);
     },
-    [dragY, progress, reduceMotion],
+    [clearFallback, dragY, progress],
   );
 
   useEffect(() => {
-    if (resolvedItems.length > 0) {
+    if (visible && !wasVisibleRef.current) {
+      wasVisibleRef.current = true;
       setCachedItems(resolvedItems);
       setActiveIndex(Math.max(0, Math.min(initialIndex, resolvedItems.length - 1)));
       animateIn();
-    } else if (cachedItems.length > 0) {
+    } else if (!visible && wasVisibleRef.current) {
+      wasVisibleRef.current = false;
       animateOut(false);
     }
-  }, [resolvedItems, initialIndex, cachedItems.length, animateIn, animateOut]);
+  }, [visible, resolvedItems, initialIndex, animateIn, animateOut]);
 
-  const panResponder = useMemo(
+  useEffect(() => () => clearFallback(), [clearFallback]);
+
+  // Native RNGH vertical pan wins cleanly over the horizontal gallery FlatList.
+  const dismissPan = useMemo(
     () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_, g) =>
-          Math.abs(g.dy) > 10 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
-        onMoveShouldSetPanResponderCapture: (_, g) =>
-          Math.abs(g.dy) > 12 && Math.abs(g.dy) > Math.abs(g.dx) * 1.35,
-        onPanResponderMove: (_, g) => {
-          dragY.setValue(g.dy);
-        },
-        onPanResponderRelease: (_, g) => {
-          const absDy = Math.abs(g.dy);
-          const absVy = Math.abs(g.vy);
+      Gesture.Pan()
+        .runOnJS(true)
+        .activeOffsetY([-12, 12])
+        .failOffsetX([-18, 18])
+        .onUpdate(({ translationY }) => {
+          dragY.setValue(translationY);
+        })
+        .onEnd(({ translationY, velocityY }) => {
+          const absDy = Math.abs(translationY);
+          const absVy = Math.abs(velocityY) / 1000;
           if (
             shouldDismissSheet(
               absDy,
@@ -136,7 +169,7 @@ export function BuzzImageLightbox({
               BUZZ_MOTION.lightbox.dismissVelocity,
             )
           ) {
-            animateOut(true, g.dy >= 0 ? windowHeight * 0.55 : -windowHeight * 0.55);
+            animateOut(true, translationY >= 0 ? windowHeight * 0.55 : -windowHeight * 0.55);
           } else {
             Animated.spring(dragY, {
               toValue: 0,
@@ -144,15 +177,16 @@ export function BuzzImageLightbox({
               useNativeDriver: true,
             }).start();
           }
-        },
-        onPanResponderTerminate: () => {
-          Animated.spring(dragY, {
-            toValue: 0,
-            ...BUZZ_MOTION.sheet.springBack,
-            useNativeDriver: true,
-          }).start();
-        },
-      }),
+        })
+        .onFinalize((_, success) => {
+          if (!success && !closingRef.current) {
+            Animated.spring(dragY, {
+              toValue: 0,
+              ...BUZZ_MOTION.sheet.springBack,
+              useNativeDriver: true,
+            }).start();
+          }
+        }),
     [animateOut, dragY, windowHeight],
   );
 
@@ -190,80 +224,86 @@ export function BuzzImageLightbox({
       animationType="none"
       onRequestClose={() => animateOut(true)}
     >
-      <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        <Animated.View
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, styles.backdrop, { opacity: backdropOpacity }]}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="关闭图片预览"
-          style={StyleSheet.absoluteFill}
-          onPress={() => animateOut(true)}
-        />
-        {cachedItems.length > 1 && (
+      <GestureHandlerRootView style={styles.flexOne}>
+        <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
           <Animated.View
             pointerEvents="none"
-            testID="lightbox-counter"
-            style={[styles.counterPill, { top: insets.top + 14, opacity: progress }]}
-          >
-            <Text style={styles.counterText}>
-              {activeIndex + 1} / {cachedItems.length}
-            </Text>
-          </Animated.View>
-        )}
-        <Animated.View style={[styles.closeWrap, { top: insets.top + 12, opacity: progress }]}>
+            style={[StyleSheet.absoluteFill, styles.backdrop, { opacity: backdropOpacity }]}
+          />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="关闭"
+            accessibilityLabel="关闭图片预览"
+            style={StyleSheet.absoluteFill}
             onPress={() => animateOut(true)}
-            style={({ pressed }) => [styles.closeBtn, { opacity: pressed ? 0.65 : 1 }]}
-          >
-            <Ionicons name="close" size={22} color="#fff" />
-          </Pressable>
-        </Animated.View>
-        <Animated.View
-          {...panResponder.panHandlers}
-          style={[
-            styles.galleryWrap,
-            {
-              opacity: progress,
-              transform: [{ translateY: dragY }, { scale }],
-            },
-          ]}
-        >
-          {cachedItems.length === 1 ? (
-            <View style={[styles.slide, { width: windowWidth }]}>
-              <Image source={cachedItems[0]} style={styles.fullImage} resizeMode="contain" />
-            </View>
-          ) : (
-            <FlatList
-              data={cachedItems}
-              horizontal
-              pagingEnabled
-              showsHorizontalScrollIndicator={false}
-              initialScrollIndex={clampedInitial}
-              getItemLayout={(_, index) => ({
-                length: windowWidth,
-                offset: windowWidth * index,
-                index,
-              })}
-              onMomentumScrollEnd={handleMomentumScrollEnd}
-              keyExtractor={(_, idx) => String(idx)}
-              renderItem={({ item }) => (
-                <View style={[styles.slide, { width: windowWidth }]}>
-                  <Image source={item} style={styles.fullImage} resizeMode="contain" />
-                </View>
-              )}
-            />
+          />
+          {cachedItems.length > 1 && (
+            <Animated.View
+              pointerEvents="none"
+              testID="lightbox-counter"
+              style={[styles.counterPill, { top: insets.top + 14, opacity: progress }]}
+            >
+              <Text style={styles.counterText}>
+                {activeIndex + 1} / {cachedItems.length}
+              </Text>
+            </Animated.View>
           )}
-        </Animated.View>
-      </View>
+          <Animated.View style={[styles.closeWrap, { top: insets.top + 12, opacity: progress }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="关闭"
+              onPress={() => animateOut(true)}
+              style={({ pressed }) => [styles.closeBtn, { opacity: pressed ? 0.65 : 1 }]}
+            >
+              <Ionicons name="close" size={22} color="#fff" />
+            </Pressable>
+          </Animated.View>
+          <GestureDetector gesture={dismissPan}>
+            <Animated.View
+              style={[
+                styles.galleryWrap,
+                {
+                  opacity: progress,
+                  transform: [{ translateY: dragY }, { scale }],
+                },
+              ]}
+            >
+              {cachedItems.length === 1 ? (
+                <View style={[styles.slide, { width: windowWidth }]}>
+                  <Image source={cachedItems[0]} style={styles.fullImage} resizeMode="contain" />
+                </View>
+              ) : (
+                <FlatList
+                  data={cachedItems}
+                  horizontal
+                  pagingEnabled
+                  showsHorizontalScrollIndicator={false}
+                  initialScrollIndex={clampedInitial}
+                  getItemLayout={(_, index) => ({
+                    length: windowWidth,
+                    offset: windowWidth * index,
+                    index,
+                  })}
+                  onMomentumScrollEnd={handleMomentumScrollEnd}
+                  keyExtractor={(_, idx) => String(idx)}
+                  renderItem={({ item }) => (
+                    <View style={[styles.slide, { width: windowWidth }]}>
+                      <Image source={item} style={styles.fullImage} resizeMode="contain" />
+                    </View>
+                  )}
+                />
+              )}
+            </Animated.View>
+          </GestureDetector>
+        </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  flexOne: {
+    flex: 1,
+  },
   root: {
     flex: 1,
     alignItems: 'center',

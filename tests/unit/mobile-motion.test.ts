@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
   BUZZ_MOTION,
+  computeSheetDismissDistance,
   mapSheetDragOffset,
   rubberBandDistance,
   shouldDismissSheet,
@@ -52,5 +53,12 @@ describe('Buzz mobile shared motion spec', () => {
     expect(shouldDismissSheet(10, 1.2)).toBe(false);
     expect(shouldDismissSheet(96, 0)).toBe(true);
     expect(shouldDismissSheet(24, 0.85)).toBe(true);
+  });
+
+  it('scales dismiss threshold down for short sheets while capping at default', () => {
+    expect(computeSheetDismissDistance(undefined)).toBe(96);
+    expect(computeSheetDismissDistance(100)).toBe(40);
+    expect(computeSheetDismissDistance(160)).toBe(51);
+    expect(computeSheetDismissDistance(480)).toBe(96);
   });
 });

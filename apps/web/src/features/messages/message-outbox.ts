@@ -1,3 +1,4 @@
+import type { MessageMention } from '@buzz-botmux/chat-client';
 import type { UploadedAttachment } from './ProseMirrorComposer';
 
 export type OutboxStatus = 'queued' | 'sending' | 'unconfirmed' | 'failed';
@@ -10,6 +11,7 @@ export interface OutboxMessage {
   shareToChannel?: boolean;
   content: string;
   attachments: UploadedAttachment[];
+  mentions?: MessageMention[];
   createdAt: number;
   status: OutboxStatus;
   error?: string;

@@ -1,3 +1,5 @@
+import type { MessageMention } from './types';
+
 export interface MentionCandidate {
   id: string;
   name: string;
@@ -320,14 +322,20 @@ export function findMentionedNonMemberAgents<T extends MentionSourceParticipant>
   content: string,
   participants: readonly T[],
   channelMemberIds: ReadonlySet<string>,
+  selected: readonly MessageMention[] = [],
 ): T[] {
   if (!content || !content.includes('@')) return [];
-  const candidateAgents = participants.filter(
-    (p) => p.role === 'agent' && p.archived !== true && !channelMemberIds.has(p.id),
+  const candidates = participants.filter(
+    (p) => p.role === 'agent' && !p.archived && !channelMemberIds.has(p.id),
   );
-  if (candidateAgents.length === 0) return [];
-  const matchers = buildMentionMatchers(candidateAgents);
-  const mentionedIds = new Set(findMentionedParticipantIds(content, matchers));
-  if (mentionedIds.size === 0) return [];
-  return candidateAgents.filter((a) => mentionedIds.has(a.id));
+  const selectedIds = new Set(selected.filter(m => m.role !== 'human').map(m => m.id));
+  const labels = selected.map(m => m.name || participants.find(p => p.id === m.id)?.name)
+    .filter((name): name is string => Boolean(name)).sort((a, b) => b.length - a.length);
+  const plainText = labels.reduce((text, name) => {
+    const literal = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const end = ASCII_WORD_CHAR.test(name.slice(-1)) ? '(?![a-z0-9_])' : '';
+    return text.replace(new RegExp('(^|[^a-z0-9._+-])@' + literal + end, 'gi'), '$1 ');
+  }, content);
+  const plainIds = new Set(findMentionedParticipantIds(plainText, buildMentionMatchers(candidates)));
+  return candidates.filter(agent => selectedIds.has(agent.id) || plainIds.has(agent.id));
 }

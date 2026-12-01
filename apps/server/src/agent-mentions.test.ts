@@ -196,6 +196,24 @@ describe('agent-mentions', () => {
     expect(match('@Alpha Bot，请复核')).toEqual(['bot_alpha']);
   });
 
+  it('honors a selected agent ID while matching additional plain-text mentions at their full length', () => {
+    const selected = makeAgent('bot_selected', 'Alpha Bot Pro', { online: false });
+    const duplicate = makeAgent('bot_duplicate', 'Alpha Bot Pro');
+    const agents = [alpha, selected, duplicate, beta];
+    const match = (content: string, mentions?: { id: string; name?: string }[]) =>
+      selectAgentReplyTargets({
+        content, mentions, knownAgents: agents,
+        channelAgentIds: new Set(agents.map(agent => agent.id)), autoReplyBotIds: new Set(),
+        enforceChannelMembership: true,
+        findMentionedAgents: (text, candidates) =>
+          AgentDispatcher.prototype.findMentionedAgents(text, candidates),
+      }).targets.map(agent => agent.id);
+    expect(match('@Alpha Bot Pro and @Beta Bot', [{ id: selected.id }])).toEqual([selected.id, beta.id]);
+    expect(match('@Alpha Bot Pro')).toEqual([duplicate.id]);
+    expect(match('@Alpha Bot Pro and @Alpha Bot', [{ id: selected.id, name: selected.name }]))
+      .toEqual([selected.id, alpha.id]);
+  });
+
   it('dispatches agent-to-agent @mentions end-to-end and stops at hop limit', async () => {
     const port = await getFreePort();
     const baseUrl = `http://127.0.0.1:${port}`;

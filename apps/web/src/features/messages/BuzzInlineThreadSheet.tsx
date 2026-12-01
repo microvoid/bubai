@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { MessageMention } from '@buzz-botmux/chat-client';
 import { XIcon } from '../../design-system/icons/index';
 import { calendarDay, toUnixSeconds } from '../../shared/datetime';
 import { BuzzMessageRow } from './BuzzMessageRow';
@@ -45,6 +46,7 @@ export interface BuzzInlineThreadSheetProps {
     messageId: string,
     replyToId?: string,
     share?: boolean,
+    mentions?: MessageMention[],
   ) => Promise<boolean | void>;
   onClose: () => void;
 }
@@ -483,10 +485,10 @@ export function BuzzInlineThreadSheet({
                     }
                   : null
               }
-              onSend={(text, attachments, messageId) => {
+              onSend={(text, attachments, messageId, mentions) => {
                 followBottomRef.current = true;
                 userScrolledRef.current = false;
-                return onSendReply(text, attachments, messageId, replyTarget?.id, share);
+                return onSendReply(text, attachments, messageId, replyTarget?.id, share, mentions);
               }}
               isMessageAccepted={(id) => replies.some((row) =>
                 row.id === id && row.channelId === root.channelId && row.threadId === root.id &&

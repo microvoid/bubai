@@ -19,6 +19,7 @@ import type {
   InstanceInfo,
   MessageAttachment,
   MessageCardStatus,
+  MessageMention,
   MessageReminder,
   Participant,
   ProfileStatus,
@@ -67,6 +68,7 @@ export interface OutgoingChatMessage {
   replyToId?: string;
   shareToChannel?: boolean;
   attachments?: MessageAttachment[];
+  mentions?: MessageMention[];
 }
 
 export interface WsHandle {

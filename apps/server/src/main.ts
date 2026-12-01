@@ -90,6 +90,7 @@ import {
   mergeAgentMentionHop,
   parseMaxAgentMentionHops,
   selectAgentReplyTargets,
+  type StructuredMention,
 } from './agent-mentions';
 
 import { archiveExpiredChannels } from './temporary-channels';
@@ -1403,8 +1404,9 @@ async function applyMessageProgress(
 async function dispatchAgentTurnsForMessage(params: {
   channelRow: typeof channels.$inferSelect;
   saved: typeof messages.$inferSelect;
+  mentions?: readonly StructuredMention[];
 }) {
-  const { channelRow, saved } = params;
+  const { channelRow, saved, mentions } = params;
   const channelId = channelRow.id;
   const threadId = saved.threadId ?? undefined;
   const trimmed = saved.content.trim();
@@ -1436,6 +1438,7 @@ async function dispatchAgentTurnsForMessage(params: {
 
   const { targets, nextHop, hopLimitReached } = selectAgentReplyTargets({
     content: trimmed,
+    mentions,
     knownAgents,
     channelAgentIds,
     autoReplyBotIds,
@@ -5182,6 +5185,7 @@ Bun.serve<WsClientData>({
                 replyToId?: string;
                 shareToChannel?: boolean;
                 attachments?: MessageAttachment[];
+                mentions?: StructuredMention[];
               };
             };
 
@@ -5227,7 +5231,21 @@ Bun.serve<WsClientData>({
             threadId,
             replyToId,
             attachments,
+            mentions: rawMentions,
           } = event.payload;
+          const structuredMentions: StructuredMention[] | undefined = Array.isArray(rawMentions)
+            ? rawMentions
+                .filter(
+                  (item): item is StructuredMention =>
+                    Boolean(item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string' && (item as { id: string }).id.trim().length > 0),
+                )
+                .slice(0, 50)
+                .map((item) => ({
+                  id: item.id.trim(),
+                  ...(item.role === 'agent' || item.role === 'human' ? { role: item.role } : {}),
+                  ...(typeof item.name === 'string' && item.name.trim() ? { name: item.name.trim() } : {}),
+                }))
+            : undefined;
           const senderId = (ws.data.authenticated && ws.data.userId) || payloadSenderId;
           if (messageId !== undefined) {
             failSend = (message) => {
@@ -5351,7 +5369,7 @@ Bun.serve<WsClientData>({
             );
           }
 
-          await dispatchAgentTurnsForMessage({ channelRow, saved });
+          await dispatchAgentTurnsForMessage({ channelRow, saved, mentions: structuredMentions });
         }
       } catch (err) {
         console.error('[Server] WS message error:', err);

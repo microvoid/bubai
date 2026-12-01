@@ -13,6 +13,7 @@
  * - data-message-composer="" & dockRef for Buzz's inline ComposerSheet
  */
 import { bytesToHex } from '@noble/hashes/utils.js';
+import type { MessageMention } from '@buzz-botmux/chat-client';
 import { resolveAttachmentSource, UploadImage } from './upload-image';
 import {
   useCallback,
@@ -80,7 +81,7 @@ function createMessageId() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-const composerSchema = new Schema({
+export const composerSchema = new Schema({
   nodes: {
     doc: { content: 'block+' },
     paragraph: {
@@ -171,13 +172,17 @@ const composerSchema = new Schema({
       inline: true,
       group: 'inline',
       atom: true,
-      attrs: { id: { default: '' }, label: { default: '' } },
+      attrs: { id: { default: '' }, label: { default: '' }, role: { default: '' } },
+      leafText(node) {
+        return `@${node.attrs.label}`;
+      },
       toDOM(node) {
         return [
           'span',
           {
             class: 'spike-chip',
             'data-mention-id': node.attrs.id,
+            ...(node.attrs.role ? { 'data-mention-role': node.attrs.role } : {}),
           },
           `@${node.attrs.label}`,
         ];
@@ -190,6 +195,7 @@ const composerSchema = new Schema({
             return {
               id: el.getAttribute('data-mention-id') || '',
               label: (el.textContent || '').replace(/^@/, ''),
+              role: el.getAttribute('data-mention-role') || '',
             };
           },
         },
@@ -312,7 +318,30 @@ function serializeInline(block: PMNode): string {
   return out;
 }
 
-function serializeDoc(doc: PMNode): string {
+export function extractMentions(doc: PMNode): MessageMention[] {
+  const seen = new Set<string>();
+  const result: MessageMention[] = [];
+  doc.descendants((node) => {
+    if (node.type.name === 'mention') {
+      const id = String(node.attrs.id || '').trim();
+      const name = String(node.attrs.label || '').trim();
+      const rawRole = String(node.attrs.role || '').trim();
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        result.push({
+          id,
+          ...(rawRole === 'agent' || rawRole === 'human' ? { role: rawRole } : {}),
+          ...(name ? { name } : {}),
+        });
+      }
+      return false;
+    }
+    return true;
+  });
+  return result;
+}
+
+export function serializeDoc(doc: PMNode): string {
   const blocks: string[] = [];
   let orderedIndex = 0;
   doc.forEach((block) => {
@@ -539,7 +568,12 @@ export function ProseMirrorComposer({
   disabled?: boolean;
   candidates?: readonly MentionCandidate[];
   draftScope: string;
-  onSend: (text: string, attachments: UploadedAttachment[], messageId: string) => Promise<boolean | void>;
+  onSend: (
+    text: string,
+    attachments: UploadedAttachment[],
+    messageId: string,
+    mentions: MessageMention[],
+  ) => Promise<boolean | void>;
   isMessageAccepted: (messageId: string) => boolean;
   onDraftAccepted?: (draftCleared: boolean) => void;
   onTyping?: () => void;
@@ -679,6 +713,7 @@ export function ProseMirrorComposer({
     const mentionNode = schema.nodes.mention.create({
       id: candidate.id,
       label: candidate.name,
+      role: candidate.role || '',
     });
     const tr = view.state.tr.replaceWith(ms.from, ms.to, [
       mentionNode,
@@ -694,7 +729,7 @@ export function ProseMirrorComposer({
   useImperativeHandle(
     composerRef,
     () => ({
-      insertMention(candidate: Pick<MentionCandidate, 'id' | 'name'>) {
+      insertMention(candidate: Pick<MentionCandidate, 'id' | 'name'> & { role?: MentionCandidate['role'] }) {
         const view = viewRef.current;
         if (!view || stateRef.current.disabled) return;
         const schema = view.state.schema;
@@ -714,6 +749,7 @@ export function ProseMirrorComposer({
         const mentionNode = schema.nodes.mention.create({
           id: candidate.id,
           label: candidate.name,
+          role: candidate.role || '',
         });
         const { from, to } = view.state.selection;
         const tr = view.state.tr.replaceWith(from, to, [
@@ -791,7 +827,8 @@ export function ProseMirrorComposer({
     setSendError(null);
 
     try {
-      const sent = await onSend(text, files, attempt.messageId);
+      const mentions = extractMentions(doc);
+      const sent = await onSend(text, files, attempt.messageId, mentions);
       if (sent === false) {
         if (lastAttempt.current?.messageId === attempt.messageId) lastAttempt.current = null;
         const saved = readSavedDraft(scope);

@@ -337,7 +337,10 @@ export class AgentDispatcher {
         }
       }
 
-      for (const agent of bestAgents) {
+      const onlineBest = bestAgents.length > 1
+        ? bestAgents.filter((agent) => agent.online)
+        : bestAgents;
+      for (const agent of onlineBest.length > 0 ? onlineBest : bestAgents) {
         matchedIds.add(agent.id);
       }
     }

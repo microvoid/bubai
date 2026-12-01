@@ -105,6 +105,12 @@ export interface ReactionGroup {
   userIds: string[];
 }
 
+export interface MessageMention {
+  id: string;
+  role?: 'agent' | 'human';
+  name?: string;
+}
+
 export interface MessageAttachment {
   id: string;
   name: string;

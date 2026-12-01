@@ -225,6 +225,17 @@ describe('findMentionedNonMemberAgents', () => {
     expect(mentioned.map((a) => a.id)).toEqual(['agent-codex']);
   });
 
+  it('invites selected identities and additional typed mentions without inviting a same-name peer', () => {
+    const bot = PARTICIPANTS.find(p => p.id === 'agent-codex')!;
+    const duplicate = { ...bot, id: 'duplicate' };
+    const peers = [...PARTICIPANTS, duplicate];
+    const selected = [{ id: bot.id, role: bot.role, name: bot.name }];
+    expect(findMentionedNonMemberAgents('@' + bot.name + ' @Local Gemini 4 Neon', peers, new Set([bot.id]), selected)
+      .map(p => p.id)).toEqual(['agent-gemini']);
+    expect(findMentionedNonMemberAgents('@' + bot.name, peers, new Set(), [{ id: 'reader', role: 'human', name: bot.name }]))
+      .toEqual([]);
+  });
+
   it('ignores email addresses and already-joined agents', () => {
     const mentioned = findMentionedNonMemberAgents(
       'contact test@agent-codex.com and @Local Gemini 4 Neon',

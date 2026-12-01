@@ -46,8 +46,15 @@ export function mergeAgentMentionHop(
   return effectiveHop > 0 ? { agentMentionHop: effectiveHop } : null;
 }
 
+export interface StructuredMention {
+  id: string;
+  role?: 'agent' | 'human';
+  name?: string;
+}
+
 export interface SelectAgentReplyTargetsInput {
   content: string;
+  mentions?: readonly StructuredMention[];
   knownAgents: ResolvedAgent[];
   channelAgentIds: ReadonlySet<string>;
   autoReplyBotIds: ReadonlySet<string>;
@@ -64,6 +71,44 @@ export interface SelectAgentReplyTargetsResult {
   hopLimitReached: boolean;
 }
 
+function resolveMentionedAgents(
+  content: string,
+  candidates: ResolvedAgent[],
+  mentions: readonly StructuredMention[] | undefined,
+  findMentionedAgents: (content: string, agents: ResolvedAgent[]) => ResolvedAgent[],
+): ResolvedAgent[] {
+  if (!mentions?.length) {
+    return findMentionedAgents(content, candidates);
+  }
+  const explicitIds = new Set(
+    mentions
+      .filter((m) => (!m.role || m.role === 'agent') && typeof m.id === 'string' && m.id.trim().length > 0)
+      .map((m) => m.id.trim()),
+  );
+  const coveredNames = new Set(
+    mentions
+      .map((m) => m.name?.trim().toLowerCase())
+      .filter((n): n is string => Boolean(n)),
+  );
+  const byId = new Map<string, ResolvedAgent>();
+  for (const agent of candidates) {
+    if (!agent.archived && explicitIds.has(agent.id)) {
+      byId.set(agent.id, agent);
+      coveredNames.add(agent.name.trim().toLowerCase());
+    }
+  }
+  // Match against all candidates first. Otherwise a picked @Alpha Pro can
+  // incorrectly trigger @Alpha as a shorter match for the same text.
+  for (const agent of findMentionedAgents(content, candidates)) {
+    if (byId.has(agent.id)) continue;
+    const names = [agent.name, agent.defaultName, agent.id];
+    if (!names.some((name) => Boolean(name && coveredNames.has(name.trim().toLowerCase())))) {
+      byId.set(agent.id, agent);
+    }
+  }
+  return [...byId.values()];
+}
+
 /**
  * Resolve which agents should be dispatched in response to a message.
  * - Human messages trigger explicitly @-mentioned agents plus channel auto-reply agents.
@@ -75,6 +120,7 @@ export function selectAgentReplyTargets(
 ): SelectAgentReplyTargetsResult {
   const {
     content,
+    mentions,
     knownAgents,
     channelAgentIds,
     autoReplyBotIds,
@@ -99,7 +145,7 @@ export function selectAgentReplyTargets(
     }
 
     const eligibleAgents = membershipScoped.filter((agent) => agent.id !== senderAgentId);
-    const mentioned = findMentionedAgents(content, eligibleAgents);
+    const mentioned = resolveMentionedAgents(content, eligibleAgents, mentions, findMentionedAgents);
     return {
       targets: mentioned,
       nextHop: currentHop + 1,
@@ -107,7 +153,7 @@ export function selectAgentReplyTargets(
     };
   }
 
-  const mentioned = findMentionedAgents(content, membershipScoped);
+  const mentioned = resolveMentionedAgents(content, membershipScoped, mentions, findMentionedAgents);
   const targetMap = new Map<string, ResolvedAgent>();
   for (const agent of mentioned) {
     targetMap.set(agent.id, agent);

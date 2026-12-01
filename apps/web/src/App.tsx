@@ -1,4 +1,4 @@
-import { groupDmLabel, isPermissionAskFor, type ActiveWorkingTurn, type BotmuxPendingAsk } from '@buzz-botmux/chat-client';
+import { groupDmLabel, isPermissionAskFor, type ActiveWorkingTurn, type BotmuxPendingAsk, type MessageMention } from '@buzz-botmux/chat-client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityPanel } from './features/activity/ActivityPanel';
 import { useActivityFeed } from './features/activity/use-activity-feed';
@@ -313,7 +313,12 @@ function ConversationSurface({
   onOpenMedia: (attachments: readonly UploadedAttachment[], selectedId: string) => void;
   onOpenAgentProfile: (agentId: string) => void;
   onUploadFile: (file: File) => Promise<UploadedAttachment | null>;
-  onSendMessage: (content: string, attachments: UploadedAttachment[], messageId: string) => Promise<boolean | void>;
+  onSendMessage: (
+    content: string,
+    attachments: UploadedAttachment[],
+    messageId: string,
+    mentions?: MessageMention[],
+  ) => Promise<boolean | void>;
   onRetryDelivery: (messageId: string) => void;
   onSendThreadReply: (
     content: string,
@@ -321,6 +326,7 @@ function ConversationSurface({
     messageId: string,
     replyToId?: string,
     share?: boolean,
+    mentions?: MessageMention[],
   ) => Promise<boolean | void>;
   approvalActions?: (reply: Message) => React.ReactNode;
   onTyping?: () => void;
@@ -2512,7 +2518,7 @@ function Workspace() {
   };
 
   const startOutboxDelivery = useCallback((entry: OutboxMessage, ws?: WebSocket) => new Promise<void>((resolve) => {
-    const { messageId, channelId, threadId, replyToId, shareToChannel, content, attachments } = entry;
+    const { messageId, channelId, threadId, replyToId, shareToChannel, content, attachments, mentions } = entry;
     let receiptTimer: ReturnType<typeof setTimeout> | undefined;
     let lookupTimer: ReturnType<typeof setTimeout> | undefined;
     let recheckTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2608,6 +2614,7 @@ function Workspace() {
         payload: {
           messageId, channelId, senderId: currentUserId, content, threadId, replyToId, shareToChannel,
           attachments: attachments.length > 0 ? attachments : undefined,
+          mentions: mentions && mentions.length > 0 ? mentions : undefined,
         },
       }));
     } catch {
@@ -2681,6 +2688,7 @@ function Workspace() {
     content: string,
     attachments: UploadedAttachment[],
     messageId: string,
+    mentions?: MessageMention[],
     threadId?: string,
     replyToId?: string,
     share?: boolean,
@@ -2702,7 +2710,7 @@ function Workspace() {
         }
       }
 
-      const nonMemberAgents = findMentionedNonMemberAgents(content, participants, currentMemberIds);
+      const nonMemberAgents = findMentionedNonMemberAgents(content, participants, currentMemberIds, mentions);
       if (nonMemberAgents.length > 0) {
         setMentionInviteError(null);
         setMentionInvitePending(false);
@@ -2729,6 +2737,7 @@ function Workspace() {
       shareToChannel: share || undefined,
       content,
       attachments,
+      mentions: mentions && mentions.length > 0 ? mentions : undefined,
       createdAt: Date.now(),
     });
     wsReconnectRef.current?.();
@@ -2740,9 +2749,10 @@ function Workspace() {
     messageId: string,
     replyToId?: string,
     share?: boolean,
+    mentions?: MessageMention[],
   ): Promise<boolean | void> => {
     if (!activeThreadRootId) throw new Error('Open the thread to send this reply.');
-    return handleSendMessage(content, attachments, messageId, activeThreadRootId, replyToId, share);
+    return handleSendMessage(content, attachments, messageId, mentions, activeThreadRootId, replyToId, share);
   };
 
   const handleTogglePin = async (msg: Message) => {

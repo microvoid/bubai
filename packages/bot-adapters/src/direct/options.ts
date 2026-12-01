@@ -46,6 +46,7 @@ export function isDirectLocalEnvKey(key: string): boolean {
 
 const efforts: Partial<Record<CliId, readonly string[]>> = {
   codex: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  'codex-app': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
   grok: ['low', 'medium', 'high', 'xhigh'],
 };
@@ -55,7 +56,7 @@ export function directRuntimeValues(
   field: 'reasoningEffort' | 'serviceTier',
 ): readonly string[] {
   if (field === 'reasoningEffort') return efforts[cli] ?? [];
-  return cli === 'codex' ? ['default', 'priority', 'ultrafast'] : [];
+  return cli === 'codex' || cli === 'codex-app' ? ['default', 'priority', 'ultrafast'] : [];
 }
 
 export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions): void {
@@ -80,7 +81,7 @@ export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions
   if (runtime.reasoningEffort !== undefined && !choices.includes(runtime.reasoningEffort))
     throw new Error(`Expected ${cli} reasoning effort: ${choices.join(', ')}`);
   if (runtime.serviceTier !== undefined) {
-    if (cli !== 'codex') throw new Error(`Direct ${cli} does not support serviceTier`);
+    if (cli !== 'codex' && cli !== 'codex-app') throw new Error(`Direct ${cli} does not support serviceTier`);
     if (!directRuntimeValues(cli, 'serviceTier').includes(runtime.serviceTier))
       throw new Error('Expected Codex service tier: default, priority, ultrafast');
   }

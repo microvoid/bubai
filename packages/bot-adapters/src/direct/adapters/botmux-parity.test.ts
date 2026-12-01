@@ -114,6 +114,64 @@ rl.on('line', (line) => {
   );
 
   test(
+    'codex-app: forwards runtime model, reasoningEffort, and serviceTier on thread start/resume and turn start',
+    withTempDir(async (dir) => {
+      const codexBin = writeFakeBin(
+        dir,
+        'codex',
+        `
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
+let seen = {};
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { ok: true } });
+  if (msg.method === 'thread/start' || msg.method === 'thread/resume') {
+    seen.thread = {
+      method: msg.method,
+      model: msg.params.model,
+      serviceTier: msg.params.serviceTier,
+      effort: msg.params.config?.model_reasoning_effort,
+    };
+    return send({ id: msg.id, result: { thread: { id: msg.params.threadId || 'thr-rt' } } });
+  }
+  if (msg.method === 'turn/start') {
+    seen.turn = {
+      model: msg.params.model,
+      effort: msg.params.effort,
+      serviceTier: msg.params.serviceTier,
+    };
+    send({ id: msg.id, result: { turnId: 't-rt' } });
+    send({ method: 'item/completed', params: { item: { id: 'm-1', type: 'agentMessage', phase: 'final_answer', text: JSON.stringify(seen) } } });
+    send({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
+  }
+});
+`,
+      );
+
+      const agent = {
+        cliId: 'codex-app' as const,
+        executable: codexBin,
+        workingDir: dir,
+        permissionMode: 'full-access' as const,
+        runtime: { model: 'gpt-6-astra', reasoningEffort: 'ultra', serviceTier: 'priority' },
+      };
+
+      const started = await executeCli(agent, 'hi', undefined, AbortSignal.timeout(5000), () => {});
+      expect(JSON.parse(started.content)).toEqual({
+        thread: { method: 'thread/start', model: 'gpt-6-astra', serviceTier: 'priority', effort: 'ultra' },
+        turn: { model: 'gpt-6-astra', effort: 'ultra', serviceTier: 'priority' },
+      });
+
+      const resumed = await executeCli(agent, 'again', 'thr-rt', AbortSignal.timeout(5000), () => {});
+      expect(JSON.parse(resumed.content)).toEqual({
+        thread: { method: 'thread/resume', model: 'gpt-6-astra', serviceTier: 'priority', effort: 'ultra' },
+        turn: { model: 'gpt-6-astra', effort: 'ultra', serviceTier: 'priority' },
+      });
+    }),
+  );
+
+  test(
     'minimax (mcode acp): ignores pre-prompt load replay, drops pre-tool chatter, enforces permissionMode, and fails on non-end_turn stopReason',
     withTempDir(async (dir) => {
       const mcodeBin = writeFakeBin(

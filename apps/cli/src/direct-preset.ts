@@ -266,7 +266,9 @@ export function effectiveDirectSettings(agent: DirectCliAgentConfig) {
       model: agent.runtime?.model ?? 'CLI default',
       reasoningEffort: agent.runtime?.reasoningEffort ?? 'CLI default',
       serviceTier:
-        agent.cliId === 'codex' ? (agent.runtime?.serviceTier ?? 'CLI default') : 'unavailable',
+        agent.cliId === 'codex' || agent.cliId === 'codex-app'
+          ? (agent.runtime?.serviceTier ?? 'CLI default')
+          : 'unavailable',
       envKeys: Object.keys(agent.runtime?.env ?? {}),
     },
     cwd: agent.workingDir,

@@ -95,6 +95,16 @@ export const codexApp: CliAdapter = {
       }, 30_000);
       rpc.notify('initialized');
 
+      const runtime = agent.runtime;
+      const threadConfig: Record<string, unknown> = {
+        shell_environment_policy: { inherit: 'all' },
+        ...(runtime?.reasoningEffort ? { model_reasoning_effort: runtime.reasoningEffort } : {}),
+      };
+      const threadOverrides = {
+        ...(runtime?.model ? { model: runtime.model } : {}),
+        ...(runtime?.serviceTier ? { serviceTier: runtime.serviceTier } : {}),
+      };
+
       let threadId = session;
       if (threadId) {
         await rpc.request('thread/resume', {
@@ -102,14 +112,16 @@ export const codexApp: CliAdapter = {
           cwd: agent.workingDir,
           approvalPolicy: 'never',
           sandbox,
-          config: { shell_environment_policy: { inherit: 'all' } },
+          ...threadOverrides,
+          config: threadConfig,
         }, 30_000);
       } else {
         const started = await rpc.request('thread/start', {
           cwd: agent.workingDir,
           approvalPolicy: 'never',
           sandbox,
-          config: { shell_environment_policy: { inherit: 'all' } },
+          ...threadOverrides,
+          config: threadConfig,
         }, 30_000);
         threadId = started?.thread?.id || started?.threadId;
         if (!threadId) throw new Error('codex-app thread/start returned no threadId');
@@ -118,6 +130,9 @@ export const codexApp: CliAdapter = {
       await rpc.request('turn/start', {
         threadId,
         input: [{ type: 'text', text: prompt }],
+        ...(runtime?.model ? { model: runtime.model } : {}),
+        ...(runtime?.reasoningEffort ? { effort: runtime.reasoningEffort } : {}),
+        ...(runtime?.serviceTier ? { serviceTier: runtime.serviceTier } : {}),
       }, 30_000);
 
       await turnDone;

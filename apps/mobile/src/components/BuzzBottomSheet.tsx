@@ -3,7 +3,6 @@ import {
   Animated,
   KeyboardAvoidingView,
   Modal,
-  PanResponder,
   Platform,
   Pressable,
   StyleSheet,
@@ -15,6 +14,11 @@ import {
   type ViewStyle,
   useWindowDimensions,
 } from 'react-native';
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BUZZ_EASING,
@@ -107,7 +111,6 @@ export function BuzzBottomSheet({
   const dragY = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
   const wasVisibleRef = useRef(false);
-  const startedInHandleRef = useRef(false);
   const sheetHeightRef = useRef(0);
   const pendingDismissedRef = useRef(false);
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -146,13 +149,12 @@ export function BuzzBottomSheet({
         clearTimeout(fallbackTimerRef.current);
         fallbackTimerRef.current = null;
       }
-      startedInHandleRef.current = false;
       pendingDismissedRef.current = true;
       setMounted(false);
       if (notifyClose) onCloseRef.current();
       if (mode === 'modal' && Platform.OS === 'ios') {
         // Wait for UIKit Modal.onDismiss (with a safety fallback) before presenting another Modal.
-        dismissTimerRef.current = setTimeout(fireDismissedOnce, 180);
+        dismissTimerRef.current = setTimeout(fireDismissedOnce, 320);
       } else {
         fireDismissedOnce();
       }
@@ -164,7 +166,6 @@ export function BuzzBottomSheet({
     clearTimers();
     pendingDismissedRef.current = false;
     closingRef.current = false;
-    startedInHandleRef.current = false;
     dragY.setValue(0);
     if (reduceMotionRef.current) {
       progress.stopAnimation();
@@ -259,84 +260,110 @@ export function BuzzBottomSheet({
     animateOut(true);
   }, [animateOut]);
 
-  // Single unified PanResponder on the sheet surface avoids parent/child responder contention.
-  const panResponder = useMemo(
+  const handleDragEnd = useCallback(
+    (translationY: number, velocityY: number) => {
+      const dismissDistance = computeSheetDismissDistance(sheetHeightRef.current);
+      const vyPerMs = velocityY / 1000;
+      if (shouldDismissSheet(translationY, vyPerMs, dismissDistance)) {
+        if (reduceMotionRef.current) {
+          finishClose(true);
+          return;
+        }
+        closingRef.current = true;
+        clearTimers();
+        let completed = false;
+        const done = () => {
+          if (completed) return;
+          completed = true;
+          finishClose(true);
+        };
+        Animated.parallel([
+          Animated.timing(dragY, {
+            toValue: offscreenY,
+            duration: BUZZ_MOTION.sheet.exitDurationMs,
+            easing: BUZZ_EASING.sheetExit,
+            useNativeDriver: true,
+          }),
+          Animated.timing(progress, {
+            toValue: 0,
+            duration: BUZZ_MOTION.sheet.exitDurationMs,
+            easing: BUZZ_EASING.sheetExit,
+            useNativeDriver: true,
+          }),
+        ]).start(done);
+        fallbackTimerRef.current = setTimeout(done, BUZZ_MOTION.sheet.exitDurationMs + 90);
+      } else {
+        Animated.spring(dragY, {
+          toValue: 0,
+          ...BUZZ_MOTION.sheet.springBack,
+          useNativeDriver: true,
+        }).start();
+      }
+    },
+    [clearTimers, dragY, finishClose, offscreenY, progress],
+  );
+
+  // Native RNGH pan gesture on the drag handle/header zone (always active regardless of scroll).
+  const handlePan = useMemo(
     () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_, gesture) => {
-          if (!enableDrag) return false;
-          const fromHandle = startedInHandleRef.current;
-          if (!fromHandle) {
-            if (!dragAnywhere) return false;
-            if (scrollOffsetRef && scrollOffsetRef.current > 2) return false;
-          }
-          const minDy = fromHandle ? 6 : 8;
-          return gesture.dy > minDy && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.15;
-        },
-        onMoveShouldSetPanResponderCapture: (_, gesture) => {
-          if (!enableDrag) return false;
-          const fromHandle = startedInHandleRef.current;
-          if (!fromHandle) {
-            if (!dragAnywhere) return false;
-            if (scrollOffsetRef && scrollOffsetRef.current > 2) return false;
-          }
-          const minDy = fromHandle ? 6 : 10;
-          return gesture.dy > minDy && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.2;
-        },
-        onPanResponderMove: (_, gesture) => {
-          dragY.setValue(mapSheetDragOffset(gesture.dy));
-        },
-        onPanResponderRelease: (_, gesture) => {
-          startedInHandleRef.current = false;
-          const dismissDistance = computeSheetDismissDistance(sheetHeightRef.current);
-          if (shouldDismissSheet(gesture.dy, gesture.vy, dismissDistance)) {
-            if (reduceMotionRef.current) {
-              finishClose(true);
-              return;
-            }
-            closingRef.current = true;
-            clearTimers();
-            let completed = false;
-            const done = () => {
-              if (completed) return;
-              completed = true;
-              finishClose(true);
-            };
-            Animated.parallel([
-              Animated.timing(dragY, {
-                toValue: offscreenY,
-                duration: BUZZ_MOTION.sheet.exitDurationMs,
-                easing: BUZZ_EASING.sheetExit,
-                useNativeDriver: true,
-              }),
-              Animated.timing(progress, {
-                toValue: 0,
-                duration: BUZZ_MOTION.sheet.exitDurationMs,
-                easing: BUZZ_EASING.sheetExit,
-                useNativeDriver: true,
-              }),
-            ]).start(done);
-            fallbackTimerRef.current = setTimeout(done, BUZZ_MOTION.sheet.exitDurationMs + 90);
-          } else {
+      Gesture.Pan()
+        .enabled(enableDrag)
+        .runOnJS(true)
+        .activeOffsetY(6)
+        .failOffsetX([-20, 20])
+        .onUpdate(({ translationY }) => {
+          dragY.setValue(mapSheetDragOffset(translationY));
+        })
+        .onEnd(({ translationY, velocityY }) => {
+          handleDragEnd(translationY, velocityY);
+        })
+        .onFinalize((_, success) => {
+          if (!success && !closingRef.current) {
             Animated.spring(dragY, {
               toValue: 0,
               ...BUZZ_MOTION.sheet.springBack,
               useNativeDriver: true,
             }).start();
           }
-        },
-        onPanResponderTerminate: () => {
-          startedInHandleRef.current = false;
-          Animated.spring(dragY, {
-            toValue: 0,
-            ...BUZZ_MOTION.sheet.springBack,
-            useNativeDriver: true,
-          }).start();
-        },
-      }),
-    [clearTimers, dragAnywhere, dragY, enableDrag, finishClose, offscreenY, progress, scrollOffsetRef],
+        }),
+    [dragY, enableDrag, handleDragEnd],
+  );
+
+  // Native RNGH pan gesture on the body area (activates when scroll is at top).
+  const bodyPan = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(enableDrag && dragAnywhere)
+        .runOnJS(true)
+        .activeOffsetY(10)
+        .failOffsetX([-20, 20])
+        .onUpdate(({ translationY }) => {
+          if (scrollOffsetRef && scrollOffsetRef.current > 2) return;
+          dragY.setValue(mapSheetDragOffset(translationY));
+        })
+        .onEnd(({ translationY, velocityY }) => {
+          if (scrollOffsetRef && scrollOffsetRef.current > 2) {
+            dragY.setValue(0);
+            return;
+          }
+          handleDragEnd(translationY, velocityY);
+        })
+        .onFinalize((_, success) => {
+          if (!success && !closingRef.current) {
+            Animated.spring(dragY, {
+              toValue: 0,
+              ...BUZZ_MOTION.sheet.springBack,
+              useNativeDriver: true,
+            }).start();
+          }
+        }),
+    [dragAnywhere, dragY, enableDrag, handleDragEnd, scrollOffsetRef],
+  );
+
+  // Combine bodyPan with Native gesture so inner ScrollViews can scroll freely when offset > 0.
+  const bodyGesture = useMemo(
+    () => Gesture.Simultaneous(bodyPan, Gesture.Native()),
+    [bodyPan],
   );
 
   const handleSheetLayout = useCallback((event: LayoutChangeEvent) => {
@@ -361,9 +388,8 @@ export function BuzzBottomSheet({
   const sheetNode = (
     <Animated.View
       testID={testID}
-      accessibilityViewIsModal
+      accessibilityViewIsModal={visible}
       onLayout={handleSheetLayout}
-      {...(enableDrag ? panResponder.panHandlers : {})}
       style={[
         styles.sheet,
         {
@@ -377,22 +403,27 @@ export function BuzzBottomSheet({
       ]}
     >
       {(showHandle || header) && (
-        <View
-          onTouchStart={() => {
-            startedInHandleRef.current = true;
-          }}
-          style={styles.dragZone}
-        >
-          {showHandle && (
-            <View
-              testID="sheet-drag-handle"
-              style={[styles.handle, { backgroundColor: colors.onSurface }]}
-            />
-          )}
-          {header}
-        </View>
+        <GestureDetector gesture={handlePan}>
+          <View collapsable={false} style={styles.dragZone}>
+            {showHandle && (
+              <View
+                testID="sheet-drag-handle"
+                style={[styles.handle, { backgroundColor: colors.onSurface }]}
+              />
+            )}
+            {header}
+          </View>
+        </GestureDetector>
       )}
-      {children}
+      {enableDrag && dragAnywhere ? (
+        <GestureDetector gesture={bodyGesture}>
+          <View collapsable={false} style={styles.bodyWrap}>
+            {children}
+          </View>
+        </GestureDetector>
+      ) : (
+        children
+      )}
     </Animated.View>
   );
 
@@ -439,12 +470,15 @@ export function BuzzBottomSheet({
       onDismiss={fireDismissedOnce}
       onRequestClose={requestClose}
     >
-      {overlay}
+      <GestureHandlerRootView style={styles.flexOne}>{overlay}</GestureHandlerRootView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  flexOne: {
+    flex: 1,
+  },
   root: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -462,6 +496,9 @@ const styles = StyleSheet.create({
   dragZone: {
     paddingTop: 14,
     paddingBottom: 10,
+  },
+  bodyWrap: {
+    flexShrink: 1,
   },
   handle: {
     width: 38,

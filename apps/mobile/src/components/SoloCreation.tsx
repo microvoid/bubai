@@ -146,7 +146,7 @@ export function SoloCreation({ kind, close, openChat, seed }: {
   const available = Boolean(authToken && activeOrgId);
   return (
     <Modal visible animationType="slide" presentationStyle={personal ? 'fullScreen' : 'pageSheet'} onRequestClose={goBack}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }}>
+      <SafeAreaView accessibilityViewIsModal style={{ flex: 1, backgroundColor: colors.surface }}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.header}>
             <Pressable testID="solo-back" accessibilityRole="button" accessibilityLabel="返回" disabled={saving} onPress={goBack} style={styles.icon}>

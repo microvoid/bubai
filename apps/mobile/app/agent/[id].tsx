@@ -1,4 +1,4 @@
-import { CopyFeedbackProvider, useCopyFeedback } from '@/components/CopyFeedback';
+import { CopyFeedbackProvider, useCopyFeedback, useToast } from '@/components/CopyFeedback';
 import { Ionicons } from '@expo/vector-icons';
 import { buzzTypography } from '@buzz-botmux/design-tokens';
 import { useQuery } from '@tanstack/react-query';
@@ -6,7 +6,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   Pressable,
   StyleSheet,
@@ -50,6 +49,7 @@ function AgentProfileContent() {
   } = useBubai();
   const [opening, setOpening] = useState(false);
   const copy = useCopyFeedback();
+  const toast = useToast();
   const details = useQuery({
     queryKey: ['agent-profile', serverUrl, activeOrgId, currentUserId, id],
     queryFn: async () =>
@@ -75,7 +75,7 @@ function AgentProfileContent() {
         params: { id: result.channel.id },
       });
     } catch (err) {
-      Alert.alert('打开私聊失败', String(err));
+      toast(`打开私聊失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setOpening(false);
     }

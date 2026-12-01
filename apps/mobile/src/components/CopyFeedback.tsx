@@ -8,6 +8,7 @@ import { FullWindowOverlay } from 'react-native-screens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { islandFrame, toastContour, toastSurface } from '../services/islandGeometry';
+import { useReduceMotion } from '../theme/motion';
 
 const CopyContext = createContext<((value: string, message: string) => void) | null>(null);
 const ToastContext = createContext<((message: string) => void) | null>(null);
@@ -28,15 +29,13 @@ export function useToast() {
 export function CopyFeedbackProvider({ children }: { children: React.ReactNode }) {
   const [notice, setNotice] = useState<{ id: number; message: string } | null>(null);
   const serial = useRef(0);
-  const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
+  const reduceMotion = useReduceMotion();
   const [screenReader, setScreenReader] = useState(false);
   useEffect(() => {
     let active = true;
-    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
     const reader = AccessibilityInfo.addEventListener('screenReaderChanged', setScreenReader);
-    void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (active) setReduceMotion(value); });
     void AccessibilityInfo.isScreenReaderEnabled().then(value => { if (active) setScreenReader(value); });
-    return () => { active = false; motion.remove(); reader.remove(); };
+    return () => { active = false; reader.remove(); };
   }, []);
   const showToast = useCallback((message: string) => {
     setNotice({ id: ++serial.current, message });
@@ -48,7 +47,7 @@ export function CopyFeedbackProvider({ children }: { children: React.ReactNode }
     showToast(message);
   }, [showToast]);
   const dismiss = useCallback(() => setNotice(null), []);
-  const feedback = notice && reduceMotion !== null && (
+  const feedback = notice && (
     <CopyToast key={notice.id} message={notice.message} reduceMotion={reduceMotion} screenReader={screenReader} dismiss={dismiss} />
   );
   return (

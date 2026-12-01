@@ -1,0 +1,154 @@
+import { Ionicons } from '@expo/vector-icons';
+import { buzzTypography } from '@buzz-botmux/design-tokens';
+import React from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { useBuzzTheme } from '../theme/ThemeProvider';
+
+export interface BuzzPageModalProps {
+  visible: boolean;
+  onClose: () => void;
+  title: string;
+  surfaceColor?: string;
+  keyboardAvoiding?: boolean;
+  headerBorder?: boolean;
+  closePlacement?: 'left' | 'right';
+  leftAction?: React.ReactNode;
+  rightAction?: React.ReactNode;
+  safeAreaEdges?: Edge[];
+  children: React.ReactNode;
+}
+
+/**
+ * Unified pageSheet modal shell with consistent header bar, safe-area insets,
+ * and optional keyboard avoidance.
+ */
+export function BuzzPageModal({
+  visible,
+  onClose,
+  title,
+  surfaceColor,
+  keyboardAvoiding = false,
+  headerBorder = false,
+  closePlacement = 'left',
+  leftAction,
+  rightAction,
+  safeAreaEdges = ['top', 'bottom'],
+  children,
+}: BuzzPageModalProps) {
+  const { colors } = useBuzzTheme();
+
+  const closeButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="关闭"
+      onPress={onClose}
+      style={styles.barButton}
+    >
+      <Ionicons name="close" size={22} color={colors.onSurface} />
+    </Pressable>
+  );
+
+  const header =
+    closePlacement === 'right' ? (
+      <View
+        style={[
+          styles.header,
+          headerBorder && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.outline },
+        ]}
+      >
+        <Text
+          accessibilityRole="header"
+          numberOfLines={1}
+          style={[buzzTypography.titleSmall, { color: colors.onSurface, flex: 1, paddingLeft: 6 }]}
+        >
+          {title}
+        </Text>
+        {rightAction ?? closeButton}
+      </View>
+    ) : (
+      <View
+        style={[
+          styles.header,
+          headerBorder && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.outline },
+        ]}
+      >
+        {leftAction ?? closeButton}
+        <Text
+          accessibilityRole="header"
+          numberOfLines={1}
+          style={[styles.centerTitle, { color: colors.onSurface }]}
+        >
+          {title}
+        </Text>
+        {rightAction ?? <View style={styles.barButton} />}
+      </View>
+    );
+
+  const body = (
+    <>
+      {header}
+      {children}
+    </>
+  );
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={onClose}
+    >
+      <SafeAreaView
+        style={[styles.root, { backgroundColor: surfaceColor ?? colors.surface }]}
+        edges={safeAreaEdges}
+      >
+        {keyboardAvoiding ? (
+          <KeyboardAvoidingView
+            style={styles.root}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
+            {body}
+          </KeyboardAvoidingView>
+        ) : (
+          body
+        )}
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    minHeight: 52,
+    gap: 8,
+  },
+  centerTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  barButton: {
+    minWidth: 44,
+    minHeight: 44,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

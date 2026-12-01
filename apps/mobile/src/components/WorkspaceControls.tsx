@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Alert, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { mobileCommunityRoster } from '@/services/auth';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useToast } from '@/components/CopyFeedback';
 import { useBubai } from '@/store/BubaiProvider';
 import { useActivity } from '@/store/useActivity';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -81,6 +82,7 @@ export function WorkspaceHeader({
 }) {
   const router = useRouter();
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const {
     organizations,
     activeOrgId,
@@ -144,7 +146,9 @@ export function WorkspaceHeader({
                 selected: activeOrgId === org.id,
                 onPress: () => {
                   close();
-                  void switchOrganization(org.id).catch((e) => Alert.alert('切换失败', String(e)));
+                  void switchOrganization(org.id).catch((e) =>
+                    toast(`切换失败：${e instanceof Error ? e.message : String(e)}`),
+                  );
                 },
               })),
               {
@@ -171,7 +175,7 @@ export function WorkspaceHeader({
                         if (!openCommunity || !serverUrl) return go('/members');
                         close();
                         void Share.share({ message: serverUrl }).catch((e) =>
-                          Alert.alert('分享失败', String(e)),
+                          toast(`分享失败：${e instanceof Error ? e.message : String(e)}`),
                         );
                       },
                     },

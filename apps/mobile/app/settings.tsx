@@ -1,4 +1,4 @@
-import { useCopyFeedback } from '@/components/CopyFeedback';
+import { useCopyFeedback, useToast } from '@/components/CopyFeedback';
 import { buzzAccentChoices, buzzTypography } from '@buzz-botmux/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
@@ -131,6 +131,7 @@ export default function SettingsScreen() {
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const copy = useCopyFeedback();
+  const toast = useToast();
   const [communityName, setCommunityName] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const push = useQuery({
@@ -150,7 +151,7 @@ export default function SettingsScreen() {
     try {
       await action();
     } catch (err) {
-      Alert.alert(errorTitle, err instanceof Error ? err.message : String(err));
+      toast(`${errorTitle}：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }

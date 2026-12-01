@@ -8,7 +8,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -23,6 +22,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { BuzzBadge, BuzzSectionGroup } from '@/components/BuzzComponents';
+import { BuzzPageModal } from '@/components/BuzzPageModal';
+import { useToast } from '@/components/CopyFeedback';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
@@ -47,6 +48,7 @@ export default function AgentDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, accent } = useBuzzTheme();
+  const toast = useToast();
   const { client, currentUserId, channels, refreshBootstrap } = useBubai();
 
   const [agent, setAgent] = useState<AgentDetail | null>(null);
@@ -144,7 +146,7 @@ export default function AgentDetailScreen() {
       void refreshBootstrap();
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (err) {
-      Alert.alert('保存失败', err instanceof Error ? err.message : '操作失败');
+      toast(`保存失败：${err instanceof Error ? err.message : '操作失败'}`);
     } finally {
       setSaving(false);
     }
@@ -164,7 +166,7 @@ export default function AgentDetailScreen() {
       }
     };
     if (nextArchived) {
-      Alert.alert('Archive this agent?', '归档后会从常规列表折叠，会保留已有会话，随时可恢复。', [
+      Alert.alert('归档此智能体？', '归档后会从常规列表折叠，会保留已有会话，随时可恢复。', [
         { text: '取消', style: 'cancel' },
         { text: '归档', style: 'destructive', onPress: () => void run() },
       ]);
@@ -724,157 +726,148 @@ export default function AgentDetailScreen() {
       ) : null}
 
       {/* Edit Agent Modal */}
-      <Modal visible={editOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditOpen(false)}>
-        <View style={[styles.root, { backgroundColor: colors.surface, paddingTop: Platform.OS === 'android' ? insets.top : 8, paddingBottom: Math.max(insets.bottom, 12) }]}>
-          <View style={[styles.header, { borderBottomColor: colors.outline }]}>
-            <Pressable onPress={() => setEditOpen(false)} style={styles.iconBtn}>
-              <Text style={[buzzTypography.label, { color: colors.onSurfaceVariant }]}>取消</Text>
-            </Pressable>
-            <Text style={[buzzTypography.titleSmall, { color: colors.onSurface, flex: 1, textAlign: 'center' }]}>
-              编辑智能体
+      <BuzzPageModal
+        visible={editOpen}
+        onClose={() => setEditOpen(false)}
+        title="编辑智能体"
+        headerBorder
+        keyboardAvoiding
+        leftAction={
+          <Pressable onPress={() => setEditOpen(false)} style={styles.iconBtn}>
+            <Text style={[buzzTypography.label, { color: colors.onSurfaceVariant }]}>取消</Text>
+          </Pressable>
+        }
+        rightAction={
+          <Pressable disabled={saving} onPress={() => void handleSaveEdit()} style={styles.iconBtn}>
+            <Text style={[buzzTypography.label, { color: colors.tertiary }]}>
+              {saving ? '保存中…' : '保存'}
             </Text>
-            <Pressable disabled={saving} onPress={() => void handleSaveEdit()} style={styles.iconBtn}>
-              <Text style={[buzzTypography.label, { color: colors.tertiary }]}>
-                {saving ? '保存中…' : '保存'}
-              </Text>
-            </Pressable>
+          </Pressable>
+        }
+      >
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <View style={{ gap: 6 }}>
+            <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
+              显示名称
+            </Text>
+            <TextInput
+              value={editName}
+              onChangeText={setEditName}
+              style={[styles.input, buzzTypography.body, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline, color: colors.onSurface }]}
+            />
           </View>
-          <ScrollView contentContainerStyle={styles.scrollContent}>
-            <View style={{ gap: 6 }}>
-              <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                显示名称
-              </Text>
-              <TextInput
-                value={editName}
-                onChangeText={setEditName}
-                style={[styles.input, buzzTypography.body, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline, color: colors.onSurface }]}
-              />
-            </View>
-            <View style={{ gap: 6 }}>
-              <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                DESCRIPTION ({editDesc.length}/280)
-              </Text>
-              <TextInput
-                value={editDesc}
-                onChangeText={(t) => setEditDesc(t.slice(0, 280))}
-                style={[styles.input, buzzTypography.body, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline, color: colors.onSurface }]}
-              />
-            </View>
-            <View style={{ gap: 6 }}>
-              <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                头像链接
-              </Text>
-              <TextInput
-                value={editAvatar}
-                onChangeText={setEditAvatar}
-                autoCapitalize="none"
-                style={[styles.input, buzzTypography.body, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline, color: colors.onSurface }]}
-              />
-            </View>
-            <View style={{ gap: 6 }}>
-              <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                系统提示与指令
-              </Text>
-              <TextInput
-                value={editPrompt}
-                onChangeText={setEditPrompt}
-                multiline
-                textAlignVertical="top"
-                style={[styles.textarea, buzzTypography.bodySmall, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline, color: colors.onSurface }]}
-              />
-            </View>
-          </ScrollView>
-        </View>
-      </Modal>
+          <View style={{ gap: 6 }}>
+            <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
+              DESCRIPTION ({editDesc.length}/280)
+            </Text>
+            <TextInput
+              value={editDesc}
+              onChangeText={(t) => setEditDesc(t.slice(0, 280))}
+              style={[styles.input, buzzTypography.body, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline, color: colors.onSurface }]}
+            />
+          </View>
+          <View style={{ gap: 6 }}>
+            <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
+              头像链接
+            </Text>
+            <TextInput
+              value={editAvatar}
+              onChangeText={setEditAvatar}
+              autoCapitalize="none"
+              style={[styles.input, buzzTypography.body, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline, color: colors.onSurface }]}
+            />
+          </View>
+          <View style={{ gap: 6 }}>
+            <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
+              系统提示与指令
+            </Text>
+            <TextInput
+              value={editPrompt}
+              onChangeText={setEditPrompt}
+              multiline
+              textAlignVertical="top"
+              style={[styles.textarea, buzzTypography.bodySmall, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline, color: colors.onSurface }]}
+            />
+          </View>
+        </ScrollView>
+      </BuzzPageModal>
 
       {/* Full Instructions Modal */}
-      <Modal visible={instructionsOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setInstructionsOpen(false)}>
-        <View style={[styles.root, { backgroundColor: colors.surface, paddingTop: Platform.OS === 'android' ? insets.top : 8, paddingBottom: Math.max(insets.bottom, 12) }]}>
-          <View style={[styles.header, { borderBottomColor: colors.outline }]}>
-            <Text style={[buzzTypography.titleSmall, { color: colors.onSurface, flex: 1 }]}>
-              智能体指令
-            </Text>
-            <Pressable onPress={() => setInstructionsOpen(false)} style={styles.iconBtn}>
-              <Ionicons name="close" size={22} color={colors.onSurface} />
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={styles.scrollContent}>
-            <Text style={[buzzTypography.body, { color: colors.onSurface }]} selectable>
-              {agent?.systemPrompt || 'No instruction set.'}
-            </Text>
-          </ScrollView>
-        </View>
-      </Modal>
+      <BuzzPageModal
+        visible={instructionsOpen}
+        onClose={() => setInstructionsOpen(false)}
+        title="智能体指令"
+        closePlacement="right"
+        headerBorder
+      >
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <Text style={[buzzTypography.body, { color: colors.onSurface }]} selectable>
+            {agent?.systemPrompt || 'No instruction set.'}
+          </Text>
+        </ScrollView>
+      </BuzzPageModal>
 
       {/* Session History Modal */}
-      <Modal visible={Boolean(historyModal)} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setHistoryModal(null)}>
-        <View style={[styles.root, { backgroundColor: colors.surface, paddingTop: Platform.OS === 'android' ? insets.top : 8, paddingBottom: Math.max(insets.bottom, 12) }]}>
-          <View style={[styles.header, { borderBottomColor: colors.outline }]}>
-            <Text style={[buzzTypography.titleSmall, { color: colors.onSurface, flex: 1 }]} numberOfLines={1}>
-              Log · {historyModal?.sessionId.slice(0, 8)}
+      <BuzzPageModal
+        visible={Boolean(historyModal)}
+        onClose={() => setHistoryModal(null)}
+        title={`Log · ${historyModal?.sessionId.slice(0, 8) ?? ''}`}
+        closePlacement="right"
+        headerBorder
+      >
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          {historyModal?.loading ? (
+            <ActivityIndicator color={colors.onSurfaceVariant} />
+          ) : (
+            <Text
+              style={{
+                fontFamily: Platform.select({
+                  ios: 'Menlo',
+                  android: 'monospace',
+                  default: 'monospace',
+                }),
+                fontSize: 12,
+                color: colors.onSurface,
+              }}
+              selectable
+            >
+              {historyModal?.content || '暂无输出'}
             </Text>
-            <Pressable onPress={() => setHistoryModal(null)} style={styles.iconBtn}>
-              <Ionicons name="close" size={22} color={colors.onSurface} />
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={styles.scrollContent}>
-            {historyModal?.loading ? (
-              <ActivityIndicator color={colors.onSurfaceVariant} />
-            ) : (
-              <Text
-                style={{
-                  fontFamily: Platform.select({
-                    ios: 'Menlo',
-                    android: 'monospace',
-                    default: 'monospace',
-                  }),
-                  fontSize: 12,
-                  color: colors.onSurface,
-                }}
-                selectable
-              >
-                {historyModal?.content || '暂无输出'}
-              </Text>
-            )}
-          </ScrollView>
-        </View>
-      </Modal>
+          )}
+        </ScrollView>
+      </BuzzPageModal>
 
       {/* Add to Channel Modal */}
-      <Modal visible={addChannelOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAddChannelOpen(false)}>
-        <View style={[styles.root, { backgroundColor: colors.surface, paddingTop: Platform.OS === 'android' ? insets.top : 8, paddingBottom: Math.max(insets.bottom, 12) }]}>
-          <View style={[styles.header, { borderBottomColor: colors.outline }]}>
-            <Text style={[buzzTypography.titleSmall, { color: colors.onSurface, flex: 1 }]}>
-              添加到频道
-            </Text>
-            <Pressable onPress={() => setAddChannelOpen(false)} style={styles.iconBtn}>
-              <Ionicons name="close" size={22} color={colors.onSurface} />
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={styles.scrollContent}>
-            <BuzzSectionGroup>
-              {unjoinedChannels.map((ch, idx) => (
-                <TouchableOpacity
-                  key={ch.id}
-                  onPress={() => void handleAddToChannel(ch.id)}
-                  style={[
-                    styles.row,
-                    idx > 0 && {
-                      borderTopWidth: StyleSheet.hairlineWidth,
-                      borderTopColor: colors.outline,
-                    },
-                  ]}
-                >
-                  <Text style={[buzzTypography.titleSmall, { color: colors.onSurface, flex: 1 }]}>
-                    #{ch.name}
-                  </Text>
-                  <Ionicons name="add" size={20} color={colors.tertiary} />
-                </TouchableOpacity>
-              ))}
-            </BuzzSectionGroup>
-          </ScrollView>
-        </View>
-      </Modal>
+      <BuzzPageModal
+        visible={addChannelOpen}
+        onClose={() => setAddChannelOpen(false)}
+        title="添加到频道"
+        closePlacement="right"
+        headerBorder
+      >
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <BuzzSectionGroup>
+            {unjoinedChannels.map((ch, idx) => (
+              <TouchableOpacity
+                key={ch.id}
+                onPress={() => void handleAddToChannel(ch.id)}
+                style={[
+                  styles.row,
+                  idx > 0 && {
+                    borderTopWidth: StyleSheet.hairlineWidth,
+                    borderTopColor: colors.outline,
+                  },
+                ]}
+              >
+                <Text style={[buzzTypography.titleSmall, { color: colors.onSurface, flex: 1 }]}>
+                  #{ch.name}
+                </Text>
+                <Ionicons name="add" size={20} color={colors.tertiary} />
+              </TouchableOpacity>
+            ))}
+          </BuzzSectionGroup>
+        </ScrollView>
+      </BuzzPageModal>
     </View>
   );
 }

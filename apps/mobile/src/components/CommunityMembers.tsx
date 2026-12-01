@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { BuzzButton, BuzzInput } from '@/components/BuzzComponents';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
+import { useToast } from '@/components/CopyFeedback';
 import { displayLabel } from '@/services/displayLabels';
 import {
   mobileCancelInvitation,
@@ -29,6 +30,7 @@ export function CommunityMembers({
 }: { initiallyExpanded?: boolean } = {}) {
   const { serverUrl, authToken, currentUserId, activeOrgId, participants } = useBubai();
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const [selected, setSelected] = useState<string | null>(null);
   const [email, setEmail] = useState('');
@@ -51,7 +53,7 @@ export function CommunityMembers({
       setSelected(null);
       await roster.refetch();
     } catch (err) {
-      Alert.alert('成员管理失败', String(err));
+      toast(`成员管理失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }

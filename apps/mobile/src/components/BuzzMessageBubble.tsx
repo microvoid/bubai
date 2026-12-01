@@ -16,7 +16,6 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   useWindowDimensions,
   Linking,
-  Alert,
   Image,
   Pressable,
   StyleSheet,
@@ -29,6 +28,7 @@ import { useBuzzTheme } from '../theme/ThemeProvider';
 import { AgentProgressCard } from './AgentProgressCard';
 import Markdown, { type RenderRules } from 'react-native-markdown-display';
 import { BuzzAvatar } from './BuzzAvatar';
+import { useToast } from './CopyFeedback';
 
 function formatTime(ts: number): string {
   const d = new Date(ts);
@@ -131,6 +131,7 @@ function MessageContent({
   onTableTouchChange?: (active: boolean) => void;
 }) {
   const { participants, channels } = useBubai();
+  const toast = useToast();
   const processed = useMemo(
     () => preprocessInlineTokens(content, { participants, channels }),
     [content, participants, channels],
@@ -261,7 +262,7 @@ function MessageContent({
       }}
       onLinkPress={(url) => {
         if (/^https?:\/\//i.test(url)) {
-          void Linking.openURL(url).catch((error) => Alert.alert('打开失败', String(error)));
+          void Linking.openURL(url).catch((error) => toast(`打开失败：${error instanceof Error ? error.message : String(error)}`));
         }
         return false;
       }}
@@ -318,6 +319,7 @@ export function BuzzMessageBubble({
 }: BuzzMessageBubbleProps) {
   const { authToken, participants } = useBubai();
   const { colors, accent } = useBuzzTheme();
+  const toast = useToast();
   const { width } = useWindowDimensions();
   const [revealStackedTime, setRevealStackedTime] = useState(false);
   const blockSwipeRef = useRef(false);
@@ -391,7 +393,7 @@ export function BuzzMessageBubble({
         onOpenImage(fallbackAttachment);
       } else {
         void openAttachment(serverBaseUrl, fallbackAttachment, authToken).catch((error) =>
-          Alert.alert('打开失败', String(error)),
+          toast(`打开失败：${error instanceof Error ? error.message : String(error)}`),
         );
       }
     }
@@ -777,7 +779,7 @@ export function BuzzMessageBubble({
                 delayLongPress={260}
                 onPress={() =>
                   void openAttachment(serverBaseUrl, att, authToken).catch((error) =>
-                    Alert.alert('打开失败', String(error)),
+                    toast(`打开失败：${error instanceof Error ? error.message : String(error)}`),
                   )
                 }
                 style={({ pressed }) => [
@@ -809,7 +811,7 @@ export function BuzzMessageBubble({
               <Pressable
                 onPress={() =>
                   void openAttachment(serverBaseUrl, att, authToken).catch((error) =>
-                    Alert.alert('打开失败', String(error)),
+                    toast(`打开失败：${error instanceof Error ? error.message : String(error)}`),
                   )
                 }
                 key={att.id}

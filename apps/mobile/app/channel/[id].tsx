@@ -35,6 +35,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzComposer } from '@/components/BuzzComposer';
 import { BuzzImageLightbox } from '@/components/BuzzImageLightbox';
 import { BuzzMessageBubble, conversationPair, formatDayLabel, messagesStack } from '@/components/BuzzMessageBubble';
+import { useToast } from '@/components/CopyFeedback';
 import { MessageActionSheet } from '@/components/MessageActionSheet';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -51,6 +52,7 @@ export default function ChannelScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const {
     client,
     serverUrl, authToken, activeOrgId,
@@ -80,7 +82,7 @@ export default function ChannelScreen() {
       setConfirmed(membershipKey);
       await refreshBootstrap();
     } catch {
-      Alert.alert('加入频道失败', '请稍后重试。');
+      toast('加入频道失败，请稍后重试');
     } finally {
       setJoining(false);
     }
@@ -207,10 +209,10 @@ export default function ChannelScreen() {
   useFocusEffect(useCallback(() => {
     focused.current = true;
     if (!loaded.current || wsState === 'open') void loadInitial().catch(error => {
-      if (!snapshot().length && (error?.status !== 401 || !authToken)) Alert.alert('加载失败', String(error));
+      if (!snapshot().length && (error?.status !== 401 || !authToken)) toast(`加载失败：${error instanceof Error ? error.message : String(error)}`);
     });
     return () => { focused.current = false; };
-  }, [loadInitial, wsState, authToken, snapshot]));
+  }, [loadInitial, wsState, authToken, snapshot, toast]));
 
   // Live WS updates for this channel
   useEffect(() => {
@@ -277,7 +279,7 @@ export default function ChannelScreen() {
         prev.map((m) => (m.id === msg.id ? { ...m, pinned: !msg.pinned } : m)),
       );
     } catch (err) {
-      Alert.alert('置顶操作失败', err instanceof Error ? err.message : '操作失败');
+      toast(`置顶操作失败：${err instanceof Error ? err.message : '操作失败'}`);
     }
   };
 
@@ -293,7 +295,7 @@ export default function ChannelScreen() {
             await client.deleteMessage(msg.id);
             setMessages((prev) => prev.filter((m) => m.id !== msg.id));
           } catch (err) {
-            Alert.alert('删除失败', err instanceof Error ? err.message : '操作失败');
+            toast(`删除失败：${err instanceof Error ? err.message : '操作失败'}`);
           }
         },
       },

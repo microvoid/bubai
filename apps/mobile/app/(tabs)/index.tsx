@@ -1,9 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,6 +14,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { groupDmLabel, type Channel, type Participant } from '@buzz-botmux/chat-client';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { BuzzCountBadge } from '@/components/BuzzComponents';
+import { BuzzPageModal } from '@/components/BuzzPageModal';
+import { useToast } from '@/components/CopyFeedback';
 import { WorkspaceDock, WorkspaceHeader, type MessagesFilter } from '@/components/WorkspaceControls';
 import { channelDurations, CreationChoice } from '@/components/CreationChoice';
 import { SoloCreation } from '@/components/SoloCreation';
@@ -91,30 +89,11 @@ function HomeSection({
         </>
       )}
       {showAll && (
-        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
-          <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }}>
-            <View style={styles.formBar}>
-              <Pressable
-                accessibilityLabel="关闭"
-                accessibilityRole="button"
-                onPress={close}
-                style={styles.barButton}
-              >
-                <Ionicons name="close" size={22} color={colors.onSurface} />
-              </Pressable>
-              <Text
-                accessibilityRole="header"
-                style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600' }}
-              >
-                {title}
-              </Text>
-              <View style={{ width: 44 }} />
-            </View>
-            <ScrollView contentContainerStyle={styles.sections}>
-              {items.map((ch) => row(ch, close))}
-            </ScrollView>
-          </SafeAreaView>
-        </Modal>
+        <BuzzPageModal visible onClose={close} title={title}>
+          <ScrollView contentContainerStyle={styles.sections}>
+            {items.map((ch) => row(ch, close))}
+          </ScrollView>
+        </BuzzPageModal>
       )}
     </View>
   );
@@ -136,6 +115,7 @@ function WorkspaceMessages() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const {
     client,
     channels,
@@ -228,7 +208,7 @@ function WorkspaceMessages() {
       router.push({ pathname: '/channel/[id]', params: { id: channel.id } });
       void refreshBootstrap().catch(() => {});
     } catch (e) {
-      if (mounted.current) Alert.alert('无法打开会话', e instanceof Error ? e.message : String(e));
+      if (mounted.current) toast(`无法打开会话：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       busy.current = false;
       if (mounted.current) setCreating(false);
@@ -468,59 +448,44 @@ function WorkspaceMessages() {
         }} />
       )}
       {(form === 'channel' || form === 'dm') && (
-        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
-          <SafeAreaView
-            style={[styles.root, { backgroundColor: colors.surfaceContainer }]}
-            edges={['top', 'bottom']}
-          >
-            <KeyboardAvoidingView
-              style={styles.root}
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            >
-              <View style={styles.formBar}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="关闭"
-                  style={styles.barButton}
-                  onPress={close}
+        <BuzzPageModal
+          visible
+          onClose={close}
+          title={form === 'channel' ? '新建频道' : '新建私聊'}
+          surfaceColor={colors.surfaceContainer}
+          keyboardAvoiding
+          rightAction={
+            form === 'channel' ? (
+              <Pressable
+                testID="create-channel-submit"
+                accessibilityRole="button"
+                disabled={creating || !name.trim() || !client}
+                style={styles.barButton}
+                onPress={() =>
+                  client &&
+                  void openCreated(() =>
+                    client.createChannel({
+                      name: name.trim(),
+                      topic: topic.trim() || undefined,
+                      userId: currentUserId,
+                      visibility, ttlSeconds: channelType === 'temporary' ? duration : undefined,
+                    }),
+                  )
+                }
+              >
+                <Text
+                  style={{
+                    color: colors.onSurface,
+                    opacity: creating || !name.trim() || !client ? 0.4 : 1,
+                  }}
                 >
-                  <Ionicons name="close" size={22} color={colors.onSurface} />
-                </Pressable>
-                <Text style={{ fontSize: 16, fontWeight: '600', color: colors.onSurface }}>
-                  {form === 'channel' ? '新建频道' : '新建私聊'}
+                  创建
                 </Text>
-                {form === 'channel' ? (
-                  <Pressable
-                    testID="create-channel-submit"
-                    accessibilityRole="button"
-                    disabled={creating || !name.trim() || !client}
-                    style={styles.barButton}
-                    onPress={() =>
-                      client &&
-                      void openCreated(() =>
-                        client.createChannel({
-                          name: name.trim(),
-                          topic: topic.trim() || undefined,
-                          userId: currentUserId,
-                          visibility, ttlSeconds: channelType === 'temporary' ? duration : undefined,
-                        }),
-                      )
-                    }
-                  >
-                    <Text
-                      style={{
-                        color: colors.onSurface,
-                        opacity: creating || !name.trim() || !client ? 0.4 : 1,
-                      }}
-                    >
-                      创建
-                    </Text>
-                  </Pressable>
-                ) : (
-                  <View style={styles.barButton} />
-                )}
-              </View>
-              <ScrollView contentContainerStyle={styles.formBody} keyboardShouldPersistTaps="handled">
+              </Pressable>
+            ) : undefined
+          }
+        >
+          <ScrollView contentContainerStyle={styles.formBody} keyboardShouldPersistTaps="handled">
                 {form === 'channel' ? (
                   <>
                     <Text style={[styles.fieldLabel, { color: colors.onSurface }]}>名称</Text>
@@ -579,10 +544,8 @@ function WorkspaceMessages() {
                     )}
                   </>
                 )}
-              </ScrollView>
-            </KeyboardAvoidingView>
-          </SafeAreaView>
-        </Modal>
+          </ScrollView>
+        </BuzzPageModal>
       )}
     </SafeAreaView>
   );

@@ -2,10 +2,11 @@ import type { ProfileStatus } from '@buzz-botmux/chat-client';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { useBubai } from '@/store/BubaiProvider';
 import { BuzzBottomSheet, useSheetScrollOffset } from './BuzzBottomSheet';
+import { useToast } from './CopyFeedback';
 import { CreationChoice } from './CreationChoice';
 import { LocalDateTimeField } from './LocalDateTimeField';
 
@@ -34,6 +35,7 @@ export function ProfileStatusLabel({ status }: { status?: ProfileStatus }) {
 export function OwnProfileStatus({ participantStatus }: { participantStatus?: ProfileStatus }) {
   const { client, serverUrl, currentUserId, authToken } = useBubai();
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const [editor, setEditor] = useState<{ initial: ProfileStatus | null } | null>(null);
   const cache = useQueryClient();
   const queryKey = ['profile-status', serverUrl, currentUserId];
@@ -51,7 +53,7 @@ export function OwnProfileStatus({ participantStatus }: { participantStatus?: Pr
     <Pressable testID="profile-status" accessibilityRole="button" accessibilityLabel={active
       ? '设置状态，' + [active.emoji, active.text].filter(Boolean).join(' ') : '设置状态'} onPress={async () => {
         const result = await query.refetch();
-        if (result.error) Alert.alert('未能读取状态', '请稍后重试。');
+        if (result.error) toast('未能读取状态，请稍后重试');
         else setEditor({ initial: result.data?.status ?? null });
       }}
       style={[styles.statusButton, { backgroundColor: colors.surface }]}>

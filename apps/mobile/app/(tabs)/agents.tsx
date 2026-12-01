@@ -2,7 +2,6 @@ import { buzzTypography } from '@buzz-botmux/design-tokens';
 import { Stack, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
-  Alert,
   Image,
   Pressable,
   RefreshControl,
@@ -14,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
+import { useToast } from '@/components/CopyFeedback';
 import { RoundClose, useCloseProfileScreen } from '@/components/ProfileSurface';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -22,6 +22,7 @@ export default function AgentsScreen() {
   const router = useRouter();
   const close = useCloseProfileScreen();
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const { participants, refreshBootstrap } = useBubai();
   const { width, fontScale } = useWindowDimensions();
   const [showArchived, setShowArchived] = useState(false);
@@ -42,7 +43,7 @@ export default function AgentsScreen() {
     try {
       await refreshBootstrap();
     } catch (err) {
-      Alert.alert('无法刷新智能体', String(err));
+      toast(`无法刷新智能体：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setRefreshing(false);
     }

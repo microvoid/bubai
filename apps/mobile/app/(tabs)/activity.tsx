@@ -11,10 +11,11 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, useRouter } from 'expo-router';
 import React, { useRef, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzBadge, BuzzSectionGroup } from '@/components/BuzzComponents';
 import { BuzzBottomSheet } from '@/components/BuzzBottomSheet';
+import { useToast } from '@/components/CopyFeedback';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
@@ -43,6 +44,7 @@ export default function ActivityScreen() {
   const [menu, setMenu] = useState<'kind' | 'sender' | null>(null);
   const [anchor, setAnchor] = useState({ left: 16, top: 100 });
   const activity = useActivity(!unread);
+  const toast = useToast();
   const cache = useQueryClient();
   const scope = JSON.stringify([serverUrl, activeOrgId, currentUserId]);
   const [solo, setSolo] = useState<{ scope: string; id: string; text: string } | null>(null);
@@ -59,7 +61,7 @@ export default function ActivityScreen() {
       setTarget(null);
       await Promise.all([cache.invalidateQueries({ queryKey: ['activity', serverUrl, activeOrgId, currentUserId] }), refreshBootstrap()]);
     } catch (error) {
-      Alert.alert('更新已读状态失败', String(error));
+      toast(`更新已读状态失败：${error instanceof Error ? error.message : String(error)}`);
     } finally { setMarking(false); }
   }
   const reminders = useReminders(filter === 'reminders');
@@ -89,7 +91,7 @@ export default function ActivityScreen() {
       await answerAsk(ask, key);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (err) {
-      Alert.alert('提交失败', String(err));
+      toast(`提交失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusyAskId(null);
     }

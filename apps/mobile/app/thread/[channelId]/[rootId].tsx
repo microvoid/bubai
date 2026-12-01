@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzComposer } from '@/components/BuzzComposer';
 import { BuzzImageLightbox } from '@/components/BuzzImageLightbox';
 import { BuzzMessageBubble, formatDayLabel, conversationPair, messagesStack } from '@/components/BuzzMessageBubble';
+import { useToast } from '@/components/CopyFeedback';
 import { MessageActionSheet } from '@/components/MessageActionSheet';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -38,6 +39,7 @@ export default function ThreadScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const {
     channels,
     client,
@@ -89,9 +91,9 @@ export default function ThreadScreen() {
 
   useEffect(() => {
     if (!loaded.current || wsState === 'open') void loadThread().catch(error => {
-      if (!snapshot().length && (error?.status !== 401 || !authToken)) Alert.alert('加载失败', String(error));
+      if (!snapshot().length && (error?.status !== 401 || !authToken)) toast(`加载失败：${error instanceof Error ? error.message : String(error)}`);
     });
-  }, [loadThread, wsState, authToken, snapshot]);
+  }, [loadThread, wsState, authToken, snapshot, toast]);
 
   useEffect(() => {
     return subscribeWsEvents((event) => {
@@ -236,7 +238,7 @@ export default function ThreadScreen() {
         onEdit={startEdit}
         onDelete={msg => Alert.alert('删除消息？', undefined, [
           { text: '取消', style: 'cancel' },
-          { text: '删除', style: 'destructive', onPress: () => void client?.deleteMessage(msg.id).catch(error => Alert.alert('删除失败', String(error))) },
+          { text: '删除', style: 'destructive', onPress: () => void client?.deleteMessage(msg.id).catch(error => toast(`删除失败：${error instanceof Error ? error.message : String(error)}`)) },
         ])}
         onClose={() => setActionMessage(null)}
         onReact={(mid, emoji) => void handleToggleReaction(mid, emoji)}

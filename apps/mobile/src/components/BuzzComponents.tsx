@@ -1,6 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
 import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
-import * as Haptics from 'expo-haptics';
 import React from 'react';
 import { TextInput, type TextInputProps, type ButtonProps, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { useBuzzTheme } from '../theme/ThemeProvider';
@@ -68,47 +67,6 @@ export function BuzzCountBadge({ count }: { count: number }) {
   );
 }
 
-export function BuzzFilterPill({
-  label,
-  selected,
-  count,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  count?: number;
-  onPress: () => void;
-}) {
-  const { colors } = useBuzzTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{selected}}
-      onPress={() => {
-        void Haptics.selectionAsync();
-        onPress();
-      }}
-      style={({ pressed }) => [
-        styles.pill,
-        {
-          backgroundColor: selected ? colors.primary : colors.surfaceContainerLow,
-          opacity: pressed ? 0.8 : 1,
-        },
-      ]}
-    >
-      <Text
-        style={[
-          buzzTypography.filter,
-          { color: selected ? colors.onPrimary : colors.onSurfaceVariant },
-        ]}
-      >
-        {label}
-        {count !== undefined && count > 0 ? ` ${count}` : ''}
-      </Text>
-    </Pressable>
-  );
-}
-
 export function BuzzSectionGroup({
   title,
   collapsible = false,
@@ -146,41 +104,6 @@ export function BuzzSectionGroup({
   );
 }
 
-export function BuzzConnectionPill({
-  connected,
-  label,
-  onPress,
-}: {
-  connected: boolean;
-  label: string;
-  onPress?: () => void;
-}) {
-  const { colors } = useBuzzTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={!onPress}
-      style={[
-        styles.connPill,
-        {
-          backgroundColor: colors.surfaceContainerLow,
-          borderColor: colors.outline,
-        },
-      ]}
-    >
-      <View
-        style={{
-          width: 7,
-          height: 7,
-          borderRadius: 4,
-          backgroundColor: connected ? colors.success : colors.warning,
-        }}
-      />
-      <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   badge: {
     paddingHorizontal: 8,
@@ -196,14 +119,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pill: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    minHeight: 34,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: buzzRadii.pill,
-  },
   sectionWrap: {
     gap: 6,
   },
@@ -216,14 +131,5 @@ const styles = StyleSheet.create({
     borderRadius: buzzRadii.card,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
-  },
-  connPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: buzzRadii.pill,
-    borderWidth: StyleSheet.hairlineWidth,
   },
 });

@@ -2,13 +2,15 @@ import { isPermissionAskFor, type BotmuxPendingAsk } from '@buzz-botmux/chat-cli
 import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useToast } from '@/components/CopyFeedback';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
 export function ConversationAsks({ channelId, threadId }: { channelId: string; threadId?: string }) {
   const { asks, currentUserId, answerAsk } = useBubai();
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const visible = asks.filter(ask => isPermissionAskFor(ask, currentUserId, channelId, threadId));
   const firstLegacy = !threadId && asks.find(ask => !ask.permissionOwnerId);
@@ -21,7 +23,7 @@ export function ConversationAsks({ channelId, threadId }: { channelId: string; t
     try {
       await answerAsk(ask, key);
     } catch (error) {
-      Alert.alert('提交失败', error instanceof Error ? error.message : String(error));
+      toast(`提交失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setBusy(null);
     }

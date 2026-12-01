@@ -8,7 +8,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -20,6 +19,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { BuzzBadge } from '@/components/BuzzComponents';
+import { BuzzPageModal } from '@/components/BuzzPageModal';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
@@ -379,52 +379,43 @@ export default function TerminalScreen() {
       </View>
 
       {/* Session Switcher Modal */}
-      <Modal
+      <BuzzPageModal
         visible={switcherOpen}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setSwitcherOpen(false)}
+        onClose={() => setSwitcherOpen(false)}
+        title={`切换会话 (${siblingSessions.length})`}
+        closePlacement="right"
+        headerBorder
       >
-        <View style={[styles.root, { backgroundColor: colors.surface, paddingTop: Platform.OS === 'android' ? insets.top : 8 }]}>
-          <View style={[styles.header, { borderBottomColor: colors.outline }]}>
-            <Text style={[buzzTypography.titleSmall, { color: colors.onSurface, flex: 1 }]}>
-              Switch Session ({siblingSessions.length})
-            </Text>
-            <Pressable onPress={() => setSwitcherOpen(false)} style={styles.iconBtn}>
-              <Ionicons name="close" size={22} color={colors.onSurface} />
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={{ padding: buzzGrid.gutter, paddingBottom: Math.max(insets.bottom, 20), gap: 10 }}>
-            {siblingSessions.map((s) => {
-              const st = (s.state || s.status || 'active').toLowerCase();
-              return (
-                <TouchableOpacity
-                  key={s.sessionId}
-                  onPress={() => {
-                    setSessionId(s.sessionId);
-                    setShowHistory(false);
-                    setSwitcherOpen(false);
-                  }}
-                  style={[
-                    styles.switchRow,
-                    { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline },
-                  ]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
-                      {s.title || s.sessionId.slice(0, 8)}
-                    </Text>
-                    <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
-                      {s.sessionId}
-                    </Text>
-                  </View>
-                  <BuzzBadge label={displayLabel(st)} tone={st !== 'closed' ? 'success' : 'neutral'} />
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
-      </Modal>
+        <ScrollView contentContainerStyle={{ padding: buzzGrid.gutter, paddingBottom: 20, gap: 10 }}>
+          {siblingSessions.map((s) => {
+            const st = (s.state || s.status || 'active').toLowerCase();
+            return (
+              <TouchableOpacity
+                key={s.sessionId}
+                onPress={() => {
+                  setSessionId(s.sessionId);
+                  setShowHistory(false);
+                  setSwitcherOpen(false);
+                }}
+                style={[
+                  styles.switchRow,
+                  { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
+                    {s.title || s.sessionId.slice(0, 8)}
+                  </Text>
+                  <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
+                    {s.sessionId}
+                  </Text>
+                </View>
+                <BuzzBadge label={displayLabel(st)} tone={st !== 'closed' ? 'success' : 'neutral'} />
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </BuzzPageModal>
     </View>
   );
 }

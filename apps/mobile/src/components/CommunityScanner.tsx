@@ -3,11 +3,12 @@ import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, Animated, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
+  Animated, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { islandFrame } from '@/services/islandGeometry';
 import { scannerPortalTarget, scannerSpring } from '@/services/scannerPortal';
+import { useReduceMotion } from '@/theme/motion';
 
 export default function CommunityScanner({ progress, onRead, onBack }: {
   progress: Animated.Value;
@@ -15,7 +16,7 @@ export default function CommunityScanner({ progress, onRead, onBack }: {
   onBack: () => void;
 }) {
   const [permission, request] = useCameraPermissions();
-  const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
+  const reduceMotion = useReduceMotion();
   const [closing, setClosing] = useState(false);
   const handled = useRef(false);
   const { width, height } = useWindowDimensions();
@@ -28,25 +29,11 @@ export default function CommunityScanner({ progress, onRead, onBack }: {
   const usesIsland = origin !== null;
 
   useEffect(() => {
-    let active = true;
-    let changed = false;
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', value => {
-      changed = true;
-      setReduceMotion(value);
-    });
-    void AccessibilityInfo.isReduceMotionEnabled().then(value => {
-      if (active && !changed) setReduceMotion(value);
-    }).catch(() => { if (active && !changed) setReduceMotion(true); });
-    return () => { active = false; subscription.remove(); };
-  }, []);
-
-  useEffect(() => {
-    if (!usesIsland || reduceMotion === true) {
+    if (!usesIsland || reduceMotion) {
       progress.setValue(closing ? 0 : 1);
       if (closing) onBack();
       return;
     }
-    if (reduceMotion === null) return;
     const transition = Animated.spring(progress, {
       ...scannerSpring(closing), toValue: closing ? 0 : 1, useNativeDriver: false,
     });

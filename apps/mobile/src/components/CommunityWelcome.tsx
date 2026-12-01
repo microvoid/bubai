@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo,
   Animated,
   AppState,
   Easing,
@@ -16,6 +15,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReduceMotion } from '../theme/motion';
 import { BubaiLogo } from './BubaiLogo';
 import Svg, { Path } from 'react-native-svg';
 
@@ -25,20 +25,14 @@ const beeShape =
 
 function Bees() {
   const phase = useRef(new Animated.Value(0)).current;
-  const [reduceMotion, setReduceMotion] = useState(true);
+  const reduceMotion = useReduceMotion();
   const [active, setActive] = useState(AppState.currentState === 'active');
   const { width, height, fontScale } = useWindowDimensions();
   useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
-    const reduce = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged',
-      setReduceMotion,
-    );
     const state = AppState.addEventListener('change', (s) =>
       setActive(s === 'active'),
     );
     return () => {
-      reduce.remove();
       state.remove();
     };
   }, []);

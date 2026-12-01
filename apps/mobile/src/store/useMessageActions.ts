@@ -1,7 +1,8 @@
 import type { ChatMessage } from '@buzz-botmux/chat-client';
 import type { LocalMessage } from './localTimeline';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, type FlatList, type ViewToken } from 'react-native';
+import { type FlatList, type ViewToken } from 'react-native';
+import { useToast } from '../components/CopyFeedback';
 import { pickAttachments, removeStaged } from '../services/pickAttachments';
 import { useBubai } from './BubaiProvider';
 import { useDraft } from './useDraft';
@@ -16,6 +17,7 @@ export function useMessageActions(
 ) {
   const { client, serverUrl, activeOrgId, currentUserId, sendWsMessage } =
     useBubai();
+  const toast = useToast();
   const [draft, setDraft, draftKey] = useDraft(
     serverUrl,
     activeOrgId,
@@ -96,10 +98,7 @@ export function useMessageActions(
       await deliver(message.content, message.attachments, message.id, message.stagedAttachments);
       setDraft((current) => (current === message.content ? '' : current));
     } catch (error) {
-      Alert.alert(
-        '发送失败',
-        error instanceof Error ? error.message : String(error),
-      );
+      toast(`发送失败：${error instanceof Error ? error.message : String(error)}`);
     }
   }
   async function send() {
@@ -123,10 +122,7 @@ export function useMessageActions(
         setDraft((current) => (current.trim() === content ? '' : current));
       }
     } catch (error) {
-      Alert.alert(
-        activeEdit ? '编辑失败' : '发送失败',
-        error instanceof Error ? error.message : String(error),
-      );
+      toast(`${activeEdit ? '编辑失败' : '发送失败'}：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       sending.current = false;
     }
@@ -141,10 +137,7 @@ export function useMessageActions(
       await deliver(draft.trim(), undefined, undefined, attachments);
       setDraft((current) => (current === draft ? '' : current));
     } catch (error) {
-      Alert.alert(
-        '附件发送失败',
-        error instanceof Error ? error.message : String(error),
-      );
+      toast(`附件发送失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       picking.current = false;
       setUploading(false);
@@ -156,10 +149,7 @@ export function useMessageActions(
       const result = await client.toggleReaction(id, emoji, currentUserId);
       patch(result.messageId || id, { reactions: result.reactions ?? [] });
     } catch (error) {
-      Alert.alert(
-        '表情操作失败',
-        error instanceof Error ? error.message : String(error),
-      );
+      toast(`表情操作失败：${error instanceof Error ? error.message : String(error)}`);
     }
   }
   function startEdit(message: ChatMessage) {

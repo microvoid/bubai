@@ -4,11 +4,13 @@ import { Ionicons } from '@expo/vector-icons';
 import type { BubaiClient, Channel, Participant } from '@buzz-botmux/chat-client';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import { BuzzAvatar } from './BuzzAvatar';
+import { useToast } from './CopyFeedback';
 
 type Props = { client: BubaiClient; channel: Channel; participants: Participant[]; onOpen: (channel: Channel) => void };
 
 export function DmMemberPicker({ client, channel, participants, onOpen }: Props) {
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -30,7 +32,7 @@ export function DmMemberPicker({ client, channel, participants, onOpen }: Props)
         onOpen(result.channel);
       }
     } catch (error) {
-      Alert.alert('添加成员失败', error instanceof Error ? error.message : String(error));
+      toast(`添加成员失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       running.current = false;
       setBusy(false);

@@ -1,4 +1,4 @@
-import { useCopyFeedback } from './CopyFeedback';
+import { useCopyFeedback, useToast } from './CopyFeedback';
 import { Ionicons } from '@expo/vector-icons';
 import { buzzTypography } from '@buzz-botmux/design-tokens';
 import { groupDmLabel, type Channel, type ChannelMemberRow, type ChatMessage, type Participant } from '@buzz-botmux/chat-client';
@@ -152,6 +152,7 @@ export function ChannelSettings({
   const { client, currentUserId: userId, participants, sidebarGroups, refreshBootstrap } = useBubai();
   const { colors } = useBuzzTheme();
   const copy = useCopyFeedback();
+  const toast = useToast();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -186,7 +187,7 @@ export function ChannelSettings({
       await operation();
       after?.();
     } catch (error) {
-      Alert.alert('操作失败', error instanceof Error ? error.message : String(error));
+      toast(`操作失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       running.current = false;
       setBusy(false);

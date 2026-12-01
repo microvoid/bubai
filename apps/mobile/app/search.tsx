@@ -9,7 +9,6 @@ import storage from 'expo-sqlite/kv-store';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -21,6 +20,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
+import { useToast } from '@/components/CopyFeedback';
 import { searchDirectory } from '@/services/search-channels';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -63,6 +63,7 @@ function WorkspaceSearch({ scope }: { scope: string }) {
     error?: string;
   }>();
   const trimmed = query.trim();
+  const toast = useToast();
   const searchKey = JSON.stringify([scope, trimmed]);
   const historyKey = 'recentSearches:' + scope;
   const [history, setHistory] = useState<{ key: string; entries: string[] }>();
@@ -223,7 +224,7 @@ function WorkspaceSearch({ scope }: { scope: string }) {
           router.push({ pathname: '/channel/[id]', params: { id: channel.id } });
         }
       } catch (err) {
-        if (opening.current) Alert.alert('无法打开私聊', String(err));
+        if (opening.current) toast(`无法打开私聊：${err instanceof Error ? err.message : String(err)}`);
       } finally {
         opening.current = false;
       }

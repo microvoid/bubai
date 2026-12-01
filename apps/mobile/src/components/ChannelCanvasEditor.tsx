@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import type { BubaiClient, ChannelCanvas } from '@buzz-botmux/chat-client';
 import { useBuzzTheme } from '../theme/ThemeProvider';
+import { useToast } from './CopyFeedback';
 
 export function ChannelCanvasEditor({ client, channelId, userId }: { client: BubaiClient; channelId: string; userId: string }) {
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const [canvas, setCanvas] = useState<ChannelCanvas>();
   const [draft, setDraft] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -30,7 +32,7 @@ export function ChannelCanvasEditor({ client, channelId, userId }: { client: Bub
       setCanvas(await client.saveChannelCanvas(channelId, userId, content.trim(), canvas.revision));
       setDraft(null);
     } catch (err) {
-      Alert.alert('画布保存失败', err instanceof Error ? err.message : String(err));
+      toast(`画布保存失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       sending.current = false;
       setSaving(false);

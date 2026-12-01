@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ChannelMemberRow, ChatMessage } from '@buzz-botmux/chat-client';
 import { ChannelSettings } from '@/components/ChannelSettings';
+import { useToast } from '@/components/CopyFeedback';
 import { ConversationBack } from '@/components/ConversationHeader';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -12,6 +13,7 @@ export default function ChannelDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { client, channels, participants, currentUserId, subscribeWsEvents } = useBubai();
   const { colors } = useBuzzTheme();
+  const toast = useToast();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const channel = channels.find((item) => item.id === id);
@@ -52,13 +54,13 @@ export default function ChannelDetailsScreen() {
           if (mounted && !pinsUpdated) setPins(result.pins);
         }),
       ]).catch((error) => {
-        if (mounted) Alert.alert('加载频道详情失败', String(error));
+        if (mounted) toast(`加载频道详情失败：${error instanceof Error ? error.message : String(error)}`);
       });
       return () => {
         mounted = false;
         stop();
       };
-    }, [id, client, subscribeWsEvents]),
+    }, [id, client, subscribeWsEvents, toast]),
   );
   const close = () => {
     if (router.canGoBack()) router.back();

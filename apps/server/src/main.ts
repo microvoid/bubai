@@ -2244,8 +2244,15 @@ app.use('/api/*', async (c, next) => {
     if (!MESSAGE_ID_PATTERN.test(turnId)) return c.json({ error: 'Invalid turn' }, 400);
     const bot = await verifyBotRequest(auth, c.req.raw.headers, BUZZ_BOT_TOKEN, null, AUTH_REQUIRED);
     if (!bot.ok) return c.json({ error: 'Unauthorized' }, 401);
-    const turn = await findBotTurnMessage(turnId);
-    if (!turn?.senderAgentId || turn.card?.status !== 'running' ||
+    const activeTurn = activeWorkingTurns.get(turnId);
+    const turn = activeTurn
+      ? { channelId: activeTurn.channelId, senderAgentId: activeTurn.botId, running: true }
+      : await findBotTurnMessage(turnId).then((row) =>
+          row?.senderAgentId
+            ? { channelId: row.channelId, senderAgentId: row.senderAgentId, running: row.card?.status === 'running' }
+            : null,
+        );
+    if (!turn?.senderAgentId || !turn.running ||
         (bot.method === 'bot-key' && (bot.botUserId !== turn.senderAgentId ||
           !await isBotChannelMember(turn.channelId, turn.senderAgentId)))) {
       return c.json({ error: 'Forbidden' }, 403);

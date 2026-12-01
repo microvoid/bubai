@@ -112,7 +112,20 @@ test('async_push bot emits ephemeral working state without DB placeholders, push
     });
     expect(provisioned.apiKey).toBeTruthy();
 
+    const otherProvisioned = await owner.provisionAgent({
+      agentId: 'bot_async_push_other',
+      name: 'Other Async Bot',
+      adapterType: 'gateway',
+      capabilities: ['progress_steps', 'async_push'],
+      channelId: channel.id,
+      autoReply: false,
+      issueKey: true,
+      keyScope: 'bot',
+    });
+    expect(otherProvisioned.apiKey).toBeTruthy();
+
     const bot = new BubaiClient({ baseUrl, token: provisioned.apiKey });
+    const otherBot = new BubaiClient({ baseUrl, token: otherProvisioned.apiKey });
     const turns: BotTurnRequestedEvent[] = [];
     let gatewayReady = false;
     gateway = bot.connectBotGateway({
@@ -137,18 +150,32 @@ test('async_push bot emits ephemeral working state without DB placeholders, push
     });
     await until(() => (wsOpen ? true : undefined), 'human websocket open');
 
-    // 1. Send message -> server dispatches async_push turn WITHOUT creating a DB placeholder row
+    // 1. Send message with attachment -> server dispatches async_push turn WITHOUT creating a DB placeholder row
+    const inputForm = new FormData();
+    inputForm.set('file', new File(['async-reference'], 'reference.txt', { type: 'text/plain' }));
+    const reference = await owner.uploadFile(inputForm);
+
     await humanWs.sendMessage({
       messageId: crypto.randomUUID(),
       channelId: channel.id,
       senderId: userId,
       content: '@Async Bot hello async',
-      attachments: [],
+      attachments: [reference],
     } as any);
 
     const turn1 = await until(() => turns[0], 'first async_push turn');
     expect(turn1.outboundApi.asyncPush).toBe(true);
     await until(() => workingEvents.find((w) => w.turnId === turn1.turnId), 'agent.working event');
+
+    // Verify async_push bot can download trigger attachments and upload turn outputs, while other bots get 403
+    const ioSignal = AbortSignal.timeout(3000);
+    const downloaded = await bot.downloadTurnAttachment(turn1.turnId, turn1.triggerMessage.id, reference, ioSignal);
+    expect(await new Response(downloaded).text()).toBe('async-reference');
+    await expect(otherBot.downloadTurnAttachment(turn1.turnId, turn1.triggerMessage.id, reference, ioSignal)).rejects.toThrow('403');
+    const outputForm = new FormData();
+    outputForm.set('file', new File(['async-output'], 'output.txt', { type: 'text/plain' }));
+    const output = await bot.uploadFile(outputForm, { turnId: turn1.turnId, signal: ioSignal });
+    await expect(otherBot.uploadFile(outputForm, { turnId: turn1.turnId, signal: ioSignal })).rejects.toThrow('403');
 
     // Verify ZERO empty placeholder rows exist in DB messages!
     const duringMessages = (await owner.getChannelMessages(channel.id, userId)).messages;
@@ -174,11 +201,15 @@ test('async_push bot emits ephemeral working state without DB placeholders, push
     const completed = await bot.completeBotTurn(turn1.turnId, {
       status: 'completed',
       content: 'Async reply delivered cleanly!',
+      attachments: [output],
     });
     expect(completed.settled).toBe(true);
     expect(completed.message?.content).toBe('Async reply delivered cleanly!');
+    expect(completed.message?.attachments).toEqual([output]);
     await until(() => idleEvents.find((e) => e.turnId === turn1.turnId), 'agent.idle after complete');
     await until(() => createdMessages.find((m) => m.id === turn1.turnId), 'message.created on complete');
+    await expect(bot.downloadTurnAttachment(turn1.turnId, turn1.triggerMessage.id, reference, AbortSignal.timeout(3000))).rejects.toThrow('403');
+    await expect(bot.uploadFile(outputForm, { turnId: turn1.turnId, signal: AbortSignal.timeout(3000) })).rejects.toThrow('403');
 
     // Replay is idempotent and does not duplicate messages
     const replay = await bot.completeBotTurn(turn1.turnId, {

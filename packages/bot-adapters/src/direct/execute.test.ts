@@ -105,3 +105,46 @@ console.log(JSON.stringify({ type:'item.completed', item:{type:'agent_message',t
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('turnWorkerCommand executes each turn in a fresh child process and relays progress and results', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-turn-worker-'));
+  try {
+    const executable = path.join(dir, 'codex');
+    const turnEntry = path.join(dir, 'turn-entry.ts');
+    const executeModule = fileURLToPath(new URL('./execute.ts', import.meta.url));
+    fs.writeFileSync(
+      turnEntry,
+      `import { runDirectTurnWorker } from ${JSON.stringify(executeModule)};\nrunDirectTurnWorker();\n`,
+    );
+    fs.writeFileSync(
+      executable,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const prompt = fs.readFileSync(0, 'utf8');
+if (prompt === 'boom') { console.error('worker failed'); process.exit(2); }
+console.log(JSON.stringify({ type: 'thread.started', thread_id: 'turn-sess-1' }));
+console.log(JSON.stringify({ type: 'item.started', item: { id: 'c1', type: 'command_execution', command: 'echo hi' } }));
+console.log(JSON.stringify({ type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'ok:' + prompt } }));
+`,
+      { mode: 0o700 },
+    );
+    const agent = { cliId: 'codex', executable, workingDir: dir, permissionMode: 'read-only' } as const;
+    const steps: string[] = [];
+    const res = await executeCli(
+      agent,
+      'hello',
+      undefined,
+      AbortSignal.timeout(5000),
+      async (snapshot) => { steps.push(snapshot.steps[0].label); },
+      undefined,
+      { turnWorkerCommand: [turnEntry] },
+    );
+    expect(res).toEqual({ sessionId: 'turn-sess-1', content: 'ok:hello' });
+    expect(steps).toEqual(['echo hi']);
+    await expect(
+      executeCli(agent, 'boom', undefined, AbortSignal.timeout(5000), () => {}, undefined, { turnWorkerCommand: [turnEntry] }),
+    ).rejects.toThrow('worker failed');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

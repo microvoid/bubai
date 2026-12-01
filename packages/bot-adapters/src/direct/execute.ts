@@ -23,6 +23,133 @@ export function isMissingCliSession(_agent: CliAgent, error: unknown) {
     /(no conversation found with session id|(?:session|thread|rollout|conversation)[^\n]{0,100}(?:not found|does not exist)|no rollout found for thread)/i.test(error.message);
 }
 
+interface DirectTurnWorkerRequest {
+  agent: CliAgent;
+  prompt: string;
+  session?: string;
+  files?: CliFiles;
+  workerCommand?: readonly string[];
+}
+
+type DirectTurnWorkerMessage =
+  | { type: 'progress'; snapshot: Parameters<CliProgress>[0] }
+  | { type: 'result'; result: { content: string; sessionId?: string } }
+  | { type: 'error'; message: string };
+
+async function executeCliViaTurnWorker(
+  agent: CliAgent,
+  prompt: string,
+  session: string | undefined,
+  signal: AbortSignal,
+  progress: CliProgress,
+  files: CliFiles | undefined,
+  options: CliExecutionOptions,
+): Promise<{ content: string; sessionId?: string }> {
+  signal.throwIfAborted();
+  const child = spawn(process.execPath, [...options.turnWorkerCommand!], {
+    cwd: agent.workingDir,
+    env: process.env,
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+  });
+  let stderr = '';
+  child.stderr!.setEncoding('utf8').on('data', (data) => {
+    stderr = (stderr + data).slice(-4000);
+  });
+  const abort = () => {
+    if (child.connected) child.disconnect();
+  };
+  signal.addEventListener('abort', abort, { once: true });
+
+  return await new Promise<{ content: string; sessionId?: string }>((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', abort);
+      abort();
+      fn();
+    };
+    child.on('message', (msg: DirectTurnWorkerMessage) => {
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'progress') {
+        void Promise.resolve(progress(msg.snapshot)).catch(() => {});
+        return;
+      }
+      if (msg.type === 'result') {
+        finish(() => resolve(msg.result));
+        return;
+      }
+      if (msg.type === 'error') {
+        finish(() => reject(new Error(msg.message)));
+      }
+    });
+    child.once('error', (err) => finish(() => reject(err)));
+    child.once('exit', (code) => {
+      if (settled) return;
+      if (signal.aborted) {
+        finish(() => reject(signal.reason instanceof Error ? signal.reason : new Error('Aborted')));
+        return;
+      }
+      finish(() => reject(new Error(stderr.trim() || `Direct turn worker exited with code ${code}`)));
+    });
+    const payload: DirectTurnWorkerRequest = {
+      agent,
+      prompt,
+      session,
+      files,
+      workerCommand: options.workerCommand,
+    };
+    child.send(payload, (err) => {
+      if (err) finish(() => reject(err));
+    });
+  });
+}
+
+export function runDirectTurnWorker() {
+  if (!process.connected || !process.send) {
+    throw new Error('Invalid internal Direct turn worker');
+  }
+  const controller = new AbortController();
+  const abort = () => controller.abort(new Error('Aborted'));
+  process.once('disconnect', abort);
+  process.once('SIGTERM', abort);
+
+  const send = (msg: DirectTurnWorkerMessage) =>
+    new Promise<void>((resolve) => {
+      if (!process.connected || !process.send) {
+        resolve();
+        return;
+      }
+      process.send(msg, () => resolve());
+    });
+
+  process.once('message', (raw: unknown) => {
+    const req = raw as DirectTurnWorkerRequest | null;
+    if (!req || typeof req !== 'object' || !req.agent || typeof req.prompt !== 'string') {
+      void send({ type: 'error', message: 'Invalid Direct turn request' }).finally(() => process.exit(1));
+      return;
+    }
+    void executeCli(
+      req.agent,
+      req.prompt,
+      req.session,
+      controller.signal,
+      (snapshot) => send({ type: 'progress', snapshot }),
+      req.files,
+      { workerCommand: req.workerCommand },
+    )
+      .then(async (result) => {
+        await send({ type: 'result', result });
+        process.exit(0);
+      })
+      .catch(async (err) => {
+        const message = err instanceof Error ? err.message : String(err);
+        await send({ type: 'error', message });
+        process.exit(1);
+      });
+  });
+}
+
 export async function executeCli(
   agent: CliAgent,
   prompt: string,
@@ -32,6 +159,9 @@ export async function executeCli(
   files?: CliFiles,
   options: CliExecutionOptions = {},
 ) {
+  if (options.turnWorkerCommand?.length) {
+    return executeCliViaTurnWorker(agent, prompt, session, signal, progress, files, options);
+  }
   signal.throwIfAborted();
   validateDirectRuntime(agent.cliId, agent.runtime);
   const adapter = createCliAdapter(agent.cliId);

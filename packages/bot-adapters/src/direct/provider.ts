@@ -18,7 +18,7 @@ export interface DirectCliAgentConfig extends CliAgent {
   name: string;
 }
 
-export type DirectBridgeOptions = GatewayOptions & Pick<CliExecutionOptions, 'workerCommand'>;
+export type DirectBridgeOptions = GatewayOptions & Pick<CliExecutionOptions, 'workerCommand' | 'turnWorkerCommand'>;
 
 function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
   const defaultDesc = agent.hydration
@@ -147,6 +147,7 @@ export async function startDirectBridge(
         const invoke = (id?: string) =>
           executeCli(agent, buildDirectTurnPrompt({ ...event, systemPrompt: instructions }, agent.cliId, Boolean(id), files?.inputs), id, signal, progress, files, {
             workerCommand: options.workerCommand,
+            turnWorkerCommand: options.turnWorkerCommand,
           });
         const reply = await invoke(session).catch((err) => {
           if (!session || !isMissingCliSession(agent, err)) throw err;

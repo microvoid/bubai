@@ -48,6 +48,8 @@ export type CliProgress = (snapshot: AgentProgressSnapshot) => void | Promise<vo
 export interface CliExecutionOptions {
   /** Arguments after process.execPath for a host that bundles its own worker entry. */
   workerCommand?: readonly string[];
+  /** Arguments after process.execPath to execute each turn in a fresh child process from disk. */
+  turnWorkerCommand?: readonly string[];
 }
 
 export interface StreamEvent {

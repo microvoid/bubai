@@ -141,7 +141,13 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     return { message: this.messageMapper.formatMessageRow(row, 0, reactions) };
   }
 
-  async editMessage(messageId: string, userId: string, orgId: string | null, rawContent?: string) {
+  async editMessage(
+    messageId: string,
+    userId: string,
+    orgId: string | null,
+    rawContent?: string,
+    rawMentions?: StructuredMentionPayload[],
+  ) {
     const content = rawContent?.trim();
     if (!content) throw new BadRequestException('Content required');
 
@@ -162,9 +168,19 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
       throw new ForbiddenException('Only the message author can edit this message');
     }
 
+    const nextAdapterMeta = this.messageMapper.resolveEditedAdapterMeta(
+      existing.adapterMeta,
+      content,
+      rawMentions,
+    );
+
     const [updated] = await this.db
       .update(messages)
-      .set({ content, updatedAt: new Date() })
+      .set({
+        content,
+        ...(nextAdapterMeta !== undefined ? { adapterMeta: nextAdapterMeta } : {}),
+        updatedAt: new Date(),
+      })
       .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)))
       .returning();
     if (!updated) throw new NotFoundException('Message not found');
@@ -251,24 +267,10 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
           }
         : undefined;
 
-    const structuredMentions: StructuredMentionPayload[] | undefined = Array.isArray(rawMentions)
-      ? rawMentions
-          .filter(
-            (item): item is StructuredMentionPayload =>
-              Boolean(
-                item &&
-                  typeof item === 'object' &&
-                  typeof (item as { id?: unknown }).id === 'string' &&
-                  (item as { id: string }).id.trim().length > 0,
-              ),
-          )
-          .slice(0, 50)
-          .map((item) => ({
-            id: item.id.trim(),
-            ...(item.role === 'agent' || item.role === 'human' ? { role: item.role } : {}),
-            ...(typeof item.name === 'string' && item.name.trim() ? { name: item.name.trim() } : {}),
-          }))
-      : undefined;
+    const structuredMentions: StructuredMentionPayload[] | undefined =
+      rawMentions !== undefined
+        ? this.messageMapper.sanitizeStructuredMentions(rawMentions)
+        : undefined;
 
     const senderId = (ws.data.authenticated && ws.data.userId) || payloadSenderId;
     if (messageId !== undefined && (typeof messageId !== 'string' || !UUID_REGEX.test(messageId))) {
@@ -320,6 +322,9 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
               senderUserId: senderId,
               content: trimmed,
               attachments: storedAttachments,
+              ...(structuredMentions && structuredMentions.length > 0
+                ? { adapterMeta: { mentions: structuredMentions } }
+                : {}),
             })
             .onConflictDoNothing({ target: messages.id })
             .returning();

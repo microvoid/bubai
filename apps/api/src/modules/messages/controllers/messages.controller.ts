@@ -74,7 +74,13 @@ export class MessagesController {
     @CurrentOrg() orgId: string | null,
     @Body() body: EditMessageDto,
   ) {
-    return this.messagesService.editMessage(messageId, userId, orgId, body?.content);
+    return this.messagesService.editMessage(
+      messageId,
+      userId,
+      orgId,
+      body?.content,
+      body?.mentions,
+    );
   }
 
   @Delete('messages/:messageId')

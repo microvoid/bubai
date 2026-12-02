@@ -21,6 +21,7 @@ import {
   THREAD_REPLY_PREVIEW_LIMIT,
   type ReplyMode,
 } from '../../../common/constants/patterns.js';
+import type { StructuredMentionPayload } from '../../../common/events/domain-events.js';
 
 export interface ReactionGroup {
   emoji: string;
@@ -30,10 +31,117 @@ export interface ReactionGroup {
 export type MessageDisplayRow = Omit<typeof messages.$inferSelect, 'agentRequestId'>;
 
 const REPLY_PREVIEW_MAX_CONTENT_CHARS = 280;
+const MENTION_WORD_CHAR_RE = /[A-Za-z0-9_]/;
 
 @Injectable()
 export class MessageMapper {
   constructor(@Inject(DRIZZLE_DB) private readonly db: ChatDb) {}
+
+  sanitizeStructuredMentions(raw: unknown): StructuredMentionPayload[] {
+    if (!Array.isArray(raw) || raw.length === 0) return [];
+    const out: StructuredMentionPayload[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+      if (!id) continue;
+      const role = rec.role === 'agent' || rec.role === 'human' ? rec.role : undefined;
+      const name = typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim() : undefined;
+      out.push({ id, ...(role ? { role } : {}), ...(name ? { name } : {}) });
+      if (out.length >= 50) break;
+    }
+    return out;
+  }
+
+  extractStoredMentions(
+    adapterMeta: Record<string, unknown> | null | undefined,
+  ): StructuredMentionPayload[] | undefined {
+    const out = this.sanitizeStructuredMentions(adapterMeta?.mentions);
+    return out.length > 0 ? out : undefined;
+  }
+
+  private countMentionOccurrences(content: string, name: string): number {
+    const needle = `@${name.toLowerCase()}`;
+    const haystack = content.toLowerCase();
+    let count = 0;
+    let fromIndex = 0;
+    while (fromIndex <= haystack.length - needle.length) {
+      const idx = haystack.indexOf(needle, fromIndex);
+      if (idx === -1) break;
+      const before = idx > 0 ? haystack[idx - 1] : '';
+      const after = idx + needle.length < haystack.length ? haystack[idx + needle.length] : '';
+      if (
+        (!before || !MENTION_WORD_CHAR_RE.test(before)) &&
+        (!after || !MENTION_WORD_CHAR_RE.test(after))
+      ) {
+        count += 1;
+        fromIndex = idx + needle.length;
+      } else {
+        fromIndex = idx + 1;
+      }
+    }
+    return count;
+  }
+
+  pruneMentionsForContent(
+    mentions: StructuredMentionPayload[],
+    content: string,
+  ): StructuredMentionPayload[] {
+    const remainingByName = new Map<string, number>();
+    const kept: StructuredMentionPayload[] = [];
+    for (const mention of mentions) {
+      const name = mention.name?.trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      let remaining = remainingByName.get(key);
+      if (remaining === undefined) {
+        remaining = this.countMentionOccurrences(content, name);
+        remainingByName.set(key, remaining);
+      }
+      if (remaining > 0) {
+        kept.push(mention);
+        remainingByName.set(key, remaining - 1);
+      }
+    }
+    return kept;
+  }
+
+  mergeAdapterMetaMentions(
+    existingMeta: Record<string, unknown> | null | undefined,
+    nextMentions: StructuredMentionPayload[],
+  ): Record<string, unknown> | null {
+    const next: Record<string, unknown> =
+      existingMeta && typeof existingMeta === 'object' ? { ...existingMeta } : {};
+    if (nextMentions.length > 0) {
+      next.mentions = nextMentions;
+    } else {
+      delete next.mentions;
+    }
+    return Object.keys(next).length > 0 ? next : null;
+  }
+
+  resolveEditedAdapterMeta(
+    existingMetaRaw: unknown,
+    content: string,
+    rawMentions?: StructuredMentionPayload[],
+  ): Record<string, unknown> | null | undefined {
+    const existingMeta =
+      existingMetaRaw && typeof existingMetaRaw === 'object'
+        ? (existingMetaRaw as Record<string, unknown>)
+        : null;
+    if (rawMentions !== undefined) {
+      return this.mergeAdapterMetaMentions(
+        existingMeta,
+        this.sanitizeStructuredMentions(rawMentions),
+      );
+    }
+    const existingMentions = this.extractStoredMentions(existingMeta);
+    if (!existingMentions) return undefined;
+    return this.mergeAdapterMetaMentions(
+      existingMeta,
+      this.pruneMentionsForContent(existingMentions, content),
+    );
+  }
 
   resolveReplyThreadId(
     replyMode: ReplyMode,
@@ -69,6 +177,10 @@ export class MessageMapper {
       }
     }
 
+    const mentions = this.extractStoredMentions(
+      m.adapterMeta as Record<string, unknown> | null | undefined,
+    );
+
     return {
       id: m.id,
       channelId: m.channelId,
@@ -77,6 +189,7 @@ export class MessageMapper {
       senderId: m.senderAgentId || m.senderUserId || 'u-owner',
       senderRole: m.senderAgentId ? ('agent' as const) : ('human' as const),
       content,
+      ...(mentions ? { mentions } : {}),
       card: card || undefined,
       attachments: m.attachments || undefined,
       botmuxSessionId: m.botmuxSessionId || undefined,

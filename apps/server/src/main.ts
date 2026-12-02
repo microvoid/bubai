@@ -1318,6 +1318,24 @@ async function listPinnedMessages(channelId: string) {
 
 type MessageDisplayRow = Omit<typeof messages.$inferSelect, 'agentRequestId'>;
 
+function extractStoredMentions(
+  adapterMeta: Record<string, unknown> | null | undefined,
+): Array<{ id: string; role?: 'agent' | 'human'; name?: string }> | undefined {
+  const raw = adapterMeta?.mentions;
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: Array<{ id: string; role?: 'agent' | 'human'; name?: string }> = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    if (!id) continue;
+    const role = rec.role === 'agent' || rec.role === 'human' ? rec.role : undefined;
+    const name = typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim() : undefined;
+    out.push({ id, ...(role ? { role } : {}), ...(name ? { name } : {}) });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 function formatMessageRow(
   m: MessageDisplayRow,
   replyCount = 0,
@@ -1332,6 +1350,7 @@ function formatMessageRow(
       if (summary !== card.summary) card = { ...card, summary };
     }
   }
+  const mentions = extractStoredMentions(m.adapterMeta as Record<string, unknown> | null | undefined);
 
   return {
     id: m.id,
@@ -1341,6 +1360,7 @@ function formatMessageRow(
     senderId: m.senderAgentId || m.senderUserId || 'u-owner',
     senderRole: m.senderAgentId ? ('agent' as const) : ('human' as const),
     content,
+    ...(mentions ? { mentions } : {}),
     card: card || undefined,
     attachments: m.attachments || undefined,
     botmuxSessionId: m.botmuxSessionId || undefined,
@@ -5689,6 +5709,7 @@ const server = Bun.serve<WsClientData>({
             const [saved] = await tx.insert(messages).values({
               id: messageId, channelId, threadId: storedThreadId, replyToId: storedReplyToId,
               senderUserId: senderId, content: trimmed, attachments: storedAttachments,
+              ...(structuredMentions && structuredMentions.length > 0 ? { adapterMeta: { mentions: structuredMentions } } : {}),
             }).onConflictDoNothing({ target: messages.id }).returning();
             if (!saved || !share) return { saved };
             // A channel reference links to the one canonical reply; only that reply dispatches a turn.

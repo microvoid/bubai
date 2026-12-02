@@ -2152,6 +2152,26 @@ button.mediaPreview {
   background: var(--affordance-selected);
   cursor: pointer;
 }
+.mention[data-mention-kind="self"] {
+  font-weight: 600;
+  color: #9a3412;
+  background: #ffedd5;
+}
+.mention[data-mention-kind="broadcast"] {
+  font-weight: 600;
+  color: var(--accent-11, #3730a3);
+  background: var(--accent-3, #e0e7ff);
+}
+:global([data-theme="dark"]) .mention[data-mention-kind="self"],
+:global(.dark) .mention[data-mention-kind="self"] {
+  color: #fdba74;
+  background: rgb(251 146 60 / 0.22);
+}
+:global([data-theme="dark"]) .mention[data-mention-kind="broadcast"],
+:global(.dark) .mention[data-mention-kind="broadcast"] {
+  color: #c7d2fe;
+  background: rgb(99 102 241 / 0.25);
+}
 .mention:hover {
   text-decoration: underline;
 }

@@ -1,6 +1,8 @@
 /**
  * Markdown renderer using Buzz's copied Messages.module.css (.text / .mention),
- * CodeFence, observeTableOverflow, rehypeMarkupNewlines, and @mention pill restoration.
+ * CodeFence, observeTableOverflow, rehypeMarkupNewlines, and pre-Markdown
+ * nonce-protected @mention pill restoration (so names containing Markdown syntax
+ * like `**Bot**` stay intact and duplicate-named agents bind to their exact ID).
  */
 import { memo, useMemo } from 'react';
 import Markdown, { type Components } from 'react-markdown';
@@ -27,6 +29,14 @@ type MentionTarget = {
   isSelf: boolean;
 };
 
+type ProtectedMentionToken = {
+  id: string;
+  role: 'human' | 'agent' | 'broadcast';
+  label: string;
+  kind: 'self' | 'agent' | 'human' | 'broadcast';
+  text: string;
+};
+
 const blockTags = new Set([
   'p',
   'ul',
@@ -45,7 +55,10 @@ const blockTags = new Set([
   'h6',
 ]);
 
-const skipMentionTags = new Set(['code', 'pre', 'a', 'kbd', 'samp', 'button', 'span']);
+const skipMentionTags = new Set(['code', 'pre', 'a', 'kbd', 'samp', 'button']);
+const TOKEN_OPEN = '\uE000M';
+const TOKEN_CLOSE = '\uE001';
+const TOKEN_RE = /\uE000M(\d+)\uE001/g;
 
 const isBlock = (node: HtmlNode | undefined) =>
   node?.type === 'root' || blockTags.has(node?.tagName ?? '');
@@ -79,7 +92,7 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function buildMentionTargets(
+export function buildMentionTargets(
   mentions?: readonly MessageMention[],
   participantMap?: ReadonlyMap<string, Participant>,
   currentUserId?: string,
@@ -92,7 +105,7 @@ function buildMentionTargets(
     byLowerName.set(key, { ...target, name: target.name.trim() });
   };
 
-  // Structured mentions take highest priority
+  // Structured mentions take highest priority (exact ID survives duplicate names & renames)
   for (const m of mentions ?? []) {
     const participant = participantMap?.get(m.id);
     const name = m.name?.trim() || participant?.name?.trim() || '';
@@ -119,17 +132,28 @@ function buildMentionTargets(
     }
   }
 
-  // Broadcast mentions
+  // Broadcast mentions get their own distinct `broadcast` kind (not `self`)
   for (const keyword of ['all', 'channel', 'here']) {
-    register({ id: keyword, name: keyword, role: 'broadcast', isSelf: true });
+    register({ id: keyword, name: keyword, role: 'broadcast', isSelf: false });
   }
 
   // Longest name first so `@AGY Gemini 4 Neon Medium` matches before `@AGY`
   return Array.from(byLowerName.values()).sort((a, b) => b.name.length - a.name.length);
 }
 
-function createRehypeMentionPills(targets: readonly MentionTarget[]) {
-  if (targets.length === 0) return () => {};
+/**
+ * Protect @mention tokens BEFORE remark/react-markdown parses inline syntax
+ * (so names like `**Bot**` or `a_b_c` aren't broken into `<strong>`/`<em>`),
+ * while leaving fenced code blocks, inline code, and markdown links untouched.
+ */
+export function protectMentionsBeforeMarkdown(
+  content: string,
+  targets: readonly MentionTarget[],
+): { text: string; tokens: ProtectedMentionToken[] } {
+  if (!content.includes('@') || targets.length === 0) {
+    return { text: content, tokens: [] };
+  }
+
   const byLowerName = new Map(targets.map((t) => [t.name.toLowerCase(), t]));
   const alternation = targets.map((t) => escapeRegExp(t.name)).join('|');
   const mentionRe = new RegExp(
@@ -137,7 +161,58 @@ function createRehypeMentionPills(targets: readonly MentionTarget[]) {
     'gi',
   );
 
-  return function rehypeMentionPills() {
+  // Split out fenced code blocks, inline code spans, and markdown links/URLs
+  const protectedRegionRe =
+    /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\[[^\]\n]*\]\([^)\n]+\)|https?:\/\/[^\s<>()]+)/g;
+
+  const tokens: ProtectedMentionToken[] = [];
+  let out = '';
+  let lastIdx = 0;
+  let regionMatch: RegExpExecArray | null;
+
+  const replaceProse = (prose: string): string => {
+    if (!prose.includes('@')) return prose;
+    mentionRe.lastIndex = 0;
+    return prose.replace(mentionRe, (full, prefix: string, matchedName: string) => {
+      const target = byLowerName.get(matchedName.toLowerCase());
+      if (!target) return full;
+      const kind: ProtectedMentionToken['kind'] = target.isSelf
+        ? 'self'
+        : target.role === 'agent'
+          ? 'agent'
+          : target.role === 'broadcast'
+            ? 'broadcast'
+            : 'human';
+      const idx = tokens.length;
+      tokens.push({
+        id: target.id,
+        role: target.role,
+        label: target.name,
+        kind,
+        text: `@${matchedName}`,
+      });
+      return `${prefix}${TOKEN_OPEN}${idx}${TOKEN_CLOSE}`;
+    });
+  };
+
+  while ((regionMatch = protectedRegionRe.exec(content)) !== null) {
+    if (regionMatch.index > lastIdx) {
+      out += replaceProse(content.slice(lastIdx, regionMatch.index));
+    }
+    out += regionMatch[0];
+    lastIdx = regionMatch.index + regionMatch[0].length;
+  }
+  if (lastIdx < content.length) {
+    out += replaceProse(content.slice(lastIdx));
+  }
+
+  return { text: out, tokens };
+}
+
+function createRehypeRestoreMentionPills(tokens: readonly ProtectedMentionToken[]) {
+  if (tokens.length === 0) return () => {};
+
+  return function rehypeRestoreMentionPills() {
     return function visit(node: HtmlNode) {
       const children = node.children;
       if (!children) return;
@@ -148,52 +223,38 @@ function createRehypeMentionPills(targets: readonly MentionTarget[]) {
           visit(child);
           return [child];
         }
-        const text = child.value ?? '';
-        if (!text.includes('@')) return [child];
+        const value = child.value ?? '';
+        if (!value.includes(TOKEN_OPEN)) return [child];
 
         const out: HtmlNode[] = [];
         let lastIndex = 0;
-        mentionRe.lastIndex = 0;
+        TOKEN_RE.lastIndex = 0;
         let match: RegExpExecArray | null;
 
-        while ((match = mentionRe.exec(text)) !== null) {
-          const prefix = match[1] ?? '';
-          const matchedName = match[2] ?? '';
-          const target = byLowerName.get(matchedName.toLowerCase());
-          if (!target) continue;
-
-          const mentionStart = match.index + prefix.length;
-          if (mentionStart > lastIndex) {
-            out.push({ type: 'text', value: text.slice(lastIndex, mentionStart) });
+        while ((match = TOKEN_RE.exec(value)) !== null) {
+          const token = tokens[Number(match[1])];
+          if (!token) continue;
+          if (match.index > lastIndex) {
+            out.push({ type: 'text', value: value.slice(lastIndex, match.index) });
           }
-
-          const kind = target.isSelf
-            ? 'self'
-            : target.role === 'agent'
-              ? 'agent'
-              : target.role === 'broadcast'
-                ? 'broadcast'
-                : 'human';
-
           out.push({
             type: 'element',
             tagName: 'span',
             properties: {
               'data-mention-pill': 'true',
-              'data-mention-id': target.id,
-              'data-mention-role': target.role,
-              'data-mention-label': target.name,
-              'data-mention-kind': kind,
+              'data-mention-id': token.id,
+              'data-mention-role': token.role,
+              'data-mention-label': token.label,
+              'data-mention-kind': token.kind,
             },
-            children: [{ type: 'text', value: `@${matchedName}` }],
+            children: [{ type: 'text', value: token.text }],
           });
-
           lastIndex = match.index + match[0].length;
         }
 
         if (out.length === 0) return [child];
-        if (lastIndex < text.length) {
-          out.push({ type: 'text', value: text.slice(lastIndex) });
+        if (lastIndex < value.length) {
+          out.push({ type: 'text', value: value.slice(lastIndex) });
         }
         return out;
       });
@@ -223,9 +284,14 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
     [mentions, participantMap, currentUserId],
   );
 
+  const prepared = useMemo(
+    () => protectMentionsBeforeMarkdown(content, mentionTargets),
+    [content, mentionTargets],
+  );
+
   const rehypePlugins = useMemo(
-    () => [rehypeMarkupNewlines, createRehypeMentionPills(mentionTargets)],
-    [mentionTargets],
+    () => [rehypeMarkupNewlines, createRehypeRestoreMentionPills(prepared.tokens)],
+    [prepared.tokens],
   );
 
   const markdownComponents = useMemo<Components>(
@@ -307,7 +373,7 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
         rehypePlugins={rehypePlugins}
         components={markdownComponents}
       >
-        {content}
+        {prepared.text}
       </Markdown>
       {edited && <span className={messageStyles.edited}> (edited)</span>}
     </div>

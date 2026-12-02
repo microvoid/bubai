@@ -1,0 +1,527 @@
+generator client {
+  provider   = "prisma-client"
+  output     = "../src/generated/prisma"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================================
+// Better Auth Models (11 tables — exact match to packages/auth/src/ddl.ts)
+// ============================================================================
+
+model User {
+  id                 String    @id
+  name               String
+  email              String    @unique
+  emailVerified      Boolean   @default(false) @map("email_verified")
+  image              String?
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt          DateTime  @default(now()) @map("updated_at") @db.Timestamp(6)
+  role               String?
+  banned             Boolean?  @default(false)
+  banReason          String?   @map("ban_reason")
+  banExpires         DateTime? @map("ban_expires") @db.Timestamp(6)
+  kind               String    @default("HUMAN")
+  botCreatedByUserId String?   @map("bot_created_by_user_id")
+  botDisabledAt      DateTime? @map("bot_disabled_at") @db.Timestamp(6)
+
+  botCreator        User?              @relation("UserBotCreator", fields: [botCreatedByUserId], references: [id], onDelete: SetNull)
+  createdBots       User[]             @relation("UserBotCreator")
+  sessions          Session[]
+  accounts          Account[]
+  teamMembers       TeamMember[]
+  members           Member[]
+  invitations       Invitation[]
+  soloWorkspaces    SoloWorkspace[]
+  createdChannels   Channel[]          @relation("ChannelCreator")
+  profileStatus     ProfileStatus?
+  channelReads      ChannelRead[]
+  sidebarGroups     SidebarGroup[]
+  threadReads       ThreadRead[]
+  channelMembers    ChannelMember[]
+  messages          Message[]
+  messageReminders  MessageReminder[]
+  visibleRootReads  VisibleRootRead[]
+  activityReadMarks ActivityReadMark[]
+  uploads           Upload[]
+
+  @@map("user")
+}
+
+model Session {
+  id                   String   @id
+  expiresAt            DateTime @map("expires_at") @db.Timestamp(6)
+  token                String   @unique
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt            DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
+  ipAddress            String?  @map("ip_address")
+  userAgent            String?  @map("user_agent")
+  userId               String   @map("user_id")
+  activeOrganizationId String?  @map("active_organization_id")
+  activeTeamId         String?  @map("active_team_id")
+  impersonatedBy       String?  @map("impersonated_by")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "session_userId_idx")
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamp(6)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamp(6)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "account_userId_idx")
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at") @db.Timestamp(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  @@index([identifier], map: "verification_identifier_idx")
+  @@map("verification")
+}
+
+model Organization {
+  id        String   @id
+  name      String
+  slug      String   @unique
+  logo      String?
+  createdAt DateTime @map("created_at") @db.Timestamp(6)
+  metadata  String?
+
+  teams       Team[]
+  members     Member[]
+  invitations Invitation[]
+
+  @@map("organization")
+}
+
+model Team {
+  id             String    @id
+  name           String
+  memberCount    Int       @default(0) @map("member_count")
+  organizationId String    @map("organization_id")
+  createdAt      DateTime  @map("created_at") @db.Timestamp(6)
+  updatedAt      DateTime? @map("updated_at") @db.Timestamp(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  teamMembers  TeamMember[]
+
+  @@index([organizationId], map: "team_organizationId_idx")
+  @@map("team")
+}
+
+model TeamMember {
+  id            String    @id
+  teamId        String    @map("team_id")
+  userId        String    @map("user_id")
+  membershipKey String?   @unique @map("membership_key")
+  createdAt     DateTime? @map("created_at") @db.Timestamp(6)
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([teamId], map: "teamMember_teamId_idx")
+  @@index([userId], map: "teamMember_userId_idx")
+  @@map("team_member")
+}
+
+model Member {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  userId         String   @map("user_id")
+  role           String   @default("member")
+  createdAt      DateTime @map("created_at") @db.Timestamp(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId], map: "member_organizationId_idx")
+  @@index([userId], map: "member_userId_idx")
+  @@map("member")
+}
+
+model Invitation {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  email          String
+  role           String?
+  teamId         String?  @map("team_id")
+  status         String   @default("pending")
+  expiresAt      DateTime @map("expires_at") @db.Timestamp(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  inviterId      String   @map("inviter_id")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  inviter      User         @relation(fields: [inviterId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId], map: "invitation_organizationId_idx")
+  @@index([email], map: "invitation_email_idx")
+  @@map("invitation")
+}
+
+model DeviceCode {
+  id              String    @id
+  deviceCode      String    @unique(map: "deviceCode_deviceCode_uidx") @map("device_code")
+  userCode        String    @unique(map: "deviceCode_userCode_uidx") @map("user_code")
+  userId          String?   @map("user_id")
+  expiresAt       DateTime  @map("expires_at") @db.Timestamp(6)
+  status          String
+  lastPolledAt    DateTime? @map("last_polled_at") @db.Timestamp(6)
+  pollingInterval Int?      @map("polling_interval")
+  clientId        String?   @map("client_id")
+  scope           String?
+
+  @@map("device_code")
+}
+
+model Apikey {
+  id                  String    @id
+  configId            String    @default("default") @map("config_id")
+  name                String?
+  start               String?
+  referenceId         String    @map("reference_id")
+  prefix              String?
+  key                 String
+  refillInterval      Int?      @map("refill_interval")
+  refillAmount        Int?      @map("refill_amount")
+  lastRefillAt        DateTime? @map("last_refill_at") @db.Timestamp(6)
+  enabled             Boolean?  @default(true)
+  rateLimitEnabled    Boolean?  @default(true) @map("rate_limit_enabled")
+  rateLimitTimeWindow Int?      @default(86400000) @map("rate_limit_time_window")
+  rateLimitMax        Int?      @default(10) @map("rate_limit_max")
+  requestCount        Int?      @default(0) @map("request_count")
+  remaining           Int?
+  lastRequest         DateTime? @map("last_request") @db.Timestamp(6)
+  expiresAt           DateTime? @map("expires_at") @db.Timestamp(6)
+  createdAt           DateTime  @map("created_at") @db.Timestamp(6)
+  updatedAt           DateTime  @map("updated_at") @db.Timestamp(6)
+  permissions         String?
+  metadata            String?
+
+  @@index([configId], map: "apikey_configId_idx")
+  @@index([referenceId], map: "apikey_referenceId_idx")
+  @@index([key], map: "apikey_key_idx")
+  @@map("apikey")
+}
+
+// ============================================================================
+// BubAI Domain Models (19 tables — exact match to packages/db/src/index.ts)
+// ============================================================================
+
+model SoloWorkspace {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id")
+  ownerUserId    String   @map("owner_user_id")
+  name           String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  owner    User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  channels Channel[]
+
+  @@index([organizationId, ownerUserId], map: "solo_workspaces_owner_idx")
+  @@map("solo_workspaces")
+}
+
+model Channel {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name            String
+  topic           String    @default("")
+  ttlSeconds      Int?      @map("ttl_seconds")
+  expiresAt       DateTime? @map("expires_at") @db.Timestamptz(6)
+  visibility      String    @default("public")
+  kind            String    @default("channel")
+  replyMode       String    @default("follow_source") @map("reply_mode")
+  archived        Boolean   @default(false)
+  dmKey           String?   @map("dm_key")
+  soloAgentId     String?   @map("solo_agent_id")
+  soloWorkspaceId String?   @map("solo_workspace_id") @db.Uuid
+  soloTitle       String?   @map("solo_title")
+  soloSeedDigest  String?   @map("solo_seed_digest")
+  organizationId  String?   @map("organization_id")
+  createdByUserId String?   @map("created_by_user_id")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  soloWorkspace   SoloWorkspace?   @relation(fields: [soloWorkspaceId], references: [id], onDelete: SetNull)
+  createdByUser   User?            @relation("ChannelCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  asyncAgentTurns AsyncAgentTurn[]
+  canvas          ChannelCanvas?
+  reads           ChannelRead[]
+  threadReads     ThreadRead[]
+  members         ChannelMember[]
+  messages        Message[]
+  pins            MessagePin[]
+  botmuxBindings  BotmuxBinding[]
+
+  @@index([organizationId], map: "channels_organization_idx")
+  @@map("channels")
+}
+
+model AsyncAgentTurn {
+  id              String  @id @db.Uuid
+  channelId       String  @map("channel_id") @db.Uuid
+  context         Json
+  settledSilently Boolean @default(false) @map("settled_silently")
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@map("async_agent_turns")
+}
+
+model ProfileStatus {
+  userId    String   @id @map("user_id")
+  text      String
+  emoji     String
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profile_statuses")
+}
+
+model PushDevice {
+  token    String @id
+  userId   String @map("user_id")
+  platform String
+
+  @@map("push_devices")
+}
+
+model ChannelCanvas {
+  channelId String @id @map("channel_id") @db.Uuid
+  content   String
+  revision  Int
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@map("channel_canvases")
+}
+
+model ChannelRead {
+  channelId    String   @map("channel_id") @db.Uuid
+  userId       String   @map("user_id")
+  lastReadAt   DateTime @default(dbgenerated("'epoch'::timestamptz")) @map("last_read_at") @db.Timestamptz(6)
+  muted        Boolean  @default(false)
+  hidden       Boolean  @default(false)
+  markedUnread Boolean  @default(false) @map("marked_unread")
+  pinned       Boolean  @default(false)
+  starred      Boolean  @default(false)
+  groupId      String?  @map("group_id")
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, userId])
+  @@index([userId, channelId], map: "channel_reads_user_idx")
+  @@map("channel_reads")
+}
+
+model SidebarGroup {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id")
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "sidebar_groups_user_idx")
+  @@map("sidebar_groups")
+}
+
+model ThreadRead {
+  channelId     String   @map("channel_id") @db.Uuid
+  rootMessageId String   @map("root_message_id") @db.Uuid
+  userId        String   @map("user_id")
+  lastReadAt    DateTime @default(now()) @map("last_read_at") @db.Timestamptz(6)
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([rootMessageId, userId])
+  @@index([userId, channelId, rootMessageId], map: "thread_reads_user_channel_idx")
+  @@map("thread_reads")
+}
+
+model ChannelMember {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  channelId String   @map("channel_id") @db.Uuid
+  userId    String?  @map("user_id")
+  agentId   String?  @map("agent_id")
+  autoReply Boolean  @default(false) @map("auto_reply")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, userId], map: "channel_members_channel_user_uidx")
+  @@unique([channelId, agentId], map: "channel_members_channel_agent_uidx")
+  @@map("channel_members")
+}
+
+model Message {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  channelId       String    @map("channel_id") @db.Uuid
+  threadId        String?   @map("thread_id") @db.Uuid
+  replyToId       String?   @map("reply_to_id") @db.Uuid
+  agentRequestId  String?   @map("agent_request_id") @db.Uuid
+  senderUserId    String?   @map("sender_user_id")
+  senderAgentId   String?   @map("sender_agent_id")
+  content         String
+  card            Json?
+  attachments     Json?
+  botmuxSessionId String?   @map("botmux_session_id")
+  adapterMeta     Json?     @map("adapter_meta")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime? @map("updated_at") @db.Timestamptz(6)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  channel           Channel            @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  senderUser        User?              @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
+  reminders         MessageReminder[]
+  visibleRootReads  VisibleRootRead[]
+  reactions         MessageReaction[]
+  pins              MessagePin[]
+  activityReadMarks ActivityReadMark[]
+
+  @@index([channelId, createdAt], map: "messages_channel_created_idx")
+  @@index([threadId, createdAt], map: "messages_thread_created_idx")
+  @@map("messages")
+}
+
+model MessageReminder {
+  messageId String   @map("message_id") @db.Uuid
+  userId    String   @map("user_id")
+  dueAt     DateTime @map("due_at") @db.Timestamptz(6)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, messageId])
+  @@index([userId, dueAt], map: "message_reminders_user_due_idx")
+  @@map("message_reminders")
+}
+
+model VisibleRootRead {
+  messageId  String   @map("message_id") @db.Uuid
+  userId     String   @map("user_id")
+  activityAt DateTime @map("activity_at") @db.Timestamptz(6)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@index([userId, messageId], map: "visible_root_reads_user_msg_idx")
+  @@map("visible_root_reads")
+}
+
+model MessageReaction {
+  messageId String   @map("message_id") @db.Uuid
+  userId    String   @map("user_id")
+  emoji     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId, emoji])
+  @@map("message_reactions")
+}
+
+model MessagePin {
+  channelId      String   @map("channel_id") @db.Uuid
+  messageId      String   @map("message_id") @db.Uuid
+  pinnedByUserId String   @map("pinned_by_user_id")
+  pinnedAt       DateTime @default(now()) @map("pinned_at") @db.Timestamptz(6)
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, messageId])
+  @@map("message_pins")
+}
+
+model BotmuxBinding {
+  channelId String   @map("channel_id") @db.Uuid
+  botId     String   @map("bot_id")
+  sessionId String   @map("session_id")
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, botId])
+  @@map("botmux_bindings")
+}
+
+model AgentProfile {
+  agentId        String    @id @map("agent_id")
+  organizationId String?   @map("organization_id")
+  ownerUserId    String?   @map("owner_user_id")
+  adapterType    String    @default("botmux") @map("adapter_type")
+  externalId     String?   @map("external_id")
+  defaultName    String?   @map("default_name")
+  displayName    String?   @map("display_name")
+  description    String?
+  systemPrompt   String?   @map("system_prompt")
+  avatarUrl      String?   @map("avatar_url")
+  cliId          String?   @map("cli_id")
+  workingDir     String?   @map("working_dir")
+  capabilities   Json?
+  webhookUrl     String?   @map("webhook_url")
+  webhookSecret  String?   @map("webhook_secret")
+  archived       Boolean   @default(false)
+  lastSeenAt     DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("agent_profiles")
+}
+
+model ActivityReadMark {
+  userId  String   @map("user_id")
+  scope   String   @db.Uuid
+  grouped Boolean
+  through DateTime @db.Timestamptz(6)
+  unread  Boolean
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [scope], references: [id], onDelete: Cascade)
+
+  @@id([userId, scope, grouped])
+  @@map("activity_read_marks")
+}
+
+model Upload {
+  storedName        String   @id @map("stored_name")
+  privateChannelId  String?  @map("private_channel_id") @db.Uuid
+  pendingAttachment Json?    @map("pending_attachment")
+  organizationId    String?  @map("organization_id")
+  uploadedByUserId  String?  @map("uploaded_by_user_id")
+  mimeType          String   @default("application/octet-stream") @map("mime_type")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  uploadedByUser User? @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId], map: "uploads_org_idx")
+  @@map("uploads")
+}

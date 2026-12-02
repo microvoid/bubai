@@ -4,13 +4,25 @@ import net from 'node:net';
 import path from 'node:path';
 import tls from 'node:tls';
 import { PGlite } from '@electric-sql/pglite';
+import { PrismaPg } from '@prisma/adapter-pg';
+import type {
+  SqlDriverAdapter,
+  SqlDriverAdapterFactory,
+  SqlQuery,
+  SqlQueryable,
+  Transaction,
+} from '@prisma/driver-adapter-utils';
 import { drizzle as drizzlePglite, type PgliteDatabase } from 'drizzle-orm/pglite';
 import { drizzle as drizzlePg, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool, type PoolConfig } from 'pg';
+import { Prisma, PrismaClient } from './generated/prisma/client.js';
+import { PrismaPGlite } from './pglite-adapter.js';
 import * as schema from './schema.js';
 
 export * from './schema.js';
 export { eq, asc, desc, and, lt, gt, isNull, isNotNull, inArray, ilike, sql } from 'drizzle-orm';
+export { Prisma, PrismaClient };
+export type ChatPrismaClient = PrismaClient;
 
 export type ChatDb = NodePgDatabase<typeof schema>;
 
@@ -199,10 +211,16 @@ CREATE TABLE IF NOT EXISTS channel_members (
   user_id text REFERENCES "user"(id) ON DELETE CASCADE,
   agent_id text,
   auto_reply boolean NOT NULL DEFAULT false,
+  trigger_mode text,
+  smart_guide text,
+  accept_users jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (channel_id, user_id),
   UNIQUE (channel_id, agent_id)
 );
+ALTER TABLE channel_members ADD COLUMN IF NOT EXISTS trigger_mode text;
+ALTER TABLE channel_members ADD COLUMN IF NOT EXISTS smart_guide text;
+ALTER TABLE channel_members ADD COLUMN IF NOT EXISTS accept_users jsonb;
 CREATE UNIQUE INDEX IF NOT EXISTS channel_members_channel_user_uidx ON channel_members (channel_id, user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS channel_members_channel_agent_uidx ON channel_members (channel_id, agent_id);
 
@@ -328,6 +346,9 @@ ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS working_dir text;
 ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS capabilities jsonb;
 ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS webhook_url text;
 ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS webhook_secret text;
+ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS default_trigger_mode text NOT NULL DEFAULT 'mention';
+ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS default_smart_guide text;
+ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS default_accept_users jsonb;
 ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS agent_profiles_org_adapter_ext_uidx
   ON agent_profiles (COALESCE(organization_id, ''), adapter_type, external_id)
@@ -444,6 +465,56 @@ function attachFaultInjection(
   };
 }
 
+function isTxControlSql(sqlText: string): boolean {
+  const head = sqlText.trimStart().slice(0, 32).toUpperCase();
+  return /^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE\s+SAVEPOINT|SET\s+TRANSACTION)\b/.test(head);
+}
+
+function wrapQueryableWithMetrics<T extends SqlQueryable>(
+  target: T,
+  onQuery: () => void,
+): T {
+  return new Proxy(target, {
+    get(obj, prop, receiver) {
+      if (prop === 'queryRaw') {
+        return (query: SqlQuery) => {
+          if (!isTxControlSql(query.sql)) onQuery();
+          return obj.queryRaw(query);
+        };
+      }
+      if (prop === 'executeRaw') {
+        return (query: SqlQuery) => {
+          if (!isTxControlSql(query.sql)) onQuery();
+          return obj.executeRaw(query);
+        };
+      }
+      if (prop === 'startTransaction') {
+        const adapter = obj as unknown as SqlDriverAdapter;
+        return async (...args: Parameters<SqlDriverAdapter['startTransaction']>) => {
+          const tx: Transaction = await adapter.startTransaction(...args);
+          return wrapQueryableWithMetrics(tx, onQuery);
+        };
+      }
+      const value = Reflect.get(obj, prop, receiver);
+      return typeof value === 'function' ? value.bind(obj) : value;
+    },
+  });
+}
+
+function instrumentAdapterFactory(
+  factory: SqlDriverAdapterFactory,
+  onQuery: () => void,
+): SqlDriverAdapterFactory {
+  return {
+    provider: factory.provider,
+    adapterName: factory.adapterName,
+    async connect() {
+      const adapter = await factory.connect();
+      return wrapQueryableWithMetrics(adapter, onQuery);
+    },
+  };
+}
+
 export interface OpenChatDatabaseOptions {
   dataDir?: string;
   databaseUrl?: string;
@@ -460,6 +531,7 @@ export async function openChatDatabase(
   pglite?: PGlite;
   pool?: Pool;
   db: ChatDb;
+  prisma: ChatPrismaClient;
   close: () => Promise<void>;
 }> {
   const opts: OpenChatDatabaseOptions =
@@ -469,25 +541,29 @@ export async function openChatDatabase(
   const metricsEnabled = opts.enableMetrics ?? process.env.BUBAI_DB_METRICS === '1';
   const readDelayMs = Number(process.env.BUBAI_DB_FAULT_READ_MS || 0);
   const writeDelayMs = Number(process.env.BUBAI_DB_FAULT_WRITE_MS || 0);
-  const logger = metricsEnabled
-    ? {
-        logQuery() {
-          const store = dbMetricsStorage.getStore();
-          if (store) store.queries += 1;
-        },
-      }
-    : undefined;
+  const recordQuery = () => {
+    const store = dbMetricsStorage.getStore();
+    if (store) store.queries += 1;
+  };
+  const logger = metricsEnabled ? { logQuery: recordQuery } : undefined;
 
   if (databaseUrl) {
     const pool = new Pool(buildPgPoolConfig(databaseUrl));
     await pool.query(fullDdl);
     attachFaultInjection(pool, readDelayMs, writeDelayMs);
     const db = drizzlePg(pool, { schema, ...(logger ? { logger } : {}) });
+    const rawAdapter = new PrismaPg(pool);
+    const adapter = metricsEnabled ? instrumentAdapterFactory(rawAdapter, recordQuery) : rawAdapter;
+    const prisma = new PrismaClient({ adapter });
     return {
       driver: 'postgres',
       pool,
       db,
-      close: () => pool.end(),
+      prisma,
+      close: async () => {
+        await prisma.$disconnect();
+        await pool.end();
+      },
     };
   }
 
@@ -498,10 +574,17 @@ export async function openChatDatabase(
   await pglite.exec(fullDdl);
   attachFaultInjection(pglite, readDelayMs, writeDelayMs);
   const db = drizzlePglite(pglite, { schema, ...(logger ? { logger } : {}) }) as unknown as ChatDb;
+  const rawAdapter = new PrismaPGlite(pglite);
+  const adapter = metricsEnabled ? instrumentAdapterFactory(rawAdapter, recordQuery) : rawAdapter;
+  const prisma = new PrismaClient({ adapter });
   return {
     driver: 'pglite',
     pglite,
     db,
-    close: () => pglite.close(),
+    prisma,
+    close: async () => {
+      await prisma.$disconnect();
+      await pglite.close();
+    },
   };
 }

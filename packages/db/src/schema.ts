@@ -191,6 +191,14 @@ export const threadReads = pgTable(
   ]
 );
 
+export type TriggerMode = 'mention' | 'always' | 'smart';
+
+export interface AcceptUserPolicy {
+  mode: 'all' | 'owner_only' | 'allowlist';
+  allowedUserIds?: string[];
+  blockedUserIds?: string[];
+}
+
 export const channelMembers = pgTable(
   'channel_members',
   {
@@ -201,6 +209,9 @@ export const channelMembers = pgTable(
     userId: text('user_id'),
     agentId: text('agent_id'),
     autoReply: boolean('auto_reply').notNull().default(false),
+    triggerMode: text('trigger_mode').$type<TriggerMode | null>(),
+    smartGuide: text('smart_guide'),
+    acceptUsers: jsonb('accept_users').$type<AcceptUserPolicy | null>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -328,6 +339,9 @@ export const agentProfiles = pgTable('agent_profiles', {
   capabilities: jsonb('capabilities').$type<string[] | null>(),
   webhookUrl: text('webhook_url'),
   webhookSecret: text('webhook_secret'),
+  defaultTriggerMode: text('default_trigger_mode').$type<TriggerMode>().notNull().default('mention'),
+  defaultSmartGuide: text('default_smart_guide'),
+  defaultAcceptUsers: jsonb('default_accept_users').$type<AcceptUserPolicy | null>(),
   archived: boolean('archived').notNull().default(false),
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

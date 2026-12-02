@@ -9,6 +9,8 @@ allowBuilds:
   protobufjs: false
   '@scarf/scarf': false
   '@swc/core': true
+  '@prisma/engines': true
+  prisma: true
 
 packageExtensions:
   expo-router@5.0.7:

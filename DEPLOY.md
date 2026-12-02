@@ -1,6 +1,6 @@
 # Bubai 生产部署
 
-生产发布从 Coolify 手动触发。把要发布的提交合入 `microvoid/bubai` 的 `main` 后，在 Bubai 应用点 **Redeploy**，或调用同一应用的 Deploy Webhook。推送 `main` 后，Coolify 会等待手动触发。[Bubai 应用](https://dev-hk-coolify.vsh.cc/project/q6iikamchztszcenemj99civ/environment/pqgk4fueczc1bo6zmaas0nio/application/iqghnb5oh9f3afhresce3qbb)
+把要发布的提交合入 `microvoid/bubai` 的 `main` 后，推送 `deploy-v*` 标签即可由 GitHub Actions 触发 Coolify 部署。手动发布时，可以在 Bubai 应用点 **Redeploy** 或调用应用的 Deploy Webhook。[Bubai 应用](https://dev-hk-coolify.vsh.cc/project/q6iikamchztszcenemj99civ/environment/pqgk4fueczc1bo6zmaas0nio/application/iqghnb5oh9f3afhresce3qbb)
 
 ## 从 Coolify 发布
 

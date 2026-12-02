@@ -35,7 +35,11 @@ jobs:
 
       - name: Validate deploy tag
         run: |
-          git fetch origin main --depth=1 || git fetch origin main
+          if [[ "$RELEASE_TAG" != deploy-v* ]]; then
+            echo "Error: expected a deploy-v* tag, got $RELEASE_TAG."
+            exit 1
+          fi
+          # The full checkout already fetched origin/main and its history.
           git merge-base --is-ancestor HEAD origin/main || {
             echo "Error: tag $RELEASE_TAG must point to a commit on origin/main."
             exit 1

@@ -51,7 +51,7 @@ Configure these environment variables (GitHub Actions variables, not secrets):
 
 The endpoint must track desktop releases. This repository also releases the CLI, so a generic GitHub `releases/latest/download/latest.json` URL can stop working when a newer CLI release becomes GitHub's latest release. Use a desktop-specific update endpoint or arrange for the endpoint to serve the selected desktop release's manifest.
 
-The workflow builds and notarizes the app, verifies it, then creates or updates a **draft** release containing the Universal DMG, `.app.tar.gz`, `.sig` and `latest.json`. The manifest maps both `darwin-aarch64` and `darwin-x86_64` to the same signed Universal archive. Existing published releases are never overwritten. Draft assets are not available to ordinary updater clients; publish only after installation and upgrade acceptance checks, then update the configured desktop endpoint.
+The workflow builds and notarizes the app, verifies it, uploads the Universal DMG, `.app.tar.gz`, `.sig` and `latest.json`, then automatically publishes the release and updates the `desktop-latest` pointer release's `latest.json`. The manifest maps both `darwin-aarch64` and `darwin-x86_64` to the same signed Universal archive. Existing published releases are never overwritten.
 
 ## Verification
 

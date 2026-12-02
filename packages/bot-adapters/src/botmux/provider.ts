@@ -16,7 +16,6 @@ const BOTMUX_CAPABILITIES = [
   'interactive_ask',
   'terminal_attach',
   'session_control',
-  'async_push',
 ];
 
 /**

@@ -935,7 +935,8 @@ function Workspace() {
       .filter((turn) => turn.channelId === activeChannelId && !turn.threadId && !existingIds.has(turn.turnId))
       .sort((a, b) => a.startedAt - b.startedAt)
       .map(ephemeralWorkingMessage);
-    return extras.length ? [...base, ...extras] : base;
+    if (!extras.length) return base;
+    return [...base, ...extras].sort((a, b) => a.createdAt - b.createdAt);
   }, [activeChannelId, activeWorkingTurns, currentUserId, ephemeralWorkingMessage, messages, outgoing]);
 
   const visibleReplies = useMemo(() => {
@@ -948,7 +949,8 @@ function Workspace() {
       .filter((turn) => turn.channelId === activeChannelId && turn.threadId === activeThreadRootId && !existingIds.has(turn.turnId))
       .sort((a, b) => a.startedAt - b.startedAt)
       .map(ephemeralWorkingMessage);
-    return extras.length ? [...base, ...extras] : base;
+    if (!extras.length) return base;
+    return [...base, ...extras].sort((a, b) => a.createdAt - b.createdAt);
   }, [activeChannelId, activeThreadRootId, activeWorkingTurns, currentUserId, ephemeralWorkingMessage, outgoing, threadReplies]);
 
   const contentMentionsCurrentUser = useCallback((content: string) => {

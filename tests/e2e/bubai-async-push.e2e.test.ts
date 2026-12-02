@@ -44,6 +44,7 @@ function startServer(dataDir: string, port: number) {
       PORT: String(port),
       BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
       BUBAI_AUTH_REQUIRED: 'true',
+      BUBAI_ASYNC_PUSH: '1',
       BOTMUX_DISABLED: 'true',
       BUZZ_BOT_TOKEN: '',
       NODE_ENV: 'development',

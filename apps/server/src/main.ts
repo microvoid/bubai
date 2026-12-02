@@ -1711,7 +1711,7 @@ async function dispatchAgentTurnsForMessage(params: {
 
     const turnStartedAt = Date.now();
     const useAsyncPush =
-      Boolean(agent.capabilities?.includes('async_push')) || process.env.BUBAI_ASYNC_PUSH === '1';
+      process.env.BUBAI_ASYNC_PUSH === '1' && Boolean(agent.capabilities?.includes('async_push'));
 
     if (useAsyncPush) {
       const turnId = randomUUID();
@@ -3939,55 +3939,138 @@ async function settleBotTurn(
   options?: { requireChannelMembership: boolean },
 ) {
   if (!row.senderAgentId || row.card?.status !== 'running') return;
+  const trimmed = content.trim();
+  const silent = status === 'completed' && !trimmed && !attachments?.length;
   const progress = finalizeProgressSnapshot(row.card.progress, status === 'completed' ? 'completed' : 'failed');
   const finishedAt = Date.now();
-  const [settled] = await db
-    .update(messages)
-    .set({
-      content: content.trim() || (status === 'completed' ? '' : `Agent turn ${status}`),
-      adapterMeta: mergeAgentMentionHop(adapterMeta, row.adapterMeta),
-      ...(attachments ? { attachments } : {}),
-      updatedAt: new Date(finishedAt),
-      card: {
-        title: row.card.title || row.senderAgentId,
-        status,
-        ...(row.card.parallel ? { parallel: true } : {}),
-        ...(row.card.triggerMessageId ? { triggerMessageId: row.card.triggerMessageId } : {}),
-        startedAt: row.card.startedAt ?? row.createdAt.getTime(),
-        finishedAt,
-        summary: status === 'completed' ? 'Agent turn completed (gateway)' : content || status,
-        ...(progress ? { progress } : {}),
-      },
-    })
-    .where(and(
-      eq(messages.id, row.id),
-      eq(messages.senderAgentId, row.senderAgentId),
-      isNull(messages.deletedAt),
-      sql`${messages.card}->>'status' = 'running'`,
-      options?.requireChannelMembership ? sql`exists (
-        select 1 from ${channelMembers}
-        where ${channelMembers.channelId} = ${row.channelId}
-          and ${channelMembers.agentId} = ${row.senderAgentId}
-      )` : undefined,
-    ))
-    .returning();
-  if (!settled) return;
-  await gatewayAdapter.removeTurnPermissions(settled.id);
+  const membershipCondition = options?.requireChannelMembership ? sql`exists (
+    select 1 from ${channelMembers}
+    where ${channelMembers.channelId} = ${row.channelId}
+      and ${channelMembers.agentId} = ${row.senderAgentId}
+  )` : undefined;
 
-  const reactions = (await getReactionsForMessages([settled.id])).get(settled.id) || [];
-  const message = { ...formatMessageRow(settled, 0, reactions), justCompleted: true };
-  await broadcastChannel({ type: 'message.updated', payload: message }, settled.channelId);
-  await settleTurnReaction({
-    triggerMessageId: row.card.triggerMessageId,
-    channel: settled.channelId,
-    botId: settled.senderAgentId!,
-    status,
-    useAsyncPush: false,
-  });
+  let settled: typeof messages.$inferSelect | undefined;
+  if (silent) {
+    const [deleted] = await db
+      .update(messages)
+      .set({ deletedAt: new Date(finishedAt), updatedAt: new Date(finishedAt) })
+      .where(and(
+        eq(messages.id, row.id),
+        eq(messages.senderAgentId, row.senderAgentId),
+        isNull(messages.deletedAt),
+        sql`${messages.card}->>'status' = 'running'`,
+        membershipCondition,
+      ))
+      .returning();
+    if (!deleted) return;
+    await gatewayAdapter.removeTurnPermissions(deleted.id);
+    await broadcastChannel(
+      {
+        type: 'message.deleted',
+        payload: {
+          id: deleted.id,
+          channelId: deleted.channelId,
+          threadId: deleted.threadId || undefined,
+        },
+      },
+      deleted.channelId,
+    );
+    await settleTurnReaction({
+      triggerMessageId: row.card.triggerMessageId,
+      channel: deleted.channelId,
+      botId: deleted.senderAgentId!,
+      status,
+      useAsyncPush: false,
+    });
+    settled = deleted;
+  } else {
+    const [updated] = await db
+      .update(messages)
+      .set({
+        content: trimmed || (status === 'completed' ? '' : `Agent turn ${status}`),
+        adapterMeta: mergeAgentMentionHop(adapterMeta, row.adapterMeta),
+        ...(attachments ? { attachments } : {}),
+        updatedAt: new Date(finishedAt),
+        card: {
+          title: row.card.title || row.senderAgentId,
+          status,
+          ...(row.card.parallel ? { parallel: true } : {}),
+          ...(row.card.triggerMessageId ? { triggerMessageId: row.card.triggerMessageId } : {}),
+          startedAt: row.card.startedAt ?? row.createdAt.getTime(),
+          finishedAt,
+          summary: status === 'completed' ? 'Agent turn completed (gateway)' : content || status,
+          ...(progress ? { progress } : {}),
+        },
+      })
+      .where(and(
+        eq(messages.id, row.id),
+        eq(messages.senderAgentId, row.senderAgentId),
+        isNull(messages.deletedAt),
+        sql`${messages.card}->>'status' = 'running'`,
+        membershipCondition,
+      ))
+      .returning();
+    if (!updated) return;
+    await gatewayAdapter.removeTurnPermissions(updated.id);
+
+    const reactions = (await getReactionsForMessages([updated.id])).get(updated.id) || [];
+    const message = { ...formatMessageRow(updated, 0, reactions), justCompleted: true };
+    await broadcastChannel({ type: 'message.updated', payload: message }, updated.channelId);
+    await settleTurnReaction({
+      triggerMessageId: row.card.triggerMessageId,
+      channel: updated.channelId,
+      botId: updated.senderAgentId!,
+      status,
+      useAsyncPush: false,
+    });
+    settled = updated;
+  }
+
+  // Clean up any earlier still-running placeholders from the same bot in this conversation
+  // (e.g. consecutive messages merged into one turn) so no zombie "思考中" bubble remains.
+  if (status === 'completed' && settled.senderAgentId) {
+    const stalePlaceholders = await db
+      .update(messages)
+      .set({ deletedAt: new Date(finishedAt), updatedAt: new Date(finishedAt) })
+      .where(and(
+        eq(messages.channelId, settled.channelId),
+        settled.threadId ? eq(messages.threadId, settled.threadId) : isNull(messages.threadId),
+        eq(messages.senderAgentId, settled.senderAgentId),
+        sql`${messages.id} <> ${settled.id}`,
+        sql`${messages.createdAt} <= ${settled.createdAt}`,
+        isNull(messages.deletedAt),
+        sql`${messages.card}->>'status' = 'running'`,
+      ))
+      .returning();
+    for (const stale of stalePlaceholders) {
+      await gatewayAdapter.removeTurnPermissions(stale.id);
+      await broadcastChannel(
+        {
+          type: 'message.deleted',
+          payload: {
+            id: stale.id,
+            channelId: stale.channelId,
+            threadId: stale.threadId || undefined,
+          },
+        },
+        stale.channelId,
+      );
+      await settleTurnReaction({
+        triggerMessageId: stale.card?.triggerMessageId,
+        channel: stale.channelId,
+        botId: stale.senderAgentId!,
+        status,
+        useAsyncPush: false,
+      });
+    }
+  }
+
+  if (silent) return null;
   if (status === 'completed') {
     queueAgentMentionDispatch(settled);
   }
-  return message;
+  const reactions = (await getReactionsForMessages([settled.id])).get(settled.id) || [];
+  return { ...formatMessageRow(settled, 0, reactions), justCompleted: true };
 }
 
 app.post('/api/bot/messages/:messageId/complete', async (c) => {

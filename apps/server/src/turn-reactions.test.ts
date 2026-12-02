@@ -134,6 +134,7 @@ describe('turn-reactions', () => {
         BUBAI_AUTH_REQUIRED: 'false',
         BOTMUX_DISABLED: 'true',
         BUZZ_BOT_TOKEN: botToken,
+        BUBAI_ASYNC_PUSH: '1',
         BUBAI_TURN_REACTIONS: 'all',
       },
       stdio: ['ignore', 'pipe', 'pipe'],

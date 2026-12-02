@@ -1,0 +1,64 @@
+name: Deploy Web & Server (Production)
+
+on:
+  push:
+    tags:
+      - 'deploy-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing production deploy tag (deploy-v*) on main'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'microvoid/bubai' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate deploy tag
+        run: |
+          git fetch origin main --depth=1 || git fetch origin main
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "Error: tag $RELEASE_TAG must point to a commit on origin/main."
+            exit 1
+          }
+          TAG_SHA=$(git rev-parse HEAD)
+          MAIN_SHA=$(git rev-parse origin/main)
+          if [ "$TAG_SHA" != "$MAIN_SHA" ]; then
+            echo "::warning::Tag $RELEASE_TAG ($TAG_SHA) is behind origin/main ($MAIN_SHA). Coolify webhook deploys origin/main HEAD unless Commit SHA is pinned."
+          fi
+          echo "Validated $RELEASE_TAG -> $TAG_SHA"
+
+      - name: Trigger Coolify production deployment
+        env:
+          COOLIFY_DEPLOY_WEBHOOK: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          if [ -z "${COOLIFY_DEPLOY_WEBHOOK:-}" ] || [ -z "${COOLIFY_TOKEN:-}" ]; then
+            echo "Error: configure GitHub Actions secrets COOLIFY_DEPLOY_WEBHOOK and COOLIFY_TOKEN (in repository or 'production' environment)."
+            exit 1
+          fi
+          RESPONSE=$(
+            printf 'header = "Authorization: Bearer %s"\n' "$COOLIFY_TOKEN" |
+              curl --silent --show-error --fail-with-body \
+                --request POST --config - "$COOLIFY_DEPLOY_WEBHOOK"
+          )
+          echo "Coolify deploy triggered for $RELEASE_TAG: $RESPONSE"

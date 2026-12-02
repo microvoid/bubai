@@ -26,9 +26,15 @@
 )
 ```
 
-## Git 标签发布
+## Git 标签发布（统一 Release Tag 约定）
 
-当前仓库尚待接入生产标签工作流。若要用标签触发一次 `main` 发布，可以约定 `deploy-v*`，先合入监听该标签的 GitHub Actions 工作流，再给包含工作流的提交打标签。现有 `cli-v*` 标签用于发布 CLI。工作流使用上面的 `POST` 请求，并从 Actions Secrets 读取 `COOLIFY_DEPLOY_WEBHOOK` 和 `COOLIFY_TOKEN`。[GitHub Actions 触发规则](https://docs.github.com/en/actions/concepts/workflows-and-actions/workflows#workflow-triggers) · [Coolify Deploy Webhooks](https://coolify.io/docs/core/automation/deploy-webhooks)
+| 发布目标 | 标签格式 | 自动触发的工作流 | 所需 GitHub Secrets / 配置 |
+| --- | --- | --- | --- |
+| **Web + Server 生产部署** | `deploy-v*` | [.github/workflows/deploy-production.yml](.github/workflows/deploy-production.yml) | `production` 环境（或仓库）Secrets：`COOLIFY_DEPLOY_WEBHOOK`、`COOLIFY_TOKEN` |
+| **CLI (`@bubx/cli`)** | `cli-v*` | [.github/workflows/publish-cli.yml](.github/workflows/publish-cli.yml) | npm OIDC Trusted Publishing（标签需匹配 `apps/cli/package.json` 版本） |
+| **Desktop (macOS Universal)** | `desktop-v*` | [.github/workflows/desktop-release.yml](.github/workflows/desktop-release.yml) | `desktop-release` 环境 Secrets（Apple 签名/公证 + Tauri Updater 密钥） |
+
+推送 `deploy-v*` 标签后，GitHub Actions 会校验标签位于 `origin/main` 并调用上面的 Coolify Deploy Webhook 触发生产构建。也支持在 GitHub Actions 页面通过 `workflow_dispatch` 手动输入已有标签重放。
 
 在默认 `HEAD` 配置下，Webhook 构建 `main` 当时指向的提交。Webhook 的 `tag` 参数指的是 Coolify 的资源分组。工作流若需自动查询部署状态，还需要有 `Read` 权限的凭证。[Coolify v4.7.10 Webhook 源码](https://github.com/coollabsio/coolify/blob/v4.7.10/app/Http/Controllers/Api/DeployController.php#L381-L395) · [部署状态 API 权限](https://github.com/coollabsio/coolify/blob/v4.7.10/routes/api.php#L161-L166)
 

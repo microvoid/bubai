@@ -1,0 +1,12 @@
+#!/usr/bin/env sh
+set -e
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+STAGED_API_FILES="$(git diff --cached --name-only --diff-filter=ACMR -- apps/api)"
+
+if [ -n "$STAGED_API_FILES" ]; then
+  echo "[pre-commit] 检测到 apps/api 变更，正在运行 @bubai/api lint 门禁..."
+  pnpm --filter @bubai/api lint
+fi

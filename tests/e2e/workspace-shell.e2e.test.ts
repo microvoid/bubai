@@ -205,12 +205,12 @@ describe('Workspace shell', () => {
         const rect = selector => document.querySelector(selector)?.getBoundingClientRect();
         const rail = rect('${dock}'), list = rect('${sidebar}'), conversation = rect('[data-message-scroller]');
         const messages = rect('${dock} ${button('Messages')}'), agents = rect('${dock} ${button('Agents')}');
-        const picker = rect('${workspace}'), account = rect('${profile}');
+        const account = rect('${profile}');
         const find = rect('${search}'), bell = rect('header ${activity}');
         return {
           columns: rail && list && conversation && rail.width > 0 && rail.width < list.width &&
             rail.right <= list.left + 1 && list.right <= conversation.left + 1,
-          order: messages && agents && picker && account && picker.bottom <= messages.top + 16 &&
+          order: messages && agents && account && !document.querySelector('${workspace}') &&
             messages.bottom <= agents.top + 1 && agents.bottom < account.top,
           activityInHeaderTopRight: Boolean(bell && find && bell.left > find.right && !document.querySelector('${sidebar} ${activity}')),
           emptySectionsHidden: !document.querySelector('${sidebar} [data-sidebar-section="solo"]') &&
@@ -227,11 +227,9 @@ describe('Workspace shell', () => {
           parseFloat(style.borderTopWidth) > 0 && style.borderTopColor !== 'rgba(0, 0, 0, 0)'));
       })()`);
       assert.ok(actionVisible, 'New options must retain its outline or shadow');
-      await tab.clickElement(workspace);
-      await visible(tab, '[role="menu"]');
-      await escape(tab);
       await tab.clickElement(profile);
       await visible(tab, '[data-profile-menu]');
+      await visible(tab, '[data-profile-menu] [data-workspace-switcher]');
       await escape(tab);
       await tab.clickElement(`header ${activity}`);
       await visible(tab, '[data-activity-panel]');

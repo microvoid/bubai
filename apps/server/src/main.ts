@@ -119,6 +119,10 @@ const CONTEXT_HISTORY_LIMIT = Math.min(
   Math.max(Number(process.env.BUZZ_CONTEXT_LIMIT || 20), 1),
   50
 );
+const THREAD_ANCESTOR_HISTORY_LIMIT = Math.min(
+  Math.max(Number(process.env.BUZZ_THREAD_ANCESTOR_LIMIT ?? 8), 0),
+  CONTEXT_HISTORY_LIMIT
+);
 const THREAD_REPLY_PREVIEW_LIMIT = 5;
 const BOTMUX_RESULT_POLL_MS = 2000;
 const BOTMUX_RESULT_GRACE_MS = 10_000;
@@ -1667,14 +1671,38 @@ async function dispatchAgentTurnsForMessage(params: {
         eq(messages.id, root.agentRequestId), eq(messages.channelId, channelId), isNull(messages.deletedAt),
       ))
     : [];
+  const forkAnchor = origin ?? root;
+  const ancestorRowsDesc =
+    threadId && forkAnchor && THREAD_ANCESTOR_HISTORY_LIMIT > 0
+      ? await db
+          .select()
+          .from(messages)
+          .where(and(
+            eq(messages.channelId, channelId),
+            isNull(messages.threadId),
+            isNull(messages.deletedAt),
+            lt(messages.createdAt, forkAnchor.createdAt),
+          ))
+          .orderBy(desc(messages.createdAt))
+          .limit(THREAD_ANCESTOR_HISTORY_LIMIT)
+      : [];
+  const ancestorRows = ancestorRowsDesc
+    .filter((row) => row.id !== saved.id && row.id !== threadId && row.id !== origin?.id)
+    .reverse();
+  const seenHistoryIds = new Set<string>();
   const rawHistoryRows = [
+    ...ancestorRows,
     ...(origin ? [origin] : []),
     ...threadRootRows,
     ...historyRowsDesc
       .filter((row) => row.id !== saved.id && row.id !== threadId && row.id !== origin?.id)
       .slice(0, CONTEXT_HISTORY_LIMIT)
       .reverse(),
-  ];
+  ].filter((row) => {
+    if (seenHistoryIds.has(row.id)) return false;
+    seenHistoryIds.add(row.id);
+    return true;
+  });
 
   const historyMessages: BuzzTurnContext['messages'] = rawHistoryRows
     .map(row => {

@@ -7,7 +7,7 @@ import type { DirectCliAgentConfig } from '@bubx/bot-adapters/direct';
 
 export { writeJson };
 export type { DirectCliAgentConfig, PiAgentConfig, PiModelConfig };
-export type { CliId, PermissionMode } from '@bubx/bot-adapters';
+export type { CliId, PermissionMode, TurnMode } from '@bubx/bot-adapters';
 
 export function resolvePiModel(config = loadCliConfig(), env = process.env) {
   return resolveModel(config, env);

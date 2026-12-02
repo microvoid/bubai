@@ -2,48 +2,79 @@ import { constants } from 'node:fs';
 import { mkdtemp, mkdir, open, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { BotTurnRequestedEvent, BubaiClient } from '@buzz-botmux/chat-client';
 
 const MAX_BYTES = 64 * 1024 * 1024;
+const DOWNLOAD_MAX_ATTEMPTS = 3;
+const DOWNLOAD_RETRY_BASE_MS = 250;
 export type LocalArtifact = { path: string; name?: string; mimeType?: string };
 export type TurnFiles = { root: string; inputs: string[]; output: string; artifacts: LocalArtifact[] };
+
+class AttachmentLimitError extends Error {}
+
+function isRetryableDownloadError(error: unknown): boolean {
+  if (error instanceof AttachmentLimitError) return false;
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status === 'number') return status === 408 || status === 429 || status >= 500;
+  return true;
+}
 
 export async function withTurnFiles<T>(
   event: BotTurnRequestedEvent,
   sdk: Pick<BubaiClient, 'downloadTurnAttachment'>,
   signal: AbortSignal,
   run: (files: TurnFiles) => Promise<T>,
+  options?: { retryBaseMs?: number },
 ): Promise<T> {
   const root = await mkdtemp(path.join(tmpdir(), 'bub-turn-'));
+  const retryBaseMs = options?.retryBaseMs ?? DOWNLOAD_RETRY_BASE_MS;
   try {
     const files: TurnFiles = { root, inputs: [], output: path.join(root, 'output'), artifacts: [] };
     await mkdir(files.output);
     let remaining = MAX_BYTES;
     const inputs = event.triggerMessage.attachments;
-    if (inputs.length > 16) throw new Error('Too many input attachments');
+    if (inputs.length > 16) throw new AttachmentLimitError('Too many input attachments');
     for (const item of inputs) {
-      if (item.size > remaining) throw new Error('Input attachments exceed 64 MiB');
+      if (item.size > remaining) throw new AttachmentLimitError('Input attachments exceed 64 MiB');
       const target = path.join(root, files.inputs.length + '-' + path.basename(item.name).slice(-120));
-      const stream = await sdk.downloadTurnAttachment(
-        event.replyTarget.messageId,
-        event.triggerMessage.id,
-        item,
-        signal,
-      );
-      const handle = await open(target, 'wx', 0o600);
-      const reader = stream.getReader();
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          remaining -= value.length;
-          if (remaining < 0) throw new Error('Input attachments exceed 64 MiB');
-          await handle.writeFile(value);
+      let bytesWritten = 0;
+      for (let attempt = 0; ; attempt++) {
+        signal.throwIfAborted();
+        bytesWritten = 0;
+        try {
+          const stream = await sdk.downloadTurnAttachment(
+            event.replyTarget.messageId,
+            event.triggerMessage.id,
+            item,
+            signal,
+          );
+          const handle = await open(target, 'wx', 0o600);
+          const reader = stream.getReader();
+          try {
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              bytesWritten += value.length;
+              if (bytesWritten > remaining) throw new AttachmentLimitError('Input attachments exceed 64 MiB');
+              await handle.writeFile(value);
+            }
+          } finally {
+            await reader.cancel().catch(() => {});
+            await handle.close();
+          }
+          break;
+        } catch (err) {
+          await rm(target, { force: true }).catch(() => {});
+          if (attempt + 1 >= DOWNLOAD_MAX_ATTEMPTS || signal.aborted || !isRetryableDownloadError(err)) {
+            throw err;
+          }
+          if (retryBaseMs > 0) {
+            await delay(retryBaseMs * 2 ** attempt, undefined, { signal });
+          }
         }
-      } finally {
-        await reader.cancel().catch(() => {});
-        await handle.close();
       }
+      remaining -= bytesWritten;
       files.inputs.push(target);
     }
     return await run(files);

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { saveCliConfig, loadCliConfig } from './config';
-import { configureHydratedAgent } from './direct-config';
+import { configureAgents, configureHydratedAgent, configuredAgents } from './direct-config';
 import { openSessions } from '@bubx/bot-adapters/direct';
 
 test('old profiles keep login and new agents and bindings survive reload', () => {
@@ -77,6 +77,64 @@ test('configureHydratedAgent wraps a standalone CLI tool with a chosen direct ad
     const reloaded = loadCliConfig(dir).localAgents ?? [];
     expect(reloaded).toHaveLength(1);
     expect(reloaded[0]?.externalId).toBe(saved.externalId);
+  } finally {
+    if (prevConfigDir === undefined) delete process.env.BUBAI_CONFIG_DIR;
+    else process.env.BUBAI_CONFIG_DIR = prevConfigDir;
+    if (prevPath === undefined) delete process.env.PATH;
+    else process.env.PATH = prevPath;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('configureAgents supports --turn-mode serial|parallel, warns on writable parallel, and rejects invalid values', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-mode-config-'));
+  const binDir = path.join(dir, 'bin');
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.writeFileSync(path.join(binDir, 'codex'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+
+  const prevConfigDir = process.env.BUBAI_CONFIG_DIR;
+  const prevPath = process.env.PATH;
+  process.env.BUBAI_CONFIG_DIR = dir;
+  process.env.PATH = `${binDir}:${prevPath ?? ''}`;
+  try {
+    const warnings: string[] = [];
+    const [parallelWritable] = configureAgents(
+      { cli: 'codex', cwd: dir, name: 'Parallel Dev', permission: 'workspace-write', 'turn-mode': 'parallel', concurrency: '5' },
+      warnings,
+    );
+    expect(parallelWritable?.turnMode).toBe('parallel');
+    expect(parallelWritable?.concurrency).toBe(5);
+    expect(warnings.some((w) => w.includes('--turn-mode parallel'))).toBe(true);
+
+    const readOnlyWarnings: string[] = [];
+    const [parallelReadOnly] = configureAgents(
+      { cli: 'codex', cwd: dir, name: 'Parallel Review', permission: 'read-only', 'turn-mode': 'parallel' },
+      readOnlyWarnings,
+    );
+    expect(parallelReadOnly?.turnMode).toBe('parallel');
+    expect(parallelReadOnly?.concurrency).toBeUndefined();
+    expect(readOnlyWarnings).toHaveLength(0);
+
+    const loaded = configuredAgents();
+    expect(loaded.find((a) => a.name === 'Parallel Dev')?.turnMode).toBe('parallel');
+    expect(loaded.find((a) => a.name === 'Parallel Dev')?.concurrency).toBe(5);
+    expect(loaded.find((a) => a.name === 'Parallel Review')?.turnMode).toBe('parallel');
+
+    // Updating without --turn-mode / --concurrency preserves existing values; explicit overrides update them.
+    const [preserved] = configureAgents({ cli: 'codex', cwd: dir, name: 'Parallel Dev' });
+    expect(preserved?.turnMode).toBe('parallel');
+    expect(preserved?.concurrency).toBe(5);
+
+    const [switched] = configureAgents({ cli: 'codex', cwd: dir, name: 'Parallel Dev', 'turn-mode': 'serial', concurrency: '2' });
+    expect(switched?.turnMode).toBe('serial');
+    expect(switched?.concurrency).toBe(2);
+
+    expect(() =>
+      configureAgents({ cli: 'codex', cwd: dir, name: 'Bad Mode', 'turn-mode': 'bogus' }),
+    ).toThrow('Expected --turn-mode serial|parallel');
+    expect(() =>
+      configureAgents({ cli: 'codex', cwd: dir, name: 'Bad Concurrency', concurrency: '0' }),
+    ).toThrow('Expected --concurrency <positive integer>');
   } finally {
     if (prevConfigDir === undefined) delete process.env.BUBAI_CONFIG_DIR;
     else process.env.BUBAI_CONFIG_DIR = prevConfigDir;

@@ -5,12 +5,12 @@ import path from 'node:path';
 import { normalizeServerUrl } from '@buzz-botmux/chat-client';
 import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
 import {
-  buildHydrationPrompt, executeCli, initialCliInstructions, isMissingCliSession,
+  buildHydrationPrompt, executeCli, initialCliInstructions, isBusyCliSession, isMissingCliSession,
 } from './execute.js';
 import { explicitGatewayToken, startRuntimeBridge } from '../bridge/gateway.js';
 import type { GatewayOptions, LocalAgentDescriptor } from '../bridge/provider.js';
 import { openTurnJournal } from '../bridge/turn-journal.js';
-import type { CliAgent, CliExecutionOptions, ToolHydrationSpec } from './types.js';
+import type { CliAgent, CliExecutionOptions, ToolHydrationSpec, TurnMode } from './types.js';
 import { openSessions } from './sessions.js';
 
 export interface DirectCliAgentConfig extends CliAgent {
@@ -52,9 +52,14 @@ export function directInstructions(
   return [role, skillHint, hydrationGuide].filter(Boolean).join('\n\n');
 }
 
-export function directTurnBindingKey(scope: string, event: BotTurnRequestedEvent): string {
+export function directTurnBindingKey(
+  scope: string,
+  event: BotTurnRequestedEvent,
+  turnMode: TurnMode = 'serial',
+): string {
   const threadId = event.replyTarget.threadId || event.threadId || '';
-  return JSON.stringify([scope, event.botId, event.channel.id, threadId]);
+  const sessionScope = threadId || (turnMode === 'parallel' ? event.replyTarget.messageId : '');
+  return JSON.stringify([scope, event.botId, event.channel.id, sessionScope]);
 }
 
 export function buildDirectTurnPrompt(
@@ -114,6 +119,17 @@ export async function startDirectBridge(
   const sessions = openSessions(options.stateDir);
   const botTokenOnly = Boolean(explicitGatewayToken(options));
   const configs = new Map(agents.map(agent => [agent.externalId, agent]));
+  const agentLimiters = new Map<string, { concurrency: number; limiter: TurnLimiter }>();
+  const limiterForAgent = (agentId: string) => {
+    const agent = configs.get(agentId);
+    const limit = agent?.concurrency;
+    if (!limit) return undefined;
+    const cached = agentLimiters.get(agent.externalId);
+    if (cached && cached.concurrency === limit) return cached.limiter;
+    const limiter = new TurnLimiter(limit);
+    agentLimiters.set(agent.externalId, { concurrency: limit, limiter });
+    return limiter;
+  };
   const bridge = await startRuntimeBridge(
     {
       ...options,
@@ -130,9 +146,12 @@ export async function startDirectBridge(
           stage: 'direct',
           messageId: event.replyTarget.messageId,
           agentId: event.botId,
-          bindingKey: directTurnBindingKey(scope, event),
+          bindingKey: directTurnBindingKey(scope, event, agent?.turnMode ?? 'serial'),
           deadline: effectiveTimeout === undefined ? undefined : Date.now() + effectiveTimeout,
         };
+      },
+      limiterFor(turn, event) {
+        return limiterForAgent(event?.externalId || event?.botId || turn.agentId);
       },
       async executeTurn(ctx) {
         const { initial, event, progress, files, signal } = ctx;
@@ -156,7 +175,7 @@ export async function startDirectBridge(
             turnWorkerCommand: options.turnWorkerCommand,
           });
         const reply = await invoke(session).catch((err) => {
-          if (!session || !isMissingCliSession(agent, err)) throw err;
+          if (!session || (!isMissingCliSession(agent, err) && !isBusyCliSession(agent, err))) throw err;
           sessions.set(bindingKey);
           return invoke();
         });
@@ -193,6 +212,9 @@ export async function startDirectBridge(
         await bridge.refreshAgent(after);
       }
       configs.set(next.externalId, next);
+      if (next.concurrency !== previous.concurrency) {
+        agentLimiters.delete(next.externalId);
+      }
     },
   };
 }

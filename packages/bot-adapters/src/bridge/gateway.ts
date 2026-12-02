@@ -24,6 +24,35 @@ export function isRetryable(status?: number): boolean {
   return status === undefined || status === 408 || status === 429 || status >= 500;
 }
 
+export function formatErrorWithCause(err: unknown): string {
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = err;
+  while (current !== undefined && current !== null && !seen.has(current) && parts.length < 4) {
+    seen.add(current);
+    if (current instanceof Error) {
+      const code = (current as { code?: unknown }).code;
+      const codeText = typeof code === 'string' && code ? code : undefined;
+      const msg = current.message.trim();
+      const piece =
+        msg && codeText && !msg.includes(codeText)
+          ? `${msg} (${codeText})`
+          : msg || codeText || current.name;
+      if (piece && parts[parts.length - 1] !== piece) parts.push(piece);
+      if (current instanceof AggregateError && current.errors.length > 0 && current.cause === undefined) {
+        current = current.errors[0];
+      } else {
+        current = current.cause;
+      }
+    } else {
+      const text = String(current).trim();
+      if (text && parts[parts.length - 1] !== text) parts.push(text);
+      break;
+    }
+  }
+  return parts.join(': ') || 'Unknown error';
+}
+
 export async function startRuntimeBridge(
   options: GatewayOptions,
   provider: LocalRuntimeProvider,
@@ -135,12 +164,26 @@ export async function startRuntimeBridge(
         });
         const key = turn.bindingKey;
         const local = event && (turn.stage === 'direct' || turn.stage === 'pi');
+        const limiter = provider.limiterFor?.(turn, event) ?? options.limiter;
         // Preserve arrival order even when an earlier turn has a slow attachment download.
-        const pending = local ? options.limiter!.run(key, turnSignal, runLocal) : execute();
-        const completion = await pending.catch((err: Error) => ({
-          status: turnSignal.reason?.name === 'TimeoutError' ? 'timeout' as const : 'failed' as const,
-          content: err.message,
-        }));
+        const pending = local ? limiter!.run(key, turnSignal, runLocal) : execute();
+        const completion = await pending.catch((err: unknown) => {
+          const status = turnSignal.reason?.name === 'TimeoutError' ? 'timeout' as const : 'failed' as const;
+          const content = formatErrorWithCause(err);
+          if (!signal.aborted) {
+            console.error(
+              JSON.stringify({
+                ts: new Date().toISOString(),
+                event: 'bridge.turn_failed',
+                agentId: turn.agentId,
+                messageId,
+                status,
+                error: content,
+              }),
+            );
+          }
+          return { status, content };
+        });
         signal.throwIfAborted();
         turn = { ...turn, stage: 'deliver', completion };
         journal.save(turn);
@@ -254,7 +297,7 @@ export async function startRuntimeBridge(
                 event: status === 401 ? 'bridge.auth_expired' : 'bridge.reprovision_failed',
                 agentIds: group.agents.map((agent) => agent.id),
                 ...(status !== undefined ? { httpStatus: status } : {}),
-                error: error instanceof Error ? error.message : String(error),
+                error: formatErrorWithCause(error),
               }),
             );
           } finally {

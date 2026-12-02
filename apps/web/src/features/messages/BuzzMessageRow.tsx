@@ -11,6 +11,7 @@ import {
   RobotIcon,
 } from '../../design-system/icons/index';
 import { BuzzMessageMarkdown } from './BuzzMessageMarkdown';
+import { isMarkdownAttachment, MarkdownAttachmentDialog } from './MarkdownAttachmentDialog';
 import { AgentProgressCard } from './AgentProgressCard';
 import { resolveAttachmentSource, useUploadImage } from './upload-image';
 import { writeClipboardText } from '../../shared/clipboard';
@@ -233,6 +234,10 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   onOpenAgentProfile,
   onMentionParticipant,
 }: BuzzMessageRowProps) {
+  const [previewMarkdown, setPreviewMarkdown] = useState<{
+    attachment: UploadedAttachment;
+    url: string;
+  } | null>(null);
   const isAgent = msg.senderRole === 'agent';
   const isViewer = msg.senderRole === 'human' && msg.senderId === currentUserId;
   const delivery = isViewer ? msg.delivery : undefined;
@@ -323,28 +328,6 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
             data-bubble={hasBubble || undefined}
           >
             <div className={styles.messageHeader}>
-              {!delivery && (
-                <MessageActionBar
-                  content={msg.content}
-                  canEdit={isViewer}
-                  pinned={Boolean(msg.pinned)}
-                  replyLabel={inThread ? 'Reply to message' : 'Reply in thread'}
-                  onReply={replyHandler}
-                  onTogglePin={onTogglePin ? () => onTogglePin(msg) : undefined}
-                  onOpenTerminal={
-                    terminalSessionId && onOpenTerminal
-                      ? () => onOpenTerminal(terminalSessionId)
-                      : undefined
-                  }
-                  onCopyLink={() => {
-                    const url = `${window.location.origin}${window.location.pathname}#channel=${encodeURIComponent(msg.channelId)}&message=${encodeURIComponent(msg.id)}`;
-                    void writeClipboardText(url).catch(() => undefined);
-                  }}
-                  onReact={(emoji) => onToggleReaction(msg.id, emoji)}
-                  onEdit={onStartEdit ? () => onStartEdit(msg) : undefined}
-                  onDelete={onDelete ? () => onDelete(msg.id) : undefined}
-                />
-              )}
               <div className={stackPrevious ? 'sr-only select-none' : styles.byline}>
                 {!stackPrevious && senderAvatar}
                 <span className={styles.authorWithStatus}>
@@ -566,6 +549,39 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                     <div className={styles.fileGroup}>
                       {fileAttachments.map((att) => {
                         const fullUrl = resolveAttachmentSource(att.url, serverHttp);
+                        if (isMarkdownAttachment(att)) {
+                          return (
+                            <div
+                              key={att.id}
+                              className={styles.filePreviewAttachment}
+                              data-markdown-attachment={att.name}
+                            >
+                              <button
+                                type="button"
+                                className={styles.filePreviewButton}
+                                aria-label={`Preview ${att.name}`}
+                                onClick={() => setPreviewMarkdown({ attachment: att, url: fullUrl })}
+                              >
+                                <FileTypeIcon name={att.name} mime={att.mimeType} />
+                                <span className={styles.fileAttachmentBody}>
+                                  <span className={styles.fileAttachmentName}>{att.name}</span>
+                                  <span className={styles.fileAttachmentMeta}>
+                                    {formatBytes(att.size)} · 点击预览
+                                  </span>
+                                </span>
+                              </button>
+                              <a
+                                href={fullUrl}
+                                download={att.name}
+                                className={styles.filePreviewDownload}
+                                aria-label={`Download ${att.name}`}
+                                title={`下载 ${att.name}`}
+                              >
+                                <DownloadIcon size={14} aria-hidden="true" />
+                              </a>
+                            </div>
+                          );
+                        }
                         return (
                           <a
                             key={att.id}
@@ -619,6 +635,29 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
             />
           )}
 
+          {!delivery && (
+            <MessageActionBar
+              content={msg.content}
+              canEdit={isViewer}
+              pinned={Boolean(msg.pinned)}
+              replyLabel={inThread ? 'Reply to message' : 'Reply in thread'}
+              onReply={replyHandler}
+              onTogglePin={onTogglePin ? () => onTogglePin(msg) : undefined}
+              onOpenTerminal={
+                terminalSessionId && onOpenTerminal
+                  ? () => onOpenTerminal(terminalSessionId)
+                  : undefined
+              }
+              onCopyLink={() => {
+                const url = `${window.location.origin}${window.location.pathname}#channel=${encodeURIComponent(msg.channelId)}&message=${encodeURIComponent(msg.id)}`;
+                void writeClipboardText(url).catch(() => undefined);
+              }}
+              onReact={(emoji) => onToggleReaction(msg.id, emoji)}
+              onEdit={onStartEdit ? () => onStartEdit(msg) : undefined}
+              onDelete={onDelete ? () => onDelete(msg.id) : undefined}
+            />
+          )}
+
           {!delivery && replyPreview}
           {!delivery && !inThread && (msg.replyCount ?? 0) > 0 && onOpenThread && (
             <Button
@@ -669,6 +708,11 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
           )}
         </div>
       </div>
+      <MarkdownAttachmentDialog
+        attachment={previewMarkdown?.attachment ?? null}
+        url={previewMarkdown?.url ?? null}
+        onClose={() => setPreviewMarkdown(null)}
+      />
     </div>
   );
 });

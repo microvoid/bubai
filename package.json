@@ -18,7 +18,8 @@
     "test:e2e:direct-presets": "bun tests/e2e/direct-preset-live.ts",
     "test:e2e:direct": "BUBAI_LIVE_DIRECT=${BUBAI_LIVE_DIRECT:-codex,claude} bun test tests/e2e/live-agent-relay.e2e.test.ts",
     "buzz:send": "node scripts/buzz-send.mjs",
-    "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\""
+    "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
+    "prepare": "node scripts/install-git-hooks.mjs"
   },
   "devDependencies": {
     "prettier": "^3.5.3",

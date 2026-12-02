@@ -1,13 +1,23 @@
 /**
- * Message hover action bar aligned with Buzz's Messages.module.css
- * (.messageActionsSlot / .messageActions), design-system IconButton, and
- * BuzzEmojiPicker (reaction mode).
+ * Compact borderless message hover action bar (Plan B: ChatGPT/Claude style)
+ * placed cleanly beneath the message bubble:
+ * - 3 high-frequency actions inline: React, Reply, Copy
+ * - Low-frequency actions tucked into a `···` More menu: Pin, Copy link, Terminal, Edit, Delete
  */
 import { useState } from 'react';
 import { IconButton } from '../../design-system/ui/IconButton';
 import {
+  MenuIcon,
+  MenuItem,
+  MenuPopup,
+  MenuRoot,
+  MenuSeparator,
+  MenuTrigger,
+} from '../../design-system/ui/Menu';
+import {
   CheckIcon,
   CopyIcon,
+  DotsThreeIcon,
   LinkIcon,
   PencilSimpleIcon,
   PinIcon,
@@ -47,12 +57,18 @@ export function MessageActionBar({
 }) {
   const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const hasSecondaryGroup = Boolean(onTogglePin || onCopyLink || onOpenTerminal);
+  const hasOwnerGroup = Boolean(canEdit && (onEdit || onDelete));
+  const hasMoreMenu = hasSecondaryGroup || hasOwnerGroup;
 
   return (
     <div className={styles.messageActionsSlot}>
       <div
         className={styles.messageActions}
         data-message-actions=""
+        data-open={menuOpen ? '' : undefined}
         role="group"
         aria-label="Message actions"
       >
@@ -60,39 +76,19 @@ export function MessageActionBar({
         {onReply && (
           <IconButton
             hint="familiar"
-            size="sm"
+            size="xs"
             aria-label={replyLabel}
             title={replyLabel}
-            icon={<ThreadIcon size={16} />}
+            icon={<ThreadIcon size={15} />}
             onClick={onReply}
-          />
-        )}
-        {onTogglePin && (
-          <IconButton
-            hint="familiar"
-            size="sm"
-            aria-label={pinned ? 'Unpin message' : 'Pin message'}
-            title={pinned ? '取消置顶' : '置顶消息'}
-            icon={pinned ? <PinOffIcon size={16} /> : <PinIcon size={16} />}
-            onClick={onTogglePin}
-          />
-        )}
-        {onOpenTerminal && (
-          <IconButton
-            hint="familiar"
-            size="sm"
-            aria-label="Open terminal"
-            title="Open terminal"
-            icon={<TerminalWindowIcon size={16} />}
-            onClick={onOpenTerminal}
           />
         )}
         <IconButton
           hint="familiar"
-          size="sm"
+          size="xs"
           aria-label="Copy message"
           title={copied ? 'Copied' : 'Copy message'}
-          icon={copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
+          icon={copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
           onClick={() => {
             void writeClipboardText(content)
               .then(() => {
@@ -102,39 +98,59 @@ export function MessageActionBar({
               .catch(() => undefined);
           }}
         />
-        {onCopyLink && (
-          <IconButton
-            hint="familiar"
-            size="sm"
-            aria-label={copiedLink ? 'Copied link' : 'Copy message link'}
-            title={copiedLink ? 'Copied link' : 'Copy message link'}
-            icon={copiedLink ? <CheckIcon size={16} /> : <LinkIcon size={16} />}
-            onClick={() => {
-              onCopyLink();
-              setCopiedLink(true);
-              window.setTimeout(() => setCopiedLink(false), 1400);
-            }}
-          />
-        )}
-        {canEdit && onEdit && (
-          <IconButton
-            hint="familiar"
-            size="sm"
-            aria-label="Edit message"
-            title="Edit message"
-            icon={<PencilSimpleIcon size={16} />}
-            onClick={onEdit}
-          />
-        )}
-        {canEdit && onDelete && (
-          <IconButton
-            hint="familiar"
-            size="sm"
-            aria-label="Delete message"
-            title="Delete message"
-            icon={<TrashIcon size={16} />}
-            onClick={onDelete}
-          />
+        {hasMoreMenu && (
+          <MenuRoot open={menuOpen} onOpenChange={setMenuOpen}>
+            <MenuTrigger
+              render={
+                <IconButton
+                  hint="familiar"
+                  size="xs"
+                  aria-label="More message actions"
+                  title="更多操作"
+                  icon={<DotsThreeIcon size={15} />}
+                />
+              }
+            />
+            <MenuPopup align="end" size="compact" aria-label="More message actions">
+              {onTogglePin && (
+                <MenuItem onClick={onTogglePin}>
+                  <MenuIcon>{pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />}</MenuIcon>
+                  {pinned ? '取消置顶' : '置顶消息'}
+                </MenuItem>
+              )}
+              {onCopyLink && (
+                <MenuItem
+                  onClick={() => {
+                    onCopyLink();
+                    setCopiedLink(true);
+                    window.setTimeout(() => setCopiedLink(false), 1400);
+                  }}
+                >
+                  <MenuIcon>{copiedLink ? <CheckIcon size={14} /> : <LinkIcon size={14} />}</MenuIcon>
+                  {copiedLink ? '已复制链接' : '复制消息链接'}
+                </MenuItem>
+              )}
+              {onOpenTerminal && (
+                <MenuItem onClick={onOpenTerminal}>
+                  <MenuIcon><TerminalWindowIcon size={14} /></MenuIcon>
+                  打开终端
+                </MenuItem>
+              )}
+              {hasSecondaryGroup && hasOwnerGroup && <MenuSeparator />}
+              {canEdit && onEdit && (
+                <MenuItem onClick={onEdit}>
+                  <MenuIcon><PencilSimpleIcon size={14} /></MenuIcon>
+                  编辑消息
+                </MenuItem>
+              )}
+              {canEdit && onDelete && (
+                <MenuItem tone="danger" onClick={onDelete}>
+                  <MenuIcon><TrashIcon size={14} /></MenuIcon>
+                  删除消息
+                </MenuItem>
+              )}
+            </MenuPopup>
+          </MenuRoot>
         )}
       </div>
     </div>

@@ -86,13 +86,13 @@ Usage:
   bub community list [--server <url>] [--token <token>] [--json]
   bub community use <name|slug|id> [--server <url>] [--token <token>] [--json]
   bub config set [--server <url>] [--token <token>] [--llm-provider <provider> --llm-model <model> --llm-base-url <url> --llm-api-key <key>] [--json]
-  bub start [--mode auto|botmux|direct|pi] [--cli ${supportedCliIds.join(',')}] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--concurrency <n>]
+  bub start [--mode auto|botmux|direct|pi] [--cli ${supportedCliIds.join(',')}] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--turn-mode serial|parallel] [--concurrency <n>]
   bub bridge pi
   bub bridge direct [--cli ${supportedCliIds.join(',')}] [--cwd <dir>]
   bub agent add --profile default|dreamina|libtv [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--cwd <dir>] [--timeout-ms <ms>] [--json]
-  bub agent wrap --bin <executable> --name <name> [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--instructions <text>] [--cwd <directory>] [--permission <mode>] [--timeout-ms <ms>] [--json]
-  bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>] [--json]
-  bub agent add --preset <codex-review|codex-dev|file.json> [--name <name>] [--cwd <dir>] [--permission read-only|workspace-write]
+  bub agent wrap --bin <executable> --name <name> [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--instructions <text>] [--cwd <directory>] [--permission <mode>] [--turn-mode serial|parallel] [--concurrency <n>] [--timeout-ms <ms>] [--json]
+  bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>] [--turn-mode serial|parallel] [--concurrency <n>] [--json]
+  bub agent add --preset <codex-review|codex-dev|file.json> [--name <name>] [--cwd <dir>] [--permission read-only|workspace-write] [--turn-mode serial|parallel] [--concurrency <n>]
                 [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--json]
   bub agent remove <externalId|name> [--json]
   bub reload [--json]
@@ -271,13 +271,13 @@ async function addAgents(flags: ParsedArgs['flags']) {
   if (flags.profile && !directHydration && ['preset', 'model', 'reasoning-effort', 'service-tier'].some(key => flags[key] !== undefined))
     throw new Error('--profile selects a Pi agent. Use --adapter <cliId> or a separate agent add for Direct settings.');
   if (flags.preset !== undefined) {
-    const options = ['preset', 'cli', 'cwd', 'name', 'permission', 'model', 'reasoning-effort', 'service-tier', 'json',
+    const options = ['preset', 'cli', 'cwd', 'name', 'permission', 'turn-mode', 'model', 'reasoning-effort', 'service-tier', 'json',
       'server', 'token', 'bot-token', 'botmux', 'botmux-token', 'community', 'channel', 'auto-reply', 'concurrency', 'turn-timeout-ms'];
     const unknown = Object.keys(flags).find(key => !options.includes(key));
     if (unknown) throw new Error('Unknown Direct preset option --' + unknown.split('=')[0]);
   }
   const saved = directHydration
-    ? [configureHydratedAgent(flags)]
+    ? [configureHydratedAgent(flags, warnings)]
     : flags.profile
       ? configurePiAgent(flags, false)
       : configureAgents(flags, warnings);

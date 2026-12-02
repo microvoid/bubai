@@ -1545,6 +1545,43 @@ html[data-keyboard-navigation] .fileAttachment:focus-visible {
   flex: 1;
   min-width: 0;
 }
+.filePreviewButton {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-5) / 2 + var(--space-1));
+  min-height: calc(36px + 2 * var(--space-2) + 2px);
+  padding: var(--space-2) var(--space-2) var(--space-2) calc(var(--space-5) / 2);
+  border: 0;
+  border-radius: var(--radius-row) 0 0 var(--radius-row);
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.filePreviewButton > svg {
+  flex-shrink: 0;
+}
+.filePreviewDownload {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  align-self: stretch;
+  flex-shrink: 0;
+  border-inline-start: 1px solid var(--border-subtle);
+  border-radius: 0 var(--radius-row) var(--radius-row) 0;
+  color: var(--text-subtle);
+  text-decoration: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .filePreviewButton:hover,
+  .filePreviewDownload:hover {
+    background: var(--surface-hover);
+    color: var(--text-standard);
+  }
+}
 .fileDownloadAction {
   display: flex;
   align-self: stretch;
@@ -2261,79 +2298,48 @@ html[data-keyboard-navigation] .membership .membershipName:focus-visible {
 }
 
 .messageActionsSlot {
-  display: contents;
-}
-.messageActions {
-  order: 1;
-  flex-shrink: 0;
-  align-self: flex-end;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  max-width: 100%;
-  width: fit-content;
-  gap: var(--space-half);
-  padding: var(--space-half);
-  margin-inline-start: auto;
-  scroll-margin-block-start: var(--space-2);
-  scroll-margin-inline-end: var(--space-3);
-  /* Controls are not conversation text: a selection that spans rows passes
-     through this bar, and engines copy button labels the user never saw. */
+  justify-content: flex-start;
+  margin-top: 2px;
+  min-height: 24px;
+}
+.message[data-viewer-message] .messageActionsSlot {
+  justify-content: flex-end;
+}
+.messageActions {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  color: var(--text-subtle);
   -webkit-user-select: none;
   user-select: none;
-  @apply popover-surface;
-  --floating-radius: var(--radius-control);
-  --floating-inset: var(--space-half);
+  transition: opacity 120ms ease;
+}
+.messageActions :global([data-icon-variant]) {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--text-subtle);
+}
+.messageActions :global([data-icon-variant]:hover) {
+  color: var(--text-standard);
+  background: var(--affordance-subtle-hover, var(--affordance-panel-hover));
 }
 @media (hover: hover) and (pointer: fine) {
-  .messageHeader {
-    position: relative;
-  }
-  .messageActionsSlot {
-    display: block;
-    position: absolute;
-    inset-inline-end: 0;
-    top: calc(100% + var(--space-1));
-    width: 100%;
-    height: 0;
-  }
-  /* Keep the channel avatar and mention button reachable when the toolbar opens. */
-  .feed .messageActionsSlot,
-  .message:is([data-layout="continuation"], [data-stack-previous])
-    .messageActionsSlot {
-    top: 0;
-  }
   .messageActions {
-    flex-wrap: wrap;
-    max-width: none;
     opacity: 0;
     pointer-events: none;
-    translate: 0 -100%;
   }
-  /* Every row keeps its closed bar laid out (including the placeholder before
-     first hover), and WebKit composites each backdrop blur, even at opacity 0.
-     Closed bars are invisible, so they skip the glass; an open bar is
-     :popover-open and keeps it. */
-  .messageActions:not(:popover-open) {
-    backdrop-filter: none;
-  }
-  /* Closed controls remain focusable at the slot, not at viewport offsets. */
-  .messageActions[popover] {
-    position: absolute;
-    inset: auto;
-    inset-block-start: 0;
-    inset-inline-end: 0;
-    margin: 0;
-    overflow: visible;
-  }
-  .messageActions[popover]:popover-open,
-  .messageActions:has([data-open]) {
+  .message:hover .messageActions,
+  .message:focus-within .messageActions,
+  .messageActions[data-open],
+  .messageActions:has([data-open]),
+  .messageActions:has([aria-expanded="true"]) {
     opacity: 1;
     pointer-events: auto;
-  }
-  .messageActions[popover]:popover-open {
-    position: fixed;
-    inset: auto;
   }
 }
 

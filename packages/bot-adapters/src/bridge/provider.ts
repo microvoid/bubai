@@ -37,6 +37,7 @@ export interface TurnContext {
 export interface LocalRuntimeProvider {
   discoverAgents(): Promise<LocalAgentDescriptor[]>;
   prepareTurn(event: BotTurnRequestedEvent): PendingTurn;
+  limiterFor?(turn: PendingTurn, event?: BotTurnRequestedEvent): TurnLimiter | undefined;
   executeTurn(ctx: TurnContext): Promise<TurnCompletion>;
   onAskAnswered?: Parameters<BubaiClient['connectBotGateway']>[0]['onAskAnswered'];
   stop(): void;

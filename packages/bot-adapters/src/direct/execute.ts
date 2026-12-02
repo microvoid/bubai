@@ -16,12 +16,17 @@ export { directRuntimeValues, isDirectEnvKey, isDirectLocalEnvKey, validateDirec
 export { supportedCliIds } from './types.js';
 export type {
   CliAdapter, CliAgent, CliExecutionOptions, CliId, CliProgress,
-  PermissionMode, StreamEvent, ToolHydrationSpec,
+  PermissionMode, StreamEvent, ToolHydrationSpec, TurnMode,
 } from './types.js';
 
 export function isMissingCliSession(_agent: CliAgent, error: unknown) {
   return error instanceof Error &&
     /(no conversation found with session id|(?:session|thread|rollout|conversation)[^\n]{0,100}(?:not found|does not exist)|no rollout found for thread)/i.test(error.message);
+}
+
+export function isBusyCliSession(_agent: CliAgent, error: unknown) {
+  return error instanceof Error &&
+    /(?:thread|session)[^\n]{0,100}already has an active writer/i.test(error.message);
 }
 
 interface DirectTurnWorkerRequest {

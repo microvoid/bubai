@@ -528,7 +528,11 @@ export class BubaiClient {
         ...(this.token ? { Authorization: 'Bearer ' + this.token } : {}) },
       signal, redirect: 'error',
     });
-    if (!response.ok || !response.body) throw new Error('Attachment download failed: HTTP ' + response.status);
+    if (!response.ok || !response.body) {
+      throw Object.assign(new Error('Attachment download failed: HTTP ' + response.status), {
+        status: response.status,
+      });
+    }
     return response.body;
   }
 

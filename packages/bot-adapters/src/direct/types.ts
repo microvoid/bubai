@@ -25,6 +25,7 @@ export const supportedCliIds = [
 
 export type CliId = (typeof supportedCliIds)[number];
 export type PermissionMode = 'read-only' | 'workspace-write' | 'full-access';
+export type TurnMode = 'serial' | 'parallel';
 
 export interface ToolHydrationSpec {
   bin: string;
@@ -37,6 +38,8 @@ export interface CliAgent {
   executable?: string;
   workingDir: string;
   permissionMode: PermissionMode;
+  turnMode?: TurnMode;
+  concurrency?: number;
   runtime?: DirectRuntimeOptions;
   agent?: { description?: string; systemPrompt?: string; skills?: string[] };
   timeoutMs?: number;

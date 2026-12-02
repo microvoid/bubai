@@ -1,4 +1,4 @@
-import { cliExecutable, resolveCliId, supportedCliIds, type PermissionMode, type ToolHydrationSpec } from '@bubx/bot-adapters';
+import { cliExecutable, resolveCliId, supportedCliIds, type PermissionMode, type ToolHydrationSpec, type TurnMode } from '@bubx/bot-adapters';
 import { validateDirectRuntime } from '@bubx/bot-adapters/direct';
 import { media } from '@bubx/agent/profiles';
 import { resolveDirectPreset, runtimeOverrides } from './direct-preset';
@@ -35,6 +35,26 @@ function resolveCliBinary(cliId: Parameters<typeof cliExecutable>[0], explicit?:
   return undefined;
 }
 
+function parseTurnMode(raw: string | boolean | undefined): TurnMode | undefined {
+  if (raw === undefined) return undefined;
+  if (raw !== 'serial' && raw !== 'parallel') {
+    throw new Error('Expected --turn-mode serial|parallel');
+  }
+  return raw;
+}
+
+function parseConcurrency(raw: string | boolean | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'string' || !raw.trim()) {
+    throw new Error('Expected --concurrency <positive integer>');
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error('Expected --concurrency <positive integer>');
+  }
+  return value;
+}
+
 export function configuredAgents(selection?: string[]) {
   const agents = loadCliConfig().localAgents ?? [];
   return agents
@@ -42,11 +62,16 @@ export function configuredAgents(selection?: string[]) {
     .map((agent) => {
       const cliId = resolveCliId(agent.cliId);
       const permissionMode = agent.permissionMode ?? 'workspace-write';
+      const turnMode = agent.turnMode ?? 'serial';
       const executable = cliId && resolveCliBinary(cliId, agent.executable);
       if (!cliId || !executable)
         throw new Error(`Install ${agent.cliId} or remove local agent ${agent.externalId}`);
       if (!['read-only', 'workspace-write', 'full-access'].includes(permissionMode))
         throw new Error(`Invalid permission mode for ${agent.name}`);
+      if (turnMode !== 'serial' && turnMode !== 'parallel')
+        throw new Error(`Invalid turn mode for ${agent.name}`);
+      if (agent.concurrency !== undefined && (!Number.isSafeInteger(agent.concurrency) || agent.concurrency < 1))
+        throw new Error(`Invalid concurrency for ${agent.name}`);
       if (!path.isAbsolute(agent.workingDir) || !fs.statSync(agent.workingDir).isDirectory())
         throw new Error(`Invalid working directory for ${agent.name}`);
       validateDirectRuntime(cliId, agent.runtime);
@@ -54,7 +79,7 @@ export function configuredAgents(selection?: string[]) {
         const toolBin = findExecutable(agent.hydration.bin);
         if (!toolBin) throw new Error(`Missing hydrated tool executable "${agent.hydration.bin}" for ${agent.name}`);
       }
-      return { ...agent, cliId, permissionMode, executable };
+      return { ...agent, cliId, permissionMode, turnMode, executable };
     });
 }
 
@@ -97,7 +122,7 @@ function existingWorkingDir(input: string) {
   return physicalPath(input);
 }
 
-export function configureHydratedAgent(flags: Flags): DirectCliAgentConfig {
+export function configureHydratedAgent(flags: Flags, warnings: string[] = []): DirectCliAgentConfig {
   const adapterRaw = typeof flags.adapter === 'string' ? flags.adapter : '';
   const cliId = resolveCliId(adapterRaw);
   const executable = cliId && resolveCliBinary(cliId);
@@ -124,6 +149,8 @@ export function configureHydratedAgent(flags: Flags): DirectCliAgentConfig {
   const permission = flags.permission ?? 'full-access';
   if (!['workspace-write', 'read-only', 'full-access'].includes(String(permission)))
     throw new Error('Unknown permission mode');
+  const requestedTurnMode = parseTurnMode(flags['turn-mode']);
+  const requestedConcurrency = parseConcurrency(flags.concurrency);
 
   const timeoutMs =
     flags['timeout-ms'] !== undefined
@@ -155,6 +182,14 @@ export function configureHydratedAgent(flags: Flags): DirectCliAgentConfig {
   const runtime = { ...existing?.runtime, ...runtimeOverrides(flags) };
   validateDirectRuntime(cliId, runtime);
 
+  const turnMode = requestedTurnMode ?? existing?.turnMode;
+  const concurrency = requestedConcurrency ?? existing?.concurrency;
+  if (turnMode === 'parallel' && permission !== 'read-only') {
+    warnings.push(
+      `--turn-mode parallel with --permission ${permission} allows concurrent turns to modify the same working directory (${workingDir}).`,
+    );
+  }
+
   const agent: DirectCliAgentConfig = {
     externalId: existing?.externalId ?? `direct-${cliId}-${randomUUID()}`,
     cliId,
@@ -162,6 +197,8 @@ export function configureHydratedAgent(flags: Flags): DirectCliAgentConfig {
     workingDir,
     name,
     permissionMode: permission as PermissionMode,
+    ...(turnMode ? { turnMode } : {}),
+    ...(concurrency !== undefined ? { concurrency } : {}),
     ...(runtime && Object.keys(runtime).length ? { runtime } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     hydration,
@@ -184,6 +221,8 @@ export function configureAgents(flags: Flags, warnings: string[] = []) {
     !['workspace-write', 'read-only', 'full-access'].includes(String(permission))
   )
     throw new Error('Unknown permission mode');
+  const requestedTurnMode = parseTurnMode(flags['turn-mode']);
+  const requestedConcurrency = parseConcurrency(flags.concurrency);
   const selected: DirectCliAgentConfig[] = [];
   const cliIds = preset ? [preset.cliId] : new Set(String(flags.cli ?? '').split(','));
   for (const item of cliIds) {
@@ -207,13 +246,23 @@ export function configureAgents(flags: Flags, warnings: string[] = []) {
         if (profile[field] === undefined && existing?.agent?.[field] !== undefined) profile[field] = '';
       }
     }
+    const effectivePermission = (permission || existing?.permissionMode || 'workspace-write') as PermissionMode;
+    const effectiveTurnMode = requestedTurnMode ?? existing?.turnMode;
+    const effectiveConcurrency = requestedConcurrency ?? existing?.concurrency;
+    if (effectiveTurnMode === 'parallel' && effectivePermission !== 'read-only') {
+      warnings.push(
+        `--turn-mode parallel with --permission ${effectivePermission} allows concurrent turns to modify the same working directory (${workingDir}).`,
+      );
+    }
     const agent: DirectCliAgentConfig = {
       externalId: existing?.externalId ?? `direct-${cliId}-${randomUUID()}`,
       cliId,
       executable,
       workingDir,
       name: String(name || existing?.name || `${cliId} (${os.hostname()})`),
-      permissionMode: (permission || existing?.permissionMode || 'workspace-write') as PermissionMode,
+      permissionMode: effectivePermission,
+      ...(effectiveTurnMode ? { turnMode: effectiveTurnMode } : {}),
+      ...(effectiveConcurrency !== undefined ? { concurrency: effectiveConcurrency } : {}),
       ...(runtime && Object.keys(runtime).length && { runtime }),
       ...(profile && Object.keys(profile).length && { agent: profile }),
     };

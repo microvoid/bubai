@@ -1,6 +1,7 @@
 import type { RefObject } from 'react';
 import {
   CheckIcon,
+  FolderSimpleIcon,
   GearIcon,
   MonitorIcon,
   MoonIcon,
@@ -35,81 +36,17 @@ const COLOR_MODES: Array<{ value: ColorModePreference; label: string; Icon: type
   { value: 'system', label: 'System', Icon: MonitorIcon },
 ];
 
-export interface WorkspaceSwitcherButtonProps {
-  user: AuthUserSummary | null;
-  organizations: readonly AuthOrgSummary[];
-  activeOrg: AuthOrgSummary | null;
-  onSwitchOrg: (orgId: string) => void;
-  onOpenCreateOrg: () => void;
-  onOpenCommunityMembers: () => void;
-}
-
-export function WorkspaceSwitcherButton({
-  user,
-  organizations,
-  activeOrg,
-  onSwitchOrg,
-  onOpenCreateOrg,
-  onOpenCommunityMembers,
-}: WorkspaceSwitcherButtonProps) {
-  const workspaceName = activeOrg?.name || 'Workspace';
-  const workspaceInitial = workspaceName.trim().charAt(0).toUpperCase() || 'W';
-
-  return (
-    <MenuRoot>
-      <MenuTrigger
-        render={
-          <button
-            type="button"
-            className={`${styles.dockButton} ${styles.workspaceTrigger}`}
-            title={workspaceName}
-            aria-label={`Workspace switcher: ${workspaceName}`}
-            data-workspace-switcher=""
-          >
-            {activeOrg?.logo ? (
-              <Avatar
-                src={activeOrg.logo}
-                alt=""
-                fallback={workspaceName}
-                size="compact"
-                shape="squircle"
-              />
-            ) : (
-              <span className={styles.workspaceBadge} aria-hidden="true">
-                {workspaceInitial}
-              </span>
-            )}
-          </button>
-        }
-      />
-      <MenuPopup side="right" align="start" sideOffset={6} aria-label="Workspaces">
-        {organizations.map(org => (
-          <MenuItem key={org.id} data-profile-org-id={org.id} onClick={() => onSwitchOrg(org.id)}>
-            <MenuIcon>{activeOrg?.id === org.id ? <CheckIcon size={16} /> : null}</MenuIcon>
-            {org.name}
-          </MenuItem>
-        ))}
-        {!user && <MenuItem disabled>Local workspace</MenuItem>}
-        {user && <>
-          <MenuSeparator />
-          <MenuItem data-profile-action="create-community" onClick={onOpenCreateOrg}>
-            <MenuIcon><PlusIcon size={16} /></MenuIcon>新建工作区…
-          </MenuItem>
-          {activeOrg && <MenuItem data-profile-action="open-community-members" onClick={onOpenCommunityMembers}>
-            <MenuIcon><UsersIcon size={16} /></MenuIcon>成员与邀请…
-          </MenuItem>}
-        </>}
-      </MenuPopup>
-    </MenuRoot>
-  );
-}
-
 export interface ProfileButtonProps {
   user: AuthUserSummary | null;
   fallbackName: string;
   fallbackAvatarUrl?: string;
+  organizations: readonly AuthOrgSummary[];
+  activeOrg: AuthOrgSummary | null;
   colorMode: ColorModePreference;
   onColorModeChange: (mode: ColorModePreference) => void;
+  onSwitchOrg: (orgId: string) => void;
+  onOpenCreateOrg: () => void;
+  onOpenCommunityMembers: () => void;
   onOpenProfileSettings: () => void;
   onOpenSettings: () => void;
   settingsTrigger: RefObject<HTMLButtonElement | null>;
@@ -117,15 +54,20 @@ export interface ProfileButtonProps {
 }
 
 /**
- * Dock profile menu (single user avatar at bottom of the rail).
- * Workspace switcher is separated into WorkspaceSwitcherButton at the top of the rail.
+ * Single dock profile menu at bottom-left of the rail, integrating
+ * Workspace switching, community members, settings, appearance, and sign-out.
  */
 export function ProfileButton({
   user,
   fallbackName,
   fallbackAvatarUrl,
+  organizations,
+  activeOrg,
   colorMode,
   onColorModeChange,
+  onSwitchOrg,
+  onOpenCreateOrg,
+  onOpenCommunityMembers,
   onOpenProfileSettings,
   onOpenSettings,
   settingsTrigger,
@@ -136,6 +78,7 @@ export function ProfileButton({
     : fallbackName;
   const displayEmail = user?.email || '';
   const avatarUrl = user?.image || fallbackAvatarUrl;
+  const workspaceName = activeOrg?.name || 'Workspace';
   const activeMode = COLOR_MODES.find((m) => m.value === colorMode) || COLOR_MODES[2]!;
   const ActiveModeIcon = activeMode.Icon;
 
@@ -163,6 +106,40 @@ export function ProfileButton({
             {displayEmail && <p className={styles.profileEmail}>{displayEmail}</p>}
           </div>
         </div>
+
+        <MenuSeparator />
+
+        <MenuSubmenu>
+          <MenuSubmenuTrigger data-workspace-switcher="">
+            <MenuIcon>
+              <FolderSimpleIcon size={16} />
+            </MenuIcon>
+            工作区：{workspaceName}
+          </MenuSubmenuTrigger>
+          <MenuSubmenuPopup aria-label="Workspaces">
+            {organizations.map(org => (
+              <MenuItem key={org.id} data-profile-org-id={org.id} onClick={() => onSwitchOrg(org.id)}>
+                <MenuIcon>{activeOrg?.id === org.id ? <CheckIcon size={16} /> : null}</MenuIcon>
+                {org.name}
+              </MenuItem>
+            ))}
+            {!user && <MenuItem disabled>Local workspace</MenuItem>}
+            {user && (
+              <>
+                <MenuSeparator />
+                <MenuItem data-profile-action="create-community" onClick={onOpenCreateOrg}>
+                  <MenuIcon><PlusIcon size={16} /></MenuIcon>新建工作区…
+                </MenuItem>
+              </>
+            )}
+          </MenuSubmenuPopup>
+        </MenuSubmenu>
+
+        {user && activeOrg && (
+          <MenuItem data-profile-action="open-community-members" onClick={onOpenCommunityMembers}>
+            <MenuIcon><UsersIcon size={16} /></MenuIcon>成员与邀请…
+          </MenuItem>
+        )}
 
         <MenuSeparator />
 

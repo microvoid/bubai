@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { TurnLimiter } from '@bubx/agent/process';
 import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
 import { buildDirectTurnPrompt, directInstructions, directTurnBindingKey } from './provider.js';
+import { isBusyCliSession } from './execute.js';
 
 function makeTurnEvent(overrides: Partial<BotTurnRequestedEvent> = {}): BotTurnRequestedEvent {
   return {
@@ -73,6 +74,72 @@ test('auto-threaded top-level turns get distinct binding keys and match follow-u
   expect(buildDirectTurnPrompt(topA, 'codex', false)).toContain('话题: msg-a');
 
   // Verify TurnLimiter runs the two auto-threaded top-level turns concurrently.
+  const limiter = new TurnLimiter(2);
+  let active = 0;
+  let maxActive = 0;
+  const bothRunning = Promise.withResolvers<void>();
+  const runTurn = (key: string) =>
+    limiter.run(key, AbortSignal.timeout(2000), async () => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      if (active === 2) bothRunning.resolve();
+      await bothRunning.promise;
+      active -= 1;
+    });
+
+  await Promise.all([runTurn(keyA), runTurn(keyB)]);
+  expect(maxActive).toBe(2);
+});
+
+test('isBusyCliSession detects active writer lock conflicts from Codex app-server', () => {
+  const agent = {
+    cliId: 'codex-app' as const,
+    workingDir: '/tmp',
+    permissionMode: 'read-only' as const,
+  };
+  expect(
+    isBusyCliSession(agent, new Error('thread 01a230fa-56fc-7020-b11d-329446a3ee3d already has an active writer')),
+  ).toBe(true);
+  expect(isBusyCliSession(agent, new Error('network timeout'))).toBe(false);
+});
+
+test('turnMode parallel gives top-level main channel turns distinct keys and matches thread follow-ups on the reply card', async () => {
+  const mainA = makeTurnEvent({
+    turnId: 'card-a',
+    threadId: undefined,
+    replyTarget: { channelId: 'ch-1', messageId: 'card-a' },
+  });
+  const mainB = makeTurnEvent({
+    turnId: 'card-b',
+    threadId: undefined,
+    replyTarget: { channelId: 'ch-1', messageId: 'card-b' },
+  });
+  const threadUnderA = makeTurnEvent({
+    turnId: 'card-a-reply',
+    threadId: 'card-a',
+    replyTarget: { channelId: 'ch-1', threadId: 'card-a', messageId: 'card-a-reply' },
+  });
+
+  // Serial mode: main channel turns share a single key.
+  expect(directTurnBindingKey('https://bubai.app', mainA, 'serial')).toBe(
+    directTurnBindingKey('https://bubai.app', mainB, 'serial'),
+  );
+  expect(directTurnBindingKey('https://bubai.app', mainA, 'serial')).toBe(
+    JSON.stringify(['https://bubai.app', 'bot-1', 'ch-1', '']),
+  );
+
+  // Parallel mode: main channel turns get distinct keys by replyTarget.messageId,
+  // and opening a thread under card-a seamlessly reuses card-a's session key.
+  const keyA = directTurnBindingKey('https://bubai.app', mainA, 'parallel');
+  const keyB = directTurnBindingKey('https://bubai.app', mainB, 'parallel');
+  const keyThreadA = directTurnBindingKey('https://bubai.app', threadUnderA, 'parallel');
+
+  expect(keyA).toBe(JSON.stringify(['https://bubai.app', 'bot-1', 'ch-1', 'card-a']));
+  expect(keyB).toBe(JSON.stringify(['https://bubai.app', 'bot-1', 'ch-1', 'card-b']));
+  expect(keyA).not.toBe(keyB);
+  expect(keyThreadA).toBe(keyA);
+
+  // Verify TurnLimiter executes mainA and mainB concurrently in parallel mode.
   const limiter = new TurnLimiter(2);
   let active = 0;
   let maxActive = 0;

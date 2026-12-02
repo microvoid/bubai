@@ -93,21 +93,14 @@
   }
 }
 
-/* Hover fallback for Buzz message actions toolbar in web mode (without popover="manual"). */
+/* Hover reveal for inline borderless message actions bar. */
 @media (hover: hover) and (pointer: fine) {
   [data-message-id]:hover [data-message-actions]:not([popover]),
   [data-message-id]:focus-within [data-message-actions]:not([popover]),
-  [data-message-actions][data-open]:not([popover]) {
+  [data-message-actions][data-open]:not([popover]),
+  [data-message-actions]:has([data-open]):not([popover]),
+  [data-message-actions]:has([aria-expanded="true"]):not([popover]) {
     opacity: 1;
     pointer-events: auto;
-    backdrop-filter: blur(12px);
-    z-index: 20;
-  }
-  [data-message-actions]:not([popover]) {
-    position: absolute;
-    inset-block-start: 0;
-    inset-inline-end: 0;
-    margin: 0;
-    overflow: visible;
   }
 }

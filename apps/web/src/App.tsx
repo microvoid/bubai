@@ -867,8 +867,11 @@ function Workspace() {
   const navButton = useRef<HTMLButtonElement>(null);
   const navigationVisible = isNarrow ? mobileNavOpen : sidebarOpen;
   const drawerOpen = isNarrow && mobileNavOpen;
-  // Agent Profile Panel
-  const [selectedAgentProfileId, setSelectedAgentProfileId] = useState<string | null>(null);
+  // Agent Profile Panel (initialized from URL hash `#...&agent=<id>` if present)
+  const [selectedAgentProfileId, setSelectedAgentProfileId] = useState<string | null>(() => {
+    const agent = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('agent');
+    return agent || null;
+  });
   const [agentPanelDirty, setAgentPanelDirty] = useState(false);
   const [pendingAgentLeave, setPendingAgentLeave] = useState<{ proceed: () => void } | null>(null);
   const [agentPanelWidth, setAgentPanelWidth] = useState<number>(() => {
@@ -2073,14 +2076,15 @@ function Workspace() {
     const onHashChange = () => {
       const hashRaw = window.location.hash.replace(/^#/, '');
       const hashParams = new URLSearchParams(hashRaw);
+      const hashAgentId = hashParams.get('agent') || null;
       setMobileNavOpen(false);
-      setSelectedAgentProfileId(null);
+      setSelectedAgentProfileId(hashAgentId);
       setTerminalSessionId(null);
       setShowPinsPanel(false);
       const hashChannelId = hashParams.get('channel') || '';
       if (hashParams.get('page') === 'agents' || hashParams.get('page') === 'activity' || hashParams.get('page') === 'solo-draft') {
         if (hashChannelId && channelsRef.current.some(channel => channel.id === hashChannelId)) {
-          openChannel(hashChannelId, { syncUrl: false });
+          openChannel(hashChannelId, { syncUrl: false, preserveAgent: Boolean(hashAgentId) });
         } else {
           closeThread();
         }
@@ -2102,8 +2106,10 @@ function Workspace() {
       }
     };
     window.addEventListener('hashchange', onHashChange);
+    window.addEventListener('popstate', onHashChange);
     return () => {
       window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('popstate', onHashChange);
     };
   }, []);
 
@@ -2502,7 +2508,7 @@ function Workspace() {
     });
   };
 
-  const openChannel = (channelId: string, options?: { syncUrl?: boolean }) => {
+  const openChannel = (channelId: string, options?: { syncUrl?: boolean; preserveAgent?: boolean }) => {
     jumpSequence.current++;
     setResolvingLink(false);
     setMobileNavOpen(false);
@@ -2510,7 +2516,7 @@ function Workspace() {
     setMessageFocus(null);
     setNavigationError(null);
     setActiveChannelId(channelId);
-    setSelectedAgentProfileId(null);
+    if (!options?.preserveAgent) setSelectedAgentProfileId(null);
     setShowPinsPanel(false);
     setTerminalSessionId(null);
     if (options?.syncUrl !== false) visit('messages', channelId);
@@ -2554,11 +2560,32 @@ function Workspace() {
     pinsButton.current?.focus({ preventScroll: true });
   };
 
+  const closeAgentProfile = useCallback((returnFocus = true) => {
+    const closingId = selectedAgentProfileId;
+    const activeEl = document.activeElement;
+    const panelEl = document.querySelector('aside[aria-label="Agent details"]');
+    const shouldRestoreFocus =
+      returnFocus &&
+      Boolean(closingId) &&
+      (activeEl === document.body || (panelEl !== null && panelEl.contains(activeEl)));
+    setSelectedAgentProfileId(null);
+    if (page === 'agents') {
+      visit('agents', activeChannelId, undefined, false, null);
+    }
+    if (shouldRestoreFocus && closingId) {
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLElement>(`[role="option"][data-agent="${CSS.escape(closingId)}"]`)
+          ?.focus();
+      });
+    }
+  }, [selectedAgentProfileId, page, activeChannelId, visit]);
+
   const handleSelectAgentFromPage = (nextId: string | null) => {
     if (nextId === selectedAgentProfileId) return;
     guardAgentLeave(() => {
       if (nextId === null) {
-        setSelectedAgentProfileId(null);
+        closeAgentProfile(true);
       } else {
         openAgentProfile(nextId);
       }
@@ -2598,6 +2625,9 @@ function Workspace() {
     setTerminalReturnAgentId(null);
     setShowPinsPanel(false);
     setSelectedAgentProfileId(agentId);
+    if (page === 'agents') {
+      visit('agents', activeChannelId, undefined, false, agentId);
+    }
   };
 
   const openTerminalSession = (
@@ -3766,7 +3796,7 @@ function Workspace() {
                       currentUserId={currentUserId}
                       serverHttp={SERVER_HTTP}
                       allChannels={channels}
-                      onClose={() => setSelectedAgentProfileId(null)}
+                      onClose={() => closeAgentProfile(true)}
                       onOpenDm={(agentId) => {
                         const target = agents.find((a) => a.id === agentId);
                         if (target) void handleOpenDm(target);

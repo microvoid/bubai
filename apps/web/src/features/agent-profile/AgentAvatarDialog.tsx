@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
 import { Dialog } from '../../design-system/ui/Dialog';
@@ -64,6 +70,36 @@ function renderEmojiAvatarDataUrl(emoji: string, bg: string): string {
   return canvas.toDataURL('image/png');
 }
 
+async function renderCroppedImageDataUrl(
+  src: string,
+  zoom: number,
+  panX: number,
+  panY: number,
+): Promise<string> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.crossOrigin = 'anonymous';
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Could not decode image'));
+    el.src = src;
+  });
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return src;
+
+  const naturalMin = Math.min(img.naturalWidth, img.naturalHeight) || 1;
+  const baseScale = size / naturalMin;
+  const drawW = img.naturalWidth * baseScale * zoom;
+  const drawH = img.naturalHeight * baseScale * zoom;
+  const offsetX = (size - drawW) / 2 + panX * size;
+  const offsetY = (size - drawH) / 2 + panY * size;
+  ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+  return canvas.toDataURL('image/png');
+}
+
 async function dataUrlToPngFile(dataUrl: string, filename: string): Promise<File> {
   const res = await fetch(dataUrl);
   const blob = await res.blob();
@@ -91,16 +127,28 @@ export function AgentAvatarDialog({
 }) {
   const [mode, setMode] = useState<AvatarMode>('image');
   const [avatarUrl, setAvatarUrl] = useState(agent.avatarUrl);
+  const [localCropSrc, setLocalCropSrc] = useState<string | null>(null);
+  const [cropZoom, setCropZoom] = useState(1);
+  const [cropPan, setCropPan] = useState({ x: 0, y: 0 });
   const [emoji, setEmoji] = useState<string>('🤖');
   const [bgColor, setBgColor] = useState<string>(AVATAR_BACKGROUNDS[5]);
   const [emojiPreview, setEmojiPreview] = useState<string>('');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragStartRef = useRef<{
+    clientX: number;
+    clientY: number;
+    panX: number;
+    panY: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setAvatarUrl(agent.avatarUrl);
+    setLocalCropSrc(null);
+    setCropZoom(1);
+    setCropPan({ x: 0, y: 0 });
     setMode(agent.avatarUrl ? 'image' : 'emoji');
     setUploading(false);
     setError(null);
@@ -112,12 +160,55 @@ export function AgentAvatarDialog({
   }, [open, emoji, bgColor]);
 
   const trimmed = avatarUrl.trim();
-  const previewSrc = mode === 'emoji' ? emojiPreview : trimmed || undefined;
+  const previewSrc =
+    mode === 'emoji' ? emojiPreview : localCropSrc || trimmed || undefined;
   const dirty =
     mode === 'emoji'
       ? Boolean(emojiPreview)
-      : trimmed !== agent.avatarUrl.trim();
+      : Boolean(localCropSrc) || trimmed !== agent.avatarUrl.trim();
   const busy = saving || uploading;
+
+  const clampPan = (val: number, zoom: number) => {
+    const maxOffset = Math.max(0, (zoom - 1) / 2);
+    return Math.max(-maxOffset, Math.min(maxOffset, val));
+  };
+
+  const handleZoomChange = (nextZoom: number) => {
+    const clamped = Math.max(1, Math.min(3, nextZoom));
+    setCropZoom(clamped);
+    setCropPan((prev) => ({
+      x: clampPan(prev.x, clamped),
+      y: clampPan(prev.y, clamped),
+    }));
+  };
+
+  const handleCropPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!localCropSrc || mode !== 'image') return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragStartRef.current = {
+      clientX: event.clientX,
+      clientY: event.clientY,
+      panX: cropPan.x,
+      panY: cropPan.y,
+    };
+  };
+
+  const handleCropPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const start = dragStartRef.current;
+    if (!start) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const scale = rect.width || 104;
+    const dx = (event.clientX - start.clientX) / scale;
+    const dy = (event.clientY - start.clientY) / scale;
+    setCropPan({
+      x: clampPan(start.panX + dx, cropZoom),
+      y: clampPan(start.panY + dy, cropZoom),
+    });
+  };
+
+  const handleCropPointerUp = () => {
+    dragStartRef.current = null;
+  };
 
   const uploadAndResolve = async (file: File): Promise<string | null> => {
     if (!onUploadFile) return null;
@@ -141,7 +232,7 @@ export function AgentAvatarDialog({
     }
   };
 
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
@@ -154,18 +245,12 @@ export function AgentAvatarDialog({
       return;
     }
     setError(null);
-    if (onUploadFile) {
-      const resolved = await uploadAndResolve(file);
-      if (resolved) {
-        setAvatarUrl(resolved);
-        setMode('image');
-      }
-      return;
-    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        setAvatarUrl(reader.result);
+        setLocalCropSrc(reader.result);
+        setCropZoom(1);
+        setCropPan({ x: 0, y: 0 });
         setMode('image');
       }
     };
@@ -182,6 +267,27 @@ export function AgentAvatarDialog({
         if (onUploadFile) {
           const file = await dataUrlToPngFile(
             emojiPreview,
+            `${agent.id}-avatar.png`,
+          );
+          const uploaded = await uploadAndResolve(file);
+          if (!uploaded) return;
+          finalUrl = uploaded;
+        }
+        await onSave(finalUrl);
+        onOpenChange(false);
+        return;
+      }
+      if (localCropSrc) {
+        const cropped = await renderCroppedImageDataUrl(
+          localCropSrc,
+          cropZoom,
+          cropPan.x,
+          cropPan.y,
+        );
+        let finalUrl = cropped;
+        if (onUploadFile) {
+          const file = await dataUrlToPngFile(
+            cropped,
             `${agent.id}-avatar.png`,
           );
           const uploaded = await uploadAndResolve(file);
@@ -232,16 +338,38 @@ export function AgentAvatarDialog({
       <div className={styles.avatarDialogBody}>
         <div className={styles.avatarPreviewStage}>
           <ProfileBackdrop src={previewSrc} />
-          <div className={styles.avatarPreviewPortrait}>
-            <Avatar
-              src={previewSrc}
-              alt={agent.name}
-              fallback={agent.name}
-              fallbackSurface="panel"
-              size="fill"
-              shape="squircle"
-            />
-          </div>
+          {mode === 'image' && localCropSrc ? (
+            <div
+              className={styles.avatarCropFrame}
+              role="application"
+              aria-label="Drag to reposition avatar"
+              onPointerDown={handleCropPointerDown}
+              onPointerMove={handleCropPointerMove}
+              onPointerUp={handleCropPointerUp}
+              onPointerCancel={handleCropPointerUp}
+            >
+              <img
+                src={localCropSrc}
+                alt={agent.name}
+                draggable={false}
+                className={styles.avatarCropImg}
+                style={{
+                  transform: `translate(${cropPan.x * 100}%, ${cropPan.y * 100}%) scale(${cropZoom})`,
+                }}
+              />
+            </div>
+          ) : (
+            <div className={styles.avatarPreviewPortrait}>
+              <Avatar
+                src={previewSrc}
+                alt={agent.name}
+                fallback={agent.name}
+                fallbackSurface="panel"
+                size="fill"
+                shape="squircle"
+              />
+            </div>
+          )}
           <Tabs
             variant="segmented"
             size="sm"
@@ -278,7 +406,11 @@ export function AgentAvatarDialog({
                 </button>
               ))}
             </div>
-            <div className={styles.colorSwatches} role="group" aria-label="Choose background color">
+            <div
+              className={styles.colorSwatches}
+              role="group"
+              aria-label="Choose background color"
+            >
               {AVATAR_BACKGROUNDS.map((color) => (
                 <button
                   key={color}
@@ -294,13 +426,36 @@ export function AgentAvatarDialog({
           </div>
         ) : (
           <>
+            {localCropSrc && (
+              <div className={styles.avatarCropControls}>
+                <label
+                  htmlFor="agent-avatar-zoom"
+                  className={styles.avatarCropLabel}
+                >
+                  Zoom ({cropZoom.toFixed(1)}x)
+                </label>
+                <input
+                  id="agent-avatar-zoom"
+                  type="range"
+                  min={1}
+                  max={3}
+                  step={0.05}
+                  value={cropZoom}
+                  onChange={(event) =>
+                    handleZoomChange(Number(event.target.value))
+                  }
+                  className={styles.avatarCropSlider}
+                />
+              </div>
+            )}
+
             <div className={styles.avatarPreviewActions}>
               <input
                 ref={fileInputRef}
                 type="file"
                 accept="image/*"
                 hidden
-                onChange={(event) => void handleFileChange(event)}
+                onChange={handleFileChange}
               />
               <Button
                 size="sm"
@@ -309,14 +464,17 @@ export function AgentAvatarDialog({
                 disabled={saving}
                 onClick={() => fileInputRef.current?.click()}
               >
-                Upload image
+                {localCropSrc ? 'Choose another image' : 'Upload image'}
               </Button>
-              {trimmed && (
+              {(localCropSrc || trimmed) && (
                 <Button
                   size="sm"
                   variant="subtle"
                   disabled={busy}
                   onClick={() => {
+                    setLocalCropSrc(null);
+                    setCropZoom(1);
+                    setCropPan({ x: 0, y: 0 });
                     setAvatarUrl('');
                     setError(null);
                   }}
@@ -329,12 +487,13 @@ export function AgentAvatarDialog({
             <Field
               label="Image URL"
               optional
-              description="Paste an image link or upload a file above."
+              description="Paste an image link or upload a file above to crop and zoom."
               error={error ?? undefined}
             >
               <Input
                 value={avatarUrl}
                 onChange={(event) => {
+                  setLocalCropSrc(null);
                   setAvatarUrl(event.target.value);
                   if (error) setError(null);
                 }}

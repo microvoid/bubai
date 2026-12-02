@@ -379,6 +379,49 @@
   height: 100%;
 }
 
+.avatarCropFrame {
+  position: relative;
+  width: 6.5rem;
+  height: 6.5rem;
+  border-radius: 28%;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  box-shadow:
+    inset 0 0 0 1px var(--border-prominent),
+    var(--shadow-sm);
+}
+
+.avatarCropFrame:active {
+  cursor: grabbing;
+}
+
+.avatarCropImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  pointer-events: none;
+  transform-origin: center;
+}
+
+.avatarCropControls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.avatarCropLabel {
+  flex: none;
+  font-size: var(--text-body-sm-size, 0.8125rem);
+  color: var(--text-secondary, var(--text-subtle));
+}
+
+.avatarCropSlider {
+  flex: 1;
+  accent-color: var(--affordance-prominent);
+}
+
 .avatarPreviewActions {
   display: flex;
   align-items: center;

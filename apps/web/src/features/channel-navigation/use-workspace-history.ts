@@ -34,11 +34,12 @@ export function useWorkspaceHistory() {
     };
   }, [sync]);
 
-  const visit = useCallback((nextPage: WorkspacePage, channel?: string, message?: string, replace = false) => {
+  const visit = useCallback((nextPage: WorkspacePage, channel?: string, message?: string, replace = false, agent?: string | null) => {
     const query = new URLSearchParams();
     if (channel) query.set('channel', channel);
     if (message) query.set('message', message);
     if (nextPage !== 'messages') query.set('page', nextPage);
+    if (agent) query.set('agent', agent);
     const hash = query.size ? '#' + query.toString() : '';
     if (location.hash !== hash) {
       if (replace) {

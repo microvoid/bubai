@@ -1,27 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { formatLegacyBotmuxTurnFailure } from '@bubx/bot-adapters/botmux/client';
-import {
-  and,
-  asc,
-  channelReads,
-  desc,
-  eq,
-  inArray,
-  isNull,
-  messagePins,
-  messageReactions,
-  messages,
-  sql,
-  threadReads,
-  type ChatDb,
-  type MessageCardData,
-} from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { formatLegacyBotmuxTurnFailure } from '@bubx/bot-adapters/runtimes/botmux/client';
+import type { messages, MessageCardData } from '@buzz-botmux/db';
+import { MESSAGE_REPOSITORY } from '../../../common/constants/injection-tokens.js';
 import {
   THREAD_REPLY_PREVIEW_LIMIT,
   type ReplyMode,
 } from '../../../common/constants/patterns.js';
 import type { StructuredMentionPayload } from '../../../common/events/domain-events.js';
+import type { MessageRepository } from '../repositories/message.repository.interface.js';
 
 export interface ReactionGroup {
   emoji: string;
@@ -35,7 +21,7 @@ const MENTION_WORD_CHAR_RE = /[A-Za-z0-9_]/;
 
 @Injectable()
 export class MessageMapper {
-  constructor(@Inject(DRIZZLE_DB) private readonly db: ChatDb) {}
+  constructor(@Inject(MESSAGE_REPOSITORY) private readonly messageRepo: MessageRepository) {}
 
   sanitizeStructuredMentions(raw: unknown): StructuredMentionPayload[] {
     if (!Array.isArray(raw) || raw.length === 0) return [];
@@ -236,11 +222,7 @@ export class MessageMapper {
     const map = new Map<string, ReactionGroup[]>();
     if (messageIds.length === 0) return map;
 
-    const rows = await this.db
-      .select()
-      .from(messageReactions)
-      .where(inArray(messageReactions.messageId, messageIds))
-      .orderBy(asc(messageReactions.createdAt));
+    const rows = await this.messageRepo.getReactionsForMessages(messageIds);
 
     for (const r of rows) {
       let groups = map.get(r.messageId);
@@ -266,101 +248,34 @@ export class MessageMapper {
     if (roots.length === 0) return [];
 
     const rootIds = roots.map((root) => root.id);
-    const threadCounts = this.db
-      .select({
-        threadId: messages.threadId,
-        replyCount: sql<number>`count(*)::int`.as('reply_count'),
-      })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.channelId, channelId),
-          inArray(messages.threadId, rootIds),
-          isNull(messages.deletedAt),
-        ),
-      )
-      .groupBy(messages.threadId)
-      .as('threadCounts');
+    const { replyRows, reactionRows, pinnedIds, unreadReplyRows } =
+      await this.messageRepo.loadRootMessageEnrichments({
+        channelId,
+        rootIds,
+        userId,
+        previewContentMaxChars: REPLY_PREVIEW_MAX_CONTENT_CHARS,
+        previewLimit: THREAD_REPLY_PREVIEW_LIMIT,
+      });
 
-    const latestReplies = this.db
-      .select({
-        id: messages.id,
-        channelId: messages.channelId,
-        threadId: messages.threadId,
-        replyToId: messages.replyToId,
-        senderUserId: messages.senderUserId,
-        senderAgentId: messages.senderAgentId,
-        content: sql<string>`left(${messages.content}, ${REPLY_PREVIEW_MAX_CONTENT_CHARS + 1})`.as(
-          'content',
-        ),
-        card: sql<MessageCardData | null>`CASE WHEN ${messages.card} ? 'progress' AND jsonb_typeof(${messages.card}->'progress') = 'object' THEN jsonb_set(${messages.card}, '{progress,steps}', '[]'::jsonb, true) ELSE ${messages.card} END`.as(
-          'card',
-        ),
-        attachments: messages.attachments,
-        botmuxSessionId: messages.botmuxSessionId,
-        createdAt: messages.createdAt,
-        updatedAt: messages.updatedAt,
-        deletedAt: messages.deletedAt,
-      })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.channelId, channelId),
-          eq(messages.threadId, threadCounts.threadId),
-          isNull(messages.deletedAt),
-        ),
-      )
-      .orderBy(desc(messages.createdAt), desc(messages.id))
-      .limit(THREAD_REPLY_PREVIEW_LIMIT)
-      .as('latestReplies');
+    const reactionMap = new Map<string, ReactionGroup[]>();
+    for (const r of reactionRows) {
+      let groups = reactionMap.get(r.messageId);
+      if (!groups) {
+        groups = [];
+        reactionMap.set(r.messageId, groups);
+      }
+      let g = groups.find((x) => x.emoji === r.emoji);
+      if (!g) {
+        g = { emoji: r.emoji, userIds: [] };
+        groups.push(g);
+      }
+      g.userIds.push(r.userId);
+    }
 
-    const effectiveActivityAt = sql<Date>`CASE WHEN ${messages.card}->>'status' = 'completed' AND ${messages.updatedAt} IS NOT NULL THEN ${messages.updatedAt} ELSE ${messages.createdAt} END`;
-
-    const [replyRows, reactionMap, pinRows, unreadReplyRows] = await Promise.all([
-      this.db
-        .select()
-        .from(threadCounts)
-        .innerJoinLateral(latestReplies, sql`true`)
-        .orderBy(asc(latestReplies.createdAt), asc(latestReplies.id)),
-      this.getReactionsForMessages(rootIds),
-      this.db
-        .select({ messageId: messagePins.messageId })
-        .from(messagePins)
-        .where(and(eq(messagePins.channelId, channelId), inArray(messagePins.messageId, rootIds))),
-      userId
-        ? this.db
-            .select({
-              threadId: messages.threadId,
-              unreadCount: sql<number>`count(*)::int`,
-              firstUnreadId: sql<string>`(array_agg(${messages.id} ORDER BY ${messages.createdAt} ASC, ${messages.id} ASC))[1]`,
-            })
-            .from(messages)
-            .leftJoin(
-              threadReads,
-              and(eq(threadReads.rootMessageId, messages.threadId), eq(threadReads.userId, userId)),
-            )
-            .leftJoin(
-              channelReads,
-              and(eq(channelReads.channelId, messages.channelId), eq(channelReads.userId, userId)),
-            )
-            .where(
-              and(
-                eq(messages.channelId, channelId),
-                inArray(messages.threadId, rootIds),
-                isNull(messages.deletedAt),
-                sql`(${messages.senderUserId} IS NULL OR ${messages.senderUserId} <> ${userId})`,
-                sql`(COALESCE(${threadReads.lastReadAt}, ${channelReads.lastReadAt}) IS NULL OR ${effectiveActivityAt} > COALESCE(${threadReads.lastReadAt}, ${channelReads.lastReadAt}))`,
-              ),
-            )
-            .groupBy(messages.threadId)
-        : Promise.resolve([]),
-    ]);
-
-    const pinned = new Set(pinRows.map((pin) => pin.messageId));
+    const pinned = new Set(pinnedIds);
     const firstUnread = new Map<string, string>();
     const unreadReplyCounts = new Map<string, number>();
     for (const item of unreadReplyRows) {
-      if (!item.threadId) continue;
       unreadReplyCounts.set(item.threadId, item.unreadCount);
       if (item.firstUnreadId) firstUnread.set(item.threadId, item.firstUnreadId);
     }
@@ -370,14 +285,13 @@ export class MessageMapper {
       { replyCount: number; replyPreviews: ReturnType<MessageMapper['formatMessageRow']>[] }
     >();
 
-    for (const { threadCounts: thread, latestReplies: reply } of replyRows) {
-      if (!thread.threadId) continue;
-      let summary = summaries.get(thread.threadId);
+    for (const row of replyRows) {
+      let summary = summaries.get(row.threadId);
       if (!summary) {
-        summary = { replyCount: thread.replyCount, replyPreviews: [] };
-        summaries.set(thread.threadId, summary);
+        summary = { replyCount: row.replyCount, replyPreviews: [] };
+        summaries.set(row.threadId, summary);
       }
-      summary.replyPreviews.push(this.formatReplyPreviewRow(reply));
+      summary.replyPreviews.push(this.formatReplyPreviewRow(row.reply));
     }
 
     return roots.map((root) => {

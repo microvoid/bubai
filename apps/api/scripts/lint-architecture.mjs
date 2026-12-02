@@ -20,6 +20,7 @@ const ALLOWED_MODULE_SUFFIXES = [
   '.gateway.ts',
   '.adapter.ts',
   '.storage.ts',
+  '.repository.ts',
   '.dto.ts',
   '.interface.ts',
   '.test.ts',
@@ -35,6 +36,7 @@ const INJECTABLE_REQUIRED_SUFFIXES = [
   '.scheduler.ts',
   '.adapter.ts',
   '.storage.ts',
+  '.repository.ts',
 ];
 
 const errors = [];

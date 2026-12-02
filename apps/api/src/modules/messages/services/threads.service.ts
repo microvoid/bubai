@@ -1,37 +1,17 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import {
-  and,
-  asc,
-  eq,
-  isNull,
-  messagePins,
-  messages,
-  sql,
-  threadReads,
-  type ChatDb,
-} from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { MESSAGE_REPOSITORY } from '../../../common/constants/injection-tokens.js';
 import { MessageMapper } from '../mappers/message.mapper.js';
+import type { MessageRepository } from '../repositories/message.repository.interface.js';
 
 @Injectable()
 export class ThreadsService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(MESSAGE_REPOSITORY) private readonly messageRepo: MessageRepository,
     private readonly messageMapper: MessageMapper,
   ) {}
 
   async getThreadPreview(channelId: string, rootMessageId: string, userId: string) {
-    const [root] = await this.db
-      .select()
-      .from(messages)
-      .where(
-        and(
-          eq(messages.channelId, channelId),
-          eq(messages.id, rootMessageId),
-          isNull(messages.threadId),
-          isNull(messages.deletedAt),
-        ),
-      );
+    const root = await this.messageRepo.findThreadRoot(channelId, rootMessageId);
     if (!root) throw new NotFoundException('Thread root not found');
 
     const [{ replyCount, replyPreviews, unreadReplyCount }] =
@@ -40,40 +20,17 @@ export class ThreadsService {
   }
 
   async getThreadDetail(channelId: string, rootMessageId: string) {
-    const [[root], replies, pinRows] = await Promise.all([
-      this.db
-        .select()
-        .from(messages)
-        .where(
-          and(
-            eq(messages.channelId, channelId),
-            eq(messages.id, rootMessageId),
-            isNull(messages.deletedAt),
-          ),
-        ),
-      this.db
-        .select()
-        .from(messages)
-        .where(
-          and(
-            eq(messages.channelId, channelId),
-            eq(messages.threadId, rootMessageId),
-            isNull(messages.deletedAt),
-          ),
-        )
-        .orderBy(asc(messages.createdAt)),
-      this.db
-        .select({ messageId: messagePins.messageId })
-        .from(messagePins)
-        .where(eq(messagePins.channelId, channelId)),
-    ]);
+    const { root, replies, pinnedIds } = await this.messageRepo.loadThreadDetailData(
+      channelId,
+      rootMessageId,
+    );
     if (!root) throw new NotFoundException('Thread root not found');
 
     const reactionMap = await this.messageMapper.getReactionsForMessages([
       root.id,
       ...replies.map((r) => r.id),
     ]);
-    const pinned = new Set(pinRows.map((pin) => pin.messageId));
+    const pinned = new Set(pinnedIds);
 
     return {
       root: this.messageMapper.formatMessageRow(
@@ -90,13 +47,7 @@ export class ThreadsService {
 
   async markThreadRead(channelId: string, rootMessageId: string, userId: string) {
     const now = new Date();
-    await this.db
-      .insert(threadReads)
-      .values({ channelId, rootMessageId, userId, lastReadAt: now })
-      .onConflictDoUpdate({
-        target: [threadReads.rootMessageId, threadReads.userId],
-        set: { lastReadAt: sql`greatest(${threadReads.lastReadAt}, excluded.last_read_at)` },
-      });
+    await this.messageRepo.markThreadRead(channelId, rootMessageId, userId, now);
     return { ok: true, channelId, rootMessageId, userId, lastReadAt: now.getTime() };
   }
 }

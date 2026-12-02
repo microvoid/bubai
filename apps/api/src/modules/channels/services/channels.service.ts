@@ -7,23 +7,21 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { authSchema } from '@bubai/auth';
 import {
   and,
-  asc,
   channelMembers,
-  channelReads,
   channels,
   eq,
-  inArray,
   isNull,
-  messages,
-  sql,
   type ChatDb,
 } from '@buzz-botmux/db';
 import { AuthService } from '../../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import {
+  CHANNEL_READ_REPOSITORY,
+  DRIZZLE_DB,
+} from '../../../common/constants/injection-tokens.js';
+import type { ChannelReadRepository } from '../repositories/channel-read.repository.interface.js';
 import { REPLY_MODES } from '../../../common/constants/patterns.js';
 import { ChannelUpdatedEvent, type ChannelRow } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
@@ -43,6 +41,7 @@ const ALLOWED_TTL_SECONDS = [1800, 3600, 21600, 43200, 86400, 259200, 604800, 12
 export class ChannelsService {
   constructor(
     @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(CHANNEL_READ_REPOSITORY) private readonly channelReadRepo: ChannelReadRepository,
     private readonly authService: AuthService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
     private readonly channelAccess: ChannelAccessPolicy,
@@ -72,25 +71,14 @@ export class ChannelsService {
   }
 
   async listChannelsWithUnread(userId: string, organizationId?: string | null) {
-    const [channelRows, readRows, userRows] = await Promise.all([
-      this.db
-        .select()
-        .from(channels)
-        .where(this.channelAccess.channelAccessCondition(userId))
-        .orderBy(asc(channels.createdAt)),
-      this.db.select().from(channelReads).where(eq(channelReads.userId, userId)),
-      this.db
-        .select({
-          id: authSchema.user.id,
-          name: authSchema.user.name,
-          email: authSchema.user.email,
-        })
-        .from(authSchema.user)
-        .where(eq(authSchema.user.id, userId)),
-    ]);
+    const {
+      channels: channelRows,
+      reads: readRows,
+      user,
+    } = await this.channelReadRepo.loadUserChannelsSnapshot(userId);
 
-    const currentUserName = userRows[0]
-      ? this.authService.resolveDisplayName(userRows[0].name, userRows[0].email)
+    const currentUserName = user
+      ? this.authService.resolveDisplayName(user.name, user.email)
       : undefined;
     const readMap = new Map(readRows.map((r) => [r.channelId, r]));
 
@@ -103,19 +91,8 @@ export class ChannelsService {
     if (visibleChannels.length === 0) return [];
 
     const visibleIds = visibleChannels.map((ch) => ch.id);
-    const [memberRows, activityRows, unreadByChannel] = await Promise.all([
-      this.db.select().from(channelMembers).where(inArray(channelMembers.channelId, visibleIds)),
-      this.db
-        .select({
-          channelId: messages.channelId,
-          lastMessageAt:
-            sql<number>`(extract(epoch from max(${messages.createdAt})) * 1000)::bigint`.mapWith(
-              Number,
-            ),
-        })
-        .from(messages)
-        .where(and(inArray(messages.channelId, visibleIds), isNull(messages.deletedAt)))
-        .groupBy(messages.channelId),
+    const [{ members: memberRows, activities: activityRows }, unreadByChannel] = await Promise.all([
+      this.channelReadRepo.loadMembersAndLastActivity(visibleIds),
       this.visibleReads.batchChannelUnreadCounts(visibleIds, userId, currentUserName),
     ]);
 

@@ -10,7 +10,6 @@ import { authSchema } from '@bubai/auth';
 import {
   agentProfiles,
   and,
-  asc,
   channelMembers,
   channelReads,
   channels,
@@ -19,7 +18,11 @@ import {
 } from '@buzz-botmux/db';
 import { AuthService } from '../../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import {
+  CHANNEL_READ_REPOSITORY,
+  DRIZZLE_DB,
+} from '../../../common/constants/injection-tokens.js';
+import type { ChannelReadRepository } from '../repositories/channel-read.repository.interface.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import type {
@@ -39,6 +42,7 @@ import {
 export class ChannelMembersService {
   constructor(
     @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(CHANNEL_READ_REPOSITORY) private readonly channelReadRepo: ChannelReadRepository,
     private readonly authService: AuthService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
     private readonly channelMapper: ChannelMapper,
@@ -47,20 +51,9 @@ export class ChannelMembersService {
   ) {}
 
   async listMembers(channelId: string, preloaded?: ChannelRow | null) {
-    const [channel, rows] = await Promise.all([
-      preloaded
-        ? Promise.resolve(preloaded)
-        : this.db
-            .select()
-            .from(channels)
-            .where(eq(channels.id, channelId))
-            .then((r) => r[0]),
-      this.db
-        .select()
-        .from(channelMembers)
-        .where(eq(channelMembers.channelId, channelId))
-        .orderBy(asc(channelMembers.createdAt)),
-    ]);
+    const loaded = await this.channelReadRepo.listChannelMembers(channelId);
+    const channel = preloaded ?? loaded.channel;
+    const rows = [...loaded.members];
     if (!channel) throw new NotFoundException('Channel not found');
 
     const ownerId = channel.createdByUserId;
@@ -71,6 +64,9 @@ export class ChannelMembersService {
         userId: ownerId,
         agentId: null,
         autoReply: false,
+        triggerMode: null,
+        smartGuide: null,
+        acceptUsers: null,
         createdAt: channel.createdAt,
       });
     }
@@ -105,37 +101,17 @@ export class ChannelMembersService {
     }
 
     if (body.agentId) {
-      const [row] = await this.db
-        .insert(channelMembers)
-        .values({ channelId, agentId: body.agentId, autoReply: Boolean(body.autoReply) })
-        .onConflictDoUpdate({
-          target: [channelMembers.channelId, channelMembers.agentId],
-          set: { autoReply: Boolean(body.autoReply) },
-        })
-        .returning();
+      const row = await this.channelReadRepo.upsertAgentMember(
+        channelId,
+        body.agentId,
+        Boolean(body.autoReply),
+      );
       void this.broadcastMembers(channelId, channel);
       return { member: row };
     }
 
     const userId = body.userId!;
-    const row = await this.db.transaction(async (tx) => {
-      const [member] = await tx
-        .insert(channelMembers)
-        .values({ channelId, userId })
-        .onConflictDoUpdate({
-          target: [channelMembers.channelId, channelMembers.userId],
-          set: { userId },
-        })
-        .returning();
-      await tx
-        .insert(channelReads)
-        .values({ channelId, userId, hidden: false })
-        .onConflictDoUpdate({
-          target: [channelReads.channelId, channelReads.userId],
-          set: { hidden: false },
-        });
-      return member;
-    });
+    const row = await this.channelReadRepo.upsertUserMemberAndUnhide(channelId, userId);
 
     if (channel.visibility === 'private') {
       void this.broadcast

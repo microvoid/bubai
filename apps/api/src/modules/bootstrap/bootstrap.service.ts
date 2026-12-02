@@ -6,11 +6,14 @@ import {
   channels,
   eq,
   isNull,
-  sidebarGroups,
   type ChatDb,
 } from '@buzz-botmux/db';
 import { WorkspaceAccessPolicy } from '../../auth/workspace-access.policy.js';
-import { DRIZZLE_DB } from '../../common/constants/injection-tokens.js';
+import {
+  CHANNEL_READ_REPOSITORY,
+  DRIZZLE_DB,
+} from '../../common/constants/injection-tokens.js';
+import type { ChannelReadRepository } from '../channels/repositories/channel-read.repository.interface.js';
 import { AppConfigService } from '../../config/app-config.service.js';
 import { ChannelMapper } from '../channels/mappers/channel.mapper.js';
 import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
@@ -31,6 +34,7 @@ export class BootstrapService {
 
   constructor(
     @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(CHANNEL_READ_REPOSITORY) private readonly channelReadRepo: ChannelReadRepository,
     private readonly config: AppConfigService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
     private readonly channelAccess: ChannelAccessPolicy,
@@ -80,11 +84,7 @@ export class BootstrapService {
         this.runtimeProvider
           ? this.runtimeProvider.checkBotmuxHealth()
           : Promise.resolve({ connected: false, authenticated: false }),
-        this.db
-          .select()
-          .from(sidebarGroups)
-          .where(eq(sidebarGroups.userId, userId))
-          .orderBy(asc(sidebarGroups.createdAt)),
+        this.channelReadRepo.listSidebarGroups(userId),
       ]);
 
     let channelList = initialChannelList;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatDb } from '@buzz-botmux/db';
+import type { MessageRepository } from '../repositories/message.repository.interface.js';
 import { MessageMapper, type MessageDisplayRow } from './message.mapper.js';
 
 function makeRow(overrides: Partial<MessageDisplayRow> = {}): MessageDisplayRow {
@@ -23,7 +23,7 @@ function makeRow(overrides: Partial<MessageDisplayRow> = {}): MessageDisplayRow 
 }
 
 describe('MessageMapper structured mentions', () => {
-  const mapper = new MessageMapper({} as ChatDb);
+  const mapper = new MessageMapper({} as MessageRepository);
 
   it('sanitizes and extracts stored mentions from adapterMeta', () => {
     const cleaned = mapper.sanitizeStructuredMentions([

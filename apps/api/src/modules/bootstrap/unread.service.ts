@@ -1,17 +1,16 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
-import { authSchema } from '@bubai/auth';
-import { and, channelReads, channels, eq, sql, type ChatDb } from '@buzz-botmux/db';
 import { AuthService } from '../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../auth/workspace-access.policy.js';
-import { DRIZZLE_DB } from '../../common/constants/injection-tokens.js';
+import { CHANNEL_READ_REPOSITORY } from '../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../common/constants/patterns.js';
 import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
+import type { ChannelReadRepository } from '../channels/repositories/channel-read.repository.interface.js';
 import { VisibleReadsService } from '../channels/services/visible-reads.service.js';
 
 @Injectable()
 export class UnreadService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(CHANNEL_READ_REPOSITORY) private readonly channelReadRepo: ChannelReadRepository,
     private readonly authService: AuthService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
     private readonly channelAccess: ChannelAccessPolicy,
@@ -26,30 +25,13 @@ export class UnreadService {
       throw new ForbiddenException('Forbidden');
     }
 
-    const [rows, [user]] = await Promise.all([
-      this.db
-        .select({ channel: channels, read: channelReads })
-        .from(channels)
-        .leftJoin(
-          channelReads,
-          and(eq(channelReads.channelId, channels.id), eq(channelReads.userId, userId)),
-        )
-        .where(
-          and(
-            this.channelAccess.channelAccessCondition(userId),
-            channelId ? eq(channels.id, channelId) : undefined,
-            orgId
-              ? sql`(${channels.organizationId} = ${orgId} OR ${channels.organizationId} IS NULL)`
-              : undefined,
-          ),
-        ),
-      this.db
-        .select({ name: authSchema.user.name, email: authSchema.user.email })
-        .from(authSchema.user)
-        .where(eq(authSchema.user.id, userId)),
-    ]);
+    const { rows, user } = await this.channelReadRepo.loadChannelsForUnread(
+      userId,
+      orgId,
+      channelId,
+    );
 
-    const name = user && this.authService.resolveDisplayName(user.name, user.email);
+    const name = user ? this.authService.resolveDisplayName(user.name, user.email) : undefined;
     const visible = rows.filter(
       ({ channel, read }) => !read?.hidden && this.channelAccess.channelBelongsToOrg(channel, orgId),
     );

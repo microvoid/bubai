@@ -1,6 +1,10 @@
 export const DRIZZLE_DB = Symbol('DRIZZLE_DB');
+export const PRISMA_CLIENT = Symbol('PRISMA_CLIENT');
 export const DATABASE_DRIVER = Symbol('DATABASE_DRIVER');
 export const DATABASE_HANDLE = Symbol('DATABASE_HANDLE');
 export const BETTER_AUTH = Symbol('BETTER_AUTH');
 export const UPLOAD_STORAGE = Symbol('UPLOAD_STORAGE');
 export const AGENT_ADAPTERS = Symbol('AGENT_ADAPTERS');
+export const VISIBLE_READS_REPOSITORY = Symbol('VISIBLE_READS_REPOSITORY');
+export const CHANNEL_READ_REPOSITORY = Symbol('CHANNEL_READ_REPOSITORY');
+export const MESSAGE_REPOSITORY = Symbol('MESSAGE_REPOSITORY');

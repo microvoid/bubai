@@ -17,6 +17,7 @@ export const EnvSchema = z.object({
   DATABASE_URL: z.string().optional(),
   DATA_DIR: z.string().optional(),
   BUBAI_DB_METRICS: z.string().optional(),
+  BUBAI_ORM: z.enum(['drizzle', 'prisma']).optional().default('drizzle'),
   BOTMUX_DISABLED: z.string().optional(),
   BOTMUX_ENDPOINT: z.string().optional().default('http://127.0.0.1:7891'),
   BOTMUX_TOKEN: z.string().optional(),

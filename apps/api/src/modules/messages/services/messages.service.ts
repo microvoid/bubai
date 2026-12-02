@@ -8,21 +8,9 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import {
-  and,
-  channelReads,
-  channels,
-  desc,
-  eq,
-  isNull,
-  lt,
-  messages,
-  sql,
-  type ChatDb,
-  type MessageAttachment,
-} from '@buzz-botmux/db';
+import type { MessageAttachment } from '@buzz-botmux/db';
 import { WebSocket } from 'ws';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { MESSAGE_REPOSITORY } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import {
   ChannelUpdatedEvent,
@@ -45,11 +33,12 @@ import { ChannelMapper } from '../../channels/mappers/channel.mapper.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 import type { ListMessagesQueryDto } from '../dto/message.dto.js';
 import { MessageMapper } from '../mappers/message.mapper.js';
+import type { MessageRepository } from '../repositories/message.repository.interface.js';
 
 @Injectable()
 export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(MESSAGE_REPOSITORY) private readonly messageRepo: MessageRepository,
     private readonly channelAccess: ChannelAccessPolicy,
     private readonly channelMapper: ChannelMapper,
     private readonly messageMapper: MessageMapper,
@@ -89,33 +78,26 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     }
 
     const limit = Math.min(Math.max(Number(query.limit || 50), 1), 100);
-    const conditions = [
-      eq(messages.channelId, channelId),
-      isNull(messages.threadId),
-      isNull(messages.deletedAt),
-    ];
+    let beforeDate: Date | undefined;
+    let beforeId: string | undefined;
 
     if (query.before) {
       const beforeMs = Number(query.before);
-      const beforeDate = Number.isFinite(beforeMs) ? new Date(beforeMs) : new Date(query.before);
-      if (!Number.isNaN(beforeDate.getTime())) {
-        conditions.push(
-          query.beforeId && UUID_REGEX.test(query.beforeId)
-            ? sql`(${messages.createdAt}, ${messages.id}) < (
-                SELECT anchor.created_at, anchor.id FROM ${messages} AS anchor
-                WHERE anchor.id = ${query.beforeId}::uuid AND anchor.channel_id = ${channelId}::uuid
-              )`
-            : lt(messages.createdAt, beforeDate),
-        );
+      const parsed = Number.isFinite(beforeMs) ? new Date(beforeMs) : new Date(query.before);
+      if (!Number.isNaN(parsed.getTime())) {
+        beforeDate = parsed;
+        if (query.beforeId && UUID_REGEX.test(query.beforeId)) {
+          beforeId = query.beforeId;
+        }
       }
     }
 
-    const rowsDesc = await this.db
-      .select()
-      .from(messages)
-      .where(and(...conditions))
-      .orderBy(desc(messages.createdAt), desc(messages.id))
-      .limit(limit + 1);
+    const rowsDesc = await this.messageRepo.listChannelRootMessages({
+      channelId,
+      limit: limit + 1,
+      beforeDate,
+      beforeId,
+    });
 
     const hasMore = rowsDesc.length > limit;
     const pageRows = (hasMore ? rowsDesc.slice(0, limit) : rowsDesc).reverse();
@@ -129,10 +111,7 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
   }
 
   async getMessage(messageId: string, userId: string, orgId: string | null) {
-    const [row] = await this.db
-      .select()
-      .from(messages)
-      .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)));
+    const row = await this.messageRepo.findActiveMessageById(messageId);
     if (!row) throw new NotFoundException('Message not found');
     if (!(await this.channelAccess.channelForHistory(row.channelId, userId, orgId))) {
       throw new NotFoundException('Message not found');
@@ -151,11 +130,7 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     const content = rawContent?.trim();
     if (!content) throw new BadRequestException('Content required');
 
-    const [found] = await this.db
-      .select({ msg: messages, ch: channels })
-      .from(messages)
-      .innerJoin(channels, eq(channels.id, messages.channelId))
-      .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)));
+    const found = await this.messageRepo.findActiveMessageWithChannel(messageId);
     if (!found) throw new NotFoundException('Message not found');
     const { msg: existing, ch } = found;
     if (
@@ -174,15 +149,11 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
       rawMentions,
     );
 
-    const [updated] = await this.db
-      .update(messages)
-      .set({
-        content,
-        ...(nextAdapterMeta !== undefined ? { adapterMeta: nextAdapterMeta } : {}),
-        updatedAt: new Date(),
-      })
-      .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)))
-      .returning();
+    const updated = await this.messageRepo.updateActiveMessageContent(
+      messageId,
+      content,
+      nextAdapterMeta,
+    );
     if (!updated) throw new NotFoundException('Message not found');
 
     const rx = (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
@@ -194,11 +165,7 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
   }
 
   async deleteMessage(messageId: string, userId: string, orgId: string | null) {
-    const [found] = await this.db
-      .select({ msg: messages, ch: channels })
-      .from(messages)
-      .innerJoin(channels, eq(channels.id, messages.channelId))
-      .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)));
+    const found = await this.messageRepo.findActiveMessageWithChannel(messageId);
     if (!found) throw new NotFoundException('Message not found');
     const { msg: existing, ch } = found;
     if (
@@ -211,11 +178,7 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
       throw new ForbiddenException('Only the message author can delete this message');
     }
 
-    const [deleted] = await this.db
-      .update(messages)
-      .set({ deletedAt: new Date() })
-      .where(eq(messages.id, messageId))
-      .returning();
+    const deleted = await this.messageRepo.softDeleteMessage(messageId);
     if (!deleted) throw new NotFoundException('Message not found');
 
     void this.events
@@ -289,10 +252,7 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     const storedReplyToId = storedThreadId ? replyToId?.toLowerCase() || null : null;
     const storedAttachments = hasFiles ? attachments : null;
 
-    const [channelRow] = await this.db
-      .select()
-      .from(channels)
-      .where(eq(channels.id, channelId));
+    const channelRow = await this.messageRepo.findChannelById(channelId);
     if (!channelRow) {
       failSend?.('This channel no longer exists.');
       return;
@@ -311,42 +271,23 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
 
     const { saved, reference } = closed
       ? { saved: undefined, reference: undefined }
-      : await this.db.transaction(async (tx) => {
-          const [inserted] = await tx
-            .insert(messages)
-            .values({
-              id: messageId,
-              channelId,
-              threadId: storedThreadId,
-              replyToId: storedReplyToId,
-              senderUserId: senderId,
-              content: trimmed,
-              attachments: storedAttachments,
-              ...(structuredMentions && structuredMentions.length > 0
-                ? { adapterMeta: { mentions: structuredMentions } }
-                : {}),
-            })
-            .onConflictDoNothing({ target: messages.id })
-            .returning();
-          if (!inserted || !share) return { saved: inserted, reference: undefined };
-          const [ref] = await tx
-            .insert(messages)
-            .values({
-              channelId,
-              senderUserId: senderId,
-              replyToId: inserted.id,
-              content: `[View thread reply](#channel=${channelId}&message=${inserted.id})`,
-            })
-            .returning();
-          return { saved: inserted, reference: ref };
+      : await this.messageRepo.insertWsMessage({
+          messageId,
+          channelId,
+          threadId: storedThreadId,
+          replyToId: storedReplyToId,
+          senderUserId: senderId,
+          content: trimmed,
+          attachments: storedAttachments,
+          ...(structuredMentions && structuredMentions.length > 0
+            ? { adapterMeta: { mentions: structuredMentions } }
+            : {}),
+          shareToChannel: share,
         });
 
     if (!saved) {
       if (messageId === undefined) return;
-      const [existing] = await this.db
-        .select()
-        .from(messages)
-        .where(eq(messages.id, messageId));
+      const existing = await this.messageRepo.findMessageById(messageId);
       if (!existing) {
         failSend?.(
           closed ? 'This channel is archived.' : 'Could not send the message. Try again.',
@@ -400,10 +341,7 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     }
 
     if (channelRow.kind === 'dm') {
-      await this.db
-        .update(channelReads)
-        .set({ hidden: false })
-        .where(eq(channelReads.channelId, channelId));
+      await this.messageRepo.unhideChannelReads(channelId);
       await this.events.emitAsync(
         EventNames.ChannelUpdated,
         new ChannelUpdatedEvent(channelRow, {

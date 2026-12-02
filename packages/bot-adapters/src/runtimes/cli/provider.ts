@@ -178,29 +178,32 @@ export async function startDirectBridge(
         ])).digest('hex');
         const session = sessions.get(bindingKey, revision, !agent.runtime && !agent.agent && !agent.hydration && !instructions);
         const turnThreadId = event.replyTarget.threadId || event.threadId;
-        const turnEnv: Record<string, string> | undefined = options.postSocketPath && postSecret
-          ? {
-              BUBAI_BOT_ID: event.botId,
-              BUBAI_CHANNEL_ID: event.channel.id,
-              ...(turnThreadId ? { BUBAI_THREAD_ID: turnThreadId } : {}),
-              BUBAI_TURN_ID: event.replyTarget.messageId,
-              BUBAI_IPC_SOCKET: options.postSocketPath,
-              BUBAI_POST_TOKEN: signPostToken(
-                postSecret,
-                {
-                  botId: event.botId,
-                  channelId: event.channel.id,
-                  ...(turnThreadId ? { threadId: turnThreadId } : {}),
-                  turnId: event.replyTarget.messageId,
-                },
-                options.postTokenTtlMs,
-              ),
-            }
-          : undefined;
+        const hasPostIpc = Boolean(options.postSocketPath && postSecret);
+        const turnEnv: Record<string, string> = {
+          BUBAI_BOT_ID: event.botId,
+          BUBAI_CHANNEL_ID: event.channel.id,
+          ...(turnThreadId ? { BUBAI_THREAD_ID: turnThreadId } : {}),
+          BUBAI_TURN_ID: event.replyTarget.messageId,
+          ...(hasPostIpc
+            ? {
+                BUBAI_IPC_SOCKET: options.postSocketPath!,
+                BUBAI_POST_TOKEN: signPostToken(
+                  postSecret!,
+                  {
+                    botId: event.botId,
+                    channelId: event.channel.id,
+                    ...(turnThreadId ? { threadId: turnThreadId } : {}),
+                    turnId: event.replyTarget.messageId,
+                  },
+                  options.postTokenTtlMs,
+                ),
+              }
+            : {}),
+        };
         const invoke = (id?: string) =>
           executeCli(
             agent,
-            buildDirectTurnPrompt({ ...event, systemPrompt: instructions }, agent.cliId, Boolean(id), files?.inputs, Boolean(turnEnv)),
+            buildDirectTurnPrompt({ ...event, systemPrompt: instructions }, agent.cliId, Boolean(id), files?.inputs, hasPostIpc),
             id,
             signal,
             progress,

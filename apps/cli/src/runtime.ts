@@ -8,7 +8,7 @@ import { loadCliConfig, type DirectCliAgentConfig, type PiAgentConfig } from './
 import { configuredAgents, type RuntimeMode } from './direct-config';
 
 export async function startRuntime(
-  options: BotmuxBridgeOptions & { includePi?: boolean; includeDesktopBotmux?: boolean },
+  options: BotmuxBridgeOptions & { includePi?: boolean; includeDesktopBotmux?: boolean; postSocketPath?: string },
   mode: RuntimeMode,
   concurrency?: number,
   selectedAgents?: string[],
@@ -54,7 +54,13 @@ export async function startRuntime(
     for (const group of groups) {
       const binding = bindings?.[group[0]?.externalId];
       const instance = await startDirectBridge(
-        { ...localOptions, ...(binding ? { channelRef: binding.channel, autoReply: binding.autoReply } : {}), workerCommand, turnWorkerCommand },
+        {
+          ...localOptions,
+          ...(binding ? { channelRef: binding.channel, autoReply: binding.autoReply } : {}),
+          workerCommand,
+          turnWorkerCommand,
+          postSocketPath: options.postSocketPath,
+        },
         group,
         concurrency,
         options.turnTimeoutMs,
@@ -126,6 +132,13 @@ export async function startRuntime(
         return localIds('pi').length ? 'pi' : mode;
       },
       agentIdFor(externalId: string) { return localAgents.get(externalId)?.id; },
+      sdkFor(botId: string) {
+        for (const instance of directBridges.values()) {
+          const sdk = instance.sdkFor?.(botId);
+          if (sdk) return sdk;
+        }
+        return undefined;
+      },
       activateAgents(ids: string[]) {
         const pending = activation.then(() => activate(ids));
         activation = pending.catch(() => {});

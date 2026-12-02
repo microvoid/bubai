@@ -10,6 +10,8 @@ import { getConfigPath, loadCliConfig } from './config';
 import { startRuntime } from './runtime';
 import type { RuntimeMode } from './direct-config';
 import { type BotmuxBridgeOptions } from '@bubx/bot-adapters/runtimes/botmux';
+import { findStdinAliasPath, loadOrCreatePostSecret, verifyPostToken } from '@bubx/bot-adapters/runtimes/cli';
+import type { MessageAttachment } from '@buzz-botmux/chat-client';
 
 export type Status = { supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; legacyOwnerPid?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
 
@@ -30,16 +32,49 @@ function socketPath(namespace: DaemonScope = 'main') {
 
 const activationTimeoutMs = 60_000;
 
-function sendDaemonCommand(command: string, scope: DaemonScope, timeoutMs: number): Promise<Status | null> {
+export interface DaemonPostRequest {
+  token: string;
+  text?: string;
+  files?: string[];
+  topLevel?: boolean;
+}
+
+export interface DaemonPostResponse {
+  ok: true;
+  message: { id: string; channelId: string; threadId?: string | null; content: string; attachments?: MessageAttachment[] };
+}
+
+const POST_RATE_LIMIT_MAX = 20;
+const POST_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
+const POST_MAX_FILES = 16;
+const POST_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+
+const MIME_BY_EXT: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.txt': 'text/plain',
+  '.md': 'text/markdown',
+  '.json': 'application/json',
+  '.pdf': 'application/pdf',
+};
+
+function sendRawDaemonCommand<T>(command: string, sock: string, timeoutMs: number): Promise<T | null> {
   return new Promise((resolve, reject) => {
-    const req = net.createConnection(socketPath(scope), () => req.write(command + '\n'));
+    const req = net.createConnection(sock, () => req.write(command + '\n'));
     let body = '';
     req.setEncoding('utf8').on('data', part => { body += part; });
     req.on('end', () => {
       try {
         const response = JSON.parse(body);
         if (response.error) throw new Error(response.error);
-        resolve(response);
+        resolve(response as T);
       } catch (err) { reject(err); }
     });
     req.on('error', (err: NodeJS.ErrnoException) => {
@@ -48,6 +83,20 @@ function sendDaemonCommand(command: string, scope: DaemonScope, timeoutMs: numbe
     });
     req.setTimeout(timeoutMs, () => req.destroy(new Error('Local bridge did not respond')));
   });
+}
+
+function sendDaemonCommand(command: string, scope: DaemonScope, timeoutMs: number): Promise<Status | null> {
+  return sendRawDaemonCommand<Status>(command, socketPath(scope), timeoutMs);
+}
+
+export async function postViaDaemon(
+  payload: DaemonPostRequest,
+  customSocketPath?: string,
+): Promise<DaemonPostResponse> {
+  const sock = customSocketPath || socketPath('main');
+  const response = await sendRawDaemonCommand<DaemonPostResponse>('post ' + JSON.stringify(payload), sock, 35_000);
+  if (!response?.ok) throw new Error('Local bridge is not running or did not accept the post request.');
+  return response;
 }
 
 export function daemonRequest(stop = false, scope: DaemonScope = 'main') {
@@ -74,6 +123,8 @@ export async function runDaemon(
   scope: DaemonScope = 'main', legacyOwnerPid?: number,
 ) {
   const online = new Set<string>();
+  const postSecret = loadOrCreatePostSecret(options.stateDir);
+  const postRateLimits = new Map<string, { count: number; windowStart: number }>();
   let bridge: Awaited<ReturnType<typeof startRuntime>> | undefined;
   function status(): Status {
     return {
@@ -106,13 +157,67 @@ export async function runDaemon(
     throw new Error('The gateway did not confirm the added agents online. Check bridge.log and retry.');
   }
 
+  async function handlePost(command: string): Promise<DaemonPostResponse> {
+    const raw = JSON.parse(command.slice('post '.length)) as Partial<DaemonPostRequest>;
+    if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing BUBAI_POST_TOKEN');
+    }
+    const claims = verifyPostToken(postSecret, raw.token);
+    const now = Date.now();
+    const bucket = postRateLimits.get(claims.turnId);
+    if (bucket && now - bucket.windowStart < POST_RATE_LIMIT_WINDOW_MS) {
+      if (bucket.count >= POST_RATE_LIMIT_MAX) {
+        throw new Error(`Proactive post rate limit exceeded (max ${POST_RATE_LIMIT_MAX} per hour for this turn)`);
+      }
+      bucket.count += 1;
+    } else {
+      postRateLimits.set(claims.turnId, { count: 1, windowStart: now });
+    }
+    const text = typeof raw.text === 'string' ? raw.text.trim() : '';
+    const filePaths = Array.isArray(raw.files) ? raw.files.filter((f): f is string => typeof f === 'string' && f.trim().length > 0) : [];
+    if (!text && !filePaths.length) throw new Error('Message text or --file is required');
+    if (filePaths.length > POST_MAX_FILES) throw new Error(`Too many attachments (max ${POST_MAX_FILES})`);
+    const stdinAlias = findStdinAliasPath(filePaths);
+    if (stdinAlias) throw new Error(`Cannot attach stdin alias "${stdinAlias}" via --file`);
+
+    const sdk = bridge?.sdkFor(claims.botId);
+    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+
+    const attachments: MessageAttachment[] = [];
+    let totalBytes = 0;
+    for (const filePath of filePaths) {
+      const resolved = path.resolve(filePath);
+      const stat = await fs.promises.stat(resolved);
+      if (!stat.isFile()) throw new Error(`Attachment is not a regular file: ${filePath}`);
+      totalBytes += stat.size;
+      if (totalBytes > POST_MAX_TOTAL_BYTES) throw new Error('Attachments exceed 64 MiB limit');
+      const bytes = await fs.promises.readFile(resolved);
+      const ext = path.extname(resolved).toLowerCase();
+      const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
+      const form = new FormData();
+      form.set('file', new File([bytes], path.basename(resolved), { type: mimeType }));
+      attachments.push(await sdk.uploadFile(form, { turnId: claims.turnId, signal: AbortSignal.timeout(30_000) }));
+    }
+
+    const threadId = raw.topLevel ? null : (claims.threadId ?? null);
+    const res = await sdk.sendBotMessage({
+      botId: claims.botId,
+      channelId: claims.channelId,
+      threadId,
+      content: text,
+      standalone: true,
+      ...(attachments.length ? { attachments } : {}),
+    });
+    return { ok: true, message: res.message };
+  }
+
   const server = net.createServer(client => {
     client.on('error', () => client.destroy());
     client.setTimeout(3000, () => client.destroy());
     let input = '';
     function read(chunk: string) {
       input += chunk;
-      if (input.length > 65536) { client.destroy(); return; }
+      if (input.length > 262_144) { client.destroy(); return; }
       const end = input.indexOf('\n');
       if (end < 0) return;
       client.off('data', read);
@@ -121,6 +226,14 @@ export async function runDaemon(
         client.setTimeout(activationTimeoutMs + 5000);
         void activate(command).then(
           () => client.end(JSON.stringify(status())),
+          error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+        );
+        return;
+      }
+      if (command.startsWith('post ')) {
+        client.setTimeout(35_000);
+        void handlePost(command).then(
+          result => client.end(JSON.stringify(result)),
           error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
         );
         return;
@@ -165,6 +278,7 @@ export async function runDaemon(
     }
     bridge = await startRuntime({
       ...options,
+      postSocketPath: socket,
       onReady: info => info.agentIds.forEach(id => online.add(id)),
       onDisconnect: ids => ids.forEach(id => online.delete(id)),
     }, mode, concurrency, selectedAgents);

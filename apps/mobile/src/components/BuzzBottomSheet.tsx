@@ -4,6 +4,7 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   StyleSheet,
@@ -125,7 +126,12 @@ export function BuzzBottomSheet({
   const dragY = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
   const wasVisibleRef = useRef(false);
+  const rnghBodyActiveRef = useRef(false);
   const sheetHeightRef = useRef(0);
+  const dragConfigRef = useRef({ enableDrag, dragAnywhere, scrollAtTop });
+  dragConfigRef.current = { enableDrag, dragAnywhere, scrollAtTop };
+  const scrollOffsetRefLatest = useRef(scrollOffsetRef);
+  scrollOffsetRefLatest.current = scrollOffsetRef;
   const pendingDismissedRef = useRef(false);
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -323,6 +329,9 @@ export function BuzzBottomSheet({
     [clearTimers, dragY, finishClose, offscreenY, progress],
   );
 
+  const handleDragEndRef = useRef(handleDragEnd);
+  handleDragEndRef.current = handleDragEnd;
+
   // Native RNGH pan gesture on the drag handle/header zone (always active regardless of scroll).
   const handlePan = useMemo(
     () =>
@@ -354,7 +363,7 @@ export function BuzzBottomSheet({
   );
 
   // Native RNGH pan gesture on the body area (activates exclusively when scroll is at top,
-  // cancelling child TextInput/Pressable touches on downward drag while allowing taps & upward scroll).
+  // cancelling child Pressable/ScrollView touches on downward drag while allowing taps & upward scroll).
   const bodyPan = useMemo(
     () =>
       Gesture.Pan()
@@ -364,6 +373,7 @@ export function BuzzBottomSheet({
         .activeOffsetY(6)
         .failOffsetX([-20, 20])
         .onStart(() => {
+          rnghBodyActiveRef.current = true;
           if (!scrollOffsetRef || scrollOffsetRef.current <= 2) {
             Keyboard.dismiss();
           }
@@ -380,6 +390,7 @@ export function BuzzBottomSheet({
           handleDragEnd(translationY, velocityY);
         })
         .onFinalize((_, success) => {
+          rnghBodyActiveRef.current = false;
           if (!success && !closingRef.current) {
             Animated.spring(dragY, {
               toValue: 0,
@@ -389,6 +400,46 @@ export function BuzzBottomSheet({
           }
         }),
     [dragAnywhere, dragY, enableDrag, handleDragEnd, scrollAtTop, scrollOffsetRef],
+  );
+
+  // Android fallback: ReactEditText calls requestDisallowInterceptTouchEvent(true) on ACTION_DOWN,
+  // which cancels RNGH handlers for the gesture, then releases disallowIntercept on ACTION_MOVE.
+  // This PanResponder captures downward drags after EditText releases, without intercepting taps
+  // or competing with RNGH bodyPan (which activates earlier at dy = 6).
+  const androidInputFallbackResponder = useMemo(
+    () =>
+      Platform.OS === 'android'
+        ? PanResponder.create({
+            onStartShouldSetPanResponder: () => false,
+            onMoveShouldSetPanResponderCapture: (_, g) => {
+              const cfg = dragConfigRef.current;
+              if (!cfg.enableDrag || !cfg.dragAnywhere || !cfg.scrollAtTop) return false;
+              if (rnghBodyActiveRef.current || closingRef.current) return false;
+              const offsetRef = scrollOffsetRefLatest.current;
+              if (offsetRef && offsetRef.current > 2) return false;
+              return g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2;
+            },
+            onPanResponderGrant: () => {
+              Keyboard.dismiss();
+            },
+            onPanResponderMove: (_, g) => {
+              dragY.setValue(mapSheetDragOffset(g.dy));
+            },
+            onPanResponderRelease: (_, g) => {
+              handleDragEndRef.current(g.dy, g.vy * 1000);
+            },
+            onPanResponderTerminate: () => {
+              if (!closingRef.current) {
+                Animated.spring(dragY, {
+                  toValue: 0,
+                  ...BUZZ_MOTION.sheet.springBack,
+                  useNativeDriver: true,
+                }).start();
+              }
+            },
+          })
+        : null,
+    [dragY],
   );
 
   const handleSheetLayout = useCallback((event: LayoutChangeEvent) => {
@@ -442,7 +493,11 @@ export function BuzzBottomSheet({
       )}
       {enableDrag && dragAnywhere ? (
         <GestureDetector gesture={bodyPan}>
-          <View collapsable={false} style={styles.bodyWrap}>
+          <View
+            collapsable={false}
+            style={styles.bodyWrap}
+            {...(androidInputFallbackResponder?.panHandlers ?? {})}
+          >
             {children}
           </View>
         </GestureDetector>

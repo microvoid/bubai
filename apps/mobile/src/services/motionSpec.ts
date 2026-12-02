@@ -11,7 +11,7 @@ export const BUZZ_MOTION = {
     enterBezier: [0.23, 1, 0.32, 1] as const,
     exitBezier: [0.77, 0, 0.175, 1] as const,
     dismissDistance: 96,
-    dismissVelocity: 0.8,
+    dismissVelocity: 0.55,
     overdragLimit: 32,
     springBack: {
       damping: 24,
@@ -84,7 +84,7 @@ export function computeSheetDismissDistance(
   defaultThreshold: number = BUZZ_MOTION.sheet.dismissDistance,
 ): number {
   if (!sheetHeight || sheetHeight <= 0) return defaultThreshold;
-  return Math.min(defaultThreshold, Math.max(28, Math.round(sheetHeight * 0.28)));
+  return Math.min(defaultThreshold, Math.max(24, Math.round(sheetHeight * 0.22)));
 }
 
 /**

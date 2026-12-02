@@ -92,6 +92,7 @@ interface BubaiContextValue {
   signOut: () => Promise<void>;
   refreshBootstrap: () => Promise<void>;
   upsertChannel: (channel: Channel) => void;
+  removeChannel: (channelId: string) => void;
   answerAsk: (ask: BotmuxPendingAsk, optionKey: string) => Promise<void>;
   sendTyping: (channelId: string) => void;
   sendWsMessage: (payload: OutgoingMessage) => Promise<SendResult>;
@@ -245,7 +246,10 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     [activeOrgId, authToken, currentUserId, serverUrl],
   );
   const bootstrapKeyId = useMemo(() => JSON.stringify(bootstrapQueryKey), [bootstrapQueryKey]);
-  const [localChannels, setLocalChannels] = useState<{ key: string; items: Channel[] }>({
+  const [localChannels, setLocalChannels] = useState<{
+    key: string;
+    items: Array<{ channel: Channel; addedAt: number }>;
+  }>({
     key: '',
     items: [],
   });
@@ -257,8 +261,14 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     initialDataUpdatedAt: 0,
     queryFn: async () => {
       if (!client) throw new Error('Not connected');
-      const data=await client.bootstrap(currentUserId);
-      saveSnapshot(JSON.stringify(bootstrapQueryKey), { ...data, sessions: [], asks: [] });
+      const startedAt = Date.now();
+      const data = await client.bootstrap(currentUserId);
+      saveSnapshot(bootstrapKeyId, { ...data, sessions: [], asks: [] });
+      setLocalChannels((prev) => {
+        if (prev.key !== bootstrapKeyId || !prev.items.length) return prev;
+        const remaining = prev.items.filter((entry) => entry.addedAt > startedAt);
+        return remaining.length === prev.items.length ? prev : { key: bootstrapKeyId, items: remaining };
+      });
       return data;
     },
     retry: 1,
@@ -526,12 +536,17 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
 
   const upsertChannel = useCallback(
     (channel: Channel) => {
+      const addedAt = Date.now();
       setLocalChannels((prev) => {
         const base = prev.key === bootstrapKeyId ? prev.items : [];
-        const exists = base.some((c) => c.id === channel.id);
+        const exists = base.some((entry) => entry.channel.id === channel.id);
         const items = exists
-          ? base.map((c) => (c.id === channel.id ? { ...c, ...channel } : c))
-          : [...base, channel];
+          ? base.map((entry) =>
+              entry.channel.id === channel.id
+                ? { channel: { ...entry.channel, ...channel }, addedAt }
+                : entry,
+            )
+          : [...base, { channel, addedAt }];
         return { key: bootstrapKeyId, items };
       });
       queryClient.setQueryData<BootstrapPayload>(bootstrapQueryKey, (old) => {
@@ -540,6 +555,25 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
         const channels = exists
           ? old.channels.map((c) => (c.id === channel.id ? { ...c, ...channel } : c))
           : [...old.channels, channel];
+        const next = { ...old, channels };
+        saveSnapshot(bootstrapKeyId, { ...next, sessions: [], asks: [] });
+        return next;
+      });
+    },
+    [bootstrapKeyId, bootstrapQueryKey, queryClient],
+  );
+
+  const removeChannel = useCallback(
+    (channelId: string) => {
+      setLocalChannels((prev) => {
+        if (prev.key !== bootstrapKeyId || !prev.items.length) return prev;
+        const items = prev.items.filter((entry) => entry.channel.id !== channelId);
+        return items.length === prev.items.length ? prev : { key: bootstrapKeyId, items };
+      });
+      queryClient.setQueryData<BootstrapPayload>(bootstrapQueryKey, (old) => {
+        if (!old) return old;
+        const channels = old.channels.filter((c) => c.id !== channelId);
+        if (channels.length === old.channels.length) return old;
         const next = { ...old, channels };
         saveSnapshot(bootstrapKeyId, { ...next, sessions: [], asks: [] });
         return next;
@@ -646,7 +680,9 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     const remote = data?.channels ?? [];
     if (localChannels.key !== bootstrapKeyId || !localChannels.items.length) return remote;
     const remoteIds = new Set(remote.map((c) => c.id));
-    const extras = localChannels.items.filter((c) => !remoteIds.has(c.id));
+    const extras = localChannels.items
+      .map((entry) => entry.channel)
+      .filter((c) => !remoteIds.has(c.id));
     return extras.length ? [...remote, ...extras] : remote;
   }, [bootstrapKeyId, data?.channels, localChannels]);
 
@@ -684,6 +720,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       signOut,
       refreshBootstrap,
       upsertChannel,
+      removeChannel,
       answerAsk,
       sendTyping,
       sendWsMessage,
@@ -715,6 +752,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       organizations,
       refreshBootstrap,
       upsertChannel,
+      removeChannel,
       sendEmailOtp,
       sendTyping,
       sendWsMessage,

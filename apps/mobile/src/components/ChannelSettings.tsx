@@ -149,7 +149,7 @@ export function ChannelSettings({
   setMembers,
   openAgent,
 }: ChannelSettingsProps) {
-  const { client, currentUserId: userId, participants, sidebarGroups, refreshBootstrap } = useBubai();
+  const { client, currentUserId: userId, participants, sidebarGroups, refreshBootstrap, removeChannel } = useBubai();
   const { colors } = useBuzzTheme();
   const copy = useCopyFeedback();
   const toast = useToast();
@@ -434,7 +434,15 @@ export function ChannelSettings({
             <Action
               icon="eye-off-outline"
               label="隐藏"
-              onPress={() => void update(() => client.hideChannel(id, { userId, hidden: true }), leave)}
+              onPress={() =>
+                void update(
+                  async () => {
+                    await client.hideChannel(id, { userId, hidden: true });
+                    removeChannel(id);
+                  },
+                  leave,
+                )
+              }
               disabled={busy}
             />
             {regular && (
@@ -471,7 +479,14 @@ export function ChannelSettings({
                     {
                       text: '删除',
                       style: 'destructive',
-                      onPress: () => void update(() => client.deleteChannel(id, userId), leave),
+                      onPress: () =>
+                        void update(
+                          async () => {
+                            await client.deleteChannel(id, userId);
+                            removeChannel(id);
+                          },
+                          leave,
+                        ),
                     },
                   ])
                 }

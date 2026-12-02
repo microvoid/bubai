@@ -1,23 +1,90 @@
-# Bubai 生产部署
+# Bubai 发布与生产部署指南
 
-把要发布的提交合入 `microvoid/bubai` 的 `main` 后，推送 `deploy-v*` 标签即可由 GitHub Actions 触发 Coolify 部署。手动发布时，可以在 Bubai 应用点 **Redeploy** 或调用应用的 Deploy Webhook。[Bubai 应用](https://dev-hk-coolify.vsh.cc/project/q6iikamchztszcenemj99civ/environment/pqgk4fueczc1bo6zmaas0nio/application/iqghnb5oh9f3afhresce3qbb)
+> 线上应用入口：[Coolify Bubai 应用](https://dev-hk-coolify.vsh.cc/project/q6iikamchztszcenemj99civ/environment/pqgk4fueczc1bo6zmaas0nio/application/iqghnb5oh9f3afhresce3qbb) · 线上健康检查：`https://bubai.app/healthz`
 
-## 从 Coolify 发布
+---
 
-1. **记录版本。** 确认准备发布的提交已在远端 `main` 上，记下 SHA。Coolify 会构建触发后解析到的 `main` 提交。
-2. **开始部署。** 在 `beta-bubai → production → Bubai` 点 **Redeploy**。应用使用仓库根目录的 [Dockerfile](Dockerfile)，容器内部端口为 `4000`。
-3. **跟踪结果。** 打开 **Deployment Logs**，确认日志里的提交 SHA 正确，等待状态变为 `Success`，然后执行下方验证。
+## 一、快速发布速查（推荐：Git Tag 自动触发）
 
-## 从本机调用 Deploy Webhook
+所有发布标签都要求**指向 `origin/main` 上已有的提交**。如果本次推送包含 `.github/workflows/` 改动，直接用 SSH 地址推送（避免 HTTPS OAuth 缺少 `workflow` 权限被拦截）。
 
-1. **复制应用 Webhook。** 在 Bubai 应用打开 **Webhooks**，复制 **Deploy Webhook URL**。这是需要 Bearer 令牌的发布地址。[Coolify Deploy Webhooks](https://coolify.io/docs/core/automation/deploy-webhooks)
-2. **准备令牌。** 实例的 **Settings → Advanced → API access** 已启用。本机仓库的 `.env` 使用 `COOLIFY_TOKEN='…'` 保存令牌。现有令牌只对 Bubai 有 `Deploy` 权限，有效期 30 天。过期后在 **Keys & Tokens → API Tokens** 创建同范围的新令牌，并更新实际调用方持有的值。
-3. **发起部署。** 在仓库根目录执行下方命令，先把占位值替换成刚复制的 URL。响应中的 `deployment_uuid` 表示 Coolify 已将任务入队。到 **Deployment Logs** 确认结果。
+### 1. Web + Server 生产部署（`deploy-v*`）
+
+```sh
+# 1) 先把代码推上 origin/main
+git push git@github.com:microvoid/bubai.git main
+
+# 2) 打 deploy-v* 标签并推送（自动触发 GitHub Actions -> Coolify 滚动部署）
+TAG="deploy-v$(date +%Y.%m.%d)-1"
+git tag "$TAG" origin/main && git push git@github.com:microvoid/bubai.git "$TAG"
+
+# 3) 查看触发结果（约 10s 完成入队，返回 deployment_uuid）
+gh run list --repo microvoid/bubai --workflow deploy-production.yml --limit 3
+```
+
+等待 Coolify 构建滚动更新完成后验证线上健康状态：
+
+```sh
+curl --fail --silent --show-error --max-time 5 https://bubai.app/healthz
+```
+
+### 2. CLI 发布到 npm（`cli-v*`）
+
+标签版本号必须与 `apps/cli/package.json` 的 `version` 一致：
+
+```sh
+VERSION=$(node -p 'require("./apps/cli/package.json").version')
+git tag "cli-v$VERSION" origin/main && git push git@github.com:microvoid/bubai.git "cli-v$VERSION"
+```
+
+### 3. Desktop 打包发布（`desktop-v*`）
+
+需先在 GitHub `desktop-release` 环境配好 Apple 签名/公证与 Tauri Updater Secrets（详见 [apps/desktop/README.md](apps/desktop/README.md)）：
+
+```sh
+git tag desktop-v0.1.0 origin/main && git push git@github.com:microvoid/bubai.git desktop-v0.1.0
+```
+
+### 标签与工作流总览
+
+| 发布目标 | 标签格式 | 自动触发的工作流 | 所需 GitHub Secrets / 配置 |
+| --- | --- | --- | --- |
+| **Web + Server 生产部署** | `deploy-v*` | [.github/workflows/deploy-production.yml](.github/workflows/deploy-production.yml) | `production` 环境 Secrets：`COOLIFY_DEPLOY_WEBHOOK`、`COOLIFY_TOKEN`（已配置） |
+| **CLI (`@bubx/cli`)** | `cli-v*` | [.github/workflows/publish-cli.yml](.github/workflows/publish-cli.yml) | npm OIDC Trusted Publishing（标签需匹配 `apps/cli/package.json` 版本） |
+| **Desktop (macOS Universal)** | `desktop-v*` | [.github/workflows/desktop-release.yml](.github/workflows/desktop-release.yml) | `desktop-release` 环境 Secrets（Apple 签名/公证 + Tauri Updater 密钥） |
+
+> 也支持在 GitHub Actions 页面通过 `workflow_dispatch` 手动输入已有标签重放发布。
+
+---
+
+## 二、Secrets 与 Token 轮换（每 30 天）
+
+- **Webhook URL**：`https://dev-hk-coolify.vsh.cc/api/v1/deploy?uuid=iqghnb5oh9f3afhresce3qbb&force=false`
+- **Token 有效期**：Coolify `Deploy` 权限 API Token 有效期 **30 天**，同时保存在本机 `.env`（`COOLIFY_TOKEN='…'`）和 GitHub `production` 环境 Secrets。
+- **过期轮换**：在 Coolify **Keys & Tokens → API Tokens** 新建同范围 `Deploy` 令牌，更新本机 `.env`，再同步更新 GitHub Secret：
+
+```sh
+# 从本机 .env 同步 COOLIFY_TOKEN 到 GitHub production 环境
+node -e 'const m=require("fs").readFileSync(".env","utf8").match(/^COOLIFY_TOKEN=(.*)$/m);let v=m[1].trim();if((v[0]==="\x27"&&v.at(-1)==="\x27")||(v[0]==="\""&&v.at(-1)==="\""))v=v.slice(1,-1);process.stdout.write(v)' \
+  | gh secret set COOLIFY_TOKEN --repo microvoid/bubai --env production
+```
+
+---
+
+## 三、手动发布与兜底方式
+
+### 1. 在 Coolify 控制台手动点 Redeploy
+
+1. 确认目标提交已在远端 `main` 上，记下 SHA。
+2. 打开 `beta-bubai → production → Bubai`，点 **Redeploy**（使用根目录 [Dockerfile](Dockerfile)，容器端口 `4000`）。
+3. 在 **Deployment Logs** 核对提交 SHA，等待状态变为 `Success`。
+
+### 2. 从本机直接调 Deploy Webhook
 
 ```sh
 (
   set -eu
-  COOLIFY_DEPLOY_WEBHOOK='粘贴应用的 Deploy Webhook URL'
+  COOLIFY_DEPLOY_WEBHOOK='https://dev-hk-coolify.vsh.cc/api/v1/deploy?uuid=iqghnb5oh9f3afhresce3qbb&force=false'
   COOLIFY_TOKEN=$(sed -n "s/^COOLIFY_TOKEN='\([^']*\)'$/\1/p" .env)
   : "${COOLIFY_TOKEN:?请先在 .env 配置 COOLIFY_TOKEN}"
   printf 'header = "Authorization: Bearer %s"\n' "$COOLIFY_TOKEN" |
@@ -26,40 +93,23 @@
 )
 ```
 
-## Git 标签发布（统一 Release Tag 约定）
+### 3. 发布历史标签指向的确切提交
 
-| 发布目标 | 标签格式 | 自动触发的工作流 | 所需 GitHub Secrets / 配置 |
-| --- | --- | --- | --- |
-| **Web + Server 生产部署** | `deploy-v*` | [.github/workflows/deploy-production.yml](.github/workflows/deploy-production.yml) | `production` 环境（或仓库）Secrets：`COOLIFY_DEPLOY_WEBHOOK`、`COOLIFY_TOKEN` |
-| **CLI (`@bubx/cli`)** | `cli-v*` | [.github/workflows/publish-cli.yml](.github/workflows/publish-cli.yml) | npm OIDC Trusted Publishing（标签需匹配 `apps/cli/package.json` 版本） |
-| **Desktop (macOS Universal)** | `desktop-v*` | [.github/workflows/desktop-release.yml](.github/workflows/desktop-release.yml) | `desktop-release` 环境 Secrets（Apple 签名/公证 + Tauri Updater 密钥） |
+在默认 `HEAD` 配置下，Webhook 构建 `main` 当时指向的最新提交。若要回放旧标签对应的精确 SHA：
 
-推送 `deploy-v*` 标签后，GitHub Actions 会校验标签位于 `origin/main` 并调用上面的 Coolify Deploy Webhook 触发生产构建。也支持在 GitHub Actions 页面通过 `workflow_dispatch` 手动输入已有标签重放。
-
-在默认 `HEAD` 配置下，Webhook 构建 `main` 当时指向的提交。Webhook 的 `tag` 参数指的是 Coolify 的资源分组。工作流若需自动查询部署状态，还需要有 `Read` 权限的凭证。[Coolify v4.7.10 Webhook 源码](https://github.com/coollabsio/coolify/blob/v4.7.10/app/Http/Controllers/Api/DeployController.php#L381-L395) · [部署状态 API 权限](https://github.com/coollabsio/coolify/blob/v4.7.10/routes/api.php#L161-L166)
-
-### 手动发布标签指向的确切提交
-
-1. **解析标签。** 将示例里的 `deploy-vX.Y.Z` 换成要发布的远端标签，取得完整提交 SHA。
-
+1. 解析完整 SHA：
    ```sh
    git fetch origin tag deploy-vX.Y.Z &&
      git rev-parse --verify 'refs/tags/deploy-vX.Y.Z^{commit}'
    ```
+2. 在 Coolify 打开 **Git Source → Repository → Commit SHA**，记下原值（通常为 `HEAD`），填入完整 SHA 保存并点 **Redeploy**。
+3. 部署完成后把 **Commit SHA** 恢复为原值并保存。
 
-2. **固定本次提交。** 在 Bubai 应用打开 **Git Source → Repository → Commit SHA**，记下原值（通常为 `HEAD`），填入完整 SHA 并保存，再点 **Redeploy**。这个字段影响应用的所有部署，操作期间请避免并发触发。[Coolify v4.7.10 Git Source 源码](https://github.com/coollabsio/coolify/blob/v4.7.10/resources/views/livewire/project/application/source.blade.php#L1-L36)
-3. **核对并恢复。** 到 **Deployment Logs** 核对部署 SHA。本次任务结束后恢复 **Commit SHA** 的原值并保存，让后续普通部署继续按原配置取代码。
+---
 
-## 验证滚动更新
+## 四、滚动更新验证与回滚
 
-- **容器配置。** **Advanced → Container naming** 使用 `Generated name (rolling updates)`。端口 `4000` 供容器内部使用，应用通过 Coolify 代理对外提供服务。绑定固定宿主机端口会使新旧容器无法同时运行。[Coolify 滚动更新](https://coolify.io/docs/applications/deployments/rolling-updates)
-- **健康检查。** **Healthcheck** 页面保留 `Dockerfile HEALTHCHECK in use`。镜像用 Bun 请求 `GET /healthz`，默认端口 `4000`，每 `5` 秒检查一次，单次超时 `3` 秒，连续失败 `3` 次判为不健康，启动宽限 `5` 秒。启用面板的 HTTP 检查会覆盖镜像检查，且要求镜像内有 `curl` 或 `wget`。[Dockerfile](Dockerfile#L50-L53) · [Coolify 健康检查](https://coolify.io/docs/applications/configuration/health-checks)
-- **线上检查。** 从部署开始到完成，重复运行下方命令检查域名。部署结束后核对日志里新容器先就绪、旧容器后退出，再用测试账号确认登录和收发消息。保留一个已经打开的会话，确认切换后连接恢复。
-
-```sh
-curl --fail --silent --show-error --max-time 5 https://bubai.app/healthz
-```
-
-## 回滚
-
-在 Bubai 应用的 **Rollback** 中，按提交 SHA 选上一次正常运行的镜像，再点 **Roll back to this image**。完成后重新检查健康接口和登录收发。镜像回滚只恢复应用版本。涉及数据库迁移时，发布前备份 PostgreSQL，并确认旧版本能否读取变更后的数据。[Coolify 回滚](https://coolify.io/docs/applications/deployments/rollbacks)
+- **容器配置**：**Advanced → Container naming** 保持 `Generated name (rolling updates)`，容器内端口 `4000` 经 Coolify 代理对外服务。
+- **健康检查**：使用 [Dockerfile](Dockerfile#L50-L53) 内置 `HEALTHCHECK`（每 5s 请求 `GET /healthz`，超时 3s，连续失败 3 次判不健康）。
+- **上线验收**：确认 `https://bubai.app/healthz` 返回 `200`，在 **Deployment Logs** 确认新容器先就绪、旧容器再退出，刷新页面验证登录、收发消息与 WS 重连。
+- **快速回滚**：在 Coolify 应用的 **Rollback** 页面按提交 SHA 选中上一个稳定镜像，点 **Roll back to this image**（若含数据库变更，先备份 PostgreSQL）。

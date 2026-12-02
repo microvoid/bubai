@@ -1,8 +1,7 @@
 /**
  * Markdown renderer using Buzz's copied Messages.module.css (.text / .mention),
  * CodeFence, observeTableOverflow, rehypeMarkupNewlines, and pre-Markdown
- * nonce-protected @mention pill restoration (so names containing Markdown syntax
- * like `**Bot**` stay intact and duplicate-named agents bind to their exact ID).
+ * nonce-protected @mention pill restoration.
  */
 import { memo, useMemo } from 'react';
 import Markdown, { type Components } from 'react-markdown';
@@ -22,11 +21,17 @@ type HtmlNode = {
   value?: string;
 };
 
-type MentionTarget = {
+export type MentionTarget = {
   id: string;
   name: string;
   role: 'human' | 'agent' | 'broadcast';
   isSelf: boolean;
+};
+
+export type MentionLookup = {
+  targets: MentionTarget[];
+  structuredQueues: Map<string, MentionTarget[]>;
+  fallbackByLowerName: Map<string, MentionTarget>;
 };
 
 type ProtectedMentionToken = {
@@ -92,121 +97,194 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function buildMentionTargets(
+export function buildMentionLookup(
   mentions?: readonly MessageMention[],
   participantMap?: ReadonlyMap<string, Participant>,
   currentUserId?: string,
-): MentionTarget[] {
-  const byLowerName = new Map<string, MentionTarget>();
+): MentionLookup {
+  const structuredQueues = new Map<string, MentionTarget[]>();
+  const fallbackByLowerName = new Map<string, MentionTarget>();
 
-  const register = (target: MentionTarget) => {
-    const key = target.name.trim().toLowerCase();
-    if (!key || byLowerName.has(key)) return;
-    byLowerName.set(key, { ...target, name: target.name.trim() });
-  };
-
-  // Structured mentions take highest priority (exact ID survives duplicate names & renames)
+  // 1. Keep every structured mention in exact FIFO order (supports multiple duplicate-named agents in one message)
   for (const m of mentions ?? []) {
     const participant = participantMap?.get(m.id);
     const name = m.name?.trim() || participant?.name?.trim() || '';
     if (!name) continue;
     const role = m.role === 'agent' || participant?.role === 'agent' ? 'agent' : 'human';
-    register({
+    const target: MentionTarget = {
       id: m.id,
       name,
       role,
       isSelf: Boolean(currentUserId && m.id === currentUserId),
-    });
+    };
+    const key = name.toLowerCase();
+    const queue = structuredQueues.get(key) ?? [];
+    queue.push(target);
+    structuredQueues.set(key, queue);
+    if (!fallbackByLowerName.has(key)) {
+      fallbackByLowerName.set(key, target);
+    }
   }
 
-  // Fallback to known channel participants so historical / typed @mentions also render pills
+  // 2. Fallback to known channel participants
   if (participantMap) {
     for (const p of participantMap.values()) {
-      if (!p.name?.trim()) continue;
-      register({
-        id: p.id,
-        name: p.name.trim(),
-        role: p.role,
-        isSelf: Boolean(currentUserId && p.id === currentUserId),
+      const name = p.name?.trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (!fallbackByLowerName.has(key)) {
+        fallbackByLowerName.set(key, {
+          id: p.id,
+          name,
+          role: p.role,
+          isSelf: Boolean(currentUserId && p.id === currentUserId),
+        });
+      }
+    }
+  }
+
+  // 3. Broadcast mentions get their own distinct `broadcast` kind (not `self`)
+  for (const keyword of ['all', 'channel', 'here']) {
+    if (!fallbackByLowerName.has(keyword)) {
+      fallbackByLowerName.set(keyword, {
+        id: keyword,
+        name: keyword,
+        role: 'broadcast',
+        isSelf: false,
       });
     }
   }
 
-  // Broadcast mentions get their own distinct `broadcast` kind (not `self`)
-  for (const keyword of ['all', 'channel', 'here']) {
-    register({ id: keyword, name: keyword, role: 'broadcast', isSelf: false });
-  }
-
   // Longest name first so `@AGY Gemini 4 Neon Medium` matches before `@AGY`
-  return Array.from(byLowerName.values()).sort((a, b) => b.name.length - a.name.length);
+  const targets = Array.from(fallbackByLowerName.values()).sort(
+    (a, b) => b.name.length - a.name.length,
+  );
+
+  return { targets, structuredQueues, fallbackByLowerName };
 }
+
+// Backward-compatible export
+export function buildMentionTargets(
+  mentions?: readonly MessageMention[],
+  participantMap?: ReadonlyMap<string, Participant>,
+  currentUserId?: string,
+): MentionTarget[] {
+  return buildMentionLookup(mentions, participantMap, currentUserId).targets;
+}
+
+const LEADING_BOUNDARY_RE = /^$|^[\s([{"'，。！？、]$/;
+const TRAILING_BOUNDARY_RE = /^$|^[\s)\]}"'，。！？、:：,.;!?]$/;
 
 /**
  * Protect @mention tokens BEFORE remark/react-markdown parses inline syntax
- * (so names like `**Bot**` or `a_b_c` aren't broken into `<strong>`/`<em>`),
- * while leaving fenced code blocks, inline code, and markdown links untouched.
+ * (so names containing `**Bot**`, `` `Bot` ``, or `[Bot](url)` stay intact),
+ * while leaving fenced code blocks (closed or unclosed), indented code,
+ * inline code, markdown links, reference link definitions, and URLs untouched.
  */
 export function protectMentionsBeforeMarkdown(
   content: string,
-  targets: readonly MentionTarget[],
+  lookupOrTargets: MentionLookup | readonly MentionTarget[],
 ): { text: string; tokens: ProtectedMentionToken[] } {
-  if (!content.includes('@') || targets.length === 0) {
+  const lookup: MentionLookup = Array.isArray(lookupOrTargets)
+    ? {
+        targets: [...lookupOrTargets],
+        structuredQueues: new Map(),
+        fallbackByLowerName: new Map(lookupOrTargets.map((t) => [t.name.toLowerCase(), t])),
+      }
+    : (lookupOrTargets as MentionLookup);
+
+  if (!content.includes('@') || lookup.targets.length === 0) {
     return { text: content, tokens: [] };
   }
 
-  const byLowerName = new Map(targets.map((t) => [t.name.toLowerCase(), t]));
-  const alternation = targets.map((t) => escapeRegExp(t.name)).join('|');
-  const mentionRe = new RegExp(
-    `(^|[\\s([{"'，。！？、])@(${alternation})(?=$|[\\s)\\]}"'，。！？、:：,.;!?])`,
+  const consumedCounts = new Map<string, number>();
+  const resolveTarget = (lowerName: string): MentionTarget | undefined => {
+    const queue = lookup.structuredQueues.get(lowerName);
+    if (queue && queue.length > 0) {
+      const idx = consumedCounts.get(lowerName) ?? 0;
+      consumedCounts.set(lowerName, idx + 1);
+      return queue[Math.min(idx, queue.length - 1)];
+    }
+    return lookup.fallbackByLowerName.get(lowerName);
+  };
+
+  const alternation = lookup.targets.map((t) => escapeRegExp(t.name)).join('|');
+  // Single left-to-right scanner:
+  // - Block-level code (closed/unclosed fences, indented code lines, ref-link defs) skipped first
+  // - Inline code/links/URLs skipped when they start BEFORE an @mention
+  // - Registered @mentions starting at `@` win over backticks/link syntax INSIDE the agent's own name
+  const scannerRe = new RegExp(
+    [
+      '(?:```[\\s\\S]*?(?:```|$))',
+      '(?:~~~[\\s\\S]*?(?:~~~|$))',
+      '(?:(?:^|\\n)(?: {4}|\\t)[^\\n]*)',
+      '(?:(?:^|\\n) {0,3}\\[[^\\]\\n]+\\]:[ \\t]+\\S+[^\\n]*)',
+      '(?:`[^`\\n]+`)',
+      '(?:\\[[^\\]\\n]*\\]\\([^)\\n]+\\))',
+      '(?:https?:\\/\\/[^\\s<>()]+)',
+      `(?:@(${alternation}))`,
+    ].join('|'),
     'gi',
   );
-
-  // Split out fenced code blocks, inline code spans, and markdown links/URLs
-  const protectedRegionRe =
-    /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\[[^\]\n]*\]\([^)\n]+\)|https?:\/\/[^\s<>()]+)/g;
 
   const tokens: ProtectedMentionToken[] = [];
   let out = '';
   let lastIdx = 0;
-  let regionMatch: RegExpExecArray | null;
+  let match: RegExpExecArray | null;
 
-  const replaceProse = (prose: string): string => {
-    if (!prose.includes('@')) return prose;
-    mentionRe.lastIndex = 0;
-    return prose.replace(mentionRe, (full, prefix: string, matchedName: string) => {
-      const target = byLowerName.get(matchedName.toLowerCase());
-      if (!target) return full;
-      const kind: ProtectedMentionToken['kind'] = target.isSelf
-        ? 'self'
-        : target.role === 'agent'
-          ? 'agent'
-          : target.role === 'broadcast'
-            ? 'broadcast'
-            : 'human';
-      const idx = tokens.length;
-      tokens.push({
-        id: target.id,
-        role: target.role,
-        label: target.name,
-        kind,
-        text: `@${matchedName}`,
-      });
-      return `${prefix}${TOKEN_OPEN}${idx}${TOKEN_CLOSE}`;
-    });
-  };
-
-  while ((regionMatch = protectedRegionRe.exec(content)) !== null) {
-    if (regionMatch.index > lastIdx) {
-      out += replaceProse(content.slice(lastIdx, regionMatch.index));
+  while ((match = scannerRe.exec(content)) !== null) {
+    const full = match[0];
+    const matchedName = match[1];
+    if (matchedName !== undefined) {
+      const charBefore = match.index > 0 ? content[match.index - 1]! : '';
+      const charAfter = match.index + full.length < content.length ? content[match.index + full.length]! : '';
+      const target =
+        LEADING_BOUNDARY_RE.test(charBefore) && TRAILING_BOUNDARY_RE.test(charAfter)
+          ? resolveTarget(matchedName.toLowerCase())
+          : undefined;
+      if (target) {
+        if (match.index > lastIdx) {
+          out += content.slice(lastIdx, match.index);
+        }
+        const kind: ProtectedMentionToken['kind'] = target.isSelf
+          ? 'self'
+          : target.role === 'agent'
+            ? 'agent'
+            : target.role === 'broadcast'
+              ? 'broadcast'
+              : 'human';
+        const idx = tokens.length;
+        tokens.push({
+          id: target.id,
+          role: target.role,
+          label: target.name,
+          kind,
+          text: `@${matchedName}`,
+        });
+        out += `${TOKEN_OPEN}${idx}${TOKEN_CLOSE}`;
+        lastIdx = match.index + full.length;
+      }
     }
-    out += regionMatch[0];
-    lastIdx = regionMatch.index + regionMatch[0].length;
   }
+
   if (lastIdx < content.length) {
-    out += replaceProse(content.slice(lastIdx));
+    out += content.slice(lastIdx);
   }
 
   return { text: out, tokens };
+}
+
+function restoreLiteralTokens(node: HtmlNode, tokens: readonly ProtectedMentionToken[]) {
+  if (node.type === 'text' && node.value && node.value.includes(TOKEN_OPEN)) {
+    TOKEN_RE.lastIndex = 0;
+    node.value = node.value.replace(TOKEN_RE, (full, idxStr: string) => tokens[Number(idxStr)]?.text ?? full);
+    return;
+  }
+  if (node.children) {
+    for (const child of node.children) {
+      restoreLiteralTokens(child, tokens);
+    }
+  }
 }
 
 function createRehypeRestoreMentionPills(tokens: readonly ProtectedMentionToken[]) {
@@ -216,7 +294,12 @@ function createRehypeRestoreMentionPills(tokens: readonly ProtectedMentionToken[
     return function visit(node: HtmlNode) {
       const children = node.children;
       if (!children) return;
-      if (node.tagName && skipMentionTags.has(node.tagName)) return;
+      // Defense-in-depth: if any placeholder ever landed inside code/pre/a/etc.,
+      // restore its literal `@Name` text so internal placeholders can NEVER leak.
+      if (node.tagName && skipMentionTags.has(node.tagName)) {
+        restoreLiteralTokens(node, tokens);
+        return;
+      }
 
       node.children = children.flatMap((child) => {
         if (child.type !== 'text') {
@@ -279,14 +362,14 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
   onOpenAgentProfile?: (agentId: string) => void;
   onMentionParticipant?: (participant: { id: string; name: string; role: 'human' | 'agent' }) => void;
 }) {
-  const mentionTargets = useMemo(
-    () => buildMentionTargets(mentions, participantMap, currentUserId),
+  const mentionLookup = useMemo(
+    () => buildMentionLookup(mentions, participantMap, currentUserId),
     [mentions, participantMap, currentUserId],
   );
 
   const prepared = useMemo(
-    () => protectMentionsBeforeMarkdown(content, mentionTargets),
-    [content, mentionTargets],
+    () => protectMentionsBeforeMarkdown(content, mentionLookup),
+    [content, mentionLookup],
   );
 
   const rehypePlugins = useMemo(

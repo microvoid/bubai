@@ -4,7 +4,7 @@ import { Plugin, type Command } from 'prosemirror-state';
 const HTTP_URL_RE = /^https?:\/\/[^\s<>()]+$/i;
 
 const MARKDOWN_HINT_RE =
-  /(^|\n)\s*(```|> |[-*+] |\d+\. )|\*\*[^*\n]+\*\*|~~[^~\n]+~~|`[^`\n]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\)/;
+  /(^|\n)\s*(```|> |[-*+] |\d+\. )|\*\*[^*\n]+\*\*|(?<!\*)\*[^*\n]+\*(?!\*)|~~[^~\n]+~~|\|\|[^|\n]+\|\||`[^`\n]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\)/;
 
 function parseInlineMarkdown(text: string, schema: Schema): PMNode[] {
   const nodes: PMNode[] = [];
@@ -71,7 +71,7 @@ export function parseMarkdownToSlice(rawText: string, schema: Schema): Slice {
         codeLines.push(lines[i]!);
         i += 1;
       }
-      if (i < lines.length) i += 1; // consume closing ```
+      if (i < lines.length) i += 1;
       const codeText = codeLines.join('\n');
       blocks.push(
         schema.nodes.code_block.create(
@@ -194,14 +194,18 @@ export const exitEmptyBlockOnBackspace: Command = (state, dispatch) => {
 export function createMarkdownInputRulesPlugin(schema: Schema): Plugin {
   return new Plugin({
     props: {
-      handleTextInput(view, from, to, text) {
+      handleTextInput(view, from, to, rawText) {
         if (from !== to) return false;
         const { state } = view;
         const $from = state.selection.$from;
         const parent = $from.parent;
         if (parent.type.spec.code) return false;
 
-        const textBefore = parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
+        // Chrome contenteditable often emits NBSP (\u00a0) when pressing Space.
+        const text = rawText.replace(/\u00a0/g, ' ');
+        const textBefore = parent
+          .textBetween(0, $from.parentOffset, undefined, '\ufffc')
+          .replace(/\u00a0/g, ' ');
         const combined = textBefore + text;
         const blockStart = $from.start();
 
@@ -218,9 +222,9 @@ export function createMarkdownInputRulesPlugin(schema: Schema): Plugin {
             targetNode = schema.nodes.code_block;
           }
           if (targetNode) {
-            const tr = state.tr
-              .delete(blockStart, from)
-              .setBlockType(blockStart, blockStart, targetNode);
+            const tr = state.tr.delete(blockStart, from);
+            const mappedStart = tr.mapping.map(blockStart);
+            tr.setBlockType(mappedStart, mappedStart, targetNode);
             view.dispatch(tr.scrollIntoView());
             return true;
           }
@@ -228,9 +232,9 @@ export function createMarkdownInputRulesPlugin(schema: Schema): Plugin {
 
         // Triple backtick immediately creates a code block at start of paragraph
         if (parent.type.name === 'paragraph' && text === '`' && combined === '```' && schema.nodes.code_block) {
-          const tr = state.tr
-            .delete(blockStart, from)
-            .setBlockType(blockStart, blockStart, schema.nodes.code_block);
+          const tr = state.tr.delete(blockStart, from);
+          const mappedStart = tr.mapping.map(blockStart);
+          tr.setBlockType(mappedStart, mappedStart, schema.nodes.code_block);
           view.dispatch(tr.scrollIntoView());
           return true;
         }

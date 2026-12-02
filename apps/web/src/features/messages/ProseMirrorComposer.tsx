@@ -1038,6 +1038,10 @@ export function ProseMirrorComposer({
           void handleFiles(files);
           return true;
         }
+        // Inside a code block, always paste as literal plain text.
+        if (view.state.selection.$from.parent.type.spec.code) {
+          return false;
+        }
         const plain = event.clipboardData?.getData('text/plain') || '';
         const html = event.clipboardData?.getData('text/html') || '';
         // 1. Pasting an HTTP(S) URL over selected text turns the selection into a link.

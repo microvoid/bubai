@@ -128,6 +128,7 @@ function WorkspaceMessages() {
     error,
     serverUrl,
     refreshBootstrap,
+    upsertChannel,
   } = useBubai();
   const optionsKey = JSON.stringify(['messages-display-options', serverUrl, activeOrgId, currentUserId]);
   type Options = { sort?: ChannelOrder; filter?: MessagesFilter; days?: number };
@@ -200,6 +201,7 @@ function WorkspaceMessages() {
     try {
       const { channel } = await create();
       if (!mounted.current) return;
+      upsertChannel(channel);
       setForm(null);
       setName('');
       setTopic('');

@@ -29,7 +29,7 @@ export function SoloCreation({ kind, close, openChat, seed }: {
   close: () => void;
   openChat: (id: string) => void;
 }) {
-  const { client, authToken, activeOrgId, serverUrl, currentUserId, participants } = useBubai();
+  const { client, authToken, activeOrgId, serverUrl, currentUserId, participants, upsertChannel } = useBubai();
   const { colors } = useBuzzTheme();
   const queryClient = useQueryClient();
   const directory = useSolo();
@@ -120,6 +120,7 @@ export function SoloCreation({ kind, close, openChat, seed }: {
           ...(uploaded.length ? { attachments: uploaded } : {}),
         });
         if (!mounted.current) return;
+        upsertChannel(channel);
         saveSnapshot(draftKey, null);
         void removeStaged(staged).catch(() => {});
         openChat(channel.id);
@@ -141,15 +142,14 @@ export function SoloCreation({ kind, close, openChat, seed }: {
       if (mounted.current) setSaving(false);
     }
   }
-  const [modalShown, setModalShown] = useState(Platform.OS !== 'ios');
   const goBack = () => { if (!busy.current) { if (picker) setPicker(null); else close(); } };
   const pickerChoices: Choice[] = picker === 'agent' ? agents : [{ id: '', name: '个人' }, ...workspaces];
   const title = picker === 'agent' ? '选择智能体' : picker ? '选择工作区' : personal ? '新聊天' : '新建工作区';
   const available = Boolean(authToken && activeOrgId);
   return (
-    <Modal visible animationType="slide" presentationStyle={personal ? 'fullScreen' : 'pageSheet'} onShow={() => setModalShown(true)} onRequestClose={goBack}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }}>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <Modal visible animationType="slide" presentationStyle={personal ? 'fullScreen' : 'pageSheet'} onRequestClose={goBack}>
+      <SafeAreaView accessible={false} style={{ flex: 1, backgroundColor: colors.surface }}>
+        <KeyboardAvoidingView accessible={false} style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.header}>
             <Pressable testID="solo-back" accessibilityRole="button" accessibilityLabel="返回" disabled={saving} onPress={goBack} style={styles.icon}>
               <Ionicons name={personal || picker ? 'chevron-back' : 'close'} size={22} color={colors.onSurface} />
@@ -206,7 +206,7 @@ export function SoloCreation({ kind, close, openChat, seed }: {
                     </Pressable>}
                   </View>)}
                 </ScrollView>}
-                {!draft.requestId && <BuzzComposer autoFocus={Boolean(seed) && modalShown} value={draft.text} onChangeText={text => edit({ text })}
+                {!draft.requestId && <BuzzComposer autoFocus={Boolean(seed) && Platform.OS !== 'ios'} value={draft.text} onChangeText={text => edit({ text })}
                   onSend={() => void submit()} disabled={saving} onPickAttachment={() => void addAttachments()}
                   uploading={saving} hasAttachments={Boolean(draft.staged?.length)}
                   placeholder={agent ? '发消息给 ' + agent.name : '选择智能体并发送消息'}

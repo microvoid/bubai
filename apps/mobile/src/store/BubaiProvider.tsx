@@ -91,6 +91,7 @@ interface BubaiContextValue {
   setNotificationsEnabled: (enabled: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   refreshBootstrap: () => Promise<void>;
+  upsertChannel: (channel: Channel) => void;
   answerAsk: (ask: BotmuxPendingAsk, optionKey: string) => Promise<void>;
   sendTyping: (channelId: string) => void;
   sendWsMessage: (payload: OutgoingMessage) => Promise<SendResult>;
@@ -518,6 +519,22 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     await queryClient.invalidateQueries({ queryKey: bootstrapQueryKey });
   }, [bootstrapQueryKey, queryClient]);
 
+  const upsertChannel = useCallback(
+    (channel: Channel) => {
+      queryClient.setQueryData<BootstrapPayload>(bootstrapQueryKey, (old) => {
+        if (!old) return old;
+        const exists = old.channels.some((c) => c.id === channel.id);
+        const channels = exists
+          ? old.channels.map((c) => (c.id === channel.id ? { ...c, ...channel } : c))
+          : [...old.channels, channel];
+        const next = { ...old, channels };
+        saveSnapshot(JSON.stringify(bootstrapQueryKey), { ...next, sessions: [], asks: [] });
+        return next;
+      });
+    },
+    [bootstrapQueryKey, queryClient],
+  );
+
   const answerAsk = useCallback(
     async (ask: BotmuxPendingAsk, optionKey: string) => {
       if (!client) return;
@@ -645,6 +662,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       setNotificationsEnabled,
       signOut,
       refreshBootstrap,
+      upsertChannel,
       answerAsk,
       sendTyping,
       sendWsMessage,
@@ -674,6 +692,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       instance,
       organizations,
       refreshBootstrap,
+      upsertChannel,
       sendEmailOtp,
       sendTyping,
       sendWsMessage,

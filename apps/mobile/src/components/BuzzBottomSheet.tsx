@@ -127,6 +127,7 @@ export function BuzzBottomSheet({
   const closingRef = useRef(false);
   const wasVisibleRef = useRef(false);
   const rnghBodyActiveRef = useRef(false);
+  const fallbackActiveRef = useRef(false);
   const sheetHeightRef = useRef(0);
   const dragConfigRef = useRef({ enableDrag, dragAnywhere, scrollAtTop });
   dragConfigRef.current = { enableDrag, dragAnywhere, scrollAtTop };
@@ -370,7 +371,7 @@ export function BuzzBottomSheet({
         .enabled(enableDrag && dragAnywhere && scrollAtTop)
         .runOnJS(true)
         .shouldCancelWhenOutside(false)
-        .activeOffsetY(6)
+        .activeOffsetY(4)
         .failOffsetX([-20, 20])
         .onStart(() => {
           rnghBodyActiveRef.current = true;
@@ -391,7 +392,7 @@ export function BuzzBottomSheet({
         })
         .onFinalize((_, success) => {
           rnghBodyActiveRef.current = false;
-          if (!success && !closingRef.current) {
+          if (!success && !closingRef.current && !fallbackActiveRef.current) {
             Animated.spring(dragY, {
               toValue: 0,
               ...BUZZ_MOTION.sheet.springBack,
@@ -402,13 +403,14 @@ export function BuzzBottomSheet({
     [dragAnywhere, dragY, enableDrag, handleDragEnd, scrollAtTop, scrollOffsetRef],
   );
 
-  // Android fallback: ReactEditText calls requestDisallowInterceptTouchEvent(true) on ACTION_DOWN,
-  // which cancels RNGH handlers for the gesture, then releases disallowIntercept on ACTION_MOVE.
-  // This PanResponder captures downward drags after EditText releases, without intercepting taps
-  // or competing with RNGH bodyPan (which activates earlier at dy = 6).
+  // Android fallback for sheets with TextInput (keyboardAvoiding=true):
+  // ReactEditText calls requestDisallowInterceptTouchEvent(true) on ACTION_DOWN,
+  // cancelling RNGH handlers, then releases disallowIntercept on ACTION_MOVE.
+  // Only attached when keyboardAvoiding is enabled so non-input sheets (e.g. WorkspaceMenu)
+  // have zero PanResponder race on fast ~100ms flicks.
   const androidInputFallbackResponder = useMemo(
     () =>
-      Platform.OS === 'android'
+      Platform.OS === 'android' && keyboardAvoiding
         ? PanResponder.create({
             onStartShouldSetPanResponder: () => false,
             onMoveShouldSetPanResponderCapture: (_, g) => {
@@ -417,18 +419,21 @@ export function BuzzBottomSheet({
               if (rnghBodyActiveRef.current || closingRef.current) return false;
               const offsetRef = scrollOffsetRefLatest.current;
               if (offsetRef && offsetRef.current > 2) return false;
-              return g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2;
+              return g.dy > 14 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2;
             },
             onPanResponderGrant: () => {
+              fallbackActiveRef.current = true;
               Keyboard.dismiss();
             },
             onPanResponderMove: (_, g) => {
               dragY.setValue(mapSheetDragOffset(g.dy));
             },
             onPanResponderRelease: (_, g) => {
+              fallbackActiveRef.current = false;
               handleDragEndRef.current(g.dy, g.vy * 1000);
             },
             onPanResponderTerminate: () => {
+              fallbackActiveRef.current = false;
               if (!closingRef.current) {
                 Animated.spring(dragY, {
                   toValue: 0,
@@ -439,7 +444,7 @@ export function BuzzBottomSheet({
             },
           })
         : null,
-    [dragY],
+    [dragY, keyboardAvoiding],
   );
 
   const handleSheetLayout = useCallback((event: LayoutChangeEvent) => {

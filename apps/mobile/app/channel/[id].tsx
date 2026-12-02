@@ -68,6 +68,11 @@ export default function ChannelScreen() {
     () => channels.find((c) => c.id === channelId),
     [channelId, channels],
   );
+  useEffect(() => {
+    if (!channel && !fromDirectory && channelId && client) {
+      void refreshBootstrap().catch(() => {});
+    }
+  }, [channel, channelId, client, fromDirectory, refreshBootstrap]);
   const [joining, setJoining] = useState(false);
   const [confirmed, setConfirmed] = useState('');
   const membershipKey = JSON.stringify([serverUrl, activeOrgId, currentUserId, channelId]);

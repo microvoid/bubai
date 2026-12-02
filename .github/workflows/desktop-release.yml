@@ -88,7 +88,6 @@ jobs:
           node apps/desktop/scripts/build-sidecar.mjs --universal
           node apps/desktop/scripts/smoke.mjs --universal
       - name: Build, sign and notarize the Universal app
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -100,9 +99,14 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          projectPath: apps/desktop
-          args: --target universal-apple-darwin --config ${{ runner.temp }}/desktop-release.json
+        run: |
+          if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+            unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          else
+            unset APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
+          fi
+          [ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ] || unset TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          pnpm --filter @bubai/desktop exec tauri build --target universal-apple-darwin --config "$RUNNER_TEMP/desktop-release.json"
       - name: Verify signatures, notarization, packaged sidecar and updater assets
         run: |
           node apps/desktop/scripts/release.mjs manifest apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle

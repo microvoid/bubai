@@ -5,6 +5,7 @@
   "type": "module",
   "description": "BubAI Desktop (Tauri v2 · macOS)",
   "scripts": {
+    "tauri": "tauri",
     "dev": "tauri dev",
     "build": "node scripts/build-sidecar.mjs && tauri build --config src-tauri/tauri.local.conf.json",
     "build:universal": "node scripts/build-sidecar.mjs --universal && tauri build --target universal-apple-darwin --config src-tauri/tauri.local.conf.json",

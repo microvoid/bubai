@@ -147,7 +147,7 @@ export function SoloCreation({ kind, close, openChat, seed }: {
   const title = picker === 'agent' ? '选择智能体' : picker ? '选择工作区' : personal ? '新聊天' : '新建工作区';
   const available = Boolean(authToken && activeOrgId);
   return (
-    <Modal visible animationType="slide" presentationStyle={personal ? 'fullScreen' : 'pageSheet'} onRequestClose={goBack}>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={goBack}>
       <SafeAreaView accessible={false} style={{ flex: 1, backgroundColor: colors.surface }}>
         <KeyboardAvoidingView accessible={false} style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.header}>

@@ -164,8 +164,17 @@ export function BuzzBottomSheet({
     if (!wasVisibleRef.current) {
       setMounted(false);
     }
-    onDismissedRef.current?.();
-  }, []);
+    if (mode === 'modal' && Platform.OS === 'ios') {
+      // Let UIKit finish tearing down the previous Modal VC and restoring
+      // UIAccessibility focus before presenting the next Modal.
+      dismissTimerRef.current = setTimeout(() => {
+        dismissTimerRef.current = null;
+        onDismissedRef.current?.();
+      }, 80);
+    } else {
+      onDismissedRef.current?.();
+    }
+  }, [mode]);
 
   const finishClose = useCallback(
     (notifyClose: boolean) => {

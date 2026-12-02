@@ -244,6 +244,11 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     () => ['bootstrap', serverUrl, currentUserId, activeOrgId, Boolean(authToken)] as const,
     [activeOrgId, authToken, currentUserId, serverUrl],
   );
+  const bootstrapKeyId = useMemo(() => JSON.stringify(bootstrapQueryKey), [bootstrapQueryKey]);
+  const [localChannels, setLocalChannels] = useState<{ key: string; items: Channel[] }>({
+    key: '',
+    items: [],
+  });
 
   const bootstrapQuery = useQuery<BootstrapPayload>({
     queryKey: bootstrapQueryKey,
@@ -521,6 +526,14 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
 
   const upsertChannel = useCallback(
     (channel: Channel) => {
+      setLocalChannels((prev) => {
+        const base = prev.key === bootstrapKeyId ? prev.items : [];
+        const exists = base.some((c) => c.id === channel.id);
+        const items = exists
+          ? base.map((c) => (c.id === channel.id ? { ...c, ...channel } : c))
+          : [...base, channel];
+        return { key: bootstrapKeyId, items };
+      });
       queryClient.setQueryData<BootstrapPayload>(bootstrapQueryKey, (old) => {
         if (!old) return old;
         const exists = old.channels.some((c) => c.id === channel.id);
@@ -528,11 +541,11 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
           ? old.channels.map((c) => (c.id === channel.id ? { ...c, ...channel } : c))
           : [...old.channels, channel];
         const next = { ...old, channels };
-        saveSnapshot(JSON.stringify(bootstrapQueryKey), { ...next, sessions: [], asks: [] });
+        saveSnapshot(bootstrapKeyId, { ...next, sessions: [], asks: [] });
         return next;
       });
     },
-    [bootstrapQueryKey, queryClient],
+    [bootstrapKeyId, bootstrapQueryKey, queryClient],
   );
 
   const answerAsk = useCallback(
@@ -629,6 +642,14 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
   );
 
   const data = bootstrapQuery.data;
+  const channels = useMemo(() => {
+    const remote = data?.channels ?? [];
+    if (localChannels.key !== bootstrapKeyId || !localChannels.items.length) return remote;
+    const remoteIds = new Set(remote.map((c) => c.id));
+    const extras = localChannels.items.filter((c) => !remoteIds.has(c.id));
+    return extras.length ? [...remote, ...extras] : remote;
+  }, [bootstrapKeyId, data?.channels, localChannels]);
+
   const value = useMemo<BubaiContextValue>(
     () => ({
       hydrated: hydrated && !(serverUrl && !discovery.isError && !instance),
@@ -643,7 +664,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       wsState,
       instance,
       sidebarGroups: data?.sidebarGroups ?? [],
-      channels: data?.channels ?? [],
+      channels,
       participants: data?.participants ?? [],
       sessions: data?.sessions ?? [],
       asks: data?.asks ?? [],
@@ -681,6 +702,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       sessionError,
       bootstrapQuery.error,
       bootstrapQuery.isLoading,
+      channels,
       markThreadRead,
       clearChannelUnread,
       client,

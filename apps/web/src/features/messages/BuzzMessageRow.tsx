@@ -453,6 +453,11 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                         <BuzzMessageMarkdown
                           content={msg.content}
                           edited={Boolean(msg.updatedAt) && !(isAgent && msg.card)}
+                          mentions={msg.mentions}
+                          participantMap={participantMap}
+                          currentUserId={currentUserId}
+                          onOpenAgentProfile={onOpenAgentProfile}
+                          onMentionParticipant={onMentionParticipant}
                         />
                       )}
                     </>

@@ -33,6 +33,14 @@ import { EditorView } from 'prosemirror-view';
 import { history, undo, redo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark } from 'prosemirror-commands';
+import {
+  createMarkdownInputRulesPlugin,
+  exitEmptyBlockOnBackspace,
+  isHttpUrl,
+  looksLikeMarkdown,
+  parseMarkdownToSlice,
+  serializeSliceToMarkdown,
+} from './composer-markdown';
 import { IconButton } from '../../design-system/ui/IconButton';
 import { Button } from '../../design-system/ui/Button';
 import { Input } from '../../design-system/ui/Input';
@@ -936,6 +944,7 @@ export function ProseMirrorComposer({
         setMentionIndex(0);
         return true;
       },
+      Backspace: exitEmptyBlockOnBackspace,
       'Shift-Enter': insertLineBreak,
       Enter: (state, dispatch) => {
         if (formatActionRef.current.acceptActiveMention()) return true;
@@ -956,7 +965,12 @@ export function ProseMirrorComposer({
       ...(initialDraft.doc
         ? { doc: initialDraft.doc, selection: Selection.atEnd(initialDraft.doc) }
         : {}),
-      plugins: [history(), customKeymap, keymap(baseKeymap)],
+      plugins: [
+        history(),
+        createMarkdownInputRulesPlugin(composerSchema),
+        customKeymap,
+        keymap(baseKeymap),
+      ],
     });
     if (initialDraft.messageId) {
       lastAttempt.current = {
@@ -1014,12 +1028,38 @@ export function ProseMirrorComposer({
           return false;
         },
       },
-      handlePaste(_view, event) {
+      clipboardTextSerializer(slice) {
+        return serializeSliceToMarkdown(slice, serializeInline, serializeDoc);
+      },
+      handlePaste(view, event) {
         const files = event.clipboardData?.files;
         if (files && files.length > 0 && onUploadFile) {
           event.preventDefault();
           void handleFiles(files);
           return true;
+        }
+        const plain = event.clipboardData?.getData('text/plain') || '';
+        const html = event.clipboardData?.getData('text/html') || '';
+        // 1. Pasting an HTTP(S) URL over selected text turns the selection into a link.
+        if (plain && isHttpUrl(plain) && !view.state.selection.empty && view.state.schema.marks.link) {
+          event.preventDefault();
+          const { from, to } = view.state.selection;
+          const tr = view.state.tr.addMark(
+            from,
+            to,
+            view.state.schema.marks.link.create({ href: plain.trim() }),
+          );
+          view.dispatch(tr.scrollIntoView());
+          return true;
+        }
+        // 2. Pasting plain Markdown text (when not pasting internal rich HTML with chips) parses into rich nodes/marks.
+        if (plain && (!html || !html.includes('data-mention-id')) && looksLikeMarkdown(plain)) {
+          const slice = parseMarkdownToSlice(plain, view.state.schema);
+          if (slice.size > 0) {
+            event.preventDefault();
+            view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
+            return true;
+          }
         }
         return false;
       },

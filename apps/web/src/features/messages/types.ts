@@ -1,3 +1,4 @@
+import type { MessageMention } from '@buzz-botmux/chat-client';
 import type { ReactionGroup } from './MessageReactions';
 import type { UploadedAttachment } from './ProseMirrorComposer';
 
@@ -68,6 +69,7 @@ export interface ChatMessage {
   senderId: string;
   senderRole: 'human' | 'agent';
   content: string;
+  mentions?: MessageMention[];
   card?: MessageCard;
   attachments?: UploadedAttachment[];
   botmuxSessionId?: string;

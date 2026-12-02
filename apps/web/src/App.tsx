@@ -75,7 +75,7 @@ import { appNotify, appSetBadge, appTakePendingRoute, appUpdateTray, isTauriDesk
 import { AlertHistory, approvalAlerts, messageAlert } from './features/desktop/notifications';
 import { DesktopUpdate } from './features/desktop/DesktopUpdate';
 import { useBubaiAuth } from './features/auth/AuthGate';
-import { ProfileButton, WorkspaceSwitcherButton } from './features/auth/ProfileButton';
+import { ProfileButton } from './features/auth/ProfileButton';
 import {
   CommunityMembersDialog,
   CreateCommunityDialog,
@@ -869,6 +869,18 @@ function Workspace() {
   const drawerOpen = isNarrow && mobileNavOpen;
   // Agent Profile Panel
   const [selectedAgentProfileId, setSelectedAgentProfileId] = useState<string | null>(null);
+  const [agentPanelDirty, setAgentPanelDirty] = useState(false);
+  const [pendingAgentLeave, setPendingAgentLeave] = useState<{ proceed: () => void } | null>(null);
+  const [agentPanelWidth, setAgentPanelWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('bubai:agent-panel-width'));
+      if (Number.isFinite(saved) && saved >= 320 && saved <= 680) return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 448;
+  });
+  const [agentPanelResizing, setAgentPanelResizing] = useState(false);
   const [terminalReturnAgentId, setTerminalReturnAgentId] = useState<string | null>(null);
   const [terminalExpanded, setTerminalExpanded] = useState(false);
 
@@ -2515,21 +2527,69 @@ function Workspace() {
     setActiveChannelId(message.channelId);
   };
 
+  const guardAgentLeave = (proceed: () => void) => {
+    if (selectedAgentProfileId && agentPanelDirty) {
+      setPendingAgentLeave({ proceed });
+      return;
+    }
+    proceed();
+  };
+
   const openPage = (next: WorkspacePage) => {
     setMobileNavOpen(false);
     if (page === next && !selectedAgentProfileId && !terminalSessionId && !showPinsPanel) return;
-    setShowPinsPanel(false);
-    setSelectedAgentProfileId(null);
-    setTerminalSessionId(null);
-    setJumpTarget(null);
-    jumpSequence.current++;
-    setResolvingLink(false);
-    visit(next, activeChannelId);
+    guardAgentLeave(() => {
+      setShowPinsPanel(false);
+      setSelectedAgentProfileId(null);
+      setTerminalSessionId(null);
+      setJumpTarget(null);
+      jumpSequence.current++;
+      setResolvingLink(false);
+      visit(next, activeChannelId);
+    });
   };
 
   const closePins = () => {
     setShowPinsPanel(false);
     pinsButton.current?.focus({ preventScroll: true });
+  };
+
+  const handleSelectAgentFromPage = (nextId: string | null) => {
+    if (nextId === selectedAgentProfileId) return;
+    guardAgentLeave(() => {
+      if (nextId === null) {
+        setSelectedAgentProfileId(null);
+      } else {
+        openAgentProfile(nextId);
+      }
+    });
+  };
+
+  const startAgentPanelResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = agentPanelWidth;
+    setAgentPanelResizing(true);
+    let latest = startWidth;
+    const onMove = (moveEvent: PointerEvent) => {
+      latest = Math.max(320, Math.min(680, Math.round(startWidth + (startX - moveEvent.clientX))));
+      setAgentPanelWidth(latest);
+    };
+    const onUp = () => {
+      setAgentPanelResizing(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      try {
+        localStorage.setItem('bubai:agent-panel-width', String(latest));
+      } catch {
+        // Ignore storage errors
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   const openAgentProfile = (agentId: string) => {
@@ -2544,11 +2604,13 @@ function Workspace() {
     sessionId: string,
     context?: { agentId?: string; channelId?: string },
   ) => {
-    setSelectedAgentProfileId(null);
-    setShowPinsPanel(false);
-    setSessionHistory(null);
-    setTerminalReturnAgentId(context?.agentId ?? null);
-    setTerminalSessionId(sessionId);
+    guardAgentLeave(() => {
+      setSelectedAgentProfileId(null);
+      setShowPinsPanel(false);
+      setSessionHistory(null);
+      setTerminalReturnAgentId(context?.agentId ?? null);
+      setTerminalSessionId(sessionId);
+    });
   };
 
   const handleUploadFile = async (file: File): Promise<UploadedAttachment | null> => {
@@ -3213,15 +3275,6 @@ function Workspace() {
       </header>
       <div className={workspaceStyles.workspace}>
         <nav aria-label="Apps dock" className={workspaceStyles.dock}>
-          <WorkspaceSwitcherButton
-            user={auth.user}
-            organizations={auth.organizations}
-            activeOrg={auth.activeOrg}
-            onSwitchOrg={orgId => void auth.switchOrganization(orgId)}
-            onOpenCreateOrg={() => setShowCreateCommunity(true)}
-            onOpenCommunityMembers={() => setShowCommunityMembers(true)}
-          />
-          <span className={workspaceStyles.dockDivider} aria-hidden="true" />
           <div role="tablist" aria-label="Apps" aria-orientation="vertical" className={workspaceStyles.dockPages}
             onKeyDown={event => {
               if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
@@ -3238,7 +3291,10 @@ function Workspace() {
           <ProfileButton user={auth.user}
             fallbackName={participants.find(p => p.id === currentUserId)?.name || 'Owner'}
             fallbackAvatarUrl={participants.find(p => p.id === currentUserId)?.avatarUrl}
+            organizations={auth.organizations} activeOrg={auth.activeOrg}
             colorMode={appearanceSnapshot.preference} onColorModeChange={mode => appearance.setMode(mode)}
+            onSwitchOrg={orgId => void auth.switchOrganization(orgId)}
+            onOpenCreateOrg={() => setShowCreateCommunity(true)} onOpenCommunityMembers={() => setShowCommunityMembers(true)}
             onOpenProfileSettings={() => setShowProfileSettings(true)} onOpenSettings={() => setShowSettings(true)}
             settingsTrigger={settingsButton} onSignOut={() => void auth.signOut()} />
         </nav>
@@ -3304,7 +3360,7 @@ function Workspace() {
                   }
                 }} />
               {page === 'solo-draft' ? null : page === 'agents' ? (
-                <AgentsPage agents={activeAgents} archived={archivedAgents} selected={selectedAgentProfileId} onSelect={openAgentProfile} onOpenDm={(agent) => void handleOpenDm(agent)} />
+                <AgentsPage agents={activeAgents} archived={archivedAgents} selected={selectedAgentProfileId} onSelect={handleSelectAgentFromPage} onOpenDm={(agent) => void handleOpenDm(agent)} />
               ) : showActivityPanel ? (
                 <main className={workspaceStyles.conversation}>
                   <ActivityPanel items={activityFeed.items} totalUnread={unreadActivity.totalUnread} loading={activityFeed.loading} failed={activityFeed.failed}
@@ -3644,7 +3700,48 @@ function Workspace() {
                   className={workspaceStyles.details}
                   data-pane={detailPane}
                   data-expanded={detailPane === 'terminal' && terminalExpanded ? 'true' : undefined}
+                  style={
+                    detailPane === 'agent'
+                      ? ({ '--details-width': `${agentPanelWidth}px` } as React.CSSProperties)
+                      : undefined
+                  }
                 >
+                  {detailPane === 'agent' && (
+                    <div
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label="Resize agent details panel"
+                      aria-valuenow={agentPanelWidth}
+                      aria-valuemin={320}
+                      aria-valuemax={680}
+                      tabIndex={0}
+                      data-panel-resize=""
+                      data-dragging={agentPanelResizing ? '' : undefined}
+                      className={workspaceStyles.detailsResizeHandle}
+                      onPointerDown={startAgentPanelResize}
+                      onDoubleClick={() => {
+                        setAgentPanelWidth(448);
+                        try {
+                          localStorage.setItem('bubai:agent-panel-width', '448');
+                        } catch {
+                          // Ignore
+                        }
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                          event.preventDefault();
+                          const delta = event.key === 'ArrowLeft' ? 24 : -24;
+                          const next = Math.max(320, Math.min(680, agentPanelWidth + delta));
+                          setAgentPanelWidth(next);
+                          try {
+                            localStorage.setItem('bubai:agent-panel-width', String(next));
+                          } catch {
+                            // Ignore
+                          }
+                        }
+                      }}
+                    />
+                  )}
                   {showPinsPanel && activeChannel && (
                     <ChannelPinsPanel
                       key={activeChannelId}
@@ -3676,6 +3773,8 @@ function Workspace() {
                       }}
                       onOpenChannel={openChannel}
                       onOpenTerminal={openTerminalSession}
+                      onUploadFile={handleUploadFile}
+                      onDirtyChange={setAgentPanelDirty}
                       onAgentUpdated={(updated) => {
                         setParticipants((prev) =>
                           prev.map((p) =>
@@ -3697,6 +3796,37 @@ function Workspace() {
                           setMembersRevision((revision) => revision + 1);
                         }
                       }}
+                    />
+                  )}
+
+                  {pendingAgentLeave && (
+                    <AlertDialog
+                      title="Discard unsaved changes?"
+                      description="Your unsaved edits to this agent will be lost."
+                      onClose={() => setPendingAgentLeave(null)}
+                      actions={
+                        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                          <Button
+                            variant="subtle"
+                            size="sm"
+                            onClick={() => setPendingAgentLeave(null)}
+                          >
+                            Keep editing
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => {
+                              const next = pendingAgentLeave.proceed;
+                              setPendingAgentLeave(null);
+                              setAgentPanelDirty(false);
+                              next();
+                            }}
+                          >
+                            Discard changes
+                          </Button>
+                        </div>
+                      }
                     />
                   )}
 

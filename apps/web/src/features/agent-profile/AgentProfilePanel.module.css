@@ -1,248 +1,154 @@
+/* Profile-style identity and shared agent sections in one scrollport (matches Buzz AgentDetails). */
 .panel {
+  position: relative;
   width: 100%;
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--surface-panel);
   color: var(--text-standard);
-  height: 100%;
   overflow: hidden;
 }
 
-.scrollBody {
+.detailsScroll {
+  --profile-content-inset: var(--space-5);
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 18px 28px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--profile-content-inset);
 }
 
-/* ── Hero ─────────────────────────────────────────────────────────── */
+@media (max-width: 30rem) {
+  .detailsScroll {
+    --profile-content-inset: var(--space-2);
+  }
+}
 
-.hero {
+/* ── Identity Hero (Buzz AgentDetails) ───────────────────────────── */
+
+.identityCard {
+  flex-shrink: 0;
+  background: var(--interaction-fill, var(--affordance-subtle));
+}
+
+.identityCard[data-has-backdrop] {
+  background: var(--surface-panel);
+}
+
+.identityPortrait {
+  position: relative;
+  width: min(8rem, 100%);
+  aspect-ratio: 1;
+}
+
+.identityPortrait > [class~='buzz-avatar-status'] {
+  width: 100%;
+  height: 100%;
+}
+
+.identityName {
+  position: relative;
+  width: 100%;
+  text-align: center;
+}
+
+.identityHeading {
+  margin: 0;
+  text-align: center;
+  word-break: break-word;
+}
+
+.nameEditor {
+  position: absolute;
+  inset: 0;
   display: flex;
-  flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 10px;
-  padding-top: 6px;
 }
 
-.heroTitleRow {
+.nameActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  width: 12rem;
+  max-width: 100%;
+}
+
+.heroSubtitle {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
   flex-wrap: wrap;
-}
-
-.heroName {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.25;
-  color: var(--text-standard);
+  gap: var(--space-2);
+  color: var(--text-secondary, var(--text-subtle));
+  font-size: var(--text-body-sm-size, 0.8125rem);
 }
 
 .heroDescription {
   margin: 0;
-  font-size: 13px;
+  max-width: 22rem;
+  text-align: center;
+  color: var(--text-secondary, var(--text-subtle));
+  font-size: var(--text-body-sm-size, 0.8125rem);
   line-height: 1.45;
-  color: var(--text-subtle);
-  max-width: 320px;
   word-break: break-word;
 }
 
-.heroMeta {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
+/* ── Work / Tabs Area ────────────────────────────────────────────── */
 
-/* ── Primary Action Tiles (Buzz ProfileActionTile style) ──────────── */
-
-.actionTiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
-  gap: 8px;
-  width: 100%;
-  margin-top: 4px;
-}
-
-.actionTile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 11px 8px;
-  border-radius: 14px;
-  border: 1px solid var(--border-standard);
-  background: var(--affordance-subtle);
-  color: var(--text-standard);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
-}
-
-.actionTile:hover:not(:disabled) {
-  background: var(--affordance-subtle-hover);
-}
-
-.actionTile:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.actionTilePrimary {
-  background: var(--affordance-prominent);
-  border-color: transparent;
-  color: var(--text-on-prominent);
-}
-
-.actionTilePrimary:hover:not(:disabled) {
-  opacity: 0.9;
-}
-
-/* ── Section Groups (Buzz PanelSectionGroup style) ────────────────── */
-
-.sectionWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.sectionTitle {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-subtle);
-  padding: 0 6px;
-}
-
-.sectionCard {
-  border-radius: 16px;
-  border: 1px solid var(--border-standard);
-  background: var(--affordance-subtle);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.sectionCard > * + * {
-  border-top: 1px solid var(--border-standard);
-}
-
-/* ── Rows ─────────────────────────────────────────────────────────── */
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  min-height: 48px;
-  width: 100%;
-  background: transparent;
-  border: 0;
-  text-align: left;
-  color: var(--text-standard);
-  box-sizing: border-box;
-}
-
-.rowInteractive {
-  cursor: pointer;
-  transition: background-color 140ms ease;
-}
-
-.rowInteractive:hover:not(:disabled) {
-  background: var(--affordance-subtle-hover);
-}
-
-.rowInteractive:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.rowIcon {
-  color: var(--text-subtle);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.rowBody {
+.work {
   min-width: 0;
-  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 
-.rowLabel {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-standard);
+.tabPanel {
+  display: grid;
+  gap: var(--space-6);
+  padding-top: var(--space-4);
 }
 
-.rowValue {
-  font-size: 12px;
-  color: var(--text-subtle);
-  word-break: break-all;
+.sectionBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
-.rowValueMono {
+.monoCode {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11.5px;
-  color: var(--text-subtle);
+  font-size: 0.75rem;
   word-break: break-all;
 }
 
-.rowTrailing {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--text-subtle);
-}
-
-.rowSnippet {
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--text-subtle);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  white-space: pre-wrap;
-}
-
-.destructiveText {
-  color: var(--text-danger);
+.alertBox {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-danger, var(--border-standard));
+  background: var(--surface-inset);
+  color: var(--text-danger, var(--text-standard));
+  font-size: var(--text-body-sm-size, 0.8125rem);
 }
 
 /* ── Latest Activity Preview Card ─────────────────────────────────── */
 
 .activityCard {
   position: relative;
-  border-radius: 16px;
+  border-radius: var(--radius-container);
   border: 1px solid var(--border-standard);
-  background: var(--surface-base);
-  padding: 12px 14px 44px;
-  min-height: 120px;
-  max-height: 185px;
+  background: var(--surface-inset, var(--surface-base));
+  padding: var(--space-3) var(--space-4) var(--space-10, 2.5rem);
+  min-height: 7.5rem;
+  max-height: 11.5rem;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   cursor: pointer;
   text-align: left;
   width: 100%;
@@ -261,12 +167,12 @@
 }
 
 .activityItemMeta {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--text-subtle);
 }
 
 .activityItemText {
-  font-size: 12.5px;
+  font-size: 0.8125rem;
   line-height: 1.45;
   color: var(--text-standard);
   display: -webkit-box;
@@ -279,94 +185,123 @@
 .activityFade {
   position: absolute;
   inset: auto 0 0 0;
-  padding: 22px 14px 10px;
-  background: linear-gradient(to top, var(--surface-base) 45%, transparent);
+  padding: 1.375rem var(--space-4) var(--space-2);
+  background: linear-gradient(
+    to top,
+    var(--surface-inset, var(--surface-base)) 45%,
+    transparent
+  );
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   pointer-events: none;
 }
 
 .activityLabel {
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 0.75rem;
+  font-weight: 500;
   color: var(--text-subtle);
 }
 
 .activityPill {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--affordance-subtle);
-  color: var(--text-standard);
+  top: var(--space-2);
+  right: var(--space-2);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--surface-panel);
+  color: var(--text-secondary, var(--text-standard));
   border: 1px solid var(--border-standard);
 }
 
-/* ── Channel & Session Rows ───────────────────────────────────────── */
+/* ── Channel & Session Helpers ────────────────────────────────────── */
 
 .addChannelBar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
 }
 
 .nativeSelect {
   flex: 1;
   min-width: 0;
-  height: 32px;
-  border-radius: 8px;
+  height: 2rem;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-standard);
   background: var(--surface-panel);
   color: var(--text-standard);
-  padding: 0 8px;
-  font-size: 12.5px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-body-sm-size, 0.8125rem);
+}
+
+.channelLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.channelLink:hover {
+  text-decoration: underline;
+}
+
+.rowTrailing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
 }
 
 .sessionItem {
-  padding: 12px 14px;
+  padding: var(--space-3) var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .sessionHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
+}
+
+.sessionTitle {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-standard);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sessionActions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1);
 }
 
-/* ── Focused Sub-views ────────────────────────────────────────────── */
-
-.focusedBox {
-  border-radius: 16px;
-  border: 1px solid var(--border-standard);
-  background: var(--affordance-subtle);
-  padding: 14px 16px;
-  font-size: 13px;
-  line-height: 1.55;
-}
+/* ── Session History Log ──────────────────────────────────────────── */
 
 .logPre {
   margin: 0;
-  padding: 12px 14px;
-  border-radius: 12px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-standard);
-  background: var(--surface-base);
+  background: var(--surface-inset, var(--surface-base));
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11.5px;
+  font-size: 0.75rem;
   line-height: 1.5;
   overflow: auto;
   max-height: calc(100vh - 200px);
@@ -375,39 +310,137 @@
   color: var(--text-standard);
 }
 
-.formStack {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.fieldGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.fieldLabelRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text-standard);
-}
-
-.fieldHint {
-  font-size: 11.5px;
-  color: var(--text-subtle);
-}
-
 .emptyBlock {
-  padding: 24px 16px;
+  padding: var(--space-6) var(--space-4);
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   color: var(--text-subtle);
-  font-size: 13px;
+  font-size: var(--text-body-sm-size, 0.8125rem);
+}
+
+/* ── Sticky Save Footer (matches Buzz AgentSaveButton) ───────────── */
+
+.saveFooter {
+  flex: none;
+  position: sticky;
+  bottom: calc(-1 * var(--space-5));
+  z-index: 2;
+  margin-block-start: auto;
+  margin-inline: calc(-1 * var(--profile-content-inset));
+  margin-block-end: calc(-1 * var(--space-5));
+  padding: var(--space-6) var(--profile-content-inset) var(--space-4);
+  background: linear-gradient(
+    to top,
+    var(--surface-panel) 65%,
+    transparent
+  );
+  pointer-events: none;
+}
+
+.saveFooterInner {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  pointer-events: auto;
+}
+
+/* ── Change Avatar Dialog ────────────────────────────────────────── */
+
+.avatarDialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.avatarPreviewStage {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-4);
+  border-radius: var(--radius-container);
+  background: var(--interaction-fill, var(--affordance-subtle));
+  overflow: hidden;
+}
+
+.avatarPreviewPortrait {
+  width: 6.5rem;
+  height: 6.5rem;
+}
+
+.avatarPreviewPortrait > [class~='buzz-avatar-status'] {
+  width: 100%;
+  height: 100%;
+}
+
+.avatarPreviewActions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.emojiPickerSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.emojiGrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.emojiChip {
+  display: grid;
+  place-items: center;
+  height: 2.5rem;
+  font-size: 1.35rem;
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  background: var(--interaction-fill, var(--affordance-subtle));
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.emojiChip:hover {
+  background: var(--affordance-subtle-hover, var(--surface-hover));
+}
+
+.emojiChip[data-selected] {
+  border-color: var(--border-prominent);
+  background: var(--interaction-selected, var(--affordance-subtle-hover));
+}
+
+.colorSwatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: center;
+}
+
+.colorSwatch {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 120ms ease;
+}
+
+.colorSwatch:hover {
+  transform: scale(1.1);
+}
+
+.colorSwatch[data-selected] {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }

@@ -127,6 +127,7 @@
 .details {
   --details-width: 22rem;
   --details-share: 40%;
+  position: relative;
   display: flex;
   flex: 0 0 min(var(--details-width), var(--details-share), calc(100% - 20rem));
   min-width: 0;
@@ -135,13 +136,44 @@
   background: var(--surface-panel);
 }
 
+.detailsResizeHandle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -4px;
+  width: 8px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+
+.detailsResizeHandle::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+
+.detailsResizeHandle:hover::after,
+.detailsResizeHandle:focus-visible::after,
+.detailsResizeHandle[data-dragging]::after {
+  background: var(--border-focus);
+}
+
+.detailsResizeHandle:focus-visible {
+  outline: none;
+}
+
 .details[data-pane="pins"] {
   flex-basis: min(47.619%, calc(100% - 20rem));
 }
 
 .details[data-pane="agent"] {
-  --details-width: 400px;
-  --details-share: 48%;
+  --details-width: 448px;
+  --details-share: 58%;
 }
 
 .details[data-pane="terminal"] {

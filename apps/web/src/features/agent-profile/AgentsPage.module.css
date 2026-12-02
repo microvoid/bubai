@@ -1,14 +1,266 @@
-.page { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.scroller { overflow: auto; flex: 1; }
-.directory { width: min(100%, 48rem); padding: 3.25rem 1.5rem; margin: 0 auto; }
-.tools, .agent, .archive { display: flex; align-items: center; gap: var(--space-3); }
-.tools { justify-content: space-between; margin-bottom: var(--space-6); }
-.tools h2 { font-size: 1rem; border-bottom: 2px solid; padding-block: var(--space-2); }
-.list { border: 1px solid var(--border-standard); border-radius: var(--radius-panel); padding: var(--space-2); }
-.list > p { padding: 2rem 1rem; text-align: center; color: var(--text-subtle); }
-.agent, .archive { width: 100%; text-align: start; padding: var(--space-3); border-radius: var(--radius-control); cursor: pointer; }
-.agent:hover, .archive:hover, .agent[aria-pressed="true"] { background: var(--affordance-subtle-hover); }
-.agent span:has(> strong) { flex: 1; min-width: 0; }
-.agent small { display: block; color: var(--text-subtle); }
-.archive { margin-block: var(--space-2); }
-.command { padding: var(--space-3); border-radius: var(--radius-control); background: var(--surface-inset); }
+.page {
+  container-type: inline-size;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--surface-panel);
+}
+
+.inventory {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Each tab's content, centered in the inventory column (matches Buzz AgentsPage). */
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: clamp(var(--space-4), 6vh, calc(var(--space-16) + var(--space-4)))
+    var(--space-6) var(--space-8);
+  box-sizing: border-box;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* Cards share one grid; each is a soft control surface (matches Buzz AgentCard.module.css). */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-2);
+  outline: none;
+  position: relative;
+}
+
+.agentCard {
+  --profile-backdrop-mask: linear-gradient(to bottom, black, 25%, transparent);
+  --profile-backdrop-filter: blur(40px) saturate(4);
+  --profile-backdrop-scale: 2;
+  --profile-backdrop-opacity: 0.64;
+  --profile-backdrop-duration: 0s;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-6);
+  min-width: 0;
+  min-height: 15.25rem;
+  padding: calc(var(--space-8) * 2 + var(--space-2)) var(--space-6)
+    var(--space-6);
+  border: 0;
+  border-radius: var(--radius-container);
+  background: var(--interaction-fill);
+  color: var(--text-standard);
+  text-align: center;
+  user-select: none;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+/* Static grain sits above the blurred/faded artwork, below card content. */
+.grain {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: url('../../shared/assets/card-grain.png');
+  background-size: 128px 128px;
+  opacity: 0.02;
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .grain {
+    display: none;
+  }
+}
+
+.agentCard:hover {
+  background: var(--affordance-subtle-hover, var(--surface-hover));
+}
+
+.agentCard:is([aria-selected='true'], [data-selected='true']) {
+  --profile-backdrop-opacity: 0.76;
+  box-shadow:
+    inset 0 0 0 1px var(--border-prominent),
+    var(--shadow-sm);
+}
+
+.agentCard:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .agentCard:is([aria-selected='true'], [data-selected='true']) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+.agentCard[data-unavailable] .portrait {
+  opacity: 0.55;
+}
+
+.agentCard[data-dragging] {
+  opacity: 0.45;
+  transform: scale(0.98);
+}
+
+.agentCard[data-drag-over] {
+  box-shadow:
+    inset 0 0 0 2px var(--border-focus),
+    var(--shadow-sm);
+}
+
+.menu {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 1;
+}
+
+.portrait {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: clamp(3.5rem, 13cqw, 6rem);
+  height: clamp(3.5rem, 13cqw, 6rem);
+}
+
+.portrait > [class~='buzz-avatar-status'] {
+  width: 100%;
+  height: 100%;
+}
+
+.identity {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.name {
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  min-height: var(--space-6);
+  color: var(--text-secondary, var(--text-subtle));
+  font-size: var(--text-body-sm-size, 0.8125rem);
+}
+
+.detailText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  --interaction-fill: var(--interaction-selected);
+  --interaction-hover: var(--interaction-pressed);
+  max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+/* Empty-state "Create / connect your first agent" tile matching Buzz NewAgentTile */
+.starts {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.newTile {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 15.25rem;
+  padding: var(--space-6) var(--space-4);
+  overflow: hidden;
+  border: 1px solid var(--border-standard);
+  border-radius: var(--radius-container);
+  background: var(--surface-panel);
+  color: var(--text-standard);
+  text-align: center;
+  cursor: pointer;
+}
+
+.newTile:hover {
+  background: var(--affordance-subtle-hover, var(--surface-hover));
+}
+
+.newLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  color: var(--text-on-prominent);
+  background: var(--affordance-prominent);
+  font-weight: var(--type-weight-medium, 500);
+}
+
+.newHint {
+  margin: 0;
+  max-width: 24rem;
+  color: var(--text-secondary, var(--text-subtle));
+  font-size: var(--text-body-sm-size, 0.8125rem);
+}
+
+.command {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--surface-inset);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+@media (max-width: 560px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 360px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

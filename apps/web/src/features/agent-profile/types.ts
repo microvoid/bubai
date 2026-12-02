@@ -70,5 +70,5 @@ export interface AgentUpdateInput {
   archived?: boolean;
 }
 
-export type AgentProfileTab = 'info' | 'channels' | 'runtime';
-export type AgentProfileView = 'summary' | 'instructions' | 'session-history';
+export type AgentProfileTab = 'identity' | 'channels' | 'activity' | 'settings';
+export type AgentProfileView = 'summary' | 'session-history';

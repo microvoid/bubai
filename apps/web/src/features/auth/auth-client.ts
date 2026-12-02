@@ -8,17 +8,19 @@ import {
   authClearToken,
   authLoadToken,
   authSaveToken,
+  bridgeStart,
+  bridgeStop,
   desktopFetch,
   isTauriDesktop,
 } from '../../shared/desktop-bridge';
 
+import { DesktopBridgeSession } from './desktop-session';
+import { normalizeServerUrl } from './server-url';
+export { normalizeServerUrl } from './server-url';
+
 const SERVER_URL_STORAGE_KEY = 'bubai:server_url';
 const BEARER_TOKEN_STORAGE_PREFIX = 'bubai:bearer_token:';
 const DEFAULT_DESKTOP_SERVER_URL = 'https://bubai.app';
-
-export function normalizeServerUrl(raw: string): string {
-  return raw.trim().replace(/\/+$/, '');
-}
 
 function resolveInitialServerHttp(): string {
   if (typeof window !== 'undefined' && isTauriDesktop()) {
@@ -32,7 +34,7 @@ function resolveInitialServerHttp(): string {
     }
     const envUrl = import.meta.env.VITE_SERVER_URL?.trim();
     if (envUrl && /^https?:\/\//i.test(envUrl)) {
-      return normalizeServerUrl(envUrl);
+      try { return normalizeServerUrl(envUrl); } catch { /* fall back to the public server */ }
     }
     return DEFAULT_DESKTOP_SERVER_URL;
   }
@@ -45,65 +47,86 @@ function resolveInitialServerHttp(): string {
 
 export const AUTH_SERVER_HTTP = resolveInitialServerHttp();
 
-let cachedDesktopBearerToken: string | null = null;
+const cachedDesktopBearerTokens = new Map<string, string | null>();
+const persistedDesktopBearerTokens = new Map<string, string | null>();
+let tokenGeneration = 0;
+let credentialWrite: Promise<void> = Promise.resolve();
+const desktopSession = new DesktopBridgeSession(async () => {
+  if (!await bridgeStop()) throw new Error('无法停止本地 Bridge，请重试');
+});
 
 function tokenStorageKey(serverUrl: string): string {
   return `${BEARER_TOKEN_STORAGE_PREFIX}${normalizeServerUrl(serverUrl)}`;
 }
 
 export function getDesktopBearerToken(serverUrl = AUTH_SERVER_HTTP): string | null {
-  if (cachedDesktopBearerToken) return cachedDesktopBearerToken;
   if (typeof window === 'undefined' || !isTauriDesktop()) return null;
-  try {
-    cachedDesktopBearerToken = window.localStorage.getItem(tokenStorageKey(serverUrl));
-  } catch {
-    cachedDesktopBearerToken = null;
-  }
-  return cachedDesktopBearerToken;
+  const server = normalizeServerUrl(serverUrl);
+  if (cachedDesktopBearerTokens.has(server)) return cachedDesktopBearerTokens.get(server) ?? null;
+  let token: string | null = null;
+  try { token = window.localStorage.getItem(tokenStorageKey(server)); } catch { /* memory-only storage */ }
+  cachedDesktopBearerTokens.set(server, token);
+  return token;
 }
 
-export function setDesktopBearerToken(token: string | null, serverUrl = AUTH_SERVER_HTTP): void {
+export function setDesktopBearerToken(token: string | null, serverUrl = AUTH_SERVER_HTTP): Promise<void> {
+  if (typeof window === 'undefined' || !isTauriDesktop()) return Promise.resolve();
+  const server = normalizeServerUrl(serverUrl);
   const normalized = token?.trim() || null;
-  cachedDesktopBearerToken = normalized;
-  if (typeof window === 'undefined' || !isTauriDesktop()) return;
+  cachedDesktopBearerTokens.set(server, normalized);
+  if (!normalized) tokenGeneration += 1;
   try {
-    const key = tokenStorageKey(serverUrl);
-    if (normalized) {
-      window.localStorage.setItem(key, normalized);
-      void authSaveToken(normalizeServerUrl(serverUrl), normalized);
-    } else {
-      window.localStorage.removeItem(key);
-      void authClearToken(normalizeServerUrl(serverUrl));
-    }
-  } catch {
-    // ignore
-  }
+    const key = tokenStorageKey(server);
+    if (normalized) window.localStorage.setItem(key, normalized);
+    else window.localStorage.removeItem(key);
+  } catch { /* Keychain persistence still runs if browser storage is unavailable. */ }
+  credentialWrite = credentialWrite.catch(() => {}).then(async () => {
+    if (normalized && persistedDesktopBearerTokens.get(server) === normalized) return;
+    const saved = normalized ? await authSaveToken(server, normalized) : await authClearToken(server);
+    if (!saved) throw new Error('无法保存桌面登录凭据，请检查钥匙串权限后重试');
+    persistedDesktopBearerTokens.set(server, normalized);
+  });
+  return credentialWrite;
 }
 
 export async function hydrateDesktopBearerToken(serverUrl = AUTH_SERVER_HTTP): Promise<string | null> {
   if (!isTauriDesktop()) return null;
-  const fromKeychain = await authLoadToken(normalizeServerUrl(serverUrl));
+  const server = normalizeServerUrl(serverUrl);
+  const generation = tokenGeneration;
+  const fromKeychain = await authLoadToken(server);
+  if (generation !== tokenGeneration) return getDesktopBearerToken(server);
   if (fromKeychain) {
-    cachedDesktopBearerToken = fromKeychain;
-    try {
-      window.localStorage.setItem(tokenStorageKey(serverUrl), fromKeychain);
-    } catch {
-      // ignore
-    }
+    cachedDesktopBearerTokens.set(server, fromKeychain);
+    try { window.localStorage.setItem(tokenStorageKey(server), fromKeychain); } catch { /* memory-only */ }
     return fromKeychain;
   }
-  return getDesktopBearerToken(serverUrl);
+  return getDesktopBearerToken(server);
 }
 
-export function setConfiguredServerUrl(nextUrl: string): void {
+export function syncDesktopBridgeSession(userId: string | null): Promise<void> {
+  if (!isTauriDesktop()) return Promise.resolve();
+  return desktopSession.setSession(userId ? `${AUTH_SERVER_HTTP}:${userId}` : null, async () => {
+    await credentialWrite;
+    const token = getDesktopBearerToken();
+    if (!token) throw new Error('本地 Agent 需要登录凭据，请重新登录');
+    // Re-select the server's isolated native config even when restored from Keychain.
+    if (!await authSaveToken(AUTH_SERVER_HTTP, token, userId ?? undefined)) throw new Error('同步本地登录凭据失败');
+    const status = await bridgeStart();
+    if (!status || status.state === 'error') throw new Error(status?.lastError || '本地 Bridge 启动失败');
+  });
+}
+
+export async function setConfiguredServerUrl(nextUrl: string): Promise<void> {
   const normalized = normalizeServerUrl(nextUrl);
-  if (!/^https?:\/\//i.test(normalized)) {
-    throw new Error('Server URL must start with http:// or https://');
-  }
-  if (typeof window !== 'undefined') {
-    window.localStorage.setItem(SERVER_URL_STORAGE_KEY, normalized);
-    window.location.reload();
-  }
+  if (!isTauriDesktop() || normalized === AUTH_SERVER_HTTP) return;
+  tokenGeneration += 1;
+  await syncDesktopBridgeSession(null);
+  await credentialWrite;
+  // Stop also covers a manually started Bridge before login.
+  if (!await bridgeStop()) throw new Error('无法停止本地 Bridge，服务器尚未切换');
+  window.localStorage.setItem(SERVER_URL_STORAGE_KEY, normalized);
+  window.history.replaceState(null, '', '/');
+  window.location.reload();
 }
 
 export function buildAuthenticatedWsUrl(serverHttp = AUTH_SERVER_HTTP): string {
@@ -126,18 +149,19 @@ function withDesktopAuthHeaders(init?: RequestInit): RequestInit {
   return { ...init, headers, credentials: 'include' };
 }
 
-function captureBearerFromResponse(response: Response): void {
-  if (!isTauriDesktop()) return;
+async function captureBearerFromResponse(response: Response, generation: number): Promise<void> {
+  if (!isTauriDesktop() || generation !== tokenGeneration) return;
   const nextToken = response.headers.get('set-auth-token');
   if (nextToken && nextToken.trim()) {
-    setDesktopBearerToken(nextToken.trim());
+    await setDesktopBearerToken(nextToken.trim());
   }
 }
 
 export const desktopAuthFetch: typeof fetch = async (input, init) => {
+  const generation = tokenGeneration;
   const transport = isTauriDesktop() ? desktopFetch : fetch;
   const response = await transport(input, withDesktopAuthHeaders(init));
-  captureBearerFromResponse(response);
+  await captureBearerFromResponse(response, generation);
   return response;
 };
 
@@ -149,9 +173,6 @@ export const authClient = createAuthClient({
     auth: {
       type: 'Bearer',
       token: () => getDesktopBearerToken() ?? '',
-    },
-    onResponse: ({ response }) => {
-      captureBearerFromResponse(response);
     },
   },
   plugins: [emailOTPClient(), organizationClient(), deviceAuthorizationClient()],
@@ -184,9 +205,10 @@ export function notifyUnauthorized(): void {
 }
 
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const generation = tokenGeneration;
   const transport = isTauriDesktop() ? desktopFetch : fetch;
   const response = await transport(input, withDesktopAuthHeaders(init));
-  captureBearerFromResponse(response);
+  await captureBearerFromResponse(response, generation);
   if (response.status === 401) {
     notifyUnauthorized();
   }

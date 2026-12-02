@@ -1,8 +1,8 @@
-use crate::bridge_supervisor::{BridgeStatus, BridgeSupervisor};
+use crate::bridge_supervisor::{cli_json, BridgeState, BridgeStatus, BridgeSupervisor};
+use crate::commands::auth::DesktopAuthState;
 use crate::shell_env::ShellEnvCache;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tokio::process::Command;
 
 #[derive(Debug, Clone, Serialize)]
@@ -11,6 +11,8 @@ pub struct DetectedCli {
     pub id: String,
     pub name: String,
     pub installed: bool,
+    pub supported: bool,
+    pub reason: Option<String>,
     pub path: Option<String>,
     pub version: Option<String>,
 }
@@ -36,13 +38,10 @@ pub struct AddLocalAgentRequest {
     pub auto_reply: Option<bool>,
 }
 
-fn agents_file_path() -> Result<PathBuf, String> {
-    let home = dirs::home_dir().ok_or_else(|| "Cannot resolve home directory".to_string())?;
-    Ok(home.join(".bubai").join("desktop-agents.json"))
-}
-
 #[tauri::command]
-pub async fn bridge_get_status(supervisor: State<'_, BridgeSupervisor>) -> Result<BridgeStatus, String> {
+pub async fn bridge_get_status(
+    supervisor: State<'_, BridgeSupervisor>,
+) -> Result<BridgeStatus, String> {
     Ok(supervisor.status().await)
 }
 
@@ -56,8 +55,11 @@ pub async fn bridge_start(
 }
 
 #[tauri::command]
-pub async fn bridge_stop(supervisor: State<'_, BridgeSupervisor>) -> Result<BridgeStatus, String> {
-    supervisor.stop().await;
+pub async fn bridge_stop(
+    app: AppHandle,
+    supervisor: State<'_, BridgeSupervisor>,
+) -> Result<BridgeStatus, String> {
+    supervisor.stop(&app).await;
     Ok(supervisor.status().await)
 }
 
@@ -80,37 +82,52 @@ pub async fn bridge_takeover(
 }
 
 #[tauri::command]
-pub async fn bridge_detect_clis(shell_env: State<'_, ShellEnvCache>) -> Result<Vec<DetectedCli>, String> {
+pub async fn bridge_detect_clis(
+    shell_env: State<'_, ShellEnvCache>,
+) -> Result<Vec<DetectedCli>, String> {
+    // Botmux is an HTTP bridge, not a Direct CLI. Do not offer a nonfunctional add action.
     let candidates = [
-        ("claude", "Claude Code", "claude"),
-        ("codex", "Codex CLI", "codex"),
-        ("grok", "Grok CLI", "grok"),
-        ("pi", "Pi Agent", "pi"),
-        ("botmux", "Botmux", "botmux"),
+        ("claude", "Claude Code"),
+        ("codex", "Codex CLI"),
+        ("grok", "Grok CLI"),
+        ("pi", "Pi Agent"),
+        ("botmux", "Botmux"),
     ];
     let env_map = shell_env.get().await;
     let mut results = Vec::with_capacity(candidates.len());
-
-    for (id, name, bin) in candidates {
-        let found = shell_env.find_binary(bin).await;
+    for (id, name) in candidates {
+        let found = shell_env.find_binary(id).await;
         let version = if let Some(ref bin_path) = found {
-            Command::new(bin_path)
-                .arg("--version")
-                .envs(&env_map)
-                .output()
+            let mut command = Command::new(bin_path);
+            command.arg("--version").envs(&env_map).kill_on_drop(true);
+            tokio::time::timeout(std::time::Duration::from_secs(3), command.output())
                 .await
                 .ok()
+                .and_then(Result::ok)
                 .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().lines().next().unwrap_or("").to_string())
+                .map(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .trim()
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .to_string()
+                })
                 .filter(|s| !s.is_empty())
         } else {
             None
         };
         results.push(DetectedCli {
-            id: id.to_string(),
-            name: name.to_string(),
+            id: id.into(),
+            name: name.into(),
             installed: found.is_some(),
-            path: found.map(|p| p.to_string_lossy().to_string()),
+            supported: id != "botmux",
+            reason: if id == "botmux" {
+                Some("请在下方 Botmux 面板连接已有 Agent".into())
+            } else {
+                None
+            },
+            path: found.map(|p| p.to_string_lossy().into()),
             version,
         });
     }
@@ -118,54 +135,196 @@ pub async fn bridge_detect_clis(shell_env: State<'_, ShellEnvCache>) -> Result<V
 }
 
 #[tauri::command]
-pub fn bridge_list_agents() -> Result<Vec<LocalAgentConfig>, String> {
-    let path = agents_file_path()?;
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-    let raw = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    serde_json::from_str(&raw).map_err(|e| e.to_string())
+pub async fn bridge_list_agents(
+    app: AppHandle,
+    shell_env: State<'_, ShellEnvCache>,
+) -> Result<Vec<LocalAgentConfig>, String> {
+    let profile = app.state::<DesktopAuthState>().profile()?;
+    let env = shell_env.get().await;
+    serde_json::from_value(
+        cli_json(&app, &profile, &env, &["_desktop".into(), "list".into()]).await?,
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn bridge_add_agent(req: AddLocalAgentRequest) -> Result<LocalAgentConfig, String> {
-    let path = agents_file_path()?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+pub async fn bridge_add_agent(
+    app: AppHandle,
+    supervisor: State<'_, BridgeSupervisor>,
+    shell_env: State<'_, ShellEnvCache>,
+    req: AddLocalAgentRequest,
+) -> Result<LocalAgentConfig, String> {
+    let _operation = supervisor.lock_operation().await;
+    if req.name.trim().is_empty() || !["claude", "codex", "grok", "pi"].contains(&req.cli.as_str())
+    {
+        return Err("Choose a supported CLI and enter an agent name".into());
     }
-    let mut list = bridge_list_agents().unwrap_or_default();
-    let id = format!(
-        "local-{}-{}",
-        req.cli.to_lowercase(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0)
-    );
-    let item = LocalAgentConfig {
-        id,
-        name: req.name,
-        cli: req.cli,
-        cwd: req.cwd,
-        channel: req.channel,
-        auto_reply: req.auto_reply,
-    };
-    list.push(item.clone());
-    let serialized = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
-    std::fs::write(&path, serialized).map_err(|e| e.to_string())?;
-    Ok(item)
+    if !std::path::Path::new(&req.cwd).is_absolute() || !std::path::Path::new(&req.cwd).is_dir() {
+        return Err("Choose an existing working directory".into());
+    }
+    let state = supervisor.start_locked(&app, &shell_env).await?;
+    if matches!(state.state, BridgeState::ExternalCli) {
+        return Err("Take over the external desktop bridge before adding agents".into());
+    }
+    let profile = app.state::<DesktopAuthState>().profile()?;
+    let env = shell_env.get().await;
+    // Wait for the local socket; remote registration is handled by the add command.
+    for attempt in 0..30 {
+        if cli_json(&app, &profile, &env, &["_desktop".into(), "status".into()])
+            .await?
+            .is_object()
+        {
+            break;
+        }
+        if attempt == 29 {
+            return Err("Desktop bridge did not become ready".into());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let mut args = vec![
+        "_desktop".into(),
+        "add".into(),
+        "--cli".into(),
+        req.cli,
+        "--name".into(),
+        req.name.trim().into(),
+        "--cwd".into(),
+        req.cwd,
+    ];
+    if let Some(channel) = req.channel.filter(|s| !s.trim().is_empty()) {
+        args.extend(["--channel".into(), channel]);
+    }
+    if req.auto_reply == Some(true) {
+        args.push("--auto-reply".into());
+    }
+    serde_json::from_value(cli_json(&app, &profile, &env, &args).await?).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn bridge_remove_agent(id: String) -> Result<bool, String> {
-    let path = agents_file_path()?;
-    let mut list = bridge_list_agents().unwrap_or_default();
-    let before = list.len();
-    list.retain(|item| item.id != id);
-    if list.len() != before {
-        let serialized = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
-        std::fs::write(&path, serialized).map_err(|e| e.to_string())?;
-        return Ok(true);
+pub async fn bridge_remove_agent(
+    app: AppHandle,
+    supervisor: State<'_, BridgeSupervisor>,
+    shell_env: State<'_, ShellEnvCache>,
+    id: String,
+) -> Result<bool, String> {
+    let _operation = supervisor.lock_operation().await;
+    let status = supervisor.status().await;
+    if matches!(status.state, BridgeState::ExternalCli) {
+        return Err("Take over the external desktop bridge before removing agents".into());
     }
-    Ok(false)
+    let profile = app.state::<DesktopAuthState>().profile()?;
+    let env = shell_env.get().await;
+    let removed = cli_json(
+        &app,
+        &profile,
+        &env,
+        &["_desktop".into(), "remove".into(), id],
+    )
+    .await?
+    .as_bool()
+    .unwrap_or(false);
+    if removed && matches!(status.state, BridgeState::Running | BridgeState::Starting) {
+        supervisor.restart_locked(&app, &shell_env).await?;
+    }
+    Ok(removed)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectBotmuxRequest {
+    pub endpoint: String,
+    pub bot_id: String,
+    pub channel: Option<String>,
+    pub auto_reply: Option<bool>,
+}
+
+#[tauri::command]
+pub async fn bridge_list_botmux_agents(
+    app: AppHandle,
+    shell_env: State<'_, ShellEnvCache>,
+    endpoint: String,
+    configured_only: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let profile = app.state::<DesktopAuthState>().profile()?;
+    let env = shell_env.get().await;
+    let mut args = vec![
+        "_desktop".into(),
+        "botmux-list".into(),
+        "--endpoint".into(),
+        endpoint,
+    ];
+    if configured_only == Some(true) {
+        args.push("--configured-only".into());
+    }
+    cli_json(&app, &profile, &env, &args).await
+}
+
+#[tauri::command]
+pub async fn bridge_connect_botmux(
+    app: AppHandle,
+    supervisor: State<'_, BridgeSupervisor>,
+    shell_env: State<'_, ShellEnvCache>,
+    req: ConnectBotmuxRequest,
+) -> Result<serde_json::Value, String> {
+    let _lease = supervisor.lock_operation().await;
+    let state = supervisor.start_locked(&app, &shell_env).await?;
+    if matches!(state.state, BridgeState::ExternalCli) {
+        return Err("Take over the external desktop bridge before connecting Botmux".into());
+    }
+    let profile = app.state::<DesktopAuthState>().profile()?;
+    let env = shell_env.get().await;
+    let mut args = vec![
+        "_desktop".into(),
+        "botmux-add".into(),
+        "--endpoint".into(),
+        req.endpoint,
+        "--bot-id".into(),
+        req.bot_id,
+    ];
+    if let Some(channel) = req.channel.filter(|value| !value.trim().is_empty()) {
+        args.extend(["--channel".into(), channel]);
+    }
+    if req.auto_reply == Some(true) {
+        args.push("--auto-reply".into());
+    }
+    let agent = cli_json(&app, &profile, &env, &args).await?;
+    supervisor.restart_locked(&app, &shell_env).await?;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    while tokio::time::Instant::now() < deadline {
+        let status = cli_json(&app, &profile, &env, &["_desktop".into(), "status".into()]).await?;
+        if status["state"] == "online" && status["online"].as_u64().unwrap_or(0) > 0 {
+            return Ok(agent);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    Err("Botmux configuration saved, but the gateway did not confirm it online. Check Bridge logs and restart to retry.".into())
+}
+
+#[tauri::command]
+pub async fn bridge_remove_botmux(
+    app: AppHandle,
+    supervisor: State<'_, BridgeSupervisor>,
+    shell_env: State<'_, ShellEnvCache>,
+    id: String,
+) -> Result<bool, String> {
+    let _lease = supervisor.lock_operation().await;
+    let status = supervisor.status().await;
+    if matches!(status.state, BridgeState::ExternalCli) {
+        return Err("Take over the external desktop bridge before disconnecting Botmux".into());
+    }
+    let profile = app.state::<DesktopAuthState>().profile()?;
+    let env = shell_env.get().await;
+    let removed = cli_json(
+        &app,
+        &profile,
+        &env,
+        &["_desktop".into(), "botmux-remove".into(), id],
+    )
+    .await?
+    .as_bool()
+    .unwrap_or(false);
+    if removed && matches!(status.state, BridgeState::Running | BridgeState::Starting) {
+        supervisor.restart_locked(&app, &shell_env).await?;
+    }
+    Ok(removed)
 }

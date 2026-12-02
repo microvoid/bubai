@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { normalizeDesktopBotmuxEndpoint, type DesktopBotmuxAgentConfig } from './desktop-botmux';
 import { fileURLToPath } from 'node:url';
 import { TurnLimiter } from '@bubx/agent/process';
 import { startBotmuxBridge, type BotmuxBridgeOptions } from '@bubx/bot-adapters/botmux';
@@ -6,7 +8,7 @@ import { loadCliConfig, type DirectCliAgentConfig, type PiAgentConfig } from './
 import { configuredAgents, type RuntimeMode } from './direct-config';
 
 export async function startRuntime(
-  options: BotmuxBridgeOptions & { includePi?: boolean },
+  options: BotmuxBridgeOptions & { includePi?: boolean; includeDesktopBotmux?: boolean },
   mode: RuntimeMode,
   concurrency?: number,
   selectedAgents?: string[],
@@ -14,9 +16,11 @@ export async function startRuntime(
   const localOptions = { ...options, limiter: new TurnLimiter(concurrency ?? 3) };
   type Instance = Awaited<ReturnType<typeof startBotmuxBridge>>;
   const instances: Instance[] = [];
-  const localAgents = new Map<string, { id: string; kind: 'direct' | 'pi' }>();
+  const localAgents = new Map<string, { id: string; kind: 'direct' | 'pi' | 'botmux' }>();
   const directBridges = new Map<string, Awaited<ReturnType<typeof startDirectBridge>>>();
-  const hasBotmux = mode === 'botmux' || mode === 'hybrid';
+  const desktopBotmux = options.includeDesktopBotmux ? loadCliConfig().desktopBotmuxAgents ?? [] : [];
+  const hasDefaultBotmux = mode === 'botmux' || mode === 'hybrid';
+  const hasBotmux = hasDefaultBotmux || desktopBotmux.length > 0;
   let stopped = false;
   let activation = Promise.resolve();
 
@@ -27,7 +31,7 @@ export async function startRuntime(
     directBridges.clear();
   }
 
-  function attach(kind: 'direct' | 'pi', configs: { externalId: string }[], instance: Instance) {
+  function attach(kind: 'direct' | 'pi' | 'botmux', configs: { externalId: string }[], instance: Instance) {
     if (stopped) {
       instance.stop();
       throw new Error('Bridge stopped during agent activation');
@@ -39,18 +43,40 @@ export async function startRuntime(
 
   async function addDirect(agents: DirectCliAgentConfig[]) {
     // The single-file CLI re-enters its own binary to supervise the native CLI and load fresh adapter code per turn.
+    const compiled = import.meta.url.startsWith('file:///$bunfs/') || import.meta.url.startsWith('/$bunfs/');
     const bundled = !import.meta.url.endsWith('.ts');
-    const entry = bundled ? fileURLToPath(import.meta.url) : undefined;
-    const workerCommand = entry ? [entry, '_direct-worker'] : undefined;
-    const turnWorkerCommand = entry ? [entry, '_direct-turn'] : undefined;
-    const instance = await startDirectBridge(
-      { ...localOptions, workerCommand, turnWorkerCommand },
-      agents,
-      concurrency,
-      options.turnTimeoutMs,
-    );
-    attach('direct', agents, instance);
-    for (const agent of agents) directBridges.set(agent.externalId, instance);
+    const entry = bundled && !compiled ? fileURLToPath(import.meta.url) : undefined;
+    const workerCommand = compiled ? ['_direct-worker'] : entry ? [entry, '_direct-worker'] : undefined;
+    const turnWorkerCommand = compiled ? ['_direct-turn'] : entry ? [entry, '_direct-turn'] : undefined;
+    const bindings = loadCliConfig().desktopBindings;
+    // Desktop agents can choose different channels; each registration must retain its binding.
+    const groups = bindings ? agents.map(agent => [agent]) : [agents];
+    for (const group of groups) {
+      const binding = bindings?.[group[0]?.externalId];
+      const instance = await startDirectBridge(
+        { ...localOptions, ...(binding ? { channelRef: binding.channel, autoReply: binding.autoReply } : {}), workerCommand, turnWorkerCommand },
+        group,
+        concurrency,
+        options.turnTimeoutMs,
+      );
+      attach('direct', group, instance);
+      for (const agent of group) directBridges.set(agent.externalId, instance);
+    }
+  }
+
+  async function addDesktopBotmux(agents: DesktopBotmuxAgentConfig[]) {
+    for (const agent of agents) {
+      const endpoint = normalizeDesktopBotmuxEndpoint(agent.endpoint);
+      const instance = await startBotmuxBridge({
+        ...options,
+        botmuxEndpoint: endpoint,
+        botIds: [agent.botId],
+        channelRef: agent.channel,
+        autoReply: agent.autoReply,
+        ...(options.stateDir ? { stateDir: join(options.stateDir, 'botmux', agent.id) } : {}),
+      });
+      attach('botmux', [{ externalId: agent.id }], instance);
+    }
   }
 
   async function addPi(configs?: PiAgentConfig[]) {
@@ -79,12 +105,13 @@ export async function startRuntime(
     }
   }
 
-  const localIds = (kind: 'direct' | 'pi') =>
+  const localIds = (kind: 'direct' | 'pi' | 'botmux') =>
     [...localAgents.values()].filter(agent => agent.kind === kind).map(agent => agent.id);
 
   try {
     if (mode === 'pi' || options.includePi) await addPi();
-    if (hasBotmux) instances.push(await startBotmuxBridge(options));
+    if (hasDefaultBotmux) instances.push(await startBotmuxBridge(options));
+    if (desktopBotmux.length) await addDesktopBotmux(desktopBotmux);
     if (mode === 'hybrid' || (mode === 'direct' && selectedAgents?.length !== 0)) {
       await addDirect(configuredAgents(selectedAgents));
     }

@@ -21,6 +21,7 @@ import {
   authClient,
   desktopAuthFetch,
   setDesktopBearerToken,
+  syncDesktopBridgeSession,
   type InstanceAuthInfo,
 } from './auth-client';
 import { DeviceApproveView } from './DeviceApproveView';
@@ -30,6 +31,8 @@ import { OnboardingScreen } from './OnboardingScreen';
 import { OnboardingSetup } from './OnboardingSetup';
 import { clearAccountHistory } from '../messages/channel-history-storage';
 import { forgetLastChannels } from '../channel-navigation/last-channel';
+import { ServerSettings } from './ServerSettings';
+import { isTauriDesktop } from '../../shared/desktop-bridge';
 import { SessionExpiredOverlay } from './SessionExpiredOverlay';
 
 export { useBubaiAuth, type AuthContextValue, type AuthOrgSummary, type AuthUserSummary };
@@ -119,6 +122,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // behind the lock screen until the workspace and channel are reauthorized.
   const activeOrgId = sessionExpired ? expiredScope!.organizationId : sessionOrgId;
 
+  useEffect(() => {
+    if (sessionPending || !isTauriDesktop()) return;
+    void syncDesktopBridgeSession(!signingOut && !sessionExpired ? user?.id ?? null : null)
+      .catch(error => console.warn('[DesktopBridge] session startup failed:', error));
+  }, [user?.id, sessionPending, signingOut, sessionExpired]);
+
   const refreshOrganizations = useCallback(async () => {
     if (!user) {
       setOrganizations([]);
@@ -183,8 +192,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     setAuthFormMode('otp');
     setSigningOut(true);
     try {
+      await syncDesktopBridgeSession(null);
       await authClient.signOut();
-      setDesktopBearerToken(null);
+      await setDesktopBearerToken(null);
       if (user?.id) {
         forgetLastChannels(user.id);
         await clearAccountHistory(user.id);
@@ -320,6 +330,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
               void refetchSession();
             }}
           />
+          {isTauriDesktop() && <ServerSettings />}
         </OnboardingScreen>
       </AuthContext.Provider>
     );

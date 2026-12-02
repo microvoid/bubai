@@ -5,6 +5,7 @@
 
 interface TauriInternals {
   invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T>;
+  unregisterCallback?: (id: number) => void;
   transformCallback?: (callback: (payload: unknown) => void, once?: boolean) => number;
 }
 
@@ -30,6 +31,8 @@ export interface DetectedCli {
   id: string;
   name: string;
   installed: boolean;
+  supported?: boolean;
+  reason?: string | null;
   path?: string | null;
   version?: string | null;
 }
@@ -58,6 +61,7 @@ export interface DesktopNotificationRequest {
 }
 
 export interface UpdaterCheckResult {
+  enabled: boolean;
   available: boolean;
   version?: string | null;
   notes?: string | null;
@@ -77,8 +81,40 @@ async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
   }
 }
 
-export async function authSaveToken(serverUrl: string, token: string): Promise<boolean> {
-  const res = await tauriInvoke<boolean>('auth_save_token', { serverUrl, token });
+async function requiredInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
+  if (!isTauriDesktop()) return null;
+  return window.__TAURI_INTERNALS__!.invoke<T>(cmd, args);
+}
+
+export interface DesktopTrayUpdate {
+  connectionState: 'connected' | 'disconnected';
+  onlineAgents: number;
+  pendingAsks: number;
+  approvalRoute?: string;
+}
+
+export async function appTakePendingRoute(): Promise<string | null> {
+  return requiredInvoke<string>('app_take_pending_route');
+}
+
+export async function appGetShortcut(): Promise<string | null> {
+  return requiredInvoke<string>('app_get_shortcut');
+}
+
+export async function appSetShortcut(shortcut: string): Promise<string | null> {
+  return requiredInvoke<string>('app_set_shortcut', { shortcut });
+}
+
+export async function appUpdateTray(req: DesktopTrayUpdate): Promise<void> {
+  await requiredInvoke('app_update_tray', { req });
+}
+
+export async function appNotificationPermission(request = false): Promise<'granted' | 'denied' | 'prompt' | null> {
+  return requiredInvoke<'granted' | 'denied' | 'prompt'>('app_notification_permission', { request });
+}
+
+export async function authSaveToken(serverUrl: string, token: string, userId?: string): Promise<boolean> {
+  const res = await tauriInvoke<boolean>('auth_save_token', { serverUrl, token, userId });
   return Boolean(res);
 }
 
@@ -92,39 +128,39 @@ export async function authClearToken(serverUrl: string): Promise<boolean> {
 }
 
 export async function bridgeGetStatus(): Promise<BridgeStatus | null> {
-  return tauriInvoke<BridgeStatus>('bridge_get_status');
+  return requiredInvoke<BridgeStatus>('bridge_get_status');
 }
 
 export async function bridgeStart(): Promise<BridgeStatus | null> {
-  return tauriInvoke<BridgeStatus>('bridge_start');
+  return requiredInvoke<BridgeStatus>('bridge_start');
 }
 
 export async function bridgeStop(): Promise<BridgeStatus | null> {
-  return tauriInvoke<BridgeStatus>('bridge_stop');
+  return requiredInvoke<BridgeStatus>('bridge_stop');
 }
 
 export async function bridgeRestart(): Promise<BridgeStatus | null> {
-  return tauriInvoke<BridgeStatus>('bridge_restart');
+  return requiredInvoke<BridgeStatus>('bridge_restart');
 }
 
 export async function bridgeTakeover(): Promise<BridgeStatus | null> {
-  return tauriInvoke<BridgeStatus>('bridge_takeover');
+  return requiredInvoke<BridgeStatus>('bridge_takeover');
 }
 
 export async function bridgeDetectClis(): Promise<DetectedCli[]> {
-  return (await tauriInvoke<DetectedCli[]>('bridge_detect_clis')) ?? [];
+  return (await requiredInvoke<DetectedCli[]>('bridge_detect_clis')) ?? [];
 }
 
 export async function bridgeListAgents(): Promise<LocalAgentConfig[]> {
-  return (await tauriInvoke<LocalAgentConfig[]>('bridge_list_agents')) ?? [];
+  return (await requiredInvoke<LocalAgentConfig[]>('bridge_list_agents')) ?? [];
 }
 
 export async function bridgeAddAgent(req: AddLocalAgentRequest): Promise<LocalAgentConfig | null> {
-  return tauriInvoke<LocalAgentConfig>('bridge_add_agent', { req });
+  return requiredInvoke<LocalAgentConfig>('bridge_add_agent', { req });
 }
 
 export async function bridgeRemoveAgent(id: string): Promise<boolean> {
-  return Boolean(await tauriInvoke<boolean>('bridge_remove_agent', { id }));
+  return Boolean(await requiredInvoke<boolean>('bridge_remove_agent', { id }));
 }
 
 export async function appSetBadge(count: number): Promise<void> {
@@ -138,15 +174,15 @@ export async function appNotify(req: DesktopNotificationRequest): Promise<void> 
 }
 
 export async function appPickDirectory(): Promise<string | null> {
-  return tauriInvoke<string | null>('app_pick_directory');
+  return requiredInvoke<string | null>('app_pick_directory');
 }
 
 export async function updaterCheck(): Promise<UpdaterCheckResult | null> {
-  return tauriInvoke<UpdaterCheckResult>('updater_check');
+  return requiredInvoke<UpdaterCheckResult>('updater_check');
 }
 
 export async function updaterInstall(): Promise<boolean> {
-  return Boolean(await tauriInvoke<boolean>('updater_install'));
+  return Boolean(await requiredInvoke<boolean>('updater_install'));
 }
 
 interface NativeHttpFetchResponse {
@@ -253,21 +289,24 @@ export async function desktopFetch(
   });
 }
 
+export type DesktopEventCleanup = (() => void) & { ready: Promise<void> };
+
 export function onDesktopEvent<T = unknown>(
   event: 'bridge:status' | 'bridge:log' | 'deeplink:navigate' | 'notification:clicked' | 'updater:progress',
   handler: (payload: T) => void,
-): () => void {
+): DesktopEventCleanup {
   const internals = typeof window !== 'undefined' ? window.__TAURI_INTERNALS__ : undefined;
   if (!internals?.invoke || !internals.transformCallback) {
-    return () => {};
+    return Object.assign(() => {}, { ready: Promise.resolve() });
   }
   let unlistenId: number | null = null;
   let disposed = false;
   const callbackId = internals.transformCallback((raw: unknown) => {
+    if (disposed) return;
     const evt = raw as { payload?: T };
     handler((evt && 'payload' in evt ? evt.payload : raw) as T);
   });
-  void internals
+  const ready = internals
     .invoke<number>('plugin:event|listen', {
       event,
       target: { kind: 'Any' },
@@ -281,10 +320,43 @@ export function onDesktopEvent<T = unknown>(
       }
     })
     .catch(() => {});
-  return () => {
+  const dispose = () => {
     disposed = true;
+    internals.unregisterCallback?.(callbackId);
     if (unlistenId !== null) {
       void internals.invoke('plugin:event|unlisten', { event, eventId: unlistenId }).catch(() => {});
     }
   };
+  return Object.assign(dispose, { ready });
+}
+
+
+export interface DesktopBotmuxAgent {
+  id: string;
+  endpoint: string;
+  botId: string;
+  name: string;
+  cwd: string | null;
+  channel?: string;
+  autoReply: boolean;
+}
+export interface AvailableBotmuxAgent {
+  botId: string;
+  name: string;
+  cli: string;
+  cwd: string | null;
+  online: boolean;
+}
+export interface DesktopBotmuxListing {
+  available: AvailableBotmuxAgent[];
+  configured: DesktopBotmuxAgent[];
+}
+export async function bridgeListBotmuxAgents(endpoint: string, configuredOnly = false): Promise<DesktopBotmuxListing | null> {
+  return requiredInvoke<DesktopBotmuxListing>('bridge_list_botmux_agents', { endpoint, configuredOnly });
+}
+export async function bridgeConnectBotmux(req: { endpoint: string; botId: string; channel?: string; autoReply?: boolean }): Promise<DesktopBotmuxAgent | null> {
+  return requiredInvoke<DesktopBotmuxAgent>('bridge_connect_botmux', { req });
+}
+export async function bridgeRemoveBotmux(id: string): Promise<boolean> {
+  return Boolean(await requiredInvoke<boolean>('bridge_remove_botmux', { id }));
 }

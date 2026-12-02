@@ -1,0 +1,102 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Button } from '../../design-system/ui/Button';
+import { Field } from '../../design-system/ui/Field';
+import { Header } from '../../design-system/ui/Header';
+import { Input } from '../../design-system/ui/Input';
+import { Select } from '../../design-system/ui/Select';
+import {
+  bridgeConnectBotmux, bridgeListBotmuxAgents, bridgeRemoveBotmux,
+  type AvailableBotmuxAgent, type DesktopBotmuxAgent,
+} from '../../shared/desktop-bridge';
+import styles from './DesktopSettings.module.css';
+
+export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id: string; name: string }[] }) {
+  const [endpoint, setEndpoint] = useState('http://127.0.0.1:7891');
+  const [discoveredEndpoint, setDiscoveredEndpoint] = useState('');
+  const [available, setAvailable] = useState<AvailableBotmuxAgent[]>([]);
+  const [configured, setConfigured] = useState<DesktopBotmuxAgent[]>([]);
+  const [botId, setBotId] = useState('');
+  const [channel, setChannel] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void bridgeListBotmuxAgents('http://127.0.0.1:7891', true).then(result => {
+      if (active && result) setConfigured(result.configured);
+    }).catch(cause => { if (active) setError(cause instanceof Error ? cause.message : '无法读取 Botmux 配置'); });
+    return () => { active = false; };
+  }, []);
+
+  async function refreshConfigured() {
+    const result = await bridgeListBotmuxAgents(endpoint, true);
+    if (result) setConfigured(result.configured);
+  }
+
+  async function run(action: string, operation: () => Promise<void>) {
+    setBusy(action); setError(null); setNotice('');
+    try { await operation(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Botmux 操作失败，请重试'); }
+    finally { setBusy(null); }
+  }
+
+  async function discover() {
+    await run('discover', async () => {
+      const result = await bridgeListBotmuxAgents(endpoint);
+      if (!result) throw new Error('无法连接 Botmux');
+      setAvailable(result.available); setConfigured(result.configured); setDiscoveredEndpoint(endpoint);
+      setBotId(result.available[0]?.botId ?? '');
+      if (!result.available.length) setNotice('Botmux 中还没有 Agent，请先在 Botmux 中添加。');
+    });
+  }
+
+  async function connect(event: FormEvent) {
+    event.preventDefault();
+    await run('connect', async () => {
+      if (!botId || endpoint !== discoveredEndpoint) throw new Error('请先读取此地址的 Botmux Agent');
+      try {
+        const result = await bridgeConnectBotmux({ endpoint, botId, ...(channel ? { channel } : {}) });
+        if (!result) throw new Error('连接 Botmux 失败');
+        setNotice(`${result.name} 已连接到 BubAI`);
+      } finally { await refreshConfigured(); }
+    });
+  }
+
+  const selected = available.find(agent => agent.botId === botId);
+  return (
+    <section className={styles.section} aria-labelledby="desktop-botmux-title" data-desktop-botmux-panel="">
+      <Header id="desktop-botmux-title" title="Botmux" />
+      <p className="text-body-sm text-subtle">连接本机 Botmux 中已有的 Agent。请先启动并登录 Botmux，添加或移除连接会重启本地 Bridge。</p>
+      {error && <p role="alert" className="text-body-sm">{error}</p>}
+      {notice && <p role="status" className="text-body-sm">{notice}</p>}
+      <div className={styles.form}>
+        <Field label="本机 Botmux 地址"><Input value={endpoint} onChange={event => { setEndpoint(event.target.value); setBotId(''); }} disabled={!!busy}
+          placeholder="http://127.0.0.1:7891" spellCheck={false} data-desktop-botmux-endpoint="" /></Field>
+        <Button variant="outline" loading={busy === 'discover'} disabled={!!busy}
+          data-desktop-botmux-action="discover" onClick={() => void discover()}>读取 Botmux Agent</Button>
+      </div>
+      {available.length > 0 && <form className={styles.form} onSubmit={event => void connect(event)}>
+        <Select label="Botmux Agent" variant="field" value={botId} onValueChange={setBotId} disabled={!!busy || endpoint !== discoveredEndpoint}
+          groups={[{ label: '', options: available.map(agent => ({ value: agent.botId, label: `${agent.name} · ${agent.cli}` })) }]} />
+        {selected && <p className="text-body-sm text-subtle">{selected.cwd || '由 Botmux 管理工作目录'} · {selected.online ? 'Botmux 在线' : 'Botmux 当前未在线'}</p>}
+        {channels.length ? <Select label="Botmux 绑定频道" variant="field" value={channel} onValueChange={setChannel} disabled={!!busy}
+          groups={[{ label: '', options: [{ value: '', label: '不绑定频道' }, ...channels.map(item => ({ value: item.id, label: item.name }))] }]} /> :
+          <Field label="Botmux 绑定频道 ID（可选）"><Input value={channel} onChange={event => setChannel(event.target.value)} disabled={!!busy} /></Field>}
+        <Button type="submit" variant="primary" loading={busy === 'connect'} disabled={!!busy || !botId || endpoint !== discoveredEndpoint}
+          data-desktop-botmux-action="connect">{busy === 'connect' ? '正在等待上线…' : '连接到 BubAI'}</Button>
+      </form>}
+      <ul className={styles.list} aria-label="已配置的 Botmux 连接">
+        {configured.map(agent => <li key={agent.id} className={styles.item}>
+          <strong>{agent.name}</strong>
+          <p className="text-body-sm text-subtle">{agent.endpoint} · {agent.cwd || 'Botmux 工作目录'}{agent.channel ? ` · ${agent.channel}` : ''}</p>
+          <Button variant="destructive" size="sm" loading={busy === agent.id} disabled={!!busy} aria-label={`断开 Botmux ${agent.name}`}
+            onClick={() => void run(agent.id, async () => {
+              if (!await bridgeRemoveBotmux(agent.id)) throw new Error('未能移除连接，请重试');
+              await refreshConfigured(); setNotice('已移除连接，Botmux 中的 Agent 保留。');
+            })}>断开连接</Button>
+        </li>)}
+      </ul>
+    </section>
+  );
+}

@@ -13,6 +13,7 @@ import { effectiveDirectSettings } from './direct-preset';
 import { startRuntime } from './runtime';
 import { runDirectTurnWorker, superviseDirectCli, supportedCliIds } from '@bubx/bot-adapters';
 import { listCommunities, resolveAndActivateCommunity } from './community';
+import { desktopCommand } from './desktop';
 import {
   formatAddedAgents,
   formatAgentCreate,
@@ -328,6 +329,12 @@ async function main() {
   if (process.argv[2] === '_direct-turn') return runDirectTurnWorker();
   const { positionals, flags } = parseArgs(process.argv.slice(2));
   const [cmd, sub] = positionals;
+
+  if (cmd === '_desktop') {
+    const result = await desktopCommand(sub, positionals.slice(2), flags);
+    if (result !== undefined) console.log(JSON.stringify(result));
+    return;
+  }
 
   if (flags.version || cmd === '-V') {
     console.log(version);

@@ -34,11 +34,29 @@ impl ShellEnvCache {
         let path_var = env.get("PATH").cloned().unwrap_or_default();
         for dir in std::env::split_paths(&path_var) {
             let candidate = dir.join(name);
-            if candidate.is_file() {
+            if is_executable_file(&candidate) {
                 return Some(candidate);
             }
         }
         None
+    }
+}
+
+fn is_executable_file(path: &std::path::Path) -> bool {
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
     }
 }
 
@@ -50,6 +68,7 @@ async fn resolve_login_shell_env() -> HashMap<String, String> {
         Duration::from_secs(3),
         Command::new(&shell)
             .args(["-ilc", "env -0"])
+            .kill_on_drop(true)
             .output(),
     )
     .await;
@@ -90,4 +109,22 @@ async fn resolve_login_shell_env() -> HashMap<String, String> {
     }
 
     base
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn cli_detection_requires_an_executable_file() {
+        let path =
+            std::env::temp_dir().join(format!("bubai-executable-test-{}", std::process::id()));
+        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(!is_executable_file(&path));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(is_executable_file(&path));
+        std::fs::remove_file(path).unwrap();
+    }
 }

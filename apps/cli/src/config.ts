@@ -14,6 +14,8 @@ export function resolvePiModel(config = loadCliConfig(), env = process.env) {
 }
 
 export interface BubaiCliConfig {
+  desktopBotmuxAgents?: import('./desktop-botmux').DesktopBotmuxAgentConfig[];
+  desktopBindings?: Record<string, import('./desktop').DesktopBinding>;
   piModel?: PiModelConfig;
   piAgents?: PiAgentConfig[];
   serverUrl?: string;

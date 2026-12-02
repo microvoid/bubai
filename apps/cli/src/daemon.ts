@@ -59,8 +59,18 @@ export async function activateOnDaemon(ids: string[], scope: DaemonScope = 'main
   if (!response?.supportsActivation) throw new Error('The bridge changed during activation. Retry the add command.');
 }
 
+async function clearStaleSocket(scope: DaemonScope) {
+  if (process.platform === 'win32') return;
+  const socket = socketPath(scope);
+  const stale = fs.lstatSync(socket, { throwIfNoEntry: false });
+  if (stale?.isSocket() && !await daemonRequest(false, scope)) {
+    const current = fs.lstatSync(socket, { throwIfNoEntry: false });
+    if (current?.ino === stale.ino) fs.rmSync(socket, { force: true });
+  }
+}
+
 export async function runDaemon(
-  options: BotmuxBridgeOptions, mode: RuntimeMode, concurrency?: number, selectedAgents?: string[],
+  options: BotmuxBridgeOptions & { includeDesktopBotmux?: boolean }, mode: RuntimeMode, concurrency?: number, selectedAgents?: string[],
   scope: DaemonScope = 'main', legacyOwnerPid?: number,
 ) {
   const online = new Set<string>();
@@ -134,6 +144,7 @@ export async function runDaemon(
     server.close(() => { void waitForProcessGroups().then(() => process.exit(0)); });
   }
   const socket = socketPath(scope);
+  await clearStaleSocket(scope);
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(socket, resolve);
@@ -244,15 +255,6 @@ export async function startDaemon(prepareArgs: () => Promise<string[]>, scope: D
   const args = await prepareArgs();
   const dir = path.dirname(getConfigPath());
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const socket = socketPath(scope);
-  // An unclean exit can leave a dead Unix socket behind.
-  if (process.platform !== 'win32') {
-    const stale = fs.lstatSync(socket, { throwIfNoEntry: false });
-    if (stale?.isSocket() && !await daemonRequest(false, scope)) {
-      const current = fs.lstatSync(socket, { throwIfNoEntry: false });
-      if (current?.ino === stale.ino) fs.rmSync(socket, { force: true });
-    }
-  }
   const log = path.join(dir, scope === 'companion' ? 'bridge-companion.log' : 'bridge.log');
   const fd = fs.openSync(log, 'a', 0o600);
   const child = (() => {

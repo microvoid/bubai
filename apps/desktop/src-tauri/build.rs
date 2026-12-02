@@ -9,6 +9,10 @@ fn main() {
     let has_endpoint = std::env::var("BUBAI_UPDATER_ENDPOINT")
         .map(|v| !v.trim().is_empty())
         .unwrap_or(false);
+    assert_eq!(
+        has_pubkey, has_endpoint,
+        "BUBAI_UPDATER_PUBLIC_KEY and BUBAI_UPDATER_ENDPOINT must be configured together"
+    );
     if has_pubkey && has_endpoint {
         println!("cargo:rustc-cfg=bubai_updater_enabled");
     }

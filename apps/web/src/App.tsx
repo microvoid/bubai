@@ -71,7 +71,9 @@ import workspaceStyles from './Workspace.module.css';
 import messageStyles from './features/messages/Messages.module.css';
 import { appearance, useAppearance } from './shared/theme/service';
 import { apiFetch, AUTH_SERVER_HTTP, buildAuthenticatedWsUrl, desktopAuthFetch, notifyUnauthorized } from './features/auth/auth-client';
-import { appSetBadge, isTauriDesktop, onDesktopEvent } from './shared/desktop-bridge';
+import { appNotify, appSetBadge, appTakePendingRoute, appUpdateTray, isTauriDesktop, onDesktopEvent } from './shared/desktop-bridge';
+import { AlertHistory, approvalAlerts, messageAlert } from './features/desktop/notifications';
+import { DesktopUpdate } from './features/desktop/DesktopUpdate';
 import { useBubaiAuth } from './features/auth/AuthGate';
 import { ProfileButton, WorkspaceSwitcherButton } from './features/auth/ProfileButton';
 import {
@@ -649,6 +651,7 @@ function Workspace() {
   });
   const desktopNotificationsRef = useRef(desktopNotifications);
   desktopNotificationsRef.current = desktopNotifications;
+  const desktopAlertHistory = useRef(new AlertHistory());
   const [showSettings, setShowSettings] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const lastTypingSentRef = useRef(0);
@@ -669,6 +672,21 @@ function Workspace() {
   const [activeChannelId, setActiveChannelId] = useState<string>('');
   const currentUserId = auth.user?.id || (auth.authRequired ? '' : 'u-owner');
   const workspaceId = auth.activeOrganizationId || '@instance';
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    const pending = approvalAlerts(asks, sessions, currentUserId, new Set(channels.map(channel => channel.id)));
+    void appUpdateTray({
+      connectionState: wsConnected ? 'connected' : 'disconnected',
+      onlineAgents: participants.filter(p => p.role === 'agent' && p.status === 'online' && !p.archived).length,
+      pendingAsks: pending.length,
+      approvalRoute: pending[0]?.route,
+    }).catch(error => console.warn('[Desktop] Could not update tray', error));
+    for (const alert of pending) {
+      if (!desktopAlertHistory.current.take(`ask:${alert.id}`)) continue;
+      if (desktopNotifications && (document.hidden || !document.hasFocus()))
+        void appNotify(alert).catch(error => console.warn('[Desktop] Could not show approval alert', error));
+    }
+  }, [asks, sessions, currentUserId, channels, participants, wsConnected, desktopNotifications]);
   const outboxScope = JSON.stringify([SERVER_HTTP, currentUserId, workspaceId]);
   const shellHistory = useWorkspaceHistory();
   const { page, visit } = shellHistory;
@@ -1017,19 +1035,26 @@ function Workspace() {
   }, [channels]);
 
   useEffect(() => {
-    if (!isTauriDesktop()) return;
-    const handleRoute = (route: string) => {
-      if (typeof route === 'string' && route.startsWith('#')) {
+    if (!isTauriDesktop() || !sidebarReady) return;
+    let disposed = false;
+    const drainRoute = async (fallback?: string) => {
+      const route = await appTakePendingRoute().catch(() => null) || fallback;
+      if (!disposed && typeof route === 'string' && route.startsWith('#')) {
         window.location.hash = route;
       }
     };
-    const offDeepLink = onDesktopEvent<string>('deeplink:navigate', handleRoute);
-    const offNotify = onDesktopEvent<string>('notification:clicked', handleRoute);
+    const offDeepLink = onDesktopEvent<string>('deeplink:navigate', route => { void drainRoute(route); });
+    const offNotify = onDesktopEvent<string>('notification:clicked', route => { void drainRoute(route); });
+    void Promise.all([offDeepLink.ready, offNotify.ready]).then(() => { if (!disposed) void drainRoute(); });
+    const onFocus = () => { void drainRoute(); };
+    window.addEventListener('focus', onFocus);
     return () => {
+      disposed = true;
       offDeepLink();
       offNotify();
+      window.removeEventListener('focus', onFocus);
     };
-  }, []);
+  }, [sidebarReady]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1511,7 +1536,16 @@ function Workspace() {
               delete nextCh[msg.senderId];
               return { ...prev, [msg.channelId]: nextCh };
             });
-            if (
+            if (isTauriDesktop()) {
+              const alert = messageAlert(msg, channelsRef.current.find(c => c.id === msg.channelId), {
+                userId: currentUserIdRef.current,
+                enabled: desktopNotificationsRef.current,
+                focused: !document.hidden && document.hasFocus(),
+                mentioned: contentMentionsCurrentUser(msg.content),
+              }, participantsRef.current.find(p => p.id === msg.senderId)?.name);
+              if (alert && desktopAlertHistory.current.take(`message:${msg.id}`))
+                void appNotify(alert).catch(error => console.warn('[Desktop] Could not show message alert', error));
+            } else if (
               desktopNotificationsRef.current &&
               typeof Notification !== 'undefined' &&
               Notification.permission === 'granted' &&
@@ -3700,7 +3734,10 @@ function Workspace() {
         triggerRef={settingsButton}
         enabled={desktopNotifications}
         onEnabledChange={changeDesktopNotifications}
+        channels={channels.filter(channel => channel.kind === 'channel' && !channel.archived)}
+        localAgentsAvailable={Boolean(auth.user?.id)}
       />
+      <DesktopUpdate banner />
 
       {activeChannel?.kind === 'dm' && addingDmId === activeChannel.id && <DmMembersDialog key={activeChannel.id}
         participants={participants} dmKey={activeChannel.dmKey ?? ''} close={() => setAddingDmId('')}

@@ -6,13 +6,14 @@
   "description": "BubAI Desktop (Tauri v2 · macOS)",
   "scripts": {
     "dev": "tauri dev",
-    "build": "node scripts/build-sidecar.mjs && pnpm --filter @buzz-botmux/web build && tauri build",
-    "build:universal": "node scripts/build-sidecar.mjs --universal && pnpm --filter @buzz-botmux/web build && tauri build --target universal-apple-darwin",
+    "build": "node scripts/build-sidecar.mjs && tauri build --config src-tauri/tauri.local.conf.json",
+    "build:universal": "node scripts/build-sidecar.mjs --universal && tauri build --target universal-apple-darwin --config src-tauri/tauri.local.conf.json",
     "build:sidecar": "node scripts/build-sidecar.mjs",
     "install:local": "bash scripts/install-local.sh",
     "smoke": "node scripts/smoke.mjs",
-    "typecheck": "echo 'ok'",
-    "lint": "echo 'ok'"
+    "test:scripts": "node --test scripts/*.test.mjs",
+    "typecheck": "cargo check --manifest-path src-tauri/Cargo.toml",
+    "lint": "node --check scripts/build-sidecar.mjs && node --check scripts/release.mjs && node --check scripts/smoke.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.5.0"

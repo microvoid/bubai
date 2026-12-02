@@ -1,0 +1,112 @@
+name: Desktop Release (macOS Universal)
+
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag (desktop-vX.Y.Z) on main'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: desktop-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  macos-universal:
+    if: github.repository == 'microvoid/bubai' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: macos-latest
+    environment: desktop-release
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      BUBAI_UPDATER_PUBLIC_KEY: ${{ vars.BUBAI_UPDATER_PUBLIC_KEY }}
+      BUBAI_UPDATER_ENDPOINT: ${{ vars.BUBAI_UPDATER_ENDPOINT }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Validate release and signing prerequisites
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          node <<'NODE'
+          const required = ['APPLE_CERTIFICATE', 'APPLE_CERTIFICATE_PASSWORD', 'APPLE_SIGNING_IDENTITY', 'APPLE_ID', 'APPLE_PASSWORD', 'APPLE_TEAM_ID', 'TAURI_SIGNING_PRIVATE_KEY'];
+          const missing = required.filter(name => !process.env[name]?.trim());
+          if (missing.length) throw new Error(`Configure desktop-release environment secrets: ${missing.join(', ')}`);
+          if (!process.env.APPLE_SIGNING_IDENTITY.startsWith('Developer ID Application:')) throw new Error('A Developer ID Application signing identity is required.');
+          NODE
+          node apps/desktop/scripts/release.mjs config "$RUNNER_TEMP/desktop-release.json"
+      - name: Install pnpm and workspace dependencies
+        run: |
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - name: Test release tooling and compile Universal sidecar
+        run: |
+          pnpm --filter @bubai/desktop test:scripts
+          node apps/desktop/scripts/build-sidecar.mjs --universal
+          node apps/desktop/scripts/smoke.mjs --universal
+      - name: Build, sign and notarize the Universal app
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          args: --target universal-apple-darwin --config ${{ runner.temp }}/desktop-release.json
+      - name: Verify signatures, notarization, packaged sidecar and updater assets
+        run: |
+          node apps/desktop/scripts/release.mjs manifest apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
+          node apps/desktop/scripts/smoke.mjs --universal --release --bundle-dir apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
+      - name: Upload verified assets to a draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$RELEASE_TAG" --json isDraft > "$RUNNER_TEMP/desktop-release-state.json"; then
+            node -e 'if (!require(process.argv[1]).isDraft) throw new Error("Refusing to replace a published release")' "$RUNNER_TEMP/desktop-release-state.json"
+          else
+            cat > "$RUNNER_TEMP/desktop-release-notes.md" <<'NOTES'
+          Universal macOS app for Apple Silicon and Intel, with the bundled local Agent runtime.
+
+          Build checks include both binary architectures, the packaged sidecar, Developer ID signatures, Gatekeeper, notarization and updater artifacts. Publish this draft after testing installation and updating from the previous release.
+          NOTES
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "BubAI Desktop $RELEASE_TAG" --notes-file "$RUNNER_TEMP/desktop-release-notes.md"
+          fi
+          gh release upload "$RELEASE_TAG" --clobber \
+            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg \
+            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz \
+            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig \
+            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/latest.json

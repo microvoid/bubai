@@ -1,59 +1,97 @@
 #!/usr/bin/env node
-/**
- * Desktop build & sidecar smoke verification:
- * 1. Verifies required Tauri v2 configs, capabilities, entitlements, and Rust source files exist.
- * 2. Verifies built sidecar binary executes (`--help`) and exits 0.
- * 3. If a built .app bundle exists, verifies its structure (and codesign when signed).
- */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const desktopDir = path.resolve(__dirname, '..');
+const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tauriDir = path.join(desktopDir, 'src-tauri');
+const args = process.argv.slice(2);
+const universal = args.includes('--universal');
+const release = args.includes('--release');
+const bundleIndex = args.indexOf('--bundle-dir');
+const bundleDir = bundleIndex < 0 ? undefined : args[bundleIndex + 1];
+if (bundleIndex >= 0 && (!bundleDir || bundleDir.startsWith('--'))) throw new Error('--bundle-dir needs a path.');
+if (release && (!universal || !bundleDir)) throw new Error('--release requires --universal and --bundle-dir.');
+if (process.platform !== 'darwin') throw new Error('Desktop smoke checks require macOS.');
 
-const requiredFiles = [
-  'package.json',
-  'src-tauri/Cargo.toml',
-  'src-tauri/tauri.conf.json',
-  'src-tauri/capabilities/default.json',
-  'src-tauri/entitlements.plist',
-  'src-tauri/src/main.rs',
-  'src-tauri/src/lib.rs',
-  'src-tauri/src/shell_env.rs',
-  'src-tauri/src/bridge_supervisor.rs',
-  'src-tauri/src/menu.rs',
-  'src-tauri/src/tray.rs',
-  'src-tauri/src/commands/mod.rs',
-  'src-tauri/src/commands/auth.rs',
-  'src-tauri/src/commands/bridge.rs',
-  'src-tauri/src/commands/app.rs',
-];
+function run(command, commandArgs, options = {}) {
+  return execFileSync(command, commandArgs, { encoding: 'utf8', timeout: 30_000, ...options });
+}
 
-for (const rel of requiredFiles) {
-  const full = path.join(desktopDir, rel);
-  if (!fs.existsSync(full)) {
-    throw new Error(`[smoke] Missing required desktop file: ${rel}`);
+function requireFile(filename) {
+  if (!fs.statSync(filename, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing file: ${filename}`);
+}
+
+function checkArchitectures(binary) {
+  if (universal) run('lipo', [binary, '-verify_arch', 'arm64', 'x86_64']);
+}
+
+// Smoke checks must never activate or inspect the user's agents/credentials.
+function checkSidecar(binary) {
+  requireFile(binary);
+  checkArchitectures(binary);
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-desktop-smoke-'));
+  try {
+    const env = { ...process.env, BUBAI_CONFIG_DIR: temp };
+    const help = run(binary, ['--help'], { env });
+    if (!help.includes('BubaiCLI')) throw new Error('Sidecar --help did not execute the bundled CLI.');
+    const expected = JSON.parse(fs.readFileSync(path.join(desktopDir, '../cli/package.json'), 'utf8')).version;
+    if (run(binary, ['--version'], { env }).trim() !== expected) throw new Error('Packaged sidecar version does not match apps/cli.');
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
   }
 }
 
-const tauriConf = JSON.parse(fs.readFileSync(path.join(tauriDir, 'tauri.conf.json'), 'utf8'));
-if (tauriConf.bundle?.externalBin?.[0] !== 'binaries/bub') {
-  throw new Error('[smoke] tauri.conf.json must declare bundle.externalBin: ["binaries/bub"]');
-}
+for (const filename of [
+  'Cargo.toml', 'tauri.conf.json', 'capabilities/default.json', 'entitlements.plist',
+  'src/lib.rs', 'src/bridge_supervisor.rs', 'src/commands/auth.rs', 'src/commands/bridge.rs',
+]) requireFile(path.join(tauriDir, filename));
+const config = JSON.parse(fs.readFileSync(path.join(tauriDir, 'tauri.conf.json'), 'utf8'));
+if (config.bundle?.externalBin?.[0] !== 'binaries/bub') throw new Error('Desktop bundle must include binaries/bub.');
 
-const hostTriple = `${os.arch() === 'arm64' ? 'aarch64' : 'x86_64'}-apple-darwin`;
-const sidecarPath = path.join(tauriDir, 'binaries', `bub-${hostTriple}`);
-if (!fs.existsSync(sidecarPath)) {
-  throw new Error(`[smoke] Sidecar binary not found at ${sidecarPath}. Run pnpm --filter @bubai/desktop build:sidecar first.`);
-}
+const triple = universal ? 'universal-apple-darwin' : `${os.arch() === 'arm64' ? 'aarch64' : 'x86_64'}-apple-darwin`;
+checkSidecar(path.join(tauriDir, 'binaries', `bub-${triple}`));
+console.log(`[smoke] Sidecar ${triple}: CLI help/version${universal ? ' and both architectures' : ''} verified.`);
 
-const helpOut = execFileSync(sidecarPath, ['--help'], { encoding: 'utf8', timeout: 10_000 });
-if (!helpOut.toLowerCase().includes('bub')) {
-  throw new Error(`[smoke] Unexpected sidecar --help output: ${helpOut.slice(0, 200)}`);
+if (!bundleDir) {
+  console.log('[smoke] No --bundle-dir supplied; application signing/notarization was not checked.');
+} else {
+  const app = path.join(bundleDir, 'macos', `${config.productName}.app`);
+  const plist = path.join(app, 'Contents/Info.plist');
+  requireFile(plist);
+  const executable = run('plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', plist]).trim();
+  if (!executable || path.basename(executable) !== executable) throw new Error('Invalid bundle executable.');
+  const main = path.join(app, 'Contents/MacOS', executable);
+  requireFile(main);
+  checkArchitectures(main);
+  checkSidecar(path.join(app, 'Contents/MacOS/bub'));
+  run('codesign', ['--verify', '--deep', '--strict', app]);
+  console.log('[smoke] Application structure, packaged sidecar and code signature verified.');
+  if (release) {
+    // codesign writes metadata to stderr; the filename remains a positional argument.
+    const metadata = run('sh', ['-c', 'exec codesign -d --verbose=4 "$1" 2>&1', 'codesign-metadata', app]);
+    if (!metadata.includes('Authority=Developer ID Application:') || !/TeamIdentifier=[A-Z0-9]+/.test(metadata)) {
+      throw new Error('Release app must be signed with Developer ID Application.');
+    }
+    run('spctl', ['--assess', '--type', 'execute', '--verbose=2', app]);
+    run('xcrun', ['stapler', 'validate', app]);
+    const dmgs = fs.readdirSync(path.join(bundleDir, 'dmg')).filter(name => name.endsWith('.dmg'));
+    if (dmgs.length !== 1) throw new Error('Expected exactly one Universal DMG.');
+    run('hdiutil', ['verify', path.join(bundleDir, 'dmg', dmgs[0])], { timeout: 60_000 });
+    const archive = path.join(bundleDir, 'macos', `${config.productName}.app.tar.gz`);
+    requireFile(archive);
+    const signature = fs.readFileSync(archive + '.sig', 'utf8').trim();
+    if (!signature) throw new Error('Updater signature is empty.');
+    const manifest = JSON.parse(fs.readFileSync(path.join(bundleDir, 'latest.json'), 'utf8'));
+    if (manifest.version !== config.version) throw new Error('Updater manifest version differs from app version.');
+    for (const target of ['darwin-aarch64', 'darwin-x86_64']) {
+      const asset = manifest.platforms?.[target];
+      if (asset?.signature !== signature || !asset.url?.endsWith(`/${encodeURIComponent(path.basename(archive))}`)) {
+        throw new Error(`Updater manifest is missing the signed Universal archive for ${target}.`);
+      }
+    }
+    console.log('[smoke] Developer ID, Gatekeeper, notarization, DMG and signed update manifest verified.');
+  }
 }
-
-console.log(`[smoke] OK: Desktop scaffold verified and sidecar ${path.basename(sidecarPath)} responds cleanly.`);

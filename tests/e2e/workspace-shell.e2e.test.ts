@@ -206,15 +206,18 @@ describe('Workspace shell', () => {
         const rail = rect('${dock}'), list = rect('${sidebar}'), conversation = rect('[data-message-scroller]');
         const messages = rect('${dock} ${button('Messages')}'), agents = rect('${dock} ${button('Agents')}');
         const picker = rect('${workspace}'), account = rect('${profile}');
+        const find = rect('${search}'), bell = rect('header ${activity}');
         return {
           columns: rail && list && conversation && rail.width > 0 && rail.width < list.width &&
             rail.right <= list.left + 1 && list.right <= conversation.left + 1,
           order: messages && agents && picker && account && picker.bottom <= messages.top + 16 &&
             messages.bottom <= agents.top + 1 && agents.bottom < account.top,
-          activityInSidebar: Boolean(document.querySelector('${sidebar} ${activity}')),
+          activityInHeaderTopRight: Boolean(bell && find && bell.left > find.right && !document.querySelector('${sidebar} ${activity}')),
+          emptySectionsHidden: !document.querySelector('${sidebar} [data-sidebar-section="solo"]') &&
+            !document.querySelector('${sidebar} [data-sidebar-section="starred"]'),
         };
       })()`);
-      assert.deepEqual(layout, { columns: true, order: true, activityInSidebar: true });
+      assert.deepEqual(layout, { columns: true, order: true, activityInHeaderTopRight: true, emptySectionsHidden: true });
       await assertActiveTab(tab, 'Messages');
       const actionVisible = await tab.eval(`(() => {
         const el = document.querySelector('button[aria-label="New options"]');
@@ -230,27 +233,22 @@ describe('Workspace shell', () => {
       await tab.clickElement(profile);
       await visible(tab, '[data-profile-menu]');
       await escape(tab);
-      await tab.clickElement(`${sidebar} ${activity}`);
+      await tab.clickElement(`header ${activity}`);
       await visible(tab, '[data-activity-panel]');
       assert.equal(await tab.eval(`document.querySelector('${sidebar} [data-channel-id] [aria-current="page"]')`), null);
       const backLeftBefore = await tab.eval<number>(`document.querySelector('${button('Go back')}').getBoundingClientRect().left`);
-      const alignment = await tab.eval<{ activityIconLeft: number; sectionChevronLeft: number; channelIconLeft: number; activityTextLeft: number; sectionTextLeft: number; channelTextLeft: number }>(`(() => {
-        const act = document.querySelector('${sidebar} ${activity}');
+      const alignment = await tab.eval<{ sectionChevronLeft: number; channelIconLeft: number; sectionTextLeft: number; channelTextLeft: number }>(`(() => {
         const sec = document.querySelector('${sidebar} [data-sidebar-section="channels"] .navigation-section-heading button');
         const ch = document.querySelector('${sidebar} ${channel('quiet')} button');
         return {
-          activityIconLeft: Math.round(act.querySelector('svg').getBoundingClientRect().left),
           sectionChevronLeft: Math.round(sec.querySelector('span').getBoundingClientRect().left),
           channelIconLeft: Math.round(ch.querySelector('svg').getBoundingClientRect().left),
-          activityTextLeft: Math.round(act.querySelector('.navigation-item-label').getBoundingClientRect().left),
           sectionTextLeft: Math.round(sec.querySelector('span:last-child').getBoundingClientRect().left),
           channelTextLeft: Math.round(ch.querySelector('.navigation-item-label').getBoundingClientRect().left),
         };
       })()`);
-      assert.ok(Math.abs(alignment.activityIconLeft - alignment.sectionChevronLeft) <= 1, `Leading icon misaligned: ${JSON.stringify(alignment)}`);
-      assert.ok(Math.abs(alignment.activityIconLeft - alignment.channelIconLeft) <= 1, `Channel icon misaligned: ${JSON.stringify(alignment)}`);
-      assert.ok(Math.abs(alignment.activityTextLeft - alignment.sectionTextLeft) <= 1, `Section text misaligned: ${JSON.stringify(alignment)}`);
-      assert.ok(Math.abs(alignment.activityTextLeft - alignment.channelTextLeft) <= 1, `Channel text misaligned: ${JSON.stringify(alignment)}`);
+      assert.ok(Math.abs(alignment.sectionChevronLeft - alignment.channelIconLeft) <= 1, `Channel icon misaligned: ${JSON.stringify(alignment)}`);
+      assert.ok(Math.abs(alignment.sectionTextLeft - alignment.channelTextLeft) <= 1, `Channel text misaligned: ${JSON.stringify(alignment)}`);
       await tab.clickElement(`${dock} ${button('Agents')}`);
       await assertActiveTab(tab, 'Agents');
       const backLeftOnAgents = await tab.eval<number>(`document.querySelector('${button('Go back')}').getBoundingClientRect().left`);

@@ -19,9 +19,37 @@
   align-items: center;
   padding: var(--space-1) var(--space-2);
 }
-.titleBar::after { content: ''; }
 .history { display: flex; align-items: center; justify-self: start; }
 .history button { width: 32px; height: 32px; }
+.titleBarActions {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 4px;
+}
+.activityButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-chrome-subtle, var(--text-subtle));
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.activityButton:hover {
+  background: var(--affordance-backdrop-hover);
+  color: var(--text-standard);
+}
+.activityButton[data-selected="true"] {
+  background: var(--surface-sidebar-selected);
+  color: var(--text-sidebar-selected);
+}
 .titleBar[data-tauri-drag-region] { user-select: none; }
 .titleBar[data-tauri-drag-region] .history { padding-left: 80px; }
 
@@ -146,8 +174,7 @@
 }
 
 @media (max-width: 650px) {
-  .titleBar { grid-template-columns: max-content minmax(0, 1fr); padding-inline-end: 32px; }
-  .titleBar::after { display: none; }
+  .titleBar { grid-template-columns: max-content minmax(0, 1fr) max-content; gap: var(--space-2); padding-inline-end: var(--space-2); }
   .navigation {
     position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 7;
     width: min(220px, 100%); background: var(--surface-panel);

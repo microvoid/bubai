@@ -1970,6 +1970,7 @@ function Workspace() {
     { key: 'dms', title: 'Direct Messages' },
   ];
   const sectionRows = new Map(conversationSections.map(section => [section.key, [] as Channel[]]));
+  const sectionTotalCount = new Map(conversationSections.map(section => [section.key, 0]));
   const archivedChannels = channels.filter(ch => ch.kind !== 'dm' && ch.archived).sort(byCreatedDesc);
   for (const ch of channels) {
     if (ch.archived) continue;
@@ -1978,14 +1979,22 @@ function Workspace() {
     else if (ch.groupId && sectionRows.has('group:' + ch.groupId)) key = 'group:' + ch.groupId;
     else if (ch.soloAgentId) key = ch.soloWorkspaceId && sectionRows.has('solo-workspace:' + ch.soloWorkspaceId)
       ? 'solo-workspace:' + ch.soloWorkspaceId : 'solo';
+    sectionTotalCount.set(key, (sectionTotalCount.get(key) ?? 0) + 1);
     if (!sectionView.unreads.includes(key) || hasSidebarUnread(ch) || (page === 'messages' && ch.id === activeChannelId)) {
       sectionRows.get(key)?.push(ch);
     }
   }
   for (const rows of sectionRows.values()) rows.sort(byCreatedDesc);
-  const sidebarOrder = conversationSections.flatMap(({ key }) => sectionView.collapsed.includes(key) ? [] : sectionRows.get(key) ?? []);
   const selfDmKey = ['u:' + currentUserId, 'u:' + currentUserId].join('|');
   const selfDm = channels.find(ch => ch.kind === 'dm' && ch.dmKey === selfDmKey);
+  const visibleConversationSections = conversationSections.filter(({ key }) => {
+    if (key.startsWith('group:') || key.startsWith('solo-workspace:')) return true;
+    const total = sectionTotalCount.get(key) ?? 0;
+    if (key === 'channels') return total > 0 || archivedChannels.length > 0;
+    if (key === 'dms') return total > 0 || (!selfDm && Boolean(currentUserId));
+    return total > 0;
+  });
+  const sidebarOrder = visibleConversationSections.flatMap(({ key }) => sectionView.collapsed.includes(key) ? [] : sectionRows.get(key) ?? []);
   const displayChannel = useCallback((channel: Channel) => {
     if (channel.kind !== 'dm') return channel;
     if (channel.dmKey === selfDmKey) return { ...channel, topic: 'Notes to self' };
@@ -3184,6 +3193,23 @@ function Workspace() {
             else void handleOpenDm(participant);
           }}
         />
+        <div className={workspaceStyles.titleBarActions}>
+          <button
+            type="button"
+            className={workspaceStyles.activityButton}
+            data-activity-nav="true"
+            data-selected={showActivityPanel ? 'true' : undefined}
+            aria-label="Activity"
+            aria-current={showActivityPanel ? 'page' : undefined}
+            title="Activity"
+            onClick={() => openPage('activity')}
+          >
+            <BellIcon size={16} />
+            {unreadActivity.totalUnread > 0 ? (
+              <CountBadge count={unreadActivity.totalUnread} label={`${unreadActivity.totalUnread} unread items`} />
+            ) : null}
+          </button>
+        </div>
       </header>
       <div className={workspaceStyles.workspace}>
         <nav aria-label="Apps dock" className={workspaceStyles.dock}>
@@ -3221,14 +3247,10 @@ function Workspace() {
             {page !== 'agents' && <div className={workspaceStyles.navigation} id="workspace-navigation" hidden={!navigationVisible}>
             <ResizableSidebar scope={outboxScope}>
               <SidebarFrame label="Workspace navigation"
-                header={<nav aria-label="Pages"><NavigationItem data-activity-nav="true" label="Activity"
-                  selected={showActivityPanel} icon={<BellIcon size={16} />}
-                  trailing={unreadActivity.totalUnread > 0 ? <CountBadge count={unreadActivity.totalUnread} label={`${unreadActivity.totalUnread} unread items`} /> : null}
-                  onClick={() => openPage('activity')} /></nav>}
                 footer={<SidebarNewOptions onNewChat={() => openSoloChat()} onNewChannel={() => openChannelCreator('channels')}
                   onNewDm={() => setNewConversation('dm')} onNewWorkspace={() => setNewConversation('workspace')} />}>
                 {reconnecting && <div role="status" className={workspaceStyles.connection}>Reconnecting…</div>}
-                {conversationSections.map(({ key, title }) => {
+                {visibleConversationSections.map(({ key, title }) => {
                   const group = key.startsWith('group:') ? sidebarGroups.find(g => 'group:' + g.id === key) : undefined;
                   const soloSpace = key.startsWith('solo-workspace:') ? key.slice('solo-workspace:'.length) : undefined;
                   const solo = key === 'solo' || !!soloSpace;
@@ -3282,7 +3304,7 @@ function Workspace() {
                   }
                 }} />
               {page === 'solo-draft' ? null : page === 'agents' ? (
-                <AgentsPage agents={activeAgents} archived={archivedAgents} selected={selectedAgentProfileId} onSelect={openAgentProfile} />
+                <AgentsPage agents={activeAgents} archived={archivedAgents} selected={selectedAgentProfileId} onSelect={openAgentProfile} onOpenDm={(agent) => void handleOpenDm(agent)} />
               ) : showActivityPanel ? (
                 <main className={workspaceStyles.conversation}>
                   <ActivityPanel items={activityFeed.items} totalUnread={unreadActivity.totalUnread} loading={activityFeed.loading} failed={activityFeed.failed}
@@ -3654,6 +3676,22 @@ function Workspace() {
                       }}
                       onOpenChannel={openChannel}
                       onOpenTerminal={openTerminalSession}
+                      onAgentUpdated={(updated) => {
+                        setParticipants((prev) =>
+                          prev.map((p) =>
+                            p.id === updated.id
+                              ? {
+                                  ...p,
+                                  name: updated.name,
+                                  description: updated.description,
+                                  avatarUrl: updated.avatarUrl || undefined,
+                                  archived: updated.archived,
+                                  status: updated.status,
+                                }
+                              : p,
+                          ),
+                        );
+                      }}
                       onChannelMembersChanged={(channelId) => {
                         if (channelRef.current === channelId) {
                           setMembersRevision((revision) => revision + 1);

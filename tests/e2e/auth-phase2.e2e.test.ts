@@ -7,13 +7,14 @@ import fs, { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, it } from 'bun:test';
+import { resolveServerCommand } from '../helpers/spawn-server';
 
 const SERVER_PORT = Number(process.env.E2E_AUTH_SERVER_PORT || freePort());
 const WEB_PORT = Number(process.env.E2E_AUTH_WEB_PORT || freePort());
 const CDP_PORT = Number(process.env.E2E_AUTH_CDP_PORT || freePort());
 const SERVER_URL = `http://127.0.0.1:${SERVER_PORT}`;
 const WEB_URL = `http://127.0.0.1:${WEB_PORT}`;
-const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
+const SERVER_CMD = resolveServerCommand();
 const WEB_DIR = path.resolve(import.meta.dir, '../../apps/web');
 const ARTIFACTS_DIR = path.resolve(import.meta.dir, 'artifacts/auth-phase2');
 
@@ -201,8 +202,8 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     serverLogPath = path.join(tempDir, 'server.log');
     const log = fs.openSync(serverLogPath, 'w');
     serverProc = spawn(
-      process.execPath,
-      [SERVER_ENTRY],
+      SERVER_CMD.command,
+      SERVER_CMD.args,
       {
         cwd: tempDir,
         env: {

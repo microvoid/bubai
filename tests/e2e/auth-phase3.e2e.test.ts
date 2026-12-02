@@ -7,12 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { BubaiClient } from '../../packages/chat-client/src/client';
+import { resolveServerCommand } from '../helpers/spawn-server';
 
 const reservation = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
 const PORT = reservation.port;
 reservation.stop();
 const BASE_URL = `http://127.0.0.1:${PORT}`;
-const SERVER_ENTRY = path.resolve(import.meta.dirname, '../../apps/server/src/main.ts');
+const SERVER_CMD = resolveServerCommand();
 const CLI_ENTRY = path.resolve(import.meta.dirname, '../../apps/cli/src/index.ts');
 const BUZZ_SEND_SCRIPT = path.resolve(import.meta.dirname, '../../scripts/buzz-send.mjs');
 const AUTH_SECRET = 'e2e-phase3-secret-0123456789abcdef0123456789';
@@ -93,7 +94,7 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     // Note: BUZZ_BOT_TOKEN is intentionally EMPTY while BUBAI_AUTH_REQUIRED=true
     // to verify that local-dev bypass is closed and bot_ API keys are enforced.
     serverMailPath = path.join(tempDir, 'account-mail.log');
-    serverProc = spawn('sh', ['-c', 'exec bun "$1" > "$2"', 'test-server', SERVER_ENTRY, serverMailPath], {
+    serverProc = spawn('sh', ['-c', 'exec "$1" "$2" > "$3"', 'test-server', SERVER_CMD.command, SERVER_CMD.args[0]!, serverMailPath], {
       cwd: tempDir,
       env: {
         ...process.env,

@@ -6,8 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { BubaiClient } from '../../packages/chat-client/src/index.ts';
 import { startBotmuxBridge } from '../../packages/bot-adapters/src/botmux/index.ts';
+import { resolveServerCommand } from '../helpers/spawn-server';
 
-const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
+const SERVER_CMD = resolveServerCommand();
 const CLI_ENTRY = path.resolve(import.meta.dir, '../../apps/cli/src/index.ts');
 
 async function waitForHttp(url: string, timeoutMs = 20_000): Promise<void> {
@@ -191,7 +192,7 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
 
     // Real BubAI server with STRICT AUTH enabled and BOTMUX_DISABLED=true
     serverMailPath = path.join(tmpDataDir, 'account-mail.log');
-    serverProc = spawn('sh', ['-c', 'exec bun "$1" > "$2"', 'test-server', SERVER_ENTRY, serverMailPath], {
+    serverProc = spawn('sh', ['-c', 'exec "$1" "$2" > "$3"', 'test-server', SERVER_CMD.command, SERVER_CMD.args[0]!, serverMailPath], {
       cwd: tmpDataDir,
       env: {
         ...process.env,

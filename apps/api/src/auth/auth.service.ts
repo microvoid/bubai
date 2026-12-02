@@ -1,0 +1,216 @@
+import type { IncomingHttpHeaders } from 'node:http';
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  botCredentials,
+  createAuth,
+  resolveDisplayName,
+  type Auth,
+} from '@bubai/auth';
+import type { ChatDb } from '@buzz-botmux/db';
+import { DRIZZLE_DB } from '../common/constants/injection-tokens.js';
+import { AppConfigService } from '../config/app-config.service.js';
+import type { AuthRequestContext } from '../common/decorators/current-user.decorator.js';
+import { AccountEmailService } from './account-email.service.js';
+
+export type BotAuthResult = NonNullable<AuthRequestContext['botAuth']>;
+
+export interface ResolvedAuthSession {
+  userId: string;
+  organizationId: string | null;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    image?: string | null;
+  };
+}
+
+export interface RequestIdentity {
+  authenticated: boolean;
+  userId: string;
+  organizationId: string | null;
+  user: ResolvedAuthSession['user'] | null;
+}
+
+export interface BotVerificationResult {
+  ok: boolean;
+  botUserId?: string;
+  method?: 'bot-key' | 'bot-server-key' | 'static-token' | 'local-dev';
+}
+
+@Injectable()
+export class AuthService {
+  private readonly authInstance: Auth;
+  private readonly trustedOriginList: string[];
+  private readonly trustedOriginSet: Set<string>;
+
+  constructor(
+    @Inject(DRIZZLE_DB) db: ChatDb,
+    private readonly config: AppConfigService,
+    private readonly accountEmail: AccountEmailService,
+  ) {
+    this.trustedOriginList = this.computeTrustedOrigins();
+    this.trustedOriginSet = new Set(this.trustedOriginList);
+
+    this.authInstance = createAuth({
+      database: db,
+      secret: this.config.betterAuthSecret,
+      baseURL: this.config.betterAuthBaseUrl,
+      trustedOrigins: this.trustedOriginList,
+      emailAndPassword: this.config.emailPasswordEnabled,
+      sendAccountLink: (kind, email, url) => this.accountEmail.sendAccountLink(kind, email, url),
+      sendVerificationOTP: (params) => this.accountEmail.sendVerificationOtp(params),
+    });
+  }
+
+  get auth(): Auth {
+    return this.authInstance;
+  }
+
+  get trustedOrigins(): string[] {
+    return this.trustedOriginList;
+  }
+
+  isOriginTrusted(origin?: string | null): boolean {
+    return Boolean(origin && this.trustedOriginSet.has(origin));
+  }
+
+  resolveDisplayName(name?: string | null, email?: string | null): string {
+    return resolveDisplayName(name, email);
+  }
+
+  toWebHeaders(rawHeaders: IncomingHttpHeaders | Headers): Headers {
+    if (rawHeaders instanceof Headers) {
+      return new Headers(rawHeaders);
+    }
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(rawHeaders)) {
+      if (value === undefined) continue;
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          headers.append(key, item);
+        }
+      } else {
+        headers.set(key, value);
+      }
+    }
+    return headers;
+  }
+
+  buildSessionHeaders(rawHeaders: IncomingHttpHeaders | Headers, queryToken?: string | null): Headers {
+    const headers = this.toWebHeaders(rawHeaders);
+    if (queryToken && !headers.get('authorization')) {
+      headers.set('authorization', `Bearer ${queryToken.trim()}`);
+    }
+    return headers;
+  }
+
+  async resolveAuthSession(rawHeaders: IncomingHttpHeaders | Headers): Promise<ResolvedAuthSession | null> {
+    try {
+      const headers = this.toWebHeaders(rawHeaders);
+      const result = await this.authInstance.api.getSession({ headers });
+      if (!result?.user?.id || !result.session) return null;
+      const activeOrgId =
+        'activeOrganizationId' in result.session &&
+        typeof result.session.activeOrganizationId === 'string' &&
+        result.session.activeOrganizationId.trim()
+          ? result.session.activeOrganizationId.trim()
+          : null;
+      return {
+        userId: result.user.id,
+        organizationId: activeOrgId,
+        user: {
+          id: result.user.id,
+          name: resolveDisplayName(result.user.name, result.user.email),
+          email: result.user.email,
+          image: result.user.image ?? null,
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async resolveRequestIdentity(
+    rawHeaders: IncomingHttpHeaders | Headers,
+    fallbackUserId?: string | null,
+  ): Promise<RequestIdentity | null> {
+    const session = await this.resolveAuthSession(rawHeaders);
+    if (session) {
+      return {
+        authenticated: true,
+        userId: session.userId,
+        organizationId: session.organizationId,
+        user: session.user,
+      };
+    }
+
+    if (this.config.authRequired) {
+      return null;
+    }
+
+    return {
+      authenticated: false,
+      userId: fallbackUserId?.trim() || 'u-owner',
+      organizationId: null,
+      user: null,
+    };
+  }
+
+  async verifyBotRequest(
+    rawHeaders: IncomingHttpHeaders | Headers,
+    queryToken?: string | null,
+  ): Promise<BotVerificationResult> {
+    const headers = this.toWebHeaders(rawHeaders);
+    const authHeader = headers.get('authorization') || '';
+    const bearer = authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : (queryToken?.trim() || '');
+
+    if (bearer.startsWith('bot-server_')) {
+      const creds = botCredentials(this.authInstance.api, 'bot-server');
+      const verified = await creds.verifyBotKey(bearer);
+      if (!verified) return { ok: false };
+      return { ok: true, botUserId: verified.userId, method: 'bot-server-key' };
+    }
+
+    if (bearer.startsWith('bot_')) {
+      const creds = botCredentials(this.authInstance.api, 'bot');
+      const verified = await creds.verifyBotKey(bearer);
+      if (!verified) return { ok: false };
+      return { ok: true, botUserId: verified.userId, method: 'bot-key' };
+    }
+
+    const staticToken = this.config.buzzBotToken;
+    if (staticToken) {
+      if (bearer !== staticToken) return { ok: false };
+      return { ok: true, method: 'static-token' };
+    }
+
+    if (this.config.authRequired) {
+      return { ok: false };
+    }
+
+    return { ok: true, method: 'local-dev' };
+  }
+
+  private computeTrustedOrigins(): string[] {
+    const port = this.config.port;
+    return [
+      ...new Set([
+        this.config.betterAuthBaseUrl,
+        `http://localhost:${port}`,
+        `http://127.0.0.1:${port}`,
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+        'http://localhost:1420',
+        'http://127.0.0.1:1420',
+        'tauri://localhost',
+        'https://tauri.localhost',
+        'http://localhost:8081',
+        'http://127.0.0.1:8081',
+        ...this.config.betterAuthTrustedOriginsEnv,
+      ]),
+    ];
+  }
+}

@@ -1,0 +1,23 @@
+export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const REPLY_MODES = [
+  'follow_source',
+  'always_thread',
+  'always_channel',
+  'thread_with_channel_link',
+] as const;
+
+export type ReplyMode = (typeof REPLY_MODES)[number];
+
+export const BOT_TURN_TERMINAL_STATUSES = [
+  'completed',
+  'failed',
+  'interrupted',
+  'timeout',
+  'dispatch_failed',
+] as const;
+
+export const BOTMUX_TRIGGER_SUMMARY_PREFIX = 'triggerId: ';
+export const THREAD_REPLY_PREVIEW_LIMIT = 5;
+export const BOTMUX_RESULT_POLL_MS = 2000;
+export const BOTMUX_RESULT_GRACE_MS = 10_000;

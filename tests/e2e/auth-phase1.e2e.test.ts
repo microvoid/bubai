@@ -5,13 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { botCredentials } from '@bubai/auth';
+import { botCredentials, createAuth } from '@bubai/auth';
 import { openChatDatabase } from '@buzz-botmux/db';
-import { createServerAuth } from '../../apps/server/src/auth';
+import { resolveServerCommand } from '../helpers/spawn-server';
 
 const PORT = 4199;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
-const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
+const SERVER_CMD = resolveServerCommand();
 const BOT_TOKEN = 'legacy-e2e-bot-token';
 const AUTH_SECRET = 'e2e-phase1-secret-0123456789abcdef0123456789';
 
@@ -76,7 +76,7 @@ describe('Phase 1 Auth & Tenant Isolation E2E (isolated server with BUBAI_AUTH_R
   before(async () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-auth-e2e-'));
     serverMailPath = path.join(tempDir, 'account-mail.log');
-    serverProc = spawn('sh', ['-c', 'exec bun "$1" > "$2"', 'test-server', SERVER_ENTRY, serverMailPath], {
+    serverProc = spawn('sh', ['-c', 'exec "$1" "$2" > "$3"', 'test-server', SERVER_CMD.command, SERVER_CMD.args[0]!, serverMailPath], {
       cwd: tempDir,
       env: {
         ...process.env,

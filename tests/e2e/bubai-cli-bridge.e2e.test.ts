@@ -5,8 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { type TriggerRequest, validateTriggerRequest } from '../../packages/bot-adapters/src/botmux/client/index.ts';
 import { BubaiClient, type ChatMessage, type MessageAttachment } from '../../packages/chat-client/src/index.ts';
+import { resolveServerCommand } from '../helpers/spawn-server';
 
-const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
+const SERVER_CMD = resolveServerCommand();
 const CLI_ENTRY = path.resolve(import.meta.dir, '../../apps/cli/src/index.ts');
 const BOT_ID = 'e2e_botmux_agent_1';
 const ANTIGRAVITY_BOT_ID = 'e2e_antigravity_agent';
@@ -309,7 +310,7 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
     fakeBotmuxUrl = `http://127.0.0.1:${fakeBotmux.port}`;
 
     // 2. Start real BubAI Server with BOTMUX_DISABLED=true (zero direct Botmux coupling!)
-    serverProc = spawn(process.execPath, [SERVER_ENTRY], {
+    serverProc = spawn(SERVER_CMD.command, SERVER_CMD.args, {
       cwd: tmpDataDir,
       env: {
         ...process.env,

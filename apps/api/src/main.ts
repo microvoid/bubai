@@ -1,0 +1,143 @@
+import 'reflect-metadata';
+import fs from 'node:fs';
+import path from 'node:path';
+import compression from 'compression';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { AppModule } from './app.module.js';
+import { AuthService } from './auth/auth.service.js';
+import { DATABASE_DRIVER, UPLOAD_STORAGE } from './common/constants/injection-tokens.js';
+import { AppConfigService } from './config/app-config.service.js';
+import { SwaggerBootstrap } from './openapi/swagger.bootstrap.js';
+import { WsUpgradeDispatcher } from './realtime/ws-upgrade.dispatcher.js';
+import type { UploadStorage } from './storage/upload-storage.interface.js';
+
+class ServerBootstrap {
+  async run(): Promise<void> {
+    const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+      bodyParser: false,
+      logger: ['error', 'warn'],
+    });
+
+    const config = app.get(AppConfigService);
+    const authService = app.get(AuthService);
+    const dbDriver = app.get<string>(DATABASE_DRIVER);
+    const uploadStorage = app.get<UploadStorage>(UPLOAD_STORAGE);
+
+    this.configureHttpMiddleware(app, config, authService);
+
+    if (config.openApiEnabled) {
+      await SwaggerBootstrap.setup(app);
+    }
+
+    if (config.staticDir) {
+      this.configureStaticFrontend(app, config.staticDir);
+    }
+
+    app.enableShutdownHooks();
+    app.get(WsUpgradeDispatcher).attach(app.getHttpServer());
+
+    await app.listen(config.port, config.bindHost || '0.0.0.0');
+    console.log(
+      `[Api] NestJS + Node.js server listening on http://${config.bindHost || '0.0.0.0'}:${config.port} (db=${dbDriver}, storage=${uploadStorage.driver}: ${uploadStorage.detail})`,
+    );
+    if (config.staticDir) {
+      console.log(`[Api] Serving static frontend from ${config.staticDir}`);
+    }
+  }
+
+  private configureHttpMiddleware(
+    app: NestExpressApplication,
+    _config: AppConfigService,
+    authService: AuthService,
+  ): void {
+    app.set('trust proxy', 1);
+    const expressApp = app.getHttpAdapter().getInstance();
+
+    // CORS with trusted origins whitelist
+    app.enableCors({
+      origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+        if (!origin) {
+          callback(null, false);
+          return;
+        }
+        callback(null, authService.isOriginTrusted(origin));
+      },
+      credentials: true,
+      allowedHeaders: ['Content-Type', 'Authorization'],
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    });
+
+    // Skip Express JSON/urlencoded body parsing for /api/auth/* so Better Auth reads the raw stream.
+    const jsonParser = express.json({ limit: '10mb' });
+    const urlencodedParser = express.urlencoded({ extended: true, limit: '10mb' });
+    expressApp.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.path.startsWith('/api/auth/')) {
+        next();
+        return;
+      }
+      jsonParser(req, res, (err?: unknown) => {
+        if (err) {
+          next(err);
+          return;
+        }
+        urlencodedParser(req, res, next);
+      });
+    });
+
+    // Gzip API responses >= 1KB excluding /api/uploads/*
+    expressApp.use(
+      compression({
+        threshold: 1024,
+        filter: (req: Request, res: Response) => {
+          if (!req.path.startsWith('/api/') || req.path.startsWith('/api/uploads/')) {
+            return false;
+          }
+          return compression.filter(req, res);
+        },
+      }),
+    );
+  }
+
+  private configureStaticFrontend(app: NestExpressApplication, staticDir: string): void {
+    const expressApp = app.getHttpAdapter().getInstance();
+    expressApp.use(
+      express.static(staticDir, {
+        index: 'index.html',
+        setHeaders: (res: Response, filePath: string) => {
+          const rel = path.relative(staticDir, filePath);
+          if (rel.startsWith(`assets${path.sep}`) || rel.startsWith('assets/')) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      }),
+    );
+
+    const indexFile = path.join(staticDir, 'index.html');
+    expressApp.use((req: Request, res: Response, next: NextFunction) => {
+      if (
+        req.method !== 'GET' ||
+        req.path.startsWith('/api/') ||
+        req.path === '/healthz' ||
+        req.path === '/health' ||
+        req.path === '/ws' ||
+        req.path === '/ws/bot'
+      ) {
+        next();
+        return;
+      }
+      if (fs.existsSync(indexFile)) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.sendFile(indexFile);
+        return;
+      }
+      next();
+    });
+  }
+}
+
+void new ServerBootstrap().run().catch((err) => {
+  console.error('[Api] Fatal bootstrap error:', err);
+  process.exit(1);
+});

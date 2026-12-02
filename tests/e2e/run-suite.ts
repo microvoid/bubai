@@ -2,6 +2,7 @@ import { freePort, viteCommand } from './local-services';
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { resolveServerCommand } from '../helpers/spawn-server';
 import { BubaiClient } from '../../packages/chat-client/src';
 
 // Four browser suites use a shared, anonymous community with an agent and a message.
@@ -39,7 +40,8 @@ try {
     api = 'http://127.0.0.1:' + port;
     const webPort = freePort();
     web = 'http://127.0.0.1:' + webPort;
-    await start('server', api + '/healthz', [process.execPath, join(root, 'apps/server/src/main.ts')], directory, {
+    const serverCmd = resolveServerCommand();
+    await start('server', api + '/healthz', [serverCmd.command, ...serverCmd.args], directory, {
       PORT: String(port), BUBAI_BIND_HOST: '127.0.0.1', DATABASE_URL: '', UPLOAD_DIR: join(directory, 'uploads'),
       S3_BUCKET: '', BOTMUX_DISABLED: 'true', BUZZ_BOT_TOKEN: '', BUBAI_AUTH_REQUIRED: 'false',
       BUBAI_ALLOW_LOCAL_WEBHOOKS: 'true', BETTER_AUTH_URL: api, BETTER_AUTH_TRUSTED_ORIGINS: web,

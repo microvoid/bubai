@@ -1,3 +1,4 @@
+import { resolveServerCommand } from '../helpers/spawn-server';
 import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -83,7 +84,8 @@ for (const cli of ['codex', 'claude', 'grok']) {
       BUBAI_CONFIG_DIR: dir,
       BOTMUX_ENDPOINT: 'http://127.0.0.1:1',
     };
-    const server = Bun.spawn([process.execPath, path.join(root, 'apps/server/src/main.ts')], {
+    const serverCmd = resolveServerCommand();
+    const server = Bun.spawn([serverCmd.command, ...serverCmd.args], {
       cwd: dir,
       env: {
         ...env,

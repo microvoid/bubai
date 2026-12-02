@@ -1,0 +1,49 @@
+import { Injectable } from '@nestjs/common';
+import type { channelReads } from '@buzz-botmux/db';
+import { REPLY_MODES, type ReplyMode } from '../../../common/constants/patterns.js';
+import type { ChannelRow } from '../../../common/events/domain-events.js';
+import { AppConfigService } from '../../../config/app-config.service.js';
+
+@Injectable()
+export class ChannelMapper {
+  constructor(private readonly config: AppConfigService) {}
+
+  parseReplyMode(value: unknown, fallback?: ReplyMode): ReplyMode {
+    const fb = fallback ?? this.config.defaultReplyMode;
+    return typeof value === 'string' && (REPLY_MODES as readonly string[]).includes(value)
+      ? (value as ReplyMode)
+      : fb;
+  }
+
+  toChannelInfo(ch: ChannelRow) {
+    return {
+      id: ch.id,
+      name: ch.soloTitle || ch.name,
+      topic: ch.topic,
+      kind: ch.kind as 'channel' | 'dm',
+      visibility: ch.visibility as 'public' | 'private',
+      ttlSeconds: ch.ttlSeconds ?? undefined,
+      expiresAt: ch.expiresAt?.getTime(),
+      replyMode: this.parseReplyMode(ch.replyMode),
+      archived: ch.archived,
+      createdByUserId: ch.createdByUserId || undefined,
+      dmKey: ch.dmKey || undefined,
+      organizationId: ch.organizationId || undefined,
+      soloAgentId: ch.soloAgentId || undefined,
+      soloWorkspaceId: ch.soloWorkspaceId || undefined,
+      createdAt: ch.createdAt.getTime(),
+    };
+  }
+
+  toChannelMetadata(ch: ChannelRow, read?: typeof channelReads.$inferSelect | null) {
+    return {
+      ...this.toChannelInfo(ch),
+      lastReadAt: read?.lastReadAt.getTime(),
+      muted: Boolean(read?.muted),
+      markedUnread: Boolean(read?.markedUnread),
+      starred: Boolean(read?.starred),
+      pinned: Boolean(read?.pinned),
+      groupId: read?.groupId || undefined,
+    };
+  }
+}

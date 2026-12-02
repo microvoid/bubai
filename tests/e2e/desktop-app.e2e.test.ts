@@ -7,8 +7,10 @@ import { after, before, describe, it } from 'node:test';
 import { registerTestUser } from './account-mailbox';
 import { freePort } from './local-services';
 
+import { resolveServerCommand } from '../helpers/spawn-server';
+
 const REPO_ROOT = path.resolve(import.meta.dir, '../..');
-const SERVER_ENTRY = path.join(REPO_ROOT, 'apps/server/src/main.ts');
+const SERVER_CMD = resolveServerCommand();
 const DESKTOP_TAURI_DIR = path.join(REPO_ROOT, 'apps/desktop/src-tauri');
 const AUTH_SECRET = 'e2e-desktop-secret-0123456789abcdef0123456789';
 
@@ -45,7 +47,7 @@ describe('BubAI Desktop (Tauri v2 · macOS) E2E', () => {
   before(async () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-desktop-e2e-'));
     mailLogPath = path.join(tempDir, 'account-mail.log');
-    serverProc = spawn('sh', ['-c', 'exec bun "$1" > "$2"', 'desktop-e2e-server', SERVER_ENTRY, mailLogPath], {
+    serverProc = spawn('sh', ['-c', 'exec "$1" "$2" > "$3"', 'desktop-e2e-server', SERVER_CMD.command, SERVER_CMD.args[0]!, mailLogPath], {
       cwd: tempDir,
       env: {
         ...process.env,

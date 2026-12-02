@@ -1,0 +1,66 @@
+import { Module } from '@nestjs/common';
+import { ChannelsModule } from '../channels/channels.module.js';
+import { HealthModule } from '../health/health.module.js';
+import { MessagesModule } from '../messages/messages.module.js';
+import { AgentDispatcherService } from './adapters/agent-dispatcher.service.js';
+import { BotGatewayAdapter } from './adapters/bot-gateway.adapter.js';
+import { BotmuxAgentAdapter } from './adapters/botmux-agent.adapter.js';
+import { WebhookAgentAdapter } from './adapters/webhook-agent.adapter.js';
+import { AgentsController } from './agents.controller.js';
+import { AgentDispatchListener } from './listeners/agent-dispatch.listener.js';
+import { AgentMapper } from './mappers/agent.mapper.js';
+import { AgentMentionPolicy } from './policies/agent-mention.policy.js';
+import { BotmuxTurnPollScheduler } from './schedulers/botmux-turn-poll.scheduler.js';
+import { AgentProvisionService } from './services/agent-provision.service.js';
+import { AgentSeedService } from './services/agent-seed.service.js';
+import { AgentsService } from './services/agents.service.js';
+import { AntigravityResultService } from './services/antigravity-result.service.js';
+import { BotmuxReconciliationService } from './services/botmux-reconciliation.service.js';
+import { ToolPermissionTurnsService } from './services/tool-permission-turns.service.js';
+import { TurnContextBuilderService } from './services/turn-context-builder.service.js';
+import { TurnDispatchService } from './services/turn-dispatch.service.js';
+import { TurnReactionsService } from './services/turn-reactions.service.js';
+import { TurnSettlementService } from './services/turn-settlement.service.js';
+import { TurnStateService } from './services/turn-state.service.js';
+
+@Module({
+  imports: [ChannelsModule, MessagesModule, HealthModule],
+  controllers: [AgentsController],
+  providers: [
+    WebhookAgentAdapter,
+    BotmuxAgentAdapter,
+    BotGatewayAdapter,
+    AgentDispatcherService,
+    AgentMentionPolicy,
+    AgentMapper,
+    TurnReactionsService,
+    ToolPermissionTurnsService,
+    AntigravityResultService,
+    TurnStateService,
+    TurnSettlementService,
+    BotmuxReconciliationService,
+    TurnContextBuilderService,
+    TurnDispatchService,
+    AgentSeedService,
+    AgentsService,
+    AgentProvisionService,
+    AgentDispatchListener,
+    BotmuxTurnPollScheduler,
+  ],
+  exports: [
+    WebhookAgentAdapter,
+    BotmuxAgentAdapter,
+    BotGatewayAdapter,
+    AgentDispatcherService,
+    AgentMentionPolicy,
+    AgentMapper,
+    TurnReactionsService,
+    ToolPermissionTurnsService,
+    TurnStateService,
+    TurnSettlementService,
+    TurnDispatchService,
+    AgentSeedService,
+    AgentsService,
+  ],
+})
+export class AgentsModule {}

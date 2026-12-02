@@ -1,5 +1,6 @@
 // Run with bun tests/e2e/direct-preset-live.ts <Botmux checkout> <new evidence directory>.
 // Requires the built Botmux/Bubai CLIs, Chrome and the actual provider CLIs on PATH.
+import { resolveServerCommand } from '../helpers/spawn-server';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -124,7 +125,8 @@ async function ready(url: string, proc: ReturnType<typeof Bun.spawn>) {
 }
 async function start() {
   const serverLog = path.join(scratch, 'server.log');
-  const server = Bun.spawn([process.execPath, path.join(root, 'apps/server/src/main.ts')], {
+  const serverCmd = resolveServerCommand();
+  const server = Bun.spawn([serverCmd.command, ...serverCmd.args], {
     cwd: scratch,
     env: {
       ...local,

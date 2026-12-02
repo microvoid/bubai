@@ -9,8 +9,9 @@ import {
   type BotTurnRequestedEvent,
   type ChatMessage,
 } from '../../packages/chat-client/src/index';
+import { resolveServerCommand } from '../helpers/spawn-server';
 
-const serverEntry = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
+const SERVER_CMD = resolveServerCommand();
 
 async function until<T>(read: () => T | undefined | Promise<T | undefined>, description: string, timeout = 15_000): Promise<T> {
   const deadline = Date.now() + timeout;
@@ -30,7 +31,7 @@ function findFreePort(): number {
 }
 
 function startServer(dataDir: string, port: number) {
-  return Bun.spawn([process.execPath, serverEntry], {
+  return Bun.spawn([SERVER_CMD.command, ...SERVER_CMD.args], {
     cwd: dataDir,
     env: {
       ...process.env,

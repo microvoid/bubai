@@ -1,0 +1,240 @@
+import path from 'node:path';
+import { Injectable } from '@nestjs/common';
+import { REPLY_MODES, type ReplyMode } from '../common/constants/patterns.js';
+import { EnvSchema, type AppEnvConfig } from './env.schema.js';
+
+export interface S3Config {
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  endpoint?: string;
+  region: string;
+  publicUrl: string;
+  prefix: string;
+}
+
+export interface EmailConfig {
+  accountId: string;
+  apiToken: string;
+  from: string;
+}
+
+@Injectable()
+export class AppConfigService {
+  private readonly env: AppEnvConfig;
+
+  constructor() {
+    this.env = EnvSchema.parse(process.env);
+  }
+
+  get nodeEnv(): string {
+    return this.env.NODE_ENV;
+  }
+
+  get isProduction(): boolean {
+    return this.env.NODE_ENV === 'production';
+  }
+
+  get port(): number {
+    return this.env.PORT;
+  }
+
+  get bindHost(): string | undefined {
+    return this.env.BUBAI_BIND_HOST?.trim() || undefined;
+  }
+
+  get instanceName(): string {
+    return this.env.BUBAI_INSTANCE_NAME?.trim() || 'Bubai';
+  }
+
+  get publicUrl(): string | undefined {
+    return this.env.PUBLIC_URL?.trim() || undefined;
+  }
+
+  get authRequired(): boolean {
+    return this.env.BUBAI_AUTH_REQUIRED !== 'false';
+  }
+
+  get emailPasswordEnabled(): boolean {
+    if (this.env.BUBAI_EMAIL_PASSWORD_ENABLED === undefined) {
+      return !this.isProduction;
+    }
+    return this.env.BUBAI_EMAIL_PASSWORD_ENABLED === 'true';
+  }
+
+  get betterAuthBaseUrl(): string {
+    return (
+      this.env.BETTER_AUTH_URL?.trim() ||
+      this.env.PUBLIC_URL?.trim() ||
+      `http://127.0.0.1:${this.port}`
+    ).replace(/\/+$/, '');
+  }
+
+  get betterAuthSecret(): string {
+    const explicit = this.env.BETTER_AUTH_SECRET?.trim() || '';
+    if (!explicit && this.isProduction) {
+      throw new Error('BETTER_AUTH_SECRET must be set in production');
+    }
+    return explicit || 'bubai-dev-better-auth-secret-change-in-production-0123456789';
+  }
+
+  get betterAuthTrustedOriginsEnv(): string[] {
+    return (this.env.BETTER_AUTH_TRUSTED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  get email(): EmailConfig {
+    return {
+      accountId: this.env.CLOUDFLARE_ACCOUNT_ID?.trim() || '',
+      apiToken: this.env.CLOUDFLARE_EMAIL_API_TOKEN?.trim() || '',
+      from: this.env.EMAIL_FROM?.trim() || '',
+    };
+  }
+
+  get databaseUrl(): string | undefined {
+    return this.env.DATABASE_URL?.trim() || undefined;
+  }
+
+  get dataDir(): string | undefined {
+    return this.env.DATA_DIR?.trim() || undefined;
+  }
+
+  get dbMetricsEnabled(): boolean {
+    return this.env.BUBAI_DB_METRICS === '1';
+  }
+
+  get botmuxDisabled(): boolean {
+    return this.env.BOTMUX_DISABLED === 'true';
+  }
+
+  get botmuxEndpoint(): string {
+    return this.env.BOTMUX_ENDPOINT || 'http://127.0.0.1:7891';
+  }
+
+  get botmuxToken(): string | undefined {
+    return this.env.BOTMUX_TOKEN?.trim() || undefined;
+  }
+
+  get buzzBotToken(): string | undefined {
+    return this.env.BUZZ_BOT_TOKEN?.trim() || undefined;
+  }
+
+  get buzzSendCliPath(): string {
+    return path.resolve(import.meta.dirname, '../../../../scripts/buzz-send.mjs');
+  }
+
+  get contextHistoryLimit(): number {
+    const raw = this.env.BUZZ_CONTEXT_LIMIT ?? 20;
+    return Math.min(Math.max(raw, 1), 50);
+  }
+
+  get threadAncestorHistoryLimit(): number {
+    const raw = this.env.BUZZ_THREAD_ANCESTOR_LIMIT ?? 5;
+    return Math.min(Math.max(raw, 0), 20);
+  }
+
+  get defaultReplyMode(): ReplyMode {
+    const raw = this.env.BUZZ_REPLY_MODE?.trim();
+    if (raw && (REPLY_MODES as readonly string[]).includes(raw)) {
+      return raw as ReplyMode;
+    }
+    return 'follow_source';
+  }
+
+  get botTurnTimeoutMs(): number {
+    const configured = this.env.BUBAI_BOT_TURN_TIMEOUT_MS;
+    if (configured && Number.isSafeInteger(configured) && configured > 0) {
+      return configured;
+    }
+    return 15 * 60_000;
+  }
+
+  get maxAgentMentionHopsRaw(): string | undefined {
+    return this.env.BUBAI_MAX_AGENT_MENTION_HOPS;
+  }
+
+  get turnReactionEnv(): {
+    BUBAI_TURN_REACTIONS?: string;
+    BUBAI_TURN_REACTION_WORKING_EMOJI?: string;
+    BUBAI_TURN_REACTION_DONE_EMOJI?: string;
+    BUBAI_TURN_REACTION_FAILED_EMOJI?: string;
+  } {
+    return {
+      BUBAI_TURN_REACTIONS: this.env.BUBAI_TURN_REACTIONS,
+      BUBAI_TURN_REACTION_WORKING_EMOJI: this.env.BUBAI_TURN_REACTION_WORKING_EMOJI,
+      BUBAI_TURN_REACTION_DONE_EMOJI: this.env.BUBAI_TURN_REACTION_DONE_EMOJI,
+      BUBAI_TURN_REACTION_FAILED_EMOJI: this.env.BUBAI_TURN_REACTION_FAILED_EMOJI,
+    };
+  }
+
+  get allowLocalWebhooks(): boolean {
+    return this.env.BUBAI_ALLOW_LOCAL_WEBHOOKS === 'true';
+  }
+
+  get staticDir(): string | null {
+    const raw = this.env.STATIC_DIR?.trim();
+    if (!raw) return null;
+    return path.resolve(raw);
+  }
+
+  get uploadDir(): string {
+    return path.resolve(this.env.UPLOAD_DIR?.trim() || path.join(process.cwd(), '.data/uploads'));
+  }
+
+  get s3(): S3Config | null {
+    const bucket = this.env.S3_BUCKET?.trim();
+    const accessKeyId = this.env.S3_ACCESS_KEY_ID?.trim();
+    const secretAccessKey = this.env.S3_SECRET_ACCESS_KEY?.trim();
+    if (!bucket || !accessKeyId || !secretAccessKey) return null;
+    return {
+      bucket,
+      accessKeyId,
+      secretAccessKey,
+      endpoint: this.env.S3_ENDPOINT?.trim() || undefined,
+      region: this.env.S3_REGION?.trim() || 'auto',
+      publicUrl: this.env.S3_PUBLIC_URL?.trim().replace(/\/+$/, '') || '',
+      prefix: (this.env.S3_PREFIX ?? 'uploads').trim().replace(/^\/+|\/+$/g, ''),
+    };
+  }
+
+  get openApiEnabled(): boolean {
+    if (this.env.BUBAI_OPENAPI_ENABLED !== undefined) {
+      return this.env.BUBAI_OPENAPI_ENABLED === 'true' || this.env.BUBAI_OPENAPI_ENABLED === '1';
+    }
+    return !this.isProduction;
+  }
+
+  get expoPushEndpoint(): string {
+    return this.env.EXPO_PUSH_ENDPOINT?.trim() || 'https://exp.host/--/api/v2/push/send';
+  }
+
+  get expoAccessToken(): string | undefined {
+    return this.env.EXPO_ACCESS_TOKEN?.trim() || undefined;
+  }
+
+  get asyncPushEnabled(): boolean {
+    return this.env.BUBAI_ASYNC_PUSH === '1';
+  }
+
+  get botmuxProxyTerminal(): boolean {
+    return this.env.BOTMUX_PROXY_TERMINAL !== 'false';
+  }
+
+  get isLocalBotmux(): boolean {
+    try {
+      const host = new URL(this.botmuxEndpoint).hostname.toLowerCase();
+      return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    } catch {
+      return false;
+    }
+  }
+
+  get maxAgentMentionHops(): number {
+    const raw = this.env.BUBAI_MAX_AGENT_MENTION_HOPS;
+    if (raw === undefined || raw.trim() === '') return 3;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 3;
+  }
+}

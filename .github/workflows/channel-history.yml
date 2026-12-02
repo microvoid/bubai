@@ -19,14 +19,15 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: npm install --global "$(node -p 'require("./package.json").packageManager')" bun@1.3.14
-      - run: pnpm --filter buzz-botmux --filter '@buzz-botmux/web...' --filter '@buzz-botmux/server...' install --frozen-lockfile
-      - run: pnpm --filter @bubai/better-auth-bot build
-      - run: pnpm --filter @bubai/auth build
-      - run: pnpm --filter @buzz-botmux/server typecheck
+      - run: pnpm --filter buzz-botmux --filter '@buzz-botmux/web...' --filter '@bubai/api...' install --frozen-lockfile
+      - run: pnpm --filter @bubai/api... build
+      - run: pnpm --filter @bubai/api lint
+      - run: pnpm --filter @bubai/api typecheck
+      - run: pnpm --filter @bubai/api test
       - run: pnpm --filter @buzz-botmux/web lint
       - run: node --test apps/web/scripts/lint-markdown-renderers.test.mjs
       - run: pnpm --filter @buzz-botmux/web typecheck
-      - run: bun test --timeout 30000 tests/unit/web-channel-history.test.ts tests/unit/timeline-reading.test.ts tests/unit/visible-read-queue.test.ts apps/server/src/visible-reads.test.ts
+      - run: bun test --timeout 30000 tests/unit/web-channel-history.test.ts tests/unit/timeline-reading.test.ts tests/unit/visible-read-queue.test.ts
       - run: pnpm run test:e2e:channel-history
       - run: bun test --timeout 30000 tests/e2e/desktop-image-attachments.e2e.test.ts tests/e2e/desktop-titlebar.e2e.test.ts tests/e2e/workspace-shell.e2e.test.ts tests/e2e/sidebar-scroll.e2e.test.ts
       - run: bun test --timeout 60000 tests/e2e/activity-count.e2e.test.ts

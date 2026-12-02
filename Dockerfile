@@ -14,26 +14,26 @@ COPY packages/bub-agent/package.json ./packages/bub-agent/
 COPY packages/bot-adapters/package.json ./packages/bot-adapters/
 COPY packages/chat-client/package.json ./packages/chat-client/
 COPY packages/design-tokens/package.json ./packages/design-tokens/
-COPY apps/server/package.json ./apps/server/
+COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 
-RUN pnpm install --filter @buzz-botmux/server... --filter @buzz-botmux/web... --frozen-lockfile
+RUN pnpm install --filter @bubai/api... --filter @buzz-botmux/web... --frozen-lockfile
 
 # Copy source code
 COPY packages ./packages
-COPY apps/server ./apps/server
+COPY apps/api ./apps/api
 COPY apps/web ./apps/web
 COPY scripts ./scripts
 
-RUN pnpm --filter @bubai/auth... run build
+RUN pnpm --filter @bubai/api... run build
 
 # Build web frontend (defaults to window.location.origin in production)
 ARG VITE_SERVER_URL=""
 ENV VITE_SERVER_URL=${VITE_SERVER_URL}
 RUN cd apps/web && ./node_modules/.bin/vite build
 
-# Runtime image
-FROM oven/bun:1.3-slim AS runner
+# Runtime image (pure Node.js 22 LTS)
+FROM node:22-bookworm-slim AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -43,14 +43,16 @@ ENV STATIC_DIR=/app/apps/web/dist
 COPY --from=builder /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages ./packages
-COPY --from=builder /app/apps/server ./apps/server
+COPY --from=builder /app/apps/api/package.json ./apps/api/package.json
+COPY --from=builder /app/apps/api/dist ./apps/api/dist
+COPY --from=builder /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=builder /app/apps/web/dist ./apps/web/dist
 COPY --from=builder /app/scripts ./scripts
 
 EXPOSE 4000
 
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
-  CMD bun -e "fetch('http://127.0.0.1:' + (process.env.PORT || 4000) + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 4000) + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
-WORKDIR /app/apps/server
-CMD ["bun", "src/main.ts"]
+WORKDIR /app/apps/api
+CMD ["node", "dist/main.js"]

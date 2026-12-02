@@ -2,12 +2,12 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { AUTH_DDL, authSchema } from '../../packages/auth/src';
+import { AUTH_DDL, authSchema, createAuth } from '../../packages/auth/src';
 import { channels, eq, messages, openChatDatabase } from '../../packages/db/src';
-import { createServerAuth } from '../../apps/server/src/auth';
+import { resolveServerCommand } from '../helpers/spawn-server';
 
 const secret = 'isolated-visible-receipts-test-secret';
-const entry = resolve(import.meta.dir, '../../apps/server/src/main.ts');
+const SERVER_CMD = resolveServerCommand();
 
 async function seed(directory: string, baseURL: string) {
   const { db, close } = await openChatDatabase({
@@ -15,7 +15,7 @@ async function seed(directory: string, baseURL: string) {
   });
   try {
     let otp = '';
-    const auth = createServerAuth({ db, baseURL, secret, sendVerificationOTP: async message => { otp = message.otp; } });
+    const auth = createAuth({ database: db, baseURL, secret, sendVerificationOTP: async message => { otp = message.otp; } });
     async function signIn(email: string) {
       await auth.api.sendVerificationOTP({ body: { email, type: 'sign-in' } });
       const login = await auth.api.signInEmailOTP({ body: { email, otp }, returnHeaders: true });
@@ -71,7 +71,7 @@ test('visible HTTP receipts acknowledge only displayed versions for the current 
     socket.stop();
     const baseURL = 'http://127.0.0.1:' + port;
     const f = await seed(directory, baseURL);
-    server = Bun.spawn([process.execPath, entry], {
+    server = Bun.spawn([SERVER_CMD.command, ...SERVER_CMD.args], {
       cwd: directory, stdout: 'ignore', stderr: 'inherit',
       env: { ...process.env, PORT: String(port), DATABASE_URL: '', BOTMUX_DISABLED: 'true',
         BUBAI_AUTH_REQUIRED: 'true', BETTER_AUTH_URL: baseURL, BETTER_AUTH_SECRET: secret },

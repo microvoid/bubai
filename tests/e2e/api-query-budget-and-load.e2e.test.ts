@@ -8,8 +8,9 @@ import { AUTH_DDL } from '../../packages/auth/src';
 import { openChatDatabase, sql } from '../../packages/db/src';
 import { registerTestUser } from './account-mailbox';
 import { freePort } from './local-services';
+import { resolveServerCommand } from '../helpers/spawn-server';
 
-const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
+const SERVER_CMD = resolveServerCommand();
 const BOT_TOKEN = 'e2e-budget-bot-token';
 const AUTH_SECRET = 'e2e-query-budget-secret-0123456789abcdef0123456789';
 
@@ -107,7 +108,7 @@ describe('API Query Budget, Load Benchmark & Index Verification E2E', () => {
   before(async () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-budget-e2e-'));
     mailLogPath = path.join(tempDir, 'account-mail.log');
-    serverProc = spawn('sh', ['-c', 'exec bun "$1" > "$2"', 'budget-server', SERVER_ENTRY, mailLogPath], {
+    serverProc = spawn('sh', ['-c', 'exec "$1" "$2" > "$3"', 'budget-server', SERVER_CMD.command, SERVER_CMD.args[0]!, mailLogPath], {
       cwd: tempDir,
       env: {
         ...process.env,

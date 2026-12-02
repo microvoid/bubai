@@ -1,0 +1,61 @@
+{
+  "name": "@bubai/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "nest start --watch",
+    "build": "nest build",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src && node scripts/lint-architecture.mjs && depcruise src --config .dependency-cruiser.cjs",
+    "test": "vitest run",
+    "openapi:export": "nest build && node dist/openapi/export-openapi.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.782.0",
+    "@bubai/auth": "workspace:*",
+    "@bubx/bot-adapters": "workspace:*",
+    "@buzz-botmux/db": "workspace:*",
+    "@nestjs/common": "^11.1.0",
+    "@nestjs/config": "^4.0.2",
+    "@nestjs/core": "^11.1.0",
+    "@nestjs/event-emitter": "^3.0.1",
+    "@nestjs/platform-express": "^11.1.0",
+    "@nestjs/schedule": "^6.0.0",
+    "@nestjs/swagger": "^11.2.0",
+    "compression": "^1.8.0",
+    "express": "^5.1.0",
+    "mime-types": "^2.1.35",
+    "multer": "^2.0.2",
+    "nestjs-zod": "^4.3.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "ws": "^8.18.1",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.24.0",
+    "@nestjs/cli": "^11.0.7",
+    "@nestjs/testing": "^11.1.0",
+    "@swc/cli": "^0.7.7",
+    "@swc/core": "^1.11.22",
+    "@types/compression": "^1.7.5",
+    "@types/express": "^5.0.1",
+    "@types/mime-types": "^2.1.4",
+    "@types/multer": "^1.4.12",
+    "@types/node": "^22.13.10",
+    "@types/supertest": "^6.0.3",
+    "@types/ws": "^8.18.1",
+    "dependency-cruiser": "^16.10.0",
+    "eslint": "^9.24.0",
+    "supertest": "^7.1.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.29.1",
+    "vitest": "^3.1.1"
+  }
+}

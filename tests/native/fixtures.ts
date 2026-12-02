@@ -1,6 +1,7 @@
 // Starts disposable HTTP/WS backends for the iOS Maestro suite.
 import { mkdtempSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { resolveServerCommand } from '../helpers/spawn-server';
 import { join, resolve } from 'node:path';
 import { registerTestUser } from '../e2e/account-mailbox';
 import { networkFixture } from './network-fixture';
@@ -42,7 +43,8 @@ async function start(port: number, authRequired: boolean) {
   mkdirSync(cwd);
   const logPath = join(cwd, 'server.log');
   const log = openSync(logPath, 'w');
-  const child = Bun.spawn(['bun', resolve(import.meta.dir, '../../apps/server/src/main.ts')], {
+  const serverCmd = resolveServerCommand();
+  const child = Bun.spawn([serverCmd.command, ...serverCmd.args], {
     cwd,
     stdout: log,
     stderr: 'inherit',

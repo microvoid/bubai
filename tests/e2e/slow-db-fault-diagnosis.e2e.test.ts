@@ -8,8 +8,9 @@ import { after, before, describe, it } from 'node:test';
 import { AUTH_DDL, authSchema } from '../../packages/auth/src';
 import { channels, messages, openChatDatabase } from '../../packages/db/src';
 import { freePort } from './local-services';
+import { resolveServerCommand } from '../helpers/spawn-server';
 
-const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
+const SERVER_CMD = resolveServerCommand();
 const AUTH_SECRET = 'e2e-slow-db-fault-secret-0123456789abcdef0123456789';
 const READ_DELAY_MS = 60;
 const WRITE_DELAY_MS = 100;
@@ -126,7 +127,7 @@ describe('Slow Read (60ms) + Slow Write (100ms) DB Fault-Injection Diagnosis E2E
     await handle.db.insert(messages).values(msgRows);
     await handle.close();
 
-    serverProc = spawn(process.execPath, [SERVER_ENTRY], {
+    serverProc = spawn(SERVER_CMD.command, SERVER_CMD.args, {
       cwd: tempDir,
       env: {
         ...process.env,

@@ -8,8 +8,9 @@ import { after, before, describe, it } from 'node:test';
 import { AUTH_DDL, authSchema } from '../../packages/auth/src';
 import { channelMembers, channels, messages, openChatDatabase } from '../../packages/db/src';
 import { freePort } from './local-services';
+import { resolveServerCommand } from '../helpers/spawn-server';
 
-const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
+const SERVER_CMD = resolveServerCommand();
 const AUTH_SECRET = 'e2e-stress-200-users-secret-0123456789abcdef0123456789';
 
 const USER_COUNT = 200;
@@ -222,7 +223,7 @@ describe('200-User Multi-Channel Stress Test E2E', () => {
     await handle.close();
 
     // 4. Boot real server against the seeded DB
-    serverProc = spawn(process.execPath, [SERVER_ENTRY], {
+    serverProc = spawn(SERVER_CMD.command, SERVER_CMD.args, {
       cwd: tempDir,
       env: {
         ...process.env,

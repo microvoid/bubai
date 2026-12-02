@@ -6,8 +6,9 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { registerTestUser } from './account-mailbox';
 import { freePort } from './local-services';
+import { resolveServerCommand } from '../helpers/spawn-server';
 
-const SERVER_ENTRY = path.resolve(import.meta.dir, '../../apps/server/src/main.ts');
+const SERVER_CMD = resolveServerCommand();
 const BOT_TOKEN = 'e2e-perf-bot-token';
 const AUTH_SECRET = 'e2e-api-perf-secret-0123456789abcdef0123456789';
 
@@ -95,7 +96,7 @@ describe('API Performance & Query Optimization E2E', () => {
   before(async () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-api-perf-e2e-'));
     mailLogPath = path.join(tempDir, 'account-mail.log');
-    serverProc = spawn('sh', ['-c', 'exec bun "$1" > "$2"', 'perf-server', SERVER_ENTRY, mailLogPath], {
+    serverProc = spawn('sh', ['-c', 'exec "$1" "$2" > "$3"', 'perf-server', SERVER_CMD.command, SERVER_CMD.args[0]!, mailLogPath], {
       cwd: tempDir,
       env: {
         ...process.env,

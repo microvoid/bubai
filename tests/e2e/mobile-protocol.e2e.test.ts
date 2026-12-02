@@ -3,6 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BubaiClient, type ServerWsEvent } from '../../packages/chat-client/src';
+import { resolveServerCommand } from '../helpers/spawn-server';
+
+const SERVER_CMD = resolveServerCommand();
 
 const directory = mkdtempSync(join(tmpdir(), 'bubai-mobile-protocol-'));
 const portLease = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
@@ -21,7 +24,7 @@ async function until(check: () => boolean | Promise<boolean>, timeoutMs = 15000)
   throw new Error('Timed out waiting for mobile protocol event');
 }
 beforeAll(async () => {
-  proc = Bun.spawn(['bun', resolve(import.meta.dir, '../../apps/server/src/main.ts')], {
+  proc = Bun.spawn([SERVER_CMD.command, ...SERVER_CMD.args], {
     cwd: directory,
     stdout: 'ignore',
     stderr: Bun.file(join(directory, 'server.stderr')),

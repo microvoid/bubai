@@ -1,0 +1,4335 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "health_liveness",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthzResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Liveness probe",
+        "tags": [
+          "Health"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Detailed server & adapter health",
+        "tags": [
+          "Health"
+        ]
+      }
+    },
+    "/api/instance": {
+      "get": {
+        "operationId": "health_instance",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Instance metadata & capabilities",
+        "tags": [
+          "Health"
+        ]
+      }
+    },
+    "/api/channels": {
+      "post": {
+        "operationId": "channels_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateChannelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create a channel",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/settings": {
+      "patch": {
+        "operationId": "channels_update_settings",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateChannelSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update channel settings",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/archive": {
+      "patch": {
+        "operationId": "channels_archive",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveChannelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Archive or unarchive a channel",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}": {
+      "delete": {
+        "operationId": "channels_delete",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelDeleteResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete a channel",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/pin": {
+      "put": {
+        "operationId": "channels_pin_toggle",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelPinSettingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated pin state"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Pin or unpin channel in sidebar",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/read-visible": {
+      "post": {
+        "operationId": "channels_read_visible",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelReadVisibleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Acknowledged IDs and updated unread counts"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Acknowledge visible root messages",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/read": {
+      "post": {
+        "operationId": "channels_mark_read",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelReadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated lastReadAt"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Mark channel as read",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/unread": {
+      "post": {
+        "operationId": "channels_mark_unread",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelUserOnlyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Marked unread"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Mark channel as unread",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/mute": {
+      "post": {
+        "operationId": "channels_mute",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelMuteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated mute setting"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Mute or unmute a channel",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/hide": {
+      "post": {
+        "operationId": "channels_hide",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelHideDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated hidden setting"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Hide or unhide a channel",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/placement": {
+      "post": {
+        "operationId": "channels_placement",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelPlacementDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated placement"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update channel star/group placement",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/canvas": {
+      "get": {
+        "operationId": "channels_canvas_get",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelCanvasResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get channel canvas",
+        "tags": [
+          "Channels"
+        ]
+      },
+      "put": {
+        "operationId": "channels_canvas_update",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateChannelCanvasDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelCanvasResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update channel canvas with optimistic revision check",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/pins": {
+      "get": {
+        "operationId": "channels_pins_list",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPinsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List pinned messages in channel",
+        "tags": [
+          "Channels"
+        ]
+      },
+      "post": {
+        "operationId": "channels_pins_add",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinMessageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPinsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Pin a message in channel",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/pins/{messageId}": {
+      "delete": {
+        "operationId": "channels_pins_remove",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPinsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Unpin a message in channel",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/dms": {
+      "post": {
+        "operationId": "dms_open",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenDmDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Direct conversation channel"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Open or create a direct conversation",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/dm-members": {
+      "post": {
+        "operationId": "dms_add_members",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddDmMembersDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated DM or history choice prompt"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Add participants to a direct conversation",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/members": {
+      "get": {
+        "operationId": "channels_members_list",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channel member roster"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List channel members",
+        "tags": [
+          "Channels"
+        ]
+      },
+      "post": {
+        "operationId": "channels_members_add",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddChannelMemberDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Added or updated channel member"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Add or update a channel member",
+        "tags": [
+          "Channels"
+        ]
+      },
+      "delete": {
+        "operationId": "channels_members_remove",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveChannelMemberDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Remove a channel member",
+        "tags": [
+          "Channels"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/messages": {
+      "get": {
+        "operationId": "messages_list",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated message list with reply previews"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List channel root messages with pagination",
+        "tags": [
+          "Messages"
+        ]
+      }
+    },
+    "/api/messages/{messageId}": {
+      "get": {
+        "operationId": "messages_get",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Message detail"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get a single message by ID",
+        "tags": [
+          "Messages"
+        ]
+      },
+      "patch": {
+        "operationId": "messages_edit",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditMessageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated message"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Edit a message",
+        "tags": [
+          "Messages"
+        ]
+      },
+      "delete": {
+        "operationId": "messages_delete",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted message confirmation"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Soft-delete a message",
+        "tags": [
+          "Messages"
+        ]
+      }
+    },
+    "/api/messages/{messageId}/reactions": {
+      "post": {
+        "operationId": "messages_toggle_reaction",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToggleReactionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated reactions list"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Toggle an emoji reaction on a message",
+        "tags": [
+          "Messages"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/threads/{rootMessageId}/preview": {
+      "get": {
+        "operationId": "threads_preview",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rootMessageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thread reply preview"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get thread reply preview & unread count",
+        "tags": [
+          "Threads"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/threads/{rootMessageId}": {
+      "get": {
+        "operationId": "threads_detail",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rootMessageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thread root and replies"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get thread root and all replies",
+        "tags": [
+          "Threads"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/threads/{rootMessageId}/read": {
+      "post": {
+        "operationId": "threads_mark_read",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rootMessageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadReadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated thread lastReadAt"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Mark a thread as read",
+        "tags": [
+          "Threads"
+        ]
+      }
+    },
+    "/api/startup": {
+      "get": {
+        "operationId": "bootstrap_startup",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Startup session and channel snapshot"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Fast session & active channel check",
+        "tags": [
+          "Bootstrap"
+        ]
+      }
+    },
+    "/api/bootstrap": {
+      "get": {
+        "operationId": "bootstrap_workspace",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Full workspace bootstrap payload"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Load full workspace bootstrap payload",
+        "tags": [
+          "Bootstrap"
+        ]
+      }
+    },
+    "/api/channel-directory": {
+      "get": {
+        "operationId": "bootstrap_channel_directory",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channel directory entries"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List browsable channels in community",
+        "tags": [
+          "Bootstrap"
+        ]
+      }
+    },
+    "/api/search": {
+      "get": {
+        "operationId": "search_messages",
+        "parameters": [
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching messages"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Search messages across accessible channels",
+        "tags": [
+          "Bootstrap"
+        ]
+      }
+    },
+    "/api/activity": {
+      "get": {
+        "operationId": "activity_list",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeRead",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Activity feed with total unread count"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List mentions, DMs, and thread activity",
+        "tags": [
+          "Bootstrap"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/activity-read/{messageId}": {
+      "put": {
+        "operationId": "activity_mark_read",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityReadMarkDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Mark an activity item as read or unread",
+        "tags": [
+          "Bootstrap"
+        ]
+      }
+    },
+    "/api/unread": {
+      "get": {
+        "operationId": "unread_summary",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channel unread summaries"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get per-channel unread badge summaries",
+        "tags": [
+          "Bootstrap"
+        ]
+      }
+    },
+    "/api/agents": {
+      "get": {
+        "operationId": "agents_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Agent list"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List visible agents in the active workspace",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
+    "/api/agents/provision": {
+      "post": {
+        "operationId": "agents_provision",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisionAgentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Provisioned agent details"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create or update an agent and optionally issue a bot key",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
+    "/api/agents/{agentId}/activity": {
+      "get": {
+        "operationId": "agents_activity",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Agent activity messages"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List recent messages sent by an agent",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
+    "/api/agents/{agentId}": {
+      "get": {
+        "operationId": "agents_get",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Agent detail"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get detailed agent profile, sessions, and recent activity",
+        "tags": [
+          "Agents"
+        ]
+      },
+      "patch": {
+        "operationId": "agents_update",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAgentProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated agent detail"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update an agent profile",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
+    "/api/bot/messages": {
+      "post": {
+        "operationId": "bot_messages_post",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotPostMessageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created or settled bot message"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Post an outbound bot message or settle a placeholder",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/messages/{messageId}/progress": {
+      "post": {
+        "operationId": "bot_messages_progress",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotProgressDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Progress update result"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Push live tool progress for a running turn",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/messages/{messageId}/complete": {
+      "post": {
+        "operationId": "bot_messages_complete",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotCompleteTurnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Turn completion result"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Settle a running bot turn with terminal status",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/messages/{messageId}": {
+      "patch": {
+        "operationId": "bot_messages_patch",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotPatchMessageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated bot message"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Update a bot message or turn card",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/messages/{messageId}/reactions": {
+      "post": {
+        "operationId": "bot_messages_react",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotReactionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated reactions"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Add, remove, or toggle a bot reaction on a message",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/agents/register": {
+      "post": {
+        "operationId": "bot_agents_register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotRegisterAgentsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Registered agent IDs"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Register or sync external agents",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/heartbeat": {
+      "post": {
+        "operationId": "bot_heartbeat",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotHeartbeatDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Heartbeat confirmation"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Report HTTP heartbeat and presence for an agent",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/channels/{channelId}/messages": {
+      "get": {
+        "operationId": "bot_channel_messages",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "botId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "threadId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channel or thread messages"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Fetch recent channel or thread history for a bot",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/messages/{messageId}/permission-asks": {
+      "post": {
+        "operationId": "bot_permission_asks_create",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotPermissionAskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created permission ask"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Create a local tool permission approval ask",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/asks": {
+      "post": {
+        "operationId": "bot_asks_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotCreateAskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created ask"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Create a native interactive ask prompt",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/sessions/{sessionId}/write-link": {
+      "get": {
+        "operationId": "sessions_write_link",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Terminal write link URL"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get proxied or direct terminal write link",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/sessions/{sessionId}/{op}": {
+      "post": {
+        "operationId": "sessions_action",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "op",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session action result"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Run restart, close, or resume on a session",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/sessions/{sessionId}/history": {
+      "get": {
+        "operationId": "sessions_history",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session history payload"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Botmux and local message history for a session",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/asks/pending": {
+      "get": {
+        "operationId": "asks_pending",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Pending asks list"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List pending interactive asks in the active workspace",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/asks/answer": {
+      "post": {
+        "operationId": "asks_answer",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerAskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ask answer result"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Submit an answer to a pending ask",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/terminal-proxy/{sessionId}/{splat}": {
+      "get": {
+        "operationId": "terminal_proxy_http",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reverse-proxy HTTP traffic to a Botmux web terminal",
+        "tags": [
+          "Sessions"
+        ]
+      },
+      "post": {
+        "operationId": "terminal_proxy_http",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reverse-proxy HTTP traffic to a Botmux web terminal",
+        "tags": [
+          "Sessions"
+        ]
+      },
+      "put": {
+        "operationId": "terminal_proxy_http",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reverse-proxy HTTP traffic to a Botmux web terminal",
+        "tags": [
+          "Sessions"
+        ]
+      },
+      "delete": {
+        "operationId": "terminal_proxy_http",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reverse-proxy HTTP traffic to a Botmux web terminal",
+        "tags": [
+          "Sessions"
+        ]
+      },
+      "patch": {
+        "operationId": "terminal_proxy_http",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reverse-proxy HTTP traffic to a Botmux web terminal",
+        "tags": [
+          "Sessions"
+        ]
+      },
+      "options": {
+        "operationId": "terminal_proxy_http",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reverse-proxy HTTP traffic to a Botmux web terminal",
+        "tags": [
+          "Sessions"
+        ]
+      },
+      "head": {
+        "operationId": "terminal_proxy_http",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reverse-proxy HTTP traffic to a Botmux web terminal",
+        "tags": [
+          "Sessions"
+        ]
+      },
+      "search": {
+        "operationId": "terminal_proxy_http",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reverse-proxy HTTP traffic to a Botmux web terminal",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/solo": {
+      "get": {
+        "operationId": "solo_overview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoloOverviewResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Solo workspaces and owned assistants",
+        "tags": [
+          "Solo"
+        ]
+      }
+    },
+    "/api/solo/workspaces": {
+      "post": {
+        "operationId": "solo_create_workspace",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSoloWorkspaceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoloWorkspaceResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create or confirm a Solo workspace",
+        "tags": [
+          "Solo"
+        ]
+      }
+    },
+    "/api/solo/chats": {
+      "post": {
+        "operationId": "solo_create_chat",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSoloChatDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoloChatResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create or confirm a Solo chat",
+        "tags": [
+          "Solo"
+        ]
+      }
+    },
+    "/api/profile/status": {
+      "get": {
+        "operationId": "profile_status_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileStatusResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get active profile status",
+        "tags": [
+          "Profile"
+        ]
+      },
+      "put": {
+        "operationId": "profile_status_set",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfileStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileStatusResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Set profile status",
+        "tags": [
+          "Profile"
+        ]
+      },
+      "delete": {
+        "operationId": "profile_status_clear",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileStatusResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Clear profile status",
+        "tags": [
+          "Profile"
+        ]
+      }
+    },
+    "/api/reminders": {
+      "get": {
+        "operationId": "reminders_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderListResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List active message reminders",
+        "tags": [
+          "Reminders"
+        ]
+      }
+    },
+    "/api/reminders/{messageId}": {
+      "put": {
+        "operationId": "reminders_set",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetReminderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create or update a message reminder",
+        "tags": [
+          "Reminders"
+        ]
+      },
+      "delete": {
+        "operationId": "reminders_delete",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete a message reminder",
+        "tags": [
+          "Reminders"
+        ]
+      }
+    },
+    "/api/push/register": {
+      "post": {
+        "operationId": "push_register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPushDeviceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Register a mobile push device token",
+        "tags": [
+          "Push"
+        ]
+      },
+      "delete": {
+        "operationId": "push_unregister",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnregisterPushDeviceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Unregister a mobile push device token",
+        "tags": [
+          "Push"
+        ]
+      }
+    },
+    "/api/sidebar-groups": {
+      "post": {
+        "operationId": "sidebar_groups_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SidebarGroupMutationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidebarGroupResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create a sidebar group",
+        "tags": [
+          "Sidebar Groups"
+        ]
+      }
+    },
+    "/api/sidebar-groups/{groupId}": {
+      "patch": {
+        "operationId": "sidebar_groups_rename",
+        "parameters": [
+          {
+            "name": "groupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SidebarGroupMutationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidebarGroupResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Rename a sidebar group",
+        "tags": [
+          "Sidebar Groups"
+        ]
+      },
+      "delete": {
+        "operationId": "sidebar_groups_delete",
+        "parameters": [
+          {
+            "name": "groupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidebarGroupDeleteResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete a sidebar group",
+        "tags": [
+          "Sidebar Groups"
+        ]
+      }
+    },
+    "/api/uploads": {
+      "post": {
+        "operationId": "uploads_create",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadAttachmentResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Upload an attachment file",
+        "tags": [
+          "Uploads"
+        ]
+      }
+    },
+    "/api/uploads/{filename}": {
+      "get": {
+        "operationId": "uploads_get",
+        "parameters": [
+          {
+            "name": "filename",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Binary file stream (200 or 206 Partial Content)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Download an uploaded file (supports HTTP Range)",
+        "tags": [
+          "Uploads"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "BubAI API",
+    "description": "BubAI Group Chat, Agent Orchestration & Bot Gateway API",
+    "version": "0.1.0",
+    "contact": {}
+  },
+  "tags": [
+    {
+      "name": "Health",
+      "description": ""
+    },
+    {
+      "name": "Auth",
+      "description": ""
+    },
+    {
+      "name": "Bootstrap",
+      "description": ""
+    },
+    {
+      "name": "Channels",
+      "description": ""
+    },
+    {
+      "name": "Messages",
+      "description": ""
+    },
+    {
+      "name": "Threads",
+      "description": ""
+    },
+    {
+      "name": "Sidebar Groups",
+      "description": ""
+    },
+    {
+      "name": "Agents",
+      "description": ""
+    },
+    {
+      "name": "Bot API",
+      "description": ""
+    },
+    {
+      "name": "Sessions",
+      "description": ""
+    },
+    {
+      "name": "Uploads",
+      "description": ""
+    },
+    {
+      "name": "Solo",
+      "description": ""
+    },
+    {
+      "name": "Profile",
+      "description": ""
+    },
+    {
+      "name": "Reminders",
+      "description": ""
+    },
+    {
+      "name": "Push",
+      "description": ""
+    }
+  ],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http",
+        "description": "User session bearer token"
+      },
+      "cookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "better-auth.session_token"
+      },
+      "botBearerAuth": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http",
+        "description": "Bot API key (bot_ / bot-server_ / BUZZ_BOT_TOKEN)"
+      }
+    },
+    "schemas": {
+      "HealthzResponseDto": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
+      "HealthResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "botmux": {
+            "type": "object",
+            "properties": {
+              "connected": {
+                "type": "boolean"
+              },
+              "authenticated": {
+                "type": "boolean"
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connected",
+              "authenticated"
+            ]
+          },
+          "adapters": {
+            "type": "object",
+            "properties": {
+              "botmux": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "connected": {
+                    "type": "boolean"
+                  },
+                  "authenticated": {
+                    "type": "boolean"
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "enabled",
+                  "connected",
+                  "authenticated"
+                ]
+              },
+              "gateway": {
+                "type": "object",
+                "properties": {
+                  "connectedAgents": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "connectedAgents"
+                ]
+              }
+            },
+            "required": [
+              "botmux",
+              "gateway"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "botmux",
+          "adapters"
+        ]
+      },
+      "InstanceResponseDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "authRequired": {
+            "type": "boolean"
+          },
+          "emailAndPasswordEnabled": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          },
+          "publicUrl": {
+            "type": "string"
+          },
+          "botmux": {
+            "type": "object",
+            "properties": {
+              "connected": {
+                "type": "boolean"
+              },
+              "authenticated": {
+                "type": "boolean"
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connected",
+              "authenticated"
+            ]
+          },
+          "capabilities": {
+            "type": "object",
+            "properties": {
+              "terminalProxy": {
+                "type": "boolean"
+              },
+              "ws": {
+                "type": "boolean"
+              },
+              "botGateway": {
+                "type": "boolean"
+              },
+              "webhooks": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "terminalProxy",
+              "ws",
+              "botGateway",
+              "webhooks"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "authRequired",
+          "emailAndPasswordEnabled"
+        ]
+      },
+      "CreateChannelDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "ttlSeconds": {
+            "type": "number"
+          }
+        }
+      },
+      "ChannelResponseDto": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "UpdateChannelSettingsDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          },
+          "replyMode": {
+            "type": "string"
+          }
+        }
+      },
+      "ArchiveChannelDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ChannelDeleteResponseDto": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "id"
+        ]
+      },
+      "ChannelPinSettingDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pinned"
+        ]
+      },
+      "ChannelReadVisibleDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "activityAt": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "activityAt"
+              ]
+            }
+          }
+        }
+      },
+      "ChannelReadDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "includeThreads": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ChannelUserOnlyDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "ChannelMuteDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "muted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ChannelHideDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ChannelPlacementDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "starred": {
+            "type": "boolean"
+          },
+          "groupId": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ChannelCanvasResponseDto": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "editable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "content",
+          "revision",
+          "editable"
+        ]
+      },
+      "UpdateChannelCanvasDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "content"
+        ]
+      },
+      "ChannelPinsResponseDto": {
+        "type": "object",
+        "properties": {
+          "pins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": [
+          "pins"
+        ]
+      },
+      "PinMessageDto": {
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "OpenDmDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "targetRole": {
+            "type": "string",
+            "enum": [
+              "human",
+              "agent"
+            ]
+          }
+        }
+      },
+      "AddDmMembersDto": {
+        "type": "object",
+        "properties": {
+          "participantKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "history": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "include",
+              "start-new"
+            ]
+          }
+        }
+      },
+      "AddChannelMemberDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "autoReply": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RemoveChannelMemberDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string"
+          }
+        }
+      },
+      "OkResponseDto": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
+      "EditMessageDto": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string"
+          }
+        }
+      },
+      "ToggleReactionDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "emoji": {
+            "type": "string"
+          }
+        }
+      },
+      "ThreadReadDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "ActivityReadMarkDto": {
+        "type": "object",
+        "properties": {
+          "grouped": {
+            "type": "boolean"
+          },
+          "unread": {
+            "type": "boolean"
+          },
+          "activityAt": {
+            "type": "number"
+          }
+        }
+      },
+      "ProvisionAgentDto": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "systemPrompt": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": "string"
+          },
+          "adapterType": {
+            "type": "string",
+            "enum": [
+              "gateway",
+              "webhook",
+              "botmux"
+            ]
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "cliId": {
+            "type": "string"
+          },
+          "workingDir": {
+            "type": "string"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "webhookUrl": {
+            "type": "string"
+          },
+          "webhookSecret": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "channelName": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "community": {
+            "type": "string"
+          },
+          "autoReply": {
+            "type": "boolean"
+          },
+          "issueKey": {
+            "type": "boolean"
+          },
+          "keyScope": {
+            "type": "string",
+            "enum": [
+              "bot",
+              "bot-server"
+            ]
+          },
+          "issueApiKey": {
+            "type": "boolean"
+          },
+          "reuseExisting": {
+            "type": "boolean"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "UpdateAgentProfileDto": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "systemPrompt": {
+            "type": "string",
+            "nullable": true
+          },
+          "avatarUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "archived": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BotPostMessageDto": {
+        "type": "object",
+        "properties": {
+          "standalone": {
+            "type": "boolean"
+          },
+          "botId": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "channelName": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "string",
+            "nullable": true
+          },
+          "replyToId": {
+            "type": "string",
+            "nullable": true
+          },
+          "messageId": {
+            "type": "string",
+            "nullable": true
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "mimeType": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": false
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "mimeType",
+                "size",
+                "url"
+              ]
+            }
+          },
+          "botmuxSessionId": {
+            "type": "string"
+          },
+          "adapterMeta": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        }
+      },
+      "BotProgressDto": {
+        "type": "object",
+        "additionalProperties": {}
+      },
+      "BotCompleteTurnDto": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "failed",
+              "interrupted",
+              "timeout"
+            ]
+          },
+          "adapterMeta": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "mimeType": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": false
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "mimeType",
+                "size",
+                "url"
+              ]
+            }
+          }
+        },
+        "required": [
+          "content",
+          "status"
+        ]
+      },
+      "BotPatchMessageDto": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "completed",
+              "failed",
+              "interrupted",
+              "timeout",
+              "dispatch_failed"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "progress": {},
+          "adapterMeta": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "mimeType": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": false
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "mimeType",
+                "size",
+                "url"
+              ]
+            }
+          }
+        }
+      },
+      "BotReactionDto": {
+        "type": "object",
+        "properties": {
+          "botId": {
+            "type": "string"
+          },
+          "emoji": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "toggle",
+              "add",
+              "remove"
+            ]
+          }
+        }
+      },
+      "BotRegisterAgentsDto": {
+        "type": "object",
+        "additionalProperties": {}
+      },
+      "BotHeartbeatDto": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "online",
+              "offline"
+            ]
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ttlMs": {
+            "type": "number"
+          }
+        }
+      },
+      "BotPermissionAskDto": {
+        "type": "object",
+        "properties": {
+          "askId": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "number"
+          }
+        }
+      },
+      "BotCreateAskDto": {
+        "type": "object",
+        "properties": {
+          "askId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "number"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "botName": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "question": {
+                  "type": "string"
+                },
+                "header": {
+                  "type": "string"
+                },
+                "multiSelect": {
+                  "type": "boolean"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "label"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "AnswerAskDto": {
+        "type": "object",
+        "properties": {
+          "askId": {
+            "type": "string"
+          },
+          "larkAppId": {
+            "type": "string"
+          },
+          "selections": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "by": {
+            "type": "string"
+          }
+        }
+      },
+      "SoloOverviewResponseDto": {
+        "type": "object",
+        "properties": {
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "workspaces",
+          "agents"
+        ]
+      },
+      "CreateSoloWorkspaceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "SoloWorkspaceResponseDto": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          }
+        },
+        "required": [
+          "workspace"
+        ]
+      },
+      "CreateSoloChatDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "content"
+        ]
+      },
+      "SoloChatResponseDto": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "ProfileStatusResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "emoji": {
+                "type": "string"
+              },
+              "expiresAt": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "text",
+              "emoji",
+              "expiresAt"
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "UpdateProfileStatusDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "emoji": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text",
+          "emoji",
+          "expiresAt"
+        ]
+      },
+      "ReminderListResponseDto": {
+        "type": "object",
+        "properties": {
+          "reminders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "messageId": {
+                  "type": "string"
+                },
+                "channelId": {
+                  "type": "string"
+                },
+                "threadId": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "preview": {
+                  "type": "string"
+                },
+                "dueAt": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "messageId",
+                "channelId",
+                "threadId",
+                "preview",
+                "dueAt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "reminders"
+        ]
+      },
+      "SetReminderDto": {
+        "type": "object",
+        "properties": {
+          "channelId": {
+            "type": "string"
+          },
+          "dueAt": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "channelId",
+          "dueAt"
+        ]
+      },
+      "RegisterPushDeviceDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          }
+        }
+      },
+      "UnregisterPushDeviceDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "SidebarGroupMutationDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SidebarGroupResponseDto": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          }
+        },
+        "required": [
+          "group"
+        ]
+      },
+      "SidebarGroupDeleteResponseDto": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "id"
+        ]
+      },
+      "UploadAttachmentResponseDto": {
+        "type": "object",
+        "properties": {
+          "attachment": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "mimeType": {
+                "type": "string"
+              },
+              "size": {
+                "type": "number"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "mimeType",
+              "size",
+              "url"
+            ]
+          }
+        },
+        "required": [
+          "attachment"
+        ]
+      },
+      "ErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "InstanceQueryDto": {
+        "type": "object",
+        "properties": {
+          "authOnly": {
+            "type": "string"
+          }
+        }
+      },
+      "ListMessagesQueryDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "directoryPreview": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "beforeId": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

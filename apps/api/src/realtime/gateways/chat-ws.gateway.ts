@@ -1,0 +1,149 @@
+import type { IncomingMessage } from 'node:http';
+import { Inject, Injectable } from '@nestjs/common';
+import { channels, eq, type ChatDb, type MessageAttachment } from '@buzz-botmux/db';
+import { WebSocket } from 'ws';
+import { AuthService } from '../../auth/auth.service.js';
+import { DRIZZLE_DB } from '../../common/constants/injection-tokens.js';
+import type { ChannelRow, StructuredMentionPayload } from '../../common/events/domain-events.js';
+import { BroadcastService } from '../broadcast.service.js';
+import type { ChatWsData, GatewaySocket } from '../interfaces/gateway-socket.interface.js';
+
+export interface ChatWsMessageIngress {
+  canReadChannel(channel: ChannelRow, userId?: string | null): Promise<boolean>;
+  channelBelongsToOrg(channel: ChannelRow, organizationId?: string | null): boolean;
+  handleWsMessageSend(params: {
+    ws: GatewaySocket<ChatWsData>;
+    payload: {
+      messageId?: string;
+      channelId: string;
+      senderId: string;
+      content: string;
+      threadId?: string;
+      replyToId?: string;
+      shareToChannel?: boolean;
+      attachments?: MessageAttachment[];
+      mentions?: StructuredMentionPayload[];
+    };
+  }): Promise<void>;
+}
+
+@Injectable()
+export class ChatWsGateway {
+  private ingress: ChatWsMessageIngress | null = null;
+
+  constructor(
+    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    private readonly authService: AuthService,
+    private readonly broadcast: BroadcastService,
+  ) {}
+
+  registerIngress(ingress: ChatWsMessageIngress): void {
+    this.ingress = ingress;
+  }
+
+  async authenticateUpgrade(req: IncomingMessage, url: URL): Promise<ChatWsData | null> {
+    const wsHeaders = this.authService.buildSessionHeaders(req.headers, url.searchParams.get('token'));
+    const identity = await this.authService.resolveRequestIdentity(wsHeaders);
+    if (!identity) return null;
+    return {
+      kind: 'chat',
+      userId: identity.authenticated ? identity.userId : undefined,
+      organizationId: identity.organizationId ?? undefined,
+      authenticated: identity.authenticated,
+    };
+  }
+
+  handleOpen(ws: GatewaySocket<ChatWsData>): void {
+    this.broadcast.addClient(ws);
+  }
+
+  async handleMessage(ws: GatewaySocket<ChatWsData>, raw: string | Buffer | Uint8Array): Promise<void> {
+    let failSend: ((message: string) => void) | undefined;
+    try {
+      const event = JSON.parse(String(raw)) as
+        | { type: 'ping' }
+        | { type: 'presence.identify'; payload: { userId: string } }
+        | { type: 'typing.start'; payload: { channelId: string; userId: string } }
+        | {
+            type: 'message.send';
+            payload: {
+              messageId?: string;
+              channelId: string;
+              senderId: string;
+              content: string;
+              threadId?: string;
+              replyToId?: string;
+              shareToChannel?: boolean;
+              attachments?: MessageAttachment[];
+              mentions?: StructuredMentionPayload[];
+            };
+          };
+
+      if (event.type === 'ping') {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'pong', payload: { ts: Date.now() } }));
+        }
+        return;
+      }
+
+      if (event.type === 'presence.identify') {
+        if (!ws.data.authenticated) {
+          ws.data.userId = event.payload.userId;
+        }
+        await this.broadcast.broadcastPresenceUpdated(ws.data.organizationId ?? null);
+        return;
+      }
+
+      if (event.type === 'typing.start') {
+        const { channelId, userId: payloadUserId } = event.payload || {};
+        const userId = ws.data.authenticated ? ws.data.userId : payloadUserId;
+        if (channelId && userId && this.ingress) {
+          const [channel] = await this.db.select().from(channels).where(eq(channels.id, channelId));
+          if (
+            channel &&
+            this.ingress.channelBelongsToOrg(channel, ws.data.organizationId) &&
+            (await this.ingress.canReadChannel(channel, userId))
+          ) {
+            await this.broadcast.broadcastChannel(
+              {
+                type: 'typing.updated',
+                payload: { channelId, userId, typing: true },
+              },
+              channel,
+            );
+          }
+        }
+        return;
+      }
+
+      if (event.type === 'message.send') {
+        const msgId = event.payload?.messageId;
+        if (msgId !== undefined) {
+          failSend = (message: string) => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  type: 'message.send_failed',
+                  payload: { messageId: msgId, message },
+                }),
+              );
+            }
+          };
+        }
+        if (!this.ingress) {
+          failSend?.('Server is still initializing.');
+          return;
+        }
+        await this.ingress.handleWsMessageSend({ ws, payload: event.payload });
+      }
+    } catch (err) {
+      console.error('[Api] WS message error:', err);
+      failSend?.('Could not send the message. Try again.');
+    }
+  }
+
+  async handleClose(ws: GatewaySocket<ChatWsData>): Promise<void> {
+    this.broadcast.removeClient(ws);
+    await this.broadcast.broadcastPresenceUpdated(ws.data.organizationId ?? null);
+  }
+}

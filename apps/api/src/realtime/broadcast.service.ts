@@ -1,0 +1,182 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { channelMembers, channels, eq, type ChatDb } from '@buzz-botmux/db';
+import { WebSocket } from 'ws';
+import { DRIZZLE_DB } from '../common/constants/injection-tokens.js';
+import type { ChannelRow } from '../common/events/domain-events.js';
+import type {
+  ChannelEventEnvelope,
+  ChatWsData,
+  GatewaySocket,
+} from './interfaces/gateway-socket.interface.js';
+
+export interface ViewerPayloadProvider {
+  listParticipants(organizationId?: string | null): Promise<unknown[]>;
+  listSessionsForOrg(organizationId?: string | null, viewerId?: string | null, preloaded?: unknown[]): Promise<unknown[]>;
+  listAsksForOrg(organizationId?: string | null, viewerId?: string | null, preloaded?: unknown[]): Promise<unknown[]>;
+}
+
+@Injectable()
+export class BroadcastService {
+  private readonly clients = new Set<GatewaySocket<ChatWsData>>();
+  private viewerProvider: ViewerPayloadProvider | null = null;
+
+  constructor(@Inject(DRIZZLE_DB) private readonly db: ChatDb) {}
+
+  registerViewerProvider(provider: ViewerPayloadProvider): void {
+    this.viewerProvider = provider;
+  }
+
+  addClient(client: GatewaySocket<ChatWsData>): void {
+    this.clients.add(client);
+  }
+
+  removeClient(client: GatewaySocket<ChatWsData>): void {
+    this.clients.delete(client);
+  }
+
+  hasClients(): boolean {
+    return this.clients.size > 0;
+  }
+
+  getConnectedUserIds(organizationId?: string | null): Set<string> {
+    const ids = new Set<string>();
+    for (const ws of this.clients) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      if ((ws.data.organizationId ?? null) !== (organizationId ?? null)) continue;
+      if (ws.data.userId) ids.add(ws.data.userId);
+    }
+    return ids;
+  }
+
+  getConnectedOrgScopes(): Set<string | null> {
+    const scopes = new Set<string | null>();
+    for (const ws of this.clients) {
+      if (ws.readyState === WebSocket.OPEN) {
+        scopes.add(ws.data.organizationId ?? null);
+      }
+    }
+    return scopes;
+  }
+
+  closeAll(code = 1012, reason = 'Service Restart'): void {
+    for (const ws of this.clients) {
+      try {
+        ws.close(code, reason);
+      } catch {
+        // ignore already closing sockets
+      }
+    }
+  }
+
+  async channelRecipients(channel: ChannelRow): Promise<GatewaySocket<ChatWsData>[]> {
+    const targetOrg = channel.organizationId ?? null;
+    const open = [...this.clients].filter(
+      (ws) => ws.readyState === WebSocket.OPEN && (ws.data.organizationId ?? null) === targetOrg,
+    );
+    if (!open.length) return [];
+    if (channel.kind !== 'dm' && channel.visibility !== 'private') return open;
+    const memberRows = await this.db
+      .select({ userId: channelMembers.userId })
+      .from(channelMembers)
+      .where(eq(channelMembers.channelId, channel.id));
+    const allowed = new Set(memberRows.map((m) => m.userId).filter(Boolean));
+    return open.filter((ws) => ws.data.userId && allowed.has(ws.data.userId));
+  }
+
+  sendChannelEvent(event: ChannelEventEnvelope, recipients: GatewaySocket<ChatWsData>[]): void {
+    const serialized = JSON.stringify(event);
+    for (const ws of recipients) {
+      if (ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(serialized);
+        } catch {
+          // client disconnected
+        }
+      }
+    }
+  }
+
+  async broadcastChannel(event: ChannelEventEnvelope, channelOrId: ChannelRow | string): Promise<void> {
+    if (this.clients.size === 0) return;
+    let channel: ChannelRow | undefined;
+    if (typeof channelOrId === 'string') {
+      const [row] = await this.db.select().from(channels).where(eq(channels.id, channelOrId));
+      channel = row;
+    } else {
+      channel = channelOrId;
+    }
+    if (!channel) return;
+    const recipients = await this.channelRecipients(channel);
+    this.sendChannelEvent(event, recipients);
+  }
+
+  async broadcastPresenceUpdated(targetOrganizationId?: string | null): Promise<void> {
+    if (!this.viewerProvider || this.clients.size === 0) return;
+    const scopes =
+      targetOrganizationId !== undefined ? [targetOrganizationId] : [...this.getConnectedOrgScopes()];
+    for (const orgId of scopes) {
+      const targetClients = [...this.clients].filter(
+        (ws) => ws.readyState === WebSocket.OPEN && (ws.data.organizationId ?? null) === (orgId ?? null),
+      );
+      if (targetClients.length === 0) continue;
+      const participants = await this.viewerProvider.listParticipants(orgId);
+      const memberIds = orgId
+        ? new Set(participants.map((person) => (person as { id?: string }).id).filter(Boolean))
+        : null;
+      const payload = JSON.stringify({
+        type: 'presence.updated',
+        payload: { participants },
+      });
+      for (const ws of targetClients) {
+        if (memberIds && (!ws.data.userId || !memberIds.has(ws.data.userId))) continue;
+        try {
+          ws.send(payload);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  async broadcastSessionsUpdated(preloaded?: unknown[]): Promise<void> {
+    if (!this.viewerProvider) return;
+    const provider = this.viewerProvider;
+    await this.broadcastViewerUpdates('sessions.updated', (orgId, viewerId) =>
+      provider.listSessionsForOrg(orgId, viewerId, preloaded),
+    );
+  }
+
+  async broadcastAsksUpdated(preloaded?: unknown[]): Promise<void> {
+    if (!this.viewerProvider) return;
+    const provider = this.viewerProvider;
+    await this.broadcastViewerUpdates('asks.updated', (orgId, viewerId) =>
+      provider.listAsksForOrg(orgId, viewerId, preloaded),
+    );
+  }
+
+  private async broadcastViewerUpdates(
+    type: 'sessions.updated' | 'asks.updated',
+    load: (organizationId: string | null, viewerId?: string | null) => Promise<unknown[]>,
+  ): Promise<void> {
+    const open = [...this.clients].filter((ws) => ws.readyState === WebSocket.OPEN);
+    if (!open.length) return;
+    const payloads = new Map<string, Promise<string>>();
+    await Promise.all(
+      open.map(async (ws) => {
+        const orgId = ws.data.organizationId ?? null;
+        const viewerId = ws.data.userId ?? null;
+        const key = `${orgId ?? ''}\0${viewerId ?? ''}`;
+        let payload = payloads.get(key);
+        if (!payload) {
+          payload = load(orgId, viewerId).then((items) => JSON.stringify({ type, payload: items }));
+          payloads.set(key, payload);
+        }
+        try {
+          ws.send(await payload);
+        } catch {
+          // ignore
+        }
+      }),
+    );
+  }
+}

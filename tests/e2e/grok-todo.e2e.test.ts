@@ -1,3 +1,4 @@
+import { resolveServerCommand } from '../helpers/spawn-server';
 import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
@@ -86,7 +87,8 @@ test('build a Todo app through BubAI chat and the Grok Direct bridge', async () 
   let ok = false;
   try {
     const log = path.join(dir, 'server.log');
-    const server = Bun.spawn([process.execPath, path.join(root, 'apps/server/src/main.ts')], {
+    const serverCmd = resolveServerCommand();
+    const server = Bun.spawn([serverCmd.command, ...serverCmd.args], {
       cwd: dir, env: { ...env, PORT: new URL(api).port, BETTER_AUTH_URL: api, BETTER_AUTH_TRUSTED_ORIGINS: web,
         BETTER_AUTH_SECRET: 'grok-todo-local-test-secret-forty-characters', DATABASE_URL: '',
         BUBAI_AUTH_REQUIRED: 'true', BUBAI_EMAIL_PASSWORD_ENABLED: 'true', BOTMUX_DISABLED: 'true' },

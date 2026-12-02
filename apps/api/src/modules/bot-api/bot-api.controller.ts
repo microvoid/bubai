@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -31,6 +32,7 @@ import {
 import { BotControlService } from './services/bot-control.service.js';
 import { BotMessagesService } from './services/bot-messages.service.js';
 import { BotTurnUpdatesService } from './services/bot-turn-updates.service.js';
+import { ReplyPolicyService } from '../agents/services/reply-policy.service.js';
 
 @ApiTags('Bot API')
 @ApiBearerAuth('botBearerAuth')
@@ -42,6 +44,7 @@ export class BotApiController {
     private readonly botMessages: BotMessagesService,
     private readonly botTurnUpdates: BotTurnUpdatesService,
     private readonly botControl: BotControlService,
+    private readonly replyPolicyService: ReplyPolicyService,
   ) {}
 
   @Post('messages')
@@ -110,6 +113,31 @@ export class BotApiController {
   @ApiOkResponse({ description: 'Registered agent IDs' })
   registerAgents(@BotAuth() botAuth: BotAuthResult, @Body() body: BotRegisterAgentsDto) {
     return this.botControl.registerAgents(botAuth, body);
+  }
+
+  @Get('agents/:agentId/reply-policies')
+  @ApiOperation({ operationId: 'bot_agents_reply_policies_get', summary: 'Read an agent reply policies across channels' })
+  @ApiOkResponse({ description: 'Agent reply policies' })
+  getBotReplyPolicies(
+    @BotAuth() botAuth: BotAuthResult,
+    @Param('agentId') agentId: string,
+  ) {
+    if (botAuth.botUserId && botAuth.botUserId !== agentId) {
+      throw new ForbiddenException('Bot credential is not authorized for this agent');
+    }
+    return this.replyPolicyService.getReplyPolicies(agentId, null);
+  }
+
+  @Patch('agents/:agentId/channels/:channelRef/reply-policy')
+  @ApiOperation({ operationId: 'bot_agents_channel_reply_policy_update', summary: 'Update channel reply policy on behalf of the bot owner who triggered actingTurnId' })
+  @ApiOkResponse({ description: 'Updated channel reply policy or confirmation prompt' })
+  updateBotChannelReplyPolicy(
+    @BotAuth() botAuth: BotAuthResult,
+    @Param('agentId') agentId: string,
+    @Param('channelRef') channelRef: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.replyPolicyService.updateChannelReplyPolicyFromBotTurn(botAuth, agentId, channelRef, body);
   }
 
   @Post('heartbeat')

@@ -17,6 +17,7 @@ import { UpdateAgentProfileDto } from './dto/agent.dto.js';
 import { ProvisionAgentDto } from './dto/agent-provision.dto.js';
 import { AgentProvisionService } from './services/agent-provision.service.js';
 import { AgentsService } from './services/agents.service.js';
+import { ReplyPolicyService } from './services/reply-policy.service.js';
 
 @ApiTags('Agents')
 @ApiBearerAuth('bearerAuth')
@@ -25,6 +26,7 @@ export class AgentsController {
   constructor(
     private readonly agentsService: AgentsService,
     private readonly provisionService: AgentProvisionService,
+    private readonly replyPolicyService: ReplyPolicyService,
   ) {}
 
   @Get()
@@ -67,6 +69,48 @@ export class AgentsController {
   ) {
     const userId = authedUserId || queryUserId?.trim() || 'u-owner';
     return this.agentsService.getAgentActivity(agentId, userId, orgId, channelId);
+  }
+
+  @Get(':agentId/reply-policies')
+  @NoStore()
+  @ApiOperation({ operationId: 'agents_reply_policies_get', summary: 'Get global and per-channel reply policies for an agent' })
+  @ApiOkResponse({ description: 'Agent reply policies and recent smart-gate decisions' })
+  getReplyPolicies(
+    @Param('agentId') agentId: string,
+    @CurrentOrg() orgId: string | null,
+  ) {
+    return this.replyPolicyService.getReplyPolicies(agentId, orgId);
+  }
+
+  @Patch(':agentId/reply-policies')
+  @ApiOperation({ operationId: 'agents_reply_policies_update', summary: 'Update global default reply policy for an agent' })
+  @ApiOkResponse({ description: 'Updated agent reply policies' })
+  updateDefaultReplyPolicy(
+    @Param('agentId') agentId: string,
+    @CurrentUser({ allowFallback: false }) authedUserId: string | null,
+    @CurrentOrg() orgId: string | null,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.replyPolicyService.updateDefaultReplyPolicy(agentId, authedUserId, orgId, body);
+  }
+
+  @Patch(':agentId/channels/:channelRef/reply-policy')
+  @ApiOperation({ operationId: 'agents_channel_reply_policy_update', summary: 'Update channel-specific reply policy override for an agent' })
+  @ApiOkResponse({ description: 'Updated channel reply policy' })
+  updateChannelReplyPolicy(
+    @Param('agentId') agentId: string,
+    @Param('channelRef') channelRef: string,
+    @CurrentUser({ allowFallback: false }) authedUserId: string | null,
+    @CurrentOrg() orgId: string | null,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.replyPolicyService.updateChannelReplyPolicy({
+      agentId,
+      channelRef,
+      actingUserId: authedUserId,
+      orgId,
+      raw: body,
+    });
   }
 
   @Get(':agentId')

@@ -21,6 +21,7 @@ import { ChannelAccessPolicy } from '../../channels/policies/channel-access.poli
 import { MessageMapper } from '../../messages/mappers/message.mapper.js';
 import { BotGatewayAdapter } from '../adapters/bot-gateway.adapter.js';
 import { AgentMentionPolicy } from '../policies/agent-mention.policy.js';
+import { ReplyPolicy } from '../policies/reply.policy.js';
 import { TurnReactionsService } from './turn-reactions.service.js';
 import { TurnStateService, type ActiveWorkingTurnRecord } from './turn-state.service.js';
 
@@ -59,7 +60,7 @@ export class TurnSettlementService {
       return { forbidden: true as const };
     }
     const trimmed = content.trim();
-    const silent = status === 'completed' && !trimmed && !attachments?.length;
+    const silent = status === 'completed' && ReplyPolicy.isNoReplyContent(trimmed) && !attachments?.length;
     const progress = finalizeProgressSnapshot(
       turn.progress,
       status === 'completed' ? 'completed' : 'failed',
@@ -187,7 +188,7 @@ export class TurnSettlementService {
   ) {
     if (!row.senderAgentId || row.card?.status !== 'running') return undefined;
     const trimmed = content.trim();
-    const silent = status === 'completed' && !trimmed && !attachments?.length;
+    const silent = status === 'completed' && ReplyPolicy.isNoReplyContent(trimmed) && !attachments?.length;
     const progress = finalizeProgressSnapshot(
       row.card.progress,
       status === 'completed' ? 'completed' : 'failed',

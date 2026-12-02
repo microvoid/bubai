@@ -16,6 +16,8 @@ import { AgentSeedService } from './services/agent-seed.service.js';
 import { AgentsService } from './services/agents.service.js';
 import { AntigravityResultService } from './services/antigravity-result.service.js';
 import { BotmuxReconciliationService } from './services/botmux-reconciliation.service.js';
+import { ReplyPolicyService } from './services/reply-policy.service.js';
+import { SmartGateService } from './services/smart-gate.service.js';
 import { ToolPermissionTurnsService } from './services/tool-permission-turns.service.js';
 import { TurnContextBuilderService } from './services/turn-context-builder.service.js';
 import { TurnDispatchService } from './services/turn-dispatch.service.js';
@@ -44,6 +46,8 @@ import { TurnStateService } from './services/turn-state.service.js';
     AgentSeedService,
     AgentsService,
     AgentProvisionService,
+    ReplyPolicyService,
+    SmartGateService,
     AgentDispatchListener,
     BotmuxTurnPollScheduler,
   ],
@@ -61,6 +65,8 @@ import { TurnStateService } from './services/turn-state.service.js';
     TurnDispatchService,
     AgentSeedService,
     AgentsService,
+    ReplyPolicyService,
+    SmartGateService,
   ],
 })
 export class AgentsModule {}

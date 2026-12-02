@@ -752,6 +752,75 @@ export class BubaiClient {
     });
   }
 
+  getAgentReplyPolicies(agentId: string): Promise<Record<string, unknown>> {
+    return this.requestJson(`/api/agents/${encodeURIComponent(agentId)}/reply-policies`);
+  }
+
+  updateAgentDefaultReplyPolicy(
+    agentId: string,
+    patch: {
+      defaultTriggerMode?: 'mention' | 'always' | 'smart';
+      defaultSmartGuide?: string | null;
+      defaultAcceptUsers?: {
+        mode: 'all' | 'owner_only' | 'allowlist';
+        allowedUserIds?: string[];
+        blockedUserIds?: string[];
+      } | null;
+    },
+  ): Promise<Record<string, unknown>> {
+    return this.requestJson(`/api/agents/${encodeURIComponent(agentId)}/reply-policies`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  updateAgentChannelReplyPolicy(
+    agentId: string,
+    channelRef: string,
+    patch: {
+      triggerMode?: 'mention' | 'always' | 'smart' | null;
+      smartGuide?: string | null;
+      acceptUsers?: {
+        mode: 'all' | 'owner_only' | 'allowlist';
+        allowedUserIds?: string[];
+        blockedUserIds?: string[];
+      } | null;
+      confirmed?: boolean;
+    },
+  ): Promise<Record<string, unknown>> {
+    return this.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/channels/${encodeURIComponent(channelRef)}/reply-policy`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+    );
+  }
+
+  updateBotChannelReplyPolicy(
+    agentId: string,
+    channelRef: string,
+    patch: {
+      actingTurnId: string;
+      triggerMode?: 'mention' | 'always' | 'smart' | null;
+      smartGuide?: string | null;
+      acceptUsers?: {
+        mode: 'all' | 'owner_only' | 'allowlist';
+        allowedUserIds?: string[];
+        blockedUserIds?: string[];
+      } | null;
+      confirmed?: boolean;
+    },
+  ): Promise<Record<string, unknown>> {
+    return this.requestJson(
+      `/api/bot/agents/${encodeURIComponent(agentId)}/channels/${encodeURIComponent(channelRef)}/reply-policy`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+    );
+  }
+
   registerBotAgents(
     agents: Array<{
       agentId: string;

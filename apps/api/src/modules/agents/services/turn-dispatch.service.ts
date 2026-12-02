@@ -4,7 +4,6 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   and,
   asyncAgentTurns,
-  channelMembers,
   eq,
   isNull,
   messages,
@@ -33,6 +32,8 @@ import type { ResolvedAgent } from '../adapters/agent-adapter.interface.js';
 import { AgentDispatcherService } from '../adapters/agent-dispatcher.service.js';
 import { BotmuxAgentAdapter } from '../adapters/botmux-agent.adapter.js';
 import { AgentMentionPolicy } from '../policies/agent-mention.policy.js';
+import { ReplyPolicy } from '../policies/reply.policy.js';
+import { SmartGateService } from './smart-gate.service.js';
 import {
   TurnContextBuilderService,
   type BuiltTurnContext,
@@ -54,6 +55,7 @@ interface SingleAgentDispatchParams {
   nextHop: number;
   turnStartedAt: number;
   baseOutboundUrl: string;
+  smartSilentDispatch?: boolean;
 }
 
 @Injectable()
@@ -75,6 +77,7 @@ export class TurnDispatchService {
     private readonly turnReactions: TurnReactionsService,
     private readonly turnState: TurnStateService,
     private readonly turnSettlement: TurnSettlementService,
+    private readonly smartGate: SmartGateService,
   ) {}
 
   async dispatchAgentTurnsForMessage(params: {
@@ -96,41 +99,58 @@ export class TurnDispatchService {
       knownAgents = await this.dispatcher.listAgents();
     }
 
-    const channelMemberRows = await this.db
-      .select()
-      .from(channelMembers)
-      .where(eq(channelMembers.channelId, channelId));
-    const channelAgentIds = new Set(
-      channelMemberRows.map((m) => m.agentId).filter((id): id is string => Boolean(id)),
-    );
-    const autoReplyBotIds = new Set(
-      channelMemberRows
-        .filter((m) => m.autoReply)
-        .map((m) => m.agentId)
-        .filter((id): id is string => Boolean(id)),
-    );
+    const enforceMembership = this.channelAccess.requiresAgentMembership(channelRow);
+    const { channelAgentIds, profileByAgentId, policyByAgentId, acceptedAgentIds, autoReplyBotIds } =
+      await this.smartGate.loadChannelDispatchPolicies({
+        channelId,
+        channelKind: channelRow.kind,
+        requiresMembership: enforceMembership,
+        knownAgents,
+        senderAgentId: senderAgentId ?? undefined,
+        senderUserId: saved.senderUserId,
+      });
+    const currentHop = this.mentionPolicy.getAgentMentionHop(saved.adapterMeta);
+    const eligibleKnownAgents = senderAgentId
+      ? knownAgents
+      : knownAgents.filter((a) => acceptedAgentIds.has(a.id));
 
-    const { targets, nextHop, hopLimitReached } = this.mentionPolicy.selectAgentReplyTargets({
+    const { targets: directTargets, nextHop, hopLimitReached } = this.mentionPolicy.selectAgentReplyTargets({
       content: trimmed,
       mentions,
-      knownAgents,
+      knownAgents: eligibleKnownAgents,
       channelAgentIds,
       autoReplyBotIds,
-      enforceChannelMembership: this.channelAccess.requiresAgentMembership(channelRow),
+      enforceChannelMembership: enforceMembership,
       senderAgentId,
-      currentHop: this.mentionPolicy.getAgentMentionHop(saved.adapterMeta),
+      currentHop,
       maxAgentMentionHops: this.config.maxAgentMentionHops,
       findMentionedAgents: (content, agents) => this.dispatcher.findMentionedAgents(content, agents),
     });
 
     if (hopLimitReached) {
       this.logger.warn(
-        `Skipped agent-to-agent @mention dispatch in channel ${channelId}: hop limit (${this.config.maxAgentMentionHops}) reached`,
+        `Skipped agent-to-agent dispatch in channel ${channelId}: hop limit (${this.config.maxAgentMentionHops}) reached`,
       );
       return;
     }
-    if (targets.length === 0) return;
 
+    const directTargetIds = new Set(directTargets.map((a) => a.id));
+    const cooldownMs = this.config.smartGateCooldownMs;
+    const smartCandidates = ReplyPolicy.isTrivialSmartMessage(trimmed, attachments.length > 0)
+      ? []
+      : eligibleKnownAgents.filter((agent) => {
+          if (agent.archived || directTargetIds.has(agent.id)) return false;
+          if (senderAgentId && agent.id === senderAgentId) return false;
+          if (enforceMembership && !channelAgentIds.has(agent.id)) return false;
+          return (
+            policyByAgentId.get(agent.id)?.triggerMode === 'smart' &&
+            !ReplyPolicy.isSmartBotInCooldown(channelId, agent.id, cooldownMs)
+          );
+        });
+
+    if (directTargets.length === 0 && smartCandidates.length === 0) return;
+
+    const allPotentialTargets = [...directTargets, ...smartCandidates];
     const ctx = await this.contextBuilder.buildContext({
       channelId,
       threadId,
@@ -138,10 +158,35 @@ export class TurnDispatchService {
       trimmed,
       attachments,
       knownAgents,
-      targets,
+      targets: allPotentialTargets,
     });
+
+    let smartFallbackIds = new Set<string>();
+    let smartSelectedTargets: ResolvedAgent[] = [];
+    if (smartCandidates.length > 0) {
+      const smartResult = await this.smartGate.resolveSmartTargets({
+        channelRow,
+        messageId: saved.id,
+        trimmed,
+        senderAgentId: senderAgentId ?? undefined,
+        senderName: ctx.senderName,
+        currentHop,
+        mentionedOtherNames: this.dispatcher.findMentionedAgents(trimmed, knownAgents).map((a) => a.name),
+        smartCandidates,
+        policyByAgentId,
+        profileByAgentId,
+        recentMessages: ctx.historyMessages,
+      });
+      smartFallbackIds = smartResult.fallbackIds;
+      smartSelectedTargets = smartResult.selectedTargets;
+    }
+
+    const targets = [...directTargets, ...smartSelectedTargets];
+    if (targets.length === 0) return;
+
+    const effectiveNextHop = senderAgentId ? Math.max(nextHop, currentHop + 1) : nextHop;
     const channelReplyMode = this.channelMapper.parseReplyMode(channelRow.replyMode);
-    const initialAdapterMeta = nextHop > 0 ? { agentMentionHop: nextHop } : null;
+    const initialAdapterMeta = effectiveNextHop > 0 ? { agentMentionHop: effectiveNextHop } : null;
     const baseOutboundUrl = (this.config.publicUrl || `http://127.0.0.1:${this.config.port}`).replace(/\/+$/, '');
 
     for (const agent of targets) {
@@ -152,7 +197,10 @@ export class TurnDispatchService {
         channelRow.kind,
       );
       const turnStartedAt = Date.now();
-      const useAsyncPush = this.config.asyncPushEnabled && Boolean(agent.capabilities?.includes('async_push'));
+      const smartSilentDispatch = smartFallbackIds.has(agent.id);
+      const useAsyncPush =
+        smartSilentDispatch ||
+        (this.config.asyncPushEnabled && Boolean(agent.capabilities?.includes('async_push')));
       const payload: SingleAgentDispatchParams = {
         agent,
         channelRow,
@@ -163,9 +211,10 @@ export class TurnDispatchService {
         trimmed,
         ctx,
         initialAdapterMeta,
-        nextHop,
+        nextHop: effectiveNextHop,
         turnStartedAt,
         baseOutboundUrl,
+        smartSilentDispatch,
       };
       if (useAsyncPush) {
         await this.dispatchAsyncPushTurn(payload);
@@ -192,22 +241,24 @@ export class TurnDispatchService {
     await this.db.insert(asyncAgentTurns).values({ id: turnId, channelId: p.channelRow.id, context });
     const workingTurn = { ...context, turnId, channelId: p.channelRow.id };
     this.turnState.setActiveTurn(turnId, workingTurn);
-    await this.broadcast.broadcastChannel(
-      { type: 'agent.working', payload: this.turnState.toPublicWorkingTurn(workingTurn) },
-      p.channelRow,
-    );
+    if (!p.smartSilentDispatch) {
+      await this.broadcast.broadcastChannel(
+        { type: 'agent.working', payload: this.turnState.toPublicWorkingTurn(workingTurn) },
+        p.channelRow,
+      );
+    }
 
     const dispatched = await this.dispatcher.dispatchTurn(this.buildDispatchRequest(p, turnId, true));
     if (!dispatched.ok) {
       workingTurn.parallel = dispatched.parallel;
       await this.turnSettlement.completeActiveWorkingTurn(workingTurn, {
-        content: dispatched.error || 'Agent 派发失败',
-        status: 'dispatch_failed',
+        content: p.smartSilentDispatch ? '' : (dispatched.error || 'Agent 派发失败'),
+        status: p.smartSilentDispatch ? 'completed' : 'dispatch_failed',
       });
       return;
     }
 
-    if (this.turnState.hasActiveTurn(turnId)) {
+    if (this.turnState.hasActiveTurn(turnId) && !p.smartSilentDispatch) {
       workingTurn.phase = 'thinking';
       workingTurn.parallel = dispatched.parallel;
       await this.broadcast.broadcastChannel(

@@ -5,13 +5,13 @@ import { configurePiAgent, detectedProfiles } from './pi-profiles';
 import { BubaiClient } from '@buzz-botmux/chat-client';
 import { version } from '../package.json';
 import { getConfigPath, loadCliConfig, saveCliConfig, resolvePiModel } from './config';
-import { activateOnDaemon, daemonRequest, runDaemon, startDaemon } from './daemon';
+import { activateOnDaemon, daemonRequest, postViaDaemon, runDaemon, startDaemon } from './daemon';
 import { activateLegacyAgents, combinedBridgeStatus, stopBridges } from './legacy-activation';
 import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, configureHydratedAgent, selectRuntime, type RuntimeMode } from './direct-config';
 import { effectiveDirectSettings } from './direct-preset';
 import { startRuntime } from './runtime';
-import { runDirectTurnWorker, superviseDirectCli, supportedCliIds } from '@bubx/bot-adapters';
+import { findStdinAliasPath, runDirectTurnWorker, superviseDirectCli, supportedCliIds } from '@bubx/bot-adapters/runtimes/cli';
 import { listCommunities, resolveAndActivateCommunity } from './community';
 import { desktopCommand } from './desktop';
 import {
@@ -30,7 +30,7 @@ interface ParsedArgs {
   flags: Record<string, string | boolean>;
 }
 
-const BOOLEAN_FLAGS = new Set(['json', 'version', 'help', 'auto-reply', 'issue-key', 'include-pi']);
+const BOOLEAN_FLAGS = new Set(['json', 'version', 'help', 'auto-reply', 'issue-key', 'include-pi', 'stdin', 'top-level']);
 
 function parseArgs(argv: string[]): ParsedArgs {
   const positionals: string[] = [];
@@ -56,6 +56,26 @@ function parseArgs(argv: string[]): ParsedArgs {
 function getStringFlag(flags: Record<string, string | boolean>, key: string): string | undefined {
   const val = flags[key];
   return typeof val === 'string' ? val : undefined;
+}
+
+function getRepeatedFlag(argv: string[], key: string): string[] {
+  const values: string[] = [];
+  const flag = '--' + key;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === flag && argv[i + 1] && !argv[i + 1]!.startsWith('--')) {
+      values.push(argv[i + 1]!);
+      i += 1;
+    }
+  }
+  return values;
+}
+
+async function readStdinText(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 function resolveConnection(flags: Record<string, string | boolean>) {
@@ -101,6 +121,8 @@ Usage:
   bub agent create --name <name> [--id <id>] [--external-id <ext>] [--community <name|slug|id>] [--channel <name|id>] [--auto-reply] [--issue-key] [--json]
   bub agent list [--server <url>] [--token <token>] [--json]
   bub agent join --agent <id> --channel <name|id> [--auto-reply] [--json]
+  bub agent policy get --agent <id> [--json]
+  bub agent policy set --agent <id> [--channel <name|id>] [--mode mention|always|smart|inherit] [--smart-guide <text>] [--accept-users all|owner_only|allowlist] [--allow-users <id,id>] [--block-users <id,id>] [--acting-turn <turnId>] [--confirm] [--json]
   bub bridge botmux [--server <url>] [--token <token>] [--botmux <url>] [--bots <id,id>] [--community <name|slug|id>] [--channel <name|id>] [--auto-reply]
   bub chat send --channel <name|id> --text <text> [--bot <agentId>] [--thread <threadId>] [--json]
 `);
@@ -573,6 +595,92 @@ async function main() {
       console.log(JSON.stringify({ ok: true, channelId, member: res.member }, null, 2));
     } else {
       console.log(formatAgentJoin(agentId, channelRef, channelId, res.member));
+    }
+    return;
+  }
+
+  if (cmd === 'agent' && sub === 'policy') {
+    const action = positionals[2];
+    const agentId = getStringFlag(flags, 'agent') || process.env.BUBAI_BOT_ID || process.env.BUBAI_AGENT_ID;
+    if (!agentId) {
+      console.error('Error: --agent <id> is required');
+      process.exit(1);
+    }
+    if (action === 'get' || !action) {
+      const res = await sdk.getAgentReplyPolicies(agentId);
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
+    if (action === 'set') {
+      const channelRef = getStringFlag(flags, 'channel');
+      const modeRaw = getStringFlag(flags, 'mode');
+      const smartGuideRaw = getStringFlag(flags, 'smart-guide');
+      const acceptUsersMode = getStringFlag(flags, 'accept-users');
+      const allowUsersRaw = getStringFlag(flags, 'allow-users');
+      const blockUsersRaw = getStringFlag(flags, 'block-users');
+      const actingTurnId = getStringFlag(flags, 'acting-turn') || process.env.BUBAI_TURN_ID;
+
+      const acceptUsers = acceptUsersMode
+        ? {
+            mode: acceptUsersMode as 'all' | 'owner_only' | 'allowlist',
+            ...(allowUsersRaw ? { allowedUserIds: allowUsersRaw.split(',').map((s) => s.trim()).filter(Boolean) } : {}),
+            ...(blockUsersRaw ? { blockedUserIds: blockUsersRaw.split(',').map((s) => s.trim()).filter(Boolean) } : {}),
+          }
+        : undefined;
+
+      if (!channelRef) {
+        const res = await sdk.updateAgentDefaultReplyPolicy(agentId, {
+          ...(modeRaw ? { defaultTriggerMode: modeRaw as 'mention' | 'always' | 'smart' } : {}),
+          ...(smartGuideRaw !== undefined ? { defaultSmartGuide: smartGuideRaw === 'clear' ? null : smartGuideRaw } : {}),
+          ...(acceptUsers ? { defaultAcceptUsers: acceptUsers } : {}),
+        });
+        console.log(JSON.stringify(res, null, 2));
+        return;
+      }
+
+      const patch = {
+        ...(modeRaw ? { triggerMode: modeRaw === 'inherit' ? null : (modeRaw as 'mention' | 'always' | 'smart') } : {}),
+        ...(smartGuideRaw !== undefined ? { smartGuide: smartGuideRaw === 'clear' ? null : smartGuideRaw } : {}),
+        ...(acceptUsers ? { acceptUsers } : {}),
+        ...(flags.confirm ? { confirmed: true } : {}),
+      };
+      const res = actingTurnId
+        ? await sdk.updateBotChannelReplyPolicy(agentId, channelRef, { actingTurnId, ...patch })
+        : await sdk.updateAgentChannelReplyPolicy(agentId, channelRef, patch);
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
+    throw new Error('Expected: bub agent policy get|set --agent <id>');
+  }
+
+  if (cmd === 'chat' && sub === 'post') {
+    const token = process.env.BUBAI_POST_TOKEN;
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET;
+    if (!token) {
+      throw new Error('Missing BUBAI_POST_TOKEN. "bub chat post" can only be used inside a Direct agent turn.');
+    }
+    const files = getRepeatedFlag(process.argv.slice(2), 'file');
+    const stdinAlias = findStdinAliasPath(files);
+    if (stdinAlias) {
+      throw new Error(`Cannot attach stdin alias "${stdinAlias}" via --file`);
+    }
+    let text = getStringFlag(flags, 'text');
+    if (flags.stdin || (text === undefined && !files.length && !process.stdin.isTTY)) {
+      text = await readStdinText();
+    }
+    const res = await postViaDaemon(
+      {
+        token,
+        text: text ?? '',
+        files: files.length ? files : undefined,
+        topLevel: Boolean(flags['top-level']),
+      },
+      ipcSocket,
+    );
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(`Posted message ${res.message.id} to channel ${res.message.channelId}${res.message.threadId ? ` (thread ${res.message.threadId})` : ''}`);
     }
     return;
   }

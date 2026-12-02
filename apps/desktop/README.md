@@ -37,7 +37,8 @@ Configure the GitHub `desktop-release` environment with these secrets:
 | `APPLE_CERTIFICATE` | Base64-encoded Developer ID Application `.p12` |
 | `APPLE_CERTIFICATE_PASSWORD` | Password for that certificate |
 | `APPLE_SIGNING_IDENTITY` | Complete `Developer ID Application: ...` identity |
-| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | Apple ID, app-specific password and team for notarization |
+| `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8` | App Store Connect API Key ID, Issuer UUID and `.p8` key content for notarization (preferred) |
+| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | Alternative Apple ID, app-specific password and team for notarization (if not using API Key) |
 | `TAURI_SIGNING_PRIVATE_KEY` | Tauri updater signing private key |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Key password, optional for an unencrypted key |
 

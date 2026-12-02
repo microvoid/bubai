@@ -42,6 +42,9 @@ jobs:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -49,11 +52,22 @@ jobs:
         run: |
           git merge-base --is-ancestor HEAD origin/main
           node <<'NODE'
-          const required = ['APPLE_CERTIFICATE', 'APPLE_CERTIFICATE_PASSWORD', 'APPLE_SIGNING_IDENTITY', 'APPLE_ID', 'APPLE_PASSWORD', 'APPLE_TEAM_ID', 'TAURI_SIGNING_PRIVATE_KEY'];
+          const required = ['APPLE_CERTIFICATE', 'APPLE_CERTIFICATE_PASSWORD', 'APPLE_SIGNING_IDENTITY', 'TAURI_SIGNING_PRIVATE_KEY'];
           const missing = required.filter(name => !process.env[name]?.trim());
           if (missing.length) throw new Error(`Configure desktop-release environment secrets: ${missing.join(', ')}`);
           if (!process.env.APPLE_SIGNING_IDENTITY.startsWith('Developer ID Application:')) throw new Error('A Developer ID Application signing identity is required.');
+          const hasApiKey = ['APPLE_API_KEY', 'APPLE_API_ISSUER', 'APPLE_API_KEY_P8'].every(name => process.env[name]?.trim());
+          const hasAppleId = ['APPLE_ID', 'APPLE_PASSWORD', 'APPLE_TEAM_ID'].every(name => process.env[name]?.trim());
+          if (!hasApiKey && !hasAppleId) {
+            throw new Error('Configure notarization credentials: either (APPLE_API_KEY, APPLE_API_ISSUER, APPLE_API_KEY_P8) or (APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID).');
+          }
           NODE
+          if [ -n "$APPLE_API_KEY_P8" ]; then
+            key_path="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+            umask 077
+            printf '%s\n' "$APPLE_API_KEY_P8" > "$key_path"
+            echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+          fi
           node apps/desktop/scripts/release.mjs config "$RUNNER_TEMP/desktop-release.json"
       - name: Install pnpm and workspace dependencies
         run: |
@@ -79,6 +93,8 @@ jobs:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

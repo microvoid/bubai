@@ -24,7 +24,7 @@ import {
   sql,
   type ChatDb,
 } from '@buzz-botmux/db';
-import type { BotmuxPendingAsk, BotmuxSession } from '@bubx/bot-adapters/botmux/client';
+import type { BotmuxPendingAsk, BotmuxSession } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { AuthService } from '../../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
 import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';

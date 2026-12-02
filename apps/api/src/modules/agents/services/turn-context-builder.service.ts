@@ -10,7 +10,7 @@ import {
   type ChatDb,
   type MessageAttachment,
 } from '@buzz-botmux/db';
-import type { BuzzTurnContext } from '@bubx/bot-adapters/botmux/client';
+import type { BuzzTurnContext } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { AuthService } from '../../../auth/auth.service.js';
 import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
 import type { MessageRow } from '../../../common/events/domain-events.js';

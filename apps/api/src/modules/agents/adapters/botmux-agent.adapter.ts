@@ -9,7 +9,7 @@ import {
   type BuzzTurnContext,
   type DashboardAskAnswerRequest,
   type TriggerResponse,
-} from '@bubx/bot-adapters/botmux/client';
+} from '@bubx/bot-adapters/runtimes/botmux/client';
 import {
   and,
   botmuxBindings,

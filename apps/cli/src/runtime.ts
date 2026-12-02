@@ -2,8 +2,8 @@ import { join } from 'node:path';
 import { normalizeDesktopBotmuxEndpoint, type DesktopBotmuxAgentConfig } from './desktop-botmux';
 import { fileURLToPath } from 'node:url';
 import { TurnLimiter } from '@bubx/agent/process';
-import { startBotmuxBridge, type BotmuxBridgeOptions } from '@bubx/bot-adapters/botmux';
-import { startDirectBridge } from '@bubx/bot-adapters/direct';
+import { startBotmuxBridge, type BotmuxBridgeOptions } from '@bubx/bot-adapters/runtimes/botmux';
+import { startDirectBridge } from '@bubx/bot-adapters/runtimes/cli';
 import { loadCliConfig, type DirectCliAgentConfig, type PiAgentConfig } from './config';
 import { configuredAgents, type RuntimeMode } from './direct-config';
 

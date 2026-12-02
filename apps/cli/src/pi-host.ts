@@ -1,6 +1,6 @@
 import { normalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
 import { randomUUID } from 'node:crypto';
-import { readArtifact, type TurnContext } from '@bubx/bot-adapters/bridge';
+import { readArtifact, type TurnContext } from '@bubx/bot-adapters/transports/gateway';
 import type { AgentTurnHost } from '@bubx/agent';
 export function askRegistry() {
   const pending = new Map<string, { bot: string; finish: (answer: string[][]) => void }>();

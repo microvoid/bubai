@@ -1,5 +1,5 @@
-import { cliExecutable, resolveCliId, supportedCliIds, type PermissionMode, type ToolHydrationSpec, type TurnMode } from '@bubx/bot-adapters';
-import { validateDirectRuntime } from '@bubx/bot-adapters/direct';
+import { cliExecutable, resolveCliId, supportedCliIds, type PermissionMode, type ToolHydrationSpec, type TurnMode } from '@bubx/bot-adapters/runtimes/cli';
+import { validateDirectRuntime } from '@bubx/bot-adapters/runtimes/cli';
 import { media } from '@bubx/agent/profiles';
 import { resolveDirectPreset, runtimeOverrides } from './direct-preset';
 import { findExecutable, physicalPath } from '@bubx/agent/process';

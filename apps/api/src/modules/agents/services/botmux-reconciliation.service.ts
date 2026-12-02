@@ -13,7 +13,7 @@ import {
   type ChatDb,
   type MessageCardData,
 } from '@buzz-botmux/db';
-import type { BotmuxSession } from '@bubx/bot-adapters/botmux/client';
+import type { BotmuxSession } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { finalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
 import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
 import {

@@ -1,0 +1,365 @@
+import { turnAbortSignal } from './provider.js';
+import { withTurnFiles, uploadArtifacts, type TurnFiles } from './attachments.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  BubaiClient,
+  normalizeServerUrl,
+  type BotGatewayAgentDescriptor,
+  type BotGatewayHandle,
+  type BotTurnRequestedEvent,
+} from '@buzz-botmux/chat-client';
+import { progressSnapshotEquals, type AgentProgressSnapshot } from '../../core/progress/index.js';
+import type { PendingTurn, TurnJournal } from './turn-journal.js';
+import type { GatewayOptions, LocalAgentDescriptor, LocalRuntimeProvider } from './provider.js';
+
+function isBotCredential(token?: string): boolean {
+  return Boolean(token && (token.startsWith('bot_') || token.startsWith('bot-server_')));
+}
+
+export function explicitGatewayToken(options: GatewayOptions): string | undefined {
+  return options.botToken || (isBotCredential(options.token) ? options.token : undefined);
+}
+
+export function isRetryable(status?: number): boolean {
+  return status === undefined || status === 408 || status === 429 || status >= 500;
+}
+
+export function formatErrorWithCause(err: unknown): string {
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = err;
+  while (current !== undefined && current !== null && !seen.has(current) && parts.length < 4) {
+    seen.add(current);
+    if (current instanceof Error) {
+      const code = (current as { code?: unknown }).code;
+      const codeText = typeof code === 'string' && code ? code : undefined;
+      const msg = current.message.trim();
+      const piece =
+        msg && codeText && !msg.includes(codeText)
+          ? `${msg} (${codeText})`
+          : msg || codeText || current.name;
+      if (piece && parts[parts.length - 1] !== piece) parts.push(piece);
+      if (current instanceof AggregateError && current.errors.length > 0 && current.cause === undefined) {
+        current = current.errors[0];
+      } else {
+        current = current.cause;
+      }
+    } else {
+      const text = String(current).trim();
+      if (text && parts[parts.length - 1] !== text) parts.push(text);
+      break;
+    }
+  }
+  return parts.join(': ') || 'Unknown error';
+}
+
+export async function startRuntimeBridge(
+  options: GatewayOptions,
+  provider: LocalRuntimeProvider,
+  journal: TurnJournal,
+) {
+  const agents = await provider.discoverAgents();
+  if (!agents.length) throw new Error('No local agents configured');
+  const activeTurns = new Set<string>();
+
+  const controller = new AbortController();
+  const { signal } = controller;
+  const wait = (ms: number) => delay(ms, undefined, { signal });
+  const requestSignal = (ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
+  const explicitBotToken = explicitGatewayToken(options);
+  const humanToken = !isBotCredential(options.token) ? options.token : undefined;
+
+  const provisionedEntries: Array<{
+    descriptor: BotGatewayAgentDescriptor;
+    gatewayToken?: string;
+  }> = [];
+
+  const provisionSdk = new BubaiClient({ baseUrl: options.serverUrl, token: humanToken });
+  async function register(agent: LocalAgentDescriptor, issueKey: boolean) {
+    const { systemPrompt, ...entry } = agent;
+    const descriptor = { ...entry, externalId: agent.id };
+    if (explicitBotToken) return { descriptor, gatewayToken: explicitBotToken };
+    const channel = options.channelRef;
+    const isUuid = channel && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(channel);
+    const provisioned = await provisionSdk.provisionAgent({
+      agentId: agent.id,
+      adapterType: 'gateway',
+      externalId: agent.id,
+      name: agent.name,
+      description: agent.description,
+      systemPrompt,
+      cliId: agent.cliId,
+      workingDir: agent.workingDir || undefined,
+      capabilities: agent.capabilities,
+      ...(isUuid ? { channelId: channel } : channel ? { channelName: channel } : {}),
+      community: options.community,
+      autoReply: options.autoReply,
+      issueKey: issueKey && Boolean(humanToken),
+      keyScope: 'bot',
+    });
+    return {
+      descriptor: { ...descriptor, id: provisioned.agent.id },
+      gatewayToken: provisioned.apiKey || humanToken,
+    };
+  }
+  for (const agent of agents) provisionedEntries.push(await register(agent, true));
+
+  const gateways: BotGatewayHandle[] = [];
+
+  async function deliverTurn(turn: Extract<PendingTurn, { stage: 'deliver' }>, sdk: BubaiClient) {
+    let retryMs = 250;
+    for (;;) {
+      signal.throwIfAborted();
+      try {
+        await sdk.completeBotTurn(turn.messageId, turn.completion, { signal: requestSignal(5_000) });
+        break;
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        // The server may already have removed the card or made it non-settleable.
+        if (status === 404 || status === 409) break;
+        if (!isRetryable(status)) throw error;
+        await wait(retryMs);
+        retryMs = Math.min(retryMs * 2, 15_000);
+      }
+    }
+    signal.throwIfAborted();
+    journal.remove(turn.messageId);
+  }
+
+  function trackTurn(
+    messageId: string,
+    sdk: BubaiClient,
+    load: () => { turn: PendingTurn; event?: BotTurnRequestedEvent } | undefined,
+  ) {
+    if (signal.aborted || activeTurns.has(messageId)) return;
+    activeTurns.add(messageId);
+    void (async () => {
+      const loaded = load();
+      if (!loaded) return;
+      let { turn } = loaded;
+      if (turn.stage !== 'deliver') {
+        let lastProgress: AgentProgressSnapshot | undefined;
+        const execute = (files?: TurnFiles) => provider.executeTurn({
+          files, sdk, signal: turnSignal,
+          initial: turn,
+          event: loaded.event,
+          async progress(snapshot) {
+            if (signal.aborted || progressSnapshotEquals(lastProgress, snapshot)) return;
+            try {
+              await sdk.sendBotProgress(messageId, snapshot, AbortSignal.any([turnSignal, AbortSignal.timeout(5000)]));
+              lastProgress = snapshot;
+            } catch {
+              /* Retry on the next snapshot. */
+            }
+          },
+        });
+        const event = loaded.event;
+        const turnSignal = turnAbortSignal(signal, turn.stage === 'dispatch' || turn.stage === 'poll' ? undefined : turn.deadline);
+        const runLocal = () => withTurnFiles(event!, sdk, turnSignal, async files => {
+          const result = await execute(files);
+          if (result.status === 'completed' && files.artifacts.length) {
+            result.attachments = await uploadArtifacts(files, sdk, messageId, turnSignal);
+          }
+          return result;
+        });
+        const key = turn.bindingKey;
+        const local = event && (turn.stage === 'direct' || turn.stage === 'pi');
+        const limiter = provider.limiterFor?.(turn, event) ?? options.limiter;
+        // Preserve arrival order even when an earlier turn has a slow attachment download.
+        const pending = local ? limiter!.run(key, turnSignal, runLocal) : execute();
+        const completion = await pending.catch((err: unknown) => {
+          const status = turnSignal.reason?.name === 'TimeoutError' ? 'timeout' as const : 'failed' as const;
+          const content = formatErrorWithCause(err);
+          if (!signal.aborted) {
+            console.error(
+              JSON.stringify({
+                ts: new Date().toISOString(),
+                event: 'bridge.turn_failed',
+                agentId: turn.agentId,
+                messageId,
+                status,
+                error: content,
+              }),
+            );
+          }
+          return { status, content };
+        });
+        signal.throwIfAborted();
+        turn = { ...turn, stage: 'deliver', completion };
+        journal.save(turn);
+      }
+      await deliverTurn(turn, sdk);
+    })()
+      .catch((error) => {
+        if (!signal.aborted) console.error('Bridge could not settle message', messageId, error);
+      })
+      .finally(() => activeTurns.delete(messageId));
+  }
+
+  // Group entries by gatewayToken so a shared bot-server_ / static token uses 1 WS connection,
+  // while individual per-bot `bot_` keys each get their own scoped WS connection.
+  const groups = new Map<string, { token?: string; agents: BotGatewayAgentDescriptor[] }>();
+  for (const entry of provisionedEntries) {
+    const key = entry.gatewayToken || '__no_token__';
+    const existing = groups.get(key);
+    if (existing) {
+      existing.agents.push(entry.descriptor);
+    } else {
+      groups.set(key, { token: entry.gatewayToken, agents: [entry.descriptor] });
+    }
+  }
+
+  const wsProbeBaseUrl = `${normalizeServerUrl(options.serverUrl)}/ws/bot`;
+  const REPROVISION_COOLDOWN_MS = 30_000;
+
+  const refreshers = new Map<string, (agent: LocalAgentDescriptor) => Promise<void>>();
+  const sdksByBotId = new Map<string, BubaiClient>();
+  for (const group of groups.values()) {
+    const groupSdk = new BubaiClient({ baseUrl: options.serverUrl, token: group.token });
+    for (const descriptor of group.agents) sdksByBotId.set(descriptor.id, groupSdk);
+    let lastDisconnectSig = '';
+    let lastReprovisionAt = 0;
+    let reprovisioning = false;
+
+    const gw = groupSdk.connectBotGateway({
+      agents: group.agents,
+      onStateChange: (state) => {
+        if (state === 'closed' || state === 'reconnecting')
+          options.onDisconnect?.(group.agents.map((agent) => agent.id));
+      },
+      onDisconnect: (info) => {
+        const sig = `${info.reason}:${info.opened}:${info.code ?? ''}:${info.message ?? ''}`;
+        const shouldLog =
+          info.attempt <= 3 || info.attempt % 10 === 0 || sig !== lastDisconnectSig;
+        lastDisconnectSig = sig;
+        if (shouldLog) {
+          console.error(
+            JSON.stringify({
+              ts: new Date().toISOString(),
+              event: 'bridge.disconnected',
+              agentIds: group.agents.map((agent) => agent.id),
+              ...info,
+            }),
+          );
+        }
+
+        // On handshake failure, probe `/ws/bot` over HTTP to surface the real status code
+        // and auto-reprovision the bot key if the server rejected it with 401.
+        if (
+          signal.aborted ||
+          info.opened ||
+          reprovisioning ||
+          !humanToken ||
+          explicitBotToken ||
+          group.agents.length !== 1 ||
+          Date.now() - lastReprovisionAt < REPROVISION_COOLDOWN_MS
+        ) {
+          return;
+        }
+        reprovisioning = true;
+        lastReprovisionAt = Date.now();
+        void (async () => {
+          try {
+            const probeRes = await fetch(wsProbeBaseUrl, {
+              headers: group.token ? { Authorization: `Bearer ${group.token}` } : {},
+              signal: requestSignal(5_000),
+            });
+            void probeRes.body?.cancel();
+            if (probeRes.status !== 401) {
+              console.error(
+                JSON.stringify({
+                  ts: new Date().toISOString(),
+                  event: 'bridge.handshake_probe',
+                  agentIds: group.agents.map((agent) => agent.id),
+                  httpStatus: probeRes.status,
+                }),
+              );
+              return;
+            }
+            const descriptor = group.agents[0]!;
+            const { gatewayToken: nextToken } = await register({ ...descriptor, id: descriptor.externalId ?? descriptor.id }, true);
+            if (nextToken && !signal.aborted) {
+              group.token = nextToken;
+              groupSdk.setToken(nextToken);
+              console.log(
+                JSON.stringify({
+                  ts: new Date().toISOString(),
+                  event: 'bridge.reprovisioned',
+                  agentIds: group.agents.map((agent) => agent.id),
+                }),
+              );
+              gw.reconnectNow();
+            }
+          } catch (error) {
+            if (signal.aborted) return;
+            const status = (error as { status?: number }).status;
+            console.error(
+              JSON.stringify({
+                ts: new Date().toISOString(),
+                event: status === 401 ? 'bridge.auth_expired' : 'bridge.reprovision_failed',
+                agentIds: group.agents.map((agent) => agent.id),
+                ...(status !== undefined ? { httpStatus: status } : {}),
+                error: formatErrorWithCause(error),
+              }),
+            );
+          } finally {
+            reprovisioning = false;
+          }
+        })();
+      },
+      onWelcome: (info) => {
+        lastDisconnectSig = '';
+        console.log(
+          JSON.stringify({
+            ts: new Date().toISOString(),
+            event: 'bridge.ready',
+            connectionId: info.connectionId,
+            agentIds: info.agentIds,
+          }),
+        );
+        const welcomed = new Set(info.agentIds);
+        for (const turn of journal.list().sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity))) {
+          if (welcomed.has(turn.agentId)) trackTurn(turn.messageId, groupSdk, () => ({ turn }));
+        }
+        options.onReady?.(info);
+      },
+      onTurnRequested: (event) => {
+        if (!group.agents.some((agent) => agent.id === event.botId)) return;
+        trackTurn(event.replyTarget.messageId, groupSdk, () => {
+          const saved = journal.get(event.replyTarget.messageId);
+          if (saved) return saved.agentId === event.botId ? { turn: saved } : undefined;
+          const turn = provider.prepareTurn(event);
+          journal.save(turn);
+          return { turn, event };
+        });
+      },
+      onAskAnswered: provider.onAskAnswered,
+    });
+    for (const [index, descriptor] of group.agents.entries()) {
+      refreshers.set(descriptor.externalId!, async agent => {
+        const next = await register(agent, false);
+        group.agents[index] = next.descriptor;
+        // Reannounce capabilities/description on this socket. A reconnect also uses this array.
+        gw.send({ type: 'bot.hello', payload: { adapterType: 'gateway', agents: group.agents } });
+      });
+    }
+    gateways.push(gw);
+  }
+
+  return {
+    agentIds: provisionedEntries.map((e) => e.descriptor.id),
+    sdkFor(botId: string) {
+      return sdksByBotId.get(botId);
+    },
+    async refreshAgent(agent: LocalAgentDescriptor) {
+      const refresh = refreshers.get(agent.id);
+      if (!refresh) throw new Error('Unknown gateway agent: ' + agent.id);
+      await refresh(agent);
+    },
+    stop: () => {
+      controller.abort();
+      provider.stop();
+      for (const gw of gateways) gw.close();
+    },
+  };
+}

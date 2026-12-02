@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { validateDirectRuntime } from '@bubx/bot-adapters/direct';
+import { validateDirectRuntime } from '@bubx/bot-adapters/runtimes/cli';
 import { loadCliConfig, saveCliConfig } from './config';
 import { configureAgents, configuredAgents } from './direct-config';
 import { effectiveDirectSettings, resolveDirectPreset } from './direct-preset';

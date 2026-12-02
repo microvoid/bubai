@@ -4,7 +4,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import type {
   BotmuxPendingAsk,
   DashboardAskAnswerRequest,
-} from '@bubx/bot-adapters/botmux/client';
+} from '@bubx/bot-adapters/runtimes/botmux/client';
 import { WebSocket } from 'ws';
 import {
   AgentsDisconnectedEvent,

@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { supportedCliIds } from '@bubx/bot-adapters';
+import { supportedCliIds } from '@bubx/bot-adapters/runtimes/cli';
 import {
   directRuntimeValues,
   isDirectEnvKey,
   validateDirectRuntime,
   type DirectRuntimeOptions,
-} from '@bubx/bot-adapters/direct';
+} from '@bubx/bot-adapters/runtimes/cli';
 import type { DirectCliAgentConfig } from './config';
 
 type Flags = Record<string, string | boolean>;

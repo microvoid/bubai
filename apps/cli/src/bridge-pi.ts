@@ -3,7 +3,7 @@ import { TurnLimiter } from '@bubx/agent/process';
 import { askRegistry, turnHost } from './pi-host';
 import { normalizeServerUrl } from '@buzz-botmux/chat-client';
 import { randomUUID } from 'node:crypto';
-import { openTurnJournal, startRuntimeBridge, type GatewayOptions, type LocalRuntimeProvider } from '@bubx/bot-adapters/bridge';
+import { openTurnJournal, startRuntimeBridge, type GatewayOptions, type LocalRuntimeProvider } from '@bubx/bot-adapters/transports/gateway';
 import {
   loadCliConfig,
   resolvePiModel,

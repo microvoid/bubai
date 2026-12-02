@@ -1,5 +1,5 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import type { BotmuxPendingAsk, BotmuxSession } from '@bubx/bot-adapters/botmux/client';
+import type { BotmuxPendingAsk, BotmuxSession } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { BotmuxAgentAdapter } from '../../agents/adapters/botmux-agent.adapter.js';
 import { AgentsService } from '../../agents/services/agents.service.js';

@@ -5,7 +5,7 @@ import type {
   BotmuxPendingAsk,
   BotmuxSession,
   DashboardAskAnswerRequest,
-} from '@bubx/bot-adapters/botmux/client';
+} from '@bubx/bot-adapters/runtimes/botmux/client';
 import { agentProfiles, and, asc, eq, sql, type ChatDb } from '@buzz-botmux/db';
 import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
 import type {

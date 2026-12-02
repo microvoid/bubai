@@ -4,7 +4,7 @@ import {
   isIdleLocalAntigravitySession,
   isLocalAntigravitySession,
   readAntigravityTurnOutcome,
-} from '@bubx/bot-adapters/botmux/client';
+} from '@bubx/bot-adapters/runtimes/botmux/client';
 
 @Injectable()
 export class AntigravityResultService {

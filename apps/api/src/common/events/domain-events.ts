@@ -1,5 +1,5 @@
 import type { channels, messages } from '@buzz-botmux/db';
-import type { BotmuxPendingAsk, BotmuxSession } from '@bubx/bot-adapters/botmux/client';
+import type { BotmuxPendingAsk, BotmuxSession } from '@bubx/bot-adapters/runtimes/botmux/client';
 
 export type ChannelRow = typeof channels.$inferSelect;
 export type MessageRow = typeof messages.$inferSelect;

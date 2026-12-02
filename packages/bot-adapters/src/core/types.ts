@@ -1,0 +1,78 @@
+import type { AgentProgressSnapshot } from './progress/index.js';
+
+export type TransportKind = 'gateway' | 'webhook';
+export type RuntimeKind = 'cli' | 'botmux' | 'orca' | 'custom';
+export type TurnTerminalStatus = 'completed' | 'failed' | 'interrupted' | 'timeout';
+
+export interface BotAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  url: string;
+}
+
+export interface TurnHistoryMessage {
+  id?: string;
+  senderId?: string;
+  senderName?: string;
+  sender?: string;
+  role?: string;
+  content: string;
+  createdAt?: number;
+  attachments?: BotAttachment[];
+  [key: string]: unknown;
+}
+
+export interface WebhookOutboundApi {
+  endpoint: string;
+  progressEndpoint: string;
+  cliScriptPath?: string;
+  botId: string;
+  channelId: string;
+  threadId?: string;
+  placeholderMessageId: string;
+  asyncPush?: boolean;
+}
+
+export interface StandardTurnEvent {
+  eventId: string;
+  type: 'turn.requested';
+  botId: string;
+  externalId?: string | null;
+  turnId: string;
+  channel: {
+    id: string;
+    name: string;
+    kind: string;
+    topic: string;
+    replyMode: string;
+  };
+  threadId?: string;
+  triggerMessage: {
+    id: string;
+    senderId: string;
+    senderName: string;
+    content: string;
+    attachments: BotAttachment[];
+  };
+  replyTarget: {
+    channelId: string;
+    threadId?: string;
+    messageId: string;
+  };
+  systemPrompt?: string;
+  history: TurnHistoryMessage[];
+  outboundApi: WebhookOutboundApi;
+}
+
+export interface TurnResult {
+  content: string;
+  status?: TurnTerminalStatus;
+  attachments?: BotAttachment[];
+  adapterMeta?: Record<string, unknown>;
+}
+
+export interface TurnProgressReporter {
+  (snapshot: AgentProgressSnapshot): Promise<void>;
+}

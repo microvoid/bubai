@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { saveCliConfig, loadCliConfig } from './config';
 import { configureAgents, configureHydratedAgent, configuredAgents } from './direct-config';
-import { openSessions } from '@bubx/bot-adapters/direct';
+import { openSessions } from '@bubx/bot-adapters/runtimes/cli';
 
 test('old profiles keep login and new agents and bindings survive reload', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-config-'));

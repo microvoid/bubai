@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { BotmuxClient } from '@bubx/bot-adapters/botmux/client';
+import { BotmuxClient } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { withAgentAddLock } from './agent-add-lock';
 import { loadCliConfig, saveCliConfig } from './config';
 

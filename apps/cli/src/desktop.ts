@@ -12,6 +12,10 @@ function localAgent(agent: DirectCliAgentConfig, binding?: DesktopBinding) {
   return {
     id: agent.externalId, name: agent.name, cli: agent.cliId, cwd: agent.workingDir,
     channel: binding?.channel ?? null, autoReply: binding?.autoReply ?? false,
+    permission: agent.permissionMode ?? 'workspace-write',
+    model: agent.runtime?.model ?? null,
+    reasoningEffort: agent.runtime?.reasoningEffort ?? null,
+    serviceTier: agent.runtime?.serviceTier ?? null,
   };
 }
 
@@ -39,7 +43,11 @@ export async function desktopCommand(command: string | undefined, args: string[]
     if (typeof flags.cwd !== 'string' || !isAbsolute(flags.cwd)) throw new Error('Choose an absolute working directory');
     if (typeof flags.cli !== 'string' || flags.cli.includes(',')) throw new Error('Choose one supported CLI');
     if (!(await daemonRequest())?.supportsActivation) throw new Error('Start the desktop bridge before adding an agent');
-    const [agent] = configureAgents({ ...flags, name: flags.name.trim(), permission: 'workspace-write' });
+    const permission =
+      typeof flags.permission === 'string' && (flags.permission === 'read-only' || flags.permission === 'workspace-write')
+        ? flags.permission
+        : 'workspace-write';
+    const [agent] = configureAgents({ ...flags, name: flags.name.trim(), permission });
     if (!agent) throw new Error('No agent was configured');
     const config = loadCliConfig();
     const binding: DesktopBinding = {

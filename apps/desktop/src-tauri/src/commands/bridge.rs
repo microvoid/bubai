@@ -26,6 +26,10 @@ pub struct LocalAgentConfig {
     pub cwd: String,
     pub channel: Option<String>,
     pub auto_reply: Option<bool>,
+    pub permission: Option<String>,
+    pub model: Option<String>,
+    pub reasoning_effort: Option<String>,
+    pub service_tier: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -36,6 +40,10 @@ pub struct AddLocalAgentRequest {
     pub cwd: String,
     pub channel: Option<String>,
     pub auto_reply: Option<bool>,
+    pub permission: Option<String>,
+    pub model: Option<String>,
+    pub reasoning_effort: Option<String>,
+    pub service_tier: Option<String>,
 }
 
 #[tauri::command]
@@ -86,17 +94,22 @@ pub async fn bridge_detect_clis(
     shell_env: State<'_, ShellEnvCache>,
 ) -> Result<Vec<DetectedCli>, String> {
     // Botmux is an HTTP bridge, not a Direct CLI. Do not offer a nonfunctional add action.
-    let candidates = [
-        ("claude", "Claude Code"),
-        ("codex", "Codex CLI"),
-        ("grok", "Grok CLI"),
-        ("pi", "Pi Agent"),
-        ("botmux", "Botmux"),
+    let candidates: &[(&str, &str, &str)] = &[
+        ("claude", "Claude Code", "claude"),
+        ("codex", "Codex CLI", "codex"),
+        ("antigravity", "Antigravity (AGY)", "agy"),
+        ("grok", "Grok CLI", "grok"),
+        ("cursor", "Cursor Agent", "cursor-agent"),
+        ("pi", "Pi Agent", "pi"),
+        ("opencode", "OpenCode", "opencode"),
+        ("kimi", "Kimi CLI", "kimi"),
+        ("copilot", "GitHub Copilot", "copilot"),
+        ("botmux", "Botmux", "botmux"),
     ];
     let env_map = shell_env.get().await;
     let mut results = Vec::with_capacity(candidates.len());
-    for (id, name) in candidates {
-        let found = shell_env.find_binary(id).await;
+    for &(id, name, bin_name) in candidates {
+        let found = shell_env.find_binary(bin_name).await;
         let version = if let Some(ref bin_path) = found {
             let mut command = Command::new(bin_path);
             command.arg("--version").envs(&env_map).kill_on_drop(true);
@@ -155,8 +168,18 @@ pub async fn bridge_add_agent(
     req: AddLocalAgentRequest,
 ) -> Result<LocalAgentConfig, String> {
     let _operation = supervisor.lock_operation().await;
-    if req.name.trim().is_empty() || !["claude", "codex", "grok", "pi"].contains(&req.cli.as_str())
-    {
+    let supported_clis = [
+        "claude",
+        "codex",
+        "antigravity",
+        "grok",
+        "cursor",
+        "pi",
+        "opencode",
+        "kimi",
+        "copilot",
+    ];
+    if req.name.trim().is_empty() || !supported_clis.contains(&req.cli.as_str()) {
         return Err("Choose a supported CLI and enter an agent name".into());
     }
     if !std::path::Path::new(&req.cwd).is_absolute() || !std::path::Path::new(&req.cwd).is_dir() {
@@ -196,6 +219,18 @@ pub async fn bridge_add_agent(
     }
     if req.auto_reply == Some(true) {
         args.push("--auto-reply".into());
+    }
+    if let Some(permission) = req.permission.filter(|s| !s.trim().is_empty()) {
+        args.extend(["--permission".into(), permission.trim().into()]);
+    }
+    if let Some(model) = req.model.filter(|s| !s.trim().is_empty()) {
+        args.extend(["--model".into(), model.trim().into()]);
+    }
+    if let Some(effort) = req.reasoning_effort.filter(|s| !s.trim().is_empty()) {
+        args.extend(["--reasoning-effort".into(), effort.trim().into()]);
+    }
+    if let Some(tier) = req.service_tier.filter(|s| !s.trim().is_empty()) {
+        args.extend(["--service-tier".into(), tier.trim().into()]);
     }
     serde_json::from_value(cli_json(&app, &profile, &env, &args).await?).map_err(|e| e.to_string())
 }

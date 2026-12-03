@@ -183,10 +183,17 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: reply, 
     }, 'bridge online', 20_000);
 
     let wsOpen = false;
+    const wsScheduleEvents: Array<{ type: string; scheduleId: string }> = [];
     ws = owner.connectWebSocket({
       userId,
       onStateChange: (s) => { if (s === 'open') wsOpen = true; },
-      onEvent: () => {},
+      onEvent: (evt) => {
+        if (evt.type === 'schedule.updated') {
+          wsScheduleEvents.push({ type: evt.type, scheduleId: evt.payload.schedule.id });
+        } else if (evt.type === 'schedule.deleted') {
+          wsScheduleEvents.push({ type: evt.type, scheduleId: evt.payload.scheduleId });
+        }
+      },
     });
     await until(async () => wsOpen, 'ws open');
 
@@ -243,6 +250,134 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: reply, 
     const removeRes = await runBub(['schedule', 'remove', oneMinSchedule.id, '--json'], turnEnv);
     expect(removeRes.code).toBe(0);
     expect(JSON.parse(removeRes.out).ok).toBe(true);
+
+    // Verify 5-field cron + IANA timezone + in-place update
+    const cronRes = await runBub(
+      ['schedule', 'add', '--cron', '0 9 * * *', '--tz', 'Asia/Shanghai', '--prompt', '每日早报', '--json'],
+      turnEnv,
+    );
+    expect(cronRes.code).toBe(0);
+    const cronSchedule = JSON.parse(cronRes.out).schedule;
+    expect(cronSchedule.scheduleKind).toBe('cron');
+    expect(cronSchedule.cronExpr).toBe('0 9 * * *');
+    expect(cronSchedule.timezone).toBe('Asia/Shanghai');
+    expect(cronSchedule.nextRunAt).toMatch(/T01:00:00\.000Z$/);
+
+    const updateCronRes = await runBub(
+      ['schedule', 'update', cronSchedule.id, '--cron', '30 10 * * 1-5', '--tz', 'UTC', '--prompt', '工作日早报', '--json'],
+      turnEnv,
+    );
+    expect(updateCronRes.code).toBe(0);
+    const updatedCron = JSON.parse(updateCronRes.out).schedule;
+    expect(updatedCron.cronExpr).toBe('30 10 * * 1-5');
+    expect(updatedCron.timezone).toBe('UTC');
+    expect(updatedCron.prompt).toBe('工作日早报');
+    expect(updatedCron.nextRunAt).toMatch(/T10:30:00\.000Z$/);
+
+    await runBub(['schedule', 'remove', cronSchedule.id, '--json'], turnEnv);
+
+    // Verify one-shot reminder (--in 2s) auto-fires once, auto-disables, and rejects expired resume
+    const onceRes = await runBub(
+      ['schedule', 'add', '--in', '2s', '--prompt', '一次性提醒：检查发布进度', '--json'],
+      turnEnv,
+    );
+    expect(onceRes.code).toBe(0);
+    const onceSchedule = JSON.parse(onceRes.out).schedule;
+    expect(onceSchedule.scheduleKind).toBe('once');
+    expect(onceSchedule.maxRuns).toBe(1);
+    expect(typeof onceSchedule.runAt).toBe('string');
+
+    await until(async () => {
+      const check = await runBub(['schedule', 'list', '--json'], turnEnv);
+      if (check.code !== 0) return false;
+      const items = JSON.parse(check.out).schedules as Array<{ id: string; enabled: boolean; runCount: number; nextRunAt: string | null }>;
+      const found = items.find((item) => item.id === onceSchedule.id);
+      return Boolean(found && found.runCount === 1 && found.enabled === false && found.nextRunAt === null);
+    }, 'one-shot reminder auto-fired and disabled', 15_000);
+
+    // Resuming an already-expired one-shot reminder must fail
+    const resumeExpired = await runBub(['schedule', 'resume', onceSchedule.id, '--json'], turnEnv);
+    expect(resumeExpired.code).not.toBe(0);
+
+    // Verify future --at reminder can be paused and resumed cleanly
+    const futureAt = new Date(Date.now() + 3_600_000).toISOString();
+    const atRes = await runBub(
+      ['schedule', 'add', '--at', futureAt, '--prompt', '定点提醒', '--json'],
+      turnEnv,
+    );
+    expect(atRes.code).toBe(0);
+    const atSchedule = JSON.parse(atRes.out).schedule;
+    expect(atSchedule.scheduleKind).toBe('once');
+    const pauseAt = await runBub(['schedule', 'pause', atSchedule.id, '--json'], turnEnv);
+    expect(pauseAt.code).toBe(0);
+    const resumeAt = await runBub(['schedule', 'resume', atSchedule.id, '--json'], turnEnv);
+    expect(resumeAt.code).toBe(0);
+    expect(JSON.parse(resumeAt.out).schedule.enabled).toBe(true);
+    expect(JSON.parse(resumeAt.out).schedule.nextRunAt).toBe(atSchedule.runAt);
+    await runBub(['schedule', 'remove', atSchedule.id, '--json'], turnEnv);
+
+    // Verify human REST API (channel schedules, agent schedules, runs history, create/update/run/delete)
+    // and WebSocket schedule.updated / schedule.deleted events
+    const createdMeta = JSON.parse(fs.readFileSync(scheduleMetaFile, 'utf8')).schedule as {
+      id: string;
+      botId: string;
+    };
+    const { schedules: channelSchedules } = await owner.listChannelSchedules(channel.id);
+    expect(channelSchedules.some((s) => s.id === createdMeta.id)).toBe(true);
+
+    const { schedules: agentSchedules } = await owner.listAgentSchedules(createdMeta.botId);
+    expect(agentSchedules.some((s) => s.id === createdMeta.id)).toBe(true);
+
+    const { runs } = await owner.listScheduleRuns(createdMeta.id, 20);
+    expect(runs.length).toBeGreaterThanOrEqual(2);
+    expect(runs.some((r) => r.status === 'completed')).toBe(true);
+
+    const { schedule: humanCreated } = await owner.createChannelSchedule(channel.id, {
+      botId: createdMeta.botId,
+      title: '人类端每日早报',
+      prompt: '总结今日计划',
+      scheduleKind: 'cron',
+      cronExpr: '0 9 * * 1-5',
+      timezone: 'Asia/Shanghai',
+    });
+    expect(humanCreated.title).toBe('人类端每日早报');
+    expect(humanCreated.scheduleKind).toBe('cron');
+    expect(humanCreated.cronExpr).toBe('0 9 * * 1-5');
+
+    const { schedule: humanUpdated } = await owner.updateSchedule(humanCreated.id, {
+      enabled: false,
+      title: '人类端每日早报（暂停）',
+    });
+    expect(humanUpdated.enabled).toBe(false);
+    expect(humanUpdated.title).toBe('人类端每日早报（暂停）');
+
+    await owner.runScheduleNow(humanCreated.id);
+    await until(async () => {
+      const { runs: manualRuns } = await owner.listScheduleRuns(humanCreated.id, 10);
+      return manualRuns.length >= 1;
+    }, 'human runScheduleNow persisted run history', 15_000);
+
+    await owner.deleteSchedule(humanCreated.id);
+
+    await until(async () => {
+      const hasUpdated = wsScheduleEvents.some(
+        (e) => e.type === 'schedule.updated' && e.scheduleId === humanCreated.id,
+      );
+      const hasDeleted = wsScheduleEvents.some(
+        (e) => e.type === 'schedule.deleted' && e.scheduleId === humanCreated.id,
+      );
+      return hasUpdated && hasDeleted;
+    }, 'WS schedule.updated & schedule.deleted events received', 10_000);
+  } catch (err) {
+    const stderr = fs.existsSync(path.join(dir, 'server.stderr'))
+      ? fs.readFileSync(path.join(dir, 'server.stderr'), 'utf8')
+      : '';
+    const stdout = fs.existsSync(path.join(dir, 'server.log'))
+      ? fs.readFileSync(path.join(dir, 'server.log'), 'utf8')
+      : '';
+    console.error('--- SERVER STDERR ---\n' + stderr.slice(-4000));
+    console.error('--- SERVER LOG ---\n' + stdout.slice(-2000));
+    throw err;
   } finally {
     await runBub(['stop']).catch(() => {});
     ws?.close();

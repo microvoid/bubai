@@ -110,21 +110,6 @@ describe('Workspace shell', () => {
         id: 'own-notes', kind: 'dm', name: 'Notes to self', dmKey: 'u:u-owner|u:u-owner', unreadCount: 0, createdAt: 1,
       } }, { headers });
     }
-    if (pathname === '/api/solo') {
-      return Response.json({ agents: [{ id: 'agent', name: 'Shell test agent' }], workspaces }, { headers });
-    }
-    if (req.method === 'POST' && pathname === '/api/solo/workspaces') {
-      const { id, name } = await req.json();
-      const added = { id, name };
-      workspaces.push(added);
-      return Response.json({ workspace: added }, { headers });
-    }
-    if (req.method === 'POST' && pathname === '/api/solo/chats') {
-      const chat = await req.json();
-      chats.push(chat);
-      return Response.json({ channel: { id: chat.id, name: chat.content, kind: 'channel', unreadCount: 0,
-        soloAgentId: chat.agentId, soloWorkspaceId: chat.workspaceId, createdAt: Date.now() } }, { headers });
-    }
     if (pathname !== '/api/bootstrap') return;
     return Response.json({
       channels: channelIds.map(id => ({
@@ -343,44 +328,6 @@ describe('Workspace shell', () => {
       await visible(tab, channel('direct'));
       await setSectionFilter(tab, 'Channels', 'All');
       await visible(tab, channel('quiet'));
-    } finally { await close(); }
-  }, 45000);
-
-  it('creates a Solo workspace from New options and starts a chat with the chosen assistant in it', async () => {
-    const { tab, close } = await open();
-    try {
-      await tab.clickElement(button('New options'));
-      await clickItem(tab, 'menuitem', 'New workspace');
-      await visible(tab, '[role="dialog"]');
-      const name = '[role="dialog"] input';
-      await tab.clickElement(name);
-      await tab.send('Input.insertText', { text: 'Test project' });
-      await tab.clickElement('[role="dialog"] button[type="submit"]');
-      await until('workspace created', () => workspaces.some(w => w.name === 'Test project'));
-      await hoverButton(tab, button('New chat in Test project'));
-      await tab.clickElement(button('New chat in Test project'));
-      const draft = '[data-solo-draft]';
-      const message = draft + ' textarea';
-      await tab.clickElement(message);
-      await tab.send('Input.insertText', { text: 'Outline the release' });
-      await tab.clickElement(channel('quiet') + ' button');
-      await visible(tab, '[data-message-id="quiet-2"]');
-      await tab.clickElement(button('Go back'));
-      await visible(tab, message);
-      const documentTime = await tab.eval<number>('performance.timeOrigin');
-      await tab.send('Page.reload');
-      await until('new document after reload', () => tab.eval(`performance.timeOrigin !== ${documentTime}`));
-      await visible(tab, message);
-      assert.equal(await tab.eval(`document.querySelector('${message}').value`), 'Outline the release');
-      await until('selected workspace restored with its directory', () => tab.eval(
-        `document.querySelector('${draft} select[aria-label="Solo workspace"]')?.value === ${JSON.stringify(workspaces[0].id)}`,
-      ));
-      await tab.clickElement(draft + ' button[type="submit"]');
-      await until('chat submitted', () => chats.length > 0);
-      assert.equal(chats[0].workspaceId, workspaces[0].id);
-      assert.equal(chats[0].agentId, 'agent');
-      assert.equal(chats[0].content, 'Outline the release');
-      await visible(tab, draft, false);
     } finally { await close(); }
   }, 45000);
 

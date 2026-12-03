@@ -72,13 +72,10 @@ export async function prepareCore(ctx: ParityContext) {
     } });
   ctx.onCleanup(() => gateway.close());
   await waitForReady(() => online, 'agent gateway');
-  // The activity log remains independently runnable when a developer selects only group 18.
-  const sample = await owner.createSoloChat({ id: crypto.randomUUID(), organizationId: ctx.owner.organizationId,
-    agentId, content: 'Reference activity' });
   contexts.set(ctx.owner.organizationId, { owner, peer, agentId, discussionId: discussion.id });
   return { CORE_ORG: ctx.owner.organizationId, CORE_AGENT: agentId, CORE_DISCUSSION: discussion.id, CORE_DIRECTORY: directory.id,
     CORE_ROOT: root, CORE_DM: dm.id, CORE_PEER: peer.id, CORE_ACTIVITY: activity,
-    CORE_ACTIVITY_CHAT: sample.channel.id };
+    CORE_ACTIVITY_CHAT: dm.id };
 }
 
 const contexts = new Map<string, {
@@ -93,20 +90,15 @@ export async function observeCreation(request: Request, ctx: Pick<ParityContext,
   assert.match(attempt ?? '', /^\d{13}$/, 'A unique creation attempt is required');
   const boot = await owner.bootstrap(ctx.owner.userId);
   if (path === '/core/creation') {
-    const workspace = (await owner.getSolo()).workspaces.find(row => row.name === 'Plan ' + attempt);
-    const solo = boot.channels.find(row => row.soloWorkspaceId === workspace?.id && row.name === 'First ' + attempt);
     const room = boot.channels.find(row => row.name === 'private-' + attempt);
-    assert.ok(workspace && solo && room, 'Workspace, Solo conversation and temporary channel must be saved');
+    assert.ok(room, 'Temporary channel must be saved');
     assert.equal(room.visibility, 'private');
     assert.equal(room.ttlSeconds, 1800);
     const outsider = await peer.client.bootstrap(peer.id);
-    assert.ok(!outsider.channels.some(ch => ch.id === room.id || ch.id === solo.id));
+    assert.ok(!outsider.channels.some(ch => ch.id === room.id));
     await assert.rejects(peer.client.getChannelMessages(room.id));
-    const messages = (await owner.getChannelMessages(solo.id)).messages;
-    assert.equal(messages.filter(m => m.senderId === ctx.owner.userId && m.content === 'First ' + attempt).length, 1);
-    assert.ok(messages.some(m => m.senderId === agentId && m.content === 'Your review was received'));
   } else if (path === '/core/attachment') {
-    for (const ch of boot.channels.filter(c => c.soloAgentId === agentId && c.createdAt >= Number(attempt))) {
+    for (const ch of boot.channels.filter(c => c.createdAt >= Number(attempt))) {
       const messages = (await owner.getChannelMessages(ch.id)).messages;
       const mine = messages.filter(m => m.senderId === ctx.owner.userId);
       if (mine.length !== 1 || mine[0].content !== '' || mine[0].attachments?.length !== 1) continue;

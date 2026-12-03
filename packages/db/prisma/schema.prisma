@@ -35,7 +35,6 @@ model User {
   teamMembers       TeamMember[]
   members           Member[]
   invitations       Invitation[]
-  soloWorkspaces    SoloWorkspace[]
   createdChannels   Channel[]          @relation("ChannelCreator")
   profileStatus     ProfileStatus?
   channelReads      ChannelRead[]
@@ -231,20 +230,6 @@ model Apikey {
 // BubAI Domain Models (19 tables — exact match to packages/db/src/index.ts)
 // ============================================================================
 
-model SoloWorkspace {
-  id             String   @id @db.Uuid
-  organizationId String   @map("organization_id")
-  ownerUserId    String   @map("owner_user_id")
-  name           String
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-
-  owner    User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  channels Channel[]
-
-  @@index([organizationId, ownerUserId], map: "solo_workspaces_owner_idx")
-  @@map("solo_workspaces")
-}
-
 model Channel {
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name            String
@@ -256,15 +241,10 @@ model Channel {
   replyMode       String    @default("follow_source") @map("reply_mode")
   archived        Boolean   @default(false)
   dmKey           String?   @map("dm_key")
-  soloAgentId     String?   @map("solo_agent_id")
-  soloWorkspaceId String?   @map("solo_workspace_id") @db.Uuid
-  soloTitle       String?   @map("solo_title")
-  soloSeedDigest  String?   @map("solo_seed_digest")
   organizationId  String?   @map("organization_id")
   createdByUserId String?   @map("created_by_user_id")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  soloWorkspace   SoloWorkspace?   @relation(fields: [soloWorkspaceId], references: [id], onDelete: SetNull)
   createdByUser   User?            @relation("ChannelCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
   asyncAgentTurns AsyncAgentTurn[]
   canvas          ChannelCanvas?
@@ -540,8 +520,14 @@ model AgentSchedule {
   threadId            String?   @map("thread_id") @db.Uuid
   botId               String    @map("bot_id")
   createdByUserId     String?   @map("created_by_user_id")
+  title               String?
   prompt              String
-  intervalSec         Int       @map("interval_sec")
+  scheduleKind        String    @default("interval") @map("schedule_kind")
+  intervalSec         Int       @default(0) @map("interval_sec")
+  cronExpr            String?   @map("cron_expr")
+  timezone            String    @default("Asia/Shanghai")
+  runAt               DateTime? @map("run_at") @db.Timestamptz(6)
+  expiresAt           DateTime? @map("expires_at") @db.Timestamptz(6)
   silent              Boolean   @default(false)
   enabled             Boolean   @default(true)
   nextRunAt           DateTime? @map("next_run_at") @db.Timestamptz(6)
@@ -554,9 +540,27 @@ model AgentSchedule {
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
-  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channel Channel            @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  runs    AgentScheduleRun[]
 
   @@index([enabled, nextRunAt], map: "agent_schedules_due_idx")
   @@index([channelId, enabled], map: "agent_schedules_channel_idx")
+  @@index([botId, enabled], map: "agent_schedules_bot_idx")
   @@map("agent_schedules")
+}
+
+model AgentScheduleRun {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scheduleId String    @map("schedule_id") @db.Uuid
+  turnId     String?   @map("turn_id") @db.Uuid
+  messageId  String?   @map("message_id") @db.Uuid
+  status     String    @default("running")
+  error      String?
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  schedule AgentSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@index([scheduleId, startedAt], map: "agent_schedule_runs_schedule_idx")
+  @@map("agent_schedule_runs")
 }

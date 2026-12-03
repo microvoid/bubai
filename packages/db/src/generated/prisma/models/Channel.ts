@@ -45,10 +45,6 @@ export type ChannelMinAggregateOutputType = {
   replyMode: string | null
   archived: boolean | null
   dmKey: string | null
-  soloAgentId: string | null
-  soloWorkspaceId: string | null
-  soloTitle: string | null
-  soloSeedDigest: string | null
   organizationId: string | null
   createdByUserId: string | null
   createdAt: Date | null
@@ -65,10 +61,6 @@ export type ChannelMaxAggregateOutputType = {
   replyMode: string | null
   archived: boolean | null
   dmKey: string | null
-  soloAgentId: string | null
-  soloWorkspaceId: string | null
-  soloTitle: string | null
-  soloSeedDigest: string | null
   organizationId: string | null
   createdByUserId: string | null
   createdAt: Date | null
@@ -85,10 +77,6 @@ export type ChannelCountAggregateOutputType = {
   replyMode: number
   archived: number
   dmKey: number
-  soloAgentId: number
-  soloWorkspaceId: number
-  soloTitle: number
-  soloSeedDigest: number
   organizationId: number
   createdByUserId: number
   createdAt: number
@@ -115,10 +103,6 @@ export type ChannelMinAggregateInputType = {
   replyMode?: true
   archived?: true
   dmKey?: true
-  soloAgentId?: true
-  soloWorkspaceId?: true
-  soloTitle?: true
-  soloSeedDigest?: true
   organizationId?: true
   createdByUserId?: true
   createdAt?: true
@@ -135,10 +119,6 @@ export type ChannelMaxAggregateInputType = {
   replyMode?: true
   archived?: true
   dmKey?: true
-  soloAgentId?: true
-  soloWorkspaceId?: true
-  soloTitle?: true
-  soloSeedDigest?: true
   organizationId?: true
   createdByUserId?: true
   createdAt?: true
@@ -155,10 +135,6 @@ export type ChannelCountAggregateInputType = {
   replyMode?: true
   archived?: true
   dmKey?: true
-  soloAgentId?: true
-  soloWorkspaceId?: true
-  soloTitle?: true
-  soloSeedDigest?: true
   organizationId?: true
   createdByUserId?: true
   createdAt?: true
@@ -262,10 +238,6 @@ export type ChannelGroupByOutputType = {
   replyMode: string
   archived: boolean
   dmKey: string | null
-  soloAgentId: string | null
-  soloWorkspaceId: string | null
-  soloTitle: string | null
-  soloSeedDigest: string | null
   organizationId: string | null
   createdByUserId: string | null
   createdAt: Date
@@ -305,14 +277,9 @@ export type ChannelWhereInput = {
   replyMode?: Prisma.StringFilter<"Channel"> | string
   archived?: Prisma.BoolFilter<"Channel"> | boolean
   dmKey?: Prisma.StringNullableFilter<"Channel"> | string | null
-  soloAgentId?: Prisma.StringNullableFilter<"Channel"> | string | null
-  soloWorkspaceId?: Prisma.UuidNullableFilter<"Channel"> | string | null
-  soloTitle?: Prisma.StringNullableFilter<"Channel"> | string | null
-  soloSeedDigest?: Prisma.StringNullableFilter<"Channel"> | string | null
   organizationId?: Prisma.StringNullableFilter<"Channel"> | string | null
   createdByUserId?: Prisma.StringNullableFilter<"Channel"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Channel"> | Date | string
-  soloWorkspace?: Prisma.XOR<Prisma.SoloWorkspaceNullableScalarRelationFilter, Prisma.SoloWorkspaceWhereInput> | null
   createdByUser?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   asyncAgentTurns?: Prisma.AsyncAgentTurnListRelationFilter
   canvas?: Prisma.XOR<Prisma.ChannelCanvasNullableScalarRelationFilter, Prisma.ChannelCanvasWhereInput> | null
@@ -336,14 +303,9 @@ export type ChannelOrderByWithRelationInput = {
   replyMode?: Prisma.SortOrder
   archived?: Prisma.SortOrder
   dmKey?: Prisma.SortOrderInput | Prisma.SortOrder
-  soloAgentId?: Prisma.SortOrderInput | Prisma.SortOrder
-  soloWorkspaceId?: Prisma.SortOrderInput | Prisma.SortOrder
-  soloTitle?: Prisma.SortOrderInput | Prisma.SortOrder
-  soloSeedDigest?: Prisma.SortOrderInput | Prisma.SortOrder
   organizationId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
-  soloWorkspace?: Prisma.SoloWorkspaceOrderByWithRelationInput
   createdByUser?: Prisma.UserOrderByWithRelationInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnOrderByRelationAggregateInput
   canvas?: Prisma.ChannelCanvasOrderByWithRelationInput
@@ -370,14 +332,9 @@ export type ChannelWhereUniqueInput = Prisma.AtLeast<{
   replyMode?: Prisma.StringFilter<"Channel"> | string
   archived?: Prisma.BoolFilter<"Channel"> | boolean
   dmKey?: Prisma.StringNullableFilter<"Channel"> | string | null
-  soloAgentId?: Prisma.StringNullableFilter<"Channel"> | string | null
-  soloWorkspaceId?: Prisma.UuidNullableFilter<"Channel"> | string | null
-  soloTitle?: Prisma.StringNullableFilter<"Channel"> | string | null
-  soloSeedDigest?: Prisma.StringNullableFilter<"Channel"> | string | null
   organizationId?: Prisma.StringNullableFilter<"Channel"> | string | null
   createdByUserId?: Prisma.StringNullableFilter<"Channel"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Channel"> | Date | string
-  soloWorkspace?: Prisma.XOR<Prisma.SoloWorkspaceNullableScalarRelationFilter, Prisma.SoloWorkspaceWhereInput> | null
   createdByUser?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   asyncAgentTurns?: Prisma.AsyncAgentTurnListRelationFilter
   canvas?: Prisma.XOR<Prisma.ChannelCanvasNullableScalarRelationFilter, Prisma.ChannelCanvasWhereInput> | null
@@ -401,10 +358,6 @@ export type ChannelOrderByWithAggregationInput = {
   replyMode?: Prisma.SortOrder
   archived?: Prisma.SortOrder
   dmKey?: Prisma.SortOrderInput | Prisma.SortOrder
-  soloAgentId?: Prisma.SortOrderInput | Prisma.SortOrder
-  soloWorkspaceId?: Prisma.SortOrderInput | Prisma.SortOrder
-  soloTitle?: Prisma.SortOrderInput | Prisma.SortOrder
-  soloSeedDigest?: Prisma.SortOrderInput | Prisma.SortOrder
   organizationId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -429,10 +382,6 @@ export type ChannelScalarWhereWithAggregatesInput = {
   replyMode?: Prisma.StringWithAggregatesFilter<"Channel"> | string
   archived?: Prisma.BoolWithAggregatesFilter<"Channel"> | boolean
   dmKey?: Prisma.StringNullableWithAggregatesFilter<"Channel"> | string | null
-  soloAgentId?: Prisma.StringNullableWithAggregatesFilter<"Channel"> | string | null
-  soloWorkspaceId?: Prisma.UuidNullableWithAggregatesFilter<"Channel"> | string | null
-  soloTitle?: Prisma.StringNullableWithAggregatesFilter<"Channel"> | string | null
-  soloSeedDigest?: Prisma.StringNullableWithAggregatesFilter<"Channel"> | string | null
   organizationId?: Prisma.StringNullableWithAggregatesFilter<"Channel"> | string | null
   createdByUserId?: Prisma.StringNullableWithAggregatesFilter<"Channel"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Channel"> | Date | string
@@ -449,12 +398,8 @@ export type ChannelCreateInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceCreateNestedOneWithoutChannelsInput
   createdByUser?: Prisma.UserCreateNestedOneWithoutCreatedChannelsInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnCreateNestedManyWithoutChannelInput
   canvas?: Prisma.ChannelCanvasCreateNestedOneWithoutChannelInput
@@ -478,10 +423,6 @@ export type ChannelUncheckedCreateInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
   createdAt?: Date | string
@@ -507,12 +448,8 @@ export type ChannelUpdateInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceUpdateOneWithoutChannelsNestedInput
   createdByUser?: Prisma.UserUpdateOneWithoutCreatedChannelsNestedInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnUpdateManyWithoutChannelNestedInput
   canvas?: Prisma.ChannelCanvasUpdateOneWithoutChannelNestedInput
@@ -536,10 +473,6 @@ export type ChannelUncheckedUpdateInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -565,10 +498,6 @@ export type ChannelCreateManyInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
   createdAt?: Date | string
@@ -585,9 +514,6 @@ export type ChannelUpdateManyMutationInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -603,10 +529,6 @@ export type ChannelUncheckedUpdateManyInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -633,10 +555,6 @@ export type ChannelCountOrderByAggregateInput = {
   replyMode?: Prisma.SortOrder
   archived?: Prisma.SortOrder
   dmKey?: Prisma.SortOrder
-  soloAgentId?: Prisma.SortOrder
-  soloWorkspaceId?: Prisma.SortOrder
-  soloTitle?: Prisma.SortOrder
-  soloSeedDigest?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -657,10 +575,6 @@ export type ChannelMaxOrderByAggregateInput = {
   replyMode?: Prisma.SortOrder
   archived?: Prisma.SortOrder
   dmKey?: Prisma.SortOrder
-  soloAgentId?: Prisma.SortOrder
-  soloWorkspaceId?: Prisma.SortOrder
-  soloTitle?: Prisma.SortOrder
-  soloSeedDigest?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -677,10 +591,6 @@ export type ChannelMinOrderByAggregateInput = {
   replyMode?: Prisma.SortOrder
   archived?: Prisma.SortOrder
   dmKey?: Prisma.SortOrder
-  soloAgentId?: Prisma.SortOrder
-  soloWorkspaceId?: Prisma.SortOrder
-  soloTitle?: Prisma.SortOrder
-  soloSeedDigest?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -734,48 +644,6 @@ export type ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput = {
   connect?: Prisma.ChannelWhereUniqueInput | Prisma.ChannelWhereUniqueInput[]
   update?: Prisma.ChannelUpdateWithWhereUniqueWithoutCreatedByUserInput | Prisma.ChannelUpdateWithWhereUniqueWithoutCreatedByUserInput[]
   updateMany?: Prisma.ChannelUpdateManyWithWhereWithoutCreatedByUserInput | Prisma.ChannelUpdateManyWithWhereWithoutCreatedByUserInput[]
-  deleteMany?: Prisma.ChannelScalarWhereInput | Prisma.ChannelScalarWhereInput[]
-}
-
-export type ChannelCreateNestedManyWithoutSoloWorkspaceInput = {
-  create?: Prisma.XOR<Prisma.ChannelCreateWithoutSoloWorkspaceInput, Prisma.ChannelUncheckedCreateWithoutSoloWorkspaceInput> | Prisma.ChannelCreateWithoutSoloWorkspaceInput[] | Prisma.ChannelUncheckedCreateWithoutSoloWorkspaceInput[]
-  connectOrCreate?: Prisma.ChannelCreateOrConnectWithoutSoloWorkspaceInput | Prisma.ChannelCreateOrConnectWithoutSoloWorkspaceInput[]
-  createMany?: Prisma.ChannelCreateManySoloWorkspaceInputEnvelope
-  connect?: Prisma.ChannelWhereUniqueInput | Prisma.ChannelWhereUniqueInput[]
-}
-
-export type ChannelUncheckedCreateNestedManyWithoutSoloWorkspaceInput = {
-  create?: Prisma.XOR<Prisma.ChannelCreateWithoutSoloWorkspaceInput, Prisma.ChannelUncheckedCreateWithoutSoloWorkspaceInput> | Prisma.ChannelCreateWithoutSoloWorkspaceInput[] | Prisma.ChannelUncheckedCreateWithoutSoloWorkspaceInput[]
-  connectOrCreate?: Prisma.ChannelCreateOrConnectWithoutSoloWorkspaceInput | Prisma.ChannelCreateOrConnectWithoutSoloWorkspaceInput[]
-  createMany?: Prisma.ChannelCreateManySoloWorkspaceInputEnvelope
-  connect?: Prisma.ChannelWhereUniqueInput | Prisma.ChannelWhereUniqueInput[]
-}
-
-export type ChannelUpdateManyWithoutSoloWorkspaceNestedInput = {
-  create?: Prisma.XOR<Prisma.ChannelCreateWithoutSoloWorkspaceInput, Prisma.ChannelUncheckedCreateWithoutSoloWorkspaceInput> | Prisma.ChannelCreateWithoutSoloWorkspaceInput[] | Prisma.ChannelUncheckedCreateWithoutSoloWorkspaceInput[]
-  connectOrCreate?: Prisma.ChannelCreateOrConnectWithoutSoloWorkspaceInput | Prisma.ChannelCreateOrConnectWithoutSoloWorkspaceInput[]
-  upsert?: Prisma.ChannelUpsertWithWhereUniqueWithoutSoloWorkspaceInput | Prisma.ChannelUpsertWithWhereUniqueWithoutSoloWorkspaceInput[]
-  createMany?: Prisma.ChannelCreateManySoloWorkspaceInputEnvelope
-  set?: Prisma.ChannelWhereUniqueInput | Prisma.ChannelWhereUniqueInput[]
-  disconnect?: Prisma.ChannelWhereUniqueInput | Prisma.ChannelWhereUniqueInput[]
-  delete?: Prisma.ChannelWhereUniqueInput | Prisma.ChannelWhereUniqueInput[]
-  connect?: Prisma.ChannelWhereUniqueInput | Prisma.ChannelWhereUniqueInput[]
-  update?: Prisma.ChannelUpdateWithWhereUniqueWithoutSoloWorkspaceInput | Prisma.ChannelUpdateWithWhereUniqueWithoutSoloWorkspaceInput[]
-  updateMany?: Prisma.ChannelUpdateManyWithWhereWithoutSoloWorkspaceInput | Prisma.ChannelUpdateManyWithWhereWithoutSoloWorkspaceInput[]
-  deleteMany?: Prisma.ChannelScalarWhereInput | Prisma.ChannelScalarWhereInput[]
-}
-
-export type ChannelUncheckedUpdateManyWithoutSoloWorkspaceNestedInput = {
-  create?: Prisma.XOR<Prisma.ChannelCreateWithoutSoloWorkspaceInput, Prisma.ChannelUncheckedCreateWithoutSoloWorkspaceInput> | Prisma.ChannelCreateWithoutSoloWorkspaceInput[] | Prisma.ChannelUncheckedCreateWithoutSoloWorkspaceInput[]
-  connectOrCreate?: Prisma.ChannelCreateOrConnectWithoutSoloWorkspaceInput | Prisma.ChannelCreateOrConnectWithoutSoloWorkspaceInput[]
-  upsert?: Prisma.ChannelUpsertWithWhereUniqueWithoutSoloWorkspaceInput | Prisma.ChannelUpsertWithWhereUniqueWithoutSoloWorkspaceInput[]
-  createMany?: Prisma.ChannelCreateManySoloWorkspaceInputEnvelope
-  set?: Prisma.ChannelWhereUniqueInput | Prisma.ChannelWhereUniqueInput[]
-  disconnect?: Prisma.ChannelWhereUniqueInput | Prisma.ChannelWhereUniqueInput[]
-  delete?: Prisma.ChannelWhereUniqueInput | Prisma.ChannelWhereUniqueInput[]
-  connect?: Prisma.ChannelWhereUniqueInput | Prisma.ChannelWhereUniqueInput[]
-  update?: Prisma.ChannelUpdateWithWhereUniqueWithoutSoloWorkspaceInput | Prisma.ChannelUpdateWithWhereUniqueWithoutSoloWorkspaceInput[]
-  updateMany?: Prisma.ChannelUpdateManyWithWhereWithoutSoloWorkspaceInput | Prisma.ChannelUpdateManyWithWhereWithoutSoloWorkspaceInput[]
   deleteMany?: Prisma.ChannelScalarWhereInput | Prisma.ChannelScalarWhereInput[]
 }
 
@@ -916,12 +784,8 @@ export type ChannelCreateWithoutCreatedByUserInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceCreateNestedOneWithoutChannelsInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnCreateNestedManyWithoutChannelInput
   canvas?: Prisma.ChannelCanvasCreateNestedOneWithoutChannelInput
   reads?: Prisma.ChannelReadCreateNestedManyWithoutChannelInput
@@ -944,10 +808,6 @@ export type ChannelUncheckedCreateWithoutCreatedByUserInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
   asyncAgentTurns?: Prisma.AsyncAgentTurnUncheckedCreateNestedManyWithoutChannelInput
@@ -1001,95 +861,9 @@ export type ChannelScalarWhereInput = {
   replyMode?: Prisma.StringFilter<"Channel"> | string
   archived?: Prisma.BoolFilter<"Channel"> | boolean
   dmKey?: Prisma.StringNullableFilter<"Channel"> | string | null
-  soloAgentId?: Prisma.StringNullableFilter<"Channel"> | string | null
-  soloWorkspaceId?: Prisma.UuidNullableFilter<"Channel"> | string | null
-  soloTitle?: Prisma.StringNullableFilter<"Channel"> | string | null
-  soloSeedDigest?: Prisma.StringNullableFilter<"Channel"> | string | null
   organizationId?: Prisma.StringNullableFilter<"Channel"> | string | null
   createdByUserId?: Prisma.StringNullableFilter<"Channel"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Channel"> | Date | string
-}
-
-export type ChannelCreateWithoutSoloWorkspaceInput = {
-  id?: string
-  name: string
-  topic?: string
-  ttlSeconds?: number | null
-  expiresAt?: Date | string | null
-  visibility?: string
-  kind?: string
-  replyMode?: string
-  archived?: boolean
-  dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
-  organizationId?: string | null
-  createdAt?: Date | string
-  createdByUser?: Prisma.UserCreateNestedOneWithoutCreatedChannelsInput
-  asyncAgentTurns?: Prisma.AsyncAgentTurnCreateNestedManyWithoutChannelInput
-  canvas?: Prisma.ChannelCanvasCreateNestedOneWithoutChannelInput
-  reads?: Prisma.ChannelReadCreateNestedManyWithoutChannelInput
-  threadReads?: Prisma.ThreadReadCreateNestedManyWithoutChannelInput
-  members?: Prisma.ChannelMemberCreateNestedManyWithoutChannelInput
-  messages?: Prisma.MessageCreateNestedManyWithoutChannelInput
-  pins?: Prisma.MessagePinCreateNestedManyWithoutChannelInput
-  botmuxBindings?: Prisma.BotmuxBindingCreateNestedManyWithoutChannelInput
-  agentSchedules?: Prisma.AgentScheduleCreateNestedManyWithoutChannelInput
-}
-
-export type ChannelUncheckedCreateWithoutSoloWorkspaceInput = {
-  id?: string
-  name: string
-  topic?: string
-  ttlSeconds?: number | null
-  expiresAt?: Date | string | null
-  visibility?: string
-  kind?: string
-  replyMode?: string
-  archived?: boolean
-  dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
-  organizationId?: string | null
-  createdByUserId?: string | null
-  createdAt?: Date | string
-  asyncAgentTurns?: Prisma.AsyncAgentTurnUncheckedCreateNestedManyWithoutChannelInput
-  canvas?: Prisma.ChannelCanvasUncheckedCreateNestedOneWithoutChannelInput
-  reads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutChannelInput
-  threadReads?: Prisma.ThreadReadUncheckedCreateNestedManyWithoutChannelInput
-  members?: Prisma.ChannelMemberUncheckedCreateNestedManyWithoutChannelInput
-  messages?: Prisma.MessageUncheckedCreateNestedManyWithoutChannelInput
-  pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutChannelInput
-  botmuxBindings?: Prisma.BotmuxBindingUncheckedCreateNestedManyWithoutChannelInput
-  agentSchedules?: Prisma.AgentScheduleUncheckedCreateNestedManyWithoutChannelInput
-}
-
-export type ChannelCreateOrConnectWithoutSoloWorkspaceInput = {
-  where: Prisma.ChannelWhereUniqueInput
-  create: Prisma.XOR<Prisma.ChannelCreateWithoutSoloWorkspaceInput, Prisma.ChannelUncheckedCreateWithoutSoloWorkspaceInput>
-}
-
-export type ChannelCreateManySoloWorkspaceInputEnvelope = {
-  data: Prisma.ChannelCreateManySoloWorkspaceInput | Prisma.ChannelCreateManySoloWorkspaceInput[]
-  skipDuplicates?: boolean
-}
-
-export type ChannelUpsertWithWhereUniqueWithoutSoloWorkspaceInput = {
-  where: Prisma.ChannelWhereUniqueInput
-  update: Prisma.XOR<Prisma.ChannelUpdateWithoutSoloWorkspaceInput, Prisma.ChannelUncheckedUpdateWithoutSoloWorkspaceInput>
-  create: Prisma.XOR<Prisma.ChannelCreateWithoutSoloWorkspaceInput, Prisma.ChannelUncheckedCreateWithoutSoloWorkspaceInput>
-}
-
-export type ChannelUpdateWithWhereUniqueWithoutSoloWorkspaceInput = {
-  where: Prisma.ChannelWhereUniqueInput
-  data: Prisma.XOR<Prisma.ChannelUpdateWithoutSoloWorkspaceInput, Prisma.ChannelUncheckedUpdateWithoutSoloWorkspaceInput>
-}
-
-export type ChannelUpdateManyWithWhereWithoutSoloWorkspaceInput = {
-  where: Prisma.ChannelScalarWhereInput
-  data: Prisma.XOR<Prisma.ChannelUpdateManyMutationInput, Prisma.ChannelUncheckedUpdateManyWithoutSoloWorkspaceInput>
 }
 
 export type ChannelCreateWithoutAsyncAgentTurnsInput = {
@@ -1103,12 +877,8 @@ export type ChannelCreateWithoutAsyncAgentTurnsInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceCreateNestedOneWithoutChannelsInput
   createdByUser?: Prisma.UserCreateNestedOneWithoutCreatedChannelsInput
   canvas?: Prisma.ChannelCanvasCreateNestedOneWithoutChannelInput
   reads?: Prisma.ChannelReadCreateNestedManyWithoutChannelInput
@@ -1131,10 +901,6 @@ export type ChannelUncheckedCreateWithoutAsyncAgentTurnsInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
   createdAt?: Date | string
@@ -1175,12 +941,8 @@ export type ChannelUpdateWithoutAsyncAgentTurnsInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceUpdateOneWithoutChannelsNestedInput
   createdByUser?: Prisma.UserUpdateOneWithoutCreatedChannelsNestedInput
   canvas?: Prisma.ChannelCanvasUpdateOneWithoutChannelNestedInput
   reads?: Prisma.ChannelReadUpdateManyWithoutChannelNestedInput
@@ -1203,10 +965,6 @@ export type ChannelUncheckedUpdateWithoutAsyncAgentTurnsInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1231,12 +989,8 @@ export type ChannelCreateWithoutCanvasInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceCreateNestedOneWithoutChannelsInput
   createdByUser?: Prisma.UserCreateNestedOneWithoutCreatedChannelsInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnCreateNestedManyWithoutChannelInput
   reads?: Prisma.ChannelReadCreateNestedManyWithoutChannelInput
@@ -1259,10 +1013,6 @@ export type ChannelUncheckedCreateWithoutCanvasInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
   createdAt?: Date | string
@@ -1303,12 +1053,8 @@ export type ChannelUpdateWithoutCanvasInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceUpdateOneWithoutChannelsNestedInput
   createdByUser?: Prisma.UserUpdateOneWithoutCreatedChannelsNestedInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnUpdateManyWithoutChannelNestedInput
   reads?: Prisma.ChannelReadUpdateManyWithoutChannelNestedInput
@@ -1331,10 +1077,6 @@ export type ChannelUncheckedUpdateWithoutCanvasInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1359,12 +1101,8 @@ export type ChannelCreateWithoutReadsInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceCreateNestedOneWithoutChannelsInput
   createdByUser?: Prisma.UserCreateNestedOneWithoutCreatedChannelsInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnCreateNestedManyWithoutChannelInput
   canvas?: Prisma.ChannelCanvasCreateNestedOneWithoutChannelInput
@@ -1387,10 +1125,6 @@ export type ChannelUncheckedCreateWithoutReadsInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
   createdAt?: Date | string
@@ -1431,12 +1165,8 @@ export type ChannelUpdateWithoutReadsInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceUpdateOneWithoutChannelsNestedInput
   createdByUser?: Prisma.UserUpdateOneWithoutCreatedChannelsNestedInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnUpdateManyWithoutChannelNestedInput
   canvas?: Prisma.ChannelCanvasUpdateOneWithoutChannelNestedInput
@@ -1459,10 +1189,6 @@ export type ChannelUncheckedUpdateWithoutReadsInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1487,12 +1213,8 @@ export type ChannelCreateWithoutThreadReadsInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceCreateNestedOneWithoutChannelsInput
   createdByUser?: Prisma.UserCreateNestedOneWithoutCreatedChannelsInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnCreateNestedManyWithoutChannelInput
   canvas?: Prisma.ChannelCanvasCreateNestedOneWithoutChannelInput
@@ -1515,10 +1237,6 @@ export type ChannelUncheckedCreateWithoutThreadReadsInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
   createdAt?: Date | string
@@ -1559,12 +1277,8 @@ export type ChannelUpdateWithoutThreadReadsInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceUpdateOneWithoutChannelsNestedInput
   createdByUser?: Prisma.UserUpdateOneWithoutCreatedChannelsNestedInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnUpdateManyWithoutChannelNestedInput
   canvas?: Prisma.ChannelCanvasUpdateOneWithoutChannelNestedInput
@@ -1587,10 +1301,6 @@ export type ChannelUncheckedUpdateWithoutThreadReadsInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1615,12 +1325,8 @@ export type ChannelCreateWithoutMembersInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceCreateNestedOneWithoutChannelsInput
   createdByUser?: Prisma.UserCreateNestedOneWithoutCreatedChannelsInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnCreateNestedManyWithoutChannelInput
   canvas?: Prisma.ChannelCanvasCreateNestedOneWithoutChannelInput
@@ -1643,10 +1349,6 @@ export type ChannelUncheckedCreateWithoutMembersInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
   createdAt?: Date | string
@@ -1687,12 +1389,8 @@ export type ChannelUpdateWithoutMembersInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceUpdateOneWithoutChannelsNestedInput
   createdByUser?: Prisma.UserUpdateOneWithoutCreatedChannelsNestedInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnUpdateManyWithoutChannelNestedInput
   canvas?: Prisma.ChannelCanvasUpdateOneWithoutChannelNestedInput
@@ -1715,10 +1413,6 @@ export type ChannelUncheckedUpdateWithoutMembersInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1743,12 +1437,8 @@ export type ChannelCreateWithoutMessagesInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceCreateNestedOneWithoutChannelsInput
   createdByUser?: Prisma.UserCreateNestedOneWithoutCreatedChannelsInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnCreateNestedManyWithoutChannelInput
   canvas?: Prisma.ChannelCanvasCreateNestedOneWithoutChannelInput
@@ -1771,10 +1461,6 @@ export type ChannelUncheckedCreateWithoutMessagesInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
   createdAt?: Date | string
@@ -1815,12 +1501,8 @@ export type ChannelUpdateWithoutMessagesInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceUpdateOneWithoutChannelsNestedInput
   createdByUser?: Prisma.UserUpdateOneWithoutCreatedChannelsNestedInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnUpdateManyWithoutChannelNestedInput
   canvas?: Prisma.ChannelCanvasUpdateOneWithoutChannelNestedInput
@@ -1843,10 +1525,6 @@ export type ChannelUncheckedUpdateWithoutMessagesInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1871,12 +1549,8 @@ export type ChannelCreateWithoutPinsInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceCreateNestedOneWithoutChannelsInput
   createdByUser?: Prisma.UserCreateNestedOneWithoutCreatedChannelsInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnCreateNestedManyWithoutChannelInput
   canvas?: Prisma.ChannelCanvasCreateNestedOneWithoutChannelInput
@@ -1899,10 +1573,6 @@ export type ChannelUncheckedCreateWithoutPinsInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
   createdAt?: Date | string
@@ -1943,12 +1613,8 @@ export type ChannelUpdateWithoutPinsInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceUpdateOneWithoutChannelsNestedInput
   createdByUser?: Prisma.UserUpdateOneWithoutCreatedChannelsNestedInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnUpdateManyWithoutChannelNestedInput
   canvas?: Prisma.ChannelCanvasUpdateOneWithoutChannelNestedInput
@@ -1971,10 +1637,6 @@ export type ChannelUncheckedUpdateWithoutPinsInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1999,12 +1661,8 @@ export type ChannelCreateWithoutBotmuxBindingsInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceCreateNestedOneWithoutChannelsInput
   createdByUser?: Prisma.UserCreateNestedOneWithoutCreatedChannelsInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnCreateNestedManyWithoutChannelInput
   canvas?: Prisma.ChannelCanvasCreateNestedOneWithoutChannelInput
@@ -2027,10 +1685,6 @@ export type ChannelUncheckedCreateWithoutBotmuxBindingsInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
   createdAt?: Date | string
@@ -2071,12 +1725,8 @@ export type ChannelUpdateWithoutBotmuxBindingsInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceUpdateOneWithoutChannelsNestedInput
   createdByUser?: Prisma.UserUpdateOneWithoutCreatedChannelsNestedInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnUpdateManyWithoutChannelNestedInput
   canvas?: Prisma.ChannelCanvasUpdateOneWithoutChannelNestedInput
@@ -2099,10 +1749,6 @@ export type ChannelUncheckedUpdateWithoutBotmuxBindingsInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -2127,12 +1773,8 @@ export type ChannelCreateWithoutAgentSchedulesInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceCreateNestedOneWithoutChannelsInput
   createdByUser?: Prisma.UserCreateNestedOneWithoutCreatedChannelsInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnCreateNestedManyWithoutChannelInput
   canvas?: Prisma.ChannelCanvasCreateNestedOneWithoutChannelInput
@@ -2155,10 +1797,6 @@ export type ChannelUncheckedCreateWithoutAgentSchedulesInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
   createdAt?: Date | string
@@ -2199,12 +1837,8 @@ export type ChannelUpdateWithoutAgentSchedulesInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceUpdateOneWithoutChannelsNestedInput
   createdByUser?: Prisma.UserUpdateOneWithoutCreatedChannelsNestedInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnUpdateManyWithoutChannelNestedInput
   canvas?: Prisma.ChannelCanvasUpdateOneWithoutChannelNestedInput
@@ -2227,10 +1861,6 @@ export type ChannelUncheckedUpdateWithoutAgentSchedulesInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -2255,10 +1885,6 @@ export type ChannelCreateManyCreatedByUserInput = {
   replyMode?: string
   archived?: boolean
   dmKey?: string | null
-  soloAgentId?: string | null
-  soloWorkspaceId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
   organizationId?: string | null
   createdAt?: Date | string
 }
@@ -2274,12 +1900,8 @@ export type ChannelUpdateWithoutCreatedByUserInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  soloWorkspace?: Prisma.SoloWorkspaceUpdateOneWithoutChannelsNestedInput
   asyncAgentTurns?: Prisma.AsyncAgentTurnUpdateManyWithoutChannelNestedInput
   canvas?: Prisma.ChannelCanvasUpdateOneWithoutChannelNestedInput
   reads?: Prisma.ChannelReadUpdateManyWithoutChannelNestedInput
@@ -2302,10 +1924,6 @@ export type ChannelUncheckedUpdateWithoutCreatedByUserInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   asyncAgentTurns?: Prisma.AsyncAgentTurnUncheckedUpdateManyWithoutChannelNestedInput
@@ -2330,105 +1948,7 @@ export type ChannelUncheckedUpdateManyWithoutCreatedByUserInput = {
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-}
-
-export type ChannelCreateManySoloWorkspaceInput = {
-  id?: string
-  name: string
-  topic?: string
-  ttlSeconds?: number | null
-  expiresAt?: Date | string | null
-  visibility?: string
-  kind?: string
-  replyMode?: string
-  archived?: boolean
-  dmKey?: string | null
-  soloAgentId?: string | null
-  soloTitle?: string | null
-  soloSeedDigest?: string | null
-  organizationId?: string | null
-  createdByUserId?: string | null
-  createdAt?: Date | string
-}
-
-export type ChannelUpdateWithoutSoloWorkspaceInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  topic?: Prisma.StringFieldUpdateOperationsInput | string
-  ttlSeconds?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
-  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  visibility?: Prisma.StringFieldUpdateOperationsInput | string
-  kind?: Prisma.StringFieldUpdateOperationsInput | string
-  replyMode?: Prisma.StringFieldUpdateOperationsInput | string
-  archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  createdByUser?: Prisma.UserUpdateOneWithoutCreatedChannelsNestedInput
-  asyncAgentTurns?: Prisma.AsyncAgentTurnUpdateManyWithoutChannelNestedInput
-  canvas?: Prisma.ChannelCanvasUpdateOneWithoutChannelNestedInput
-  reads?: Prisma.ChannelReadUpdateManyWithoutChannelNestedInput
-  threadReads?: Prisma.ThreadReadUpdateManyWithoutChannelNestedInput
-  members?: Prisma.ChannelMemberUpdateManyWithoutChannelNestedInput
-  messages?: Prisma.MessageUpdateManyWithoutChannelNestedInput
-  pins?: Prisma.MessagePinUpdateManyWithoutChannelNestedInput
-  botmuxBindings?: Prisma.BotmuxBindingUpdateManyWithoutChannelNestedInput
-  agentSchedules?: Prisma.AgentScheduleUpdateManyWithoutChannelNestedInput
-}
-
-export type ChannelUncheckedUpdateWithoutSoloWorkspaceInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  topic?: Prisma.StringFieldUpdateOperationsInput | string
-  ttlSeconds?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
-  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  visibility?: Prisma.StringFieldUpdateOperationsInput | string
-  kind?: Prisma.StringFieldUpdateOperationsInput | string
-  replyMode?: Prisma.StringFieldUpdateOperationsInput | string
-  archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  asyncAgentTurns?: Prisma.AsyncAgentTurnUncheckedUpdateManyWithoutChannelNestedInput
-  canvas?: Prisma.ChannelCanvasUncheckedUpdateOneWithoutChannelNestedInput
-  reads?: Prisma.ChannelReadUncheckedUpdateManyWithoutChannelNestedInput
-  threadReads?: Prisma.ThreadReadUncheckedUpdateManyWithoutChannelNestedInput
-  members?: Prisma.ChannelMemberUncheckedUpdateManyWithoutChannelNestedInput
-  messages?: Prisma.MessageUncheckedUpdateManyWithoutChannelNestedInput
-  pins?: Prisma.MessagePinUncheckedUpdateManyWithoutChannelNestedInput
-  botmuxBindings?: Prisma.BotmuxBindingUncheckedUpdateManyWithoutChannelNestedInput
-  agentSchedules?: Prisma.AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput
-}
-
-export type ChannelUncheckedUpdateManyWithoutSoloWorkspaceInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  topic?: Prisma.StringFieldUpdateOperationsInput | string
-  ttlSeconds?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
-  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  visibility?: Prisma.StringFieldUpdateOperationsInput | string
-  kind?: Prisma.StringFieldUpdateOperationsInput | string
-  replyMode?: Prisma.StringFieldUpdateOperationsInput | string
-  archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -2537,14 +2057,9 @@ export type ChannelSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   replyMode?: boolean
   archived?: boolean
   dmKey?: boolean
-  soloAgentId?: boolean
-  soloWorkspaceId?: boolean
-  soloTitle?: boolean
-  soloSeedDigest?: boolean
   organizationId?: boolean
   createdByUserId?: boolean
   createdAt?: boolean
-  soloWorkspace?: boolean | Prisma.Channel$soloWorkspaceArgs<ExtArgs>
   createdByUser?: boolean | Prisma.Channel$createdByUserArgs<ExtArgs>
   asyncAgentTurns?: boolean | Prisma.Channel$asyncAgentTurnsArgs<ExtArgs>
   canvas?: boolean | Prisma.Channel$canvasArgs<ExtArgs>
@@ -2569,14 +2084,9 @@ export type ChannelSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   replyMode?: boolean
   archived?: boolean
   dmKey?: boolean
-  soloAgentId?: boolean
-  soloWorkspaceId?: boolean
-  soloTitle?: boolean
-  soloSeedDigest?: boolean
   organizationId?: boolean
   createdByUserId?: boolean
   createdAt?: boolean
-  soloWorkspace?: boolean | Prisma.Channel$soloWorkspaceArgs<ExtArgs>
   createdByUser?: boolean | Prisma.Channel$createdByUserArgs<ExtArgs>
 }, ExtArgs["result"]["channel"]>
 
@@ -2591,14 +2101,9 @@ export type ChannelSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   replyMode?: boolean
   archived?: boolean
   dmKey?: boolean
-  soloAgentId?: boolean
-  soloWorkspaceId?: boolean
-  soloTitle?: boolean
-  soloSeedDigest?: boolean
   organizationId?: boolean
   createdByUserId?: boolean
   createdAt?: boolean
-  soloWorkspace?: boolean | Prisma.Channel$soloWorkspaceArgs<ExtArgs>
   createdByUser?: boolean | Prisma.Channel$createdByUserArgs<ExtArgs>
 }, ExtArgs["result"]["channel"]>
 
@@ -2613,18 +2118,13 @@ export type ChannelSelectScalar = {
   replyMode?: boolean
   archived?: boolean
   dmKey?: boolean
-  soloAgentId?: boolean
-  soloWorkspaceId?: boolean
-  soloTitle?: boolean
-  soloSeedDigest?: boolean
   organizationId?: boolean
   createdByUserId?: boolean
   createdAt?: boolean
 }
 
-export type ChannelOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "topic" | "ttlSeconds" | "expiresAt" | "visibility" | "kind" | "replyMode" | "archived" | "dmKey" | "soloAgentId" | "soloWorkspaceId" | "soloTitle" | "soloSeedDigest" | "organizationId" | "createdByUserId" | "createdAt", ExtArgs["result"]["channel"]>
+export type ChannelOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "topic" | "ttlSeconds" | "expiresAt" | "visibility" | "kind" | "replyMode" | "archived" | "dmKey" | "organizationId" | "createdByUserId" | "createdAt", ExtArgs["result"]["channel"]>
 export type ChannelInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  soloWorkspace?: boolean | Prisma.Channel$soloWorkspaceArgs<ExtArgs>
   createdByUser?: boolean | Prisma.Channel$createdByUserArgs<ExtArgs>
   asyncAgentTurns?: boolean | Prisma.Channel$asyncAgentTurnsArgs<ExtArgs>
   canvas?: boolean | Prisma.Channel$canvasArgs<ExtArgs>
@@ -2638,18 +2138,15 @@ export type ChannelInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs
   _count?: boolean | Prisma.ChannelCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type ChannelIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  soloWorkspace?: boolean | Prisma.Channel$soloWorkspaceArgs<ExtArgs>
   createdByUser?: boolean | Prisma.Channel$createdByUserArgs<ExtArgs>
 }
 export type ChannelIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  soloWorkspace?: boolean | Prisma.Channel$soloWorkspaceArgs<ExtArgs>
   createdByUser?: boolean | Prisma.Channel$createdByUserArgs<ExtArgs>
 }
 
 export type $ChannelPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "Channel"
   objects: {
-    soloWorkspace: Prisma.$SoloWorkspacePayload<ExtArgs> | null
     createdByUser: Prisma.$UserPayload<ExtArgs> | null
     asyncAgentTurns: Prisma.$AsyncAgentTurnPayload<ExtArgs>[]
     canvas: Prisma.$ChannelCanvasPayload<ExtArgs> | null
@@ -2672,10 +2169,6 @@ export type $ChannelPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     replyMode: string
     archived: boolean
     dmKey: string | null
-    soloAgentId: string | null
-    soloWorkspaceId: string | null
-    soloTitle: string | null
-    soloSeedDigest: string | null
     organizationId: string | null
     createdByUserId: string | null
     createdAt: Date
@@ -3073,7 +2566,6 @@ readonly fields: ChannelFieldRefs;
  */
 export interface Prisma__ChannelClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
-  soloWorkspace<T extends Prisma.Channel$soloWorkspaceArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Channel$soloWorkspaceArgs<ExtArgs>>): Prisma.Prisma__SoloWorkspaceClient<runtime.Types.Result.GetResult<Prisma.$SoloWorkspacePayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   createdByUser<T extends Prisma.Channel$createdByUserArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Channel$createdByUserArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   asyncAgentTurns<T extends Prisma.Channel$asyncAgentTurnsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Channel$asyncAgentTurnsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AsyncAgentTurnPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   canvas<T extends Prisma.Channel$canvasArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Channel$canvasArgs<ExtArgs>>): Prisma.Prisma__ChannelCanvasClient<runtime.Types.Result.GetResult<Prisma.$ChannelCanvasPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
@@ -3123,10 +2615,6 @@ export interface ChannelFieldRefs {
   readonly replyMode: Prisma.FieldRef<"Channel", 'String'>
   readonly archived: Prisma.FieldRef<"Channel", 'Boolean'>
   readonly dmKey: Prisma.FieldRef<"Channel", 'String'>
-  readonly soloAgentId: Prisma.FieldRef<"Channel", 'String'>
-  readonly soloWorkspaceId: Prisma.FieldRef<"Channel", 'String'>
-  readonly soloTitle: Prisma.FieldRef<"Channel", 'String'>
-  readonly soloSeedDigest: Prisma.FieldRef<"Channel", 'String'>
   readonly organizationId: Prisma.FieldRef<"Channel", 'String'>
   readonly createdByUserId: Prisma.FieldRef<"Channel", 'String'>
   readonly createdAt: Prisma.FieldRef<"Channel", 'DateTime'>
@@ -3528,25 +3016,6 @@ export type ChannelDeleteManyArgs<ExtArgs extends runtime.Types.Extensions.Inter
    * Limit how many Channels to delete.
    */
   limit?: number
-}
-
-/**
- * Channel.soloWorkspace
- */
-export type Channel$soloWorkspaceArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  /**
-   * Select specific fields to fetch from the SoloWorkspace
-   */
-  select?: Prisma.SoloWorkspaceSelect<ExtArgs> | null
-  /**
-   * Omit specific fields from the SoloWorkspace
-   */
-  omit?: Prisma.SoloWorkspaceOmit<ExtArgs> | null
-  /**
-   * Choose, which related nodes to fetch as well
-   */
-  include?: Prisma.SoloWorkspaceInclude<ExtArgs> | null
-  where?: Prisma.SoloWorkspaceWhereInput
 }
 
 /**

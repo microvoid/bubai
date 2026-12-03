@@ -98,15 +98,6 @@ CREATE TABLE IF NOT EXISTS "user" (
   bot_created_by_user_id text
 );
 
-CREATE TABLE IF NOT EXISTS solo_workspaces (
-  id uuid PRIMARY KEY,
-  organization_id text NOT NULL,
-  owner_user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
-  name text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS solo_workspaces_owner_idx ON solo_workspaces (organization_id, owner_user_id);
-
 CREATE TABLE IF NOT EXISTS channels (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name text NOT NULL,
@@ -122,10 +113,6 @@ CREATE TABLE IF NOT EXISTS channels (
 );
 
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS dm_key text;
-ALTER TABLE channels ADD COLUMN IF NOT EXISTS solo_agent_id text;
-ALTER TABLE channels ADD COLUMN IF NOT EXISTS solo_workspace_id uuid REFERENCES solo_workspaces(id) ON DELETE SET NULL;
-ALTER TABLE channels ADD COLUMN IF NOT EXISTS solo_title text;
-ALTER TABLE channels ADD COLUMN IF NOT EXISTS solo_seed_digest text;
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS reply_mode text NOT NULL DEFAULT 'follow_source';
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS ttl_seconds integer;
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS expires_at timestamptz;
@@ -403,8 +390,14 @@ CREATE TABLE IF NOT EXISTS agent_schedules (
   thread_id uuid,
   bot_id text NOT NULL,
   created_by_user_id text,
+  title text,
   prompt text NOT NULL,
-  interval_sec integer NOT NULL,
+  schedule_kind text NOT NULL DEFAULT 'interval',
+  interval_sec integer NOT NULL DEFAULT 0,
+  cron_expr text,
+  timezone text NOT NULL DEFAULT 'Asia/Shanghai',
+  run_at timestamptz,
+  expires_at timestamptz,
   silent boolean NOT NULL DEFAULT false,
   enabled boolean NOT NULL DEFAULT true,
   next_run_at timestamptz,
@@ -417,8 +410,27 @@ CREATE TABLE IF NOT EXISTS agent_schedules (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE agent_schedules ADD COLUMN IF NOT EXISTS title text;
+ALTER TABLE agent_schedules ADD COLUMN IF NOT EXISTS schedule_kind text NOT NULL DEFAULT 'interval';
+ALTER TABLE agent_schedules ADD COLUMN IF NOT EXISTS cron_expr text;
+ALTER TABLE agent_schedules ADD COLUMN IF NOT EXISTS timezone text NOT NULL DEFAULT 'Asia/Shanghai';
+ALTER TABLE agent_schedules ADD COLUMN IF NOT EXISTS run_at timestamptz;
+ALTER TABLE agent_schedules ADD COLUMN IF NOT EXISTS expires_at timestamptz;
 CREATE INDEX IF NOT EXISTS agent_schedules_due_idx ON agent_schedules (enabled, next_run_at);
 CREATE INDEX IF NOT EXISTS agent_schedules_channel_idx ON agent_schedules (channel_id, enabled);
+CREATE INDEX IF NOT EXISTS agent_schedules_bot_idx ON agent_schedules (bot_id, enabled);
+
+CREATE TABLE IF NOT EXISTS agent_schedule_runs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  schedule_id uuid NOT NULL REFERENCES agent_schedules(id) ON DELETE CASCADE,
+  turn_id uuid,
+  message_id uuid,
+  status text NOT NULL DEFAULT 'running',
+  error text,
+  started_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS agent_schedule_runs_schedule_idx ON agent_schedule_runs (schedule_id, started_at);
 
 DO $$
 BEGIN

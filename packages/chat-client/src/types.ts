@@ -23,16 +23,6 @@ export interface MessageReminder {
   dueAt: number;
 }
 
-export interface SoloWorkspace {
-  id: string;
-  name: string;
-}
-
-export interface SoloDirectory {
-  workspaces: SoloWorkspace[];
-  agents: { id: string; name: string }[];
-}
-
 export interface ChannelCanvas {
   content: string;
   revision: number;
@@ -41,8 +31,6 @@ export interface ChannelCanvas {
 
 export interface Channel {
   pinned?: boolean;
-  soloWorkspaceId?: string | null;
-  soloAgentId?: string | null;
   lastMessageAt?: number | null;
   id: string;
   name: string;
@@ -357,7 +345,49 @@ export type ServerWsEvent =
   | { type: 'message.send_failed'; payload: { messageId: string; message: string } }
   | { type: 'channel.members.updated'; payload: { channelId: string; members: ChannelMemberRow[]; ownerId?: string } }
   | { type: 'pong'; payload: { ts: number } }
-  | { type: 'botmux.event'; payload: { eventName: string; data: unknown } };
+  | { type: 'botmux.event'; payload: { eventName: string; data: unknown } }
+  | { type: 'schedule.updated'; payload: AgentSchedule }
+  | { type: 'schedule.deleted'; payload: { id: string; channelId: string } };
+
+export type AgentScheduleKind = 'interval' | 'cron' | 'once';
+
+export interface AgentSchedule {
+  id: string;
+  channelId: string;
+  threadId: string | null;
+  botId: string;
+  createdByUserId: string | null;
+  title: string | null;
+  prompt: string;
+  scheduleKind: AgentScheduleKind;
+  intervalSec: number;
+  cronExpr: string | null;
+  timezone: string;
+  runAt?: string | null;
+  expiresAt: string | null;
+  silent: boolean;
+  enabled: boolean;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  lastRunStatus: string | null;
+  lastTurnId: string | null;
+  consecutiveFailures: number;
+  runCount: number;
+  maxRuns: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentScheduleRun {
+  id: string;
+  scheduleId: string;
+  turnId: string | null;
+  messageId: string | null;
+  status: string;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
 
 export type WsConnectionState = 'connecting' | 'open' | 'reconnecting' | 'closed';
 

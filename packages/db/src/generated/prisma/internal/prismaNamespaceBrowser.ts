@@ -62,7 +62,6 @@ export const ModelName = {
   Invitation: 'Invitation',
   DeviceCode: 'DeviceCode',
   Apikey: 'Apikey',
-  SoloWorkspace: 'SoloWorkspace',
   Channel: 'Channel',
   AsyncAgentTurn: 'AsyncAgentTurn',
   ProfileStatus: 'ProfileStatus',
@@ -81,7 +80,8 @@ export const ModelName = {
   AgentProfile: 'AgentProfile',
   ActivityReadMark: 'ActivityReadMark',
   Upload: 'Upload',
-  AgentSchedule: 'AgentSchedule'
+  AgentSchedule: 'AgentSchedule',
+  AgentScheduleRun: 'AgentScheduleRun'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -273,17 +273,6 @@ export const ApikeyScalarFieldEnum = {
 export type ApikeyScalarFieldEnum = (typeof ApikeyScalarFieldEnum)[keyof typeof ApikeyScalarFieldEnum]
 
 
-export const SoloWorkspaceScalarFieldEnum = {
-  id: 'id',
-  organizationId: 'organizationId',
-  ownerUserId: 'ownerUserId',
-  name: 'name',
-  createdAt: 'createdAt'
-} as const
-
-export type SoloWorkspaceScalarFieldEnum = (typeof SoloWorkspaceScalarFieldEnum)[keyof typeof SoloWorkspaceScalarFieldEnum]
-
-
 export const ChannelScalarFieldEnum = {
   id: 'id',
   name: 'name',
@@ -295,10 +284,6 @@ export const ChannelScalarFieldEnum = {
   replyMode: 'replyMode',
   archived: 'archived',
   dmKey: 'dmKey',
-  soloAgentId: 'soloAgentId',
-  soloWorkspaceId: 'soloWorkspaceId',
-  soloTitle: 'soloTitle',
-  soloSeedDigest: 'soloSeedDigest',
   organizationId: 'organizationId',
   createdByUserId: 'createdByUserId',
   createdAt: 'createdAt'
@@ -523,8 +508,14 @@ export const AgentScheduleScalarFieldEnum = {
   threadId: 'threadId',
   botId: 'botId',
   createdByUserId: 'createdByUserId',
+  title: 'title',
   prompt: 'prompt',
+  scheduleKind: 'scheduleKind',
   intervalSec: 'intervalSec',
+  cronExpr: 'cronExpr',
+  timezone: 'timezone',
+  runAt: 'runAt',
+  expiresAt: 'expiresAt',
   silent: 'silent',
   enabled: 'enabled',
   nextRunAt: 'nextRunAt',
@@ -539,6 +530,20 @@ export const AgentScheduleScalarFieldEnum = {
 } as const
 
 export type AgentScheduleScalarFieldEnum = (typeof AgentScheduleScalarFieldEnum)[keyof typeof AgentScheduleScalarFieldEnum]
+
+
+export const AgentScheduleRunScalarFieldEnum = {
+  id: 'id',
+  scheduleId: 'scheduleId',
+  turnId: 'turnId',
+  messageId: 'messageId',
+  status: 'status',
+  error: 'error',
+  startedAt: 'startedAt',
+  finishedAt: 'finishedAt'
+} as const
+
+export type AgentScheduleRunScalarFieldEnum = (typeof AgentScheduleRunScalarFieldEnum)[keyof typeof AgentScheduleRunScalarFieldEnum]
 
 
 export const SortOrder = {

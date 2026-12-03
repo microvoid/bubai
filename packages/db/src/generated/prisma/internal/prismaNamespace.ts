@@ -408,7 +408,6 @@ export const ModelName = {
   Invitation: 'Invitation',
   DeviceCode: 'DeviceCode',
   Apikey: 'Apikey',
-  SoloWorkspace: 'SoloWorkspace',
   Channel: 'Channel',
   AsyncAgentTurn: 'AsyncAgentTurn',
   ProfileStatus: 'ProfileStatus',
@@ -427,7 +426,8 @@ export const ModelName = {
   AgentProfile: 'AgentProfile',
   ActivityReadMark: 'ActivityReadMark',
   Upload: 'Upload',
-  AgentSchedule: 'AgentSchedule'
+  AgentSchedule: 'AgentSchedule',
+  AgentScheduleRun: 'AgentScheduleRun'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -443,7 +443,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "soloWorkspace" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule"
+    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1258,80 +1258,6 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.ApikeyCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.ApikeyCountAggregateOutputType> | number
-        }
-      }
-    }
-    SoloWorkspace: {
-      payload: Prisma.$SoloWorkspacePayload<ExtArgs>
-      fields: Prisma.SoloWorkspaceFieldRefs
-      operations: {
-        findUnique: {
-          args: Prisma.SoloWorkspaceFindUniqueArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$SoloWorkspacePayload> | null
-        }
-        findUniqueOrThrow: {
-          args: Prisma.SoloWorkspaceFindUniqueOrThrowArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$SoloWorkspacePayload>
-        }
-        findFirst: {
-          args: Prisma.SoloWorkspaceFindFirstArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$SoloWorkspacePayload> | null
-        }
-        findFirstOrThrow: {
-          args: Prisma.SoloWorkspaceFindFirstOrThrowArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$SoloWorkspacePayload>
-        }
-        findMany: {
-          args: Prisma.SoloWorkspaceFindManyArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$SoloWorkspacePayload>[]
-        }
-        create: {
-          args: Prisma.SoloWorkspaceCreateArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$SoloWorkspacePayload>
-        }
-        createMany: {
-          args: Prisma.SoloWorkspaceCreateManyArgs<ExtArgs>
-          result: BatchPayload
-        }
-        createManyAndReturn: {
-          args: Prisma.SoloWorkspaceCreateManyAndReturnArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$SoloWorkspacePayload>[]
-        }
-        delete: {
-          args: Prisma.SoloWorkspaceDeleteArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$SoloWorkspacePayload>
-        }
-        update: {
-          args: Prisma.SoloWorkspaceUpdateArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$SoloWorkspacePayload>
-        }
-        deleteMany: {
-          args: Prisma.SoloWorkspaceDeleteManyArgs<ExtArgs>
-          result: BatchPayload
-        }
-        updateMany: {
-          args: Prisma.SoloWorkspaceUpdateManyArgs<ExtArgs>
-          result: BatchPayload
-        }
-        updateManyAndReturn: {
-          args: Prisma.SoloWorkspaceUpdateManyAndReturnArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$SoloWorkspacePayload>[]
-        }
-        upsert: {
-          args: Prisma.SoloWorkspaceUpsertArgs<ExtArgs>
-          result: runtime.Types.Utils.PayloadToResult<Prisma.$SoloWorkspacePayload>
-        }
-        aggregate: {
-          args: Prisma.SoloWorkspaceAggregateArgs<ExtArgs>
-          result: runtime.Types.Utils.Optional<Prisma.AggregateSoloWorkspace>
-        }
-        groupBy: {
-          args: Prisma.SoloWorkspaceGroupByArgs<ExtArgs>
-          result: runtime.Types.Utils.Optional<Prisma.SoloWorkspaceGroupByOutputType>[]
-        }
-        count: {
-          args: Prisma.SoloWorkspaceCountArgs<ExtArgs>
-          result: runtime.Types.Utils.Optional<Prisma.SoloWorkspaceCountAggregateOutputType> | number
         }
       }
     }
@@ -2741,6 +2667,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    AgentScheduleRun: {
+      payload: Prisma.$AgentScheduleRunPayload<ExtArgs>
+      fields: Prisma.AgentScheduleRunFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.AgentScheduleRunFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentScheduleRunPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.AgentScheduleRunFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentScheduleRunPayload>
+        }
+        findFirst: {
+          args: Prisma.AgentScheduleRunFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentScheduleRunPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.AgentScheduleRunFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentScheduleRunPayload>
+        }
+        findMany: {
+          args: Prisma.AgentScheduleRunFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentScheduleRunPayload>[]
+        }
+        create: {
+          args: Prisma.AgentScheduleRunCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentScheduleRunPayload>
+        }
+        createMany: {
+          args: Prisma.AgentScheduleRunCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.AgentScheduleRunCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentScheduleRunPayload>[]
+        }
+        delete: {
+          args: Prisma.AgentScheduleRunDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentScheduleRunPayload>
+        }
+        update: {
+          args: Prisma.AgentScheduleRunUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentScheduleRunPayload>
+        }
+        deleteMany: {
+          args: Prisma.AgentScheduleRunDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.AgentScheduleRunUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.AgentScheduleRunUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentScheduleRunPayload>[]
+        }
+        upsert: {
+          args: Prisma.AgentScheduleRunUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentScheduleRunPayload>
+        }
+        aggregate: {
+          args: Prisma.AgentScheduleRunAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateAgentScheduleRun>
+        }
+        groupBy: {
+          args: Prisma.AgentScheduleRunGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AgentScheduleRunGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.AgentScheduleRunCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AgentScheduleRunCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -2953,17 +2953,6 @@ export const ApikeyScalarFieldEnum = {
 export type ApikeyScalarFieldEnum = (typeof ApikeyScalarFieldEnum)[keyof typeof ApikeyScalarFieldEnum]
 
 
-export const SoloWorkspaceScalarFieldEnum = {
-  id: 'id',
-  organizationId: 'organizationId',
-  ownerUserId: 'ownerUserId',
-  name: 'name',
-  createdAt: 'createdAt'
-} as const
-
-export type SoloWorkspaceScalarFieldEnum = (typeof SoloWorkspaceScalarFieldEnum)[keyof typeof SoloWorkspaceScalarFieldEnum]
-
-
 export const ChannelScalarFieldEnum = {
   id: 'id',
   name: 'name',
@@ -2975,10 +2964,6 @@ export const ChannelScalarFieldEnum = {
   replyMode: 'replyMode',
   archived: 'archived',
   dmKey: 'dmKey',
-  soloAgentId: 'soloAgentId',
-  soloWorkspaceId: 'soloWorkspaceId',
-  soloTitle: 'soloTitle',
-  soloSeedDigest: 'soloSeedDigest',
   organizationId: 'organizationId',
   createdByUserId: 'createdByUserId',
   createdAt: 'createdAt'
@@ -3203,8 +3188,14 @@ export const AgentScheduleScalarFieldEnum = {
   threadId: 'threadId',
   botId: 'botId',
   createdByUserId: 'createdByUserId',
+  title: 'title',
   prompt: 'prompt',
+  scheduleKind: 'scheduleKind',
   intervalSec: 'intervalSec',
+  cronExpr: 'cronExpr',
+  timezone: 'timezone',
+  runAt: 'runAt',
+  expiresAt: 'expiresAt',
   silent: 'silent',
   enabled: 'enabled',
   nextRunAt: 'nextRunAt',
@@ -3219,6 +3210,20 @@ export const AgentScheduleScalarFieldEnum = {
 } as const
 
 export type AgentScheduleScalarFieldEnum = (typeof AgentScheduleScalarFieldEnum)[keyof typeof AgentScheduleScalarFieldEnum]
+
+
+export const AgentScheduleRunScalarFieldEnum = {
+  id: 'id',
+  scheduleId: 'scheduleId',
+  turnId: 'turnId',
+  messageId: 'messageId',
+  status: 'status',
+  error: 'error',
+  startedAt: 'startedAt',
+  finishedAt: 'finishedAt'
+} as const
+
+export type AgentScheduleRunScalarFieldEnum = (typeof AgentScheduleRunScalarFieldEnum)[keyof typeof AgentScheduleRunScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -3513,7 +3518,6 @@ export type GlobalOmitConfig = {
   invitation?: Prisma.InvitationOmit
   deviceCode?: Prisma.DeviceCodeOmit
   apikey?: Prisma.ApikeyOmit
-  soloWorkspace?: Prisma.SoloWorkspaceOmit
   channel?: Prisma.ChannelOmit
   asyncAgentTurn?: Prisma.AsyncAgentTurnOmit
   profileStatus?: Prisma.ProfileStatusOmit
@@ -3533,6 +3537,7 @@ export type GlobalOmitConfig = {
   activityReadMark?: Prisma.ActivityReadMarkOmit
   upload?: Prisma.UploadOmit
   agentSchedule?: Prisma.AgentScheduleOmit
+  agentScheduleRun?: Prisma.AgentScheduleRunOmit
 }
 
 /* Types for Logging */

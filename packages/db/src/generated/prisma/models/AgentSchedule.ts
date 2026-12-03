@@ -47,8 +47,14 @@ export type AgentScheduleMinAggregateOutputType = {
   threadId: string | null
   botId: string | null
   createdByUserId: string | null
+  title: string | null
   prompt: string | null
+  scheduleKind: string | null
   intervalSec: number | null
+  cronExpr: string | null
+  timezone: string | null
+  runAt: Date | null
+  expiresAt: Date | null
   silent: boolean | null
   enabled: boolean | null
   nextRunAt: Date | null
@@ -69,8 +75,14 @@ export type AgentScheduleMaxAggregateOutputType = {
   threadId: string | null
   botId: string | null
   createdByUserId: string | null
+  title: string | null
   prompt: string | null
+  scheduleKind: string | null
   intervalSec: number | null
+  cronExpr: string | null
+  timezone: string | null
+  runAt: Date | null
+  expiresAt: Date | null
   silent: boolean | null
   enabled: boolean | null
   nextRunAt: Date | null
@@ -91,8 +103,14 @@ export type AgentScheduleCountAggregateOutputType = {
   threadId: number
   botId: number
   createdByUserId: number
+  title: number
   prompt: number
+  scheduleKind: number
   intervalSec: number
+  cronExpr: number
+  timezone: number
+  runAt: number
+  expiresAt: number
   silent: number
   enabled: number
   nextRunAt: number
@@ -129,8 +147,14 @@ export type AgentScheduleMinAggregateInputType = {
   threadId?: true
   botId?: true
   createdByUserId?: true
+  title?: true
   prompt?: true
+  scheduleKind?: true
   intervalSec?: true
+  cronExpr?: true
+  timezone?: true
+  runAt?: true
+  expiresAt?: true
   silent?: true
   enabled?: true
   nextRunAt?: true
@@ -151,8 +175,14 @@ export type AgentScheduleMaxAggregateInputType = {
   threadId?: true
   botId?: true
   createdByUserId?: true
+  title?: true
   prompt?: true
+  scheduleKind?: true
   intervalSec?: true
+  cronExpr?: true
+  timezone?: true
+  runAt?: true
+  expiresAt?: true
   silent?: true
   enabled?: true
   nextRunAt?: true
@@ -173,8 +203,14 @@ export type AgentScheduleCountAggregateInputType = {
   threadId?: true
   botId?: true
   createdByUserId?: true
+  title?: true
   prompt?: true
+  scheduleKind?: true
   intervalSec?: true
+  cronExpr?: true
+  timezone?: true
+  runAt?: true
+  expiresAt?: true
   silent?: true
   enabled?: true
   nextRunAt?: true
@@ -282,8 +318,14 @@ export type AgentScheduleGroupByOutputType = {
   threadId: string | null
   botId: string
   createdByUserId: string | null
+  title: string | null
   prompt: string
+  scheduleKind: string
   intervalSec: number
+  cronExpr: string | null
+  timezone: string
+  runAt: Date | null
+  expiresAt: Date | null
   silent: boolean
   enabled: boolean
   nextRunAt: Date | null
@@ -327,8 +369,14 @@ export type AgentScheduleWhereInput = {
   threadId?: Prisma.UuidNullableFilter<"AgentSchedule"> | string | null
   botId?: Prisma.StringFilter<"AgentSchedule"> | string
   createdByUserId?: Prisma.StringNullableFilter<"AgentSchedule"> | string | null
+  title?: Prisma.StringNullableFilter<"AgentSchedule"> | string | null
   prompt?: Prisma.StringFilter<"AgentSchedule"> | string
+  scheduleKind?: Prisma.StringFilter<"AgentSchedule"> | string
   intervalSec?: Prisma.IntFilter<"AgentSchedule"> | number
+  cronExpr?: Prisma.StringNullableFilter<"AgentSchedule"> | string | null
+  timezone?: Prisma.StringFilter<"AgentSchedule"> | string
+  runAt?: Prisma.DateTimeNullableFilter<"AgentSchedule"> | Date | string | null
+  expiresAt?: Prisma.DateTimeNullableFilter<"AgentSchedule"> | Date | string | null
   silent?: Prisma.BoolFilter<"AgentSchedule"> | boolean
   enabled?: Prisma.BoolFilter<"AgentSchedule"> | boolean
   nextRunAt?: Prisma.DateTimeNullableFilter<"AgentSchedule"> | Date | string | null
@@ -341,6 +389,7 @@ export type AgentScheduleWhereInput = {
   createdAt?: Prisma.DateTimeFilter<"AgentSchedule"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"AgentSchedule"> | Date | string
   channel?: Prisma.XOR<Prisma.ChannelScalarRelationFilter, Prisma.ChannelWhereInput>
+  runs?: Prisma.AgentScheduleRunListRelationFilter
 }
 
 export type AgentScheduleOrderByWithRelationInput = {
@@ -350,8 +399,14 @@ export type AgentScheduleOrderByWithRelationInput = {
   threadId?: Prisma.SortOrderInput | Prisma.SortOrder
   botId?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
+  title?: Prisma.SortOrderInput | Prisma.SortOrder
   prompt?: Prisma.SortOrder
+  scheduleKind?: Prisma.SortOrder
   intervalSec?: Prisma.SortOrder
+  cronExpr?: Prisma.SortOrderInput | Prisma.SortOrder
+  timezone?: Prisma.SortOrder
+  runAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  expiresAt?: Prisma.SortOrderInput | Prisma.SortOrder
   silent?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   nextRunAt?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -364,6 +419,7 @@ export type AgentScheduleOrderByWithRelationInput = {
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   channel?: Prisma.ChannelOrderByWithRelationInput
+  runs?: Prisma.AgentScheduleRunOrderByRelationAggregateInput
 }
 
 export type AgentScheduleWhereUniqueInput = Prisma.AtLeast<{
@@ -376,8 +432,14 @@ export type AgentScheduleWhereUniqueInput = Prisma.AtLeast<{
   threadId?: Prisma.UuidNullableFilter<"AgentSchedule"> | string | null
   botId?: Prisma.StringFilter<"AgentSchedule"> | string
   createdByUserId?: Prisma.StringNullableFilter<"AgentSchedule"> | string | null
+  title?: Prisma.StringNullableFilter<"AgentSchedule"> | string | null
   prompt?: Prisma.StringFilter<"AgentSchedule"> | string
+  scheduleKind?: Prisma.StringFilter<"AgentSchedule"> | string
   intervalSec?: Prisma.IntFilter<"AgentSchedule"> | number
+  cronExpr?: Prisma.StringNullableFilter<"AgentSchedule"> | string | null
+  timezone?: Prisma.StringFilter<"AgentSchedule"> | string
+  runAt?: Prisma.DateTimeNullableFilter<"AgentSchedule"> | Date | string | null
+  expiresAt?: Prisma.DateTimeNullableFilter<"AgentSchedule"> | Date | string | null
   silent?: Prisma.BoolFilter<"AgentSchedule"> | boolean
   enabled?: Prisma.BoolFilter<"AgentSchedule"> | boolean
   nextRunAt?: Prisma.DateTimeNullableFilter<"AgentSchedule"> | Date | string | null
@@ -390,6 +452,7 @@ export type AgentScheduleWhereUniqueInput = Prisma.AtLeast<{
   createdAt?: Prisma.DateTimeFilter<"AgentSchedule"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"AgentSchedule"> | Date | string
   channel?: Prisma.XOR<Prisma.ChannelScalarRelationFilter, Prisma.ChannelWhereInput>
+  runs?: Prisma.AgentScheduleRunListRelationFilter
 }, "id">
 
 export type AgentScheduleOrderByWithAggregationInput = {
@@ -399,8 +462,14 @@ export type AgentScheduleOrderByWithAggregationInput = {
   threadId?: Prisma.SortOrderInput | Prisma.SortOrder
   botId?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
+  title?: Prisma.SortOrderInput | Prisma.SortOrder
   prompt?: Prisma.SortOrder
+  scheduleKind?: Prisma.SortOrder
   intervalSec?: Prisma.SortOrder
+  cronExpr?: Prisma.SortOrderInput | Prisma.SortOrder
+  timezone?: Prisma.SortOrder
+  runAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  expiresAt?: Prisma.SortOrderInput | Prisma.SortOrder
   silent?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   nextRunAt?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -429,8 +498,14 @@ export type AgentScheduleScalarWhereWithAggregatesInput = {
   threadId?: Prisma.UuidNullableWithAggregatesFilter<"AgentSchedule"> | string | null
   botId?: Prisma.StringWithAggregatesFilter<"AgentSchedule"> | string
   createdByUserId?: Prisma.StringNullableWithAggregatesFilter<"AgentSchedule"> | string | null
+  title?: Prisma.StringNullableWithAggregatesFilter<"AgentSchedule"> | string | null
   prompt?: Prisma.StringWithAggregatesFilter<"AgentSchedule"> | string
+  scheduleKind?: Prisma.StringWithAggregatesFilter<"AgentSchedule"> | string
   intervalSec?: Prisma.IntWithAggregatesFilter<"AgentSchedule"> | number
+  cronExpr?: Prisma.StringNullableWithAggregatesFilter<"AgentSchedule"> | string | null
+  timezone?: Prisma.StringWithAggregatesFilter<"AgentSchedule"> | string
+  runAt?: Prisma.DateTimeNullableWithAggregatesFilter<"AgentSchedule"> | Date | string | null
+  expiresAt?: Prisma.DateTimeNullableWithAggregatesFilter<"AgentSchedule"> | Date | string | null
   silent?: Prisma.BoolWithAggregatesFilter<"AgentSchedule"> | boolean
   enabled?: Prisma.BoolWithAggregatesFilter<"AgentSchedule"> | boolean
   nextRunAt?: Prisma.DateTimeNullableWithAggregatesFilter<"AgentSchedule"> | Date | string | null
@@ -450,8 +525,14 @@ export type AgentScheduleCreateInput = {
   threadId?: string | null
   botId: string
   createdByUserId?: string | null
+  title?: string | null
   prompt: string
-  intervalSec: number
+  scheduleKind?: string
+  intervalSec?: number
+  cronExpr?: string | null
+  timezone?: string
+  runAt?: Date | string | null
+  expiresAt?: Date | string | null
   silent?: boolean
   enabled?: boolean
   nextRunAt?: Date | string | null
@@ -464,6 +545,7 @@ export type AgentScheduleCreateInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   channel: Prisma.ChannelCreateNestedOneWithoutAgentSchedulesInput
+  runs?: Prisma.AgentScheduleRunCreateNestedManyWithoutScheduleInput
 }
 
 export type AgentScheduleUncheckedCreateInput = {
@@ -473,8 +555,14 @@ export type AgentScheduleUncheckedCreateInput = {
   threadId?: string | null
   botId: string
   createdByUserId?: string | null
+  title?: string | null
   prompt: string
-  intervalSec: number
+  scheduleKind?: string
+  intervalSec?: number
+  cronExpr?: string | null
+  timezone?: string
+  runAt?: Date | string | null
+  expiresAt?: Date | string | null
   silent?: boolean
   enabled?: boolean
   nextRunAt?: Date | string | null
@@ -486,6 +574,7 @@ export type AgentScheduleUncheckedCreateInput = {
   maxRuns?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  runs?: Prisma.AgentScheduleRunUncheckedCreateNestedManyWithoutScheduleInput
 }
 
 export type AgentScheduleUpdateInput = {
@@ -494,8 +583,14 @@ export type AgentScheduleUpdateInput = {
   threadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botId?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  title?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   prompt?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleKind?: Prisma.StringFieldUpdateOperationsInput | string
   intervalSec?: Prisma.IntFieldUpdateOperationsInput | number
+  cronExpr?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  timezone?: Prisma.StringFieldUpdateOperationsInput | string
+  runAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   silent?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -508,6 +603,7 @@ export type AgentScheduleUpdateInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   channel?: Prisma.ChannelUpdateOneRequiredWithoutAgentSchedulesNestedInput
+  runs?: Prisma.AgentScheduleRunUpdateManyWithoutScheduleNestedInput
 }
 
 export type AgentScheduleUncheckedUpdateInput = {
@@ -517,8 +613,14 @@ export type AgentScheduleUncheckedUpdateInput = {
   threadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botId?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  title?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   prompt?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleKind?: Prisma.StringFieldUpdateOperationsInput | string
   intervalSec?: Prisma.IntFieldUpdateOperationsInput | number
+  cronExpr?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  timezone?: Prisma.StringFieldUpdateOperationsInput | string
+  runAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   silent?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -530,6 +632,7 @@ export type AgentScheduleUncheckedUpdateInput = {
   maxRuns?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  runs?: Prisma.AgentScheduleRunUncheckedUpdateManyWithoutScheduleNestedInput
 }
 
 export type AgentScheduleCreateManyInput = {
@@ -539,8 +642,14 @@ export type AgentScheduleCreateManyInput = {
   threadId?: string | null
   botId: string
   createdByUserId?: string | null
+  title?: string | null
   prompt: string
-  intervalSec: number
+  scheduleKind?: string
+  intervalSec?: number
+  cronExpr?: string | null
+  timezone?: string
+  runAt?: Date | string | null
+  expiresAt?: Date | string | null
   silent?: boolean
   enabled?: boolean
   nextRunAt?: Date | string | null
@@ -560,8 +669,14 @@ export type AgentScheduleUpdateManyMutationInput = {
   threadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botId?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  title?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   prompt?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleKind?: Prisma.StringFieldUpdateOperationsInput | string
   intervalSec?: Prisma.IntFieldUpdateOperationsInput | number
+  cronExpr?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  timezone?: Prisma.StringFieldUpdateOperationsInput | string
+  runAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   silent?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -582,8 +697,14 @@ export type AgentScheduleUncheckedUpdateManyInput = {
   threadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botId?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  title?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   prompt?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleKind?: Prisma.StringFieldUpdateOperationsInput | string
   intervalSec?: Prisma.IntFieldUpdateOperationsInput | number
+  cronExpr?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  timezone?: Prisma.StringFieldUpdateOperationsInput | string
+  runAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   silent?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -614,8 +735,14 @@ export type AgentScheduleCountOrderByAggregateInput = {
   threadId?: Prisma.SortOrder
   botId?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
+  title?: Prisma.SortOrder
   prompt?: Prisma.SortOrder
+  scheduleKind?: Prisma.SortOrder
   intervalSec?: Prisma.SortOrder
+  cronExpr?: Prisma.SortOrder
+  timezone?: Prisma.SortOrder
+  runAt?: Prisma.SortOrder
+  expiresAt?: Prisma.SortOrder
   silent?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   nextRunAt?: Prisma.SortOrder
@@ -643,8 +770,14 @@ export type AgentScheduleMaxOrderByAggregateInput = {
   threadId?: Prisma.SortOrder
   botId?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
+  title?: Prisma.SortOrder
   prompt?: Prisma.SortOrder
+  scheduleKind?: Prisma.SortOrder
   intervalSec?: Prisma.SortOrder
+  cronExpr?: Prisma.SortOrder
+  timezone?: Prisma.SortOrder
+  runAt?: Prisma.SortOrder
+  expiresAt?: Prisma.SortOrder
   silent?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   nextRunAt?: Prisma.SortOrder
@@ -665,8 +798,14 @@ export type AgentScheduleMinOrderByAggregateInput = {
   threadId?: Prisma.SortOrder
   botId?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
+  title?: Prisma.SortOrder
   prompt?: Prisma.SortOrder
+  scheduleKind?: Prisma.SortOrder
   intervalSec?: Prisma.SortOrder
+  cronExpr?: Prisma.SortOrder
+  timezone?: Prisma.SortOrder
+  runAt?: Prisma.SortOrder
+  expiresAt?: Prisma.SortOrder
   silent?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   nextRunAt?: Prisma.SortOrder
@@ -685,6 +824,11 @@ export type AgentScheduleSumOrderByAggregateInput = {
   consecutiveFailures?: Prisma.SortOrder
   runCount?: Prisma.SortOrder
   maxRuns?: Prisma.SortOrder
+}
+
+export type AgentScheduleScalarRelationFilter = {
+  is?: Prisma.AgentScheduleWhereInput
+  isNot?: Prisma.AgentScheduleWhereInput
 }
 
 export type AgentScheduleCreateNestedManyWithoutChannelInput = {
@@ -729,14 +873,34 @@ export type AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput = {
   deleteMany?: Prisma.AgentScheduleScalarWhereInput | Prisma.AgentScheduleScalarWhereInput[]
 }
 
+export type AgentScheduleCreateNestedOneWithoutRunsInput = {
+  create?: Prisma.XOR<Prisma.AgentScheduleCreateWithoutRunsInput, Prisma.AgentScheduleUncheckedCreateWithoutRunsInput>
+  connectOrCreate?: Prisma.AgentScheduleCreateOrConnectWithoutRunsInput
+  connect?: Prisma.AgentScheduleWhereUniqueInput
+}
+
+export type AgentScheduleUpdateOneRequiredWithoutRunsNestedInput = {
+  create?: Prisma.XOR<Prisma.AgentScheduleCreateWithoutRunsInput, Prisma.AgentScheduleUncheckedCreateWithoutRunsInput>
+  connectOrCreate?: Prisma.AgentScheduleCreateOrConnectWithoutRunsInput
+  upsert?: Prisma.AgentScheduleUpsertWithoutRunsInput
+  connect?: Prisma.AgentScheduleWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.AgentScheduleUpdateToOneWithWhereWithoutRunsInput, Prisma.AgentScheduleUpdateWithoutRunsInput>, Prisma.AgentScheduleUncheckedUpdateWithoutRunsInput>
+}
+
 export type AgentScheduleCreateWithoutChannelInput = {
   id?: string
   organizationId?: string | null
   threadId?: string | null
   botId: string
   createdByUserId?: string | null
+  title?: string | null
   prompt: string
-  intervalSec: number
+  scheduleKind?: string
+  intervalSec?: number
+  cronExpr?: string | null
+  timezone?: string
+  runAt?: Date | string | null
+  expiresAt?: Date | string | null
   silent?: boolean
   enabled?: boolean
   nextRunAt?: Date | string | null
@@ -748,6 +912,7 @@ export type AgentScheduleCreateWithoutChannelInput = {
   maxRuns?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  runs?: Prisma.AgentScheduleRunCreateNestedManyWithoutScheduleInput
 }
 
 export type AgentScheduleUncheckedCreateWithoutChannelInput = {
@@ -756,8 +921,14 @@ export type AgentScheduleUncheckedCreateWithoutChannelInput = {
   threadId?: string | null
   botId: string
   createdByUserId?: string | null
+  title?: string | null
   prompt: string
-  intervalSec: number
+  scheduleKind?: string
+  intervalSec?: number
+  cronExpr?: string | null
+  timezone?: string
+  runAt?: Date | string | null
+  expiresAt?: Date | string | null
   silent?: boolean
   enabled?: boolean
   nextRunAt?: Date | string | null
@@ -769,6 +940,7 @@ export type AgentScheduleUncheckedCreateWithoutChannelInput = {
   maxRuns?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  runs?: Prisma.AgentScheduleRunUncheckedCreateNestedManyWithoutScheduleInput
 }
 
 export type AgentScheduleCreateOrConnectWithoutChannelInput = {
@@ -807,8 +979,14 @@ export type AgentScheduleScalarWhereInput = {
   threadId?: Prisma.UuidNullableFilter<"AgentSchedule"> | string | null
   botId?: Prisma.StringFilter<"AgentSchedule"> | string
   createdByUserId?: Prisma.StringNullableFilter<"AgentSchedule"> | string | null
+  title?: Prisma.StringNullableFilter<"AgentSchedule"> | string | null
   prompt?: Prisma.StringFilter<"AgentSchedule"> | string
+  scheduleKind?: Prisma.StringFilter<"AgentSchedule"> | string
   intervalSec?: Prisma.IntFilter<"AgentSchedule"> | number
+  cronExpr?: Prisma.StringNullableFilter<"AgentSchedule"> | string | null
+  timezone?: Prisma.StringFilter<"AgentSchedule"> | string
+  runAt?: Prisma.DateTimeNullableFilter<"AgentSchedule"> | Date | string | null
+  expiresAt?: Prisma.DateTimeNullableFilter<"AgentSchedule"> | Date | string | null
   silent?: Prisma.BoolFilter<"AgentSchedule"> | boolean
   enabled?: Prisma.BoolFilter<"AgentSchedule"> | boolean
   nextRunAt?: Prisma.DateTimeNullableFilter<"AgentSchedule"> | Date | string | null
@@ -822,14 +1000,148 @@ export type AgentScheduleScalarWhereInput = {
   updatedAt?: Prisma.DateTimeFilter<"AgentSchedule"> | Date | string
 }
 
+export type AgentScheduleCreateWithoutRunsInput = {
+  id?: string
+  organizationId?: string | null
+  threadId?: string | null
+  botId: string
+  createdByUserId?: string | null
+  title?: string | null
+  prompt: string
+  scheduleKind?: string
+  intervalSec?: number
+  cronExpr?: string | null
+  timezone?: string
+  runAt?: Date | string | null
+  expiresAt?: Date | string | null
+  silent?: boolean
+  enabled?: boolean
+  nextRunAt?: Date | string | null
+  lastRunAt?: Date | string | null
+  lastRunStatus?: string | null
+  lastTurnId?: string | null
+  consecutiveFailures?: number
+  runCount?: number
+  maxRuns?: number | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  channel: Prisma.ChannelCreateNestedOneWithoutAgentSchedulesInput
+}
+
+export type AgentScheduleUncheckedCreateWithoutRunsInput = {
+  id?: string
+  organizationId?: string | null
+  channelId: string
+  threadId?: string | null
+  botId: string
+  createdByUserId?: string | null
+  title?: string | null
+  prompt: string
+  scheduleKind?: string
+  intervalSec?: number
+  cronExpr?: string | null
+  timezone?: string
+  runAt?: Date | string | null
+  expiresAt?: Date | string | null
+  silent?: boolean
+  enabled?: boolean
+  nextRunAt?: Date | string | null
+  lastRunAt?: Date | string | null
+  lastRunStatus?: string | null
+  lastTurnId?: string | null
+  consecutiveFailures?: number
+  runCount?: number
+  maxRuns?: number | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+}
+
+export type AgentScheduleCreateOrConnectWithoutRunsInput = {
+  where: Prisma.AgentScheduleWhereUniqueInput
+  create: Prisma.XOR<Prisma.AgentScheduleCreateWithoutRunsInput, Prisma.AgentScheduleUncheckedCreateWithoutRunsInput>
+}
+
+export type AgentScheduleUpsertWithoutRunsInput = {
+  update: Prisma.XOR<Prisma.AgentScheduleUpdateWithoutRunsInput, Prisma.AgentScheduleUncheckedUpdateWithoutRunsInput>
+  create: Prisma.XOR<Prisma.AgentScheduleCreateWithoutRunsInput, Prisma.AgentScheduleUncheckedCreateWithoutRunsInput>
+  where?: Prisma.AgentScheduleWhereInput
+}
+
+export type AgentScheduleUpdateToOneWithWhereWithoutRunsInput = {
+  where?: Prisma.AgentScheduleWhereInput
+  data: Prisma.XOR<Prisma.AgentScheduleUpdateWithoutRunsInput, Prisma.AgentScheduleUncheckedUpdateWithoutRunsInput>
+}
+
+export type AgentScheduleUpdateWithoutRunsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  threadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  botId?: Prisma.StringFieldUpdateOperationsInput | string
+  createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  title?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  prompt?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleKind?: Prisma.StringFieldUpdateOperationsInput | string
+  intervalSec?: Prisma.IntFieldUpdateOperationsInput | number
+  cronExpr?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  timezone?: Prisma.StringFieldUpdateOperationsInput | string
+  runAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  silent?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastRunStatus?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastTurnId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  runCount?: Prisma.IntFieldUpdateOperationsInput | number
+  maxRuns?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  channel?: Prisma.ChannelUpdateOneRequiredWithoutAgentSchedulesNestedInput
+}
+
+export type AgentScheduleUncheckedUpdateWithoutRunsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  channelId?: Prisma.StringFieldUpdateOperationsInput | string
+  threadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  botId?: Prisma.StringFieldUpdateOperationsInput | string
+  createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  title?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  prompt?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleKind?: Prisma.StringFieldUpdateOperationsInput | string
+  intervalSec?: Prisma.IntFieldUpdateOperationsInput | number
+  cronExpr?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  timezone?: Prisma.StringFieldUpdateOperationsInput | string
+  runAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  silent?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastRunStatus?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastTurnId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  runCount?: Prisma.IntFieldUpdateOperationsInput | number
+  maxRuns?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+}
+
 export type AgentScheduleCreateManyChannelInput = {
   id?: string
   organizationId?: string | null
   threadId?: string | null
   botId: string
   createdByUserId?: string | null
+  title?: string | null
   prompt: string
-  intervalSec: number
+  scheduleKind?: string
+  intervalSec?: number
+  cronExpr?: string | null
+  timezone?: string
+  runAt?: Date | string | null
+  expiresAt?: Date | string | null
   silent?: boolean
   enabled?: boolean
   nextRunAt?: Date | string | null
@@ -849,8 +1161,14 @@ export type AgentScheduleUpdateWithoutChannelInput = {
   threadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botId?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  title?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   prompt?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleKind?: Prisma.StringFieldUpdateOperationsInput | string
   intervalSec?: Prisma.IntFieldUpdateOperationsInput | number
+  cronExpr?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  timezone?: Prisma.StringFieldUpdateOperationsInput | string
+  runAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   silent?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -862,6 +1180,7 @@ export type AgentScheduleUpdateWithoutChannelInput = {
   maxRuns?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  runs?: Prisma.AgentScheduleRunUpdateManyWithoutScheduleNestedInput
 }
 
 export type AgentScheduleUncheckedUpdateWithoutChannelInput = {
@@ -870,8 +1189,14 @@ export type AgentScheduleUncheckedUpdateWithoutChannelInput = {
   threadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botId?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  title?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   prompt?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleKind?: Prisma.StringFieldUpdateOperationsInput | string
   intervalSec?: Prisma.IntFieldUpdateOperationsInput | number
+  cronExpr?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  timezone?: Prisma.StringFieldUpdateOperationsInput | string
+  runAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   silent?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -883,6 +1208,7 @@ export type AgentScheduleUncheckedUpdateWithoutChannelInput = {
   maxRuns?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  runs?: Prisma.AgentScheduleRunUncheckedUpdateManyWithoutScheduleNestedInput
 }
 
 export type AgentScheduleUncheckedUpdateManyWithoutChannelInput = {
@@ -891,8 +1217,14 @@ export type AgentScheduleUncheckedUpdateManyWithoutChannelInput = {
   threadId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botId?: Prisma.StringFieldUpdateOperationsInput | string
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  title?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   prompt?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleKind?: Prisma.StringFieldUpdateOperationsInput | string
   intervalSec?: Prisma.IntFieldUpdateOperationsInput | number
+  cronExpr?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  timezone?: Prisma.StringFieldUpdateOperationsInput | string
+  runAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   silent?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -906,6 +1238,35 @@ export type AgentScheduleUncheckedUpdateManyWithoutChannelInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
+
+/**
+ * Count Type AgentScheduleCountOutputType
+ */
+
+export type AgentScheduleCountOutputType = {
+  runs: number
+}
+
+export type AgentScheduleCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  runs?: boolean | AgentScheduleCountOutputTypeCountRunsArgs
+}
+
+/**
+ * AgentScheduleCountOutputType without action
+ */
+export type AgentScheduleCountOutputTypeDefaultArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the AgentScheduleCountOutputType
+   */
+  select?: Prisma.AgentScheduleCountOutputTypeSelect<ExtArgs> | null
+}
+
+/**
+ * AgentScheduleCountOutputType without action
+ */
+export type AgentScheduleCountOutputTypeCountRunsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.AgentScheduleRunWhereInput
+}
 
 
 export type AgentScheduleSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -915,8 +1276,14 @@ export type AgentScheduleSelect<ExtArgs extends runtime.Types.Extensions.Interna
   threadId?: boolean
   botId?: boolean
   createdByUserId?: boolean
+  title?: boolean
   prompt?: boolean
+  scheduleKind?: boolean
   intervalSec?: boolean
+  cronExpr?: boolean
+  timezone?: boolean
+  runAt?: boolean
+  expiresAt?: boolean
   silent?: boolean
   enabled?: boolean
   nextRunAt?: boolean
@@ -929,6 +1296,8 @@ export type AgentScheduleSelect<ExtArgs extends runtime.Types.Extensions.Interna
   createdAt?: boolean
   updatedAt?: boolean
   channel?: boolean | Prisma.ChannelDefaultArgs<ExtArgs>
+  runs?: boolean | Prisma.AgentSchedule$runsArgs<ExtArgs>
+  _count?: boolean | Prisma.AgentScheduleCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["agentSchedule"]>
 
 export type AgentScheduleSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -938,8 +1307,14 @@ export type AgentScheduleSelectCreateManyAndReturn<ExtArgs extends runtime.Types
   threadId?: boolean
   botId?: boolean
   createdByUserId?: boolean
+  title?: boolean
   prompt?: boolean
+  scheduleKind?: boolean
   intervalSec?: boolean
+  cronExpr?: boolean
+  timezone?: boolean
+  runAt?: boolean
+  expiresAt?: boolean
   silent?: boolean
   enabled?: boolean
   nextRunAt?: boolean
@@ -961,8 +1336,14 @@ export type AgentScheduleSelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   threadId?: boolean
   botId?: boolean
   createdByUserId?: boolean
+  title?: boolean
   prompt?: boolean
+  scheduleKind?: boolean
   intervalSec?: boolean
+  cronExpr?: boolean
+  timezone?: boolean
+  runAt?: boolean
+  expiresAt?: boolean
   silent?: boolean
   enabled?: boolean
   nextRunAt?: boolean
@@ -984,8 +1365,14 @@ export type AgentScheduleSelectScalar = {
   threadId?: boolean
   botId?: boolean
   createdByUserId?: boolean
+  title?: boolean
   prompt?: boolean
+  scheduleKind?: boolean
   intervalSec?: boolean
+  cronExpr?: boolean
+  timezone?: boolean
+  runAt?: boolean
+  expiresAt?: boolean
   silent?: boolean
   enabled?: boolean
   nextRunAt?: boolean
@@ -999,9 +1386,11 @@ export type AgentScheduleSelectScalar = {
   updatedAt?: boolean
 }
 
-export type AgentScheduleOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "channelId" | "threadId" | "botId" | "createdByUserId" | "prompt" | "intervalSec" | "silent" | "enabled" | "nextRunAt" | "lastRunAt" | "lastRunStatus" | "lastTurnId" | "consecutiveFailures" | "runCount" | "maxRuns" | "createdAt" | "updatedAt", ExtArgs["result"]["agentSchedule"]>
+export type AgentScheduleOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "channelId" | "threadId" | "botId" | "createdByUserId" | "title" | "prompt" | "scheduleKind" | "intervalSec" | "cronExpr" | "timezone" | "runAt" | "expiresAt" | "silent" | "enabled" | "nextRunAt" | "lastRunAt" | "lastRunStatus" | "lastTurnId" | "consecutiveFailures" | "runCount" | "maxRuns" | "createdAt" | "updatedAt", ExtArgs["result"]["agentSchedule"]>
 export type AgentScheduleInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   channel?: boolean | Prisma.ChannelDefaultArgs<ExtArgs>
+  runs?: boolean | Prisma.AgentSchedule$runsArgs<ExtArgs>
+  _count?: boolean | Prisma.AgentScheduleCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type AgentScheduleIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   channel?: boolean | Prisma.ChannelDefaultArgs<ExtArgs>
@@ -1014,6 +1403,7 @@ export type $AgentSchedulePayload<ExtArgs extends runtime.Types.Extensions.Inter
   name: "AgentSchedule"
   objects: {
     channel: Prisma.$ChannelPayload<ExtArgs>
+    runs: Prisma.$AgentScheduleRunPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1022,8 +1412,14 @@ export type $AgentSchedulePayload<ExtArgs extends runtime.Types.Extensions.Inter
     threadId: string | null
     botId: string
     createdByUserId: string | null
+    title: string | null
     prompt: string
+    scheduleKind: string
     intervalSec: number
+    cronExpr: string | null
+    timezone: string
+    runAt: Date | null
+    expiresAt: Date | null
     silent: boolean
     enabled: boolean
     nextRunAt: Date | null
@@ -1430,6 +1826,7 @@ readonly fields: AgentScheduleFieldRefs;
 export interface Prisma__AgentScheduleClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
   channel<T extends Prisma.ChannelDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.ChannelDefaultArgs<ExtArgs>>): Prisma.Prisma__ChannelClient<runtime.Types.Result.GetResult<Prisma.$ChannelPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+  runs<T extends Prisma.AgentSchedule$runsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.AgentSchedule$runsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AgentScheduleRunPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1465,8 +1862,14 @@ export interface AgentScheduleFieldRefs {
   readonly threadId: Prisma.FieldRef<"AgentSchedule", 'String'>
   readonly botId: Prisma.FieldRef<"AgentSchedule", 'String'>
   readonly createdByUserId: Prisma.FieldRef<"AgentSchedule", 'String'>
+  readonly title: Prisma.FieldRef<"AgentSchedule", 'String'>
   readonly prompt: Prisma.FieldRef<"AgentSchedule", 'String'>
+  readonly scheduleKind: Prisma.FieldRef<"AgentSchedule", 'String'>
   readonly intervalSec: Prisma.FieldRef<"AgentSchedule", 'Int'>
+  readonly cronExpr: Prisma.FieldRef<"AgentSchedule", 'String'>
+  readonly timezone: Prisma.FieldRef<"AgentSchedule", 'String'>
+  readonly runAt: Prisma.FieldRef<"AgentSchedule", 'DateTime'>
+  readonly expiresAt: Prisma.FieldRef<"AgentSchedule", 'DateTime'>
   readonly silent: Prisma.FieldRef<"AgentSchedule", 'Boolean'>
   readonly enabled: Prisma.FieldRef<"AgentSchedule", 'Boolean'>
   readonly nextRunAt: Prisma.FieldRef<"AgentSchedule", 'DateTime'>
@@ -1876,6 +2279,30 @@ export type AgentScheduleDeleteManyArgs<ExtArgs extends runtime.Types.Extensions
    * Limit how many AgentSchedules to delete.
    */
   limit?: number
+}
+
+/**
+ * AgentSchedule.runs
+ */
+export type AgentSchedule$runsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the AgentScheduleRun
+   */
+  select?: Prisma.AgentScheduleRunSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the AgentScheduleRun
+   */
+  omit?: Prisma.AgentScheduleRunOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentScheduleRunInclude<ExtArgs> | null
+  where?: Prisma.AgentScheduleRunWhereInput
+  orderBy?: Prisma.AgentScheduleRunOrderByWithRelationInput | Prisma.AgentScheduleRunOrderByWithRelationInput[]
+  cursor?: Prisma.AgentScheduleRunWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.AgentScheduleRunScalarFieldEnum | Prisma.AgentScheduleRunScalarFieldEnum[]
 }
 
 /**

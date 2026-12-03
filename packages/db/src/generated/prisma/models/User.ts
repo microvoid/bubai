@@ -261,7 +261,6 @@ export type UserWhereInput = {
   teamMembers?: Prisma.TeamMemberListRelationFilter
   members?: Prisma.MemberListRelationFilter
   invitations?: Prisma.InvitationListRelationFilter
-  soloWorkspaces?: Prisma.SoloWorkspaceListRelationFilter
   createdChannels?: Prisma.ChannelListRelationFilter
   profileStatus?: Prisma.XOR<Prisma.ProfileStatusNullableScalarRelationFilter, Prisma.ProfileStatusWhereInput> | null
   channelReads?: Prisma.ChannelReadListRelationFilter
@@ -297,7 +296,6 @@ export type UserOrderByWithRelationInput = {
   teamMembers?: Prisma.TeamMemberOrderByRelationAggregateInput
   members?: Prisma.MemberOrderByRelationAggregateInput
   invitations?: Prisma.InvitationOrderByRelationAggregateInput
-  soloWorkspaces?: Prisma.SoloWorkspaceOrderByRelationAggregateInput
   createdChannels?: Prisma.ChannelOrderByRelationAggregateInput
   profileStatus?: Prisma.ProfileStatusOrderByWithRelationInput
   channelReads?: Prisma.ChannelReadOrderByRelationAggregateInput
@@ -336,7 +334,6 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   teamMembers?: Prisma.TeamMemberListRelationFilter
   members?: Prisma.MemberListRelationFilter
   invitations?: Prisma.InvitationListRelationFilter
-  soloWorkspaces?: Prisma.SoloWorkspaceListRelationFilter
   createdChannels?: Prisma.ChannelListRelationFilter
   profileStatus?: Prisma.XOR<Prisma.ProfileStatusNullableScalarRelationFilter, Prisma.ProfileStatusWhereInput> | null
   channelReads?: Prisma.ChannelReadListRelationFilter
@@ -411,7 +408,6 @@ export type UserCreateInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -446,7 +442,6 @@ export type UserUncheckedCreateInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -481,7 +476,6 @@ export type UserUpdateInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -516,7 +510,6 @@ export type UserUncheckedUpdateInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -803,20 +796,6 @@ export type UserUpdateOneRequiredWithoutInvitationsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutInvitationsInput, Prisma.UserUpdateWithoutInvitationsInput>, Prisma.UserUncheckedUpdateWithoutInvitationsInput>
 }
 
-export type UserCreateNestedOneWithoutSoloWorkspacesInput = {
-  create?: Prisma.XOR<Prisma.UserCreateWithoutSoloWorkspacesInput, Prisma.UserUncheckedCreateWithoutSoloWorkspacesInput>
-  connectOrCreate?: Prisma.UserCreateOrConnectWithoutSoloWorkspacesInput
-  connect?: Prisma.UserWhereUniqueInput
-}
-
-export type UserUpdateOneRequiredWithoutSoloWorkspacesNestedInput = {
-  create?: Prisma.XOR<Prisma.UserCreateWithoutSoloWorkspacesInput, Prisma.UserUncheckedCreateWithoutSoloWorkspacesInput>
-  connectOrCreate?: Prisma.UserCreateOrConnectWithoutSoloWorkspacesInput
-  upsert?: Prisma.UserUpsertWithoutSoloWorkspacesInput
-  connect?: Prisma.UserWhereUniqueInput
-  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutSoloWorkspacesInput, Prisma.UserUpdateWithoutSoloWorkspacesInput>, Prisma.UserUncheckedUpdateWithoutSoloWorkspacesInput>
-}
-
 export type UserCreateNestedOneWithoutCreatedChannelsInput = {
   create?: Prisma.XOR<Prisma.UserCreateWithoutCreatedChannelsInput, Prisma.UserUncheckedCreateWithoutCreatedChannelsInput>
   connectOrCreate?: Prisma.UserCreateOrConnectWithoutCreatedChannelsInput
@@ -999,7 +978,6 @@ export type UserCreateWithoutCreatedBotsInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -1033,7 +1011,6 @@ export type UserUncheckedCreateWithoutCreatedBotsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -1072,7 +1049,6 @@ export type UserCreateWithoutBotCreatorInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -1106,7 +1082,6 @@ export type UserUncheckedCreateWithoutBotCreatorInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -1161,7 +1136,6 @@ export type UserUpdateWithoutCreatedBotsInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -1195,7 +1169,6 @@ export type UserUncheckedUpdateWithoutCreatedBotsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -1265,7 +1238,6 @@ export type UserCreateWithoutSessionsInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -1299,7 +1271,6 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -1349,7 +1320,6 @@ export type UserUpdateWithoutSessionsInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -1383,7 +1353,6 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -1417,7 +1386,6 @@ export type UserCreateWithoutAccountsInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -1451,7 +1419,6 @@ export type UserUncheckedCreateWithoutAccountsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -1501,7 +1468,6 @@ export type UserUpdateWithoutAccountsInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -1535,7 +1501,6 @@ export type UserUncheckedUpdateWithoutAccountsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -1569,7 +1534,6 @@ export type UserCreateWithoutTeamMembersInput = {
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -1603,7 +1567,6 @@ export type UserUncheckedCreateWithoutTeamMembersInput = {
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -1653,7 +1616,6 @@ export type UserUpdateWithoutTeamMembersInput = {
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -1687,7 +1649,6 @@ export type UserUncheckedUpdateWithoutTeamMembersInput = {
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -1721,7 +1682,6 @@ export type UserCreateWithoutMembersInput = {
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -1755,7 +1715,6 @@ export type UserUncheckedCreateWithoutMembersInput = {
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -1805,7 +1764,6 @@ export type UserUpdateWithoutMembersInput = {
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -1839,7 +1797,6 @@ export type UserUncheckedUpdateWithoutMembersInput = {
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -1873,7 +1830,6 @@ export type UserCreateWithoutInvitationsInput = {
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -1907,7 +1863,6 @@ export type UserUncheckedCreateWithoutInvitationsInput = {
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -1957,7 +1912,6 @@ export type UserUpdateWithoutInvitationsInput = {
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -1991,159 +1945,6 @@ export type UserUncheckedUpdateWithoutInvitationsInput = {
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
-  createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
-  profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
-  channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
-  sidebarGroups?: Prisma.SidebarGroupUncheckedUpdateManyWithoutUserNestedInput
-  threadReads?: Prisma.ThreadReadUncheckedUpdateManyWithoutUserNestedInput
-  channelMembers?: Prisma.ChannelMemberUncheckedUpdateManyWithoutUserNestedInput
-  messages?: Prisma.MessageUncheckedUpdateManyWithoutSenderUserNestedInput
-  messageReminders?: Prisma.MessageReminderUncheckedUpdateManyWithoutUserNestedInput
-  visibleRootReads?: Prisma.VisibleRootReadUncheckedUpdateManyWithoutUserNestedInput
-  activityReadMarks?: Prisma.ActivityReadMarkUncheckedUpdateManyWithoutUserNestedInput
-  uploads?: Prisma.UploadUncheckedUpdateManyWithoutUploadedByUserNestedInput
-}
-
-export type UserCreateWithoutSoloWorkspacesInput = {
-  id: string
-  name: string
-  email: string
-  emailVerified?: boolean
-  image?: string | null
-  createdAt?: Date | string
-  updatedAt?: Date | string
-  role?: string | null
-  banned?: boolean | null
-  banReason?: string | null
-  banExpires?: Date | string | null
-  kind?: string
-  botDisabledAt?: Date | string | null
-  botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
-  createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
-  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
-  accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
-  teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
-  members?: Prisma.MemberCreateNestedManyWithoutUserInput
-  invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
-  profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
-  channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
-  sidebarGroups?: Prisma.SidebarGroupCreateNestedManyWithoutUserInput
-  threadReads?: Prisma.ThreadReadCreateNestedManyWithoutUserInput
-  channelMembers?: Prisma.ChannelMemberCreateNestedManyWithoutUserInput
-  messages?: Prisma.MessageCreateNestedManyWithoutSenderUserInput
-  messageReminders?: Prisma.MessageReminderCreateNestedManyWithoutUserInput
-  visibleRootReads?: Prisma.VisibleRootReadCreateNestedManyWithoutUserInput
-  activityReadMarks?: Prisma.ActivityReadMarkCreateNestedManyWithoutUserInput
-  uploads?: Prisma.UploadCreateNestedManyWithoutUploadedByUserInput
-}
-
-export type UserUncheckedCreateWithoutSoloWorkspacesInput = {
-  id: string
-  name: string
-  email: string
-  emailVerified?: boolean
-  image?: string | null
-  createdAt?: Date | string
-  updatedAt?: Date | string
-  role?: string | null
-  banned?: boolean | null
-  banReason?: string | null
-  banExpires?: Date | string | null
-  kind?: string
-  botCreatedByUserId?: string | null
-  botDisabledAt?: Date | string | null
-  createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
-  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
-  accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
-  teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
-  members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
-  invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
-  profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
-  channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
-  sidebarGroups?: Prisma.SidebarGroupUncheckedCreateNestedManyWithoutUserInput
-  threadReads?: Prisma.ThreadReadUncheckedCreateNestedManyWithoutUserInput
-  channelMembers?: Prisma.ChannelMemberUncheckedCreateNestedManyWithoutUserInput
-  messages?: Prisma.MessageUncheckedCreateNestedManyWithoutSenderUserInput
-  messageReminders?: Prisma.MessageReminderUncheckedCreateNestedManyWithoutUserInput
-  visibleRootReads?: Prisma.VisibleRootReadUncheckedCreateNestedManyWithoutUserInput
-  activityReadMarks?: Prisma.ActivityReadMarkUncheckedCreateNestedManyWithoutUserInput
-  uploads?: Prisma.UploadUncheckedCreateNestedManyWithoutUploadedByUserInput
-}
-
-export type UserCreateOrConnectWithoutSoloWorkspacesInput = {
-  where: Prisma.UserWhereUniqueInput
-  create: Prisma.XOR<Prisma.UserCreateWithoutSoloWorkspacesInput, Prisma.UserUncheckedCreateWithoutSoloWorkspacesInput>
-}
-
-export type UserUpsertWithoutSoloWorkspacesInput = {
-  update: Prisma.XOR<Prisma.UserUpdateWithoutSoloWorkspacesInput, Prisma.UserUncheckedUpdateWithoutSoloWorkspacesInput>
-  create: Prisma.XOR<Prisma.UserCreateWithoutSoloWorkspacesInput, Prisma.UserUncheckedCreateWithoutSoloWorkspacesInput>
-  where?: Prisma.UserWhereInput
-}
-
-export type UserUpdateToOneWithWhereWithoutSoloWorkspacesInput = {
-  where?: Prisma.UserWhereInput
-  data: Prisma.XOR<Prisma.UserUpdateWithoutSoloWorkspacesInput, Prisma.UserUncheckedUpdateWithoutSoloWorkspacesInput>
-}
-
-export type UserUpdateWithoutSoloWorkspacesInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  email?: Prisma.StringFieldUpdateOperationsInput | string
-  emailVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  role?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  banned?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  banReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  kind?: Prisma.StringFieldUpdateOperationsInput | string
-  botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
-  createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
-  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
-  accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
-  teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
-  members?: Prisma.MemberUpdateManyWithoutUserNestedInput
-  invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
-  profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
-  channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
-  sidebarGroups?: Prisma.SidebarGroupUpdateManyWithoutUserNestedInput
-  threadReads?: Prisma.ThreadReadUpdateManyWithoutUserNestedInput
-  channelMembers?: Prisma.ChannelMemberUpdateManyWithoutUserNestedInput
-  messages?: Prisma.MessageUpdateManyWithoutSenderUserNestedInput
-  messageReminders?: Prisma.MessageReminderUpdateManyWithoutUserNestedInput
-  visibleRootReads?: Prisma.VisibleRootReadUpdateManyWithoutUserNestedInput
-  activityReadMarks?: Prisma.ActivityReadMarkUpdateManyWithoutUserNestedInput
-  uploads?: Prisma.UploadUpdateManyWithoutUploadedByUserNestedInput
-}
-
-export type UserUncheckedUpdateWithoutSoloWorkspacesInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  email?: Prisma.StringFieldUpdateOperationsInput | string
-  emailVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  role?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  banned?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  banReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  kind?: Prisma.StringFieldUpdateOperationsInput | string
-  botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
-  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
-  accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
-  teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
-  members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
-  invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -2178,7 +1979,6 @@ export type UserCreateWithoutCreatedChannelsInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
   sidebarGroups?: Prisma.SidebarGroupCreateNestedManyWithoutUserInput
@@ -2212,7 +2012,6 @@ export type UserUncheckedCreateWithoutCreatedChannelsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
   sidebarGroups?: Prisma.SidebarGroupUncheckedCreateNestedManyWithoutUserInput
@@ -2262,7 +2061,6 @@ export type UserUpdateWithoutCreatedChannelsInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
   sidebarGroups?: Prisma.SidebarGroupUpdateManyWithoutUserNestedInput
@@ -2296,7 +2094,6 @@ export type UserUncheckedUpdateWithoutCreatedChannelsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
   sidebarGroups?: Prisma.SidebarGroupUncheckedUpdateManyWithoutUserNestedInput
@@ -2330,7 +2127,6 @@ export type UserCreateWithoutProfileStatusInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
   sidebarGroups?: Prisma.SidebarGroupCreateNestedManyWithoutUserInput
@@ -2364,7 +2160,6 @@ export type UserUncheckedCreateWithoutProfileStatusInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
   sidebarGroups?: Prisma.SidebarGroupUncheckedCreateNestedManyWithoutUserInput
@@ -2414,7 +2209,6 @@ export type UserUpdateWithoutProfileStatusInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
   sidebarGroups?: Prisma.SidebarGroupUpdateManyWithoutUserNestedInput
@@ -2448,7 +2242,6 @@ export type UserUncheckedUpdateWithoutProfileStatusInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
   sidebarGroups?: Prisma.SidebarGroupUncheckedUpdateManyWithoutUserNestedInput
@@ -2482,7 +2275,6 @@ export type UserCreateWithoutChannelReadsInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   sidebarGroups?: Prisma.SidebarGroupCreateNestedManyWithoutUserInput
@@ -2516,7 +2308,6 @@ export type UserUncheckedCreateWithoutChannelReadsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   sidebarGroups?: Prisma.SidebarGroupUncheckedCreateNestedManyWithoutUserInput
@@ -2566,7 +2357,6 @@ export type UserUpdateWithoutChannelReadsInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   sidebarGroups?: Prisma.SidebarGroupUpdateManyWithoutUserNestedInput
@@ -2600,7 +2390,6 @@ export type UserUncheckedUpdateWithoutChannelReadsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   sidebarGroups?: Prisma.SidebarGroupUncheckedUpdateManyWithoutUserNestedInput
@@ -2634,7 +2423,6 @@ export type UserCreateWithoutSidebarGroupsInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -2668,7 +2456,6 @@ export type UserUncheckedCreateWithoutSidebarGroupsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -2718,7 +2505,6 @@ export type UserUpdateWithoutSidebarGroupsInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -2752,7 +2538,6 @@ export type UserUncheckedUpdateWithoutSidebarGroupsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -2786,7 +2571,6 @@ export type UserCreateWithoutThreadReadsInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -2820,7 +2604,6 @@ export type UserUncheckedCreateWithoutThreadReadsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -2870,7 +2653,6 @@ export type UserUpdateWithoutThreadReadsInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -2904,7 +2686,6 @@ export type UserUncheckedUpdateWithoutThreadReadsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -2938,7 +2719,6 @@ export type UserCreateWithoutChannelMembersInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -2972,7 +2752,6 @@ export type UserUncheckedCreateWithoutChannelMembersInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -3022,7 +2801,6 @@ export type UserUpdateWithoutChannelMembersInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -3056,7 +2834,6 @@ export type UserUncheckedUpdateWithoutChannelMembersInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -3090,7 +2867,6 @@ export type UserCreateWithoutMessagesInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -3124,7 +2900,6 @@ export type UserUncheckedCreateWithoutMessagesInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -3174,7 +2949,6 @@ export type UserUpdateWithoutMessagesInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -3208,7 +2982,6 @@ export type UserUncheckedUpdateWithoutMessagesInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -3242,7 +3015,6 @@ export type UserCreateWithoutMessageRemindersInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -3276,7 +3048,6 @@ export type UserUncheckedCreateWithoutMessageRemindersInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -3326,7 +3097,6 @@ export type UserUpdateWithoutMessageRemindersInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -3360,7 +3130,6 @@ export type UserUncheckedUpdateWithoutMessageRemindersInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -3394,7 +3163,6 @@ export type UserCreateWithoutVisibleRootReadsInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -3428,7 +3196,6 @@ export type UserUncheckedCreateWithoutVisibleRootReadsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -3478,7 +3245,6 @@ export type UserUpdateWithoutVisibleRootReadsInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -3512,7 +3278,6 @@ export type UserUncheckedUpdateWithoutVisibleRootReadsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -3546,7 +3311,6 @@ export type UserCreateWithoutActivityReadMarksInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -3580,7 +3344,6 @@ export type UserUncheckedCreateWithoutActivityReadMarksInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -3630,7 +3393,6 @@ export type UserUpdateWithoutActivityReadMarksInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -3664,7 +3426,6 @@ export type UserUncheckedUpdateWithoutActivityReadMarksInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -3698,7 +3459,6 @@ export type UserCreateWithoutUploadsInput = {
   teamMembers?: Prisma.TeamMemberCreateNestedManyWithoutUserInput
   members?: Prisma.MemberCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadCreateNestedManyWithoutUserInput
@@ -3732,7 +3492,6 @@ export type UserUncheckedCreateWithoutUploadsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
   members?: Prisma.MemberUncheckedCreateNestedManyWithoutUserInput
   invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutInviterInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedCreateNestedManyWithoutOwnerInput
   createdChannels?: Prisma.ChannelUncheckedCreateNestedManyWithoutCreatedByUserInput
   profileStatus?: Prisma.ProfileStatusUncheckedCreateNestedOneWithoutUserInput
   channelReads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutUserInput
@@ -3782,7 +3541,6 @@ export type UserUpdateWithoutUploadsInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -3816,7 +3574,6 @@ export type UserUncheckedUpdateWithoutUploadsInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -3865,7 +3622,6 @@ export type UserUpdateWithoutBotCreatorInput = {
   teamMembers?: Prisma.TeamMemberUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUpdateManyWithoutUserNestedInput
@@ -3899,7 +3655,6 @@ export type UserUncheckedUpdateWithoutBotCreatorInput = {
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
   members?: Prisma.MemberUncheckedUpdateManyWithoutUserNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutInviterNestedInput
-  soloWorkspaces?: Prisma.SoloWorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
   createdChannels?: Prisma.ChannelUncheckedUpdateManyWithoutCreatedByUserNestedInput
   profileStatus?: Prisma.ProfileStatusUncheckedUpdateOneWithoutUserNestedInput
   channelReads?: Prisma.ChannelReadUncheckedUpdateManyWithoutUserNestedInput
@@ -3941,7 +3696,6 @@ export type UserCountOutputType = {
   teamMembers: number
   members: number
   invitations: number
-  soloWorkspaces: number
   createdChannels: number
   channelReads: number
   sidebarGroups: number
@@ -3961,7 +3715,6 @@ export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   teamMembers?: boolean | UserCountOutputTypeCountTeamMembersArgs
   members?: boolean | UserCountOutputTypeCountMembersArgs
   invitations?: boolean | UserCountOutputTypeCountInvitationsArgs
-  soloWorkspaces?: boolean | UserCountOutputTypeCountSoloWorkspacesArgs
   createdChannels?: boolean | UserCountOutputTypeCountCreatedChannelsArgs
   channelReads?: boolean | UserCountOutputTypeCountChannelReadsArgs
   sidebarGroups?: boolean | UserCountOutputTypeCountSidebarGroupsArgs
@@ -4024,13 +3777,6 @@ export type UserCountOutputTypeCountMembersArgs<ExtArgs extends runtime.Types.Ex
  */
 export type UserCountOutputTypeCountInvitationsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.InvitationWhereInput
-}
-
-/**
- * UserCountOutputType without action
- */
-export type UserCountOutputTypeCountSoloWorkspacesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  where?: Prisma.SoloWorkspaceWhereInput
 }
 
 /**
@@ -4126,7 +3872,6 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   teamMembers?: boolean | Prisma.User$teamMembersArgs<ExtArgs>
   members?: boolean | Prisma.User$membersArgs<ExtArgs>
   invitations?: boolean | Prisma.User$invitationsArgs<ExtArgs>
-  soloWorkspaces?: boolean | Prisma.User$soloWorkspacesArgs<ExtArgs>
   createdChannels?: boolean | Prisma.User$createdChannelsArgs<ExtArgs>
   profileStatus?: boolean | Prisma.User$profileStatusArgs<ExtArgs>
   channelReads?: boolean | Prisma.User$channelReadsArgs<ExtArgs>
@@ -4203,7 +3948,6 @@ export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   teamMembers?: boolean | Prisma.User$teamMembersArgs<ExtArgs>
   members?: boolean | Prisma.User$membersArgs<ExtArgs>
   invitations?: boolean | Prisma.User$invitationsArgs<ExtArgs>
-  soloWorkspaces?: boolean | Prisma.User$soloWorkspacesArgs<ExtArgs>
   createdChannels?: boolean | Prisma.User$createdChannelsArgs<ExtArgs>
   profileStatus?: boolean | Prisma.User$profileStatusArgs<ExtArgs>
   channelReads?: boolean | Prisma.User$channelReadsArgs<ExtArgs>
@@ -4234,7 +3978,6 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     teamMembers: Prisma.$TeamMemberPayload<ExtArgs>[]
     members: Prisma.$MemberPayload<ExtArgs>[]
     invitations: Prisma.$InvitationPayload<ExtArgs>[]
-    soloWorkspaces: Prisma.$SoloWorkspacePayload<ExtArgs>[]
     createdChannels: Prisma.$ChannelPayload<ExtArgs>[]
     profileStatus: Prisma.$ProfileStatusPayload<ExtArgs> | null
     channelReads: Prisma.$ChannelReadPayload<ExtArgs>[]
@@ -4663,7 +4406,6 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   teamMembers<T extends Prisma.User$teamMembersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$teamMembersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TeamMemberPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   members<T extends Prisma.User$membersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$membersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MemberPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   invitations<T extends Prisma.User$invitationsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$invitationsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$InvitationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
-  soloWorkspaces<T extends Prisma.User$soloWorkspacesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$soloWorkspacesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SoloWorkspacePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   createdChannels<T extends Prisma.User$createdChannelsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$createdChannelsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ChannelPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   profileStatus<T extends Prisma.User$profileStatusArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$profileStatusArgs<ExtArgs>>): Prisma.Prisma__ProfileStatusClient<runtime.Types.Result.GetResult<Prisma.$ProfileStatusPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   channelReads<T extends Prisma.User$channelReadsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$channelReadsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ChannelReadPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -5279,30 +5021,6 @@ export type User$invitationsArgs<ExtArgs extends runtime.Types.Extensions.Intern
   take?: number
   skip?: number
   distinct?: Prisma.InvitationScalarFieldEnum | Prisma.InvitationScalarFieldEnum[]
-}
-
-/**
- * User.soloWorkspaces
- */
-export type User$soloWorkspacesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  /**
-   * Select specific fields to fetch from the SoloWorkspace
-   */
-  select?: Prisma.SoloWorkspaceSelect<ExtArgs> | null
-  /**
-   * Omit specific fields from the SoloWorkspace
-   */
-  omit?: Prisma.SoloWorkspaceOmit<ExtArgs> | null
-  /**
-   * Choose, which related nodes to fetch as well
-   */
-  include?: Prisma.SoloWorkspaceInclude<ExtArgs> | null
-  where?: Prisma.SoloWorkspaceWhereInput
-  orderBy?: Prisma.SoloWorkspaceOrderByWithRelationInput | Prisma.SoloWorkspaceOrderByWithRelationInput[]
-  cursor?: Prisma.SoloWorkspaceWhereUniqueInput
-  take?: number
-  skip?: number
-  distinct?: Prisma.SoloWorkspaceScalarFieldEnum | Prisma.SoloWorkspaceScalarFieldEnum[]
 }
 
 /**

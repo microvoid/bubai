@@ -24,8 +24,6 @@ import type {
   Participant,
   ProfileStatus,
   ServerWsEvent,
-  SoloDirectory,
-  SoloWorkspace,
   StartupPayload,
   ThreadPayload,
   WsConnectionState,
@@ -318,25 +316,6 @@ export class BubaiClient {
       : { method: 'DELETE' });
   }
 
-  getSolo(): Promise<SoloDirectory> {
-    return this.requestJson('/api/solo');
-  }
-
-  createSoloWorkspace(input: { id: string; organizationId: string; name: string }): Promise<{ workspace: SoloWorkspace }> {
-    return this.requestJson('/api/solo/workspaces', { method: 'POST', body: JSON.stringify(input) });
-  }
-
-  createSoloChat(input: {
-    id: string;
-    organizationId: string;
-    workspaceId?: string | null;
-    agentId: string;
-    content: string;
-    attachments?: MessageAttachment[];
-  }): Promise<{ channel: Channel }> {
-    return this.requestJson('/api/solo/chats', { method: 'POST', body: JSON.stringify(input) });
-  }
-
   addDmMembers(channelId: string, participantKeys: string[], history: 'ask' | 'include' | 'start-new' = 'ask') {
     return this.requestJson<{ channel: Channel; historyChoiceRequired?: false } | { historyChoiceRequired: true }>(
       `/api/channels/${encodeURIComponent(channelId)}/dm-members`, {
@@ -534,14 +513,6 @@ export class BubaiClient {
       });
     }
     return response.body;
-  }
-
-  uploadSoloDraftFile(file: Blob, scope: { soloDraftId: string; organizationId: string }, signal?: AbortSignal): Promise<MessageAttachment> {
-    const data = new FormData();
-    data.append('soloDraftId', scope.soloDraftId);
-    data.append('organizationId', scope.organizationId);
-    data.append('file', file);
-    return this.uploadFile(data, { signal });
   }
 
   async uploadFile(formData: FormData, options?: { turnId?: string; signal?: AbortSignal }): Promise<MessageAttachment> {
@@ -875,8 +846,15 @@ export class BubaiClient {
     botId: string;
     channelId: string;
     threadId?: string | null;
+    title?: string | null;
     prompt: string;
-    intervalSec: number;
+    scheduleKind?: 'interval' | 'cron' | 'once';
+    intervalSec?: number;
+    cronExpr?: string | null;
+    timezone?: string | null;
+    runAt?: string | null;
+    delaySec?: number;
+    expiresAt?: string | null;
     silent?: boolean;
     maxRuns?: number | null;
   }): Promise<{ ok: boolean; schedule: Record<string, unknown> }> {
@@ -884,6 +862,75 @@ export class BubaiClient {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  }
+
+  listChannelSchedules(channelId: string): Promise<{ ok: boolean; schedules: import('./types.js').AgentSchedule[] }> {
+    return this.requestJson(`/api/channels/${encodeURIComponent(channelId)}/schedules`);
+  }
+
+  listAgentSchedules(agentId: string): Promise<{ ok: boolean; schedules: import('./types.js').AgentSchedule[] }> {
+    return this.requestJson(`/api/agents/${encodeURIComponent(agentId)}/schedules`);
+  }
+
+  createChannelSchedule(
+    channelId: string,
+    input: {
+      botId: string;
+      threadId?: string | null;
+      title?: string | null;
+      prompt: string;
+      scheduleKind?: 'interval' | 'cron' | 'once';
+      intervalSec?: number;
+      cronExpr?: string | null;
+      timezone?: string | null;
+      runAt?: string | null;
+      expiresAt?: string | null;
+      silent?: boolean;
+      maxRuns?: number | null;
+    },
+  ): Promise<{ ok: boolean; schedule: import('./types.js').AgentSchedule }> {
+    return this.requestJson(`/api/channels/${encodeURIComponent(channelId)}/schedules`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  updateSchedule(
+    id: string,
+    patch: {
+      enabled?: boolean;
+      title?: string | null;
+      prompt?: string;
+      scheduleKind?: 'interval' | 'cron' | 'once';
+      intervalSec?: number;
+      cronExpr?: string | null;
+      timezone?: string | null;
+      runAt?: string | null;
+      expiresAt?: string | null;
+      silent?: boolean;
+      maxRuns?: number | null;
+    },
+  ): Promise<{ ok: boolean; schedule: import('./types.js').AgentSchedule }> {
+    return this.requestJson(`/api/schedules/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  deleteSchedule(id: string): Promise<{ ok: boolean; id: string }> {
+    return this.requestJson(`/api/schedules/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  runScheduleNow(id: string): Promise<{ ok: boolean; status: string; turnId?: string }> {
+    return this.requestJson(`/api/schedules/${encodeURIComponent(id)}/run`, {
+      method: 'POST',
+    });
+  }
+
+  listScheduleRuns(id: string, limit = 20): Promise<{ ok: boolean; runs: import('./types.js').AgentScheduleRun[] }> {
+    return this.requestJson(`/api/schedules/${encodeURIComponent(id)}/runs?limit=${limit}`);
   }
 
   listBotSchedules(channelId: string, botId?: string): Promise<{ ok: boolean; schedules: Array<Record<string, unknown>> }> {
@@ -898,9 +945,17 @@ export class BubaiClient {
       channelId: string;
       botId?: string;
       enabled?: boolean;
+      title?: string | null;
       prompt?: string;
-      intervalSec?: number;
+      scheduleKind?: 'interval' | 'cron' | 'once';
+      intervalSec?: number | null;
+      cronExpr?: string | null;
+      timezone?: string | null;
+      runAt?: string | null;
+      delaySec?: number | null;
+      expiresAt?: string | null;
       silent?: boolean;
+      maxRuns?: number | null;
     },
   ): Promise<{ ok: boolean; schedule: Record<string, unknown> }> {
     return this.requestJson(`/api/bot/schedules/${encodeURIComponent(id)}`, {

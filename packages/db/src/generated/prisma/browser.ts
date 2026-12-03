@@ -73,11 +73,6 @@ export type DeviceCode = Prisma.DeviceCodeModel
  */
 export type Apikey = Prisma.ApikeyModel
 /**
- * Model SoloWorkspace
- * 
- */
-export type SoloWorkspace = Prisma.SoloWorkspaceModel
-/**
  * Model Channel
  * 
  */
@@ -172,3 +167,8 @@ export type Upload = Prisma.UploadModel
  * 
  */
 export type AgentSchedule = Prisma.AgentScheduleModel
+/**
+ * Model AgentScheduleRun
+ * 
+ */
+export type AgentScheduleRun = Prisma.AgentScheduleRunModel

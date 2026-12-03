@@ -65,6 +65,7 @@ import type { ChatMessage as Message, MessageFocus, Participant } from './featur
 import { BuzzPageSearch } from './features/search/BuzzPageSearch';
 import { NotificationSettingsDialog } from './features/settings/NotificationSettingsDialog';
 import { AgentsPage } from './features/agent-profile/AgentsPage';
+import { WorkshopPage } from './features/workshop/WorkshopPage';
 import { useWorkspaceHistory, type WorkspacePage } from './features/channel-navigation/use-workspace-history';
 import { readView, writeView } from './shared/view-state';
 import workspaceStyles from './Workspace.module.css';
@@ -3367,10 +3368,10 @@ function Workspace() {
           <IconButton ref={navButton} data-highlight-expanded="false"
             disabled={page === 'agents'}
             aria-label={isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar')}
-            title={page === 'agents' ? 'Sidebar unavailable on Agents' : (isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar'))}
-            aria-expanded={page === 'agents' ? false : navigationVisible} aria-controls="workspace-navigation" icon={<SidebarIcon size={16} />}
+            title={page === 'agents' || page === 'workshop' ? 'Sidebar unavailable on this page' : (isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar'))}
+            aria-expanded={page === 'agents' || page === 'workshop' ? false : navigationVisible} aria-controls="workspace-navigation" icon={<SidebarIcon size={16} />}
             onClick={() => {
-              if (page === 'agents') return;
+              if (page === 'agents' || page === 'workshop') return;
               if (isNarrow) setMobileNavOpen(!mobileNavOpen);
               else {
                 setSidebarOpen(!sidebarOpen);
@@ -3417,14 +3418,23 @@ function Workspace() {
             onKeyDown={event => {
               if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
               event.preventDefault();
-              const next = event.key === 'Home' ? 'messages' : event.key === 'End' ? 'agents' : page === 'agents' ? 'messages' : 'agents';
+              const dockOrder: WorkspacePage[] = ['messages', 'agents', 'workshop'];
+              const currentIdx = Math.max(0, dockOrder.indexOf(page === 'activity' ? 'messages' : page));
+              const next =
+                event.key === 'Home'
+                  ? dockOrder[0]
+                  : event.key === 'End'
+                    ? dockOrder[dockOrder.length - 1]
+                    : dockOrder[(currentIdx + (event.key === 'ArrowDown' ? 1 : -1) + dockOrder.length) % dockOrder.length];
               openPage(next);
               event.currentTarget.querySelector<HTMLButtonElement>(`[data-app="${next}"]`)?.focus();
             }}>
-            <button type="button" role="tab" data-app="messages" aria-label="Messages" title="Messages" aria-selected={page !== 'agents'} tabIndex={page === 'agents' ? -1 : 0}
+            <button type="button" role="tab" data-app="messages" aria-label="Messages" title="Messages" aria-selected={page !== 'agents' && page !== 'workshop'} tabIndex={page !== 'agents' && page !== 'workshop' ? 0 : -1}
               onClick={() => openPage('messages')}><ChatsCircleIcon size={20} /></button>
             <button type="button" role="tab" data-app="agents" aria-label="Agents" title="Agents" aria-selected={page === 'agents'} tabIndex={page === 'agents' ? 0 : -1}
               onClick={() => openPage('agents')}><RobotIcon size={20} /></button>
+            <button type="button" role="tab" data-app="workshop" aria-label="Workshop (Beta)" title="Workshop (Beta)" aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
+              onClick={() => openPage('workshop')}><SparklesIcon size={20} /></button>
           </div>
           <ProfileButton user={auth.user}
             fallbackName={participants.find(p => p.id === currentUserId)?.name || 'Owner'}
@@ -3438,7 +3448,7 @@ function Workspace() {
         </nav>
         <Panel as="div" joined>
           <div className={workspaceStyles.columns} data-mobile-nav-open={drawerOpen}>
-            {page !== 'agents' && <div className={workspaceStyles.navigation} id="workspace-navigation" hidden={!navigationVisible}>
+            {page !== 'agents' && page !== 'workshop' && <div className={workspaceStyles.navigation} id="workspace-navigation" hidden={!navigationVisible}>
             <ResizableSidebar scope={outboxScope}>
               <SidebarFrame label="Workspace navigation"
                 footer={<SidebarNewOptions onNewChannel={() => openChannelCreator('channels')}
@@ -3480,11 +3490,13 @@ function Workspace() {
               </SidebarFrame>
             </ResizableSidebar>
             </div>}
-            {drawerOpen && page !== 'agents' && <button type="button" aria-label="Dismiss navigation" className={workspaceStyles.scrim}
+            {drawerOpen && page !== 'agents' && page !== 'workshop' && <button type="button" aria-label="Dismiss navigation" className={workspaceStyles.scrim}
               onClick={() => { setMobileNavOpen(false); navButton.current?.focus(); }} />}
-            <div className={workspaceStyles.conversationLayout} inert={drawerOpen && page !== 'agents'}>
+            <div className={workspaceStyles.conversationLayout} inert={drawerOpen && page !== 'agents' && page !== 'workshop'}>
               {page === 'agents' ? (
-                <AgentsPage agents={activeAgents} archived={archivedAgents} selected={selectedAgentProfileId} onSelect={handleSelectAgentFromPage} onOpenDm={(agent) => void handleOpenDm(agent)} />
+                <AgentsPage agents={activeAgents} archived={archivedAgents} selected={selectedAgentProfileId} onSelect={handleSelectAgentFromPage} onOpenDm={(agent) => void handleOpenDm(agent)} onOpenWorkshop={() => openPage('workshop')} />
+              ) : page === 'workshop' ? (
+                <WorkshopPage serverHttp={SERVER_HTTP} agents={activeAgents} />
               ) : showActivityPanel ? (
                 <main className={workspaceStyles.conversation}>
                   <ActivityPanel items={activityFeed.items} totalUnread={unreadActivity.totalUnread} loading={activityFeed.loading} failed={activityFeed.failed}

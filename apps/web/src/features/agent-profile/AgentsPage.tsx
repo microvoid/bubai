@@ -77,12 +77,14 @@ export function AgentsPage({
   selected,
   onSelect,
   onOpenDm,
+  onOpenWorkshop,
 }: {
   agents: readonly Participant[];
   archived: readonly Participant[];
   selected: string | null;
   onSelect: (id: string | null) => void;
   onOpenDm?: (agent: Participant) => void;
+  onOpenWorkshop?: () => void;
 }) {
   const [tab, setTab] = useState<AgentsTab>('yours');
   const [setup, setSetup] = useState(false);
@@ -436,7 +438,20 @@ export function AgentsPage({
         open={setup}
         onOpenChange={setSetup}
         title="Connect a new agent"
-        description="Run BubAI CLI on the machine hosting your agent to sign in and connect it to this workspace."
+        description="Run BubAI CLI on the machine hosting your agent, or browse Workshop for official CLI templates & remote webhook bots."
+        actions={
+          onOpenWorkshop ? (
+            <Button
+              variant="primary"
+              onClick={() => {
+                setSetup(false);
+                onOpenWorkshop();
+              }}
+            >
+              Open Workshop
+            </Button>
+          ) : undefined
+        }
       >
         <pre className={styles.command}>
           bub login{'\n'}bub agent add --cli codex

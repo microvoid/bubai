@@ -137,7 +137,9 @@ export function createWebhookHandler(options: WebhookHandlerOptions) {
 
     const rawBody = await request.text();
     if (options.secret) {
-      const signature = request.headers.get('x-bubai-signature');
+      const signature =
+        request.headers.get('x-bubai-signature') ||
+        request.headers.get('x-bub-signature-256');
       const valid = await verifyWebhookSignature(options.secret, rawBody, signature);
       if (!valid) {
         return jsonResponse({ error: 'Invalid webhook signature' }, 401);
@@ -149,6 +151,25 @@ export function createWebhookHandler(options: WebhookHandlerOptions) {
       parsed = JSON.parse(rawBody);
     } catch {
       return jsonResponse({ error: 'Invalid JSON payload' }, 400);
+    }
+
+    const eventHeader = request.headers.get('x-bub-event');
+    if (
+      eventHeader === 'workshop.ping' ||
+      (parsed && typeof parsed === 'object' && (parsed as Record<string, unknown>).type === 'workshop.ping')
+    ) {
+      return jsonResponse(
+        {
+          ok: true,
+          pong: true,
+          mode,
+          eventId:
+            parsed && typeof parsed === 'object' && typeof (parsed as Record<string, unknown>).eventId === 'string'
+              ? (parsed as Record<string, unknown>).eventId
+              : undefined,
+        },
+        200,
+      );
     }
 
     if (!isStandardTurnEvent(parsed)) {

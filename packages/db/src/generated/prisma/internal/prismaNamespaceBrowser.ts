@@ -81,7 +81,12 @@ export const ModelName = {
   ActivityReadMark: 'ActivityReadMark',
   Upload: 'Upload',
   AgentSchedule: 'AgentSchedule',
-  AgentScheduleRun: 'AgentScheduleRun'
+  AgentScheduleRun: 'AgentScheduleRun',
+  WorkshopPlugin: 'WorkshopPlugin',
+  WorkshopInstallation: 'WorkshopInstallation',
+  WorkshopSecret: 'WorkshopSecret',
+  WorkshopDeliveryLog: 'WorkshopDeliveryLog',
+  ExternalChannelBinding: 'ExternalChannelBinding'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -544,6 +549,104 @@ export const AgentScheduleRunScalarFieldEnum = {
 } as const
 
 export type AgentScheduleRunScalarFieldEnum = (typeof AgentScheduleRunScalarFieldEnum)[keyof typeof AgentScheduleRunScalarFieldEnum]
+
+
+export const WorkshopPluginScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  pluginId: 'pluginId',
+  version: 'version',
+  kind: 'kind',
+  name: 'name',
+  tagline: 'tagline',
+  sourceType: 'sourceType',
+  sourceUrl: 'sourceUrl',
+  manifestJson: 'manifestJson',
+  createdBy: 'createdBy',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type WorkshopPluginScalarFieldEnum = (typeof WorkshopPluginScalarFieldEnum)[keyof typeof WorkshopPluginScalarFieldEnum]
+
+
+export const WorkshopInstallationScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  pluginId: 'pluginId',
+  version: 'version',
+  kind: 'kind',
+  name: 'name',
+  enabled: 'enabled',
+  configJson: 'configJson',
+  botId: 'botId',
+  endpointUrl: 'endpointUrl',
+  transportMode: 'transportMode',
+  status: 'status',
+  consecutiveFailures: 'consecutiveFailures',
+  lastError: 'lastError',
+  lastTestedAt: 'lastTestedAt',
+  createdBy: 'createdBy',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type WorkshopInstallationScalarFieldEnum = (typeof WorkshopInstallationScalarFieldEnum)[keyof typeof WorkshopInstallationScalarFieldEnum]
+
+
+export const WorkshopSecretScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  installationId: 'installationId',
+  secretKey: 'secretKey',
+  ciphertext: 'ciphertext',
+  iv: 'iv',
+  authTag: 'authTag',
+  keyVersion: 'keyVersion',
+  maskedValue: 'maskedValue',
+  rotatedAt: 'rotatedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type WorkshopSecretScalarFieldEnum = (typeof WorkshopSecretScalarFieldEnum)[keyof typeof WorkshopSecretScalarFieldEnum]
+
+
+export const WorkshopDeliveryLogScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  installationId: 'installationId',
+  direction: 'direction',
+  eventType: 'eventType',
+  deliveryId: 'deliveryId',
+  turnId: 'turnId',
+  httpStatus: 'httpStatus',
+  latencyMs: 'latencyMs',
+  attempt: 'attempt',
+  ok: 'ok',
+  error: 'error',
+  requestPreview: 'requestPreview',
+  createdAt: 'createdAt'
+} as const
+
+export type WorkshopDeliveryLogScalarFieldEnum = (typeof WorkshopDeliveryLogScalarFieldEnum)[keyof typeof WorkshopDeliveryLogScalarFieldEnum]
+
+
+export const ExternalChannelBindingScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  installationId: 'installationId',
+  platform: 'platform',
+  externalChatId: 'externalChatId',
+  externalThreadId: 'externalThreadId',
+  bubChannelId: 'bubChannelId',
+  botId: 'botId',
+  syncMode: 'syncMode',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ExternalChannelBindingScalarFieldEnum = (typeof ExternalChannelBindingScalarFieldEnum)[keyof typeof ExternalChannelBindingScalarFieldEnum]
 
 
 export const SortOrder = {

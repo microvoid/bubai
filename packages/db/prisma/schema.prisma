@@ -564,3 +564,116 @@ model AgentScheduleRun {
   @@index([scheduleId, startedAt], map: "agent_schedule_runs_schedule_idx")
   @@map("agent_schedule_runs")
 }
+
+model WorkshopPlugin {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String?  @map("organization_id")
+  pluginId       String   @map("plugin_id")
+  version        String
+  kind           String
+  name           String
+  tagline        String   @default("")
+  sourceType     String   @default("custom") @map("source_type")
+  sourceUrl      String?  @map("source_url")
+  manifestJson   String   @map("manifest_json")
+  createdBy      String?  @map("created_by")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([organizationId, pluginId], map: "workshop_plugins_org_plugin_uidx")
+  @@index([organizationId], map: "workshop_plugins_org_idx")
+  @@map("workshop_plugins")
+}
+
+model WorkshopInstallation {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId      String?  @map("organization_id")
+  pluginId            String   @map("plugin_id")
+  version             String
+  kind                String
+  name                String
+  enabled             Boolean  @default(true)
+  configJson          String   @default("{}") @map("config_json")
+  botId               String?  @map("bot_id")
+  endpointUrl         String?  @map("endpoint_url")
+  transportMode       String?  @map("transport_mode")
+  status              String   @default("active")
+  consecutiveFailures Int      @default(0) @map("consecutive_failures")
+  lastError           String?  @map("last_error")
+  lastTestedAt        DateTime? @map("last_tested_at") @db.Timestamptz(6)
+  createdBy           String?  @map("created_by")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  secrets    WorkshopSecret[]
+  deliveries WorkshopDeliveryLog[]
+  bindings   ExternalChannelBinding[]
+
+  @@index([organizationId], map: "workshop_installations_org_idx")
+  @@index([botId], map: "workshop_installations_bot_idx")
+  @@map("workshop_installations")
+}
+
+model WorkshopSecret {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String?   @map("organization_id")
+  installationId String    @map("installation_id") @db.Uuid
+  secretKey      String    @map("secret_key")
+  ciphertext     String
+  iv             String
+  authTag        String    @map("auth_tag")
+  keyVersion     Int       @default(1) @map("key_version")
+  maskedValue    String    @map("masked_value")
+  rotatedAt      DateTime? @map("rotated_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  installation WorkshopInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+
+  @@unique([installationId, secretKey], map: "workshop_secrets_install_key_uidx")
+  @@index([organizationId], map: "workshop_secrets_org_idx")
+  @@map("workshop_secrets")
+}
+
+model WorkshopDeliveryLog {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String?  @map("organization_id")
+  installationId String   @map("installation_id") @db.Uuid
+  direction      String
+  eventType      String   @map("event_type")
+  deliveryId     String   @map("delivery_id")
+  turnId         String?  @map("turn_id")
+  httpStatus     Int?     @map("http_status")
+  latencyMs      Int?     @map("latency_ms")
+  attempt        Int      @default(1)
+  ok             Boolean  @default(false)
+  error          String?
+  requestPreview String?  @map("request_preview")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  installation WorkshopInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+
+  @@index([installationId, createdAt], map: "workshop_delivery_logs_install_idx")
+  @@index([installationId, deliveryId], map: "workshop_delivery_logs_dedup_idx")
+  @@map("workshop_delivery_logs")
+}
+
+model ExternalChannelBinding {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String?  @map("organization_id")
+  installationId   String   @map("installation_id") @db.Uuid
+  platform         String
+  externalChatId   String   @map("external_chat_id")
+  externalThreadId String?  @map("external_thread_id")
+  bubChannelId     String   @map("bub_channel_id") @db.Uuid
+  botId            String?  @map("bot_id")
+  syncMode         String   @default("shadow_channel") @map("sync_mode")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  installation WorkshopInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+
+  @@unique([installationId, platform, externalChatId], map: "external_channel_bindings_uidx")
+  @@index([bubChannelId], map: "external_channel_bindings_channel_idx")
+  @@map("external_channel_bindings")
+}

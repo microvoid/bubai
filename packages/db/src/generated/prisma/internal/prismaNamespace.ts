@@ -427,7 +427,12 @@ export const ModelName = {
   ActivityReadMark: 'ActivityReadMark',
   Upload: 'Upload',
   AgentSchedule: 'AgentSchedule',
-  AgentScheduleRun: 'AgentScheduleRun'
+  AgentScheduleRun: 'AgentScheduleRun',
+  WorkshopPlugin: 'WorkshopPlugin',
+  WorkshopInstallation: 'WorkshopInstallation',
+  WorkshopSecret: 'WorkshopSecret',
+  WorkshopDeliveryLog: 'WorkshopDeliveryLog',
+  ExternalChannelBinding: 'ExternalChannelBinding'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -443,7 +448,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun"
+    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule" | "agentScheduleRun" | "workshopPlugin" | "workshopInstallation" | "workshopSecret" | "workshopDeliveryLog" | "externalChannelBinding"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -2741,6 +2746,376 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    WorkshopPlugin: {
+      payload: Prisma.$WorkshopPluginPayload<ExtArgs>
+      fields: Prisma.WorkshopPluginFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.WorkshopPluginFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopPluginPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.WorkshopPluginFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopPluginPayload>
+        }
+        findFirst: {
+          args: Prisma.WorkshopPluginFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopPluginPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.WorkshopPluginFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopPluginPayload>
+        }
+        findMany: {
+          args: Prisma.WorkshopPluginFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopPluginPayload>[]
+        }
+        create: {
+          args: Prisma.WorkshopPluginCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopPluginPayload>
+        }
+        createMany: {
+          args: Prisma.WorkshopPluginCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.WorkshopPluginCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopPluginPayload>[]
+        }
+        delete: {
+          args: Prisma.WorkshopPluginDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopPluginPayload>
+        }
+        update: {
+          args: Prisma.WorkshopPluginUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopPluginPayload>
+        }
+        deleteMany: {
+          args: Prisma.WorkshopPluginDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.WorkshopPluginUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.WorkshopPluginUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopPluginPayload>[]
+        }
+        upsert: {
+          args: Prisma.WorkshopPluginUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopPluginPayload>
+        }
+        aggregate: {
+          args: Prisma.WorkshopPluginAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateWorkshopPlugin>
+        }
+        groupBy: {
+          args: Prisma.WorkshopPluginGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkshopPluginGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.WorkshopPluginCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkshopPluginCountAggregateOutputType> | number
+        }
+      }
+    }
+    WorkshopInstallation: {
+      payload: Prisma.$WorkshopInstallationPayload<ExtArgs>
+      fields: Prisma.WorkshopInstallationFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.WorkshopInstallationFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInstallationPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.WorkshopInstallationFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInstallationPayload>
+        }
+        findFirst: {
+          args: Prisma.WorkshopInstallationFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInstallationPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.WorkshopInstallationFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInstallationPayload>
+        }
+        findMany: {
+          args: Prisma.WorkshopInstallationFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInstallationPayload>[]
+        }
+        create: {
+          args: Prisma.WorkshopInstallationCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInstallationPayload>
+        }
+        createMany: {
+          args: Prisma.WorkshopInstallationCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.WorkshopInstallationCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInstallationPayload>[]
+        }
+        delete: {
+          args: Prisma.WorkshopInstallationDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInstallationPayload>
+        }
+        update: {
+          args: Prisma.WorkshopInstallationUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInstallationPayload>
+        }
+        deleteMany: {
+          args: Prisma.WorkshopInstallationDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.WorkshopInstallationUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.WorkshopInstallationUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInstallationPayload>[]
+        }
+        upsert: {
+          args: Prisma.WorkshopInstallationUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopInstallationPayload>
+        }
+        aggregate: {
+          args: Prisma.WorkshopInstallationAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateWorkshopInstallation>
+        }
+        groupBy: {
+          args: Prisma.WorkshopInstallationGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkshopInstallationGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.WorkshopInstallationCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkshopInstallationCountAggregateOutputType> | number
+        }
+      }
+    }
+    WorkshopSecret: {
+      payload: Prisma.$WorkshopSecretPayload<ExtArgs>
+      fields: Prisma.WorkshopSecretFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.WorkshopSecretFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopSecretPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.WorkshopSecretFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopSecretPayload>
+        }
+        findFirst: {
+          args: Prisma.WorkshopSecretFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopSecretPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.WorkshopSecretFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopSecretPayload>
+        }
+        findMany: {
+          args: Prisma.WorkshopSecretFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopSecretPayload>[]
+        }
+        create: {
+          args: Prisma.WorkshopSecretCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopSecretPayload>
+        }
+        createMany: {
+          args: Prisma.WorkshopSecretCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.WorkshopSecretCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopSecretPayload>[]
+        }
+        delete: {
+          args: Prisma.WorkshopSecretDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopSecretPayload>
+        }
+        update: {
+          args: Prisma.WorkshopSecretUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopSecretPayload>
+        }
+        deleteMany: {
+          args: Prisma.WorkshopSecretDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.WorkshopSecretUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.WorkshopSecretUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopSecretPayload>[]
+        }
+        upsert: {
+          args: Prisma.WorkshopSecretUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopSecretPayload>
+        }
+        aggregate: {
+          args: Prisma.WorkshopSecretAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateWorkshopSecret>
+        }
+        groupBy: {
+          args: Prisma.WorkshopSecretGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkshopSecretGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.WorkshopSecretCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkshopSecretCountAggregateOutputType> | number
+        }
+      }
+    }
+    WorkshopDeliveryLog: {
+      payload: Prisma.$WorkshopDeliveryLogPayload<ExtArgs>
+      fields: Prisma.WorkshopDeliveryLogFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.WorkshopDeliveryLogFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopDeliveryLogPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.WorkshopDeliveryLogFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopDeliveryLogPayload>
+        }
+        findFirst: {
+          args: Prisma.WorkshopDeliveryLogFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopDeliveryLogPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.WorkshopDeliveryLogFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopDeliveryLogPayload>
+        }
+        findMany: {
+          args: Prisma.WorkshopDeliveryLogFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopDeliveryLogPayload>[]
+        }
+        create: {
+          args: Prisma.WorkshopDeliveryLogCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopDeliveryLogPayload>
+        }
+        createMany: {
+          args: Prisma.WorkshopDeliveryLogCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.WorkshopDeliveryLogCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopDeliveryLogPayload>[]
+        }
+        delete: {
+          args: Prisma.WorkshopDeliveryLogDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopDeliveryLogPayload>
+        }
+        update: {
+          args: Prisma.WorkshopDeliveryLogUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopDeliveryLogPayload>
+        }
+        deleteMany: {
+          args: Prisma.WorkshopDeliveryLogDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.WorkshopDeliveryLogUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.WorkshopDeliveryLogUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopDeliveryLogPayload>[]
+        }
+        upsert: {
+          args: Prisma.WorkshopDeliveryLogUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$WorkshopDeliveryLogPayload>
+        }
+        aggregate: {
+          args: Prisma.WorkshopDeliveryLogAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateWorkshopDeliveryLog>
+        }
+        groupBy: {
+          args: Prisma.WorkshopDeliveryLogGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkshopDeliveryLogGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.WorkshopDeliveryLogCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.WorkshopDeliveryLogCountAggregateOutputType> | number
+        }
+      }
+    }
+    ExternalChannelBinding: {
+      payload: Prisma.$ExternalChannelBindingPayload<ExtArgs>
+      fields: Prisma.ExternalChannelBindingFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ExternalChannelBindingFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ExternalChannelBindingPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ExternalChannelBindingFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ExternalChannelBindingPayload>
+        }
+        findFirst: {
+          args: Prisma.ExternalChannelBindingFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ExternalChannelBindingPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ExternalChannelBindingFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ExternalChannelBindingPayload>
+        }
+        findMany: {
+          args: Prisma.ExternalChannelBindingFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ExternalChannelBindingPayload>[]
+        }
+        create: {
+          args: Prisma.ExternalChannelBindingCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ExternalChannelBindingPayload>
+        }
+        createMany: {
+          args: Prisma.ExternalChannelBindingCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ExternalChannelBindingCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ExternalChannelBindingPayload>[]
+        }
+        delete: {
+          args: Prisma.ExternalChannelBindingDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ExternalChannelBindingPayload>
+        }
+        update: {
+          args: Prisma.ExternalChannelBindingUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ExternalChannelBindingPayload>
+        }
+        deleteMany: {
+          args: Prisma.ExternalChannelBindingDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ExternalChannelBindingUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ExternalChannelBindingUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ExternalChannelBindingPayload>[]
+        }
+        upsert: {
+          args: Prisma.ExternalChannelBindingUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ExternalChannelBindingPayload>
+        }
+        aggregate: {
+          args: Prisma.ExternalChannelBindingAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateExternalChannelBinding>
+        }
+        groupBy: {
+          args: Prisma.ExternalChannelBindingGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ExternalChannelBindingGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ExternalChannelBindingCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ExternalChannelBindingCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -3226,6 +3601,104 @@ export const AgentScheduleRunScalarFieldEnum = {
 export type AgentScheduleRunScalarFieldEnum = (typeof AgentScheduleRunScalarFieldEnum)[keyof typeof AgentScheduleRunScalarFieldEnum]
 
 
+export const WorkshopPluginScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  pluginId: 'pluginId',
+  version: 'version',
+  kind: 'kind',
+  name: 'name',
+  tagline: 'tagline',
+  sourceType: 'sourceType',
+  sourceUrl: 'sourceUrl',
+  manifestJson: 'manifestJson',
+  createdBy: 'createdBy',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type WorkshopPluginScalarFieldEnum = (typeof WorkshopPluginScalarFieldEnum)[keyof typeof WorkshopPluginScalarFieldEnum]
+
+
+export const WorkshopInstallationScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  pluginId: 'pluginId',
+  version: 'version',
+  kind: 'kind',
+  name: 'name',
+  enabled: 'enabled',
+  configJson: 'configJson',
+  botId: 'botId',
+  endpointUrl: 'endpointUrl',
+  transportMode: 'transportMode',
+  status: 'status',
+  consecutiveFailures: 'consecutiveFailures',
+  lastError: 'lastError',
+  lastTestedAt: 'lastTestedAt',
+  createdBy: 'createdBy',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type WorkshopInstallationScalarFieldEnum = (typeof WorkshopInstallationScalarFieldEnum)[keyof typeof WorkshopInstallationScalarFieldEnum]
+
+
+export const WorkshopSecretScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  installationId: 'installationId',
+  secretKey: 'secretKey',
+  ciphertext: 'ciphertext',
+  iv: 'iv',
+  authTag: 'authTag',
+  keyVersion: 'keyVersion',
+  maskedValue: 'maskedValue',
+  rotatedAt: 'rotatedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type WorkshopSecretScalarFieldEnum = (typeof WorkshopSecretScalarFieldEnum)[keyof typeof WorkshopSecretScalarFieldEnum]
+
+
+export const WorkshopDeliveryLogScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  installationId: 'installationId',
+  direction: 'direction',
+  eventType: 'eventType',
+  deliveryId: 'deliveryId',
+  turnId: 'turnId',
+  httpStatus: 'httpStatus',
+  latencyMs: 'latencyMs',
+  attempt: 'attempt',
+  ok: 'ok',
+  error: 'error',
+  requestPreview: 'requestPreview',
+  createdAt: 'createdAt'
+} as const
+
+export type WorkshopDeliveryLogScalarFieldEnum = (typeof WorkshopDeliveryLogScalarFieldEnum)[keyof typeof WorkshopDeliveryLogScalarFieldEnum]
+
+
+export const ExternalChannelBindingScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  installationId: 'installationId',
+  platform: 'platform',
+  externalChatId: 'externalChatId',
+  externalThreadId: 'externalThreadId',
+  bubChannelId: 'bubChannelId',
+  botId: 'botId',
+  syncMode: 'syncMode',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ExternalChannelBindingScalarFieldEnum = (typeof ExternalChannelBindingScalarFieldEnum)[keyof typeof ExternalChannelBindingScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
@@ -3538,6 +4011,11 @@ export type GlobalOmitConfig = {
   upload?: Prisma.UploadOmit
   agentSchedule?: Prisma.AgentScheduleOmit
   agentScheduleRun?: Prisma.AgentScheduleRunOmit
+  workshopPlugin?: Prisma.WorkshopPluginOmit
+  workshopInstallation?: Prisma.WorkshopInstallationOmit
+  workshopSecret?: Prisma.WorkshopSecretOmit
+  workshopDeliveryLog?: Prisma.WorkshopDeliveryLogOmit
+  externalChannelBinding?: Prisma.ExternalChannelBindingOmit
 }
 
 /* Types for Logging */

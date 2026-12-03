@@ -14,6 +14,7 @@ import { startRuntime } from './runtime';
 import { findStdinAliasPath, runDirectTurnWorker, superviseDirectCli, supportedCliIds } from '@bubx/bot-adapters/runtimes/cli';
 import { listCommunities, resolveAndActivateCommunity } from './community';
 import { desktopCommand } from './desktop';
+import { runWorkshopCommand } from './workshop';
 import {
   formatAddedAgents,
   formatAgentCreate,
@@ -118,6 +119,8 @@ Usage:
   bub login [--server <url>] [--client-id <id>] [--community <name|slug|id>] [--json]
   bub community list [--server <url>] [--token <token>] [--json]
   bub community use <name|slug|id> [--server <url>] [--token <token>] [--json]
+  bub workshop list [--server <url>] [--token <token>] [--json]
+  bub workshop apply <installationId> [--cli <driver>] [--cwd <dir>] [--json]
   bub config set [--server <url>] [--token <token>] [--llm-provider <provider> --llm-model <model> --llm-base-url <url> --llm-api-key <key>] [--json]
   bub start [--mode auto|botmux|direct|pi] [--cli ${supportedCliIds.join(',')}] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--turn-mode serial|parallel] [--concurrency <n>]
   bub bridge pi
@@ -827,6 +830,17 @@ async function main() {
     } else {
       console.log(formatChatSend(botId, channelId, res, threadId));
     }
+    return;
+  }
+
+  if (cmd === 'workshop') {
+    await runWorkshopCommand({
+      sub,
+      rest: positionals.slice(2),
+      flags,
+      serverUrl,
+      token,
+    });
     return;
   }
 

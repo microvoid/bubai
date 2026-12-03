@@ -67,10 +67,16 @@
       "bun": "./src/runtimes/orca/index.ts",
       "module": "./src/runtimes/orca/index.ts",
       "default": "./dist/orca.js"
+    },
+    "./workshop": {
+      "types": "./src/workshop/index.ts",
+      "bun": "./src/workshop/index.ts",
+      "module": "./src/workshop/index.ts",
+      "default": "./dist/workshop.js"
     }
   },
   "scripts": {
-    "build:edge": "esbuild index=src/index.ts core=src/core/index.ts progress=src/core/progress/index.ts webhook=src/transports/webhook/index.ts orca=src/runtimes/orca/index.ts --bundle --platform=neutral --format=esm --target=es2022 --outdir=dist",
+    "build:edge": "esbuild index=src/index.ts core=src/core/index.ts progress=src/core/progress/index.ts webhook=src/transports/webhook/index.ts orca=src/runtimes/orca/index.ts workshop=src/workshop/index.ts --bundle --platform=neutral --format=esm --target=es2022 --outdir=dist",
     "build:node": "esbuild gateway=src/transports/gateway/index.ts cli=src/runtimes/cli/index.ts botmux=src/runtimes/botmux/index.ts botmux-client=src/runtimes/botmux/client/index.ts botmux-progress=src/runtimes/botmux/progress/index.ts worker-entry=src/runtimes/cli/worker-entry.ts --bundle --splitting --chunk-names=chunk-node-[hash] --platform=node --format=esm --target=node22 --outdir=dist",
     "build": "rm -rf dist && pnpm run build:edge && pnpm run build:node",
     "test": "bun test src",

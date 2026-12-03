@@ -1,0 +1,14 @@
+name = "bub-feishu-bridge-worker"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+BUB_SERVER_URL = "https://bubai.app"
+
+# Configure secrets via:
+#   wrangler secret put BUB_INSTALLATION_ID
+#   wrangler secret put BUB_WEBHOOK_SECRET
+#   wrangler secret put BUB_API_TOKEN
+#   wrangler secret put FEISHU_APP_ID
+#   wrangler secret put FEISHU_APP_SECRET

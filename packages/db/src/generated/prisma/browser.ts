@@ -172,3 +172,28 @@ export type AgentSchedule = Prisma.AgentScheduleModel
  * 
  */
 export type AgentScheduleRun = Prisma.AgentScheduleRunModel
+/**
+ * Model WorkshopPlugin
+ * 
+ */
+export type WorkshopPlugin = Prisma.WorkshopPluginModel
+/**
+ * Model WorkshopInstallation
+ * 
+ */
+export type WorkshopInstallation = Prisma.WorkshopInstallationModel
+/**
+ * Model WorkshopSecret
+ * 
+ */
+export type WorkshopSecret = Prisma.WorkshopSecretModel
+/**
+ * Model WorkshopDeliveryLog
+ * 
+ */
+export type WorkshopDeliveryLog = Prisma.WorkshopDeliveryLogModel
+/**
+ * Model ExternalChannelBinding
+ * 
+ */
+export type ExternalChannelBinding = Prisma.ExternalChannelBindingModel

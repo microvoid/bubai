@@ -306,4 +306,24 @@ export class AppConfigService {
       timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 4000,
     };
   }
+
+  get workshopVaultMasterKey(): string {
+    return (
+      this.env.BUBAI_VAULT_MASTER_KEY?.trim() ||
+      this.env.BETTER_AUTH_SECRET?.trim() ||
+      'bubai-dev-vault-key-do-not-use-in-prod'
+    );
+  }
+
+  get workshopVaultKeyVersion(): number {
+    const parsed = Number.parseInt(this.env.BUBAI_VAULT_KEY_VERSION ?? '1', 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+  }
+
+  get workshopAllowPrivateWebhooks(): boolean {
+    return (
+      this.env.BUBAI_ALLOW_PRIVATE_WEBHOOKS === 'true' ||
+      this.env.BUBAI_ALLOW_LOCAL_WEBHOOKS === 'true'
+    );
+  }
 }

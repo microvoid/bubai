@@ -432,6 +432,99 @@ CREATE TABLE IF NOT EXISTS agent_schedule_runs (
 );
 CREATE INDEX IF NOT EXISTS agent_schedule_runs_schedule_idx ON agent_schedule_runs (schedule_id, started_at);
 
+CREATE TABLE IF NOT EXISTS workshop_plugins (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id text,
+  plugin_id text NOT NULL,
+  version text NOT NULL,
+  kind text NOT NULL,
+  name text NOT NULL,
+  tagline text NOT NULL DEFAULT '',
+  source_type text NOT NULL DEFAULT 'custom',
+  source_url text,
+  manifest_json text NOT NULL,
+  created_by text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS workshop_plugins_org_plugin_uidx ON workshop_plugins (organization_id, plugin_id);
+CREATE INDEX IF NOT EXISTS workshop_plugins_org_idx ON workshop_plugins (organization_id);
+
+CREATE TABLE IF NOT EXISTS workshop_installations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id text,
+  plugin_id text NOT NULL,
+  version text NOT NULL,
+  kind text NOT NULL,
+  name text NOT NULL,
+  enabled boolean NOT NULL DEFAULT true,
+  config_json text NOT NULL DEFAULT '{}',
+  bot_id text,
+  endpoint_url text,
+  transport_mode text,
+  status text NOT NULL DEFAULT 'active',
+  consecutive_failures integer NOT NULL DEFAULT 0,
+  last_error text,
+  last_tested_at timestamptz,
+  created_by text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS workshop_installations_org_idx ON workshop_installations (organization_id);
+CREATE INDEX IF NOT EXISTS workshop_installations_bot_idx ON workshop_installations (bot_id);
+
+CREATE TABLE IF NOT EXISTS workshop_secrets (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id text,
+  installation_id uuid NOT NULL REFERENCES workshop_installations(id) ON DELETE CASCADE,
+  secret_key text NOT NULL,
+  ciphertext text NOT NULL,
+  iv text NOT NULL,
+  auth_tag text NOT NULL,
+  key_version integer NOT NULL DEFAULT 1,
+  masked_value text NOT NULL,
+  rotated_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS workshop_secrets_install_key_uidx ON workshop_secrets (installation_id, secret_key);
+CREATE INDEX IF NOT EXISTS workshop_secrets_org_idx ON workshop_secrets (organization_id);
+
+CREATE TABLE IF NOT EXISTS workshop_delivery_logs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id text,
+  installation_id uuid NOT NULL REFERENCES workshop_installations(id) ON DELETE CASCADE,
+  direction text NOT NULL,
+  event_type text NOT NULL,
+  delivery_id text NOT NULL,
+  turn_id text,
+  http_status integer,
+  latency_ms integer,
+  attempt integer NOT NULL DEFAULT 1,
+  ok boolean NOT NULL DEFAULT false,
+  error text,
+  request_preview text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS workshop_delivery_logs_install_idx ON workshop_delivery_logs (installation_id, created_at);
+CREATE INDEX IF NOT EXISTS workshop_delivery_logs_dedup_idx ON workshop_delivery_logs (installation_id, delivery_id);
+
+CREATE TABLE IF NOT EXISTS external_channel_bindings (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id text,
+  installation_id uuid NOT NULL REFERENCES workshop_installations(id) ON DELETE CASCADE,
+  platform text NOT NULL,
+  external_chat_id text NOT NULL,
+  external_thread_id text,
+  bub_channel_id uuid NOT NULL,
+  bot_id text,
+  sync_mode text NOT NULL DEFAULT 'shadow_channel',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS external_channel_bindings_uidx ON external_channel_bindings (installation_id, platform, external_chat_id);
+CREATE INDEX IF NOT EXISTS external_channel_bindings_channel_idx ON external_channel_bindings (bub_channel_id);
+
 DO $$
 BEGIN
   IF to_regclass('public.users') IS NOT NULL THEN

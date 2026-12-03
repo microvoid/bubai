@@ -1,0 +1,9 @@
+name = "bub-cf-worker-bot"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Set secrets via:
+#   wrangler secret put BUB_WEBHOOK_SECRET
+#   wrangler secret put BUB_BOT_TOKEN
+#   wrangler secret put OPENAI_API_KEY

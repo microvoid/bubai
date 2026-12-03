@@ -1,4 +1,3 @@
-import { motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../auth/auth-client';
 import { AgentSchedulesTab } from '../schedules/AgentSchedulesTab';
@@ -19,40 +18,47 @@ import {
 } from '../../design-system/ui/Menu';
 import { PanelHeader } from '../../design-system/ui/PanelHeader';
 import { PreferenceRow } from '../../design-system/ui/PreferenceRow';
+import { Select, type SelectGroup } from '../../design-system/ui/Select';
 import { SettingsGroup } from '../../design-system/ui/SettingsGroup';
-import { Switch } from '../../design-system/ui/Switch';
 import { Tabs, type TabItem } from '../../design-system/ui/Tabs';
 import { Textarea } from '../../design-system/ui/Textarea';
 import {
+  ArchiveIcon,
+  ArchiveOffIcon,
   ArrowLeftIcon,
   ArrowUpRightIcon,
   ArrowsClockwiseIcon,
+  AtIcon,
   ChatCircleIcon,
+  CheckIcon,
   ClockIcon,
   CopyIcon,
   DotsThreeIcon,
   FolderSimpleIcon,
-  HashIcon,
-  PlusIcon,
   RobotIcon,
   TerminalWindowIcon,
-  TrashIcon,
-  UsersPlusIcon,
   WrenchIcon,
   XIcon,
 } from '../../design-system/icons/index';
 import { writeClipboardText } from '../../shared/clipboard';
 import { AgentAvatarDialog } from './AgentAvatarDialog';
+import {
+  AgentChannelsTab,
+  ChannelPolicySubView,
+  SmartDecisionsSubView,
+} from './AgentChannelsPolicyTab';
 import { HarnessIcon } from './HarnessIcon';
-import { ProfileBackdrop } from './ProfileBackdrop';
-import hero from './ProfileHero.module.css';
 import styles from './AgentProfilePanel.module.css';
 import type {
+  AcceptUserPolicy,
+  AgentChannelItem,
   AgentDetail,
   AgentProfileTab,
   AgentProfileView,
+  AgentReplyPoliciesResponse,
   AgentSessionItem,
   AgentUpdateInput,
+  TriggerMode,
 } from './types';
 
 interface ChannelSummary {
@@ -89,6 +95,52 @@ function sessionActivityScore(s: AgentSessionItem): number {
   return 0;
 }
 
+function buildFallbackPolicies(
+  agentId: string,
+  channels: readonly AgentChannelItem[],
+): AgentReplyPoliciesResponse {
+  return {
+    agentId,
+    ownerUserId: null,
+    defaults: {
+      defaultTriggerMode: 'mention',
+      defaultSmartGuide: null,
+      defaultAcceptUsers: null,
+    },
+    channels: channels.map((ch) => {
+      const triggerMode: TriggerMode =
+        ch.kind === 'dm' ? 'always' : ch.autoReply ? 'always' : 'mention';
+      return {
+        channelId: ch.channelId,
+        channelName: ch.name,
+        channelKind: ch.kind,
+        override: {
+          triggerMode: ch.autoReply ? 'always' : null,
+          smartGuide: null,
+          acceptUsers: null,
+          autoReply: ch.autoReply,
+        },
+        effective: {
+          triggerMode,
+          smartGuide: null,
+          acceptUsers: { mode: 'all' },
+          source: {
+            triggerMode:
+              ch.kind === 'dm'
+                ? 'channel_kind_default'
+                : ch.autoReply
+                  ? 'legacy_auto_reply'
+                  : 'channel_kind_default',
+            smartGuide: 'none',
+            acceptUsers: 'default',
+          },
+        },
+      };
+    }),
+    recentGateDecisions: [],
+  };
+}
+
 export function AgentProfilePanel({
   agentId,
   activeChannelId,
@@ -115,35 +167,39 @@ export function AgentProfilePanel({
   onOpenDm: (agentId: string) => void;
   onOpenChannel: (channelId: string) => void;
   onOpenMessage?: (channelId: string, messageId: string) => void;
-  onOpenTerminal: (sessionId: string, context?: { agentId?: string; channelId?: string }) => void;
+  onOpenTerminal: (
+    sessionId: string,
+    context?: { agentId?: string; channelId?: string },
+  ) => void;
   onUploadFile?: (file: File) => Promise<{ url?: string } | null>;
   onAgentUpdated?: (updated: AgentDetail) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onChannelMembersChanged?: (channelId: string) => void;
   scheduleRefreshSignal?: number;
 }) {
-  const reducedMotion = useReducedMotion();
-  const identityTransition = {
-    duration:
-      reducedMotion ||
-      document.documentElement.hasAttribute('data-keyboard-navigation')
-        ? 0
-        : 0.22,
-    ease: [0.23, 1, 0.32, 1] as const,
-  };
-
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [tab, setTab] = useState<AgentProfileTab>('identity');
+  const [tab, setTab] = useState<AgentProfileTab>('overview');
   const [view, setView] = useState<AgentProfileView>('summary');
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  // Inline Identity drafts (Description + Instructions) matching Buzz AgentInstructions + AgentSaveFooter
+  // Reply Policies state (shared between Channels tab & sub-views)
+  const [policyData, setPolicyData] = useState<AgentReplyPoliciesResponse | null>(null);
+  const [policyLoading, setPolicyLoading] = useState(false);
+  const [policyError, setPolicyError] = useState<string | null>(null);
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [policySavedNotice, setPolicySavedNotice] = useState<string | null>(null);
+  const [focusedPolicyChannelId, setFocusedPolicyChannelId] = useState<string | null>(null);
+  const [pendingAlwaysConfirm, setPendingAlwaysConfirm] = useState<{
+    message: string;
+  } | null>(null);
+
+  // Overview drafts (Description + Instructions)
   const [draftDescription, setDraftDescription] = useState('');
   const [draftInstructions, setDraftInstructions] = useState('');
   const [pendingLeave, setPendingLeave] = useState<{
@@ -151,7 +207,7 @@ export function AgentProfilePanel({
     proceed: () => void;
   } | null>(null);
 
-  // Inline name editing (matches Buzz AgentDetails)
+  // Inline name editing
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [namePending, setNamePending] = useState(false);
@@ -160,12 +216,11 @@ export function AgentProfilePanel({
   const identityMenu = useRef<HTMLButtonElement>(null);
   const nameMessageId = useId();
 
-  // Copy Agent ID feedback (matches Buzz Public key copy)
-  const [copiedId, setCopiedId] = useState(false);
-  const [copyError, setCopyError] = useState('');
+  // Copy feedback
+  const [copyToast, setCopyToast] = useState<string | null>(null);
 
-  // Add to channel state
-  const [selectedAddChannelId, setSelectedAddChannelId] = useState('');
+  // Activity tab channel filter
+  const [activityChannelFilter, setActivityChannelFilter] = useState<string>('all');
 
   // Focused session history state
   const [historySessionId, setHistorySessionId] = useState<string | null>(null);
@@ -174,6 +229,55 @@ export function AgentProfilePanel({
 
   const requestSeqRef = useRef(0);
   const activeAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!copyToast) return;
+    const timer = setTimeout(() => setCopyToast(null), 1800);
+    return () => clearTimeout(timer);
+  }, [copyToast]);
+
+  useEffect(() => {
+    if (!policySavedNotice) return;
+    const timer = setTimeout(() => setPolicySavedNotice(null), 1800);
+    return () => clearTimeout(timer);
+  }, [policySavedNotice]);
+
+  const handleCopyText = useCallback((text: string, label: string) => {
+    setActionError(null);
+    void Promise.resolve()
+      .then(() => writeClipboardText(text))
+      .then(() => setCopyToast(`Copied ${label}`))
+      .catch(() => setActionError(`Could not copy ${label}. Try again.`));
+  }, []);
+
+  const loadPolicies = useCallback(
+    async (fallbackChannels: readonly AgentChannelItem[] = []) => {
+      setPolicyLoading(true);
+      setPolicyError(null);
+      try {
+        const res = await apiFetch(
+          `${serverHttp}/api/agents/${encodeURIComponent(agentId)}/reply-policies?userId=${encodeURIComponent(currentUserId)}`,
+        );
+        if (!res.ok) {
+          if (res.status === 404) {
+            setPolicyData(buildFallbackPolicies(agentId, fallbackChannels));
+            return;
+          }
+          throw new Error(`Failed to load reply policies (HTTP ${res.status})`);
+        }
+        const data = (await res.json()) as AgentReplyPoliciesResponse;
+        setPolicyData(data);
+      } catch (err) {
+        setPolicyData(buildFallbackPolicies(agentId, fallbackChannels));
+        setPolicyError(
+          err instanceof Error ? err.message : 'Failed to load reply policies',
+        );
+      } finally {
+        setPolicyLoading(false);
+      }
+    },
+    [agentId, currentUserId, serverHttp],
+  );
 
   const loadAgent = useCallback(
     async (clearPrevious = false) => {
@@ -184,6 +288,7 @@ export function AgentProfilePanel({
 
       if (clearPrevious) {
         setAgent(null);
+        setPolicyData(null);
         setAvatarOpen(false);
         setArchiveConfirmOpen(false);
         setEditingName(false);
@@ -204,26 +309,30 @@ export function AgentProfilePanel({
         setAgent(data.agent);
         setDraftDescription(data.agent.description);
         setDraftInstructions(data.agent.systemPrompt);
+        void loadPolicies(data.agent.channels);
       } catch (err) {
         if (controller.signal.aborted || seq !== requestSeqRef.current) return;
         setAgent(null);
-        setError(err instanceof Error ? err.message : '加载 Agent 详情失败');
+        setError(err instanceof Error ? err.message : 'Failed to load agent');
       } finally {
         if (seq === requestSeqRef.current && !controller.signal.aborted) {
           setLoading(false);
         }
       }
     },
-    [agentId, currentUserId, serverHttp],
+    [agentId, currentUserId, loadPolicies, serverHttp],
   );
 
   useEffect(() => {
     setView('summary');
-    setTab('identity');
+    setTab('overview');
     setHistorySessionId(null);
     setHistoryContent(null);
+    setFocusedPolicyChannelId(null);
+    setPendingAlwaysConfirm(null);
     setEditingName(false);
     setNameError('');
+    setActivityChannelFilter('all');
     void loadAgent(true);
     return () => {
       activeAbortRef.current?.abort();
@@ -240,12 +349,6 @@ export function AgentProfilePanel({
     });
     return () => cancelAnimationFrame(frame);
   }, [editingName]);
-
-  useEffect(() => {
-    if (!copiedId) return;
-    const timer = setTimeout(() => setCopiedId(false), 1500);
-    return () => clearTimeout(timer);
-  }, [copiedId]);
 
   const identityDirty = Boolean(
     agent &&
@@ -295,6 +398,32 @@ export function AgentProfilePanel({
     );
   };
 
+  const handlePatchAgent = async (input: AgentUpdateInput) => {
+    if (!agent || agent.id !== agentId) return;
+    setSaving(true);
+    setActionError(null);
+    try {
+      const res = await apiFetch(
+        `${serverHttp}/api/agents/${encodeURIComponent(agent.id)}?userId=${encodeURIComponent(currentUserId)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        },
+      );
+      if (!res.ok) throw new Error(`Save failed (HTTP ${res.status})`);
+      const data = (await res.json()) as { agent?: AgentDetail };
+      if (data.agent && data.agent.id === agentId) {
+        setAgent(data.agent);
+        setDraftDescription(data.agent.description);
+        setDraftInstructions(data.agent.systemPrompt);
+        onAgentUpdated?.(data.agent);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSaveIdentityDrafts = async () => {
     if (!agent || !identityDirty || saving) return;
     try {
@@ -303,7 +432,83 @@ export function AgentProfilePanel({
         systemPrompt: draftInstructions,
       });
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : '保存失败');
+      setActionError(err instanceof Error ? err.message : 'Save failed');
+    }
+  };
+
+  const handlePatchDefaults = async (patch: {
+    defaultTriggerMode?: TriggerMode;
+    defaultSmartGuide?: string | null;
+    defaultAcceptUsers?: AcceptUserPolicy;
+  }) => {
+    setSavingPolicy(true);
+    setPolicyError(null);
+    try {
+      const res = await apiFetch(
+        `${serverHttp}/api/agents/${encodeURIComponent(agentId)}/reply-policies?userId=${encodeURIComponent(currentUserId)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+        },
+      );
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as {
+          message?: string;
+          error?: string;
+        };
+        throw new Error(body.message || body.error || `Save failed (HTTP ${res.status})`);
+      }
+      const updated = (await res.json()) as AgentReplyPoliciesResponse;
+      setPolicyData(updated);
+      setPolicySavedNotice('Saved');
+    } catch (err) {
+      setPolicyError(err instanceof Error ? err.message : 'Failed to save default policy');
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
+
+  const handlePatchChannelPolicy = async (
+    channelId: string,
+    patch: Record<string, unknown>,
+    confirmed = false,
+  ) => {
+    setSavingPolicy(true);
+    setPolicyError(null);
+    try {
+      const res = await apiFetch(
+        `${serverHttp}/api/agents/${encodeURIComponent(agentId)}/channels/${encodeURIComponent(channelId)}/reply-policy?userId=${encodeURIComponent(currentUserId)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...patch, ...(confirmed ? { confirmed: true } : {}) }),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        requiresConfirmation?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.message || data.error || `Save failed (HTTP ${res.status})`);
+      }
+      if (data.requiresConfirmation) {
+        setPendingAlwaysConfirm({
+          message:
+            data.message ||
+            'This channel has many members. Enabling Always mode may cause frequent replies.',
+        });
+        return;
+      }
+      setPendingAlwaysConfirm(null);
+      await loadPolicies(agent?.channels ?? []);
+      setPolicySavedNotice('Saved');
+      onChannelMembersChanged?.(channelId);
+    } catch (err) {
+      setPolicyError(err instanceof Error ? err.message : 'Failed to update channel policy');
+    } finally {
+      setSavingPolicy(false);
     }
   };
 
@@ -335,49 +540,6 @@ export function AgentProfilePanel({
   }, [agent, activeChannelId]);
 
   const primarySession: AgentSessionItem | undefined = sortedSessions[0];
-
-  const unjoinedChannels = useMemo(() => {
-    if (!agent) return [];
-    const joinedIds = new Set(agent.channels.map((c) => c.channelId));
-    return allChannels.filter((c) => c.kind !== 'dm' && !joinedIds.has(c.id));
-  }, [agent, allChannels]);
-
-  useEffect(() => {
-    if (
-      unjoinedChannels.length > 0 &&
-      !unjoinedChannels.some((c) => c.id === selectedAddChannelId)
-    ) {
-      setSelectedAddChannelId(unjoinedChannels[0].id);
-    } else if (unjoinedChannels.length === 0) {
-      setSelectedAddChannelId('');
-    }
-  }, [unjoinedChannels, selectedAddChannelId]);
-
-  const handlePatchAgent = async (input: AgentUpdateInput) => {
-    if (!agent || agent.id !== agentId) return;
-    setSaving(true);
-    setActionError(null);
-    try {
-      const res = await apiFetch(
-        `${serverHttp}/api/agents/${encodeURIComponent(agent.id)}?userId=${encodeURIComponent(currentUserId)}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(input),
-        },
-      );
-      if (!res.ok) throw new Error(`保存失败 (HTTP ${res.status})`);
-      const data = (await res.json()) as { agent?: AgentDetail };
-      if (data.agent && data.agent.id === agentId) {
-        setAgent(data.agent);
-        setDraftDescription(data.agent.description);
-        setDraftInstructions(data.agent.systemPrompt);
-        onAgentUpdated?.(data.agent);
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const finishNameEdit = () => {
     setEditingName(false);
@@ -424,10 +586,10 @@ export function AgentProfilePanel({
         `${serverHttp}/api/sessions/${encodeURIComponent(sessionId)}/${op}`,
         { method: 'POST' },
       );
-      if (!res.ok) throw new Error(`操作 ${op} 失败 (HTTP ${res.status})`);
+      if (!res.ok) throw new Error(`Action ${op} failed (HTTP ${res.status})`);
       await loadAgent();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : `操作 ${op} 失败`);
+      setActionError(err instanceof Error ? err.message : `Action ${op} failed`);
     } finally {
       setBusyKey(null);
     }
@@ -447,111 +609,126 @@ export function AgentProfilePanel({
         typeof data === 'string' ? data : JSON.stringify(data, null, 2),
       );
     } catch (err) {
-      setHistoryContent(err instanceof Error ? err.message : '无法加载会话历史');
+      setHistoryContent(
+        err instanceof Error ? err.message : 'Unable to load session history',
+      );
     } finally {
       setHistoryLoading(false);
     }
   };
 
-  const handleAddToChannel = async () => {
-    if (!selectedAddChannelId) return;
-    setBusyKey(`add:${selectedAddChannelId}`);
-    setActionError(null);
-    try {
-      const res = await apiFetch(
-        `${serverHttp}/api/channels/${encodeURIComponent(selectedAddChannelId)}/members`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ agentId, autoReply: false }),
-        },
-      );
-      if (!res.ok) throw new Error(`加入频道失败 (HTTP ${res.status})`);
-      onChannelMembersChanged?.(selectedAddChannelId);
-      await loadAgent();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : '加入频道失败');
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleToggleAutoReply = async (channelId: string, enabled: boolean) => {
-    setBusyKey(`autoreply:${channelId}`);
-    setActionError(null);
-    try {
-      const res = await apiFetch(
-        `${serverHttp}/api/channels/${encodeURIComponent(channelId)}/members`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ agentId, autoReply: enabled }),
-        },
-      );
-      if (!res.ok) throw new Error(`切换自动回复失败 (HTTP ${res.status})`);
-      onChannelMembersChanged?.(channelId);
-      setAgent((prev) =>
-        prev
-          ? {
-              ...prev,
-              channels: prev.channels.map((ch) =>
-                ch.channelId === channelId ? { ...ch, autoReply: enabled } : ch,
-              ),
-            }
-          : prev,
-      );
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : '切换自动回复失败');
-    } finally {
-      setBusyKey(null);
-    }
+  const handleAddToChannelById = async (channelId: string) => {
+    setPolicyError(null);
+    const res = await apiFetch(
+      `${serverHttp}/api/channels/${encodeURIComponent(channelId)}/members`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agentId, autoReply: false }),
+      },
+    );
+    if (!res.ok) throw new Error(`Failed to add channel (HTTP ${res.status})`);
+    onChannelMembersChanged?.(channelId);
+    await loadAgent();
   };
 
   const handleRemoveFromChannel = async (channelId: string) => {
-    setBusyKey(`remove:${channelId}`);
-    setActionError(null);
-    try {
-      const res = await apiFetch(
-        `${serverHttp}/api/channels/${encodeURIComponent(channelId)}/members`,
-        {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ agentId }),
-        },
-      );
-      if (!res.ok) throw new Error(`移出频道失败 (HTTP ${res.status})`);
-      onChannelMembersChanged?.(channelId);
-      await loadAgent();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : '移出频道失败');
-    } finally {
-      setBusyKey(null);
-    }
+    setPolicyError(null);
+    const res = await apiFetch(
+      `${serverHttp}/api/channels/${encodeURIComponent(channelId)}/members`,
+      {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agentId }),
+      },
+    );
+    if (!res.ok) throw new Error(`Failed to remove from channel (HTTP ${res.status})`);
+    onChannelMembersChanged?.(channelId);
+    setView('summary');
+    setFocusedPolicyChannelId(null);
+    await loadAgent();
   };
 
+  const focusedPolicyChannel = useMemo(
+    () =>
+      policyData?.channels.find((c) => c.channelId === focusedPolicyChannelId) ??
+      null,
+    [policyData, focusedPolicyChannelId],
+  );
+
+  const channelNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of policyData?.channels ?? []) map.set(c.channelId, c.channelName);
+    for (const c of allChannels) {
+      if (!map.has(c.id)) map.set(c.id, c.name);
+    }
+    return map;
+  }, [policyData?.channels, allChannels]);
+
+  const activityBadgeCount =
+    (agent?.sessions.length ?? 0) + (agent?.pendingAsks.length ?? 0);
+
   const tabItems: TabItem<AgentProfileTab>[] = [
-    { value: 'identity', label: 'Identity' },
+    { value: 'overview', label: 'Overview' },
     {
       value: 'channels',
       label: 'Channels',
       trailing: agent?.channels.length ? <span>{agent.channels.length}</span> : undefined,
     },
+    { value: 'schedules', label: 'Schedules' },
     {
       value: 'activity',
       label: 'Activity',
-      trailing: agent?.sessions.length ? <span>{agent.sessions.length}</span> : undefined,
+      trailing: activityBadgeCount > 0 ? <span>{activityBadgeCount}</span> : undefined,
     },
-    { value: 'schedules', label: 'Schedules' },
-    { value: 'settings', label: 'Settings' },
   ];
+
+  const recentMessageChannels = useMemo(() => {
+    if (!agent) return [];
+    const seen = new Map<string, string>();
+    for (const msg of agent.recentMessages) {
+      if (!seen.has(msg.channelId)) {
+        seen.set(msg.channelId, msg.channelName);
+      }
+    }
+    return [...seen.entries()].map(([id, name]) => ({ id, name }));
+  }, [agent]);
+
+  const activityFilterGroups: readonly SelectGroup[] = useMemo(
+    () => [
+      {
+        label: 'Filter by channel',
+        options: [
+          { value: 'all', label: 'All channels' },
+          ...recentMessageChannels.map((ch) => ({
+            value: ch.id,
+            label: `#${ch.name}`,
+          })),
+        ],
+      },
+    ],
+    [recentMessageChannels],
+  );
+
+  const filteredRecentMessages = useMemo(() => {
+    if (!agent) return [];
+    if (activityChannelFilter === 'all') return agent.recentMessages;
+    return agent.recentMessages.filter((m) => m.channelId === activityChannelFilter);
+  }, [agent, activityChannelFilter]);
 
   const headerTitle =
     view === 'session-history'
       ? historySessionId || 'Session log'
-      : agent?.name || 'Agent profile';
+      : view === 'channel-policy'
+        ? focusedPolicyChannel
+          ? `#${focusedPolicyChannel.channelName}`
+          : 'Channel policy'
+        : view === 'smart-decisions'
+          ? 'Smart decisions'
+          : 'Agent';
 
-  const hasBackdrop = Boolean(agent?.avatarUrl);
-  const heroActionVariant = hasBackdrop ? 'glass' : 'subtle';
+  const canEditPolicy =
+    !policyData?.ownerUserId || policyData.ownerUserId === currentUserId;
 
   return (
     <aside className={styles.panel} aria-label="Agent details">
@@ -563,23 +740,143 @@ export function AgentProfilePanel({
               size="sm"
               aria-label="Back"
               icon={<ArrowLeftIcon size={16} />}
-              onClick={() => setView('summary')}
+              onClick={() => {
+                setView('summary');
+                setPendingAlwaysConfirm(null);
+              }}
             />
           ) : (
-            <RobotIcon size={17} />
+            <RobotIcon size={16} />
           )
         }
-        title={headerTitle}
+        title={
+          view === 'summary' ? (
+            <span className="text-label text-primary">{headerTitle}</span>
+          ) : (
+            headerTitle
+          )
+        }
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <IconButton
-              hint="familiar"
-              size="sm"
-              aria-label="Refresh"
-              title="刷新"
-              icon={<ArrowsClockwiseIcon size={15} />}
-              onClick={() => void loadAgent()}
-            />
+            {view === 'channel-policy' && focusedPolicyChannel && (
+              <IconButton
+                hint="familiar"
+                size="sm"
+                aria-label={`Open #${focusedPolicyChannel.channelName}`}
+                title={`Open #${focusedPolicyChannel.channelName}`}
+                icon={<ArrowUpRightIcon size={15} />}
+                onClick={() => onOpenChannel(focusedPolicyChannel.channelId)}
+              />
+            )}
+            {view === 'summary' && (
+              <IconButton
+                hint="familiar"
+                size="sm"
+                aria-label="Refresh"
+                title="Refresh"
+                icon={<ArrowsClockwiseIcon size={15} />}
+                onClick={() => void loadAgent()}
+              />
+            )}
+            {agent && view === 'summary' && (
+              <MenuRoot>
+                <MenuTrigger
+                  render={
+                    <IconButton
+                      ref={identityMenu}
+                      hint="familiar"
+                      size="sm"
+                      aria-label="Agent profile actions"
+                      title="More actions"
+                      icon={<DotsThreeIcon size={16} aria-hidden="true" />}
+                    />
+                  }
+                />
+                <MenuPopup
+                  align="end"
+                  finalFocus={() =>
+                    nameInput.current ?? identityMenu.current ?? false
+                  }
+                >
+                  <MenuItem onClick={() => setAvatarOpen(true)}>
+                    Change avatar
+                  </MenuItem>
+                  <MenuItem onClick={startNameEdit}>Change name</MenuItem>
+                  <MenuSeparator />
+                  <MenuItem
+                    onClick={() => handleCopyText(agent.id, 'Agent ID')}
+                  >
+                    <CopyIcon size={14} aria-hidden="true" />
+                    <span>Copy Agent ID</span>
+                  </MenuItem>
+                  <MenuItem
+                    onClick={() => handleCopyText(`@${agent.name}`, '@mention')}
+                  >
+                    <AtIcon size={14} aria-hidden="true" />
+                    <span>Copy @mention</span>
+                  </MenuItem>
+                  {primarySession && (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem
+                        disabled={busyKey === `${primarySession.sessionId}:restart`}
+                        onClick={() =>
+                          void handleSessionAction(
+                            primarySession.sessionId,
+                            'restart',
+                          )
+                        }
+                      >
+                        Restart session
+                      </MenuItem>
+                      {sessionLifecycleState(primarySession) === 'closed' ? (
+                        <MenuItem
+                          disabled={busyKey === `${primarySession.sessionId}:resume`}
+                          onClick={() =>
+                            void handleSessionAction(
+                              primarySession.sessionId,
+                              'resume',
+                            )
+                          }
+                        >
+                          Resume session
+                        </MenuItem>
+                      ) : (
+                        <MenuItem
+                          disabled={busyKey === `${primarySession.sessionId}:close`}
+                          onClick={() =>
+                            void handleSessionAction(
+                              primarySession.sessionId,
+                              'close',
+                            )
+                          }
+                        >
+                          Stop session
+                        </MenuItem>
+                      )}
+                    </>
+                  )}
+                  <MenuSeparator />
+                  <MenuItem
+                    disabled={saving}
+                    onClick={() => {
+                      if (agent.archived) {
+                        void handlePatchAgent({ archived: false });
+                      } else {
+                        setArchiveConfirmOpen(true);
+                      }
+                    }}
+                  >
+                    {agent.archived ? (
+                      <ArchiveOffIcon size={14} aria-hidden="true" />
+                    ) : (
+                      <ArchiveIcon size={14} aria-hidden="true" />
+                    )}
+                    <span>{agent.archived ? 'Unarchive agent' : 'Archive agent'}</span>
+                  </MenuItem>
+                </MenuPopup>
+              </MenuRoot>
+            )}
             <IconButton
               hint="familiar"
               size="sm"
@@ -592,12 +889,12 @@ export function AgentProfilePanel({
       />
 
       {loading && !agent ? (
-        <div className={styles.emptyBlock}>加载 Agent 详情中…</div>
+        <div className={styles.emptyBlock}>Loading agent details…</div>
       ) : error && !agent ? (
         <div className={styles.emptyBlock}>
           <span>{error}</span>
           <Button variant="outline" size="xs" onClick={() => void loadAgent()}>
-            重试
+            Retry
           </Button>
         </div>
       ) : agent ? (
@@ -630,112 +927,143 @@ export function AgentProfilePanel({
                   : historyContent || 'No log output.'}
               </pre>
             </>
+          ) : view === 'channel-policy' && focusedPolicyChannel ? (
+            <ChannelPolicySubView
+              channel={focusedPolicyChannel}
+              defaultMode={policyData?.defaults.defaultTriggerMode ?? 'mention'}
+              defaultSmartGuide={policyData?.defaults.defaultSmartGuide ?? null}
+              defaultAcceptMode={
+                policyData?.defaults.defaultAcceptUsers?.mode ?? 'all'
+              }
+              canEdit={canEditPolicy}
+              saving={savingPolicy}
+              savedNotice={policySavedNotice}
+              error={policyError}
+              pendingConfirmation={pendingAlwaysConfirm}
+              onDismissConfirmation={() => setPendingAlwaysConfirm(null)}
+              onPatchChannel={(patch, confirmed) =>
+                handlePatchChannelPolicy(
+                  focusedPolicyChannel.channelId,
+                  patch,
+                  confirmed,
+                )
+              }
+              onResetToDefault={() =>
+                handlePatchChannelPolicy(focusedPolicyChannel.channelId, {
+                  triggerMode: null,
+                  smartGuide: null,
+                  acceptUsers: null,
+                })
+              }
+              onRemoveFromChannel={() =>
+                handleRemoveFromChannel(focusedPolicyChannel.channelId)
+              }
+            />
+          ) : view === 'smart-decisions' ? (
+            <SmartDecisionsSubView
+              decisions={policyData?.recentGateDecisions ?? []}
+              channelNameById={channelNameById}
+            />
           ) : (
             <>
-              {/* Buzz-style Identity Hero Card */}
-              <aside
-                className={`${hero.hero} ${hero.panelHero} ${styles.identityCard}`}
-                data-has-backdrop={hasBackdrop || undefined}
+              {/* Clean Buzz/iOS Identity Header */}
+              <header
+                className={styles.identityCard}
                 aria-label={`${agent.name} identity`}
               >
-                <ProfileBackdrop src={agent.avatarUrl} />
-
-                <motion.div
-                  className={styles.identityPortrait}
-                  initial={false}
-                  animate={{
-                    scale: editingName ? 0.55 : 1,
-                    y: editingName ? '-1.8rem' : '0rem',
-                  }}
-                  transition={identityTransition}
-                >
-                  <Avatar
-                    src={agent.avatarUrl || undefined}
-                    alt={agent.name}
-                    fallback={agent.name}
-                    fallbackSurface="panel"
-                    size="fill"
-                    shape="squircle"
-                  />
-                </motion.div>
-
-                <motion.div
-                  className={styles.identityName}
-                  initial={false}
-                  animate={{
-                    scale: editingName ? 1.2 : 1,
-                    y: editingName ? '-1.8rem' : '0rem',
-                  }}
-                  transition={identityTransition}
-                >
-                  <h2
-                    className={`${styles.identityHeading} text-body-lg`}
-                    style={{ visibility: editingName ? 'hidden' : undefined }}
+                <div className={styles.heroTopRow}>
+                  <button
+                    type="button"
+                    className={styles.heroAvatarBtn}
+                    title="Change avatar"
+                    aria-label="Change avatar"
+                    onClick={() => setAvatarOpen(true)}
                   >
-                    {agent.name}
-                  </h2>
-                  {editingName && (
-                    <div className={styles.nameEditor}>
-                      <Input
-                        appearance="heading"
-                        ref={nameInput}
-                        aria-label="Agent name"
-                        placeholder="Name your agent"
-                        aria-invalid={Boolean(nameError) || undefined}
-                        aria-describedby={nameError ? nameMessageId : undefined}
-                        value={draftName}
-                        disabled={namePending}
-                        onChange={(event) => {
-                          setDraftName(event.target.value);
-                          if (nameError) setNameError('');
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.nativeEvent.isComposing) return;
-                          if (event.key === 'Enter') {
-                            event.preventDefault();
-                            void saveName();
-                          }
-                          if (event.key === 'Escape' && !namePending) {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            finishNameEdit();
-                          }
-                        }}
-                      />
-                    </div>
-                  )}
-                </motion.div>
+                    <Avatar
+                      src={agent.avatarUrl || undefined}
+                      alt={agent.name}
+                      fallback={agent.name}
+                      fallbackSurface="panel"
+                      size="fill"
+                      shape="squircle"
+                    />
+                    <span
+                      className={styles.avatarStatusBadge}
+                      data-online={agent.status === 'online'}
+                      aria-hidden="true"
+                    />
+                  </button>
 
-                {!editingName && (
-                  <>
-                    <div className={styles.heroSubtitle}>
-                      <HarnessIcon cliId={agent.cliId} size={14} />
-                      <span>{agent.cliId}</span>
-                      <Badge tone={agent.status === 'online' ? 'success' : 'neutral'}>
-                        {agent.status === 'online' ? 'Online' : 'Offline'}
-                      </Badge>
-                      {agent.archived && <Badge tone="neutral">Archived</Badge>}
+                  <div className={styles.heroMain}>
+                    <div className={styles.identityName}>
+                      {editingName ? (
+                        <div className={styles.nameEditor}>
+                          <Input
+                            appearance="heading"
+                            ref={nameInput}
+                            aria-label="Agent name"
+                            placeholder="Name your agent"
+                            aria-invalid={Boolean(nameError) || undefined}
+                            aria-describedby={nameError ? nameMessageId : undefined}
+                            value={draftName}
+                            disabled={namePending}
+                            onChange={(event) => {
+                              setDraftName(event.target.value);
+                              if (nameError) setNameError('');
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.nativeEvent.isComposing) return;
+                              if (event.key === 'Enter') {
+                                event.preventDefault();
+                                void saveName();
+                              }
+                              if (event.key === 'Escape' && !namePending) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                finishNameEdit();
+                              }
+                            }}
+                          />
+                        </div>
+                      ) : (
+                        <h2 className={styles.identityHeading}>{agent.name}</h2>
+                      )}
                     </div>
-                    {agent.description && (
-                      <p className={styles.heroDescription}>{agent.description}</p>
+
+                    {!editingName && (
+                      <>
+                        <div className={styles.heroMetaRow}>
+                          <span>{agent.status === 'online' ? 'Online' : 'Offline'}</span>
+                          <span className={styles.metaSep}>·</span>
+                          <HarnessIcon cliId={agent.cliId} size={13} />
+                          <span>{agent.cliId}</span>
+                          {agent.archived && <Badge tone="neutral">Archived</Badge>}
+                        </div>
+
+                        {agent.workingDir && (
+                          <button
+                            type="button"
+                            className={styles.heroPathBtn}
+                            title={`Copy path: ${agent.workingDir}`}
+                            onClick={() =>
+                              handleCopyText(agent.workingDir!, 'path')
+                            }
+                          >
+                            <FolderSimpleIcon size={12} />
+                            <span className={styles.heroPathText}>
+                              {agent.workingDir}
+                            </span>
+                            <CopyIcon size={11} />
+                          </button>
+                        )}
+                      </>
                     )}
-                  </>
-                )}
+                  </div>
+                </div>
 
-                <div className={hero.actions}>
+                <div className={styles.heroActionsRow}>
                   {editingName ? (
-                    <motion.div
-                      className={styles.nameActions}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{
-                        duration:
-                          reducedMotion ||
-                          document.documentElement.hasAttribute('data-keyboard-navigation')
-                            ? 0
-                            : 0.15,
-                      }}
-                    >
+                    <div className={styles.nameActions}>
                       <Button
                         size="sm"
                         shape="control"
@@ -753,22 +1081,22 @@ export function AgentProfilePanel({
                       >
                         Save
                       </Button>
-                    </motion.div>
+                    </div>
                   ) : (
                     <>
                       <Button
                         size="sm"
-                        variant={heroActionVariant}
+                        variant="prominent"
                         onClick={() => onOpenDm(agent.id)}
                       >
-                        <ChatCircleIcon size={16} aria-hidden="true" />
+                        <ChatCircleIcon size={15} aria-hidden="true" />
                         <span>Message</span>
                       </Button>
                       {primarySession && (
                         <Button
                           size="sm"
-                          variant={heroActionVariant}
-                          title={`接管 ${
+                          variant="outline"
+                          title={`Open terminal for ${
                             primarySession.channelName
                               ? `#${primarySession.channelName}`
                               : primarySession.title || primarySession.sessionId
@@ -780,75 +1108,19 @@ export function AgentProfilePanel({
                             })
                           }
                         >
-                          <TerminalWindowIcon size={16} aria-hidden="true" />
+                          <TerminalWindowIcon size={15} aria-hidden="true" />
                           <span>Terminal</span>
                         </Button>
                       )}
-                      <MenuRoot>
-                        <MenuTrigger
-                          render={
-                            <IconButton
-                              ref={identityMenu}
-                              aria-label="Agent profile actions"
-                              variant={heroActionVariant}
-                              size="sm"
-                              icon={<DotsThreeIcon size={16} aria-hidden="true" />}
-                            />
-                          }
-                        />
-                        <MenuPopup
-                          align="end"
-                          finalFocus={() =>
-                            nameInput.current ?? identityMenu.current ?? false
-                          }
-                        >
-                          <MenuItem onClick={() => setAvatarOpen(true)}>
-                            Change avatar
-                          </MenuItem>
-                          <MenuItem onClick={startNameEdit}>Change name</MenuItem>
-                          {primarySession && (
-                            <>
-                              <MenuSeparator />
-                              <MenuItem
-                                disabled={busyKey === `${primarySession.sessionId}:restart`}
-                                onClick={() =>
-                                  void handleSessionAction(
-                                    primarySession.sessionId,
-                                    'restart',
-                                  )
-                                }
-                              >
-                                Restart session
-                              </MenuItem>
-                              {sessionLifecycleState(primarySession) === 'closed' ? (
-                                <MenuItem
-                                  disabled={busyKey === `${primarySession.sessionId}:resume`}
-                                  onClick={() =>
-                                    void handleSessionAction(
-                                      primarySession.sessionId,
-                                      'resume',
-                                    )
-                                  }
-                                >
-                                  Resume session
-                                </MenuItem>
-                              ) : (
-                                <MenuItem
-                                  disabled={busyKey === `${primarySession.sessionId}:close`}
-                                  onClick={() =>
-                                    void handleSessionAction(
-                                      primarySession.sessionId,
-                                      'close',
-                                    )
-                                  }
-                                >
-                                  Stop session
-                                </MenuItem>
-                              )}
-                            </>
-                          )}
-                        </MenuPopup>
-                      </MenuRoot>
+                      {copyToast && (
+                        <span className={styles.toastInline} role="status">
+                          <CheckIcon
+                            size={12}
+                            style={{ verticalAlign: '-2px', marginRight: 3 }}
+                          />
+                          {copyToast}
+                        </span>
+                      )}
                     </>
                   )}
                 </div>
@@ -862,9 +1134,9 @@ export function AgentProfilePanel({
                     {nameError}
                   </p>
                 )}
-              </aside>
+              </header>
 
-              {/* Buzz-style Panel Tabs */}
+              {/* 4-Tab Navigation */}
               <section
                 className={styles.work}
                 aria-label={`${agent.name} settings`}
@@ -887,14 +1159,14 @@ export function AgentProfilePanel({
                   </div>
                 )}
 
-                {/* IDENTITY TAB (matches Buzz AgentInstructions + Profile details) */}
-                {tab === 'identity' && (
+                {/* TAB 1: OVERVIEW */}
+                {tab === 'overview' && (
                   <div className={styles.tabPanel}>
                     <div className={styles.sectionBlock}>
                       <Field
                         label="Description"
                         optional
-                        description="Short summary shown on the agent card and profile header."
+                        description="Short summary shown on the agent card and used by Smart mode."
                       >
                         <Input
                           value={draftDescription}
@@ -911,11 +1183,10 @@ export function AgentProfilePanel({
                       <Field
                         label="Instructions"
                         optional
-                        description="System instructions guiding this agent's behavior."
+                        description="System instructions guiding this agent's role and style."
                       >
                         <Textarea
-                          appearance="outlined"
-                          rows={8}
+                          rows={5}
                           value={draftInstructions}
                           disabled={saving}
                           placeholder="Help me plan my week and prioritize tasks."
@@ -949,218 +1220,119 @@ export function AgentProfilePanel({
                               {agent.workingDir || '—'}
                             </code>
                           }
+                          trailing={
+                            agent.workingDir ? (
+                              <IconButton
+                                aria-label="Copy working directory"
+                                title="Copy path"
+                                size="sm"
+                                icon={<CopyIcon size={15} aria-hidden="true" />}
+                                onClick={() =>
+                                  handleCopyText(agent.workingDir!, 'path')
+                                }
+                              />
+                            ) : undefined
+                          }
                         />
-                      </SettingsGroup>
-                    </div>
-
-                    <div className={styles.sectionBlock}>
-                      <InlineHeader title="Latest activity" level={4} />
-                      {agent.recentMessages.length > 0 || primarySession ? (
-                        <button
-                          type="button"
-                          className={styles.activityCard}
-                          onClick={() => {
-                            if (primarySession) {
-                              void handleOpenHistory(primarySession.sessionId);
-                            } else if (agent.recentMessages[0]) {
-                              onOpenChannel(agent.recentMessages[0].channelId);
-                            }
-                          }}
-                        >
-                          <span className={styles.activityPill}>
-                            {agent.recentMessages[0]
-                              ? formatRelativeTime(agent.recentMessages[0].createdAt)
-                              : primarySession
-                                ? sessionLifecycleState(primarySession)
-                                : 'Idle'}
-                          </span>
-                          {agent.recentMessages.length > 0 ? (
-                            agent.recentMessages.slice(0, 2).map((msg) => (
-                              <div key={msg.id} className={styles.activityItem}>
-                                <span className={styles.activityItemMeta}>
-                                  #{msg.channelName}
-                                </span>
-                                <span className={styles.activityItemText}>
-                                  {msg.content}
-                                </span>
-                              </div>
-                            ))
-                          ) : (
-                            <div className={styles.activityItem}>
-                              <span className={styles.activityItemMeta}>
-                                Session {primarySession?.sessionId}
-                              </span>
-                              <span className={styles.activityItemText}>
-                                点击查看 Botmux 会话运行日志与输出历史。
-                              </span>
-                            </div>
-                          )}
-                          <div className={styles.activityFade}>
-                            <span className={styles.activityLabel}>
-                              {primarySession ? 'View session log' : 'Open channel'}
-                            </span>
-                          </div>
-                        </button>
-                      ) : (
-                        <SettingsGroup>
-                          <PreferenceRow
-                            icon={<WrenchIcon size={16} />}
-                            title="Activity log"
-                            subtitle="暂无运行记录"
-                          />
-                        </SettingsGroup>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* CHANNELS TAB */}
-                {tab === 'channels' && (
-                  <div className={styles.tabPanel}>
-                    <div className={styles.sectionBlock}>
-                      <InlineHeader title="Channels" level={4} />
-                      <SettingsGroup>
-                        {unjoinedChannels.length > 0 && (
-                          <div className={styles.addChannelBar}>
-                            <UsersPlusIcon size={16} />
-                            <select
-                              className={styles.nativeSelect}
-                              value={selectedAddChannelId}
-                              onChange={(e) => setSelectedAddChannelId(e.target.value)}
-                              aria-label="Choose channel to add agent"
-                            >
-                              {unjoinedChannels.map((ch) => (
-                                <option key={ch.id} value={ch.id}>
-                                  #{ch.name}
-                                </option>
-                              ))}
-                            </select>
-                            <Button
-                              variant="outline"
-                              size="xs"
-                              loading={busyKey === `add:${selectedAddChannelId}`}
-                              onClick={() => void handleAddToChannel()}
-                            >
-                              <PlusIcon size={13} />
-                              <span>Add</span>
-                            </Button>
-                          </div>
-                        )}
-
-                        {agent.channels.length === 0 ? (
-                          <div className={styles.emptyBlock}>
-                            <HashIcon size={18} />
-                            <span>尚未加入任何频道</span>
-                            <span>
-                              在上方选择频道加入，或在群聊中直接 @{agent.name}
-                            </span>
-                          </div>
-                        ) : (
-                          agent.channels.map((ch) => (
-                            <PreferenceRow
-                              key={ch.channelId}
-                              icon={<HashIcon size={15} />}
-                              title={
-                                <button
-                                  type="button"
-                                  className={styles.channelLink}
-                                  onClick={() => onOpenChannel(ch.channelId)}
-                                >
-                                  <span>{ch.name}</span>
-                                  <ArrowUpRightIcon size={13} />
-                                </button>
-                              }
-                              subtitle={ch.topic || undefined}
-                              trailing={
-                                <div className={styles.rowTrailing}>
-                                  <Switch
-                                    label="自动响应"
-                                    checked={ch.autoReply}
-                                    disabled={busyKey === `autoreply:${ch.channelId}`}
-                                    onCheckedChange={(checked) =>
-                                      void handleToggleAutoReply(ch.channelId, checked)
-                                    }
-                                  />
-                                  <IconButton
-                                    hint="familiar"
-                                    size="xs"
-                                    aria-label={`Remove from #${ch.name}`}
-                                    title="移出频道"
-                                    icon={<TrashIcon size={14} />}
-                                    disabled={busyKey === `remove:${ch.channelId}`}
-                                    onClick={() =>
-                                      void handleRemoveFromChannel(ch.channelId)
-                                    }
-                                  />
-                                </div>
-                              }
-                            />
-                          ))
-                        )}
-                      </SettingsGroup>
-                    </div>
-                  </div>
-                )}
-
-                {/* ACTIVITY / RUNTIME TAB */}
-                {tab === 'activity' && (
-                  <div className={styles.tabPanel}>
-                    <div className={styles.sectionBlock}>
-                      <InlineHeader title="Runtime status" level={4} />
-                      <SettingsGroup>
                         <PreferenceRow
-                          title="Status"
+                          icon={<WrenchIcon size={16} />}
+                          title="Agent ID"
                           subtitle={
-                            agent.status === 'online'
-                              ? 'Connected to local Botmux daemon'
-                              : 'Offline'
+                            <code className={styles.monoCode} title={agent.id}>
+                              {agent.id}
+                            </code>
                           }
                           trailing={
-                            <Badge
-                              tone={agent.status === 'online' ? 'success' : 'neutral'}
-                            >
-                              {agent.status === 'online' ? 'Online' : 'Offline'}
-                            </Badge>
+                            <IconButton
+                              aria-label="Copy agent ID"
+                              title="Copy Agent ID"
+                              size="sm"
+                              icon={<CopyIcon size={15} aria-hidden="true" />}
+                              onClick={() => handleCopyText(agent.id, 'Agent ID')}
+                            />
                           }
                         />
-                        <PreferenceRow
-                          title="Pending approvals"
-                          subtitle={`${agent.pendingAsks.length} waiting`}
-                        />
-                        {primarySession && (
-                          <PreferenceRow
-                            title="Harness / Session log"
-                            subtitle={
-                              <code className={styles.monoCode}>
-                                {primarySession.sessionId}
-                              </code>
-                            }
-                            trailing={
-                              <Button
-                                size="compact"
-                                variant="outline"
-                                onClick={() =>
-                                  void handleOpenHistory(primarySession.sessionId)
-                                }
-                              >
-                                View
-                              </Button>
-                            }
-                          />
-                        )}
                       </SettingsGroup>
                     </div>
+                  </div>
+                )}
+
+                {/* TAB 2: CHANNELS */}
+                {tab === 'channels' && (
+                  <div className={styles.tabPanel}>
+                    <AgentChannelsTab
+                      agentName={agent.name}
+                      currentUserId={currentUserId}
+                      policyData={policyData}
+                      loading={policyLoading}
+                      error={policyError}
+                      savingDefaults={savingPolicy}
+                      savedNotice={policySavedNotice}
+                      agentChannels={agent.channels}
+                      allChannels={allChannels}
+                      onPatchDefaults={handlePatchDefaults}
+                      onAddToChannel={handleAddToChannelById}
+                      onOpenChannel={onOpenChannel}
+                      onSelectChannelPolicy={(chId) => {
+                        setFocusedPolicyChannelId(chId);
+                        setPendingAlwaysConfirm(null);
+                        setView('channel-policy');
+                      }}
+                      onOpenSmartDecisions={() => setView('smart-decisions')}
+                    />
+                  </div>
+                )}
+
+                {/* TAB 3: SCHEDULES */}
+                {tab === 'schedules' && (
+                  <div className={styles.tabPanel}>
+                    <AgentSchedulesTab
+                      agentId={agent.id}
+                      agentName={agent.name}
+                      channels={agent.channels
+                        .filter((c) => c.kind === 'channel')
+                        .map((c) => ({ id: c.channelId, name: c.name }))}
+                      apiBaseUrl={serverHttp}
+                      apiFetch={apiFetch}
+                      refreshSignal={scheduleRefreshSignal}
+                      onSelectChannel={onOpenChannel}
+                      onOpenMessage={onOpenMessage}
+                    />
+                  </div>
+                )}
+
+                {/* TAB 4: ACTIVITY */}
+                {tab === 'activity' && (
+                  <div className={styles.tabPanel}>
+                    {agent.pendingAsks.length > 0 && (
+                      <div className={styles.sectionBlock}>
+                        <InlineHeader
+                          title={`Pending approvals (${agent.pendingAsks.length})`}
+                          level={4}
+                        />
+                        <SettingsGroup>
+                          {agent.pendingAsks.map((ask) => (
+                            <PreferenceRow
+                              key={ask.askId}
+                              title={ask.title || 'Pending confirmation'}
+                              subtitle={ask.prompt || ask.askId}
+                              trailing={<Badge tone="neutral">Waiting</Badge>}
+                            />
+                          ))}
+                        </SettingsGroup>
+                      </div>
+                    )}
 
                     <div className={styles.sectionBlock}>
                       <InlineHeader
-                        title={`Botmux sessions (${agent.sessions.length})`}
+                        title={`Sessions (${agent.sessions.length})`}
                         level={4}
                       />
                       <SettingsGroup>
                         {sortedSessions.length === 0 ? (
                           <div className={styles.emptyBlock}>
                             <TerminalWindowIcon size={18} />
-                            <span>暂无关联的 Botmux Session</span>
+                            <span>No active sessions</span>
                           </div>
                         ) : (
                           sortedSessions.map((s) => {
@@ -1176,7 +1348,7 @@ export function AgentProfilePanel({
                                       {s.channelName
                                         ? `#${s.channelName}`
                                         : s.title || s.sessionId}
-                                      {isCurrentChannel ? ' · 当前频道' : ''}
+                                      {isCurrentChannel ? ' · Current' : ''}
                                     </div>
                                     <div className={styles.monoCode}>{s.sessionId}</div>
                                   </div>
@@ -1210,7 +1382,7 @@ export function AgentProfilePanel({
                                     onClick={() => void handleOpenHistory(s.sessionId)}
                                   >
                                     <ClockIcon size={12} />
-                                    <span>History</span>
+                                    <span>Logs</span>
                                   </Button>
                                   <Button
                                     variant="quiet"
@@ -1242,7 +1414,7 @@ export function AgentProfilePanel({
                                         void handleSessionAction(s.sessionId, 'close')
                                       }
                                     >
-                                      Close
+                                      Stop
                                     </Button>
                                   )}
                                 </div>
@@ -1252,113 +1424,87 @@ export function AgentProfilePanel({
                         )}
                       </SettingsGroup>
                     </div>
-                  </div>
-                )}
 
-                {/* SETTINGS TAB (matches Buzz AgentDetails settingsContent) */}
-                {/* SCHEDULES TAB (Buzz Attention / Timers UX) */}
-                {tab === 'schedules' && (
-                  <div className={styles.tabPanel}>
-                    <AgentSchedulesTab
-                      agentId={agent.id}
-                      agentName={agent.name}
-                      channels={agent.channels
-                        .filter((c) => c.kind === 'channel')
-                        .map((c) => ({ id: c.channelId, name: c.name }))}
-                      apiBaseUrl={serverHttp}
-                      apiFetch={apiFetch}
-                      refreshSignal={scheduleRefreshSignal}
-                      onSelectChannel={onOpenChannel}
-                      onOpenMessage={onOpenMessage}
-                    />
-                  </div>
-                )}
-
-                {tab === 'settings' && (
-                  <div className={styles.tabPanel}>
                     <div className={styles.sectionBlock}>
-                      <InlineHeader title="Agent details" level={4} />
-                      <SettingsGroup>
-                        <PreferenceRow
-                          title="Agent ID"
-                          subtitle={
-                            <code className={styles.monoCode} title={agent.id}>
-                              {agent.id}
-                            </code>
-                          }
-                          trailing={
-                            <IconButton
-                              aria-label={copiedId ? 'Copied' : 'Copy agent ID'}
-                              title={copiedId ? 'Copied' : 'Copy agent ID'}
-                              size="sm"
-                              icon={<CopyIcon size={16} aria-hidden="true" />}
-                              onClick={() => {
-                                setCopyError('');
-                                void Promise.resolve()
-                                  .then(() => writeClipboardText(agent.id))
-                                  .then(() => setCopiedId(true))
-                                  .catch(() =>
-                                    setCopyError('Could not copy the agent ID. Try again.'),
-                                  );
-                              }}
-                            />
-                          }
+                      <div className={styles.activityFilterRow}>
+                        <InlineHeader
+                          title={`Recent messages (${filteredRecentMessages.length})`}
+                          level={4}
                         />
-                        <PreferenceRow
-                          title={agent.archived ? 'Unarchive agent' : 'Archive agent'}
-                          subtitle={
-                            agent.archived
-                              ? 'Archived — hidden from the default list. Unarchive to restore.'
-                              : 'Hides this agent from the default sidebar list without deleting its sessions.'
-                          }
-                          trailing={
-                            <Button
-                              size="compact"
-                              variant={agent.archived ? 'outline' : 'destructive'}
-                              disabled={saving}
+                        {recentMessageChannels.length > 1 && (
+                          <Select
+                            label="Filter by channel"
+                            variant="compact"
+                            size="xs"
+                            align="end"
+                            value={activityChannelFilter}
+                            groups={activityFilterGroups}
+                            onValueChange={setActivityChannelFilter}
+                          />
+                        )}
+                      </div>
+                      <SettingsGroup>
+                        {filteredRecentMessages.length === 0 ? (
+                          <div className={styles.emptyBlock}>
+                            <WrenchIcon size={18} />
+                            <span>No recent messages</span>
+                          </div>
+                        ) : (
+                          filteredRecentMessages.map((msg) => (
+                            <button
+                              key={msg.id}
+                              type="button"
+                              className={styles.messageRowBtn}
                               onClick={() => {
-                                if (agent.archived) {
-                                  void handlePatchAgent({ archived: false });
+                                if (onOpenMessage) {
+                                  onOpenMessage(msg.channelId, msg.id);
                                 } else {
-                                  setArchiveConfirmOpen(true);
+                                  onOpenChannel(msg.channelId);
                                 }
                               }}
                             >
-                              {agent.archived ? 'Unarchive' : 'Archive'}
-                            </Button>
-                          }
-                        />
+                              <div className={styles.messageRowTop}>
+                                <span>#{msg.channelName}</span>
+                                <span>{formatRelativeTime(msg.createdAt)}</span>
+                              </div>
+                              <div className={styles.messageRowContent}>
+                                {msg.content}
+                              </div>
+                            </button>
+                          ))
+                        )}
                       </SettingsGroup>
-                      {copyError && (
-                        <p role="alert" className="mt-2 text-body-sm text-danger">
-                          {copyError}
-                        </p>
-                      )}
                     </div>
                   </div>
                 )}
               </section>
 
-              {/* Sticky Save Footer matching Buzz AgentSaveButton */}
-              {tab === 'identity' && identityDirty && (
+              {/* Sticky Save Footer for Overview */}
+              {tab === 'overview' && identityDirty && (
                 <div className={styles.saveFooter}>
                   <div className={styles.saveFooterInner}>
-                    <Button
-                      size="sm"
-                      variant="subtle"
-                      disabled={saving}
-                      onClick={discardIdentityDrafts}
-                    >
-                      Discard
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="prominent"
-                      loading={saving}
-                      onClick={() => void handleSaveIdentityDrafts()}
-                    >
-                      Save changes
-                    </Button>
+                    <span className={styles.dirtyIndicator}>
+                      <span className={styles.dirtyDot} aria-hidden="true" />
+                      <span>Unsaved changes</span>
+                    </span>
+                    <div className={styles.saveFooterButtons}>
+                      <Button
+                        size="sm"
+                        variant="subtle"
+                        disabled={saving}
+                        onClick={discardIdentityDrafts}
+                      >
+                        Discard
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="prominent"
+                        loading={saving}
+                        onClick={() => void handleSaveIdentityDrafts()}
+                      >
+                        Save changes
+                      </Button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -1412,7 +1558,7 @@ export function AgentProfilePanel({
       {archiveConfirmOpen && (
         <AlertDialog
           title="Archive this agent?"
-          description="归档后该 Agent 会从侧边栏常规列表折叠，不会删除 Botmux 会话，你随时可以取消归档。"
+          description="Archived agents are hidden from the default list without deleting their sessions. You can unarchive at any time."
           pending={saving}
           onClose={() => setArchiveConfirmOpen(false)}
           actions={

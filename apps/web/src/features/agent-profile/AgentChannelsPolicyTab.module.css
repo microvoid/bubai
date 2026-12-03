@@ -1,0 +1,197 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sectionBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.savedChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--text-subtle);
+}
+
+.ownerNotice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--surface-inset, var(--surface-base));
+  color: var(--text-subtle);
+  font-size: 0.75rem;
+}
+
+.errorBox {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-danger, var(--border-standard));
+  background: var(--surface-inset, var(--surface-base));
+  color: var(--text-danger, var(--text-standard));
+  font-size: 0.8125rem;
+}
+
+.inviteRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.inviteSelectWrap {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Clickable iOS-style settings row */
+.navRowBtn {
+  width: 100%;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  display: block;
+  transition: background-color 120ms ease;
+}
+
+.navRowBtn:hover {
+  background: var(--interaction-hover, rgba(128, 128, 128, 0.06));
+}
+
+.rowTrailing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-subtle);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.modeText {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-secondary, var(--text-subtle));
+}
+
+.modeText[data-mode='smart'] {
+  color: #4f46e5;
+}
+
+.modeText[data-mode='always'] {
+  color: #b45309;
+}
+
+@media (prefers-color-scheme: dark) {
+  .modeText[data-mode='smart'] {
+    color: #a5b4fc;
+  }
+  .modeText[data-mode='always'] {
+    color: #fcd34d;
+  }
+}
+
+.expandedField {
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.expandedFieldHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-secondary, var(--text-subtle));
+}
+
+.expandedActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.confirmBanner {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-container);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+  font-size: 0.8125rem;
+  color: var(--text-standard);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.emptyBlock {
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-subtle);
+  font-size: 0.8125rem;
+}
+
+/* Smart Decisions Sub-View */
+.decisionRow {
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.decisionTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.decisionMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: var(--text-subtle);
+}
+
+.decisionChannel {
+  font-weight: 500;
+  color: var(--text-standard);
+}
+
+.decisionReason {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--text-secondary, var(--text-standard));
+  word-break: break-word;
+}

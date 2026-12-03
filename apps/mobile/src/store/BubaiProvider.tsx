@@ -55,9 +55,14 @@ async function clearSavedSession(url: string) {
   const key = tokenKey(url);
   await Promise.all([key, key + '.identity'].map(item => SecureStore.deleteItemAsync(item)));
 }
+export const PRODUCTION_SERVER_URL = 'https://bubai.app';
 export const DEFAULT_SERVER_URL =
   process.env.EXPO_PUBLIC_SERVER_URL ||
-  (Platform.OS === 'android' ? 'http://10.0.2.2:4000' : 'http://127.0.0.1:4000');
+  (!__DEV__
+    ? PRODUCTION_SERVER_URL
+    : Platform.OS === 'android'
+      ? 'http://10.0.2.2:4000'
+      : 'http://127.0.0.1:4000');
 
 interface BubaiContextValue {
   hydrated: boolean;
@@ -176,7 +181,11 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       }
       const savedToken = await SecureStore.getItemAsync(tokenKey(resolvedUrl));
       const localInstance = cached<InstanceInfo>(JSON.stringify(['instance', resolvedUrl]));
-      if (!savedUrl && !savedToken && !localInstance) return;
+      if (!savedUrl && !savedToken && !localInstance) {
+        // In production/TestFlight builds (or when EXPO_PUBLIC_SERVER_URL is explicitly configured),
+        // default straight to the production server so first-time users land directly on login.
+        if (__DEV__ && !process.env.EXPO_PUBLIC_SERVER_URL) return;
+      }
       selectedUrl.current = resolvedUrl;
       setServerUrl(resolvedUrl);
       if (localInstance) setInstance(localInstance);
@@ -440,7 +449,10 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
   const completeMobileLogin = useCallback(
     async (token: string) => {
       if (!serverUrl || serverUrl !== selectedUrl.current) throw new Error('服务器选择已更新');
-      await SecureStore.setItemAsync(tokenKey(serverUrl), token).catch(() => {});
+      await Promise.all([
+        SecureStore.setItemAsync(SERVER_URL_KEY, serverUrl).catch(() => {}),
+        SecureStore.setItemAsync(tokenKey(serverUrl), token).catch(() => {}),
+      ]);
       await hydrateSessionAndOrgs(serverUrl, token);
       await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
     },

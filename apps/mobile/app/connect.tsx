@@ -51,7 +51,7 @@ export default function ConnectScreen() {
   const [inputUrl, setInputUrl] = useState(serverUrl || DEFAULT_SERVER_URL);
   const [invitation, setInvitation] = useState<string | null>(null);
   const [step, setStep] = useState<ConnectStep>(
-    authRequired && !authToken ? 'email' : 'welcome',
+    (authRequired || (!__DEV__ && Boolean(serverUrl))) && !authToken ? 'email' : 'welcome',
   );
   const scanProgress = useRef(new Animated.Value(0)).current;
   const finish = (invite = invitation) => {

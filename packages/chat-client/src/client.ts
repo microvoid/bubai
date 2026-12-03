@@ -1024,6 +1024,16 @@ export class BubaiClient {
     });
   }
 
+  sendBotTurnHeartbeat(
+    messageId: string,
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean; updated: boolean; heartbeat?: boolean }> {
+    return this.requestJson(`/api/bot/messages/${encodeURIComponent(messageId)}/progress`, {
+      method: 'POST', signal,
+      body: JSON.stringify({ heartbeat: true }),
+    });
+  }
+
   createBotAsk(input: {
     askId?: string;
     expiresAt?: number;

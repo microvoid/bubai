@@ -346,8 +346,8 @@ export type ServerWsEvent =
   | { type: 'channel.members.updated'; payload: { channelId: string; members: ChannelMemberRow[]; ownerId?: string } }
   | { type: 'pong'; payload: { ts: number } }
   | { type: 'botmux.event'; payload: { eventName: string; data: unknown } }
-  | { type: 'schedule.updated'; payload: AgentSchedule }
-  | { type: 'schedule.deleted'; payload: { id: string; channelId: string } };
+  | { type: 'schedule.updated'; payload: { schedule: AgentSchedule } }
+  | { type: 'schedule.deleted'; payload: { scheduleId: string; channelId: string; botId?: string } };
 
 export type AgentScheduleKind = 'interval' | 'cron' | 'once';
 

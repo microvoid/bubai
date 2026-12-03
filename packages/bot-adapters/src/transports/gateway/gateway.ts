@@ -24,6 +24,35 @@ export function isRetryable(status?: number): boolean {
   return status === undefined || status === 408 || status === 429 || status >= 500;
 }
 
+export function startTurnHeartbeat(
+  intervalMs: number,
+  signal: AbortSignal,
+  onTick: () => Promise<void>,
+): () => void {
+  if (!Number.isFinite(intervalMs) || intervalMs <= 0 || signal.aborted) {
+    return () => {};
+  }
+  let inFlight = false;
+  const timer = setInterval(() => {
+    if (signal.aborted || inFlight) return;
+    inFlight = true;
+    void onTick()
+      .catch(() => {
+        /* Best-effort keepalive; next tick or progress update will retry. */
+      })
+      .finally(() => {
+        inFlight = false;
+      });
+  }, intervalMs);
+  timer.unref?.();
+  const stop = () => {
+    clearInterval(timer);
+    signal.removeEventListener('abort', stop);
+  };
+  signal.addEventListener('abort', stop, { once: true });
+  return stop;
+}
+
 export function formatErrorWithCause(err: unknown): string {
   const parts: string[] = [];
   const seen = new Set<unknown>();
@@ -139,6 +168,7 @@ export async function startRuntimeBridge(
       let { turn } = loaded;
       if (turn.stage !== 'deliver') {
         let lastProgress: AgentProgressSnapshot | undefined;
+        let lastBeatAt = Date.now();
         const execute = (files?: TurnFiles) => provider.executeTurn({
           files, sdk, signal: turnSignal,
           initial: turn,
@@ -148,6 +178,7 @@ export async function startRuntimeBridge(
             try {
               await sdk.sendBotProgress(messageId, snapshot, AbortSignal.any([turnSignal, AbortSignal.timeout(5000)]));
               lastProgress = snapshot;
+              lastBeatAt = Date.now();
             } catch {
               /* Retry on the next snapshot. */
             }
@@ -155,6 +186,15 @@ export async function startRuntimeBridge(
         });
         const event = loaded.event;
         const turnSignal = turnAbortSignal(signal, turn.stage === 'dispatch' || turn.stage === 'poll' ? undefined : turn.deadline);
+        const heartbeatIntervalMs = options.turnHeartbeatIntervalMs ?? 60_000;
+        const stopHeartbeat = startTurnHeartbeat(heartbeatIntervalMs, turnSignal, async () => {
+          if (Date.now() - lastBeatAt < heartbeatIntervalMs * 0.8) return;
+          await sdk.sendBotTurnHeartbeat(
+            messageId,
+            AbortSignal.any([turnSignal, AbortSignal.timeout(5000)]),
+          );
+          lastBeatAt = Date.now();
+        });
         const runLocal = () => withTurnFiles(event!, sdk, turnSignal, async files => {
           const result = await execute(files);
           if (result.status === 'completed' && files.artifacts.length) {
@@ -166,24 +206,29 @@ export async function startRuntimeBridge(
         const local = event && (turn.stage === 'direct' || turn.stage === 'pi');
         const limiter = provider.limiterFor?.(turn, event) ?? options.limiter;
         // Preserve arrival order even when an earlier turn has a slow attachment download.
-        const pending = local ? limiter!.run(key, turnSignal, runLocal) : execute();
-        const completion = await pending.catch((err: unknown) => {
-          const status = turnSignal.reason?.name === 'TimeoutError' ? 'timeout' as const : 'failed' as const;
-          const content = formatErrorWithCause(err);
-          if (!signal.aborted) {
-            console.error(
-              JSON.stringify({
-                ts: new Date().toISOString(),
-                event: 'bridge.turn_failed',
-                agentId: turn.agentId,
-                messageId,
-                status,
-                error: content,
-              }),
-            );
-          }
-          return { status, content };
-        });
+        let completion;
+        try {
+          const pending = local ? limiter!.run(key, turnSignal, runLocal) : execute();
+          completion = await pending.catch((err: unknown) => {
+            const status = turnSignal.reason?.name === 'TimeoutError' ? 'timeout' as const : 'failed' as const;
+            const content = formatErrorWithCause(err);
+            if (!signal.aborted) {
+              console.error(
+                JSON.stringify({
+                  ts: new Date().toISOString(),
+                  event: 'bridge.turn_failed',
+                  agentId: turn.agentId,
+                  messageId,
+                  status,
+                  error: content,
+                }),
+              );
+            }
+            return { status, content };
+          });
+        } finally {
+          stopHeartbeat();
+        }
         signal.throwIfAborted();
         turn = { ...turn, stage: 'deliver', completion };
         journal.save(turn);

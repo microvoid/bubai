@@ -23,6 +23,8 @@ export type GatewayOptions = {
   autoReply?: boolean;
   onDisconnect?: (agentIds: string[]) => void;
   onReady?: (info: { agentIds: string[]; connectionId: string }) => void;
+  /** Interval (ms) for turn liveness heartbeat while executing a turn. Default 60_000. Set 0 to disable. */
+  turnHeartbeatIntervalMs?: number;
 };
 
 export interface TurnContext {

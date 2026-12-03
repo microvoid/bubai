@@ -143,12 +143,22 @@ export class AppConfigService {
     return 'follow_source';
   }
 
+  /** Idle timeout (ms) without progress/heartbeat before settling a running turn as timed out. */
   get botTurnTimeoutMs(): number {
     const configured = this.env.BUBAI_BOT_TURN_TIMEOUT_MS;
     if (configured && Number.isSafeInteger(configured) && configured > 0) {
       return configured;
     }
     return 15 * 60_000;
+  }
+
+  /** Hard total duration cap (ms) for a single bot turn. 0 disables the total duration cap. */
+  get botTurnMaxDurationMs(): number {
+    const configured = this.env.BUBAI_BOT_TURN_MAX_DURATION_MS;
+    if (configured !== undefined && Number.isSafeInteger(configured) && configured >= 0) {
+      return configured;
+    }
+    return 12 * 60 * 60_000;
   }
 
   get maxAgentMentionHopsRaw(): string | undefined {

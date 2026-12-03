@@ -13,6 +13,7 @@ import { TurnReactionsService } from './turn-reactions.service.js';
 export interface ActiveWorkingTurnRecord extends AsyncAgentTurnContext {
   turnId: string;
   channelId: string;
+  lastActivityAt?: number;
 }
 
 @Injectable()
@@ -52,6 +53,13 @@ export class TurnStateService {
   ): Promise<ActiveWorkingTurnRecord | undefined> {
     const active = this.activeWorkingTurns.get(turnId);
     if (active) return active;
+    return this.loadPersistedAsyncTurn(turnId, includeSettled);
+  }
+
+  async loadPersistedAsyncTurn(
+    turnId: string,
+    includeSettled = false,
+  ): Promise<ActiveWorkingTurnRecord | undefined> {
     const saved = await this.prisma.asyncAgentTurn.findFirst({
       where: {
         id: turnId,
@@ -124,9 +132,38 @@ export class TurnStateService {
     }
   }
 
+  async touchActiveTurn(turn: ActiveWorkingTurnRecord): Promise<void> {
+    turn.lastActivityAt = Date.now();
+    // Progress and heartbeat requests can land on another worker. Persist only
+    // the activity timestamp, without overwriting newer context/progress fields.
+    await this.prisma.$executeRaw(Prisma.sql`
+      UPDATE async_agent_turns
+      SET context = jsonb_set(context, '{lastActivityAt}', to_jsonb(GREATEST(
+        COALESCE((context->>'lastActivityAt')::bigint, 0), ${turn.lastActivityAt}::bigint
+      )))
+      WHERE id = ${turn.turnId}::uuid AND settled_silently = false
+    `);
+  }
+
+  async touchRunningTurn(messageId: string): Promise<boolean> {
+    const res = await this.prisma.message.updateMany({
+      where: {
+        id: messageId,
+        deletedAt: null,
+        card: { path: ['status'], equals: 'running' },
+      },
+      data: {
+        updatedAt: new Date(),
+      },
+    });
+    return res.count > 0;
+  }
+
   async applyActiveTurnProgress(turn: ActiveWorkingTurnRecord, rawProgress: unknown) {
     const normalized = normalizeProgressSnapshot(rawProgress);
     if (!normalized) return null;
+    await this.touchActiveTurn(turn);
+    if (progressSnapshotEquals(turn.progress, normalized)) return null;
     turn.progress = normalized;
     turn.phase = 'working';
     const payload = this.toPublicWorkingTurn(turn);
@@ -138,7 +175,10 @@ export class TurnStateService {
     if (!row.card || row.card.status !== 'running') return null;
     const normalized = normalizeProgressSnapshot(rawProgress);
     if (!normalized) return null;
-    if (progressSnapshotEquals(row.card.progress, normalized)) return null;
+    if (progressSnapshotEquals(row.card.progress, normalized)) {
+      await this.touchRunningTurn(row.id);
+      return null;
+    }
 
     const updatedRows = await this.prisma.message.updateManyAndReturn({
       where: {
@@ -151,6 +191,7 @@ export class TurnStateService {
           ...row.card,
           progress: normalized,
         } as unknown as Prisma.InputJsonValue,
+        updatedAt: new Date(),
       },
     });
     const updated = updatedRows[0] as unknown as MessageRow | undefined;

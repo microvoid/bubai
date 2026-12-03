@@ -102,6 +102,7 @@ export class AgentSchedulesController {
     if (!canAccess) throw new ForbiddenException('Not authorized to manage this schedule');
     const schedule = await this.schedules.updateSchedule(id, existing.channelId, {
       ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+      ...(body.threadId !== undefined ? { threadId: typeof body.threadId === 'string' ? body.threadId : null } : {}),
       ...(body.title !== undefined ? { title: typeof body.title === 'string' ? body.title : null } : {}),
       ...(typeof body.prompt === 'string' ? { prompt: body.prompt } : {}),
       ...(typeof body.scheduleKind === 'string' ? { scheduleKind: body.scheduleKind as ScheduleKind } : {}),

@@ -65,6 +65,19 @@ function getZonedDateParts(date: Date, timeZone: string) {
 
 @Injectable()
 export class ScheduleSpecPolicy {
+  static resolveMaxRuns(scheduleKind: string, maxRuns: number | null | undefined): number | null {
+    if (maxRuns !== undefined && maxRuns !== null && (!Number.isInteger(maxRuns) || maxRuns < 1)) {
+      throw new Error('maxRuns must be a positive integer');
+    }
+    if (scheduleKind === 'once') {
+      if (maxRuns !== undefined && maxRuns !== null && maxRuns > 1) {
+        throw new Error('One-shot schedules cannot have maxRuns > 1');
+      }
+      return 1;
+    }
+    return maxRuns ?? null;
+  }
+
   static parseRunAtInput(raw: string | Date, timeZone: string): Date {
     if (raw instanceof Date) {
       if (!Number.isFinite(raw.getTime())) {
@@ -156,11 +169,20 @@ export class ScheduleSpecPolicy {
     const rawTz = input.timezone ?? input.timeZone;
     const timezone = CronSchedulePolicy.assertValidTimeZone(rawTz?.trim() || options.defaultTimeZone);
 
-    const hasInterval = input.intervalSec !== undefined && input.intervalSec !== null;
+    const explicitKind = input.scheduleKind ?? input.kind;
+    if (explicitKind !== undefined && explicitKind !== 'interval' && explicitKind !== 'cron' && explicitKind !== 'once') {
+      throw new Error(`Invalid scheduleKind: "${String(explicitKind)}"`);
+    }
+
     const hasCron = typeof input.cronExpr === 'string' && input.cronExpr.trim().length > 0;
     const hasRunAt = input.runAt !== undefined && input.runAt !== null && String(input.runAt).trim().length > 0;
     const hasDelay = input.delaySec !== undefined && input.delaySec !== null;
     const hasOnce = hasRunAt || hasDelay;
+    // Stored cron/once rows persist intervalSec=0; allow clients echoing intervalSec=0 when explicitKind is cron/once.
+    const ignoreZeroInterval =
+      input.intervalSec === 0 && (explicitKind === 'cron' || explicitKind === 'once');
+    const hasInterval =
+      input.intervalSec !== undefined && input.intervalSec !== null && !ignoreZeroInterval;
 
     const modeCount = Number(hasInterval) + Number(hasCron) + Number(hasOnce);
     if (modeCount === 0) {
@@ -174,21 +196,11 @@ export class ScheduleSpecPolicy {
     }
 
     const inferredKind: ScheduleKind = hasCron ? 'cron' : hasOnce ? 'once' : 'interval';
-    const explicitKind = input.scheduleKind ?? input.kind;
-    if (explicitKind !== undefined) {
-      if (explicitKind !== 'interval' && explicitKind !== 'cron' && explicitKind !== 'once') {
-        throw new Error(`Invalid scheduleKind: "${String(explicitKind)}"`);
-      }
-      if (explicitKind !== inferredKind) {
-        throw new Error(`scheduleKind "${explicitKind}" does not match supplied schedule fields ("${inferredKind}")`);
-      }
+    if (explicitKind !== undefined && explicitKind !== inferredKind) {
+      throw new Error(`scheduleKind "${explicitKind}" does not match supplied schedule fields ("${inferredKind}")`);
     }
 
-    if (input.maxRuns !== undefined && input.maxRuns !== null) {
-      if (!Number.isInteger(input.maxRuns) || input.maxRuns < 1) {
-        throw new Error('maxRuns must be a positive integer');
-      }
-    }
+    const maxRuns = ScheduleSpecPolicy.resolveMaxRuns(inferredKind, input.maxRuns);
 
     if (inferredKind === 'interval') {
       const intervalSec = Math.floor(Number(input.intervalSec));
@@ -202,7 +214,7 @@ export class ScheduleSpecPolicy {
         timezone,
         runAt: null,
         nextRunAt: new Date(now.getTime() + intervalSec * 1000),
-        maxRuns: input.maxRuns ?? null,
+        maxRuns,
       };
     }
 
@@ -217,12 +229,8 @@ export class ScheduleSpecPolicy {
         timezone,
         runAt: null,
         nextRunAt,
-        maxRuns: input.maxRuns ?? null,
+        maxRuns,
       };
-    }
-
-    if (input.maxRuns !== undefined && input.maxRuns !== null && input.maxRuns > 1) {
-      throw new Error('One-shot schedules cannot have maxRuns > 1');
     }
 
     let runAt: Date;
@@ -246,7 +254,7 @@ export class ScheduleSpecPolicy {
       timezone,
       runAt,
       nextRunAt: runAt,
-      maxRuns: 1,
+      maxRuns,
     };
   }
 
@@ -262,14 +270,12 @@ export class ScheduleSpecPolicy {
     return new Date(fromDate.getTime() + intervalSec * 1000);
   }
 
-  static formatSchedulePromptHeader(spec: StoredScheduleSpec, runCount: number): string {
-    if (spec.scheduleKind === 'once') {
-      const when = spec.runAt ? spec.runAt.toISOString() : new Date().toISOString();
-      return `[一次性定时提醒 · ${when}${spec.timezone ? ` (${spec.timezone})` : ''}]`;
-    }
-    if (spec.scheduleKind === 'cron') {
-      return `[定时任务 #${runCount} · cron "${spec.cronExpr}" (${spec.timezone || 'Asia/Shanghai'})]`;
-    }
-    return `[定时任务 #${runCount} · 每 ${spec.intervalSec}s]`;
+  static formatSchedulePromptHeader(spec: StoredScheduleSpec, runCount: number, title?: string | null): string {
+    const label = spec.scheduleKind === 'once'
+      ? `一次性提醒${spec.runAt ? ` ${spec.runAt.toISOString()}` : ''} (${spec.timezone || 'Asia/Shanghai'})`
+      : spec.scheduleKind === 'cron'
+        ? `cron "${spec.cronExpr}" (${spec.timezone || 'Asia/Shanghai'})`
+        : `每 ${spec.intervalSec}s`;
+    return `[定时任务 #${runCount} · ${label}${title ? ` · ${title}` : ''}]`;
   }
 }

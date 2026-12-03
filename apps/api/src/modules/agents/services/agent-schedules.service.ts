@@ -11,8 +11,8 @@ import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
-import { CronSchedulePolicy } from '../policies/cron-schedule.policy.js';
-import { ScheduleSpecPolicy } from '../policies/schedule-spec.policy.js';
+import { AgentScheduleMapper } from '../mappers/agent-schedule.mapper.js';
+import { ScheduleSpecPolicy, type ScheduleKind, type ScheduleSpecInput } from '../policies/schedule-spec.policy.js';
 import { AgentScheduleRunnerService } from './agent-schedule-runner.service.js';
 
 export type AgentScheduleRow = NonNullable<
@@ -23,7 +23,7 @@ export type AgentScheduleRunRow = NonNullable<
   Awaited<ReturnType<ChatPrismaClient['agentScheduleRun']['findUnique']>>
 >;
 
-export type ScheduleKind = 'interval' | 'cron' | 'once';
+export type { ScheduleKind } from '../policies/schedule-spec.policy.js';
 
 export interface CreateAgentScheduleInput {
   channelId: string;
@@ -47,6 +47,7 @@ export interface CreateAgentScheduleInput {
 
 export interface UpdateAgentScheduleInput {
   enabled?: boolean;
+  threadId?: string | null;
   title?: string | null;
   prompt?: string;
   scheduleKind?: ScheduleKind;
@@ -85,32 +86,7 @@ export class AgentSchedulesService {
   ) {}
 
   formatSchedule(row: AgentScheduleRow) {
-    return {
-      id: row.id,
-      channelId: row.channelId,
-      threadId: row.threadId ?? null,
-      botId: row.botId,
-      createdByUserId: row.createdByUserId ?? null,
-      title: row.title ?? null,
-      prompt: row.prompt,
-      scheduleKind: (row.scheduleKind || 'interval') as ScheduleKind,
-      intervalSec: row.intervalSec,
-      cronExpr: row.cronExpr ?? null,
-      timezone: row.timezone || this.config.defaultScheduleTimeZone,
-      runAt: row.runAt?.toISOString() ?? null,
-      expiresAt: row.expiresAt?.toISOString() ?? null,
-      silent: row.silent,
-      enabled: row.enabled,
-      nextRunAt: row.nextRunAt?.toISOString() ?? null,
-      lastRunAt: row.lastRunAt?.toISOString() ?? null,
-      lastRunStatus: row.lastRunStatus ?? null,
-      lastTurnId: row.lastTurnId ?? null,
-      consecutiveFailures: row.consecutiveFailures,
-      runCount: row.runCount,
-      maxRuns: row.maxRuns ?? null,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    };
+    return AgentScheduleMapper.format(row, this.config.defaultScheduleTimeZone);
   }
 
   formatRun(row: AgentScheduleRunRow) {
@@ -126,77 +102,15 @@ export class AgentSchedulesService {
     };
   }
 
-  private resolveScheduleTiming(params: {
-    scheduleKind: ScheduleKind;
-    intervalSec?: number | null;
-    cronExpr?: string | null;
-    timezone?: string | null;
-    runAt?: string | Date | null;
-    delaySec?: number | null;
-    now?: Date;
-  }): {
-    scheduleKind: ScheduleKind;
-    intervalSec: number;
-    cronExpr: string | null;
-    timezone: string;
-    runAt: Date | null;
-    nextRunAt: Date;
-  } {
-    const now = params.now ?? new Date();
-    const minSec = this.config.scheduleMinIntervalSec;
-    let tz: string;
+  private resolveScheduleSpec(input: ScheduleSpecInput) {
     try {
-      tz = CronSchedulePolicy.assertValidTimeZone(params.timezone?.trim() || this.config.defaultScheduleTimeZone);
+      return ScheduleSpecPolicy.resolveScheduleSpec(input, {
+        minIntervalSec: this.config.scheduleMinIntervalSec,
+        defaultTimeZone: this.config.defaultScheduleTimeZone,
+      });
     } catch (err) {
-      throw new BadRequestException(err instanceof Error ? err.message : 'Invalid timezone');
+      throw new BadRequestException(err instanceof Error ? err.message : 'Invalid schedule');
     }
-
-    if (params.scheduleKind === 'cron') {
-      const expr = params.cronExpr?.trim();
-      if (!expr) throw new BadRequestException('cronExpr is required for cron schedules');
-      try {
-        CronSchedulePolicy.parseCronExpression(expr);
-        const next = CronSchedulePolicy.nextCronDate(expr, tz, now);
-        return { scheduleKind: 'cron', intervalSec: 0, cronExpr: expr, timezone: tz, runAt: null, nextRunAt: next };
-      } catch (err) {
-        throw new BadRequestException(err instanceof Error ? err.message : 'Invalid cron expression');
-      }
-    }
-
-    if (params.scheduleKind === 'once') {
-      let target: Date;
-      if (params.delaySec !== undefined && params.delaySec !== null) {
-        const delaySec = Math.floor(Number(params.delaySec));
-        if (!Number.isFinite(delaySec) || delaySec < minSec) {
-          throw new BadRequestException(`delaySec must be at least ${minSec}`);
-        }
-        target = new Date(now.getTime() + delaySec * 1000);
-      } else {
-        if (!params.runAt) throw new BadRequestException('runAt or delaySec is required for once schedules');
-        try {
-          target = ScheduleSpecPolicy.parseRunAtInput(params.runAt, tz);
-        } catch (err) {
-          throw new BadRequestException(err instanceof Error ? err.message : 'Invalid runAt');
-        }
-        if (target.getTime() <= now.getTime()) {
-          throw new BadRequestException('runAt must be in the future');
-        }
-      }
-      return { scheduleKind: 'once', intervalSec: 0, cronExpr: null, timezone: tz, runAt: target, nextRunAt: target };
-    }
-
-    const sec = Math.floor(Number(params.intervalSec));
-    if (!Number.isFinite(sec) || sec < minSec) {
-      throw new BadRequestException(`intervalSec must be at least ${minSec}`);
-    }
-    return {
-      scheduleKind: 'interval',
-      intervalSec: sec,
-      cronExpr: null,
-      timezone: tz,
-      runAt: null,
-      nextRunAt: new Date(now.getTime() + sec * 1000),
-    };
   }
 
   private async emitScheduleEvent(type: 'schedule.updated' | 'schedule.deleted', channelId: string, payload: unknown) {
@@ -208,39 +122,13 @@ export class AgentSchedulesService {
   async createSchedule(input: CreateAgentScheduleInput) {
     const prompt = input.prompt?.trim();
     if (!prompt) throw new BadRequestException('prompt is required');
-    const hasInterval = input.intervalSec !== undefined && input.intervalSec !== null;
-    const hasCron = typeof input.cronExpr === 'string' && input.cronExpr.trim().length > 0;
-    const hasRunAt = input.runAt !== undefined && input.runAt !== null && String(input.runAt).trim().length > 0;
-    const hasDelay = input.delaySec !== undefined && input.delaySec !== null;
-    const hasOnce = hasRunAt || hasDelay;
-    const modeCount = Number(hasInterval) + Number(hasCron) + Number(hasOnce);
-    if (modeCount > 1) {
-      throw new BadRequestException('Specify only one schedule mode: intervalSec, cronExpr, or runAt/delaySec');
-    }
-    if (hasRunAt && hasDelay) {
-      throw new BadRequestException('Specify either runAt or delaySec, not both');
-    }
-
-    const explicitKind = input.scheduleKind ?? input.kind;
-    const inferredKind: ScheduleKind = explicitKind
-      ?? (hasCron ? 'cron' : hasOnce ? 'once' : 'interval');
-    if (inferredKind !== 'interval' && inferredKind !== 'cron' && inferredKind !== 'once') {
-      throw new BadRequestException('scheduleKind must be interval, cron, or once');
-    }
     const expiresAt = parseOptionalDate(input.expiresAt, 'expiresAt') ?? null;
-    const timing = this.resolveScheduleTiming({
-      scheduleKind: inferredKind,
-      intervalSec: input.intervalSec,
-      cronExpr: input.cronExpr,
-      timezone: input.timezone ?? input.timeZone,
-      runAt: input.runAt,
-      delaySec: input.delaySec,
-    });
-    if (input.maxRuns !== undefined && input.maxRuns !== null && (!Number.isInteger(input.maxRuns) || input.maxRuns < 1)) {
-      throw new BadRequestException('maxRuns must be a positive integer');
+    if (expiresAt && expiresAt.getTime() <= Date.now()) {
+      throw new BadRequestException('expiresAt must be in the future');
     }
-    if (timing.scheduleKind === 'once' && input.maxRuns !== undefined && input.maxRuns !== null && input.maxRuns > 1) {
-      throw new BadRequestException('One-shot schedules cannot have maxRuns > 1');
+    const timing = this.resolveScheduleSpec(input);
+    if (expiresAt && timing.nextRunAt.getTime() > expiresAt.getTime()) {
+      throw new BadRequestException('First scheduled run is after expiresAt');
     }
 
     const channelRow = await this.prisma.channel.findUnique({ where: { id: input.channelId } });
@@ -273,7 +161,7 @@ export class AgentSchedulesService {
         silent: Boolean(input.silent),
         enabled: true,
         nextRunAt: timing.nextRunAt,
-        maxRuns: timing.scheduleKind === 'once' ? 1 : (input.maxRuns ?? null),
+        maxRuns: timing.maxRuns,
       },
     });
     const formatted = this.formatSchedule(created);
@@ -320,6 +208,7 @@ export class AgentSchedulesService {
     if (!existing) throw new NotFoundException('Schedule not found');
 
     const updates: Prisma.AgentScheduleUpdateInput = { updatedAt: new Date() };
+    if (patch.threadId !== undefined) updates.threadId = patch.threadId?.trim() || null;
     if (patch.title !== undefined) updates.title = patch.title?.trim() || null;
     if (patch.prompt !== undefined) {
       const trimmed = patch.prompt.trim();
@@ -329,7 +218,6 @@ export class AgentSchedulesService {
     const expiresAt = parseOptionalDate(patch.expiresAt, 'expiresAt');
     if (expiresAt !== undefined) updates.expiresAt = expiresAt;
     if (patch.silent !== undefined) updates.silent = Boolean(patch.silent);
-    if (patch.maxRuns !== undefined) updates.maxRuns = patch.maxRuns;
 
     const explicitKind = patch.scheduleKind ?? patch.kind;
     const patchTz = patch.timezone ?? patch.timeZone;
@@ -350,6 +238,17 @@ export class AgentSchedulesService {
             : undefined);
     const nextKind = (inferredPatchKind ?? existing.scheduleKind ?? 'interval') as ScheduleKind;
     const nextEnabled = patch.enabled ?? existing.enabled;
+    const effectiveExpiresAt = expiresAt !== undefined ? expiresAt : existing.expiresAt;
+    if (nextEnabled && effectiveExpiresAt && effectiveExpiresAt.getTime() <= Date.now()) {
+      throw new BadRequestException('Cannot enable an expired schedule');
+    }
+    if (patch.maxRuns !== undefined) {
+      try {
+        updates.maxRuns = ScheduleSpecPolicy.resolveMaxRuns(nextKind, patch.maxRuns);
+      } catch (err) {
+        throw new BadRequestException(err instanceof Error ? err.message : 'Invalid maxRuns');
+      }
+    }
 
     if (timingChanged || patch.enabled === true) {
       const targetRunAt = patch.runAt !== undefined
@@ -357,22 +256,25 @@ export class AgentSchedulesService {
         : nextKind === 'once'
           ? (existing.runAt ?? existing.nextRunAt)
           : null;
-      const timing = this.resolveScheduleTiming({
+      const timing = this.resolveScheduleSpec({
         scheduleKind: nextKind,
-        intervalSec: patch.intervalSec !== undefined ? patch.intervalSec : existing.intervalSec,
-        cronExpr: patch.cronExpr !== undefined ? patch.cronExpr : existing.cronExpr,
         timezone: patchTz ?? existing.timezone,
-        runAt: targetRunAt,
-        delaySec: patch.delaySec,
+        maxRuns: patch.maxRuns !== undefined ? patch.maxRuns : nextKind === 'once' ? 1 : existing.maxRuns,
+        // Stored rows retain empty fields for inactive modes; only resolve the selected mode.
+        ...(nextKind === 'interval'
+          ? { intervalSec: patch.intervalSec !== undefined ? patch.intervalSec : existing.intervalSec }
+          : nextKind === 'cron'
+            ? { cronExpr: patch.cronExpr !== undefined ? patch.cronExpr : existing.cronExpr }
+            : patch.delaySec !== undefined && patch.delaySec !== null
+              ? { delaySec: patch.delaySec, runAt: patch.runAt }
+              : { runAt: targetRunAt }),
       });
       updates.scheduleKind = timing.scheduleKind;
       updates.intervalSec = timing.intervalSec;
       updates.cronExpr = timing.cronExpr;
       updates.timezone = timing.timezone;
       updates.runAt = timing.runAt;
-      if (timing.scheduleKind === 'once') {
-        updates.maxRuns = 1;
-      }
+      updates.maxRuns = timing.maxRuns;
       if (nextEnabled) updates.nextRunAt = timing.nextRunAt;
     }
 
@@ -414,7 +316,8 @@ export class AgentSchedulesService {
 
   async pollDueSchedules(): Promise<void> {
     const due = await this.prisma.agentSchedule.findMany({
-      where: { enabled: true, nextRunAt: { lte: new Date() } },
+      where: { enabled: true, nextRunAt: { lte: new Date() }, runs: { none: { status: 'running' } } },
+      orderBy: { nextRunAt: 'asc' },
       take: 10,
     });
     for (const schedule of due) {

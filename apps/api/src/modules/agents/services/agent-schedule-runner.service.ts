@@ -1,25 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type AsyncAgentTurnContext, type ChatPrismaClient } from '@buzz-botmux/db';
 import type { BuzzTurnContext } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
+import { BOTMUX_TRIGGER_SUMMARY_PREFIX } from '../../../common/constants/patterns.js';
 import type { MessageRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { MessageMapper } from '../../messages/mappers/message.mapper.js';
 import { AgentDispatcherService } from '../adapters/agent-dispatcher.service.js';
-import { CronSchedulePolicy } from '../policies/cron-schedule.policy.js';
+import type { AgentScheduleRow } from '../mappers/agent-schedule.mapper.js';
+import { ScheduleSpecPolicy } from '../policies/schedule-spec.policy.js';
 import { TurnSettlementService } from './turn-settlement.service.js';
 import { TurnStateService } from './turn-state.service.js';
 
-type AgentScheduleRow = NonNullable<
-  Awaited<ReturnType<ChatPrismaClient['agentSchedule']['findUnique']>>
->;
-
-const CONSECUTIVE_FAILURE_LIMIT = 3;
+const OFFLINE_RETRY_MS = 30_000;
 
 @Injectable()
 export class AgentScheduleRunnerService {
+  private readonly logger = new Logger(AgentScheduleRunnerService.name);
+
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
@@ -32,18 +32,64 @@ export class AgentScheduleRunnerService {
 
   private computeNextAfterRun(schedule: AgentScheduleRow, now: Date): Date | null {
     if (schedule.scheduleKind === 'once') return null;
-    if (schedule.scheduleKind === 'cron' && schedule.cronExpr) {
-      const next = CronSchedulePolicy.nextCronDate(
-        schedule.cronExpr,
-        schedule.timezone || this.config.defaultScheduleTimeZone,
-        now,
-      );
-      if (schedule.expiresAt && next.getTime() > schedule.expiresAt.getTime()) return null;
-      return next;
+    const next = ScheduleSpecPolicy.computeNextRunAt(schedule, now);
+    return next && (!schedule.expiresAt || next <= schedule.expiresAt) ? next : null;
+  }
+
+  private claimWhere(schedule: AgentScheduleRow, claimDue: boolean, now: Date): Prisma.AgentScheduleWhereInput {
+    return {
+      id: schedule.id,
+      // Reject stale manual requests as well as competing scheduler workers.
+      updatedAt: schedule.updatedAt,
+      runCount: schedule.runCount,
+      lastTurnId: schedule.lastTurnId,
+      runs: { none: { status: 'running' } },
+      ...(claimDue ? { enabled: true, nextRunAt: { lte: now } } : {}),
+    };
+  }
+
+  private async emitUpdated(
+    row: AgentScheduleRow,
+    emit: (row: AgentScheduleRow) => Promise<void>,
+  ): Promise<void> {
+    try {
+      await emit(row);
+    } catch (error) {
+      this.logger.warn(`Failed to broadcast schedule ${row.id}: ${String(error)}`);
     }
-    const next = new Date(now.getTime() + Math.max(1, schedule.intervalSec) * 1000);
-    if (schedule.expiresAt && next.getTime() > schedule.expiresAt.getTime()) return null;
-    return next;
+  }
+
+  private async skipUnavailable(
+    schedule: AgentScheduleRow,
+    claimDue: boolean,
+    now: Date,
+    reason: string,
+    terminalStatus: 'expired' | 'skipped' | null,
+    emit: (row: AgentScheduleRow) => Promise<void>,
+  ): Promise<{ status: string; runId?: string }> {
+    const retryAt = new Date(Math.min(now.getTime() + OFFLINE_RETRY_MS, schedule.expiresAt?.getTime() ?? Infinity));
+    const coalesceOfflineRetry = terminalStatus === null && claimDue && schedule.lastRunStatus === 'skipped';
+    const result = await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.agentSchedule.updateManyAndReturn({
+        where: this.claimWhere(schedule, claimDue, now),
+        data: {
+          lastRunStatus: terminalStatus ?? 'skipped',
+          ...(terminalStatus ? { enabled: false, nextRunAt: null } : claimDue ? { nextRunAt: retryAt } : {}),
+          updatedAt: now,
+        },
+      });
+      if (!rows[0]) return null;
+      if (coalesceOfflineRetry) {
+        return { schedule: rows[0], run: null };
+      }
+      const run = await tx.agentScheduleRun.create({
+        data: { scheduleId: schedule.id, status: 'skipped', error: reason, startedAt: now, finishedAt: now },
+      });
+      return { schedule: rows[0], run };
+    });
+    if (!result) return { status: 'skipped' };
+    await this.emitUpdated(result.schedule, emit);
+    return { status: terminalStatus ?? 'skipped', ...(result.run ? { runId: result.run.id } : {}) };
   }
 
   async runSchedule(
@@ -52,75 +98,19 @@ export class AgentScheduleRunnerService {
     emitUpdated: (row: AgentScheduleRow) => Promise<void>,
   ): Promise<{ status: string; turnId?: string; runId?: string }> {
     const now = new Date();
-    if (claimDue && schedule.expiresAt && now.getTime() > schedule.expiresAt.getTime()) {
-      const expired = await this.prisma.agentSchedule.update({
-        where: { id: schedule.id },
-        data: { enabled: false, nextRunAt: null, lastRunStatus: 'expired', updatedAt: now },
-      });
-      await emitUpdated(expired);
-      return { status: 'expired' };
-    }
-
-    const nextRunCount = schedule.runCount + 1;
-    const hitMaxRuns = (schedule.maxRuns !== null && nextRunCount >= schedule.maxRuns) || schedule.scheduleKind === 'once';
-    const nextRunAt = hitMaxRuns ? null : this.computeNextAfterRun(schedule, now);
-    const shouldDisableAfter = hitMaxRuns || nextRunAt === null;
-
-    if (schedule.lastTurnId && this.turnState.hasActiveTurn(schedule.lastTurnId)) {
-      if (claimDue) {
-        const skipped = await this.prisma.agentSchedule.update({
-          where: { id: schedule.id },
-          data: { lastRunStatus: 'skipped', nextRunAt: this.computeNextAfterRun(schedule, now), updatedAt: now },
-        });
-        await emitUpdated(skipped);
-      }
-      return { status: 'skipped' };
-    }
-
-    if (claimDue) {
-      const claimed = await this.prisma.agentSchedule.updateMany({
-        where: { id: schedule.id, enabled: true, nextRunAt: { lte: now } },
-        data: {
-          lastRunAt: now,
-          lastRunStatus: 'running',
-          runCount: nextRunCount,
-          enabled: shouldDisableAfter ? false : schedule.enabled,
-          nextRunAt,
-          updatedAt: now,
-        },
-      });
-      if (claimed.count === 0) return { status: 'skipped' };
-    } else {
-      await this.prisma.agentSchedule.update({
-        where: { id: schedule.id },
-        data: {
-          lastRunAt: now,
-          lastRunStatus: 'running',
-          runCount: nextRunCount,
-          enabled: shouldDisableAfter ? false : schedule.enabled,
-          ...(shouldDisableAfter ? { nextRunAt: null } : {}),
-          updatedAt: now,
-        },
-      });
+    if (schedule.expiresAt && now >= schedule.expiresAt) {
+      return this.skipUnavailable(schedule, claimDue, now, 'Schedule expired', 'expired', emitUpdated);
     }
 
     const channelRow = await this.prisma.channel.findUnique({ where: { id: schedule.channelId } });
     if (!channelRow || channelRow.archived) {
-      await this.prisma.agentSchedule.update({
-        where: { id: schedule.id },
-        data: { enabled: false, lastRunStatus: 'skipped', updatedAt: new Date() },
-      });
-      return { status: 'skipped' };
+      return this.skipUnavailable(schedule, claimDue, now, 'Channel unavailable or archived', 'skipped', emitUpdated);
     }
-
-    const knownAgents = await this.dispatcher.listAgents();
-    const agent = knownAgents.find((a) => a.id === schedule.botId);
-    if (!agent || !agent.online) {
-      await this.prisma.agentSchedule.update({
-        where: { id: schedule.id },
-        data: { lastRunStatus: 'skipped', updatedAt: new Date() },
-      });
-      return { status: 'skipped' };
+    const agent = (await this.dispatcher.listAgents()).find((a) => a.id === schedule.botId);
+    if (!agent?.online) {
+      // An unavailable bot is not an execution. Keep once/maxRuns intact and
+      // retry automatically; leave an observable history entry for the delay.
+      return this.skipUnavailable(schedule, claimDue, now, 'Bot offline; waiting for retry', null, emitUpdated);
     }
 
     const recentRows = await this.prisma.message.findMany({
@@ -128,7 +118,6 @@ export class AgentScheduleRunnerService {
       orderBy: { createdAt: 'desc' },
       take: 10,
     });
-
     const history: BuzzTurnContext['messages'] = recentRows
       .reverse()
       .filter((r) => (r.card as { status?: string } | null)?.status !== 'running' && r.content.trim().length > 0)
@@ -138,179 +127,149 @@ export class AgentScheduleRunnerService {
         content: r.content,
       }));
 
-    const turnStartedAt = Date.now();
+    const turnId = randomUUID();
+    const runId = randomUUID();
     const triggerMessageId = randomUUID();
+    const turnStartedAt = now.getTime();
     const replyThreadId = schedule.threadId ?? null;
-    const channelReplyMode = (channelRow.replyMode === 'channel' || channelRow.replyMode === 'thread' || channelRow.replyMode === 'auto')
-      ? channelRow.replyMode
-      : this.config.defaultReplyMode;
-    const baseOutboundUrl = this.config.publicUrl;
-    const scheduleLabel =
-      schedule.scheduleKind === 'cron' && schedule.cronExpr
-        ? `cron "${schedule.cronExpr}" (${schedule.timezone || this.config.defaultScheduleTimeZone})`
-        : schedule.scheduleKind === 'once'
-          ? `一次性提醒${schedule.runAt ? ` · ${schedule.runAt.toISOString()}` : ''}`
-          : `每 ${schedule.intervalSec}s`;
-    const prompt = `[定时任务 #${nextRunCount} · ${scheduleLabel}${schedule.title ? ` · ${schedule.title}` : ''}]\n${schedule.prompt}`;
-    const useAsyncPush = Boolean(agent.capabilities?.includes('async_push')) || this.config.asyncPushEnabled;
+    const useAsyncPush = this.config.asyncPushEnabled && Boolean(agent.capabilities?.includes('async_push'));
+    const nextRunCount = schedule.runCount + 1;
+    const hitMaxRuns = (schedule.maxRuns !== null && nextRunCount >= schedule.maxRuns) || schedule.scheduleKind === 'once';
+    const nextRunAt = hitMaxRuns ? null : this.computeNextAfterRun(schedule, now);
+    const shouldDisableAfter = hitMaxRuns || nextRunAt === null;
+    const adapterMeta = { scheduleId: schedule.id, scheduleRun: nextRunCount, scheduleRunId: runId };
+    const context: AsyncAgentTurnContext = {
+      threadId: replyThreadId,
+      triggerMessageId,
+      agentRequestId: null,
+      botId: agent.id,
+      botName: agent.name,
+      startedAt: turnStartedAt,
+      phase: 'connecting',
+      initialAdapterMeta: adapterMeta,
+      nextHop: 0,
+    };
 
-    let turnId: string;
-    let workingTurn: (AsyncAgentTurnContext & { turnId: string; channelId: string }) | undefined;
-
-    const runRecord = await this.prisma.agentScheduleRun.create({
-      data: { scheduleId: schedule.id, status: 'running', startedAt: now },
-    });
-
-    if (useAsyncPush) {
-      turnId = randomUUID();
-      const context: AsyncAgentTurnContext = {
-        threadId: replyThreadId,
-        triggerMessageId,
-        agentRequestId: null,
-        botId: agent.id,
-        botName: agent.name,
-        startedAt: turnStartedAt,
-        phase: 'connecting',
-        initialAdapterMeta: { scheduleId: schedule.id, scheduleRun: nextRunCount, scheduleRunId: runRecord.id },
-        nextHop: 0,
-      };
-      await this.prisma.asyncAgentTurn.create({
-        data: { id: turnId, channelId: channelRow.id, context: context as unknown as Prisma.InputJsonValue },
-      });
-      workingTurn = { ...context, turnId, channelId: channelRow.id };
-      this.turnState.setActiveTurn(turnId, workingTurn);
-      if (!schedule.silent) {
-        await this.broadcast.broadcastChannel(
-          { type: 'agent.working', payload: this.turnState.toPublicWorkingTurn(workingTurn) },
-          channelRow,
-        );
-      }
-    } else {
-      const placeholder = await this.prisma.message.create({
+    // The claim, durable running lock, and turn are one transaction. A restart
+    // can recover the pending turn, and every entry point shares this lock.
+    const claimed = await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.agentSchedule.updateManyAndReturn({
+        where: this.claimWhere(schedule, claimDue, now),
         data: {
+          lastRunAt: now,
+          lastRunStatus: 'running',
+          lastTurnId: turnId,
+          runCount: { increment: 1 },
+          enabled: shouldDisableAfter ? false : schedule.enabled,
+          ...(shouldDisableAfter ? { nextRunAt: null } : claimDue ? { nextRunAt } : {}),
+          updatedAt: now,
+        },
+      });
+      if (!rows[0]) return null;
+      await tx.agentScheduleRun.create({
+        data: { id: runId, scheduleId: schedule.id, turnId, messageId: useAsyncPush ? null : turnId, status: 'running', startedAt: now },
+      });
+      if (useAsyncPush) {
+        await tx.asyncAgentTurn.create({
+          data: { id: turnId, channelId: channelRow.id, context: context as unknown as Prisma.InputJsonValue },
+        });
+        return { schedule: rows[0], placeholder: null };
+      }
+      const placeholder = await tx.message.create({
+        data: {
+          id: turnId,
           channelId: channelRow.id,
           threadId: replyThreadId,
           senderAgentId: agent.id,
           content: '',
-          adapterMeta: { scheduleId: schedule.id, scheduleRun: nextRunCount, scheduleRunId: runRecord.id } as unknown as Prisma.InputJsonValue,
-          card: {
-            title: agent.name,
-            status: 'running',
-            phase: 'connecting',
-            triggerMessageId,
-            startedAt: turnStartedAt,
-          } as unknown as Prisma.InputJsonValue,
+          adapterMeta,
+          card: { title: agent.name, status: 'running', phase: 'connecting', triggerMessageId, startedAt: turnStartedAt },
         },
       });
-      turnId = placeholder.id;
+      return { schedule: rows[0], placeholder };
+    });
+    if (!claimed) return { status: 'skipped' };
+
+    const workingTurn = { ...context, turnId, channelId: channelRow.id };
+    if (useAsyncPush) this.turnState.setActiveTurn(turnId, workingTurn);
+    await this.emitUpdated(claimed.schedule, emitUpdated);
+
+    const channelReplyMode = (channelRow.replyMode === 'channel' || channelRow.replyMode === 'thread' || channelRow.replyMode === 'auto')
+      ? channelRow.replyMode
+      : this.config.defaultReplyMode;
+    const prompt = `${ScheduleSpecPolicy.formatSchedulePromptHeader(schedule, nextRunCount, schedule.title)}\n${schedule.prompt}`;
+    let dispatchError: string | undefined;
+    try {
       if (!schedule.silent) {
-        await this.broadcast.broadcastChannel(
-          {
+        if (useAsyncPush) {
+          await this.broadcast.broadcastChannel(
+            { type: 'agent.working', payload: this.turnState.toPublicWorkingTurn(workingTurn) }, channelRow,
+          );
+        } else if (claimed.placeholder) {
+          await this.broadcast.broadcastChannel({
             type: 'message.created',
-            payload: this.messageMapper.formatMessageRow(placeholder as unknown as MessageRow),
-          },
-          channelRow,
-        );
+            payload: this.messageMapper.formatMessageRow(claimed.placeholder as unknown as MessageRow),
+          }, channelRow);
+        }
       }
-    }
-
-    await Promise.all([
-      this.prisma.agentSchedule.update({
-        where: { id: schedule.id },
-        data: { lastTurnId: turnId, updatedAt: new Date() },
-      }),
-      this.prisma.agentScheduleRun.update({
-        where: { id: runRecord.id },
-        data: { turnId, messageId: useAsyncPush ? null : turnId },
-      }),
-    ]);
-
-    const dispatched = await this.dispatcher.dispatchTurn({
-      agent,
-      turnId,
-      channel: {
-        id: channelRow.id,
-        name: channelRow.name || channelRow.id,
-        kind: channelRow.kind || 'channel',
-        topic: channelRow.topic || '',
-        replyMode: channelReplyMode,
-      },
-      ...(replyThreadId ? { threadId: replyThreadId } : {}),
-      replyThreadId,
-      triggerMessage: {
-        id: triggerMessageId,
-        senderId: schedule.createdByUserId || 'system:schedule',
-        senderName: 'Schedule',
-        content: prompt,
-        attachments: [],
-      },
-      promptWithAttachments: prompt,
-      history,
-      outboundApi: {
-        endpoint: `${baseOutboundUrl}/api/bot/messages`,
-        progressEndpoint: `${baseOutboundUrl}/api/bot/messages/${turnId}/progress`,
-        cliScriptPath: this.config.buzzSendCliPath,
-        botId: agent.id,
-        channelId: channelRow.id,
-        ...(replyThreadId ? { threadId: replyThreadId } : {}),
-        placeholderMessageId: turnId,
-        ...(useAsyncPush ? { asyncPush: true } : {}),
-      },
-      turnStartedAt,
-    });
-
-    if (!dispatched.ok) {
-      const failures = schedule.consecutiveFailures + 1;
-      const shouldDisable = failures >= CONSECUTIVE_FAILURE_LIMIT;
-      const failedRow = await this.prisma.agentSchedule.update({
-        where: { id: schedule.id },
-        data: {
-          lastRunStatus: 'failed',
-          consecutiveFailures: failures,
-          ...(shouldDisable ? { enabled: false, nextRunAt: null } : {}),
-          updatedAt: new Date(),
+      const dispatched = await this.dispatcher.dispatchTurn({
+        agent,
+        turnId,
+        channel: {
+          id: channelRow.id, name: channelRow.name || channelRow.id, kind: channelRow.kind || 'channel',
+          topic: channelRow.topic || '', replyMode: channelReplyMode,
         },
+        ...(replyThreadId ? { threadId: replyThreadId } : {}),
+        replyThreadId,
+        triggerMessage: {
+          id: triggerMessageId, senderId: schedule.createdByUserId || 'system:schedule',
+          senderName: 'Schedule', content: prompt, attachments: [],
+        },
+        promptWithAttachments: prompt,
+        history,
+        outboundApi: {
+          endpoint: `${this.config.publicUrl}/api/bot/messages`,
+          progressEndpoint: `${this.config.publicUrl}/api/bot/messages/${turnId}/progress`,
+          cliScriptPath: this.config.buzzSendCliPath, botId: agent.id, channelId: channelRow.id,
+          ...(replyThreadId ? { threadId: replyThreadId } : {}),
+          placeholderMessageId: turnId,
+          ...(useAsyncPush ? { asyncPush: true } : {}),
+        },
+        turnStartedAt,
       });
-      await this.prisma.agentScheduleRun.update({
-        where: { id: runRecord.id },
-        data: { status: 'failed', error: dispatched.error || 'Scheduled turn dispatch failed', finishedAt: new Date() },
-      });
-      await emitUpdated(failedRow);
-
-      if (workingTurn) {
-        await this.turnSettlement.completeActiveWorkingTurn(workingTurn, {
-          content: schedule.silent ? '' : (dispatched.error || 'Scheduled turn dispatch failed'),
-          status: schedule.silent ? 'completed' : 'dispatch_failed',
+      if (!dispatched.ok) dispatchError = dispatched.error || 'Scheduled turn dispatch failed';
+      if (dispatched.ok && !useAsyncPush && dispatched.triggerId && dispatched.sessionId) {
+        // Botmux reports its result through polling. Retain the lookup keys
+        // without overwriting a completion that arrived during dispatch.
+        const cardUpdate = JSON.stringify({
+          phase: 'thinking',
+          summary: `${BOTMUX_TRIGGER_SUMMARY_PREFIX}${dispatched.triggerId}`,
+          ...(dispatched.parallel ? { parallel: true } : {}),
         });
-      } else {
-        await this.prisma.message.updateMany({
-          where: { id: turnId, card: { path: ['status'], equals: 'running' } },
-          data: {
-            content: dispatched.error || 'Scheduled turn dispatch failed',
-            card: {
-              title: agent.name,
-              status: 'dispatch_failed',
-              triggerMessageId,
-              startedAt: turnStartedAt,
-              finishedAt: Date.now(),
-              summary: dispatched.error || 'Scheduled turn dispatch failed',
-            } as unknown as Prisma.InputJsonValue,
-          },
-        });
+        await this.prisma.$executeRaw(Prisma.sql`
+          UPDATE messages
+          SET botmux_session_id = ${dispatched.sessionId},
+              card = card || ${cardUpdate}::jsonb
+          WHERE id = ${turnId}::uuid
+            AND deleted_at IS NULL
+            AND card->>'status' = 'running'
+        `);
       }
-      return { status: 'failed', turnId, runId: runRecord.id };
+    } catch (error) {
+      dispatchError = error instanceof Error ? error.message : String(error);
+    }
+    if (dispatchError) {
+      const completion = { content: dispatchError, status: 'dispatch_failed' as const };
+      if (useAsyncPush) {
+        await this.turnSettlement.completeActiveWorkingTurn(workingTurn, completion);
+      } else if (claimed.placeholder) {
+        await this.turnSettlement.settleBotTurn(claimed.placeholder as unknown as MessageRow, completion);
+      }
+      return { status: 'failed', turnId, runId };
     }
 
-    const updated = await this.prisma.agentSchedule.update({
-      where: { id: schedule.id },
-      data: { lastRunStatus: 'completed', consecutiveFailures: 0, updatedAt: new Date() },
-    });
-    await this.prisma.agentScheduleRun.update({
-      where: { id: runRecord.id },
-      data: { status: 'completed', messageId: turnId, finishedAt: new Date() },
-    });
-    await emitUpdated(updated);
-
-    return { status: 'dispatched', turnId, runId: runRecord.id };
+    // Accepted by a transport is still running. Only real turn settlement can
+    // finish the run, reset failures, or trip the consecutive-failure breaker.
+    return { status: 'dispatched', turnId, runId };
   }
 }

@@ -15,6 +15,7 @@ import { BotmuxTurnPollScheduler } from './schedulers/botmux-turn-poll.scheduler
 import { AgentSchedulesScheduler } from './schedulers/agent-schedules.scheduler.js';
 import { AgentProvisionService } from './services/agent-provision.service.js';
 import { AgentScheduleRunnerService } from './services/agent-schedule-runner.service.js';
+import { AgentScheduleSettlementService } from './services/agent-schedule-settlement.service.js';
 import { AgentSchedulesService } from './services/agent-schedules.service.js';
 import { AgentSeedService } from './services/agent-seed.service.js';
 import { AgentsService } from './services/agents.service.js';
@@ -43,6 +44,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     ToolPermissionTurnsService,
     AntigravityResultService,
     TurnStateService,
+    AgentScheduleSettlementService,
     TurnSettlementService,
     BotmuxReconciliationService,
     TurnContextBuilderService,
@@ -68,6 +70,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     TurnReactionsService,
     ToolPermissionTurnsService,
     TurnStateService,
+    AgentScheduleSettlementService,
     TurnSettlementService,
     TurnDispatchService,
     AgentSeedService,

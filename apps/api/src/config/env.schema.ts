@@ -25,6 +25,7 @@ export const EnvSchema = z.object({
   BUZZ_THREAD_ANCESTOR_LIMIT: z.coerce.number().int().optional(),
   BUZZ_REPLY_MODE: z.string().optional(),
   BUBAI_BOT_TURN_TIMEOUT_MS: z.coerce.number().int().optional(),
+  BUBAI_BOT_TURN_MAX_DURATION_MS: z.coerce.number().int().optional(),
   BUBAI_MAX_AGENT_MENTION_HOPS: z.string().optional(),
   BUBAI_SMART_GATE_COOLDOWN_MS: z.string().optional(),
   BUBAI_SMART_MAX_RESPONDERS: z.string().optional(),

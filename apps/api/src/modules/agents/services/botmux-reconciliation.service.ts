@@ -25,6 +25,7 @@ import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { MessageMapper } from '../../messages/mappers/message.mapper.js';
 import { BotmuxAgentAdapter } from '../adapters/botmux-agent.adapter.js';
 import { AntigravityResultService } from './antigravity-result.service.js';
+import { AgentScheduleSettlementService } from './agent-schedule-settlement.service.js';
 import { TurnReactionsService } from './turn-reactions.service.js';
 import { TurnSettlementService } from './turn-settlement.service.js';
 import { TurnStateService } from './turn-state.service.js';
@@ -52,6 +53,7 @@ export class BotmuxReconciliationService {
     private readonly turnSettlement: TurnSettlementService,
     private readonly botmuxAdapter: BotmuxAgentAdapter,
     private readonly antigravityResult: AntigravityResultService,
+    private readonly scheduleSettlement: AgentScheduleSettlementService,
   ) {}
 
   async pollBotmuxTurns(): Promise<void> {
@@ -83,16 +85,29 @@ export class BotmuxReconciliationService {
   }
 
   async expireUntrackedBotTurns(): Promise<void> {
-    const timeoutMs = this.config.botTurnTimeoutMs;
-    if (timeoutMs === undefined) return;
-    const cutoff = new Date(Date.now() - timeoutMs);
+    const idleTimeoutMs = this.config.botTurnTimeoutMs;
+    const maxDurationMs = this.config.botTurnMaxDurationMs;
+    const hasIdleCap = typeof idleTimeoutMs === 'number' && idleTimeoutMs > 0;
+    const hasMaxCap = typeof maxDurationMs === 'number' && maxDurationMs > 0;
+    if (!hasIdleCap && !hasMaxCap) return;
+
+    const now = Date.now();
+    const idleCutoff = hasIdleCap ? new Date(now - idleTimeoutMs) : null;
+    const maxCutoff = hasMaxCap ? new Date(now - maxDurationMs) : null;
+    const timeoutCondition =
+      idleCutoff && maxCutoff
+        ? Prisma.sql`AND (COALESCE(updated_at, created_at) < ${idleCutoff} OR created_at < ${maxCutoff})`
+        : idleCutoff
+          ? Prisma.sql`AND COALESCE(updated_at, created_at) < ${idleCutoff}`
+          : Prisma.sql`AND created_at < ${maxCutoff}`;
+
     const prefixLike = `${BOTMUX_TRIGGER_SUMMARY_PREFIX}%`;
     const expired = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
       SELECT ${MESSAGE_COLS}
       FROM messages
       WHERE sender_agent_id IS NOT NULL
         AND deleted_at IS NULL
-        AND created_at < ${cutoff}
+        ${timeoutCondition}
         AND card->>'status' = 'running'
         ${
           this.botmuxAdapter.isEnabled()
@@ -110,6 +125,47 @@ export class BotmuxReconciliationService {
         this.logger.error(`Bot turn timeout writeback failed: ${String(result.reason)}`);
       }
     }
+
+    const activeTurns = new Map(this.turnState.entries());
+    const scheduledRuns = await this.prisma.agentScheduleRun.findMany({
+      where: { status: 'running', turnId: { not: null } },
+      select: { turnId: true },
+    });
+    for (const run of scheduledRuns) {
+      if (!run.turnId) continue;
+      // Do not cache recovered snapshots: another worker may renew activity
+      // after this sweep, and a restarted process must see it on the next one.
+      const persisted = await this.turnState.loadPersistedAsyncTurn(run.turnId);
+      if (!persisted) continue; // Message-backed turns are handled above.
+      const local = activeTurns.get(run.turnId);
+      activeTurns.set(run.turnId, {
+        ...(local ?? persisted),
+        lastActivityAt: Math.max(
+          persisted.lastActivityAt ?? persisted.startedAt,
+          local?.lastActivityAt ?? local?.startedAt ?? 0,
+        ),
+      });
+    }
+    const expiredActiveTurns = [...activeTurns.values()]
+      .filter((turn) => {
+        const lastActivity = turn.lastActivityAt ?? turn.startedAt;
+        const idleExpired = hasIdleCap && now - lastActivity >= idleTimeoutMs;
+        const maxExpired = hasMaxCap && now - turn.startedAt >= maxDurationMs;
+        return idleExpired || maxExpired;
+      });
+    const activeResults = await Promise.allSettled(
+      expiredActiveTurns.map((turn) =>
+        this.turnSettlement.completeActiveWorkingTurn(turn, {
+          content: '等待回复超时',
+          status: 'timeout',
+        }),
+      ),
+    );
+    for (const result of activeResults) {
+      if (result.status === 'rejected') {
+        this.logger.error(`Active working turn timeout writeback failed: ${String(result.reason)}`);
+      }
+    }
   }
 
   private async reconcileBotmuxTurn(
@@ -124,6 +180,17 @@ export class BotmuxReconciliationService {
     const result = await this.botmuxAdapter.pollTriggerResult(sessionId, triggerId).catch(() => undefined);
     const bot = this.botmuxAdapter.getCachedBots().find((item) => item.larkAppId === botId);
     const latestProgress: AgentProgressSnapshot | undefined = card.progress;
+    let cachedSession: BotmuxSession | undefined;
+    let sessionLoaded = false;
+    const findSession = async (): Promise<BotmuxSession | undefined> => {
+      if (!sessionLoaded) {
+        sessionLoaded = true;
+        cachedSession = (await getSessions().catch(() => [] as BotmuxSession[])).find(
+          (item) => item.sessionId === sessionId,
+        );
+      }
+      return cachedSession;
+    };
 
     let content: string | undefined;
     let status: MessageCardData['status'] = 'failed';
@@ -153,7 +220,7 @@ export class BotmuxReconciliationService {
       this.config.isLocalBotmux &&
       (!bot || bot.cliId === 'antigravity')
     ) {
-      const session = (await getSessions()).find((item) => item.sessionId === sessionId);
+      const session = await findSession();
       if (this.antigravityResult.isLocalAntigravitySession(session, botId)) {
         const sessionIdle = this.antigravityResult.isIdleLocalAntigravitySession(session, botId);
         const outcome = await this.antigravityResult.readAntigravityTurnOutcome({
@@ -181,14 +248,30 @@ export class BotmuxReconciliationService {
       }
     }
 
-    if (
-      !settled &&
-      this.config.botTurnTimeoutMs !== undefined &&
-      Date.now() - row.createdAt.getTime() >= this.config.botTurnTimeoutMs
-    ) {
-      content = '等待回复超时';
-      status = 'timeout';
-      settled = true;
+    if (!settled) {
+      const now = Date.now();
+      const idleMs = now - (row.updatedAt ?? row.createdAt).getTime();
+      const totalMs = now - row.createdAt.getTime();
+      const idleTimeoutMs = this.config.botTurnTimeoutMs;
+      const maxDurationMs = this.config.botTurnMaxDurationMs;
+
+      if (typeof maxDurationMs === 'number' && maxDurationMs > 0 && totalMs >= maxDurationMs) {
+        content = '等待回复超时';
+        status = 'timeout';
+        settled = true;
+      } else if (typeof idleTimeoutMs === 'number' && idleTimeoutMs > 0 && idleMs >= idleTimeoutMs) {
+        const liveSession = await findSession();
+        const isSessionActive = Boolean(
+          liveSession && (liveSession.busySinceAt || (liveSession.backgroundTaskCount ?? 0) > 0),
+        );
+        if (isSessionActive) {
+          await this.turnState.touchRunningTurn(row.id);
+        } else {
+          content = '等待回复超时';
+          status = 'timeout';
+          settled = true;
+        }
+      }
     }
     if (!settled) {
       if (latestProgress) {
@@ -213,17 +296,30 @@ export class BotmuxReconciliationService {
       summary: status === 'completed' ? `Botmux turn completed (${triggerId})` : content || status,
       ...(settledProgress ? { progress: settledProgress } : {}),
     };
-    const [updated] = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
-      UPDATE messages
-      SET content = ${content ?? ''}, card = ${JSON.stringify(nextCard)}::jsonb
-      WHERE id = ${row.id}::uuid
-        AND botmux_session_id = ${sessionId}
-        AND deleted_at IS NULL
-        AND card->>'status' = 'running'
-        AND card->>'summary' = ${card.summary}
-      RETURNING ${MESSAGE_COLS}
-    `);
-    if (!updated) return false;
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      const [updated] = await tx.$queryRaw<MessageRow[]>(Prisma.sql`
+        UPDATE messages
+        SET content = ${content ?? ''}, card = ${JSON.stringify(nextCard)}::jsonb
+        WHERE id = ${row.id}::uuid
+          AND botmux_session_id = ${sessionId}
+          AND deleted_at IS NULL
+          AND card->>'status' = 'running'
+          AND card->>'summary' = ${card.summary}
+        RETURNING ${MESSAGE_COLS}
+      `);
+      if (!updated) return null;
+      const schedule = await this.scheduleSettlement.settleRunInTransaction(tx, {
+        turnId: row.id,
+        status,
+        messageId: row.id,
+        error: status === 'completed' ? undefined : content,
+        finishedAt: new Date(finishedAt),
+      });
+      return { updated, schedule };
+    });
+    if (!outcome) return false;
+    const { updated } = outcome;
+    await this.scheduleSettlement.emitUpdated(outcome.schedule);
 
     const reactions = (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
     await this.broadcast.broadcastChannel(

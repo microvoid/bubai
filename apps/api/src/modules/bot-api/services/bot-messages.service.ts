@@ -23,6 +23,7 @@ import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { AgentDispatcherService } from '../../agents/adapters/agent-dispatcher.service.js';
 import { BotmuxAgentAdapter } from '../../agents/adapters/botmux-agent.adapter.js';
 import { AgentMentionPolicy } from '../../agents/policies/agent-mention.policy.js';
+import { AgentScheduleSettlementService } from '../../agents/services/agent-schedule-settlement.service.js';
 import { TurnReactionsService } from '../../agents/services/turn-reactions.service.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 import { MessageMapper } from '../../messages/mappers/message.mapper.js';
@@ -49,6 +50,7 @@ export class BotMessagesService {
     private readonly botmuxAdapter: BotmuxAgentAdapter,
     private readonly mentionPolicy: AgentMentionPolicy,
     private readonly turnReactions: TurnReactionsService,
+    private readonly scheduleSettlement: AgentScheduleSettlementService,
   ) {}
 
   async postMessage(botAuth: BotAuthResult, body: BotPostMessageDto) {
@@ -146,18 +148,31 @@ export class BotMessagesService {
         summary: 'Agent turn completed (outbound reply)',
         ...(settledProgress ? { progress: settledProgress } : {}),
       };
-      const [settled] = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
-        UPDATE messages
-        SET
-          content = ${trimmed},
-          attachments = ${nextAttachments ? JSON.stringify(nextAttachments) : null}::jsonb,
-          botmux_session_id = ${body.botmuxSessionId || pendingPlaceholder.botmuxSessionId},
-          adapter_meta = ${nextAdapterMeta ? JSON.stringify(nextAdapterMeta) : null}::jsonb,
-          updated_at = ${new Date()},
-          card = ${JSON.stringify(nextCard)}::jsonb
-        WHERE id = ${pendingPlaceholder.id}::uuid AND card->>'status' = 'running'
-        RETURNING ${MESSAGE_SELECT_COLS}
-      `);
+      const result = await this.prisma.$transaction(async (tx) => {
+        const [settled] = await tx.$queryRaw<MessageRow[]>(Prisma.sql`
+          UPDATE messages
+          SET
+            content = ${trimmed},
+            attachments = ${nextAttachments ? JSON.stringify(nextAttachments) : null}::jsonb,
+            botmux_session_id = ${body.botmuxSessionId || pendingPlaceholder.botmuxSessionId},
+            adapter_meta = ${nextAdapterMeta ? JSON.stringify(nextAdapterMeta) : null}::jsonb,
+            updated_at = ${new Date()},
+            card = ${JSON.stringify(nextCard)}::jsonb
+          WHERE id = ${pendingPlaceholder.id}::uuid AND card->>'status' = 'running'
+          RETURNING ${MESSAGE_SELECT_COLS}
+        `);
+        const schedule = settled
+          ? await this.scheduleSettlement.settleRunInTransaction(tx, {
+              turnId: settled.id,
+              status: 'completed',
+              messageId: settled.id,
+              finishedAt: new Date(finishedAt),
+            })
+          : null;
+        return { settled, schedule };
+      });
+      const settled = result.settled;
+      await this.scheduleSettlement.emitUpdated(result.schedule);
 
       if (settled) {
         const reactions = (await this.messageMapper.getReactionsForMessages([settled.id])).get(settled.id) || [];

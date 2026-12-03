@@ -25,6 +25,7 @@ import {
 import { EventNames } from '../../../common/events/event-names.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { AgentMentionPolicy } from '../../agents/policies/agent-mention.policy.js';
+import { AgentScheduleSettlementService } from '../../agents/services/agent-schedule-settlement.service.js';
 import { TurnReactionsService } from '../../agents/services/turn-reactions.service.js';
 import {
   TurnSettlementService,
@@ -40,6 +41,7 @@ const BOT_TURN_TERMINAL_STATUSES: readonly BotTurnTerminalStatus[] = [
   'failed',
   'interrupted',
   'timeout',
+  'dispatch_failed',
 ];
 
 @Injectable()
@@ -54,20 +56,22 @@ export class BotTurnUpdatesService {
     private readonly turnReactions: TurnReactionsService,
     private readonly turnState: TurnStateService,
     private readonly turnSettlement: TurnSettlementService,
+    private readonly scheduleSettlement: AgentScheduleSettlementService,
   ) {}
 
   async pushProgress(botAuth: BotAuthResult, messageId: string, body: Record<string, unknown> | null) {
     const trimmedId = messageId?.trim();
     if (!trimmedId) throw new BadRequestException('messageId is required');
+    const isHeartbeat = body?.heartbeat === true;
     const rawProgress = body && 'progress' in body ? body.progress : body;
     const normalized = normalizeProgressSnapshot(rawProgress);
-    if (!normalized) {
+    if (!normalized && !isHeartbeat) {
       throw new BadRequestException(
         'Invalid progress payload: expected { activeLabel?, toolCount, steps[] }',
       );
     }
 
-    const activeTurn = this.turnState.getActiveTurn(trimmedId);
+    const activeTurn = await this.turnState.findAsyncTurn(trimmedId);
     if (activeTurn) {
       if (
         botAuth.method === 'bot-key' &&
@@ -75,6 +79,10 @@ export class BotTurnUpdatesService {
           !(await this.channelAccess.isBotChannelMember(activeTurn.channelId, activeTurn.botId)))
       ) {
         throw new ForbiddenException('Forbidden: message belongs to another agent');
+      }
+      if (!normalized) {
+        await this.turnState.touchActiveTurn(activeTurn);
+        return { ok: true, updated: false, heartbeat: true };
       }
       const working = await this.turnState.applyActiveTurnProgress(activeTurn, normalized);
       return { ok: true, updated: Boolean(working), working };
@@ -96,6 +104,11 @@ export class BotTurnUpdatesService {
     }
     if (!row.card || row.card.status !== 'running') {
       throw new ConflictException('Message is not in running state');
+    }
+
+    if (!normalized) {
+      await this.turnState.touchRunningTurn(row.id);
+      return { ok: true, updated: false, heartbeat: true };
     }
 
     const updated = await this.turnState.applyMessageProgress(row, normalized);
@@ -236,45 +249,89 @@ export class BotTurnUpdatesService {
         ? this.mentionPolicy.mergeAgentMentionHop(body.adapterMeta, row.adapterMeta)
         : undefined;
     const now = new Date();
-    let updated: MessageRow | null = null;
-    if (transitioningCardToCompleted) {
-      const updatedRows = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
-        UPDATE messages
-        SET
-          content = COALESCE(${body.content ?? null}, content),
-          attachments = COALESCE(${body.attachments !== undefined ? JSON.stringify(body.attachments) : null}::jsonb, attachments),
-          adapter_meta = COALESCE(${nextAdapterMeta !== undefined ? JSON.stringify(nextAdapterMeta) : null}::jsonb, adapter_meta),
-          card = COALESCE(${nextCard ? JSON.stringify(nextCard) : null}::jsonb, card),
-          updated_at = ${now}
-        WHERE id = ${trimmedId}::uuid
-          AND COALESCE(card->>'status', '') <> 'completed'
-        RETURNING
-          id, channel_id AS "channelId", thread_id AS "threadId", reply_to_id AS "replyToId",
-          agent_request_id AS "agentRequestId", sender_user_id AS "senderUserId",
-          sender_agent_id AS "senderAgentId", content, card, attachments,
-          botmux_session_id AS "botmuxSessionId", adapter_meta AS "adapterMeta",
-          created_at AS "createdAt", updated_at AS "updatedAt", deleted_at AS "deletedAt"
-      `);
-      updated = updatedRows[0] ?? null;
-    } else {
-      updated = (await this.prisma.message.update({
-        where: { id: trimmedId },
-        data: {
-          ...(body.content !== undefined ? { content: body.content } : {}),
-          ...(body.attachments !== undefined
-            ? { attachments: body.attachments as unknown as Prisma.InputJsonValue }
-            : {}),
-          ...(nextAdapterMeta !== undefined
-            ? { adapterMeta: (nextAdapterMeta ?? Prisma.DbNull) as unknown as Prisma.InputJsonValue }
-            : {}),
-          ...(nextCard ? { card: nextCard as unknown as Prisma.InputJsonValue } : {}),
-          updatedAt: now,
-        },
-      })) as unknown as MessageRow;
-    }
+    const result = await this.prisma.$transaction(async (tx) => {
+      const scheduledRun = await tx.agentScheduleRun.findFirst({
+        where: { turnId: trimmedId },
+        select: { id: true },
+      });
+      let updated: MessageRow | null = null;
+      if (scheduledRun) {
+        const updatedRows = await tx.message.updateManyAndReturn({
+          // A stale progress or terminal PATCH cannot overwrite the callback
+          // that won the running -> terminal transition in another request.
+          where: {
+            id: trimmedId,
+            deletedAt: null,
+            card: { path: ['status'], equals: row.card?.status ?? Prisma.AnyNull },
+          },
+          data: {
+            ...(body.content !== undefined ? { content: body.content } : {}),
+            ...(body.attachments !== undefined
+              ? { attachments: body.attachments as unknown as Prisma.InputJsonValue }
+              : {}),
+            ...(nextAdapterMeta !== undefined
+              ? { adapterMeta: (nextAdapterMeta ?? Prisma.DbNull) as unknown as Prisma.InputJsonValue }
+              : {}),
+            ...(row.card?.status === 'running' && nextCard
+              ? { card: nextCard as unknown as Prisma.InputJsonValue }
+              : {}),
+            updatedAt: now,
+          },
+        });
+        updated = (updatedRows[0] as unknown as MessageRow | undefined) ?? null;
+      } else if (transitioningCardToCompleted) {
+        const updatedRows = await tx.$queryRaw<MessageRow[]>(Prisma.sql`
+          UPDATE messages
+          SET
+            content = COALESCE(${body.content ?? null}, content),
+            attachments = COALESCE(${body.attachments !== undefined ? JSON.stringify(body.attachments) : null}::jsonb, attachments),
+            adapter_meta = COALESCE(${nextAdapterMeta !== undefined ? JSON.stringify(nextAdapterMeta) : null}::jsonb, adapter_meta),
+            card = COALESCE(${nextCard ? JSON.stringify(nextCard) : null}::jsonb, card),
+            updated_at = ${now}
+          WHERE id = ${trimmedId}::uuid
+            AND COALESCE(card->>'status', '') <> 'completed'
+          RETURNING
+            id, channel_id AS "channelId", thread_id AS "threadId", reply_to_id AS "replyToId",
+            agent_request_id AS "agentRequestId", sender_user_id AS "senderUserId",
+            sender_agent_id AS "senderAgentId", content, card, attachments,
+            botmux_session_id AS "botmuxSessionId", adapter_meta AS "adapterMeta",
+            created_at AS "createdAt", updated_at AS "updatedAt", deleted_at AS "deletedAt"
+        `);
+        updated = updatedRows[0] ?? null;
+      } else {
+        updated = (await tx.message.update({
+          where: { id: trimmedId },
+          data: {
+            ...(body.content !== undefined ? { content: body.content } : {}),
+            ...(body.attachments !== undefined
+              ? { attachments: body.attachments as unknown as Prisma.InputJsonValue }
+              : {}),
+            ...(nextAdapterMeta !== undefined
+              ? { adapterMeta: (nextAdapterMeta ?? Prisma.DbNull) as unknown as Prisma.InputJsonValue }
+              : {}),
+            ...(nextCard ? { card: nextCard as unknown as Prisma.InputJsonValue } : {}),
+            updatedAt: now,
+          },
+        })) as unknown as MessageRow;
+      }
+      const schedule = updated && isTerminal
+        ? await this.scheduleSettlement.settleRunInTransaction(tx, {
+            turnId: updated.id,
+            status: nextStatus,
+            messageId: updated.id,
+            ...(nextStatus !== 'completed'
+              ? { error: updated.content || body.summary || `Agent turn ${nextStatus}` }
+              : {}),
+            finishedAt: new Date(nextCard?.finishedAt ?? now),
+          })
+        : null;
+      return { updated, schedule, scheduled: Boolean(scheduledRun) };
+    });
+    const updated = result.updated;
+    await this.scheduleSettlement.emitUpdated(result.schedule);
 
     if (!updated) {
-      if (transitioningCardToCompleted) {
+      if (result.scheduled || transitioningCardToCompleted) {
         const latest = await this.turnState.findBotTurnMessage(trimmedId);
         if (latest) {
           const reactions = (await this.messageMapper.getReactionsForMessages([latest.id])).get(latest.id) || [];
@@ -299,7 +356,7 @@ export class BotTurnUpdatesService {
         useAsyncPush: false,
       });
     }
-    if (transitioningCardToCompleted) {
+    if (transitioningCardToCompleted && (!result.scheduled || row.card?.status === 'running')) {
       const ch = (await this.prisma.channel.findUnique({
         where: { id: updated.channelId },
       })) as ChannelRow | null;

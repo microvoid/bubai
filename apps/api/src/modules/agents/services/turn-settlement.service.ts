@@ -15,6 +15,7 @@ import { MessageMapper } from '../../messages/mappers/message.mapper.js';
 import { BotGatewayAdapter } from '../adapters/bot-gateway.adapter.js';
 import { AgentMentionPolicy } from '../policies/agent-mention.policy.js';
 import { ReplyPolicy } from '../policies/reply.policy.js';
+import { AgentScheduleSettlementService } from './agent-schedule-settlement.service.js';
 import { TurnReactionsService } from './turn-reactions.service.js';
 import { TurnStateService, type ActiveWorkingTurnRecord } from './turn-state.service.js';
 
@@ -39,6 +40,7 @@ export class TurnSettlementService {
     private readonly turnState: TurnStateService,
     private readonly mentionPolicy: AgentMentionPolicy,
     private readonly gatewayAdapter: BotGatewayAdapter,
+    private readonly scheduleSettlement: AgentScheduleSettlementService,
   ) {}
 
   async completeActiveWorkingTurn(
@@ -76,8 +78,16 @@ export class TurnSettlementService {
           }
         RETURNING id
       `);
-      if (!claimed.length) return { settled: false as const };
-      if (silent) return { settled: true as const };
+      if (!claimed.length) return { settled: false as const, schedule: null };
+      if (silent) {
+        const schedule = await this.scheduleSettlement.settleRunInTransaction(tx, {
+          turnId: turn.turnId,
+          status,
+          messageId: null,
+          finishedAt: new Date(finishedAt),
+        });
+        return { settled: true as const, schedule };
+      }
 
       const mergedMeta = this.mentionPolicy.mergeAgentMentionHop(
         adapterMeta,
@@ -115,8 +125,18 @@ export class TurnSettlementService {
       });
       await tx.asyncAgentTurn.deleteMany({ where: { id: turn.turnId } });
       const inserted = insertedRows[0] as unknown as MessageRow | undefined;
-      return { settled: Boolean(inserted), inserted };
+      const schedule = inserted
+        ? await this.scheduleSettlement.settleRunInTransaction(tx, {
+            turnId: turn.turnId,
+            status,
+            messageId: inserted.id,
+            ...(status !== 'completed' ? { error: trimmed || `Agent turn ${status}` } : {}),
+            finishedAt: new Date(finishedAt),
+          })
+        : null;
+      return { settled: Boolean(inserted), inserted, schedule };
     });
+    await this.scheduleSettlement.emitUpdated(result.schedule);
 
     if (!result.settled) {
       if (
@@ -140,6 +160,7 @@ export class TurnSettlementService {
     for (const [otherId, other] of this.turnState.entries()) {
       if (
         status === 'completed' &&
+        !other.initialAdapterMeta?.scheduleId &&
         other.threadId === turn.threadId &&
         other.channelId === turn.channelId &&
         other.botId === turn.botId &&
@@ -198,9 +219,9 @@ export class TurnSettlementService {
       ? { channel: { members: { some: { agentId: row.senderAgentId } } } }
       : {};
 
-    let settled: MessageRow | undefined;
-    if (silent) {
-      const deletedRows = await this.prisma.message.updateManyAndReturn({
+    const mergedMeta = this.mentionPolicy.mergeAgentMentionHop(adapterMeta, row.adapterMeta);
+    const result = await this.prisma.$transaction(async (tx) => {
+      const updatedRows = await tx.message.updateManyAndReturn({
         where: {
           id: row.id,
           senderAgentId: row.senderAgentId,
@@ -208,41 +229,10 @@ export class TurnSettlementService {
           card: { path: ['status'], equals: 'running' },
           ...membershipFilter,
         },
-        data: { deletedAt: new Date(finishedAt), updatedAt: new Date(finishedAt) },
-      });
-      const deleted = deletedRows[0] as unknown as MessageRow | undefined;
-      if (!deleted) return undefined;
-      await this.gatewayAdapter.removeTurnPermissions(deleted.id);
-      await this.broadcast.broadcastChannel(
-        {
-          type: 'message.deleted',
-          payload: {
-            id: deleted.id,
-            channelId: deleted.channelId,
-            threadId: deleted.threadId || undefined,
-          },
-        },
-        deleted.channelId,
-      );
-      await this.turnReactions.settleTurnReaction({
-        messageId: row.card.triggerMessageId,
-        channel: deleted.channelId,
-        botId: deleted.senderAgentId!,
-        status,
-        useAsyncPush: false,
-      });
-      settled = deleted;
-    } else {
-      const mergedMeta = this.mentionPolicy.mergeAgentMentionHop(adapterMeta, row.adapterMeta);
-      const updatedRows = await this.prisma.message.updateManyAndReturn({
-        where: {
-          id: row.id,
-          senderAgentId: row.senderAgentId,
-          deletedAt: null,
-          card: { path: ['status'], equals: 'running' },
-          ...membershipFilter,
-        },
-        data: {
+        data: silent ? {
+          deletedAt: new Date(finishedAt),
+          updatedAt: new Date(finishedAt),
+        } : {
           content: trimmed || (status === 'completed' ? '' : `Agent turn ${status}`),
           adapterMeta:
             mergedMeta === null || mergedMeta === undefined
@@ -251,41 +241,77 @@ export class TurnSettlementService {
           ...(attachments ? { attachments: attachments as unknown as Prisma.InputJsonValue } : {}),
           updatedAt: new Date(finishedAt),
           card: {
-            title: row.card.title || row.senderAgentId,
+            title: row.card!.title || row.senderAgentId,
             status,
-            ...(row.card.parallel ? { parallel: true } : {}),
-            ...(row.card.triggerMessageId ? { triggerMessageId: row.card.triggerMessageId } : {}),
-            startedAt: row.card.startedAt ?? row.createdAt.getTime(),
+            ...(row.card!.parallel ? { parallel: true } : {}),
+            ...(row.card!.triggerMessageId ? { triggerMessageId: row.card!.triggerMessageId } : {}),
+            startedAt: row.card!.startedAt ?? row.createdAt.getTime(),
             finishedAt,
             summary: status === 'completed' ? 'Agent turn completed (gateway)' : content || status,
             ...(progress ? { progress } : {}),
           } as unknown as Prisma.InputJsonValue,
         },
       });
-      const updated = updatedRows[0] as unknown as MessageRow | undefined;
-      if (!updated) return undefined;
-      await this.gatewayAdapter.removeTurnPermissions(updated.id);
-
-      const reactions = (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
-      const message = { ...this.messageMapper.formatMessageRow(updated, 0, reactions), justCompleted: true };
-      await this.broadcast.broadcastChannel({ type: 'message.updated', payload: message }, updated.channelId);
-      await this.turnReactions.settleTurnReaction({
-        messageId: row.card.triggerMessageId,
-        channel: updated.channelId,
-        botId: updated.senderAgentId!,
+      const settled = updatedRows[0] as unknown as MessageRow | undefined;
+      if (!settled) return { settled, schedule: null };
+      const schedule = await this.scheduleSettlement.settleRunInTransaction(tx, {
+        turnId: row.id,
         status,
-        useAsyncPush: false,
+        messageId: silent ? null : row.id,
+        ...(status !== 'completed' ? { error: trimmed || `Agent turn ${status}` } : {}),
+        finishedAt: new Date(finishedAt),
       });
-      settled = updated;
+      return { settled, schedule };
+    });
+    const settled = result.settled;
+    if (!settled) return undefined;
+    await this.scheduleSettlement.emitUpdated(result.schedule);
+    await this.gatewayAdapter.removeTurnPermissions(settled.id);
+
+    if (silent) {
+      await this.broadcast.broadcastChannel(
+        {
+          type: 'message.deleted',
+          payload: {
+            id: settled.id,
+            channelId: settled.channelId,
+            threadId: settled.threadId || undefined,
+          },
+        },
+        settled.channelId,
+      );
+    } else {
+      const reactions = (await this.messageMapper.getReactionsForMessages([settled.id])).get(settled.id) || [];
+      const message = { ...this.messageMapper.formatMessageRow(settled, 0, reactions), justCompleted: true };
+      await this.broadcast.broadcastChannel({ type: 'message.updated', payload: message }, settled.channelId);
     }
+    await this.turnReactions.settleTurnReaction({
+      messageId: row.card.triggerMessageId,
+      channel: settled.channelId,
+      botId: settled.senderAgentId!,
+      status,
+      useAsyncPush: false,
+    });
 
     if (status === 'completed' && settled.senderAgentId) {
+      const pendingSchedules = await this.prisma.agentScheduleRun.findMany({
+        where: {
+          status: 'running',
+          turnId: { not: null },
+          schedule: {
+            channelId: settled.channelId,
+            threadId: settled.threadId ?? null,
+            botId: settled.senderAgentId,
+          },
+        },
+        select: { turnId: true },
+      });
       const stalePlaceholders = (await this.prisma.message.updateManyAndReturn({
         where: {
           channelId: settled.channelId,
           threadId: settled.threadId ?? null,
           senderAgentId: settled.senderAgentId,
-          id: { not: settled.id },
+          id: { not: settled.id, notIn: pendingSchedules.map((run) => run.turnId!) },
           createdAt: { lte: settled.createdAt },
           deletedAt: null,
           card: { path: ['status'], equals: 'running' },

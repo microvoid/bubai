@@ -19,6 +19,7 @@ export class RealtimeEventListener {
 
   @OnEvent(EventNames.MessageCreated)
   async onMessageCreated(event: MessageCreatedEvent): Promise<void> {
+    if (event.options?.broadcast === false) return;
     await this.broadcast.broadcastChannel(
       { type: 'message.created', payload: event.formattedPayload },
       event.channel,

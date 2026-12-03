@@ -26,7 +26,16 @@ if (args.length === 1 && args[0] === '--version') {
   console.log(record ? execFileSync(binary, args, { encoding: 'utf8' }).trim() : tape.grokVersion);
   process.exit(0);
 }
-assert.deepEqual(args, ['--sandbox', 'workspace', '--permission-mode', 'acceptEdits', 'agent', '--no-leader', 'stdio']);
+const streaming = args.includes('-p') && args.includes('streaming-messages-json');
+if (!streaming) {
+  assert.deepEqual(args, ['--sandbox', 'workspace', '--permission-mode', 'acceptEdits', 'agent', '--no-leader', 'stdio']);
+} else {
+  assert.equal(args[args.indexOf('--output-format') + 1], 'streaming-messages-json');
+  assert.ok(args.includes('--no-plan'));
+  assert.equal(args[args.indexOf('--sandbox') + 1], 'workspace');
+  assert.equal(args[args.indexOf('--permission-mode') + 1], 'acceptEdits');
+  assert.equal(args.at(-1), '-p');
+}
 if (record) assert.ok(path.isAbsolute(binary) && fs.realpathSync(binary) !== fs.realpathSync(__filename));
 else assert.equal(tape?.format, 1, 'Missing Grok Todo recording');
 fs.mkdirSync(path.dirname(statePath), { recursive: true, mode: 0o700 });
@@ -227,6 +236,59 @@ function replay(packet) {
     awaiting = undefined;
     pump(promptId);
   }
+}
+if (streaming && !record) {
+  const resumeIndex = args.indexOf('--resume');
+  if (turn.open === 'load') {
+    assert.ok(resumeIndex >= 0, 'Expected --resume when resuming conversation');
+    assert.equal(args[resumeIndex + 1], turn.session, 'Wrong conversation resumed');
+  } else {
+    assert.equal(resumeIndex, -1, 'Did not expect --resume for a new conversation');
+  }
+  const stdinPrompt = fs.readFileSync(0, 'utf8');
+  assert.ok(stdinPrompt.trim().length > 0, 'Expected non-empty prompt on stdin');
+  const previousProject = before === null ? null : digest(before);
+  assert.deepEqual(descriptors, turn.inputs, 'Uploaded attachment bytes differ from recording');
+  assert.equal(previousProject, turn.previousProject, 'Workspace differs before this turn');
+  const emit = (value) => process.stdout.write(JSON.stringify(value) + '\n');
+  emit({ type: 'system', session_id: turn.session });
+  const textParts = [];
+  const startedTools = new Set();
+  for (const rawEvent of turn.events) {
+    const event = mapStrings(rawEvent, expand);
+    if (event.text !== undefined) {
+      textParts.push(event.text);
+    } else if (event.update?.sessionUpdate === 'tool_call') {
+      startedTools.add(event.update.toolCallId);
+      emit({
+        type: 'assistant',
+        message: {
+          content: [{
+            type: 'tool_use',
+            id: event.update.toolCallId,
+            name: event.update._meta?.['x.ai/tool']?.name || event.update.title || 'tool',
+          }],
+        },
+      });
+    } else if (event.update?.sessionUpdate === 'tool_call_update' && event.update.status === 'completed') {
+      if (startedTools.has(event.update.toolCallId)) {
+        emit({
+          type: 'user',
+          message: { content: [{ type: 'tool_result', tool_use_id: event.update.toolCallId }] },
+        });
+      }
+    }
+  }
+  if ('project' in turn) {
+    fs.mkdirSync(path.dirname(workspaceFile), { recursive: true });
+    assert.equal(fs.realpathSync(path.dirname(workspaceFile)), path.dirname(workspaceFile));
+    if (turn.project === null) fs.unlinkSync(workspaceFile);
+    else fs.writeFileSync(workspaceFile, turn.project);
+  }
+  state.completed++;
+  save(statePath, state);
+  emit({ type: 'result', subtype: 'success', result: textParts.join('\n\n'), session_id: turn.session });
+  process.exit(0);
 }
 if (record) {
   const childEnv = { ...env };

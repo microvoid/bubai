@@ -6,6 +6,18 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const sessionId = 'session-1';
 const args = process.argv.slice(2);
+if (args.includes('-p') && args.includes('streaming-messages-json')) {
+  const prompt = fs.readFileSync(0, 'utf8');
+  const text = prompt.trim().split('\n').at(-1) || '';
+  const emit = (value) => console.log(JSON.stringify(value));
+  emit({ type: 'system', session_id: sessionId });
+  emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read' }] } });
+  setTimeout(() => {
+    emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1' }] } });
+    emit({ type: 'result', subtype: 'success', result: 'reply ' + text, session_id: sessionId });
+  }, 100);
+  return;
+}
 let session;
 let rules;
 let pending;

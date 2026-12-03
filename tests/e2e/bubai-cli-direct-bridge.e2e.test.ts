@@ -272,14 +272,14 @@ for (const cli of ['codex', 'claude', 'grok']) {
       await reap();
       send('hang-crash');
       await until(async () => fs.existsSync(path.join(dir, 'descendant')), 'second child spawned');
-      const interrupted = (await sdk.bootstrap(userId)).activeWorkingTurns?.find(t => t.channelId === channel.id);
-      expect(interrupted).toBeDefined();
+      const interrupted = await card('interrupted running card', (m) => m.card?.status === 'running');
       process.kill((await status()).pid, 'SIGKILL');
       await reap();
       await bub('start', ...start);
-      await until(async () => !(await sdk.bootstrap(userId)).activeWorkingTurns?.some(t => t.turnId === interrupted!.turnId),
-        'interrupted turn leaves the working state');
-      expect((await sdk.getChannelMessages(channel.id)).messages.some(m => m.id === interrupted!.turnId)).toBe(false);
+      await card(
+        'recovered card',
+        (m) => m.id === interrupted.id && m.card?.status === 'failed' && m.content.includes('重启'),
+      );
       send('after-restart');
       await card('first reply after restart', m => m.card?.status === 'completed' && m.content === 'reply @LocalTest after-restart');
       await bub('stop');

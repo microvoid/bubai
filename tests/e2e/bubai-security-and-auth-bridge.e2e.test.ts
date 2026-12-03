@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { BubaiClient } from '../../packages/chat-client/src/index.ts';
-import { startBotmuxBridge } from '../../packages/bot-adapters/src/botmux/index.ts';
+import { startBotmuxBridge } from '../../packages/bot-adapters/src/runtimes/botmux/index.ts';
 import { resolveServerCommand } from '../helpers/spawn-server';
 
 const SERVER_CMD = resolveServerCommand();

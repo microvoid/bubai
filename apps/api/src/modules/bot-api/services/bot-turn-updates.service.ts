@@ -363,7 +363,7 @@ export class BotTurnUpdatesService {
       if (ch && !ch.archived) {
         this.events.emit(
           EventNames.MessageCreated,
-          new MessageCreatedEvent(ch, updated, dto, { dispatchAgents: true, notifyMobile: false }),
+          new MessageCreatedEvent(ch, updated, dto, { dispatchAgents: true, notifyMobile: false, broadcast: false }),
         );
       }
     }

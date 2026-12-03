@@ -360,6 +360,7 @@ export class TurnSettlementService {
       new MessageCreatedEvent(channelRow, saved, this.messageMapper.formatMessageRow(saved), {
         dispatchAgents: true,
         notifyMobile: false,
+        broadcast: false,
       }),
     );
   }

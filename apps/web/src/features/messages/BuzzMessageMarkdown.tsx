@@ -3,7 +3,7 @@
  * CodeFence, observeTableOverflow, rehypeMarkupNewlines, and pre-Markdown
  * nonce-protected @mention pill restoration.
  */
-import { memo, useMemo } from 'react';
+import { type ComponentPropsWithoutRef, memo, useMemo, useRef } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
@@ -345,6 +345,25 @@ function createRehypeRestoreMentionPills(tokens: readonly ProtectedMentionToken[
   };
 }
 
+function MarkdownImage({ node: _node, ...props }: ComponentPropsWithoutRef<'img'> & { node?: unknown }) {
+  return <UploadImage {...props} />;
+}
+
+function MarkdownTable({ node: _node, ...props }: ComponentPropsWithoutRef<'table'> & { node?: unknown }) {
+  return <table ref={observeTableOverflow} {...props} />;
+}
+
+function MarkdownLink({ node: _node, href, ...props }: ComponentPropsWithoutRef<'a'> & { node?: unknown }) {
+  return (
+    <a
+      href={href}
+      target={href?.startsWith('#channel=') ? undefined : '_blank'}
+      rel="noreferrer noopener"
+      {...props}
+    />
+  );
+}
+
 export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
   content,
   edited = false,
@@ -377,25 +396,15 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
     [prepared.tokens],
   );
 
+  const callbacksRef = useRef({ onOpenAgentProfile, onMentionParticipant });
+  callbacksRef.current = { onOpenAgentProfile, onMentionParticipant };
+
   const markdownComponents = useMemo<Components>(
     () => ({
       pre: CodeFence,
-      img({ node: _node, ...props }) {
-        return <UploadImage {...props} />;
-      },
-      table({ node: _node, ...props }) {
-        return <table ref={observeTableOverflow} {...props} />;
-      },
-      a({ node: _node, href, ...props }) {
-        return (
-          <a
-            href={href}
-            target={href?.startsWith('#channel=') ? undefined : '_blank'}
-            rel="noreferrer noopener"
-            {...props}
-          />
-        );
-      },
+      img: MarkdownImage,
+      table: MarkdownTable,
+      a: MarkdownLink,
       span({ node: _node, children, ...props }) {
         const rawProps = props as Record<string, unknown>;
         if (rawProps['data-mention-pill'] === 'true') {
@@ -403,9 +412,11 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
           const mentionRole = String(rawProps['data-mention-role'] || '');
           const mentionLabel = String(rawProps['data-mention-label'] || '');
           const mentionKind = String(rawProps['data-mention-kind'] || 'human');
+          const { onOpenAgentProfile: openProfile, onMentionParticipant: mentionParticipant } =
+            callbacksRef.current;
           const clickable =
-            (mentionRole === 'agent' && Boolean(onOpenAgentProfile)) ||
-            ((mentionRole === 'agent' || mentionRole === 'human') && Boolean(onMentionParticipant));
+            (mentionRole === 'agent' && Boolean(openProfile)) ||
+            ((mentionRole === 'agent' || mentionRole === 'human') && Boolean(mentionParticipant));
 
           if (clickable) {
             return (
@@ -416,10 +427,14 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
                 data-mention-role={mentionRole}
                 data-mention-kind={mentionKind}
                 onClick={() => {
-                  if (mentionRole === 'agent' && onOpenAgentProfile) {
-                    onOpenAgentProfile(mentionId);
-                  } else if ((mentionRole === 'agent' || mentionRole === 'human') && onMentionParticipant) {
-                    onMentionParticipant({
+                  const current = callbacksRef.current;
+                  if (mentionRole === 'agent' && current.onOpenAgentProfile) {
+                    current.onOpenAgentProfile(mentionId);
+                  } else if (
+                    (mentionRole === 'agent' || mentionRole === 'human') &&
+                    current.onMentionParticipant
+                  ) {
+                    current.onMentionParticipant({
                       id: mentionId,
                       name: mentionLabel,
                       role: mentionRole,
@@ -446,7 +461,7 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
         return <span {...props}>{children}</span>;
       },
     }),
-    [onOpenAgentProfile, onMentionParticipant],
+    [],
   );
 
   return (

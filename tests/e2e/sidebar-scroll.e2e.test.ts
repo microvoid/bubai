@@ -66,14 +66,15 @@ describe('Workspace navigation in short and narrow viewports', () => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 
     await page.clickElement('nav[aria-label="Apps dock"] button[aria-label="Agents"]');
-    const toggle = 'main[aria-label="Agents"] button[aria-expanded]';
-    await until('archived agent disclosure', () => page.eval(`document.querySelector('${toggle}')?.textContent.includes('已归档')`));
-    assert.equal(await page.eval(`document.querySelector('${toggle}').getAttribute('aria-expanded')`), 'false');
-    await page.clickElement(toggle);
-    await until('archived agent appears', () => page.eval("Boolean(document.querySelector('main button[aria-label=\"Old Sidebar Agent\"]'))"));
-    await page.clickElement(toggle);
-    await until('archived list collapses', () => page.eval(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'false' &&
-      !document.querySelector('main button[aria-label="Old Sidebar Agent"]')`));
+    const archivedTab = 'main[aria-label="Agents"] [role="tab"][aria-controls="agents-archived"]';
+    const activeTab = 'main[aria-label="Agents"] [role="tab"][aria-controls="agents-yours"]';
+    await until('archived agents tab', () => page.eval(`Boolean(document.querySelector('${archivedTab}'))`));
+    assert.equal(await page.eval(`document.querySelector('${archivedTab}').getAttribute('aria-selected')`), 'false');
+    await page.clickElement(archivedTab);
+    await until('archived agent appears', () => page.eval(`Boolean(document.querySelector('main [role="option"][data-agent="archived-agent"]'))`));
+    await page.clickElement(activeTab);
+    await until('archived list hides on active tab', () => page.eval(`document.querySelector('${archivedTab}').getAttribute('aria-selected') === 'false' &&
+      !document.querySelector('main [role="option"][data-agent="archived-agent"]')`));
   }, 45000);
 
   it('opens the selected channel at the latest visible message after the mobile drawer closes', async () => {

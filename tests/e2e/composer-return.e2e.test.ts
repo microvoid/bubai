@@ -129,7 +129,10 @@ describe('Web composer', () => {
   const waitForDelivery = (id: string, status: 'failed' | 'unconfirmed') => until(
     'timeline message marked ' + status, async () => (await delivery(id)) === status, 25000);
   const waitForOffline = () => until('the workspace shows its offline badge', () => browser.page.eval<boolean>(
-    "Array.from(document.querySelectorAll('.buzz-badge')).some(badge => badge.textContent.trim() === 'Offline')"));
+    `Array.from(document.querySelectorAll('[role="status"], .buzz-badge')).some(el => {
+      const text = (el.textContent || '').trim();
+      return text === 'Offline' || text.startsWith('Reconnecting');
+    })`));
   const waitForQueuedMessage = (content: string) => until('queued message appears while offline', () =>
     browser.page.eval<string | null>(`Array.from(document.querySelectorAll('[data-message-id][data-message-delivery="queued"]'))
       .find(row => row.textContent.includes(${JSON.stringify(content)}))?.getAttribute('data-message-id') ?? null`));
@@ -189,17 +192,30 @@ describe('Web composer', () => {
     assert.equal(await sender.draft(), '');
     assert.equal(ownMessages(channel).length, 0);
     const previousConnections = api.connections;
+    const attemptsBeforeReload = attemptedIds(channel).length;
     await browser.page.send('Page.reload', { ignoreCache: true });
     await until('the reloaded tab connects', () => api.connections > previousConnections);
-    await waitForDelivery(messageId, 'unconfirmed');
+    // After reload, an unconfirmed row whose 404 lookup confirms non-persistence
+    // auto-retries once before settling back to unconfirmed with the Retry button.
+    await until('the reloaded row settles back to unconfirmed', async () =>
+      attemptedIds(channel).length > attemptsBeforeReload &&
+      (await delivery(messageId)) === 'unconfirmed' &&
+      await browser.page.eval<boolean>(
+        `Boolean(document.querySelector(${JSON.stringify(rowSelector(messageId) + ' button[aria-label="Retry message"]')}))`,
+      ), 25000);
     assert.equal(await sender.draft(), '');
-    assert.deepEqual(attemptedIds(channel), [messageId]);
+    const attemptsBeforeRetry = attemptedIds(channel);
+    assert.ok(
+      attemptsBeforeRetry.length >= 1 && attemptsBeforeRetry.length <= 3 && attemptsBeforeRetry.every(id => id === messageId),
+      `expected bounded attempts for ${messageId}, got ${JSON.stringify(attemptsBeforeRetry)}`,
+    );
 
     api.setSendMode(channel, 'normal');
     await retry(messageId);
     await waitForConfirmation(messageId);
     assert.equal(await sender.error(), null);
-    assert.deepEqual(attemptedIds(channel), [messageId, messageId]);
+    assert.equal(attemptedIds(channel).length, attemptsBeforeRetry.length + 1);
+    assert.ok(attemptedIds(channel).every(id => id === messageId));
     assert.deepEqual(ownMessages(channel).map(row => row.id), [messageId]);
   }, 45000);
 

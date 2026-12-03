@@ -405,9 +405,9 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     );
 
     // 6. Open CommunityMembersDialog, verify human/bot grouping, invite bob@example.com as admin, capture invite link
-    await cdp.click('[data-workspace-switcher]');
+    await cdp.click('[data-profile-trigger]');
     await cdp.waitFor(
-      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[role="menu"][aria-label="Workspaces"]'))`),
+      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-profile-menu][data-open]'))`),
       'Profile menu for members',
     );
     await cdp.click('[data-profile-action="open-community-members"]');
@@ -472,7 +472,8 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     // Clear real session cookies and click Activity button to trigger a genuine HTTP 401 from server
     await cdp.send('Network.clearBrowserCookies');
     await cdp.eval<void>(`(() => {
-      const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('Activity'));
+      const btn = document.querySelector('button[aria-label="Activity"]')
+        || Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('Activity'));
       btn?.click();
     })()`);
     await cdp.waitFor(
@@ -657,17 +658,16 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
       bobTriggerText.includes('bob') && !bobTriggerText.includes('Owner'),
       `Expected Bob's ProfileButton to show "bob" (not "Owner"), got "${bobTriggerText}"`,
     );
-    await cdp.waitFor(() => cdp!.eval(
-      `document.querySelector('[data-workspace-switcher]')?.title === 'Bubai Team'`,
-    ), 'Workspace switcher reflects the organization Bob joined');
-    await cdp.screenshot('10-bob-joined-workspace.png');
-
     // 10. Sign out Bob -> Sign in as charlie@example.com via OTP -> Onboarding "Join existing" auto-lists pending invite!
     await cdp.click('[data-profile-trigger]');
     await cdp.waitFor(
-      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-profile-menu]'))`),
+      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-profile-menu][data-open]'))`),
       'Bob profile menu for sign-out',
     );
+    await cdp.waitFor(() => cdp!.eval(
+      `document.querySelector('[data-workspace-switcher]')?.textContent?.includes('Bubai Team')`,
+    ), 'Workspace switcher reflects the organization Bob joined');
+    await cdp.screenshot('10-bob-joined-workspace.png');
     await cdp.click('[data-profile-action="sign-out"]');
     await cdp.waitFor(
       () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-auth-screen="sign-in"]'))`),
@@ -704,7 +704,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     );
     await cdp.click('[data-auth-action="accept-pending-invite"]');
     await cdp.waitFor(
-      () => cdp!.eval<boolean>(`document.querySelector('[data-workspace-switcher]')?.title === 'Bubai Team' &&
+      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-profile-trigger]')) &&
         Boolean(document.querySelector('.spike-editor'))`),
       'Charlie entered the invited workspace and opened its conversation',
       12000,
@@ -714,6 +714,10 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     await cdp.click('[data-profile-trigger]');
     await cdp.waitFor(() => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-profile-menu][data-open]'))`),
       'Charlie profile menu for sign-out');
+    await cdp.waitFor(
+      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-workspace-switcher]')?.textContent?.includes('Bubai Team'))`),
+      'Charlie workspace switcher shows Bubai Team',
+    );
     await cdp.click('[data-profile-action="sign-out"]');
     await cdp.waitFor(
       () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-auth-screen="sign-in"]'))`),
@@ -740,10 +744,10 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
       'Alice back in Workspace',
       12000,
     );
-    await cdp.click('[data-workspace-switcher]');
+    await cdp.click('[data-profile-trigger]');
     await cdp.waitFor(
-      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[role="menu"][aria-label="Workspaces"]'))`),
-      'Alice workspace menu',
+      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-profile-menu][data-open]'))`),
+      'Alice profile menu',
     );
     await cdp.click('[data-profile-action="open-community-members"]');
     await cdp.waitFor(
@@ -765,7 +769,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     })()`), 'Role update finished');
     await cdp.send('Page.reload');
     await cdp.waitFor(() => cdp!.eval(`Boolean(document.querySelector('[data-profile-trigger]'))`), 'Workspace reloaded');
-    await cdp.click('[data-workspace-switcher]');
+    await cdp.click('[data-profile-trigger]');
     await cdp.waitFor(() => cdp!.eval(`Boolean(document.querySelector('[data-profile-action="open-community-members"]'))`), 'Members menu item');
     await cdp.click('[data-profile-action="open-community-members"]');
     await cdp.waitFor(() => cdp!.eval(`document.querySelector(${JSON.stringify(roleSelector)})?.value === 'member'`), 'Saved role after reload');

@@ -366,7 +366,7 @@ export class BotMessagesService {
   private emitFollowupEvents(channelRow: ChannelRow, saved: MessageRow, dto: Record<string, unknown>): void {
     this.events.emit(
       EventNames.MessageCreated,
-      new MessageCreatedEvent(channelRow, saved, dto, { dispatchAgents: true, notifyMobile: true }),
+      new MessageCreatedEvent(channelRow, saved, dto, { dispatchAgents: true, notifyMobile: true, broadcast: false }),
     );
   }
 }

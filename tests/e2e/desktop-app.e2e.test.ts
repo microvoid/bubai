@@ -181,6 +181,14 @@ describe('BubAI Desktop (Tauri v2 · macOS) E2E', () => {
     assert.ok(appBundle, 'Expected built BubAI.app bundle');
     const mainBin = path.join(appBundle, 'Contents/MacOS/bubai-desktop');
 
+    let existingInstanceRunning = false;
+    try {
+      execFileSync('pgrep', ['-x', 'bubai-desktop'], { stdio: 'ignore' });
+      existingInstanceRunning = true;
+    } catch {
+      existingInstanceRunning = false;
+    }
+
     const child = spawn(mainBin, [], {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env },
@@ -193,10 +201,20 @@ describe('BubAI Desktop (Tauri v2 · macOS) E2E', () => {
     try {
       // Wait 2.5s to confirm the Tauri host + WKWebView + menu + tray initialize cleanly without panicking
       await new Promise((r) => setTimeout(r, 2500));
-      assert.equal(child.exitCode, null, `BubAI.app exited early with code=${child.exitCode}. stderr=${stderr}`);
+      if (existingInstanceRunning) {
+        // tauri-plugin-single-instance cleanly hands off to the running primary instance and exits 0.
+        assert.ok(
+          child.exitCode === null || child.exitCode === 0,
+          `BubAI.app crashed during single-instance handoff with code=${child.exitCode}. stderr=${stderr}`,
+        );
+      } else {
+        assert.equal(child.exitCode, null, `BubAI.app exited early with code=${child.exitCode}. stderr=${stderr}`);
+      }
     } finally {
-      child.kill('SIGTERM');
-      await new Promise((r) => setTimeout(r, 300));
+      if (child.exitCode === null) {
+        child.kill('SIGTERM');
+        await new Promise((r) => setTimeout(r, 300));
+      }
     }
   });
 });

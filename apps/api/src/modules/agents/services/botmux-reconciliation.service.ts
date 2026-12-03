@@ -346,6 +346,7 @@ export class BotmuxReconciliationService {
           new MessageCreatedEvent(channelRow, updated, this.messageMapper.formatMessageRow(updated), {
             dispatchAgents: true,
             notifyMobile: false,
+            broadcast: false,
           }),
         );
       }

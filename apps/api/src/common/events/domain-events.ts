@@ -18,6 +18,7 @@ export class MessageCreatedEvent {
     public readonly options?: {
       dispatchAgents?: boolean;
       notifyMobile?: boolean;
+      broadcast?: boolean;
       mentions?: StructuredMentionPayload[];
     },
   ) {}

@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { type TriggerRequest, validateTriggerRequest } from '../../packages/bot-adapters/src/botmux/client/index.ts';
+import { type TriggerRequest, validateTriggerRequest } from '../../packages/bot-adapters/src/runtimes/botmux/client/index.ts';
 import { BubaiClient, type ChatMessage, type MessageAttachment } from '../../packages/chat-client/src/index.ts';
 import { resolveServerCommand } from '../helpers/spawn-server';
 
@@ -136,7 +136,21 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
   function waitForWorkingTurn(sdk: BubaiClient, channelId: string) {
     return waitForCondition(async () => {
       const snapshot = await sdk.bootstrap('u-owner');
-      return snapshot.activeWorkingTurns?.find(turn => turn.channelId === channelId);
+      const active = snapshot.activeWorkingTurns?.find(turn => turn.channelId === channelId);
+      if (active) return active;
+      const { messages } = await sdk.getChannelMessages(channelId);
+      const running = messages.find(m => m.card?.status === 'running');
+      if (!running) return undefined;
+      return {
+        turnId: running.id,
+        channelId: running.channelId,
+        threadId: running.threadId,
+        botId: running.senderId,
+        botName: running.senderName || running.senderId,
+        startedAt: running.createdAt,
+        phase: 'thinking' as const,
+        progress: running.card?.progress,
+      };
     }, 'Botmux working turn');
   }
 
@@ -836,7 +850,10 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
         const liveProgress = await waitForCondition(async () => {
           const snapshot = await sdk.bootstrap('u-owner');
           const turn = snapshot.activeWorkingTurns?.find(t => t.turnId === workingTurn.turnId);
-          return (turn?.progress?.toolCount ?? 0) >= 1 ? turn?.progress : undefined;
+          if ((turn?.progress?.toolCount ?? 0) >= 1) return turn?.progress;
+          const { messages } = await sdk.getChannelMessages(channelId);
+          const msg = messages.find(m => m.id === workingTurn.turnId);
+          return (msg?.card?.progress?.toolCount ?? 0) >= 1 ? msg?.card?.progress : undefined;
         }, 'Live tool progress pushed to the working turn');
         expect(liveProgress.activeLabel).toBe('Check bridge status');
         expect(liveProgress.steps).toHaveLength(1);

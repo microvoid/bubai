@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+} from 'react';
 import {
   ChatCircleIcon,
   DotsThreeIcon,
@@ -21,7 +28,6 @@ import { PanelHeader } from '../../design-system/ui/PanelHeader';
 import { Tabs, type TabItem } from '../../design-system/ui/Tabs';
 import type { Participant } from '../messages/types';
 import { HarnessIcon } from './HarnessIcon';
-import { ProfileBackdrop } from './ProfileBackdrop';
 import styles from './AgentsPage.module.css';
 
 type AgentsTab = 'yours' | 'archived';
@@ -33,7 +39,9 @@ function readStoredOrder(): string[] {
     const raw = localStorage.getItem(AGENT_ORDER_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((v): v is string => typeof v === 'string')
+      : [];
   } catch {
     return [];
   }
@@ -47,7 +55,10 @@ function writeStoredOrder(ids: readonly string[]) {
   }
 }
 
-function sortByOrder<T extends { id: string }>(items: readonly T[], order: readonly string[]): T[] {
+function sortByOrder<T extends { id: string }>(
+  items: readonly T[],
+  order: readonly string[],
+): T[] {
   if (order.length === 0) return [...items];
   const rank = new Map(order.map((id, idx) => [id, idx]));
   return [...items].sort((a, b) => {
@@ -79,7 +90,7 @@ export function AgentsPage({
   const [focusedId, setFocusedId] = useState<string | null>(selected);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
-  const gridRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (selected) setFocusedId(selected);
@@ -130,16 +141,16 @@ export function AgentsPage({
     return visibleAgents[0]?.id ?? null;
   }, [selected, focusedId, visibleAgents]);
 
-  const focusAgentCard = (id: string) => {
+  const focusAgentRow = (id: string) => {
     setFocusedId(id);
     requestAnimationFrame(() => {
-      gridRef.current
+      listRef.current
         ?.querySelector<HTMLElement>(`[role="option"][data-agent="${CSS.escape(id)}"]`)
         ?.focus();
     });
   };
 
-  const handleGridKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target;
     if (!(target instanceof HTMLElement) || target.getAttribute('role') !== 'option') {
       return;
@@ -148,53 +159,44 @@ export function AgentsPage({
     const index = visibleAgents.findIndex((item) => item.id === id);
     if (index < 0) return;
 
-    // Alt+Shift+ArrowLeft / ArrowRight reorders cards in "Your agents"
+    // Alt+Shift+ArrowUp / ArrowDown reorders rows in "Your agents"
     if (
       activeTab === 'yours' &&
       event.altKey &&
       event.shiftKey &&
-      (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+      (event.key === 'ArrowUp' || event.key === 'ArrowDown')
     ) {
-      const delta = event.key === 'ArrowLeft' ? -1 : 1;
+      const delta = event.key === 'ArrowUp' ? -1 : 1;
       const nextIdx = index + delta;
       if (nextIdx >= 0 && nextIdx < visibleAgents.length) {
         event.preventDefault();
         moveAgent(visibleAgents[index].id, visibleAgents[nextIdx].id);
-        focusAgentCard(visibleAgents[index].id);
+        focusAgentRow(visibleAgents[index].id);
       }
       return;
     }
 
-    const cols = gridRef.current
-      ? getComputedStyle(gridRef.current).gridTemplateColumns.split(' ').length
-      : 1;
-    const step: Record<string, number> = {
-      ArrowRight: 1,
-      ArrowLeft: -1,
-      ArrowDown: cols,
-      ArrowUp: -cols,
-    };
-
-    if (event.key in step) {
-      const next = Math.max(0, Math.min(visibleAgents.length - 1, index + step[event.key]));
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      const next = Math.max(0, Math.min(visibleAgents.length - 1, index + delta));
       if (next !== index) {
         event.preventDefault();
         const nextAgent = visibleAgents[next];
-        if (nextAgent) focusAgentCard(nextAgent.id);
+        if (nextAgent) focusAgentRow(nextAgent.id);
       }
       return;
     }
 
     if (event.key === 'Home') {
       event.preventDefault();
-      if (visibleAgents[0]) focusAgentCard(visibleAgents[0].id);
+      if (visibleAgents[0]) focusAgentRow(visibleAgents[0].id);
       return;
     }
 
     if (event.key === 'End') {
       event.preventDefault();
       const last = visibleAgents[visibleAgents.length - 1];
-      if (last) focusAgentCard(last.id);
+      if (last) focusAgentRow(last.id);
       return;
     }
 
@@ -234,15 +236,14 @@ export function AgentsPage({
     setDragOverId(null);
   };
 
-  const renderCard = (agent: Participant) => {
+  const renderRow = (agent: Participant) => {
     const isSelected = selected === agent.id;
     const isTabbable = tabbableId === agent.id;
-    const detail =
+    const subtitle =
       agent.description?.trim() ||
-      agent.cliId ||
       (agent.status === 'online' ? 'Online' : 'Offline');
 
-    const cardNode = (
+    const rowNode = (
       <div
         role="option"
         tabIndex={isTabbable ? 0 : -1}
@@ -258,7 +259,7 @@ export function AgentsPage({
         }
         aria-selected={isSelected}
         aria-label={agent.name}
-        className={styles.agentCard}
+        className={styles.agentRow}
         onFocus={() => setFocusedId(agent.id)}
         onDragStart={(event) => handleDragStart(event, agent.id)}
         onDragOver={(event) => handleDragOver(event, agent.id)}
@@ -266,21 +267,57 @@ export function AgentsPage({
         onDragEnd={handleDragEnd}
         onClick={() => onSelect(isSelected ? null : agent.id)}
       >
-        <ProfileBackdrop src={agent.avatarUrl} />
-        <span className={styles.grain} aria-hidden="true" />
-        <div
-          className={styles.menu}
+        <span className={styles.avatarWrap} aria-hidden="true">
+          <Avatar
+            src={agent.avatarUrl}
+            alt=""
+            fallback={agent.name}
+            fallbackSurface="panel"
+            shape="squircle"
+            size="fill"
+          />
+          <span
+            className={styles.statusDot}
+            data-online={agent.status === 'online'}
+          />
+        </span>
+
+        <span className={styles.main}>
+          <span className={styles.topLine}>
+            <span className={styles.name}>{agent.name}</span>
+            {agent.cliId && (
+              <span className={styles.cliTag}>
+                <HarnessIcon cliId={agent.cliId} size={13} />
+                <span>{agent.cliId}</span>
+              </span>
+            )}
+          </span>
+          <span className={styles.description}>{subtitle}</span>
+        </span>
+
+        <span
+          className={styles.rowActions}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
         >
+          {onOpenDm && (
+            <Button
+              size="xs"
+              variant="quiet"
+              onClick={() => onOpenDm(agent)}
+            >
+              <ChatCircleIcon size={14} aria-hidden="true" />
+              <span>Message</span>
+            </Button>
+          )}
           <MenuRoot>
             <MenuTrigger
               render={
                 <IconButton
                   aria-label={`Actions for ${agent.name}`}
-                  variant={agent.avatarUrl ? 'glass' : 'subtle'}
-                  size="sm"
-                  icon={<DotsThreeIcon size={16} aria-hidden="true" />}
+                  variant="subtle"
+                  size="xs"
+                  icon={<DotsThreeIcon size={15} aria-hidden="true" />}
                 />
               }
             />
@@ -291,48 +328,13 @@ export function AgentsPage({
               )}
             </MenuPopup>
           </MenuRoot>
-        </div>
-
-        <span className={styles.portrait} aria-hidden="true">
-          <Avatar
-            src={agent.avatarUrl}
-            alt=""
-            fallback={agent.name}
-            fallbackSurface="panel"
-            shape="squircle"
-            size="fill"
-          />
-        </span>
-
-        <span className={styles.identity}>
-          <span className={`${styles.name} text-label`}>{agent.name}</span>
-          <span className={styles.detail}>
-            <HarnessIcon cliId={agent.cliId} size={14} />
-            <span className={styles.detailText}>{detail}</span>
-          </span>
-          {onOpenDm && (
-            <span
-              className={styles.actions}
-              onClick={(event) => event.stopPropagation()}
-              onKeyDown={(event) => event.stopPropagation()}
-            >
-              <Button
-                size="sm"
-                variant={agent.avatarUrl ? 'glass' : 'subtle'}
-                onClick={() => onOpenDm(agent)}
-              >
-                <ChatCircleIcon size={15} aria-hidden="true" />
-                <span>Message</span>
-              </Button>
-            </span>
-          )}
         </span>
       </div>
     );
 
     return (
       <ContextMenuRoot key={agent.id}>
-        <ContextMenuTrigger render={cardNode} />
+        <ContextMenuTrigger render={rowNode} />
         <MenuPopup aria-label={`Actions for ${agent.name}`}>
           <MenuItem onClick={() => onSelect(agent.id)}>Open details</MenuItem>
           {onOpenDm && (
@@ -367,20 +369,27 @@ export function AgentsPage({
       <div className={styles.inventory}>
         <div className={styles.content}>
           <div className={styles.toolbar}>
-            <Tabs
-              variant="panel"
-              label="Agent tabs"
-              value={activeTab}
-              onValueChange={setTab}
-              items={tabs}
-            />
+            <div className={styles.toolbarLeft}>
+              <Tabs
+                variant="panel"
+                label="Agent tabs"
+                value={activeTab}
+                onValueChange={setTab}
+                items={tabs}
+              />
+              {activeTab === 'yours' && agents.length > 0 && (
+                <span className={styles.onlineCount}>
+                  {agents.filter((a) => a.status === 'online').length} online
+                </span>
+              )}
+            </div>
             {visibleAgents.length > 0 && (
               <Button
                 size="sm"
                 variant="prominent"
                 onClick={() => setSetup(true)}
               >
-                <PlusIcon size={16} aria-hidden="true" />
+                <PlusIcon size={15} aria-hidden="true" />
                 <span>New agent</span>
               </Button>
             )}
@@ -393,29 +402,30 @@ export function AgentsPage({
           >
             {visibleAgents.length > 0 ? (
               <div
-                ref={gridRef}
+                ref={listRef}
                 role="listbox"
-                aria-label={activeTab === 'archived' ? 'Archived agents' : 'Your agents'}
-                className={styles.grid}
-                onKeyDown={handleGridKeyDown}
+                aria-label={
+                  activeTab === 'archived' ? 'Archived agents' : 'Your agents'
+                }
+                className={styles.list}
+                onKeyDown={handleListKeyDown}
               >
-                {visibleAgents.map(renderCard)}
+                {visibleAgents.map(renderRow)}
               </div>
             ) : (
-              <div className={styles.starts}>
-                <button
-                  type="button"
-                  className={styles.newTile}
+              <div className={styles.emptyCard}>
+                <Button
+                  size="sm"
+                  variant="prominent"
                   onClick={() => setSetup(true)}
                 >
-                  <span className={styles.newLabel}>
-                    <PlusIcon size={16} aria-hidden="true" />
-                    <span>Connect your first agent</span>
-                  </span>
-                  <p className={styles.newHint}>
-                    Use BubAI CLI on the machine running your agent to connect it to this workspace.
-                  </p>
-                </button>
+                  <PlusIcon size={15} aria-hidden="true" />
+                  <span>Connect your first agent</span>
+                </Button>
+                <p className={styles.emptyHint}>
+                  Use BubAI CLI on the machine running your agent to connect it to
+                  this workspace.
+                </p>
               </div>
             )}
           </section>
@@ -426,7 +436,7 @@ export function AgentsPage({
         open={setup}
         onOpenChange={setSetup}
         title="Connect a new agent"
-        description="在运行 Agent 的电脑上，用 BubAI CLI 登录当前工作区并连接 Agent。"
+        description="Run BubAI CLI on the machine hosting your agent to sign in and connect it to this workspace."
       >
         <pre className={styles.command}>
           bub login{'\n'}bub agent add --cli codex

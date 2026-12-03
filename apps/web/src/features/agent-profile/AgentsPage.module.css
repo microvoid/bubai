@@ -14,16 +14,14 @@
   overflow: auto;
 }
 
-/* Each tab's content, centered in the inventory column (matches Buzz AgentsPage). */
 .content {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-4);
   width: 100%;
-  max-width: 48rem;
+  max-width: 52rem;
   margin-inline: auto;
-  padding: clamp(var(--space-4), 6vh, calc(var(--space-16) + var(--space-4)))
-    var(--space-6) var(--space-8);
+  padding: var(--space-5) var(--space-6) var(--space-8);
   box-sizing: border-box;
 }
 
@@ -35,211 +33,193 @@
   gap: var(--space-3);
 }
 
-/* Cards share one grid; each is a soft control surface (matches Buzz AgentCard.module.css). */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
-  gap: var(--space-2);
-  outline: none;
-  position: relative;
-}
-
-.agentCard {
-  --profile-backdrop-mask: linear-gradient(to bottom, black, 25%, transparent);
-  --profile-backdrop-filter: blur(40px) saturate(4);
-  --profile-backdrop-scale: 2;
-  --profile-backdrop-opacity: 0.64;
-  --profile-backdrop-duration: 0s;
-  position: relative;
-  isolation: isolate;
+/* Clean iOS / Linear-style list container matching Buzz SettingsGroup */
+.list {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-6);
-  min-width: 0;
-  min-height: 15.25rem;
-  padding: calc(var(--space-8) * 2 + var(--space-2)) var(--space-6)
-    var(--space-6);
-  border: 0;
   border-radius: var(--radius-container);
-  background: var(--interaction-fill);
+  border: 1px solid var(--border-standard);
+  background: var(--surface-panel);
+  overflow: hidden;
+  outline: none;
+}
+
+.agentRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0.75rem var(--space-4);
+  min-height: 3.75rem;
+  border-bottom: 1px solid var(--border-standard);
+  background: transparent;
   color: var(--text-standard);
-  text-align: center;
+  text-align: left;
   user-select: none;
   box-sizing: border-box;
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
-/* Static grain sits above the blurred/faded artwork, below card content. */
-.grain {
+.agentRow:last-child {
+  border-bottom: 0;
+}
+
+.agentRow:hover {
+  background: var(--interaction-hover, rgba(128, 128, 128, 0.05));
+}
+
+.agentRow:is([aria-selected='true'], [data-selected='true']) {
+  background: var(--interaction-selected, rgba(128, 128, 128, 0.09));
+}
+
+.agentRow:is([aria-selected='true'], [data-selected='true'])::before {
+  content: '';
   position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  background-image: url('../../shared/assets/card-grain.png');
-  background-size: 128px 128px;
-  opacity: 0.02;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--text-standard);
 }
 
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .grain {
-    display: none;
-  }
+.agentRow:focus {
+  outline: none;
 }
 
-.agentCard:hover {
-  background: var(--affordance-subtle-hover, var(--surface-hover));
-}
-
-.agentCard:is([aria-selected='true'], [data-selected='true']) {
-  --profile-backdrop-opacity: 0.76;
-  box-shadow:
-    inset 0 0 0 1px var(--border-prominent),
-    var(--shadow-sm);
-}
-
-.agentCard:focus-visible {
+:global(html[data-keyboard-navigation]) .agentRow:focus-visible {
   outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
-@media (forced-colors: active) {
-  .agentCard:is([aria-selected='true'], [data-selected='true']) {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: opacity 120ms ease;
 }
 
-.agentCard[data-unavailable] .portrait {
+.agentRow:hover .rowActions,
+.agentRow:is([aria-selected='true'], [data-selected='true']) .rowActions,
+.agentRow:focus-within .rowActions {
+  opacity: 1;
+}
+
+.toolbarLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.onlineCount {
+  font-size: 0.75rem;
+  color: var(--text-subtle);
+}
+
+.agentRow[data-unavailable] .avatarWrap {
   opacity: 0.55;
 }
 
-.agentCard[data-dragging] {
+.agentRow[data-dragging] {
   opacity: 0.45;
-  transform: scale(0.98);
 }
 
-.agentCard[data-drag-over] {
-  box-shadow:
-    inset 0 0 0 2px var(--border-focus),
-    var(--shadow-sm);
+.agentRow[data-drag-over] {
+  box-shadow: inset 0 2px 0 0 var(--border-focus);
 }
 
-.menu {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  z-index: 1;
-}
-
-.portrait {
-  display: grid;
-  place-items: center;
+.avatarWrap {
+  position: relative;
   flex-shrink: 0;
-  width: clamp(3.5rem, 13cqw, 6rem);
-  height: clamp(3.5rem, 13cqw, 6rem);
+  width: 2.375rem;
+  height: 2.375rem;
 }
 
-.portrait > [class~='buzz-avatar-status'] {
+.avatarWrap > [class~='buzz-avatar-status'] {
   width: 100%;
   height: 100%;
 }
 
-.identity {
-  position: relative;
+.statusDot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--text-subtle);
+  border: 2px solid var(--surface-panel);
+}
+
+.statusDot[data-online='true'] {
+  background: #22c55e;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 2px;
+}
+
+.topLine {
+  display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  max-width: 100%;
 }
 
 .name {
   margin: 0;
-  max-width: 100%;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--text-standard);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.detail {
-  display: flex;
+.cliTag {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  max-width: 100%;
-  min-height: var(--space-6);
-  color: var(--text-secondary, var(--text-subtle));
-  font-size: var(--text-body-sm-size, 0.8125rem);
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  color: var(--text-subtle);
 }
 
-.detailText {
+.description {
+  font-size: 0.8125rem;
+  color: var(--text-subtle);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.actions {
-  --interaction-fill: var(--interaction-selected);
-  --interaction-hover: var(--interaction-pressed);
-  max-width: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
-}
-
-/* Empty-state "Create / connect your first agent" tile matching Buzz NewAgentTile */
-.starts {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-}
-
-.newTile {
-  position: relative;
-  isolation: isolate;
+/* Empty state */
+.emptyCard {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
-  min-height: 15.25rem;
-  padding: var(--space-6) var(--space-4);
-  overflow: hidden;
+  padding: var(--space-8) var(--space-4);
   border: 1px solid var(--border-standard);
   border-radius: var(--radius-container);
   background: var(--surface-panel);
-  color: var(--text-standard);
   text-align: center;
-  cursor: pointer;
 }
 
-.newTile:hover {
-  background: var(--affordance-subtle-hover, var(--surface-hover));
-}
-
-.newLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-pill);
-  color: var(--text-on-prominent);
-  background: var(--affordance-prominent);
-  font-weight: var(--type-weight-medium, 500);
-}
-
-.newHint {
+.emptyHint {
   margin: 0;
   max-width: 24rem;
-  color: var(--text-secondary, var(--text-subtle));
-  font-size: var(--text-body-sm-size, 0.8125rem);
+  color: var(--text-subtle);
+  font-size: 0.8125rem;
+  line-height: 1.5;
 }
 
 .command {
@@ -250,17 +230,7 @@
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 0.8125rem;
   line-height: 1.5;
-  overflow-x: auto;
-}
-
-@media (max-width: 560px) {
-  .grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 360px) {
-  .grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  color: var(--text-standard);
+  white-space: pre-wrap;
+  word-break: break-all;
 }

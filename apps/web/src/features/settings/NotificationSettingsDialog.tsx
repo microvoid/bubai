@@ -31,9 +31,11 @@ export function NotificationSettingsDialog({
   onEnabledChange,
   channels,
   localAgentsAvailable = false,
+  onReplayOnboarding,
 }: {
   localAgentsAvailable?: boolean;
   channels?: readonly { id: string; name: string }[];
+  onReplayOnboarding?: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
@@ -136,7 +138,7 @@ export function NotificationSettingsDialog({
       {isTauriDesktop() && <>
         <ServerSettings />
         {localAgentsAvailable ? <>
-          <LocalAgentsPanel channels={channels} />
+          <LocalAgentsPanel channels={channels} onReplayOnboarding={onReplayOnboarding} />
           <DesktopBotmuxPanel channels={channels} />
         </> : <p role="status" style={{ marginBlockStart: 16 }}>本地 Agent 托管需要登录账号。当前服务器可用于聊天；启用服务器登录后即可管理本地 Agent。</p>}
         <DesktopPreferences />

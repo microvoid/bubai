@@ -44,6 +44,10 @@ export interface LocalAgentConfig {
   cwd: string;
   channel?: string | null;
   autoReply?: boolean;
+  permission?: string | null;
+  model?: string | null;
+  reasoningEffort?: string | null;
+  serviceTier?: string | null;
 }
 
 export interface AddLocalAgentRequest {
@@ -52,6 +56,48 @@ export interface AddLocalAgentRequest {
   cwd: string;
   channel?: string;
   autoReply?: boolean;
+  permission?: 'workspace-write' | 'read-only';
+  model?: string;
+  reasoningEffort?: string;
+  serviceTier?: string;
+}
+
+export interface DiscoveredCliBot {
+  id: string;
+  name: string;
+  cli: string;
+  cwd: string;
+  serverUrl?: string | null;
+  matchesCurrentServer: boolean;
+  alreadyInDesktop: boolean;
+  permission?: string | null;
+  model?: string | null;
+  reasoningEffort?: string | null;
+  serviceTier?: string | null;
+}
+
+export interface CliBotDiscoveryResult {
+  configPath: string;
+  cliDaemonRunning: boolean;
+  cliDaemonPid?: number | null;
+  bots: DiscoveredCliBot[];
+}
+
+export interface ImportCliBotsRequest {
+  botIds: string[];
+  takeover: boolean;
+}
+
+export interface ImportCliBotsResult {
+  importedCount: number;
+  stoppedCliDaemon: boolean;
+}
+
+export interface DiscoveredLocalProject {
+  name: string;
+  path: string;
+  sources: string[];
+  lastActiveMs: number;
 }
 
 export interface DesktopNotificationRequest {
@@ -359,4 +405,16 @@ export async function bridgeConnectBotmux(req: { endpoint: string; botId: string
 }
 export async function bridgeRemoveBotmux(id: string): Promise<boolean> {
   return Boolean(await requiredInvoke<boolean>('bridge_remove_botmux', { id }));
+}
+
+export async function bridgeDiscoverCliBots(): Promise<CliBotDiscoveryResult | null> {
+  return requiredInvoke<CliBotDiscoveryResult>('bridge_discover_cli_bots');
+}
+
+export async function bridgeImportCliBots(req: ImportCliBotsRequest): Promise<ImportCliBotsResult | null> {
+  return requiredInvoke<ImportCliBotsResult>('bridge_import_cli_bots', { req });
+}
+
+export async function bridgeDiscoverLocalProjects(): Promise<DiscoveredLocalProject[]> {
+  return (await requiredInvoke<DiscoveredLocalProject[]>('bridge_discover_local_projects')) ?? [];
 }

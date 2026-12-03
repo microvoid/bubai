@@ -74,6 +74,8 @@ import { apiFetch, AUTH_SERVER_HTTP, buildAuthenticatedWsUrl, desktopAuthFetch, 
 import { appNotify, appSetBadge, appTakePendingRoute, appUpdateTray, isTauriDesktop, onDesktopEvent } from './shared/desktop-bridge';
 import { AlertHistory, approvalAlerts, messageAlert } from './features/desktop/notifications';
 import { DesktopUpdate } from './features/desktop/DesktopUpdate';
+import { DesktopOnboardingWizard, type ProjectProvisionRequest, type ProjectProvisionResult } from './features/desktop/DesktopOnboardingWizard';
+import { isDesktopOnboardingDone, markDesktopOnboardingDone, resetDesktopOnboardingDone } from './features/desktop/cli-runtime-options';
 import { useBubaiAuth } from './features/auth/AuthGate';
 import { ProfileButton } from './features/auth/ProfileButton';
 import {
@@ -650,6 +652,8 @@ function Workspace() {
   desktopNotificationsRef.current = desktopNotifications;
   const desktopAlertHistory = useRef(new AlertHistory());
   const [showSettings, setShowSettings] = useState(false);
+  const [showDesktopOnboarding, setShowDesktopOnboarding] = useState(false);
+  const desktopOnboardingCheckedRef = useRef<string | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const lastTypingSentRef = useRef(0);
   const [participants, setParticipants] = useState<Participant[]>([]);
@@ -669,6 +673,59 @@ function Workspace() {
   const [activeChannelId, setActiveChannelId] = useState<string>('');
   const currentUserId = auth.user?.id || (auth.authRequired ? '' : 'u-owner');
   const workspaceId = auth.activeOrganizationId || '@instance';
+
+  const handleProvisionOnboardingProjects = async (
+    req: ProjectProvisionRequest,
+  ): Promise<ProjectProvisionResult> => {
+    const createdChannels: Array<{ id: string; name: string }> = [];
+    const createdGroups: string[] = [];
+    const ensureGroup = async (groupName: string): Promise<string | null> => {
+      const existing = sidebarGroups.find(
+        (g) => g.name.trim().toLowerCase() === groupName.trim().toLowerCase(),
+      );
+      if (existing) return existing.id;
+      const res = await apiFetch(`${SERVER_HTTP}/api/sidebar-groups`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUserId, name: groupName }),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { group?: SidebarGroup };
+      if (!data.group) return null;
+      setSidebarGroups((prev) =>
+        prev.some((g) => g.id === data.group!.id) ? prev : [...prev, data.group!],
+      );
+      createdGroups.push(data.group.name);
+      return data.group.id;
+    };
+
+    const sharedGroupId = req.mode === 'single-group' ? await ensureGroup('本地项目') : null;
+    for (const project of req.projects) {
+      const targetGroupId =
+        req.mode === 'group-per-project' ? await ensureGroup(project.name) : sharedGroupId;
+      const channelName = req.mode === 'group-per-project' ? `${project.name}-general` : project.name;
+      const res = await apiFetch(`${SERVER_HTTP}/api/channels`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: channelName, userId: currentUserId }),
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as { channel?: Channel };
+      if (!data.channel) continue;
+      const created = data.channel;
+      setChannels((prev) =>
+        prev.some((c) => c.id === created.id)
+          ? prev.map((c) => (c.id === created.id ? { ...c, ...created } : c))
+          : [...prev, created],
+      );
+      if (targetGroupId) {
+        await handleSetChannelPlacement(created, { starred: false, groupId: targetGroupId });
+        sectionView.change(`group:${targetGroupId}`, 'collapsed', false);
+      }
+      createdChannels.push({ id: created.id, name: created.name });
+    }
+    return { createdChannels, createdGroups };
+  };
   useEffect(() => {
     if (!isTauriDesktop()) return;
     const pending = approvalAlerts(asks, sessions, currentUserId, new Set(channels.map(channel => channel.id)));
@@ -704,6 +761,15 @@ function Workspace() {
   const [outbox] = useState(() => new MessageOutbox(outboxScope));
   const outgoing = useSyncExternalStore(outbox.subscribe, outbox.snapshot);
   const [sidebarReady, setSidebarReady] = useState(false);
+  useEffect(() => {
+    if (!isTauriDesktop() || !auth.user?.id || !sidebarReady) return;
+    const scope = `${SERVER_HTTP}::${auth.user.id}`;
+    if (desktopOnboardingCheckedRef.current === scope) return;
+    desktopOnboardingCheckedRef.current = scope;
+    if (!isDesktopOnboardingDone(SERVER_HTTP, auth.user.id)) {
+      setShowDesktopOnboarding(true);
+    }
+  }, [auth.user?.id, sidebarReady]);
   const [workspaceError, setWorkspaceError] = useState('');
   const [startupAttempt, setStartupAttempt] = useState(0);
   const [resolvingLink, setResolvingLink] = useState(() => new URLSearchParams(location.hash.slice(1)).has('message'));
@@ -774,6 +840,7 @@ function Workspace() {
   const [showPinsPanel, setShowPinsPanel] = useState(false);
   const [showSchedulesPanel, setShowSchedulesPanel] = useState(false);
   const [scheduleRevision, setScheduleRevision] = useState(0);
+  const [activeChannelSchedulesCount, setActiveChannelSchedulesCount] = useState(0);
   const [pinsLoading, setPinsLoading] = useState(false);
   const [pinsError, setPinsError] = useState<string | null>(null);
   const [pinsRevision, setPinsRevision] = useState(0);
@@ -2528,6 +2595,47 @@ function Workspace() {
     setActiveChannelId(message.channelId);
   };
 
+  const openMessageById = useCallback(
+    (channelId: string, messageId: string) => {
+      void apiFetch(
+        `${SERVER_HTTP}/api/messages/${encodeURIComponent(messageId)}?userId=${encodeURIComponent(currentUserId)}`,
+      )
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { message?: Message } | null) => {
+          if (data?.message) {
+            openMessage(data.message);
+          } else {
+            openChannel(channelId);
+          }
+        })
+        .catch(() => {
+          openChannel(channelId);
+        });
+    },
+    [currentUserId],
+  );
+
+  useEffect(() => {
+    if (!activeChannelId) {
+      setActiveChannelSchedulesCount(0);
+      return;
+    }
+    const controller = new AbortController();
+    void apiFetch(
+      `${SERVER_HTTP}/api/channels/${encodeURIComponent(activeChannelId)}/schedules`,
+      { signal: controller.signal },
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { schedules?: Array<{ enabled?: boolean }> } | null) => {
+        if (controller.signal.aborted || !data?.schedules) return;
+        setActiveChannelSchedulesCount(data.schedules.filter((s) => s.enabled).length);
+      })
+      .catch(() => {
+        // Ignore badge refresh errors
+      });
+    return () => controller.abort();
+  }, [activeChannelId, scheduleRevision]);
+
   const guardAgentLeave = (proceed: () => void) => {
     if (selectedAgentProfileId && agentPanelDirty) {
       setPendingAgentLeave({ proceed });
@@ -3465,7 +3573,7 @@ function Workspace() {
                         </MenuRoot>
                       )}
                       <ChannelSchedulesButton
-                        activeCount={0}
+                        activeCount={activeChannelSchedulesCount}
                         active={showSchedulesPanel}
                         onClick={() => {
                           if (showSchedulesPanel) setShowSchedulesPanel(false);
@@ -3783,6 +3891,8 @@ function Workspace() {
                       apiBaseUrl={SERVER_HTTP}
                       apiFetch={apiFetch}
                       refreshSignal={scheduleRevision}
+                      onActiveCountChange={setActiveChannelSchedulesCount}
+                      onOpenMessage={openMessageById}
                       onClose={() => setShowSchedulesPanel(false)}
                     />
                   )}
@@ -3817,6 +3927,7 @@ function Workspace() {
                         if (target) void handleOpenDm(target);
                       }}
                       onOpenChannel={openChannel}
+                      onOpenMessage={openMessageById}
                       onOpenTerminal={openTerminalSession}
                       onUploadFile={handleUploadFile}
                       onDirtyChange={setAgentPanelDirty}
@@ -3951,7 +4062,24 @@ function Workspace() {
         onEnabledChange={changeDesktopNotifications}
         channels={channels.filter(channel => channel.kind === 'channel' && !channel.archived)}
         localAgentsAvailable={Boolean(auth.user?.id)}
+        onReplayOnboarding={auth.user?.id ? () => {
+          resetDesktopOnboardingDone(SERVER_HTTP, auth.user!.id);
+          setShowSettings(false);
+          setShowDesktopOnboarding(true);
+        } : undefined}
       />
+      {showDesktopOnboarding && auth.user?.id && (
+        <DesktopOnboardingWizard
+          existingChannelNames={channels.map((c) => c.name)}
+          existingGroupNames={sidebarGroups.map((g) => g.name)}
+          onProvisionProjects={handleProvisionOnboardingProjects}
+          onComplete={(firstChannelId) => {
+            markDesktopOnboardingDone(SERVER_HTTP, auth.user!.id);
+            setShowDesktopOnboarding(false);
+            if (firstChannelId) openChannel(firstChannelId);
+          }}
+        />
+      )}
       <DesktopUpdate banner />
 
       {activeChannel?.kind === 'dm' && addingDmId === activeChannel.id && <DmMembersDialog key={activeChannel.id}

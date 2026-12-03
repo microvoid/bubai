@@ -46,10 +46,17 @@ export interface DaemonPostResponse {
 
 export interface DaemonScheduleRequest {
   token: string;
-  action: 'add' | 'list' | 'pause' | 'resume' | 'remove' | 'run';
+  action: 'add' | 'list' | 'update' | 'pause' | 'resume' | 'remove' | 'run';
   id?: string;
+  title?: string;
   prompt?: string;
+  scheduleKind?: 'interval' | 'cron' | 'once';
   intervalSec?: number;
+  cronExpr?: string;
+  timezone?: string;
+  runAt?: string;
+  delaySec?: number;
+  expiresAt?: string;
   silent?: boolean;
   topLevel?: boolean;
   maxRuns?: number;
@@ -242,20 +249,56 @@ export async function runDaemon(
     if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
 
     switch (raw.action) {
-      case 'add':
+      case 'add': {
         if (!raw.prompt?.trim()) throw new Error('Schedule --prompt is required');
-        if (!raw.intervalSec || !Number.isFinite(raw.intervalSec)) throw new Error('Schedule --every is required');
+        const hasInterval = raw.intervalSec !== undefined && Number.isFinite(raw.intervalSec);
+        const hasCron = typeof raw.cronExpr === 'string' && raw.cronExpr.trim().length > 0;
+        const hasRunAt = typeof raw.runAt === 'string' && raw.runAt.trim().length > 0;
+        const hasDelay = raw.delaySec !== undefined && Number.isFinite(raw.delaySec);
+        if (!hasInterval && !hasCron && !hasRunAt && !hasDelay) {
+          throw new Error('Specify one of --every, --cron, --at, or --in');
+        }
         return sdk.createBotSchedule({
           botId: claims.botId,
           channelId: claims.channelId,
           threadId: raw.topLevel ? null : (claims.threadId ?? null),
+          ...(raw.title !== undefined ? { title: raw.title } : {}),
           prompt: raw.prompt.trim(),
-          intervalSec: Math.floor(raw.intervalSec),
+          ...(raw.scheduleKind ? { scheduleKind: raw.scheduleKind } : {}),
+          ...(hasInterval ? { intervalSec: Math.floor(raw.intervalSec!) } : {}),
+          ...(hasCron ? { cronExpr: raw.cronExpr!.trim() } : {}),
+          ...(raw.timezone ? { timezone: raw.timezone.trim() } : {}),
+          ...(hasRunAt ? { runAt: raw.runAt!.trim() } : {}),
+          ...(hasDelay ? { delaySec: Math.floor(raw.delaySec!) } : {}),
+          ...(raw.expiresAt ? { expiresAt: raw.expiresAt.trim() } : {}),
           silent: Boolean(raw.silent),
           ...(raw.maxRuns !== undefined ? { maxRuns: raw.maxRuns } : {}),
         });
+      }
       case 'list':
         return sdk.listBotSchedules(claims.channelId, claims.botId);
+      case 'update': {
+        if (!raw.id) throw new Error('Schedule id is required');
+        const hasInterval = raw.intervalSec !== undefined && Number.isFinite(raw.intervalSec);
+        const hasCron = typeof raw.cronExpr === 'string' && raw.cronExpr.trim().length > 0;
+        const hasRunAt = typeof raw.runAt === 'string' && raw.runAt.trim().length > 0;
+        const hasDelay = raw.delaySec !== undefined && Number.isFinite(raw.delaySec);
+        return sdk.updateBotSchedule(raw.id, {
+          channelId: claims.channelId,
+          botId: claims.botId,
+          ...(raw.title !== undefined ? { title: raw.title } : {}),
+          ...(raw.prompt !== undefined ? { prompt: raw.prompt } : {}),
+          ...(raw.scheduleKind ? { scheduleKind: raw.scheduleKind } : {}),
+          ...(hasInterval ? { intervalSec: Math.floor(raw.intervalSec!) } : {}),
+          ...(hasCron ? { cronExpr: raw.cronExpr!.trim() } : {}),
+          ...(raw.timezone ? { timezone: raw.timezone.trim() } : {}),
+          ...(hasRunAt ? { runAt: raw.runAt!.trim() } : {}),
+          ...(hasDelay ? { delaySec: Math.floor(raw.delaySec!) } : {}),
+          ...(raw.expiresAt ? { expiresAt: raw.expiresAt.trim() } : {}),
+          ...(raw.silent !== undefined ? { silent: Boolean(raw.silent) } : {}),
+          ...(raw.maxRuns !== undefined ? { maxRuns: raw.maxRuns } : {}),
+        });
+      }
       case 'pause':
         if (!raw.id) throw new Error('Schedule id is required');
         return sdk.updateBotSchedule(raw.id, { channelId: claims.channelId, botId: claims.botId, enabled: false });

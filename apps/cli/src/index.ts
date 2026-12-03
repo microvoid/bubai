@@ -672,35 +672,98 @@ async function main() {
     if (!token) {
       throw new Error('Missing BUBAI_POST_TOKEN. "bub schedule" can only be used inside a Direct agent turn.');
     }
-    const action = sub as 'add' | 'list' | 'pause' | 'resume' | 'remove' | 'run' | undefined;
-    if (!action || !['add', 'list', 'pause', 'resume', 'remove', 'run'].includes(action)) {
-      throw new Error('Usage: bub schedule <add|list|pause|resume|remove|run> [options]');
+    const action = sub as 'add' | 'list' | 'update' | 'pause' | 'resume' | 'remove' | 'run' | undefined;
+    if (!action || !['add', 'list', 'update', 'pause', 'resume', 'remove', 'run'].includes(action)) {
+      throw new Error('Usage: bub schedule <add|list|update|pause|resume|remove|run> [options]');
     }
     const id = positionals[2];
     const every = getStringFlag(flags, 'every');
+    const cron = getStringFlag(flags, 'cron');
+    const at = getStringFlag(flags, 'at');
+    const inDur = getStringFlag(flags, 'in');
+    const tz = getStringFlag(flags, 'tz') ?? getStringFlag(flags, 'timezone');
+    const title = getStringFlag(flags, 'title');
+    const promptFlag = getStringFlag(flags, 'prompt');
     const maxRunsRaw = getStringFlag(flags, 'max-runs');
+    const hostTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
+
+    const timingFlagsCount = Number(Boolean(every)) + Number(Boolean(cron)) + Number(Boolean(at)) + Number(Boolean(inDur));
+    if (action === 'add' && timingFlagsCount !== 1) {
+      throw new Error('Specify exactly one of --every <duration>, --cron "<5-field>", --at "<ISO>", or --in <duration>');
+    }
+    if (action === 'update' && timingFlagsCount > 1) {
+      throw new Error('Specify at most one of --every, --cron, --at, or --in');
+    }
+
+    const timingPayload = {
+      ...(every ? { scheduleKind: 'interval' as const, intervalSec: parseDurationSeconds(every) } : {}),
+      ...(cron ? { scheduleKind: 'cron' as const, cronExpr: cron } : {}),
+      ...(at ? { scheduleKind: 'once' as const, runAt: at } : {}),
+      ...(inDur ? { scheduleKind: 'once' as const, delaySec: parseDurationSeconds(inDur) } : {}),
+      ...(tz ? { timezone: tz } : (cron || at || action === 'add') ? { timezone: hostTz } : {}),
+    };
+
     const res = await scheduleViaDaemon(
       {
         token,
         action,
         ...(id ? { id } : {}),
         ...(action === 'add' ? {
-          prompt: getStringFlag(flags, 'prompt') ?? '',
-          intervalSec: every ? parseDurationSeconds(every) : undefined,
+          ...(title ? { title } : {}),
+          prompt: promptFlag ?? '',
+          ...timingPayload,
           silent: Boolean(flags.silent),
           topLevel: Boolean(flags['top-level']),
+          ...(maxRunsRaw ? { maxRuns: Number(maxRunsRaw) } : {}),
+        } : {}),
+        ...(action === 'update' ? {
+          ...(title !== undefined ? { title } : {}),
+          ...(promptFlag !== undefined ? { prompt: promptFlag } : {}),
+          ...timingPayload,
+          ...(flags.silent !== undefined ? { silent: Boolean(flags.silent) } : {}),
           ...(maxRunsRaw ? { maxRuns: Number(maxRunsRaw) } : {}),
         } : {}),
       },
       ipcSocket,
     );
+    const describeSchedule = (s: {
+      id: string;
+      scheduleKind?: string;
+      intervalSec?: number;
+      cronExpr?: string | null;
+      timezone?: string | null;
+      runAt?: string | null;
+      nextRunAt?: string | null;
+      enabled?: boolean;
+    }) => {
+      const spec = s.scheduleKind === 'cron'
+        ? `cron "${s.cronExpr}" (${s.timezone ?? 'UTC'})`
+        : s.scheduleKind === 'once'
+          ? `once at ${s.runAt ?? s.nextRunAt ?? 'pending'}`
+          : `every ${s.intervalSec ?? 0}s`;
+      return `${s.id} (${spec}, next run ${s.nextRunAt ?? 'none'}${s.enabled === false ? ', paused' : ''})`;
+    };
     if (flags.json) {
       console.log(JSON.stringify(res, null, 2));
-    } else if (action === 'add' && res.schedule && typeof res.schedule === 'object') {
-      const s = res.schedule as { id: string; intervalSec: number; nextRunAt?: string };
-      console.log(`Scheduled ${s.id} (every ${s.intervalSec}s, next run ${s.nextRunAt ?? 'pending'})`);
+    } else if ((action === 'add' || action === 'update') && res.schedule && typeof res.schedule === 'object') {
+      const s = res.schedule as {
+        id: string;
+        scheduleKind?: string;
+        intervalSec?: number;
+        cronExpr?: string | null;
+        timezone?: string | null;
+        runAt?: string | null;
+        nextRunAt?: string | null;
+        enabled?: boolean;
+      };
+      console.log(`${action === 'add' ? 'Scheduled' : 'Updated'} ${describeSchedule(s)}`);
     } else if (action === 'list' && Array.isArray(res.schedules)) {
       console.log(`Found ${res.schedules.length} schedule(s)`);
+      for (const item of res.schedules) {
+        if (item && typeof item === 'object') {
+          console.log(`- ${describeSchedule(item as Parameters<typeof describeSchedule>[0])}`);
+        }
+      }
     } else {
       console.log(JSON.stringify(res));
     }

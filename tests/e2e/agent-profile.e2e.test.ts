@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, it } from 'bun:test';
 import { channelApi, openBrowser, until } from './channel-history-fixture';
 
@@ -59,12 +61,152 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
       id: 'ch-web',
       name: 'bubai-web',
       kind: 'channel',
-      topic: 'Web frontend',
+      topic: 'Web frontend & UX',
       unreadCount: 0,
       lastReadAt: Date.now(),
       createdAt: 1,
     },
+    {
+      id: 'ch-arch',
+      name: 'architecture',
+      kind: 'channel',
+      topic: 'RFCs and system design reviews',
+      unreadCount: 0,
+      lastReadAt: Date.now(),
+      createdAt: 2,
+    },
+    {
+      id: 'ch-random',
+      name: 'watercooler',
+      kind: 'channel',
+      topic: 'Casual team chat',
+      unreadCount: 0,
+      lastReadAt: Date.now(),
+      createdAt: 3,
+    },
   ];
+
+  const replyPolicyState: {
+    defaults: {
+      defaultTriggerMode: 'mention' | 'always' | 'smart';
+      defaultSmartGuide: string | null;
+      defaultAcceptUsers: { mode: 'all' | 'owner_only' | 'allowlist'; allowedUserIds?: string[] } | null;
+    };
+    channelOverrides: Record<
+      string,
+      {
+        triggerMode: 'mention' | 'always' | 'smart' | null;
+        smartGuide: string | null;
+        acceptUsers: { mode: 'all' | 'owner_only' | 'allowlist'; allowedUserIds?: string[] } | null;
+        autoReply: boolean;
+      }
+    >;
+  } = {
+    defaults: {
+      defaultTriggerMode: 'mention',
+      defaultSmartGuide: '只参与架构评审、代码排障和性能分析；日常闲聊直接跳过。',
+      defaultAcceptUsers: { mode: 'all' },
+    },
+    channelOverrides: {
+      'ch-web': {
+        triggerMode: 'smart',
+        smartGuide: '仅在讨论前端组件设计、状态管理或线上报错时主动介入。',
+        acceptUsers: null,
+        autoReply: false,
+      },
+      'ch-arch': {
+        triggerMode: null,
+        smartGuide: null,
+        acceptUsers: null,
+        autoReply: false,
+      },
+    },
+  };
+
+  function buildReplyPoliciesPayload(agentId: string) {
+    const joinedIds = agentId === 'agent-claude' ? ['ch-web', 'ch-arch'] : [];
+    const channels = joinedIds.map((chId) => {
+      const ch = channelsState.find((c) => c.id === chId)!;
+      const ov = replyPolicyState.channelOverrides[chId] ?? {
+        triggerMode: null,
+        smartGuide: null,
+        acceptUsers: null,
+        autoReply: false,
+      };
+      const effMode = ov.triggerMode ?? (ov.autoReply ? 'always' : replyPolicyState.defaults.defaultTriggerMode);
+      const effSource = ov.triggerMode
+        ? 'channel'
+        : ov.autoReply
+          ? 'legacy_auto_reply'
+          : 'agent_default';
+      return {
+        channelId: ch.id,
+        channelName: ch.name,
+        channelKind: ch.kind,
+        override: ov,
+        effective: {
+          triggerMode: effMode,
+          smartGuide: ov.smartGuide ?? replyPolicyState.defaults.defaultSmartGuide,
+          acceptUsers: ov.acceptUsers ?? replyPolicyState.defaults.defaultAcceptUsers ?? { mode: 'all' },
+          source: {
+            triggerMode: effSource,
+            smartGuide: ov.smartGuide
+              ? 'channel'
+              : replyPolicyState.defaults.defaultSmartGuide
+                ? 'agent_default'
+                : 'none',
+            acceptUsers: ov.acceptUsers
+              ? 'channel'
+              : replyPolicyState.defaults.defaultAcceptUsers
+                ? 'agent_default'
+                : 'default',
+          },
+        },
+      };
+    });
+    return {
+      agentId,
+      ownerUserId: null,
+      defaults: replyPolicyState.defaults,
+      channels,
+      recentGateDecisions:
+        agentId === 'agent-claude'
+          ? [
+              {
+                agentId,
+                action: 'reply',
+                confidence: 0.92,
+                reason: '检测到前端组件状态同步报错，与介入准则高度匹配。',
+                latencyMs: 280,
+                timestamp: new Date(Date.now() - 180_000).toISOString(),
+                channelId: 'ch-web',
+                messageId: 'msg-gate-1',
+              },
+              {
+                agentId,
+                action: 'skip',
+                confidence: 0.18,
+                reason: '午饭闲聊消息，无需架构评审介入。',
+                latencyMs: 145,
+                timestamp: new Date(Date.now() - 600_000).toISOString(),
+                channelId: 'ch-web',
+                messageId: 'msg-gate-2',
+              },
+              {
+                agentId,
+                action: 'react',
+                confidence: 0.64,
+                emoji: '👍',
+                reason: '团队确认方案已落地，轻量化表情回应即可。',
+                latencyMs: 210,
+                timestamp: new Date(Date.now() - 1200_000).toISOString(),
+                channelId: 'ch-arch',
+                messageId: 'msg-gate-3',
+              },
+            ]
+          : [],
+    };
+  }
 
   const api = channelApi(false, async (req, headers) => {
     const { pathname } = new URL(req.url);
@@ -119,6 +261,56 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
       });
     }
 
+    const replyPoliciesMatch = pathname.match(/^\/api\/agents\/([^/]+)\/reply-policies$/);
+    if (replyPoliciesMatch) {
+      const id = decodeURIComponent(replyPoliciesMatch[1]);
+      if (req.method === 'PATCH') {
+        const body = (await req.json()) as Record<string, unknown>;
+        if (body.defaultTriggerMode === 'mention' || body.defaultTriggerMode === 'always' || body.defaultTriggerMode === 'smart') {
+          replyPolicyState.defaults.defaultTriggerMode = body.defaultTriggerMode;
+        }
+        if (typeof body.defaultSmartGuide === 'string' || body.defaultSmartGuide === null) {
+          replyPolicyState.defaults.defaultSmartGuide = body.defaultSmartGuide;
+        }
+        if (body.defaultAcceptUsers !== undefined) {
+          replyPolicyState.defaults.defaultAcceptUsers = body.defaultAcceptUsers as typeof replyPolicyState.defaults.defaultAcceptUsers;
+        }
+      }
+      return json(buildReplyPoliciesPayload(id));
+    }
+
+    const channelPolicyMatch = pathname.match(/^\/api\/agents\/([^/]+)\/channels\/([^/]+)\/reply-policy$/);
+    if (channelPolicyMatch && req.method === 'PATCH') {
+      const id = decodeURIComponent(channelPolicyMatch[1]);
+      const chId = decodeURIComponent(channelPolicyMatch[2]);
+      const body = (await req.json()) as Record<string, unknown>;
+      const prev = replyPolicyState.channelOverrides[chId] ?? {
+        triggerMode: null,
+        smartGuide: null,
+        acceptUsers: null,
+        autoReply: false,
+      };
+      replyPolicyState.channelOverrides[chId] = {
+        triggerMode:
+          body.triggerMode === undefined
+            ? prev.triggerMode
+            : (body.triggerMode as 'mention' | 'always' | 'smart' | null),
+        smartGuide:
+          body.smartGuide === undefined
+            ? prev.smartGuide
+            : (body.smartGuide as string | null),
+        acceptUsers:
+          body.acceptUsers === undefined
+            ? prev.acceptUsers
+            : (body.acceptUsers as typeof prev.acceptUsers),
+        autoReply: body.triggerMode === 'always',
+      };
+      return json({
+        channelId: chId,
+        ...buildReplyPoliciesPayload(id),
+      });
+    }
+
     const agentMatch = pathname.match(/^\/api\/agents\/([^/]+)$/);
     if (agentMatch) {
       const id = decodeURIComponent(agentMatch[1]);
@@ -146,10 +338,17 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
                   {
                     channelId: 'ch-web',
                     name: 'bubai-web',
-                    topic: 'Web frontend',
+                    topic: 'Web frontend & UX',
                     kind: 'channel',
-                    autoReply: true,
+                    autoReply: false,
                     sessionId: 'sess-claude-01',
+                  },
+                  {
+                    channelId: 'ch-arch',
+                    name: 'architecture',
+                    topic: 'RFCs and system design reviews',
+                    kind: 'channel',
+                    autoReply: false,
                   },
                 ]
               : [],
@@ -170,8 +369,39 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
                   },
                 ]
               : [],
-          pendingAsks: [],
-          recentMessages: [],
+          pendingAsks:
+            id === 'agent-claude'
+              ? [
+                  {
+                    askId: 'ask-01',
+                    sessionId: 'sess-claude-01',
+                    larkAppId: id,
+                    title: 'Confirm database migration',
+                    prompt: 'Apply Prisma migration to local dev database?',
+                  },
+                ]
+              : [],
+          recentMessages:
+            id === 'agent-claude'
+              ? [
+                  {
+                    id: 'msg-recent-1',
+                    channelId: 'ch-web',
+                    channelName: 'bubai-web',
+                    channelKind: 'channel',
+                    content: '已完成 Agent 详情页 4-Tab 重构与 Channels & Policy 手风琴交互设计。',
+                    createdAt: Date.now() - 120_000,
+                  },
+                  {
+                    id: 'msg-recent-2',
+                    channelId: 'ch-arch',
+                    channelName: 'architecture',
+                    channelKind: 'channel',
+                    content: 'Smart Gate 判定已接入审计日志，支持按 Agent 查看最近 20 条决策依据。',
+                    createdAt: Date.now() - 900_000,
+                  },
+                ]
+              : [],
         },
       });
     }
@@ -337,7 +567,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
 
     // Attempt to switch tab -> AlertDialog intercepts
     await page.eval(`(() => {
-      const tab = [...document.querySelectorAll('aside[aria-label="Agent details"] [role="tab"]')].find(el => el.textContent?.trim() === 'Settings');
+      const tab = [...document.querySelectorAll('aside[aria-label="Agent details"] [role="tab"]')].find(el => el.textContent?.includes('Activity'));
       tab?.click();
     })()`);
     await until('Unsaved changes alert visible', () =>
@@ -438,4 +668,108 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
       `Unexpected console errors: ${page.consoleErrors.join('; ')}`,
     );
   }, 25000);
+
+  it('supports redesigned 4-tab UX, Channels & Policy editor, Smart Gate decisions, Activity tab, and captures screenshots', async () => {
+    const { page } = browser;
+    const screenshotDir = process.env.E2E_SCREENSHOT_DIR;
+    const snap = async (filename: string) => {
+      if (!screenshotDir) return;
+      mkdirSync(screenshotDir, { recursive: true });
+      const res = (await page.send('Page.captureScreenshot', {
+        format: 'png',
+      })) as { data: string };
+      writeFileSync(join(screenshotDir, filename), Buffer.from(res.data, 'base64'));
+    };
+
+    // Open Claude Prime detail panel
+    await page.eval(
+      `document.querySelector('[role="option"][data-agent="agent-claude"]')?.click()`,
+    );
+    await until('Overview tab ready', () =>
+      page.eval(`Boolean(document.querySelector('aside[aria-label="Agent details"] textarea'))`),
+    );
+
+    // Verify 4 tabs: Overview, Channels, Schedules, Activity
+    const tabLabels = await page.eval<string[]>(
+      `[...document.querySelectorAll('aside[aria-label="Agent details"] [role="tab"]')].map(el => el.textContent?.trim() || '')`,
+    );
+    assert.equal(tabLabels.length, 4);
+    assert.ok(tabLabels[0].startsWith('Overview'));
+    assert.ok(tabLabels[1].startsWith('Channels'));
+    assert.ok(tabLabels[2].startsWith('Schedules'));
+    assert.ok(tabLabels[3].startsWith('Activity'));
+
+    // Screenshot 1: Overview tab
+    await snap('01-overview.png');
+
+    // Switch to Channels tab
+    await page.eval(`(() => {
+      const tab = [...document.querySelectorAll('aside[aria-label="Agent details"] [role="tab"]')].find(el => el.textContent?.startsWith('Channels'));
+      tab?.click();
+    })()`);
+    await until('Channels tab loaded', () =>
+      page.eval(`Boolean(document.querySelector('[data-testid="agent-channels-policy-tab"]'))`),
+    );
+
+    // Screenshot 2: Channels tab (Joined channels + iOS Default policy + Recent Smart decisions)
+    await new Promise((r) => setTimeout(r, 220));
+    await snap('02-channels.png');
+
+    // Drill down into #bubai-web channel policy sub-view
+    await page.eval(
+      `document.querySelector('button[data-channel-policy-row="ch-web"]')?.click()`,
+    );
+    await until('Channel policy sub-view open', () =>
+      page.eval(`Boolean(document.querySelector('[data-testid="channel-policy-subview-ch-web"]'))`),
+    );
+
+    // Screenshot 3: Channel policy sub-view (← #bubai-web)
+    await snap('03-channel-subview.png');
+
+    // Navigate back to summary -> open Smart decisions sub-view
+    await page.eval(
+      `document.querySelector('aside[aria-label="Agent details"] button[aria-label="Back"]')?.click()`,
+    );
+    await until('Back to Channels tab', () =>
+      page.eval(`Boolean(document.querySelector('[data-testid="smart-decisions-nav"]'))`),
+    );
+    await page.eval(
+      `document.querySelector('[data-testid="smart-decisions-nav"]')?.click()`,
+    );
+    await until('Smart decisions sub-view open', () =>
+      page.eval(
+        `Boolean(document.querySelector('[data-testid="smart-decisions-subview"]')) && document.querySelector('[data-testid="smart-decisions-subview"]')?.textContent?.includes('检测到前端组件状态同步报错')`,
+      ),
+    );
+
+    // Screenshot 4: Smart decisions sub-view (← Smart decisions)
+    await snap('04-smart-decisions.png');
+
+    // Navigate back to summary -> switch to Activity tab
+    await page.eval(
+      `document.querySelector('aside[aria-label="Agent details"] button[aria-label="Back"]')?.click()`,
+    );
+    await until('Back to summary', () =>
+      page.eval(`Boolean(document.querySelector('aside[aria-label="Agent details"] [role="tab"]'))`),
+    );
+    await page.eval(`(() => {
+      const tab = [...document.querySelectorAll('aside[aria-label="Agent details"] [role="tab"]')].find(el => el.textContent?.includes('Activity'));
+      tab?.click();
+    })()`);
+    await until('Activity tab loaded', () =>
+      page.eval(
+        `document.querySelector('aside[aria-label="Agent details"]')?.textContent?.includes('Confirm database migration') && document.querySelector('aside[aria-label="Agent details"]')?.textContent?.includes('已完成 Agent 详情页 4-Tab 重构')`,
+      ),
+    );
+
+    // Screenshot 5: Activity tab
+    await new Promise((r) => setTimeout(r, 220));
+    await snap('05-activity.png');
+
+    assert.equal(
+      page.consoleErrors.length,
+      0,
+      `Unexpected console errors: ${page.consoleErrors.join('; ')}`,
+    );
+  }, 30000);
 });

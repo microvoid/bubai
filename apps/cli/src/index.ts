@@ -5,7 +5,7 @@ import { configurePiAgent, detectedProfiles } from './pi-profiles';
 import { BubaiClient } from '@buzz-botmux/chat-client';
 import { version } from '../package.json';
 import { getConfigPath, loadCliConfig, saveCliConfig, resolvePiModel } from './config';
-import { activateOnDaemon, daemonRequest, postViaDaemon, runDaemon, startDaemon } from './daemon';
+import { activateOnDaemon, daemonRequest, postViaDaemon, runDaemon, scheduleViaDaemon, startDaemon } from './daemon';
 import { activateLegacyAgents, combinedBridgeStatus, stopBridges } from './legacy-activation';
 import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, configureHydratedAgent, selectRuntime, type RuntimeMode } from './direct-config';
@@ -30,7 +30,7 @@ interface ParsedArgs {
   flags: Record<string, string | boolean>;
 }
 
-const BOOLEAN_FLAGS = new Set(['json', 'version', 'help', 'auto-reply', 'issue-key', 'include-pi', 'stdin', 'top-level']);
+const BOOLEAN_FLAGS = new Set(['json', 'version', 'help', 'auto-reply', 'issue-key', 'include-pi', 'stdin', 'top-level', 'silent']);
 
 function parseArgs(argv: string[]): ParsedArgs {
   const positionals: string[] = [];
@@ -68,6 +68,19 @@ function getRepeatedFlag(argv: string[], key: string): string[] {
     }
   }
   return values;
+}
+
+function parseDurationSeconds(raw: string): number {
+  const trimmed = raw.trim().toLowerCase();
+  const match = trimmed.match(/^(\d+)\s*(s|sec|secs|m|min|mins|h|hr|hrs|d|day|days)?$/);
+  if (!match) throw new Error(`Invalid duration "${raw}". Examples: 60s, 1m, 10m, 1h.`);
+  const value = Number(match[1]);
+  const unit = match[2] || 's';
+  if (!Number.isFinite(value) || value <= 0) throw new Error(`Duration must be positive: "${raw}"`);
+  if (unit.startsWith('m')) return value * 60;
+  if (unit.startsWith('h')) return value * 3600;
+  if (unit.startsWith('d')) return value * 86400;
+  return value;
 }
 
 async function readStdinText(): Promise<string> {
@@ -651,6 +664,47 @@ async function main() {
       return;
     }
     throw new Error('Expected: bub agent policy get|set --agent <id>');
+  }
+
+  if (cmd === 'schedule') {
+    const token = process.env.BUBAI_POST_TOKEN;
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET;
+    if (!token) {
+      throw new Error('Missing BUBAI_POST_TOKEN. "bub schedule" can only be used inside a Direct agent turn.');
+    }
+    const action = sub as 'add' | 'list' | 'pause' | 'resume' | 'remove' | 'run' | undefined;
+    if (!action || !['add', 'list', 'pause', 'resume', 'remove', 'run'].includes(action)) {
+      throw new Error('Usage: bub schedule <add|list|pause|resume|remove|run> [options]');
+    }
+    const id = positionals[2];
+    const every = getStringFlag(flags, 'every');
+    const maxRunsRaw = getStringFlag(flags, 'max-runs');
+    const res = await scheduleViaDaemon(
+      {
+        token,
+        action,
+        ...(id ? { id } : {}),
+        ...(action === 'add' ? {
+          prompt: getStringFlag(flags, 'prompt') ?? '',
+          intervalSec: every ? parseDurationSeconds(every) : undefined,
+          silent: Boolean(flags.silent),
+          topLevel: Boolean(flags['top-level']),
+          ...(maxRunsRaw ? { maxRuns: Number(maxRunsRaw) } : {}),
+        } : {}),
+      },
+      ipcSocket,
+    );
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else if (action === 'add' && res.schedule && typeof res.schedule === 'object') {
+      const s = res.schedule as { id: string; intervalSec: number; nextRunAt?: string };
+      console.log(`Scheduled ${s.id} (every ${s.intervalSec}s, next run ${s.nextRunAt ?? 'pending'})`);
+    } else if (action === 'list' && Array.isArray(res.schedules)) {
+      console.log(`Found ${res.schedules.length} schedule(s)`);
+    } else {
+      console.log(JSON.stringify(res));
+    }
+    return;
   }
 
   if (cmd === 'chat' && sub === 'post') {

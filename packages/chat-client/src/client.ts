@@ -871,6 +871,59 @@ export class BubaiClient {
     });
   }
 
+  createBotSchedule(input: {
+    botId: string;
+    channelId: string;
+    threadId?: string | null;
+    prompt: string;
+    intervalSec: number;
+    silent?: boolean;
+    maxRuns?: number | null;
+  }): Promise<{ ok: boolean; schedule: Record<string, unknown> }> {
+    return this.requestJson('/api/bot/schedules', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  listBotSchedules(channelId: string, botId?: string): Promise<{ ok: boolean; schedules: Array<Record<string, unknown>> }> {
+    const params = new URLSearchParams({ channelId });
+    if (botId) params.set('botId', botId);
+    return this.requestJson(`/api/bot/schedules?${params.toString()}`);
+  }
+
+  updateBotSchedule(
+    id: string,
+    input: {
+      channelId: string;
+      botId?: string;
+      enabled?: boolean;
+      prompt?: string;
+      intervalSec?: number;
+      silent?: boolean;
+    },
+  ): Promise<{ ok: boolean; schedule: Record<string, unknown> }> {
+    return this.requestJson(`/api/bot/schedules/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  }
+
+  deleteBotSchedule(id: string, channelId: string, botId?: string): Promise<{ ok: boolean; id: string }> {
+    const params = new URLSearchParams({ channelId });
+    if (botId) params.set('botId', botId);
+    return this.requestJson(`/api/bot/schedules/${encodeURIComponent(id)}?${params.toString()}`, {
+      method: 'DELETE',
+    });
+  }
+
+  runBotSchedule(id: string, channelId: string, botId?: string): Promise<{ ok: boolean; status: string; turnId?: string }> {
+    return this.requestJson(`/api/bot/schedules/${encodeURIComponent(id)}/run`, {
+      method: 'POST',
+      body: JSON.stringify({ channelId, ...(botId ? { botId } : {}) }),
+    });
+  }
+
   updateBotMessage(
     messageId: string,
     patch: {

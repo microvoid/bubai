@@ -44,6 +44,17 @@ export interface DaemonPostResponse {
   message: { id: string; channelId: string; threadId?: string | null; content: string; attachments?: MessageAttachment[] };
 }
 
+export interface DaemonScheduleRequest {
+  token: string;
+  action: 'add' | 'list' | 'pause' | 'resume' | 'remove' | 'run';
+  id?: string;
+  prompt?: string;
+  intervalSec?: number;
+  silent?: boolean;
+  topLevel?: boolean;
+  maxRuns?: number;
+}
+
 const POST_RATE_LIMIT_MAX = 20;
 const POST_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 const POST_MAX_FILES = 16;
@@ -96,6 +107,16 @@ export async function postViaDaemon(
   const sock = customSocketPath || socketPath('main');
   const response = await sendRawDaemonCommand<DaemonPostResponse>('post ' + JSON.stringify(payload), sock, 35_000);
   if (!response?.ok) throw new Error('Local bridge is not running or did not accept the post request.');
+  return response;
+}
+
+export async function scheduleViaDaemon(
+  payload: DaemonScheduleRequest,
+  customSocketPath?: string,
+): Promise<Record<string, unknown>> {
+  const sock = customSocketPath || socketPath('main');
+  const response = await sendRawDaemonCommand<Record<string, unknown>>('schedule ' + JSON.stringify(payload), sock, 15_000);
+  if (!response?.ok) throw new Error('Local bridge is not running or did not accept the schedule request.');
   return response;
 }
 
@@ -211,6 +232,47 @@ export async function runDaemon(
     return { ok: true, message: res.message };
   }
 
+  async function handleSchedule(command: string): Promise<Record<string, unknown>> {
+    const raw = JSON.parse(command.slice('schedule '.length)) as Partial<DaemonScheduleRequest>;
+    if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing BUBAI_POST_TOKEN');
+    }
+    const claims = verifyPostToken(postSecret, raw.token);
+    const sdk = bridge?.sdkFor(claims.botId);
+    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+
+    switch (raw.action) {
+      case 'add':
+        if (!raw.prompt?.trim()) throw new Error('Schedule --prompt is required');
+        if (!raw.intervalSec || !Number.isFinite(raw.intervalSec)) throw new Error('Schedule --every is required');
+        return sdk.createBotSchedule({
+          botId: claims.botId,
+          channelId: claims.channelId,
+          threadId: raw.topLevel ? null : (claims.threadId ?? null),
+          prompt: raw.prompt.trim(),
+          intervalSec: Math.floor(raw.intervalSec),
+          silent: Boolean(raw.silent),
+          ...(raw.maxRuns !== undefined ? { maxRuns: raw.maxRuns } : {}),
+        });
+      case 'list':
+        return sdk.listBotSchedules(claims.channelId, claims.botId);
+      case 'pause':
+        if (!raw.id) throw new Error('Schedule id is required');
+        return sdk.updateBotSchedule(raw.id, { channelId: claims.channelId, botId: claims.botId, enabled: false });
+      case 'resume':
+        if (!raw.id) throw new Error('Schedule id is required');
+        return sdk.updateBotSchedule(raw.id, { channelId: claims.channelId, botId: claims.botId, enabled: true });
+      case 'remove':
+        if (!raw.id) throw new Error('Schedule id is required');
+        return sdk.deleteBotSchedule(raw.id, claims.channelId, claims.botId);
+      case 'run':
+        if (!raw.id) throw new Error('Schedule id is required');
+        return sdk.runBotSchedule(raw.id, claims.channelId, claims.botId);
+      default:
+        throw new Error(`Unsupported schedule action: ${String(raw.action)}`);
+    }
+  }
+
   const server = net.createServer(client => {
     client.on('error', () => client.destroy());
     client.setTimeout(3000, () => client.destroy());
@@ -233,6 +295,14 @@ export async function runDaemon(
       if (command.startsWith('post ')) {
         client.setTimeout(35_000);
         void handlePost(command).then(
+          result => client.end(JSON.stringify(result)),
+          error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+        );
+        return;
+      }
+      if (command.startsWith('schedule ')) {
+        client.setTimeout(15_000);
+        void handleSchedule(command).then(
           result => client.end(JSON.stringify(result)),
           error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
         );

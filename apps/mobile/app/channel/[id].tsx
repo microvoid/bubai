@@ -322,7 +322,6 @@ export default function ChannelScreen() {
     [invertedMessages.length],
   );
 
-  const soloAgent = channel?.soloAgentId ? participantMap.get(channel.soloAgentId) : undefined;
   const pair = useMemo(() => conversationPair(channel), [channel]);
   const groupTitle = groupDmLabel(channel?.dmKey, currentUserId, participants);
   const title =
@@ -337,7 +336,7 @@ export default function ChannelScreen() {
         { backgroundColor: colors.surface, paddingTop: insets.top, paddingBottom: insets.bottom },
       ]}
     >
-      <ConversationHeader title={title} peer={dmPeer ?? soloAgent} groupDm={Boolean(groupTitle)} onBack={() => router.back()}
+      <ConversationHeader title={title} peer={dmPeer} groupDm={Boolean(groupTitle)} onBack={() => router.back()}
         onDetails={channel && !readOnly ? () => router.push(`/channel/details/${encodeURIComponent(channelId)}`) : undefined} />
       {!readOnly && <ConversationAsks channelId={channelId} />}
 
@@ -507,7 +506,7 @@ export default function ChannelScreen() {
           onSend={() => void handleSend()}
           onPickAttachment={() => void handlePickAttachment()}
           uploading={uploading}
-          placeholder={soloAgent ? `发消息给 ${soloAgent.name}` : "发消息…"}
+          placeholder="发消息…"
           currentUserId={currentUserId}
           channel={channel} messages={messages}
           participants={participants}

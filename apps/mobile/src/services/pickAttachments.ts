@@ -20,11 +20,10 @@ export async function removeStaged(files: StagedAttachment[] = []) {
 }
 
 export async function uploadStaged(client: BubaiClient, file: StagedAttachment,
-  target: string | { soloDraftId: string; organizationId: string }, signal?: AbortSignal) {
+  target: string, signal?: AbortSignal) {
   const uri = stagedUri(file.id);
   if (!(await FileSystem.getInfoAsync(uri)).exists) throw new Error('本地附件已丢失，请重新选择文件');
   const nativeFile = { uri, name: file.name, type: file.mimeType } as unknown as Blob;
-  if (typeof target !== 'string') return client.uploadSoloDraftFile(nativeFile, target, signal);
   const data = new FormData();
   data.append('channelId', target);
   data.append('file', nativeFile);

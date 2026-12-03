@@ -18,8 +18,6 @@ import { BuzzPageModal } from '@/components/BuzzPageModal';
 import { useToast } from '@/components/CopyFeedback';
 import { WorkspaceDock, WorkspaceHeader, type MessagesFilter } from '@/components/WorkspaceControls';
 import { channelDurations, CreationChoice } from '@/components/CreationChoice';
-import { SoloCreation } from '@/components/SoloCreation';
-import { useSolo } from '@/store/useSolo';
 import { WorkspaceMenu } from '@/components/WorkspaceMenu';
 import { useBubai } from '@/store/BubaiProvider';
 import { activeUntil, orderChannels, type ChannelOrder } from '@/services/activityViews';
@@ -105,8 +103,6 @@ export default function MessagesScreen() {
 }
 
 function WorkspaceMessages() {
-  const directory = useSolo();
-  const workspaces = directory.data?.workspaces ?? [];
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -166,7 +162,7 @@ function WorkspaceMessages() {
   const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState(false);
   const busy = useRef(false);
-  const [form, setForm] = useState<'menu' | 'channel' | 'dm' | 'solo' | 'workspace' | null>(null);
+  const [form, setForm] = useState<'menu' | 'channel' | 'dm' | null>(null);
   const [name, setName] = useState('');
   const [topic, setTopic] = useState('');
   const [channelType, setChannelType] = useState<'ongoing' | 'temporary'>('ongoing');
@@ -181,12 +177,9 @@ function WorkspaceMessages() {
     if (filter === 'dms') return ch.kind === 'dm';
     return true;
   }), order), [channels, filter, activeDays, order, clock]);
-  const soloKey = 'u:' + currentUserId + '|u:' + currentUserId;
-  const personal = visible.filter(ch => !ch.starred && !ch.groupId && (ch.soloAgentId || (ch.kind === 'dm' && ch.dmKey === soloKey)));
-  const solo = personal.filter(ch => !ch.soloWorkspaceId || !workspaces.some(item => item.id === ch.soloWorkspaceId));
-  const team = visible.filter((ch) => !ch.starred && !ch.groupId && ch.kind !== 'dm' && !ch.soloAgentId);
+  const team = visible.filter((ch) => !ch.starred && !ch.groupId && ch.kind !== 'dm');
   const direct = visible.filter(
-    (ch) => !ch.starred && !ch.groupId && ch.kind === 'dm' && ch.dmKey !== soloKey,
+    (ch) => !ch.starred && !ch.groupId && ch.kind === 'dm',
   );
   const people = participants.filter(
     (p) => !p.archived && p.id !== currentUserId && p.name.toLowerCase().includes(query.trim().toLowerCase()),
@@ -249,8 +242,8 @@ function WorkspaceMessages() {
       >
         {ch.kind === 'dm' ? (
           <BuzzAvatar size={21} name={label} uri={person?.avatarUrl} isAgent={person?.role === 'agent'} />
-        ) : ch.soloAgentId || ch.visibility === 'private' ? (
-          <Ionicons name={ch.soloAgentId ? 'chatbubble-outline' : 'lock-closed-outline'} size={20} color={colors.onSurface} />
+        ) : ch.visibility === 'private' ? (
+          <Ionicons name="lock-closed-outline" size={20} color={colors.onSurface} />
         ) : (
           <Text style={[styles.hash, { color: colors.onSurface }]}>#</Text>
         )}
@@ -275,7 +268,7 @@ function WorkspaceMessages() {
   async function refresh() {
     setRefreshing(true);
     try {
-      await Promise.all([refreshBootstrap(), ...(directory.isEnabled ? [directory.refetch()] : [])]);
+      await refreshBootstrap();
     } finally {
       setRefreshing(false);
     }
@@ -318,23 +311,6 @@ function WorkspaceMessages() {
             </Pressable>;
           })}
         </View>}
-        {(filter === 'all' || solo.length > 0) && (
-          <HomeSection
-            scope={displayKey}
-            id="solo"
-            title="个人"
-            empty={!isLoading ? '还没有聊天' : undefined}
-            items={solo}
-            row={row}
-            preview={preview}
-          />
-        )}
-        {workspaces.map(workspace => {
-          const items = personal.filter(ch => ch.soloWorkspaceId === workspace.id);
-          if (filter !== 'all' && !items.length) return null;
-          return <HomeSection key={workspace.id} scope={displayKey} id={'solo-' + workspace.id}
-            title={workspace.name} empty="还没有聊天" items={items} row={row} preview={preview} />;
-        })}
         {visible.some((ch) => ch.starred) && (
           <HomeSection
             scope={displayKey}
@@ -406,12 +382,6 @@ function WorkspaceMessages() {
           close={close}
           items={[
             {
-              label: '新聊天',
-              icon: 'chatbubble-ellipses-outline',
-              onPress: () => setForm('solo'),
-              id: 'new-solo',
-            },
-            {
               label: '新建频道',
               icon: 'grid-outline',
               onPress: () => {
@@ -433,21 +403,8 @@ function WorkspaceMessages() {
               },
               id: 'new-dm',
             },
-            {
-              label: '新建工作区',
-              icon: 'folder-outline',
-              onPress: () => setForm('workspace'),
-              id: 'new-workspace',
-            },
           ]}
         />
-      )}
-      {(form === 'workspace' || form === 'solo') && (
-        <SoloCreation kind={form} close={close} openChat={id => {
-          setForm(null);
-          router.push({ pathname: '/channel/[id]', params: { id } });
-          void refreshBootstrap().catch(() => {});
-        }} />
       )}
       {(form === 'channel' || form === 'dm') && (
         <BuzzPageModal

@@ -144,7 +144,7 @@ function WorkspaceSearch({ scope }: { scope: string }) {
     }).catch(() => { if (active) setDirectoryFailed(true); });
     return () => { active = false; };
   }, [client, currentUserId, wantDirectory, retryDirectory]));
-  const localDirectory = useMemo(() => channels.filter(ch => ch.kind !== 'dm' && !ch.soloAgentId).map(ch => ({
+  const localDirectory = useMemo(() => channels.filter(ch => ch.kind !== 'dm').map(ch => ({
     id: ch.id, name: ch.name, visibility: ch.visibility ?? 'public', archived: Boolean(ch.archived),
     joined: ch.createdByUserId === currentUserId || Boolean(ch.memberIds?.includes(currentUserId)),
     memberCount: ch.memberIds?.length ?? 0,
@@ -233,7 +233,7 @@ function WorkspaceSearch({ scope }: { scope: string }) {
     const msg = hit.value;
     const conversation = channels.find(ch => ch.id === msg.channelId);
     const entry = (directory ?? localDirectory).find(ch => ch.id === msg.channelId);
-    if (conversation?.kind !== 'dm' && !conversation?.soloAgentId && (!entry?.joined || entry.archived)) {
+    if (conversation?.kind !== 'dm' && (!entry?.joined || entry.archived)) {
       // A reply found outside a joined room opens its root in the same read-only channel preview.
       router.push({ pathname: '/channel/[id]', params: {
         id: msg.channelId, directory: '1', channelName: entry?.name ?? conversation?.name,

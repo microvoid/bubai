@@ -1,6 +1,4 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { activitySoloSeed } from '@/services/activitySolo';
-import { SoloCreation } from '@/components/SoloCreation';
 import { displayLabel } from '@/services/displayLabels';
 import { ActivityReminders, useOpenReminder, useReminders } from '@/components/ActivityReminders';
 import { ReminderPicker, type ReminderTarget } from '@/components/ReminderPicker';
@@ -47,12 +45,9 @@ export default function ActivityScreen() {
   const toast = useToast();
   const cache = useQueryClient();
   const scope = JSON.stringify([serverUrl, activeOrgId, currentUserId]);
-  const [solo, setSolo] = useState<{ scope: string; id: string; text: string } | null>(null);
-  const pendingSoloRef = useRef<{ scope: string; id: string; text: string } | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const selected = activity.data?.items.find(item => item.id === selectedId);
   const [marking, setMarking] = useState(false);
-  const seed = selected && serverUrl ? activitySoloSeed(serverUrl, selected, channels.find(c => c.id === selected.channelId)) : undefined;
   async function toggleRead() {
     if (!client || !selected || marking) return;
     setMarking(true);
@@ -384,13 +379,6 @@ export default function ActivityScreen() {
       <BuzzBottomSheet
         visible={Boolean(target)}
         onClose={() => setTarget(null)}
-        onDismissed={() => {
-          const next = pendingSoloRef.current;
-          if (next) {
-            pendingSoloRef.current = null;
-            setSolo(next);
-          }
-        }}
         backdropLabel="关闭提醒菜单"
         dragAnywhere={!chooseTime}
         sheetStyle={{ paddingHorizontal: 16 }}
@@ -407,16 +395,8 @@ export default function ActivityScreen() {
           <Pressable accessibilityRole="button" style={styles.menuRow} onPress={() => { setTarget(null); openReminder(target); }}>
             <Ionicons name="open-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>打开会话</Text>
           </Pressable>
-          {seed && <Pressable accessibilityRole="button" testID="activity-start-solo" style={styles.menuRow} onPress={() => {
-            pendingSoloRef.current = { ...seed, scope };
-            setTarget(null);
-          }}>
-            <Ionicons name="chatbubble-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>新建个人聊天</Text>
-          </Pressable>}
         </>)}
       </BuzzBottomSheet>
-      {solo?.scope === scope && <SoloCreation key={scope + solo.id} kind="solo" seed={solo} close={() => setSolo(null)}
-        openChat={id => { setSolo(null); router.push({ pathname: '/channel/[id]', params: { id } }); }} />}
     </SafeAreaView>
   );
 }

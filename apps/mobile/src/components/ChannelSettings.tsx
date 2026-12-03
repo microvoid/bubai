@@ -1,7 +1,7 @@
 import { useCopyFeedback, useToast } from './CopyFeedback';
 import { Ionicons } from '@expo/vector-icons';
 import { buzzTypography } from '@buzz-botmux/design-tokens';
-import { groupDmLabel, type Channel, type ChannelMemberRow, type ChatMessage, type Participant } from '@buzz-botmux/chat-client';
+import { groupDmLabel, type AgentSchedule, type Channel, type ChannelMemberRow, type ChatMessage, type Participant } from '@buzz-botmux/chat-client';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigation, useFocusEffect, useRouter } from 'expo-router';
 import {
@@ -22,11 +22,12 @@ import { useBubai } from '../store/BubaiProvider';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import { DmMemberPicker } from './DmMemberPicker';
 import { ChannelCanvasEditor } from './ChannelCanvasEditor';
+import { ChannelSchedulesSheet } from './ChannelSchedulesSheet';
 import { BuzzAvatar } from './BuzzAvatar';
 import { ConversationBack } from './ConversationHeader';
 
 type IconName = keyof typeof Ionicons.glyphMap;
-type Panel = 'edit' | 'dmAdd' | 'members' | 'add' | 'groups' | 'replies' | 'pins' | 'person';
+type Panel = 'edit' | 'dmAdd' | 'members' | 'add' | 'groups' | 'replies' | 'pins' | 'schedules' | 'person';
 const replyModes = [
   ['follow_source', '跟随消息来源'],
   ['always_thread', '总是在话题中回复'],
@@ -41,6 +42,7 @@ const panelTitles: Record<Panel, string> = {
   groups: '移至分组',
   replies: '回复方式',
   pins: '置顶消息',
+  schedules: '定时任务',
   person: '成员',
 };
 
@@ -163,13 +165,14 @@ export function ChannelSettings({
   const [person, setPerson] = useState<Participant>();
   const [returnTo, setReturnTo] = useState<'members' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [schedules, setSchedules] = useState<AgentSchedule[]>([]);
+  const [schedulesLoading, setSchedulesLoading] = useState(false);
   const running = useRef(false);
   const groupDm = (channel.dmKey?.split('|').length ?? 0) > 2;
   const regular = channel.kind !== 'dm';
   const id = channel.id;
   const title = regular ? channel.name : groupDmLabel(channel.dmKey, userId, participants) || peer?.name || channel.topic || channel.name;
-  const soloAgent = participants.find(p => p.id === channel.soloAgentId && p.role === 'agent');
-  const description = channel.soloAgentId ? `与 ${soloAgent?.name || channel.soloAgentId} 的个人聊天` : regular ? channel.topic : groupDm ? `${members.length} 位成员` : `与 ${title} 的私聊`;
+  const description = regular ? channel.topic : groupDm ? `${members.length} 位成员` : `与 ${title} 的私聊`;
   const membersById = new Map(members.map((m) => [m.agentId || m.userId, m]));
   const memberPeople = members.flatMap((row) => {
     const id = row.agentId || row.userId;
@@ -198,6 +201,25 @@ export function ChannelSettings({
       await operation();
       await refreshBootstrap();
     }, after);
+  const refreshSchedules = useCallback(async () => {
+    if (!client) return;
+    setSchedulesLoading(true);
+    try {
+      const { schedules: rows } = await client.listChannelSchedules(id);
+      setSchedules(rows);
+    } catch {
+      // Ignore transient schedule fetch failures in settings summary
+    } finally {
+      setSchedulesLoading(false);
+    }
+  }, [client, id]);
+
+  useEffect(() => {
+    void refreshSchedules();
+  }, [refreshSchedules]);
+
+  const activeSchedulesCount = schedules.filter((s) => s.enabled).length;
+
   const closePanel = useCallback(() => {
     if (panel === 'person') setPanel(returnTo);
     else setPanel(null);
@@ -361,7 +383,7 @@ export function ChannelSettings({
                 </Text>
               </Pressable>
               <Card>
-                {!channel.soloAgentId && <Action
+                <Action
                   icon="add-circle-outline"
                   label="添加成员"
                   trailing={chevron}
@@ -369,7 +391,7 @@ export function ChannelSettings({
                     setQuery('');
                     setPanel(groupDm ? 'dmAdd' : 'add');
                   }}
-                />}
+                />
                 {memberPeople.slice(0, 3).map(memberRow)}
                 {memberPeople.length > 3 && (
                   <Action
@@ -413,6 +435,22 @@ export function ChannelSettings({
                 ) : undefined
               }
               onPress={() => setPanel('pins')}
+            />
+            <Action
+              icon="time-outline"
+              label="定时任务"
+              trailing={
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {activeSchedulesCount > 0 && (
+                    <Text style={{ color: colors.onSurfaceVariant }}>{activeSchedulesCount}</Text>
+                  )}
+                  {chevron}
+                </View>
+              }
+              onPress={() => {
+                void refreshSchedules();
+                setPanel('schedules');
+              }}
             />
             <Action icon="copy-outline" label="复制频道名称" onPress={() => copy(channel.name, '已复制频道名称')} />
             <Action icon="keypad-outline" label="复制频道 ID" onPress={() => copy(id, '已复制频道 ID')} />
@@ -685,7 +723,7 @@ export function ChannelSettings({
                         onPress={() => openAgent(person)}
                       />
                     )}
-                    {person.role === 'agent' && !channel.soloAgentId && (
+                    {person.role === 'agent' && (
                       <View style={styles.row}>
                         <Text style={[styles.flex, { color: colors.onSurface }]}>自动回复</Text>
                         <Switch
@@ -696,7 +734,7 @@ export function ChannelSettings({
                         />
                       </View>
                     )}
-                    {!channel.soloAgentId && <Action
+                    <Action
                       destructive
                       icon="person-remove-outline"
                       label="移除成员"
@@ -711,7 +749,7 @@ export function ChannelSettings({
                           },
                         ])
                       }
-                    />}
+                    />
                   </Card>
                 </>
               )}
@@ -732,6 +770,16 @@ export function ChannelSettings({
                 ) : (
                   <Text style={{ color: colors.onSurfaceVariant }}>暂无置顶消息</Text>
                 ))}
+              {panel === 'schedules' && (
+                <ChannelSchedulesSheet
+                  schedules={schedules}
+                  loading={schedulesLoading}
+                  participants={participants}
+                  client={client}
+                  onRefresh={refreshSchedules}
+                  onToast={toast}
+                />
+              )}
               {panel === 'replies' && (
                 <Card secondary>
                   {replyModes.map(([mode, label]) => (

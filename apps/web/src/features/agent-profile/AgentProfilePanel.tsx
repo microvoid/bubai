@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../auth/auth-client';
+import { AgentSchedulesTab } from '../schedules/AgentSchedulesTab';
 import { AlertDialog } from '../../design-system/ui/AlertDialog';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Badge } from '../../design-system/ui/Badge';
@@ -102,6 +103,7 @@ export function AgentProfilePanel({
   onAgentUpdated,
   onDirtyChange,
   onChannelMembersChanged,
+  scheduleRefreshSignal,
 }: {
   agentId: string;
   activeChannelId?: string;
@@ -116,6 +118,7 @@ export function AgentProfilePanel({
   onAgentUpdated?: (updated: AgentDetail) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onChannelMembersChanged?: (channelId: string) => void;
+  scheduleRefreshSignal?: number;
 }) {
   const reducedMotion = useReducedMotion();
   const identityTransition = {
@@ -536,6 +539,7 @@ export function AgentProfilePanel({
       label: 'Activity',
       trailing: agent?.sessions.length ? <span>{agent.sessions.length}</span> : undefined,
     },
+    { value: 'schedules', label: 'Schedules' },
     { value: 'settings', label: 'Settings' },
   ];
 
@@ -1250,6 +1254,23 @@ export function AgentProfilePanel({
                 )}
 
                 {/* SETTINGS TAB (matches Buzz AgentDetails settingsContent) */}
+                {/* SCHEDULES TAB (Buzz Attention / Timers UX) */}
+                {tab === 'schedules' && (
+                  <div className={styles.tabPanel}>
+                    <AgentSchedulesTab
+                      agentId={agent.id}
+                      agentName={agent.name}
+                      channels={agent.channels
+                        .filter((c) => c.kind === 'channel')
+                        .map((c) => ({ id: c.channelId, name: c.name }))}
+                      apiBaseUrl={serverHttp}
+                      apiFetch={apiFetch}
+                      refreshSignal={scheduleRefreshSignal}
+                      onSelectChannel={onOpenChannel}
+                    />
+                  </div>
+                )}
+
                 {tab === 'settings' && (
                   <div className={styles.tabPanel}>
                     <div className={styles.sectionBlock}>

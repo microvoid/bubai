@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export type WorkspacePage = 'messages' | 'agents' | 'activity' | 'solo-draft';
+export type WorkspacePage = 'messages' | 'agents' | 'activity';
 
 function currentPage(): WorkspacePage {
   const page = new URLSearchParams(location.hash.slice(1)).get('page');
-  return page === 'agents' || page === 'activity' || page === 'solo-draft' ? page : 'messages';
+  return page === 'agents' || page === 'activity' ? page : 'messages';
 }
 
 export function useWorkspaceHistory() {

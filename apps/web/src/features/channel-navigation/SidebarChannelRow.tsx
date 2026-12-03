@@ -71,7 +71,6 @@ export interface SidebarChannelItem {
   markedUnread?: boolean;
   starred?: boolean;
   groupId?: string;
-  soloAgentId?: string | null;
 }
 
 function channelHasUnread(ch: SidebarChannelItem) {
@@ -159,8 +158,8 @@ export function SidebarChannelRow({
   const showUnreadStyle = !isMuted && hasUnread && !selected;
   const canManage = !isDm && (!channel.createdByUserId || channel.createdByUserId === currentUserId);
   const label = isDm ? channel.topic || channel.name : channel.name;
-  const homeKey = channel.soloAgentId ? 'solo' : isDm ? 'dm' : 'channels';
-  const homeLabel = channel.soloAgentId ? 'Solo' : isDm ? 'Direct Messages' : 'Channels';
+  const homeKey = isDm ? 'dm' : 'channels';
+  const homeLabel = isDm ? 'Direct Messages' : 'Channels';
   const currentPlacementValue = isStarred
     ? 'starred'
     : channel.groupId

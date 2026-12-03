@@ -1,0 +1,206 @@
+/* Adapted from Buzz watching/AttentionPage.css and workflows/workflows.css */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.headerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sectionTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted, #6b7280);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.card {
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.2));
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface-elevated, var(--surface-primary, transparent));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cardPaused {
+  opacity: 0.72;
+}
+
+.cardTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cardTitleWrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.cardTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, inherit);
+  word-break: break-word;
+}
+
+.cardPrompt {
+  font-size: 12px;
+  color: var(--text-secondary, #6b7280);
+  margin-top: 2px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+
+.cardMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 11px;
+  color: var(--text-muted, #6b7280);
+}
+
+.cardActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+.badgeActive {
+  color: #15803d;
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.25);
+}
+
+.badgePaused {
+  color: var(--text-muted, #6b7280);
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.badgeFailing {
+  color: #dc2626;
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.25);
+}
+
+.badgeDone {
+  color: #2563eb;
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.channelLink {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent-primary, #3b82f6);
+  font: inherit;
+  cursor: pointer;
+}
+
+.channelLink:hover {
+  text-decoration: underline;
+}
+
+.weekdayRow {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.weekdayBtn {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.3));
+  background: transparent;
+  color: var(--text-primary, inherit);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.weekdayBtn[data-selected="true"] {
+  background: var(--accent-primary, #2563eb);
+  border-color: var(--accent-primary, #2563eb);
+  color: #fff;
+  font-weight: 600;
+}
+
+.formStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.formRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.cronHint {
+  font-size: 11px;
+  color: var(--text-muted, #6b7280);
+  margin-top: 4px;
+}
+
+.errorText {
+  font-size: 12px;
+  color: #dc2626;
+}
+
+.runsList {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-subtle, rgba(128, 128, 128, 0.2));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.runRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-secondary, #6b7280);
+}
+
+.emptyBox {
+  border: 1px dashed var(--border-subtle, rgba(128, 128, 128, 0.25));
+  border-radius: 10px;
+  padding: 18px 14px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted, #6b7280);
+  font-size: 12px;
+}

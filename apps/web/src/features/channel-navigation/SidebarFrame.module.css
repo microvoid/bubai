@@ -74,7 +74,7 @@
   --channel-row-fill-start: var(--space-1);
   --channel-row-fill-end: var(--space-1);
 }
-/* Wrapped channel rows paint on the wrapper; direct destination and Solo chat
+/* Wrapped channel rows paint on the wrapper; direct destination
    rows paint on the navigation item itself, so shorten them to the fill and
    measure their padding from that painted edge. As in ChannelSidebarRow, icons
    start 6px and trailing content ends 8px inside the pill. */
@@ -146,19 +146,19 @@
 /* Hovered and selected rows take the row's paired ink, so navigation text
    follows the fill instead of staying gray on an accent row. Selection has
    its own ink: in dark mode it carries the accent on a neutral fill.
-   A row owner (a channel row or Solo chat row with its attached actions)
+   A row owner (a channel row with its attached actions)
    holds exactly one row, so hovering its actions still inks that row.
    Structural selectors such as `:hover > * > row` also match a hovered
    list and would ink every row in it. */
 .sidebar [data-variant="row"]:hover,
 .sidebar
-  :is([data-channel-sidebar-row], [data-solo-menu-id]):hover
+  [data-channel-sidebar-row]:hover
   [data-variant="row"]:not([data-selected]) {
   color: var(--text-row);
 }
 .sidebar [data-variant="row"][data-selected],
 .sidebar
-  :is([data-channel-sidebar-row], [data-solo-menu-id])[data-selected]
+  [data-channel-sidebar-row][data-selected]
   [data-variant="row"] {
   color: var(--text-row-selected);
 }
@@ -166,7 +166,7 @@
 /* A selected destination carries its fill's ink. */
 .sidebar [data-selected],
 .sidebar
-  :is([data-channel-sidebar-row], [data-solo-menu-id]):has(
+  [data-channel-sidebar-row]:has(
     [aria-current="page"]
   ) {
   --text-standard: var(--text-row-selected);

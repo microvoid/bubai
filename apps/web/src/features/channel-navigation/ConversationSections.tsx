@@ -1,12 +1,12 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import {
-  CaretDownIcon, CaretRightIcon, ChatCircleIcon, ChatsCircleIcon, ChatUnreadIcon, DotsThreeIcon,
-  Filter2Icon, FolderSimpleIcon, HashIcon, PlusIcon, UserCircleIcon,
+  CaretDownIcon, CaretRightIcon, ChatsCircleIcon, ChatUnreadIcon, DotsThreeIcon,
+  Filter2Icon, HashIcon, PlusIcon, UserCircleIcon,
 } from '../../design-system/icons';
 import { IconButton } from '../../design-system/ui/IconButton';
 import { NavigationSectionHeading } from '../../design-system/ui/NavigationSection';
 import {
-  MenuIcon, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuRoot, MenuSeparator,
+  MenuIcon, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuRoot,
   MenuSubmenu, MenuSubmenuPopup, MenuSubmenuTrigger, MenuTrigger,
 } from '../../design-system/ui/Menu';
 import { readView, subscribeView, writeView } from '../../shared/view-state';
@@ -90,19 +90,16 @@ export function ConversationSection({ id, title, icon, view, add, actions, child
   );
 }
 
-export function SidebarNewOptions({ onNewChat, onNewChannel, onNewDm, onNewWorkspace }: {
-  onNewChat: () => void; onNewChannel: () => void; onNewDm: () => void; onNewWorkspace: () => void;
+export function SidebarNewOptions({ onNewChannel, onNewDm }: {
+  onNewChannel: () => void; onNewDm: () => void;
 }) {
   return <div data-sidebar-floating-action="" className={styles.floating}>
     <MenuRoot>
       <MenuTrigger render={<IconButton aria-label="New options" title="New options" shape="round" size="md"
         icon={<PlusIcon size={18} strokeWidth={2.5} />} />} />
       <MenuPopup side="top" align="start">
-        <MenuItem onClick={onNewChat}><MenuIcon><ChatCircleIcon size={16} /></MenuIcon>New chat</MenuItem>
         <MenuItem onClick={onNewChannel}><MenuIcon><HashIcon size={16} /></MenuIcon>New channel</MenuItem>
         <MenuItem onClick={onNewDm}><MenuIcon><UserCircleIcon size={16} /></MenuIcon>New DM</MenuItem>
-        <MenuSeparator />
-        <MenuItem onClick={onNewWorkspace}><MenuIcon><FolderSimpleIcon size={16} /></MenuIcon>New workspace</MenuItem>
       </MenuPopup>
     </MenuRoot>
   </div>;

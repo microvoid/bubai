@@ -7,8 +7,7 @@ import { TerminalPane } from './features/terminal/TerminalPane';
 import { lastChannelId, rememberChannel } from './features/channel-navigation/last-channel';
 import { ResizableSidebar } from './features/channel-navigation/ResizableSidebar';
 import { ConversationSection, SidebarNewOptions, useConversationSections } from './features/channel-navigation/ConversationSections';
-import { SoloDraftPage } from './features/channel-navigation/SoloDraftPage';
-import { NewConversation, useSoloDirectory } from './features/channel-navigation/NewConversation';
+import { NewConversation } from './features/channel-navigation/NewConversation';
 import { Dialog } from './design-system/ui/Dialog';
 import { SidebarFrame } from './features/channel-navigation/SidebarFrame';
 import {
@@ -18,6 +17,7 @@ import {
 } from './features/channel-navigation/ChannelMembers';
 import { DmMembersDialog } from './features/channel-navigation/DmMembersDialog';
 import { ChannelPinsButton, ChannelPinsPanel } from './features/channel-navigation/ChannelPins';
+import { ChannelSchedulesButton, ChannelSchedulesPanel } from './features/channel-navigation/ChannelSchedules';
 import {
   SidebarChannelRow,
   hasSidebarUnread,
@@ -134,8 +134,6 @@ interface Channel {
   markedUnread?: boolean;
   starred?: boolean;
   groupId?: string;
-  soloWorkspaceId?: string | null;
-  soloAgentId?: string | null;
   createdAt: number;
 }
 
@@ -609,8 +607,7 @@ function Workspace() {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [sidebarGroups, setSidebarGroups] = useState<SidebarGroup[]>([]);
   const [showArchivedChannels, setShowArchivedChannels] = useState(false);
-  const [newConversation, setNewConversation] = useState<'dm' | 'workspace' | null>(null);
-  const [soloStart, setSoloStart] = useState<{ workspace?: string }>();
+  const [newConversation, setNewConversation] = useState<'dm' | null>(null);
   const [channelLifecycleDialog, setChannelLifecycleDialog] = useState<{
     action: 'archive' | 'delete' | 'leave';
     channel: Channel;
@@ -704,7 +701,6 @@ function Workspace() {
   }, [showActivityPanel, unreadActivity.refresh]);
 
   const sectionView = useConversationSections(outboxScope);
-  const soloDirectory = useSoloDirectory(outboxScope, auth.activeOrganizationId);
   const [outbox] = useState(() => new MessageOutbox(outboxScope));
   const outgoing = useSyncExternalStore(outbox.subscribe, outbox.snapshot);
   const [sidebarReady, setSidebarReady] = useState(false);
@@ -776,6 +772,8 @@ function Workspace() {
 
   const [pins, setPins] = useState<Message[]>([]);
   const [showPinsPanel, setShowPinsPanel] = useState(false);
+  const [showSchedulesPanel, setShowSchedulesPanel] = useState(false);
+  const [scheduleRevision, setScheduleRevision] = useState(0);
   const [pinsLoading, setPinsLoading] = useState(false);
   const [pinsError, setPinsError] = useState<string | null>(null);
   const [pinsRevision, setPinsRevision] = useState(0);
@@ -857,11 +855,6 @@ function Workspace() {
 
   // Activity / Unreads Panel
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const openSoloChat = (workspace?: string) => {
-    setSoloStart({ workspace });
-    setMobileNavOpen(false);
-    visit('solo-draft', activeChannelId);
-  };
   const isNarrow = useSyncExternalStore(subscribeNarrowShell, isNarrowShell);
   const [sidebarOpen, setSidebarOpen] = useState(() => readView(outboxScope, 'shell-sidebar-open', true));
   const navButton = useRef<HTMLButtonElement>(null);
@@ -1187,6 +1180,7 @@ function Workspace() {
     setActiveThreadRootId(null);
     setEditingMessageId(null);
     setShowPinsPanel(false);
+    setShowSchedulesPanel(false);
     setShowMembersPanel(false);
 
     const enteringChannel = channelsRef.current.find((c) => c.id === activeChannelId);
@@ -1716,6 +1710,8 @@ function Workspace() {
             setThreadReplies((prev) => prev.filter((r) => r.id !== id));
             setPins((prev) => prev.filter((pin) => pin.id !== id));
             if (activeThreadRootRef.current === id) setActiveThreadRootId(null);
+          } else if (event.type === 'schedule.updated' || event.type === 'schedule.deleted') {
+            setScheduleRevision((n) => n + 1);
           } else if (event.type === 'reaction.updated') {
             const { messageId, reactions } = event.payload as {
               messageId: string;
@@ -1977,8 +1973,6 @@ function Workspace() {
   const activeAgents = agents.filter((a) => !a.archived).sort(byOnlineThenCreatedDesc);
   const archivedAgents = agents.filter((a) => a.archived).sort(byCreatedDesc);
   const conversationSections = [
-    { key: 'solo', title: 'Solo' },
-    ...(soloDirectory.data?.workspaces ?? []).map(w => ({ key: 'solo-workspace:' + w.id, title: w.name })),
     { key: 'starred', title: 'Starred' },
     ...sidebarGroups.map(g => ({ key: 'group:' + g.id, title: g.name })),
     { key: 'channels', title: 'Channels' },
@@ -1992,8 +1986,6 @@ function Workspace() {
     let key = ch.kind === 'dm' ? 'dms' : 'channels';
     if (ch.starred) key = 'starred';
     else if (ch.groupId && sectionRows.has('group:' + ch.groupId)) key = 'group:' + ch.groupId;
-    else if (ch.soloAgentId) key = ch.soloWorkspaceId && sectionRows.has('solo-workspace:' + ch.soloWorkspaceId)
-      ? 'solo-workspace:' + ch.soloWorkspaceId : 'solo';
     sectionTotalCount.set(key, (sectionTotalCount.get(key) ?? 0) + 1);
     if (!sectionView.unreads.includes(key) || hasSidebarUnread(ch) || (page === 'messages' && ch.id === activeChannelId)) {
       sectionRows.get(key)?.push(ch);
@@ -2003,7 +1995,7 @@ function Workspace() {
   const selfDmKey = ['u:' + currentUserId, 'u:' + currentUserId].join('|');
   const selfDm = channels.find(ch => ch.kind === 'dm' && ch.dmKey === selfDmKey);
   const visibleConversationSections = conversationSections.filter(({ key }) => {
-    if (key.startsWith('group:') || key.startsWith('solo-workspace:')) return true;
+    if (key.startsWith('group:')) return true;
     const total = sectionTotalCount.get(key) ?? 0;
     if (key === 'channels') return total > 0 || archivedChannels.length > 0;
     if (key === 'dms') return total > 0 || (!selfDm && Boolean(currentUserId));
@@ -2081,8 +2073,9 @@ function Workspace() {
       setSelectedAgentProfileId(hashAgentId);
       setTerminalSessionId(null);
       setShowPinsPanel(false);
+      setShowSchedulesPanel(false);
       const hashChannelId = hashParams.get('channel') || '';
-      if (hashParams.get('page') === 'agents' || hashParams.get('page') === 'activity' || hashParams.get('page') === 'solo-draft') {
+      if (hashParams.get('page') === 'agents' || hashParams.get('page') === 'activity') {
         if (hashChannelId && channelsRef.current.some(channel => channel.id === hashChannelId)) {
           openChannel(hashChannelId, { syncUrl: false, preserveAgent: Boolean(hashAgentId) });
         } else {
@@ -2518,6 +2511,7 @@ function Workspace() {
     setActiveChannelId(channelId);
     if (!options?.preserveAgent) setSelectedAgentProfileId(null);
     setShowPinsPanel(false);
+    setShowSchedulesPanel(false);
     setTerminalSessionId(null);
     if (options?.syncUrl !== false) visit('messages', channelId);
   };
@@ -2528,6 +2522,7 @@ function Workspace() {
     setSelectedAgentProfileId(null);
     setTerminalSessionId(null);
     setShowPinsPanel(false);
+    setShowSchedulesPanel(false);
     visit('messages', message.channelId, message.id);
     setJumpTarget({ message, sequence: ++jumpSequence.current, openThread });
     setActiveChannelId(message.channelId);
@@ -2543,9 +2538,10 @@ function Workspace() {
 
   const openPage = (next: WorkspacePage) => {
     setMobileNavOpen(false);
-    if (page === next && !selectedAgentProfileId && !terminalSessionId && !showPinsPanel) return;
+    if (page === next && !selectedAgentProfileId && !terminalSessionId && !showPinsPanel && !showSchedulesPanel) return;
     guardAgentLeave(() => {
       setShowPinsPanel(false);
+      setShowSchedulesPanel(false);
       setSelectedAgentProfileId(null);
       setTerminalSessionId(null);
       setJumpTarget(null);
@@ -2624,6 +2620,7 @@ function Workspace() {
     setTerminalSessionId(null);
     setTerminalReturnAgentId(null);
     setShowPinsPanel(false);
+    setShowSchedulesPanel(false);
     setSelectedAgentProfileId(agentId);
     if (page === 'agents') {
       visit('agents', activeChannelId, undefined, false, agentId);
@@ -2637,6 +2634,7 @@ function Workspace() {
     guardAgentLeave(() => {
       setSelectedAgentProfileId(null);
       setShowPinsPanel(false);
+      setShowSchedulesPanel(false);
       setSessionHistory(null);
       setTerminalReturnAgentId(context?.agentId ?? null);
       setTerminalSessionId(sessionId);
@@ -3115,7 +3113,7 @@ function Workspace() {
     const peer = keys?.length === 1 ? participants.find(p => keys[0] === (p.role === 'agent' ? 'a:' : 'u:') + p.id) : undefined;
     const icon = ch.kind === 'dm' && ch.dmKey === selfDmKey ? <ChatCircleIcon size={16} /> : ch.kind === 'dm'
       ? <Avatar size="tiny" src={peer?.avatarUrl} alt="" fallback={display.topic || display.name} />
-      : ch.soloAgentId ? <ChatCircleIcon size={16} /> : undefined;
+      : undefined;
     return <SidebarChannelRow key={ch.id} channel={display} icon={icon} selected={page === 'messages' && ch.id === activeChannelId}
       currentUserId={currentUserId} sidebarGroups={sidebarGroups} sectionTitle={sectionTitle}
       isWorking={workingChannelIds.has(ch.id)} onOpen={() => openChannel(ch.id)}
@@ -3183,8 +3181,10 @@ function Workspace() {
     [messages],
   );
 
-  const detailPane = showPinsPanel && activeChannel
-      ? 'pins'
+  const detailPane = showSchedulesPanel && activeChannel
+      ? 'schedules'
+      : showPinsPanel && activeChannel
+        ? 'pins'
       : selectedAgentProfileId
         ? 'agent'
         : terminalSessionId
@@ -3333,15 +3333,12 @@ function Workspace() {
             {page !== 'agents' && <div className={workspaceStyles.navigation} id="workspace-navigation" hidden={!navigationVisible}>
             <ResizableSidebar scope={outboxScope}>
               <SidebarFrame label="Workspace navigation"
-                footer={<SidebarNewOptions onNewChat={() => openSoloChat()} onNewChannel={() => openChannelCreator('channels')}
-                  onNewDm={() => setNewConversation('dm')} onNewWorkspace={() => setNewConversation('workspace')} />}>
+                footer={<SidebarNewOptions onNewChannel={() => openChannelCreator('channels')}
+                  onNewDm={() => setNewConversation('dm')} />}>
                 {reconnecting && <div role="status" className={workspaceStyles.connection}>Reconnecting…</div>}
                 {visibleConversationSections.map(({ key, title }) => {
                   const group = key.startsWith('group:') ? sidebarGroups.find(g => 'group:' + g.id === key) : undefined;
-                  const soloSpace = key.startsWith('solo-workspace:') ? key.slice('solo-workspace:'.length) : undefined;
-                  const solo = key === 'solo' || !!soloSpace;
-                  const add = solo ? { label: soloSpace ? `New chat in ${title}` : 'New chat', run: () => openSoloChat(soloSpace) }
-                    : key === 'dms' ? { label: 'New message', run: () => setNewConversation('dm') }
+                  const add = key === 'dms' ? { label: 'New message', run: () => setNewConversation('dm') }
                     : { label: group ? `New channel in ${title}` : key === 'starred' ? 'New channel in Starred' : 'New channel',
                         run: () => openChannelCreator(group?.id ?? key) };
                   return <ConversationSection key={key} id={key} title={title} view={sectionView} add={add}
@@ -3378,18 +3375,7 @@ function Workspace() {
             {drawerOpen && page !== 'agents' && <button type="button" aria-label="Dismiss navigation" className={workspaceStyles.scrim}
               onClick={() => { setMobileNavOpen(false); navButton.current?.focus(); }} />}
             <div className={workspaceStyles.conversationLayout} inert={drawerOpen && page !== 'agents'}>
-              <SoloDraftPage active={page === 'solo-draft'} start={soloStart} scope={outboxScope} organizationId={auth.activeOrganizationId}
-                directory={soloDirectory} close={() => shellHistory.canGoBack ? history.back() : visit('messages', activeChannelId)}
-                onCreated={(channel, reveal) => {
-                  setChannels(previous => [...previous.filter(ch => ch.id !== channel.id), {
-                    ...channel, lastReadAt: channel.lastReadAt ?? undefined, groupId: channel.groupId ?? undefined,
-                  }]);
-                  if (reveal) {
-                    sectionView.change(channel.soloWorkspaceId ? 'solo-workspace:' + channel.soloWorkspaceId : 'solo', 'collapsed', false);
-                    openChannel(channel.id);
-                  }
-                }} />
-              {page === 'solo-draft' ? null : page === 'agents' ? (
+              {page === 'agents' ? (
                 <AgentsPage agents={activeAgents} archived={archivedAgents} selected={selectedAgentProfileId} onSelect={handleSelectAgentFromPage} onOpenDm={(agent) => void handleOpenDm(agent)} />
               ) : showActivityPanel ? (
                 <main className={workspaceStyles.conversation}>
@@ -3478,6 +3464,19 @@ function Workspace() {
                           </MenuPopup>
                         </MenuRoot>
                       )}
+                      <ChannelSchedulesButton
+                        activeCount={0}
+                        active={showSchedulesPanel}
+                        onClick={() => {
+                          if (showSchedulesPanel) setShowSchedulesPanel(false);
+                          else {
+                            setSelectedAgentProfileId(null);
+                            setTerminalSessionId(null);
+                            setShowPinsPanel(false);
+                            setShowSchedulesPanel(true);
+                          }
+                        }}
+                      />
                       <ChannelPinsButton
                         ref={pinsButton}
                         open={showPinsPanel}
@@ -3487,6 +3486,7 @@ function Workspace() {
 
                             setSelectedAgentProfileId(null);
                             setTerminalSessionId(null);
+                            setShowSchedulesPanel(false);
                             setShowPinsPanel(true);
                           }
                         }}
@@ -3772,6 +3772,20 @@ function Workspace() {
                       }}
                     />
                   )}
+                  {showSchedulesPanel && activeChannel && (
+                    <ChannelSchedulesPanel
+                      key={`schedules-${activeChannelId}`}
+                      channelId={activeChannel.id}
+                      channelName={activeChannel.name}
+                      bots={participants
+                        .filter((p) => p.role === 'agent' && !p.archived)
+                        .map((p) => ({ id: p.id, name: p.name }))}
+                      apiBaseUrl={SERVER_HTTP}
+                      apiFetch={apiFetch}
+                      refreshSignal={scheduleRevision}
+                      onClose={() => setShowSchedulesPanel(false)}
+                    />
+                  )}
                   {showPinsPanel && activeChannel && (
                     <ChannelPinsPanel
                       key={activeChannelId}
@@ -3796,6 +3810,7 @@ function Workspace() {
                       currentUserId={currentUserId}
                       serverHttp={SERVER_HTTP}
                       allChannels={channels}
+                      scheduleRefreshSignal={scheduleRevision}
                       onClose={() => closeAgentProfile(true)}
                       onOpenDm={(agentId) => {
                         const target = agents.find((a) => a.id === agentId);
@@ -4135,9 +4150,9 @@ function Workspace() {
         />
       )}
 
-      {newConversation && <NewConversation key={newConversation} mode={newConversation} organizationId={auth.activeOrganizationId}
+      {newConversation && <NewConversation key={newConversation}
         participants={participants} currentUserId={currentUserId} onClose={() => setNewConversation(null)}
-        openDm={handleOpenDm} onWorkspace={soloDirectory.addWorkspace} />}
+        openDm={handleOpenDm} />}
       {creatingChannelTarget && <Dialog open size="compact" title="New channel" preventClose={creatingChannelPending}
         onOpenChange={open => { if (!open) setCreatingChannelTarget(null); }}
         actions={<Button type="submit" form="sidebar-create-channel" variant="primary" disabled={!newChannelName.trim()}

@@ -151,12 +151,13 @@ export function WorkspaceHeader({
                   );
                 },
               })),
-              {
-                label: '连接服务器',
-                icon: 'server-outline',
-                id: 'change-connection',
-                onPress: () => go('/connect'),
-              },
+              // QR scan / custom server URL entry temporarily hidden for Bubai.
+              // {
+              //   label: '连接服务器',
+              //   icon: 'server-outline',
+              //   id: 'change-connection',
+              //   onPress: () => go('/connect'),
+              // },
             ]
           : [
               {

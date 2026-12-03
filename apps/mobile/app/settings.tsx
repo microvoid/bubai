@@ -295,7 +295,8 @@ export default function SettingsScreen() {
           <Row
             label="Bubai 服务器"
             value={serverUrl || '尚未配置'}
-            onPress={() => router.push('/connect')}
+            // Server switch entry temporarily hidden for Bubai.
+            // onPress={() => router.push('/connect')}
           />
           <Row
             label="服务连接"

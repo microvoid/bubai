@@ -50,14 +50,13 @@ export default function ConnectScreen() {
   } = useBubai();
   const [inputUrl, setInputUrl] = useState(serverUrl || DEFAULT_SERVER_URL);
   const [invitation, setInvitation] = useState<string | null>(null);
-  const [step, setStep] = useState<ConnectStep>(
-    (authRequired || (!__DEV__ && Boolean(serverUrl))) && !authToken ? 'email' : 'welcome',
-  );
+  // QR scan and manual server URL entry points are temporarily disabled; land directly on login.
+  const [step, setStep] = useState<ConnectStep>('email');
   const scanProgress = useRef(new Animated.Value(0)).current;
   const finish = (invite = invitation) => {
     if (invite) {
       setInvitation(null);
-      setStep('welcome');
+      setStep('email');
       router.push({ pathname: '/invite/[id]', params: { id: invite } });
     } else if (resume === '1' && router.canGoBack()) router.back();
     else router.replace('/(tabs)');
@@ -72,11 +71,11 @@ export default function ConnectScreen() {
   const goBack = useCallback(() => {
     if (busy) return true;
     setError(null);
-    if (step === 'welcome') {
+    if (step === 'email' || step === 'welcome') {
       if (!router.canGoBack()) return false;
       router.back();
-    } else if (step === 'server' || step === 'scan') setStep('welcome');
-    else if (step === 'email') setStep('server');
+    } else if (step === 'server' || step === 'scan') setStep('email');
+    // else if (step === 'email') setStep('server');
     else setStep('email');
     return true;
   }, [busy, router, step]);
@@ -233,18 +232,23 @@ export default function ConnectScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.header}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="返回"
-            testID="change-server"
-            onPress={goBack}
-            style={[
-              styles.closeBtn,
-              { backgroundColor: colors.surfaceContainerLow },
-            ]}
-          >
-            <Ionicons name="arrow-back" size={20} color={colors.onSurface} />
-          </Pressable>
+          {step !== 'email' ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="返回"
+              testID="change-server"
+              onPress={goBack}
+              style={[
+                styles.closeBtn,
+                { backgroundColor: colors.surfaceContainerLow },
+              ]}
+            >
+              <Ionicons name="arrow-back" size={20} color={colors.onSurface} />
+            </Pressable>
+          ) : (
+            <View style={styles.closeBtn} />
+          )}
+          {/* Server URL / QR scan switch entry temporarily hidden on login screen. */}
           {router.canGoBack() && (
             <Pressable
               accessibilityLabel="关闭"

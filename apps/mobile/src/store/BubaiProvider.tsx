@@ -57,12 +57,7 @@ async function clearSavedSession(url: string) {
 }
 export const PRODUCTION_SERVER_URL = 'https://bubai.app';
 export const DEFAULT_SERVER_URL =
-  process.env.EXPO_PUBLIC_SERVER_URL ||
-  (!__DEV__
-    ? PRODUCTION_SERVER_URL
-    : Platform.OS === 'android'
-      ? 'http://10.0.2.2:4000'
-      : 'http://127.0.0.1:4000');
+  process.env.EXPO_PUBLIC_SERVER_URL || PRODUCTION_SERVER_URL;
 
 interface BubaiContextValue {
   hydrated: boolean;
@@ -181,11 +176,8 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       }
       const savedToken = await SecureStore.getItemAsync(tokenKey(resolvedUrl));
       const localInstance = cached<InstanceInfo>(JSON.stringify(['instance', resolvedUrl]));
-      if (!savedUrl && !savedToken && !localInstance) {
-        // In production/TestFlight builds (or when EXPO_PUBLIC_SERVER_URL is explicitly configured),
-        // default straight to the production server so first-time users land directly on login.
-        if (__DEV__ && !process.env.EXPO_PUBLIC_SERVER_URL) return;
-      }
+      // Always default to DEFAULT_SERVER_URL (https://bubai.app) on launch so first-time users
+      // go straight to login without entering a server link or scanning a QR code.
       selectedUrl.current = resolvedUrl;
       setServerUrl(resolvedUrl);
       if (localInstance) setInstance(localInstance);

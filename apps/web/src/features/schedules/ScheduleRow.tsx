@@ -3,7 +3,11 @@ import type { AgentSchedule, AgentScheduleRun } from '@buzz-botmux/chat-client';
 import { AlertDialog } from '../../design-system/ui/AlertDialog';
 import { Button } from '../../design-system/ui/Button';
 import { Switch } from '../../design-system/ui/Switch';
-import { describeSchedule } from './schedule-expression';
+import {
+  describeSchedule,
+  formatNextRunLabel,
+  formatScheduleDateTime,
+} from './schedule-expression';
 import { ScheduleRunsList } from './ScheduleRunsList';
 import { ScheduleStatusBadge } from './ScheduleStatusBadge';
 import styles from './Schedules.module.css';
@@ -12,7 +16,9 @@ export interface ScheduleRowProps {
   schedule: AgentSchedule;
   channelName?: string;
   botName?: string;
+  refreshSignal?: number;
   onSelectChannel?: (channelId: string) => void;
+  onOpenMessage?: (channelId: string, messageId: string) => void;
   onToggle: (schedule: AgentSchedule, enabled: boolean) => Promise<void>;
   onRunNow: (schedule: AgentSchedule) => Promise<void>;
   onEdit: (schedule: AgentSchedule) => void;
@@ -20,18 +26,13 @@ export interface ScheduleRowProps {
   onLoadRuns: (scheduleId: string) => Promise<AgentScheduleRun[]>;
 }
 
-function formatNextRun(iso: string | null): string {
-  if (!iso) return '无下次执行';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return `下次 ${d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
-}
-
 export function ScheduleRow({
   schedule,
   channelName,
   botName,
+  refreshSignal = 0,
   onSelectChannel,
+  onOpenMessage,
   onToggle,
   onRunNow,
   onEdit,
@@ -39,29 +40,62 @@ export function ScheduleRow({
   onLoadRuns,
 }: ScheduleRowProps) {
   const [busy, setBusy] = React.useState(false);
+  const [actionError, setActionError] = React.useState<string | null>(null);
   const [showRuns, setShowRuns] = React.useState(false);
   const [runs, setRuns] = React.useState<AgentScheduleRun[]>([]);
   const [loadingRuns, setLoadingRuns] = React.useState(false);
+  const [runsError, setRunsError] = React.useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
 
-  const runAction = async (fn: () => Promise<void>) => {
-    setBusy(true);
-    try { await fn(); } finally { setBusy(false); }
-  };
-
-  const toggleRuns = async () => {
-    if (showRuns) {
-      setShowRuns(false);
-      return;
-    }
-    setShowRuns(true);
+  const fetchRuns = React.useCallback(async () => {
     setLoadingRuns(true);
+    setRunsError(null);
     try {
       setRuns(await onLoadRuns(schedule.id));
+    } catch (err) {
+      setRunsError(err instanceof Error ? err.message : '加载失败');
     } finally {
       setLoadingRuns(false);
     }
+  }, [onLoadRuns, schedule.id]);
+
+  // Keep expanded run history in sync with WS updates, runCount changes, and status settlements
+  React.useEffect(() => {
+    if (!showRuns) return;
+    void fetchRuns();
+  }, [
+    showRuns,
+    fetchRuns,
+    refreshSignal,
+    schedule.runCount,
+    schedule.lastRunAt,
+    schedule.lastRunStatus,
+    schedule.lastTurnId,
+  ]);
+
+  const runAction = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await fn();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '操作失败');
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const toggleRuns = () => {
+    setShowRuns((prev) => !prev);
+  };
+
+  const handleRunNowClick = () =>
+    void runAction(async () => {
+      await onRunNow(schedule);
+      if (showRuns) {
+        await fetchRuns();
+      }
+    });
 
   return (
     <div className={`${styles.card} ${!schedule.enabled ? styles.cardPaused : ''}`}>
@@ -85,12 +119,16 @@ export function ScheduleRow({
       <div className={styles.cardMeta}>
         <ScheduleStatusBadge schedule={schedule} />
         <span>{describeSchedule(schedule)}</span>
-        {schedule.enabled && <span>{formatNextRun(schedule.nextRunAt)}</span>}
+        {schedule.enabled && <span>{formatNextRunLabel(schedule.nextRunAt, schedule.timezone)}</span>}
+        {schedule.expiresAt && (
+          <span>到期 {formatScheduleDateTime(schedule.expiresAt, schedule.timezone)}</span>
+        )}
         <span>
           已执行 {schedule.runCount}
           {schedule.maxRuns !== null ? ` / ${schedule.maxRuns}` : ''} 次
         </span>
         {schedule.silent && <span>静默</span>}
+        {schedule.threadId && <span>话题内</span>}
         {botName && <span>@{botName}</span>}
         {channelName && (
           onSelectChannel ? (
@@ -107,11 +145,17 @@ export function ScheduleRow({
         )}
       </div>
 
+      {actionError && (
+        <div role="alert" className={styles.errorText}>
+          操作失败：{actionError}
+        </div>
+      )}
+
       <div className={styles.cardActions} style={{ justifyContent: 'flex-end', marginTop: 2 }}>
-        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void runAction(() => onRunNow(schedule))}>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={handleRunNowClick}>
           立即运行
         </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void toggleRuns()}>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={toggleRuns}>
           {showRuns ? '收起记录' : '运行记录'}
         </Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onEdit(schedule)}>
@@ -128,7 +172,19 @@ export function ScheduleRow({
         </Button>
       </div>
 
-      {showRuns && <ScheduleRunsList runs={runs} loading={loadingRuns} />}
+      {showRuns && (
+        <ScheduleRunsList
+          runs={runs}
+          loading={loadingRuns}
+          error={runsError}
+          onRetry={() => void fetchRuns()}
+          onOpenMessage={
+            onOpenMessage
+              ? (messageId) => onOpenMessage(schedule.channelId, messageId)
+              : undefined
+          }
+        />
+      )}
 
       {confirmDelete && (
         <AlertDialog

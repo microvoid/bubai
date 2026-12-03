@@ -1,4 +1,12 @@
-import type { AgentSchedule, BubaiClient, Participant } from '@buzz-botmux/chat-client';
+import {
+  describeSchedule,
+  formatNextRunLabel,
+  formatScheduleDateTime,
+  getScheduleStatus,
+  type AgentSchedule,
+  type BubaiClient,
+  type Participant,
+} from '@buzz-botmux/chat-client';
 import { buzzTypography } from '@buzz-botmux/design-tokens';
 import React, { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
@@ -7,48 +15,17 @@ import { useBuzzTheme } from '../theme/ThemeProvider';
 export interface ChannelSchedulesSheetProps {
   schedules: AgentSchedule[];
   loading: boolean;
+  error?: string | null;
   participants: Participant[];
   client: BubaiClient;
   onRefresh: () => Promise<void>;
   onToast: (message: string) => void;
 }
 
-function describeScheduleBrief(schedule: AgentSchedule): string {
-  if (schedule.scheduleKind === 'cron' && schedule.cronExpr) {
-    return `Cron ${schedule.cronExpr}${schedule.timezone ? ` (${schedule.timezone})` : ''}`;
-  }
-  if (schedule.scheduleKind === 'once') {
-    if (schedule.runAt) {
-      const d = new Date(schedule.runAt);
-      if (!Number.isNaN(d.getTime())) {
-        return `单次 ${d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
-      }
-    }
-    return '单次提醒';
-  }
-  const sec = schedule.intervalSec;
-  if (sec % 86400 === 0) return `每 ${sec / 86400} 天`;
-  if (sec % 3600 === 0) return `每 ${sec / 3600} 小时`;
-  if (sec % 60 === 0) return `每 ${sec / 60} 分钟`;
-  return `每 ${sec} 秒`;
-}
-
-function formatNextRun(iso: string | null): string {
-  if (!iso) return '无下次执行';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return `下次 ${d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
-}
-
-function statusText(schedule: AgentSchedule): string {
-  if (schedule.consecutiveFailures >= 3 && !schedule.enabled) return '连续失败';
-  if (schedule.maxRuns !== null && schedule.runCount >= schedule.maxRuns && !schedule.enabled) return '已完成';
-  return schedule.enabled ? '运行中' : '已暂停';
-}
-
 export function ChannelSchedulesSheet({
   schedules,
   loading,
+  error,
   participants,
   client,
   onRefresh,
@@ -63,8 +40,8 @@ export function ChannelSchedulesSheet({
     try {
       await fn();
       await onRefresh();
-    } catch (error) {
-      onToast(`操作失败：${error instanceof Error ? error.message : String(error)}`);
+    } catch (err) {
+      onToast(`操作失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusyId(null);
     }
@@ -72,6 +49,25 @@ export function ChannelSchedulesSheet({
 
   if (loading && schedules.length === 0) {
     return <Text style={{ color: colors.onSurfaceVariant }}>加载定时任务中…</Text>;
+  }
+
+  if (error && schedules.length === 0) {
+    return (
+      <View style={styles.empty}>
+        <Text style={[buzzTypography.body, { color: colors.error }]}>加载定时任务失败：{error}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="重试加载定时任务"
+          onPress={() => void onRefresh()}
+          style={({ pressed }) => [
+            styles.actionBtn,
+            { alignSelf: 'flex-start', borderColor: colors.outlineVariant, opacity: pressed ? 0.65 : 1 },
+          ]}
+        >
+          <Text style={[buzzTypography.bodySmall, { color: colors.onSurface }]}>重试</Text>
+        </Pressable>
+      </View>
+    );
   }
 
   if (schedules.length === 0) {
@@ -87,9 +83,20 @@ export function ChannelSchedulesSheet({
 
   return (
     <View style={styles.list}>
+      {!!error && (
+        <View style={styles.errorBanner}>
+          <Text style={[buzzTypography.bodySmall, { color: colors.error, flex: 1 }]}>
+            同步失败：{error}
+          </Text>
+          <Pressable onPress={() => void onRefresh()}>
+            <Text style={[buzzTypography.bodySmall, { color: colors.primary }]}>重试</Text>
+          </Pressable>
+        </View>
+      )}
       {schedules.map((schedule) => {
         const botName = participants.find((p) => p.id === schedule.botId)?.name ?? schedule.botId;
         const disabled = busyId === schedule.id;
+        const status = getScheduleStatus(schedule);
         return (
           <View
             key={schedule.id}
@@ -132,8 +139,10 @@ export function ChannelSchedulesSheet({
             </View>
 
             <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
-              {statusText(schedule)} · {describeScheduleBrief(schedule)}
-              {schedule.enabled ? ` · ${formatNextRun(schedule.nextRunAt)}` : ''} · 已执行 {schedule.runCount}
+              {status.label} · {describeSchedule(schedule)}
+              {schedule.enabled ? ` · ${formatNextRunLabel(schedule.nextRunAt, schedule.timezone)}` : ''}
+              {schedule.expiresAt ? ` · 到期 ${formatScheduleDateTime(schedule.expiresAt, schedule.timezone)}` : ''}
+              {' · '}已执行 {schedule.runCount}
               {schedule.maxRuns !== null ? `/${schedule.maxRuns}` : ''} 次 · @{botName}
             </Text>
 
@@ -199,8 +208,14 @@ export function ChannelSchedulesSheet({
 }
 
 const styles = StyleSheet.create({
-  empty: { gap: 6, paddingVertical: 8 },
+  empty: { gap: 8, paddingVertical: 8 },
   list: { gap: 12 },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 4,
+  },
   card: {
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,

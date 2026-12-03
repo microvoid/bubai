@@ -14,6 +14,19 @@ async function saveScreenshot(
   filename: string,
 ): Promise<string> {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  // DOM assertions can pass while dialogs and tab indicators are still animating.
+  // Capture the settled UI, including animations started by the next paint.
+  await page.eval(`(async () => {
+    await document.fonts.ready;
+    const nextPaint = () => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await nextPaint();
+    await Promise.all(document.getAnimations()
+      .filter(animation => animation.playState === 'running' &&
+        Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      .map(animation => animation.finished.catch(() => {})));
+    await nextPaint();
+  })()`);
   const { data } = (await page.send('Page.captureScreenshot', { format: 'png' })) as { data: string };
   const outPath = path.join(SCREENSHOT_DIR, filename);
   fs.writeFileSync(outPath, Buffer.from(data, 'base64'));
@@ -32,6 +45,7 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
       workingDir: '/Users/dev/workspace/bubai',
       description: 'Architecture reviewer',
       systemPrompt: 'Review architecture changes carefully.',
+      avatarUrl: '',
       archived: false,
     },
   ];
@@ -285,6 +299,7 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
           if (ch) { ch.click(); return false; }
           return false;
         })()`),
+        25_000,
       );
     } catch (err) {
       const diag = await browser.page.eval(`({
@@ -370,23 +385,29 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
       }
     })()`);
 
-    await until('CronExpressionInput visible', () =>
-      page.eval(`Boolean(document.querySelector('input[placeholder="0 9 * * 1-5"]'))`),
+    await until('CronExpressionInput visible (5-box + preview)', () =>
+      page.eval(`Boolean(document.querySelector('input[aria-label="Cron 分钟"]')) && document.body.textContent?.includes('未来 3 次触发')`),
     );
     await page.eval(`(() => {
-      const cronInput = document.querySelector('input[placeholder="0 9 * * 1-5"]');
-      cronInput?.focus();
-      cronInput?.select();
+      const values = ['30', '10', '*', '*', '1-5'];
+      const labels = ['Cron 分钟', 'Cron 小时', 'Cron 日期', 'Cron 月份', 'Cron 星期'];
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      labels.forEach((label, idx) => {
+        const el = document.querySelector(\`input[aria-label="\${label}"]\`);
+        if (el) {
+          setter?.call(el, values[idx]);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      });
     })()`);
-    await page.send('Input.insertText', { text: '30 10 * * 1-5' });
     await saveScreenshot(page, '02-schedule-editor-cron.png');
 
     await page.eval(`(() => {
       const btn = [...document.querySelectorAll('button[type="submit"]')].find(b => b.textContent?.includes('保存修改'));
       btn?.click();
     })()`);
-    await until('Updated cron expression rendered', () =>
-      page.eval(`document.body.textContent?.includes('Cron: 30 10 * * 1-5')`),
+    await until('Updated cron expression rendered with timezone', () =>
+      page.eval(`document.body.textContent?.includes('Cron 30 10 * * 1-5') && document.body.textContent?.includes('定时 (1)')`),
     );
 
     // 4. Trigger 立即运行 -> open 运行记录 -> verify completed run
@@ -417,36 +438,19 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
       page.eval(`document.body.textContent?.includes('运行中')`),
     );
 
-    await page.eval(`(() => {
-      window.__e2eErrors = [];
-      const orig = console.error;
-      console.error = (...args) => { window.__e2eErrors.push(args.map(String).join(' ')); orig(...args); };
-      window.addEventListener('error', (e) => window.__e2eErrors.push('ERR: ' + e.message + ' ' + e.filename + ':' + e.lineno));
-    })()`);
     // 6. Switch to Agents dock -> open Claude Architect -> switch to Schedules tab
     await page.eval(`document.querySelector('button[data-app="agents"]')?.click()`);
     await until('Agent card visible', () =>
       page.eval(`Boolean(document.querySelector('[role="option"][data-agent="agent-claude"]'))`),
     );
     await page.eval(`document.querySelector('[role="option"][data-agent="agent-claude"]')?.click()`);
-    try {
-      await until('Schedules tab visible and clicked', () =>
-        page.eval(`(() => {
-          const tab = [...document.querySelectorAll('aside[aria-label="Agent details"] [role="tab"]')].find(el => el.textContent?.trim() === 'Schedules');
-          if (tab) { tab.click(); return true; }
-          return false;
-        })()`),
-      );
-    } catch (err) {
-      const diag = await page.eval(`({
-        hash: location.hash,
-        aside: document.querySelector('aside[aria-label="Agent details"]')?.innerText?.slice(0, 400),
-        tabs: [...document.querySelectorAll('[role="tab"]')].map(el => el.textContent?.trim()),
-        errors: window.__e2eErrors,
-      })`);
-      console.error('AGENT TAB DIAG:', JSON.stringify(diag));
-      throw err;
-    }
+    await until('Schedules tab visible and clicked', () =>
+      page.eval(`(() => {
+        const tab = [...document.querySelectorAll('aside[aria-label="Agent details"] [role="tab"]')].find(el => el.textContent?.trim() === 'Schedules');
+        if (tab) { tab.click(); return true; }
+        return false;
+      })()`),
+    );
     await until('AgentSchedulesTab shows created schedule', () =>
       page.eval(
         `document.querySelector('aside[aria-label="Agent details"]')?.textContent?.includes('每日早报汇总')`,

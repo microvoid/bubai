@@ -2,6 +2,15 @@
 
 - **目标**: 将 `references/buzz-app` 中已打磨成熟的 **Agent Attention / Watching**、**Workflow Schedule 表单** 与 **Runs 历史** UX 完整迁移到 BubAI（`packages/db`、`apps/api`、`packages/chat-client`、`apps/web`、`apps/cli`、`apps/mobile`），直接复用 BubAI 已有的 `apps/web/src/design-system/ui/` 组件体系（`SettingsGroup`、`PreferenceRow`、`Switch`、`AlertDialog`、`RadioGroup`、`Select`、`Field`、`Input`、`Panel`、`Tabs` 等均已齐全）。
 
+> **实际落地对齐说明（已实现）**：
+> - **零依赖 Cron 计算**：未引入 `croner`，改用 `apps/api/src/modules/agents/policies/cron-schedule.policy.ts`（服务端）与 `packages/chat-client/src/schedule-format.ts` 中的 `computeNextCronRuns`（前端未来 3 次触发预览），基于原生 `Intl.DateTimeFormat` 支持 IANA 时区。服务端创建、更新、后续触发时间与提示词统一使用 `ScheduleSpecPolicy`。
+> - **执行生命周期**：手动与自动触发共用数据库原子认领；同一事务创建 running 记录及持久化 turn。传输接受请求后仍为 running，真实完成/失败/超时才结算历史、耗时与连续失败次数；重复回调不重复计数，连续失败 3 次暂停。静默完成不生成虚假的消息链接。
+> - **离线策略**：Bot 离线时记录 skipped 原因，不消耗 `runCount / maxRuns`，不丢弃一次性提醒；自动任务每 30 秒重试，达到 `expiresAt` 则停止。恢复后执行一次，不补发离线期间的全部周期。手动请求离线时只记录跳过，保留原定时计划。
+> - **共享状态与格式化**：Web 与 Mobile 共用 `packages/chat-client/src/schedule-format.ts`（`getScheduleStatus` 区分运行中/已暂停/已完成/已到期/连续失败已熔断、`describeSchedule` 显式带时区、`formatNextRunLabel`、`formatRunDuration`）。
+> - **Web 端收敛与完整 UX**：`apps/web/src/features/schedules/useSchedules.ts` 统一频道抽屉与 Agent Tab 的 CRUD/错误解析；`CronExpressionInput.tsx` 实现 5 格输入 + 键盘跳转 + 整串粘贴 + 未来 3 次预览；支持 `once` 一次性任务编辑、`expiresAt` / `threadId` 配置、展开态运行记录随 WS/运行状态自动刷新、耗时展示与点击跳转消息、频道顶栏活跃角标实时计数。
+> - **Mobile 端**：`ChannelSettings.tsx` 通过 `subscribeWsEvents` 实时响应 `schedule.updated` / `schedule.deleted` 并显式展示拉取错误与重试按钮。
+> - **控制器与测试路径**：人类端 REST 端点独立于 `apps/api/src/modules/agents/agent-schedules.controller.ts`；单测位于 `tests/unit/{cron-schedule,schedule-expression}.test.ts`；全栈服务链路 E2E 位于 `tests/e2e/bubai-schedule-summary.e2e.test.ts`，Web UI 交互验证位于 `tests/e2e/bubai-schedules-ui.e2e.test.ts`（CDP）。
+
 ---
 
 ## Milestone 1：服务端定时模型、Cron/Once 调度与人类端 API

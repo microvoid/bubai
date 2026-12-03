@@ -7,6 +7,9 @@ import {
   SCHEDULE_FREQUENCIES,
   SCHEDULE_FREQUENCY_LABELS,
   WEEKDAYS,
+  computeNextCronRuns,
+  formatScheduleDateTime,
+  schedulePayloadFromForm,
   type ScheduleFormState,
   type ScheduleFrequency,
 } from './schedule-expression';
@@ -19,6 +22,7 @@ export interface ScheduleFieldsProps {
   onSilentChange: (next: boolean) => void;
   maxRuns: string;
   onMaxRunsChange: (next: string) => void;
+  showThreadId?: boolean;
   disabled?: boolean;
 }
 
@@ -29,6 +33,7 @@ export function ScheduleFields({
   onSilentChange,
   maxRuns,
   onMaxRunsChange,
+  showThreadId = true,
   disabled,
 }: ScheduleFieldsProps) {
   const toggleWeekday = (day: string) => {
@@ -38,6 +43,15 @@ export function ScheduleFields({
       : [...value.weekdays, day];
     onChange({ ...value, weekdays: next });
   };
+
+  const presetCronPreview = React.useMemo(() => {
+    if (value.frequency !== 'daily' && value.frequency !== 'weekly' && value.frequency !== 'monthly') {
+      return [];
+    }
+    const resolved = schedulePayloadFromForm(value);
+    if (!resolved.ok || resolved.scheduleKind !== 'cron' || !resolved.cronExpr) return [];
+    return computeNextCronRuns(resolved.cronExpr, resolved.timezone, 3);
+  }, [value]);
 
   return (
     <div className={styles.formStack}>
@@ -64,6 +78,27 @@ export function ScheduleFields({
           ))}
         </select>
       </Field>
+
+      {value.frequency === 'once' && (
+        <div className={styles.formRow}>
+          <Field label="触发时间">
+            <Input
+              type="datetime-local"
+              value={value.runAt}
+              disabled={disabled}
+              onChange={(e) => onChange({ ...value, runAt: e.target.value })}
+            />
+          </Field>
+          <Field label="时区">
+            <Input
+              value={value.timezone}
+              disabled={disabled}
+              onChange={(e) => onChange({ ...value, timezone: e.target.value })}
+              placeholder="Asia/Shanghai"
+            />
+          </Field>
+        </div>
+      )}
 
       {(value.frequency === 'daily' || value.frequency === 'weekly' || value.frequency === 'monthly') && (
         <div className={styles.formRow}>
@@ -122,6 +157,15 @@ export function ScheduleFields({
         </Field>
       )}
 
+      {presetCronPreview.length > 0 && (
+        <div className={styles.cronPreview}>
+          未来 3 次触发（{value.timezone || 'Asia/Shanghai'}）：
+          {presetCronPreview
+            .map((d) => formatScheduleDateTime(d.toISOString(), value.timezone || 'Asia/Shanghai'))
+            .join(' · ')}
+        </div>
+      )}
+
       {value.frequency === 'custom_interval' && (
         <Field label="自定义间隔（最短 60s，如 1m / 10m / 2h）">
           <Input
@@ -137,6 +181,7 @@ export function ScheduleFields({
         <>
           <CronExpressionInput
             value={value.customCron}
+            timezone={value.timezone || 'Asia/Shanghai'}
             disabled={disabled}
             onChange={(next) => onChange({ ...value, customCron: next })}
           />
@@ -152,14 +197,35 @@ export function ScheduleFields({
       )}
 
       <div className={styles.formRow}>
+        <Field label="到期时间（留空不过期）">
+          <Input
+            type="datetime-local"
+            value={value.expiresAt}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...value, expiresAt: e.target.value })}
+          />
+        </Field>
+        {showThreadId && (
+          <Field label="目标话题 ID（留空发主时间线）">
+            <Input
+              value={value.threadId}
+              disabled={disabled}
+              onChange={(e) => onChange({ ...value, threadId: e.target.value })}
+              placeholder="可选"
+            />
+          </Field>
+        )}
+      </div>
+
+      <div className={styles.formRow}>
         <Field label="最多执行次数（留空不限）">
           <Input
             type="number"
             min={1}
             value={maxRuns}
-            disabled={disabled}
+            disabled={disabled || value.frequency === 'once'}
             onChange={(e) => onMaxRunsChange(e.target.value)}
-            placeholder="不限"
+            placeholder={value.frequency === 'once' ? '1（单次）' : '不限'}
           />
         </Field>
         <Field label="静默执行（无进展不发气泡）">

@@ -1,8 +1,9 @@
 import * as React from 'react';
-import type { AgentSchedule, AgentScheduleRun } from '@buzz-botmux/chat-client';
+import type { AgentSchedule } from '@buzz-botmux/chat-client';
 import { Button } from '../../design-system/ui/Button';
 import { ScheduleEditorDialog } from './ScheduleEditorDialog';
 import { ScheduleRow } from './ScheduleRow';
+import { useSchedules } from './useSchedules';
 import styles from './Schedules.module.css';
 
 export interface AgentSchedulesTabProps {
@@ -13,6 +14,7 @@ export interface AgentSchedulesTabProps {
   apiFetch: typeof fetch;
   refreshSignal?: number;
   onSelectChannel?: (channelId: string) => void;
+  onOpenMessage?: (channelId: string, messageId: string) => void;
 }
 
 export function AgentSchedulesTab({
@@ -23,10 +25,8 @@ export function AgentSchedulesTab({
   apiFetch,
   refreshSignal = 0,
   onSelectChannel,
+  onOpenMessage,
 }: AgentSchedulesTabProps) {
-  const [schedules, setSchedules] = React.useState<AgentSchedule[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<AgentSchedule | null>(null);
 
@@ -35,86 +35,21 @@ export function AgentSchedulesTab({
     [channels],
   );
 
-  const load = React.useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await apiFetch(`${apiBaseUrl}/api/agents/${encodeURIComponent(agentId)}/schedules`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { schedules?: AgentSchedule[] };
-      setSchedules(data.schedules ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '加载定时任务失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [agentId, apiBaseUrl, apiFetch]);
-
-  React.useEffect(() => {
-    void load();
-  }, [load, refreshSignal]);
-
-  const handleToggle = async (schedule: AgentSchedule, enabled: boolean) => {
-    const res = await apiFetch(`${apiBaseUrl}/api/schedules/${encodeURIComponent(schedule.id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled }),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as { schedule: AgentSchedule };
-    setSchedules((prev) => prev.map((s) => (s.id === schedule.id ? data.schedule : s)));
-  };
-
-  const handleRunNow = async (schedule: AgentSchedule) => {
-    const res = await apiFetch(`${apiBaseUrl}/api/schedules/${encodeURIComponent(schedule.id)}/run`, {
-      method: 'POST',
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    await load();
-  };
-
-  const handleDelete = async (schedule: AgentSchedule) => {
-    const res = await apiFetch(`${apiBaseUrl}/api/schedules/${encodeURIComponent(schedule.id)}`, {
-      method: 'DELETE',
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    setSchedules((prev) => prev.filter((s) => s.id !== schedule.id));
-  };
-
-  const handleLoadRuns = async (scheduleId: string): Promise<AgentScheduleRun[]> => {
-    const res = await apiFetch(`${apiBaseUrl}/api/schedules/${encodeURIComponent(scheduleId)}/runs?limit=20`);
-    if (!res.ok) return [];
-    const data = (await res.json()) as { runs?: AgentScheduleRun[] };
-    return data.runs ?? [];
-  };
-
-  const handleSubmit = async (payload: {
-    id?: string;
-    channelId: string;
-    botId: string;
-    title: string | null;
-    prompt: string;
-    scheduleKind: 'interval' | 'cron' | 'once';
-    intervalSec?: number;
-    cronExpr?: string | null;
-    timezone: string;
-    silent: boolean;
-    maxRuns: number | null;
-  }) => {
-    const url = payload.id
-      ? `${apiBaseUrl}/api/schedules/${encodeURIComponent(payload.id)}`
-      : `${apiBaseUrl}/api/channels/${encodeURIComponent(payload.channelId)}/schedules`;
-    const res = await apiFetch(url, {
-      method: payload.id ? 'PATCH' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({})) as { message?: string; error?: string };
-      throw new Error(body.message || body.error || `HTTP ${res.status}`);
-    }
-    await load();
-  };
+  const {
+    schedules,
+    loading,
+    error,
+    toggleSchedule,
+    runScheduleNow,
+    deleteSchedule,
+    loadRuns,
+    saveSchedule,
+  } = useSchedules({
+    listUrl: `${apiBaseUrl}/api/agents/${encodeURIComponent(agentId)}/schedules`,
+    apiBaseUrl,
+    apiFetch,
+    refreshSignal,
+  });
 
   const active = schedules.filter((s) => s.enabled);
   const inactive = schedules.filter((s) => !s.enabled);
@@ -152,12 +87,14 @@ export function AgentSchedulesTab({
               key={s.id}
               schedule={s}
               channelName={channelNameById.get(s.channelId)}
+              refreshSignal={refreshSignal}
               onSelectChannel={onSelectChannel}
-              onToggle={handleToggle}
-              onRunNow={handleRunNow}
+              onOpenMessage={onOpenMessage}
+              onToggle={toggleSchedule}
+              onRunNow={runScheduleNow}
               onEdit={(row) => { setEditing(row); setEditorOpen(true); }}
-              onDelete={handleDelete}
-              onLoadRuns={handleLoadRuns}
+              onDelete={deleteSchedule}
+              onLoadRuns={loadRuns}
             />
           ))}
           {inactive.length > 0 && active.length > 0 && (
@@ -168,12 +105,14 @@ export function AgentSchedulesTab({
               key={s.id}
               schedule={s}
               channelName={channelNameById.get(s.channelId)}
+              refreshSignal={refreshSignal}
               onSelectChannel={onSelectChannel}
-              onToggle={handleToggle}
-              onRunNow={handleRunNow}
+              onOpenMessage={onOpenMessage}
+              onToggle={toggleSchedule}
+              onRunNow={runScheduleNow}
               onEdit={(row) => { setEditing(row); setEditorOpen(true); }}
-              onDelete={handleDelete}
-              onLoadRuns={handleLoadRuns}
+              onDelete={deleteSchedule}
+              onLoadRuns={loadRuns}
             />
           ))}
         </div>
@@ -185,7 +124,7 @@ export function AgentSchedulesTab({
         editing={editing}
         fixedBotId={agentId}
         channels={channels}
-        onSubmit={handleSubmit}
+        onSubmit={saveSchedule}
       />
     </div>
   );

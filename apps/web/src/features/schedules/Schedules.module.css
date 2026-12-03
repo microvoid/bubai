@@ -114,6 +114,79 @@
   background: rgba(59, 130, 246, 0.12);
 }
 
+.badgeExpired {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
+.cronFieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cronLegend {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary, #6b7280);
+  margin-bottom: 2px;
+}
+
+.cronGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cronCell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cronLabel {
+  font-size: 11px;
+  color: var(--text-muted, #6b7280);
+  text-align: center;
+}
+
+.cronLabelError {
+  font-size: 11px;
+  color: #dc2626;
+  text-align: center;
+  font-weight: 600;
+}
+
+.cronPreview {
+  font-size: 11px;
+  color: var(--text-secondary, #6b7280);
+  margin-top: 4px;
+  line-height: 1.4;
+}
+
+.runMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.runLink {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent-primary, #3b82f6);
+  font: inherit;
+  cursor: pointer;
+}
+
+.runLink:hover {
+  text-decoration: underline;
+}
+
 .channelLink {
   background: none;
   border: none;

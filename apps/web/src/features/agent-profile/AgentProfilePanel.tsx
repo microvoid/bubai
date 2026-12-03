@@ -103,6 +103,7 @@ export function AgentProfilePanel({
   onAgentUpdated,
   onDirtyChange,
   onChannelMembersChanged,
+  onOpenMessage,
   scheduleRefreshSignal,
 }: {
   agentId: string;
@@ -113,6 +114,7 @@ export function AgentProfilePanel({
   onClose: () => void;
   onOpenDm: (agentId: string) => void;
   onOpenChannel: (channelId: string) => void;
+  onOpenMessage?: (channelId: string, messageId: string) => void;
   onOpenTerminal: (sessionId: string, context?: { agentId?: string; channelId?: string }) => void;
   onUploadFile?: (file: File) => Promise<{ url?: string } | null>;
   onAgentUpdated?: (updated: AgentDetail) => void;
@@ -1267,6 +1269,7 @@ export function AgentProfilePanel({
                       apiFetch={apiFetch}
                       refreshSignal={scheduleRefreshSignal}
                       onSelectChannel={onOpenChannel}
+                      onOpenMessage={onOpenMessage}
                     />
                   </div>
                 )}

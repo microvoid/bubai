@@ -1,11 +1,12 @@
 import * as React from 'react';
-import type { AgentSchedule, AgentScheduleRun } from '@buzz-botmux/chat-client';
+import type { AgentSchedule } from '@buzz-botmux/chat-client';
 import { Button } from '../../design-system/ui/Button';
 import { IconButton } from '../../design-system/ui/IconButton';
 import { Panel } from '../../design-system/ui/Panel';
 import { PanelHeader } from '../../design-system/ui/PanelHeader';
 import { ScheduleEditorDialog } from '../schedules/ScheduleEditorDialog';
 import { ScheduleRow } from '../schedules/ScheduleRow';
+import { useSchedules } from '../schedules/useSchedules';
 import styles from '../schedules/Schedules.module.css';
 
 export interface ChannelSchedulesButtonProps {
@@ -36,6 +37,8 @@ export interface ChannelSchedulesPanelProps {
   apiBaseUrl: string;
   apiFetch: typeof fetch;
   refreshSignal?: number;
+  onActiveCountChange?: (count: number) => void;
+  onOpenMessage?: (channelId: string, messageId: string) => void;
   onClose: () => void;
 }
 
@@ -46,11 +49,10 @@ export function ChannelSchedulesPanel({
   apiBaseUrl,
   apiFetch,
   refreshSignal = 0,
+  onActiveCountChange,
+  onOpenMessage,
   onClose,
 }: ChannelSchedulesPanelProps) {
-  const [schedules, setSchedules] = React.useState<AgentSchedule[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<AgentSchedule | null>(null);
 
@@ -59,86 +61,29 @@ export function ChannelSchedulesPanel({
     [bots],
   );
 
-  const load = React.useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await apiFetch(`${apiBaseUrl}/api/channels/${encodeURIComponent(channelId)}/schedules`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { schedules?: AgentSchedule[] };
-      setSchedules(data.schedules ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '加载定时任务失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [apiBaseUrl, apiFetch, channelId]);
+  const handleSchedulesChange = React.useCallback(
+    (rows: AgentSchedule[]) => {
+      onActiveCountChange?.(rows.filter((s) => s.enabled).length);
+    },
+    [onActiveCountChange],
+  );
 
-  React.useEffect(() => {
-    void load();
-  }, [load, refreshSignal]);
-
-  const handleToggle = async (schedule: AgentSchedule, enabled: boolean) => {
-    const res = await apiFetch(`${apiBaseUrl}/api/schedules/${encodeURIComponent(schedule.id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled }),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as { schedule: AgentSchedule };
-    setSchedules((prev) => prev.map((s) => (s.id === schedule.id ? data.schedule : s)));
-  };
-
-  const handleRunNow = async (schedule: AgentSchedule) => {
-    const res = await apiFetch(`${apiBaseUrl}/api/schedules/${encodeURIComponent(schedule.id)}/run`, {
-      method: 'POST',
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    await load();
-  };
-
-  const handleDelete = async (schedule: AgentSchedule) => {
-    const res = await apiFetch(`${apiBaseUrl}/api/schedules/${encodeURIComponent(schedule.id)}`, {
-      method: 'DELETE',
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    setSchedules((prev) => prev.filter((s) => s.id !== schedule.id));
-  };
-
-  const handleLoadRuns = async (scheduleId: string): Promise<AgentScheduleRun[]> => {
-    const res = await apiFetch(`${apiBaseUrl}/api/schedules/${encodeURIComponent(scheduleId)}/runs?limit=20`);
-    if (!res.ok) return [];
-    const data = (await res.json()) as { runs?: AgentScheduleRun[] };
-    return data.runs ?? [];
-  };
-
-  const handleSubmit = async (payload: {
-    id?: string;
-    channelId: string;
-    botId: string;
-    title: string | null;
-    prompt: string;
-    scheduleKind: 'interval' | 'cron' | 'once';
-    intervalSec?: number;
-    cronExpr?: string | null;
-    timezone: string;
-    silent: boolean;
-    maxRuns: number | null;
-  }) => {
-    const url = payload.id
-      ? `${apiBaseUrl}/api/schedules/${encodeURIComponent(payload.id)}`
-      : `${apiBaseUrl}/api/channels/${encodeURIComponent(channelId)}/schedules`;
-    const res = await apiFetch(url, {
-      method: payload.id ? 'PATCH' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({})) as { message?: string; error?: string };
-      throw new Error(body.message || body.error || `HTTP ${res.status}`);
-    }
-    await load();
-  };
+  const {
+    schedules,
+    loading,
+    error,
+    toggleSchedule,
+    runScheduleNow,
+    deleteSchedule,
+    loadRuns,
+    saveSchedule,
+  } = useSchedules({
+    listUrl: `${apiBaseUrl}/api/channels/${encodeURIComponent(channelId)}/schedules`,
+    apiBaseUrl,
+    apiFetch,
+    refreshSignal,
+    onSchedulesChange: handleSchedulesChange,
+  });
 
   return (
     <Panel style={{ width: 340, flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -178,11 +123,13 @@ export function ChannelSchedulesPanel({
                 key={s.id}
                 schedule={s}
                 botName={botNameById.get(s.botId) || s.botId}
-                onToggle={handleToggle}
-                onRunNow={handleRunNow}
+                refreshSignal={refreshSignal}
+                onOpenMessage={onOpenMessage}
+                onToggle={toggleSchedule}
+                onRunNow={runScheduleNow}
                 onEdit={(row) => { setEditing(row); setEditorOpen(true); }}
-                onDelete={handleDelete}
-                onLoadRuns={handleLoadRuns}
+                onDelete={deleteSchedule}
+                onLoadRuns={loadRuns}
               />
             ))}
           </div>
@@ -195,7 +142,7 @@ export function ChannelSchedulesPanel({
         editing={editing}
         fixedChannelId={channelId}
         bots={bots}
-        onSubmit={handleSubmit}
+        onSubmit={saveSchedule}
       />
     </Panel>
   );

@@ -151,7 +151,7 @@ export function ChannelSettings({
   setMembers,
   openAgent,
 }: ChannelSettingsProps) {
-  const { client, currentUserId: userId, participants, sidebarGroups, refreshBootstrap, removeChannel } = useBubai();
+  const { client, currentUserId: userId, participants, sidebarGroups, refreshBootstrap, removeChannel, subscribeWsEvents } = useBubai();
   const { colors } = useBuzzTheme();
   const copy = useCopyFeedback();
   const toast = useToast();
@@ -167,6 +167,7 @@ export function ChannelSettings({
   const [busy, setBusy] = useState(false);
   const [schedules, setSchedules] = useState<AgentSchedule[]>([]);
   const [schedulesLoading, setSchedulesLoading] = useState(false);
+  const [schedulesError, setSchedulesError] = useState<string | null>(null);
   const running = useRef(false);
   const groupDm = (channel.dmKey?.split('|').length ?? 0) > 2;
   const regular = channel.kind !== 'dm';
@@ -204,11 +205,12 @@ export function ChannelSettings({
   const refreshSchedules = useCallback(async () => {
     if (!client) return;
     setSchedulesLoading(true);
+    setSchedulesError(null);
     try {
       const { schedules: rows } = await client.listChannelSchedules(id);
       setSchedules(rows);
-    } catch {
-      // Ignore transient schedule fetch failures in settings summary
+    } catch (error) {
+      setSchedulesError(error instanceof Error ? error.message : String(error));
     } finally {
       setSchedulesLoading(false);
     }
@@ -217,6 +219,24 @@ export function ChannelSettings({
   useEffect(() => {
     void refreshSchedules();
   }, [refreshSchedules]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeWsEvents((event) => {
+      if (event.type === 'schedule.updated') {
+        const updated = event.payload.schedule;
+        if (!updated || updated.channelId !== id) return;
+        setSchedules((prev) => {
+          const exists = prev.some((s) => s.id === updated.id);
+          return exists
+            ? prev.map((s) => (s.id === updated.id ? updated : s))
+            : [updated, ...prev];
+        });
+      } else if (event.type === 'schedule.deleted' && event.payload.channelId === id) {
+        setSchedules((prev) => prev.filter((s) => s.id !== event.payload.scheduleId));
+      }
+    });
+    return unsubscribe;
+  }, [id, subscribeWsEvents]);
 
   const activeSchedulesCount = schedules.filter((s) => s.enabled).length;
 
@@ -774,6 +794,7 @@ export function ChannelSettings({
                 <ChannelSchedulesSheet
                   schedules={schedules}
                   loading={schedulesLoading}
+                  error={schedulesError}
                   participants={participants}
                   client={client}
                   onRefresh={refreshSchedules}

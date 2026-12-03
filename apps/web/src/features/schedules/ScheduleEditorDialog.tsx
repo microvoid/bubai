@@ -14,6 +14,23 @@ import {
 } from './schedule-expression';
 import styles from './Schedules.module.css';
 
+export interface ScheduleSubmitPayload {
+  id?: string;
+  channelId: string;
+  threadId?: string | null;
+  botId: string;
+  title: string | null;
+  prompt: string;
+  scheduleKind: 'interval' | 'cron' | 'once';
+  intervalSec?: number;
+  cronExpr?: string | null;
+  runAt?: string | null;
+  expiresAt?: string | null;
+  timezone: string;
+  silent: boolean;
+  maxRuns: number | null;
+}
+
 export interface ScheduleEditorDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -22,19 +39,7 @@ export interface ScheduleEditorDialogProps {
   fixedBotId?: string;
   channels?: Array<{ id: string; name: string }>;
   bots?: Array<{ id: string; name: string }>;
-  onSubmit: (payload: {
-    id?: string;
-    channelId: string;
-    botId: string;
-    title: string | null;
-    prompt: string;
-    scheduleKind: 'interval' | 'cron' | 'once';
-    intervalSec?: number;
-    cronExpr?: string | null;
-    timezone: string;
-    silent: boolean;
-    maxRuns: number | null;
-  }) => Promise<void>;
+  onSubmit: (payload: ScheduleSubmitPayload) => Promise<void>;
 }
 
 export function ScheduleEditorDialog({
@@ -91,7 +96,12 @@ export function ScheduleEditorDialog({
     if (!prompt.trim()) { setError('请输入任务指令（Prompt）'); return; }
     const resolved = schedulePayloadFromForm(form);
     if (!resolved.ok) { setError(resolved.error); return; }
-    const parsedMaxRuns = maxRuns.trim() ? Number(maxRuns.trim()) : null;
+    const parsedMaxRuns =
+      resolved.scheduleKind === 'once'
+        ? 1
+        : maxRuns.trim()
+          ? Number(maxRuns.trim())
+          : null;
     if (parsedMaxRuns !== null && (!Number.isInteger(parsedMaxRuns) || parsedMaxRuns < 1)) {
       setError('最多执行次数需为正整数');
       return;
@@ -102,12 +112,15 @@ export function ScheduleEditorDialog({
       await onSubmit({
         ...(editing ? { id: editing.id } : {}),
         channelId,
+        threadId: resolved.threadId,
         botId,
         title: title.trim() || null,
         prompt: prompt.trim(),
         scheduleKind: resolved.scheduleKind,
         intervalSec: resolved.intervalSec,
         cronExpr: resolved.cronExpr,
+        runAt: resolved.runAt,
+        expiresAt: resolved.expiresAt,
         timezone: resolved.timezone,
         silent,
         maxRuns: parsedMaxRuns,
@@ -201,6 +214,7 @@ export function ScheduleEditorDialog({
           onSilentChange={setSilent}
           maxRuns={maxRuns}
           onMaxRunsChange={setMaxRuns}
+          showThreadId={!editing || Boolean(editing.threadId)}
           disabled={saving}
         />
 

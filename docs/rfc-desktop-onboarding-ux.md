@@ -188,7 +188,7 @@ BubAI 与 Codex 有两个**本质差异**：
 ```
 
 **交互细节**：
-- 探测范围覆盖 `packages/bot-adapters/src/runtimes/cli/types.ts` 中所有支持的 Adapter，优先排序展示高频 CLI：`claude`、`codex`、`antigravity`（`agy`）、`grok`、`cursor`、`pi`、`opencode`、`kimi`、`copilot` 等。
+- 探测范围覆盖 `packages/bot-adapters/src/runtimes/cli/types.ts` 中所有支持的 Adapter，优先排序展示高频 CLI：`claude`、`codex-app`（检测到本机 `codex` 时优先初始化 `codex-app` / Codex App JSON-RPC app-server，而非 `codex` exec）、`antigravity`（`agy`）、`grok`、`cursor`、`pi`、`opencode`、`kimi`、`copilot` 等。
 - 已在 Step 1 导入（或当前 profile 已存在同 CLI）的项标为「已有」且默认不重复勾选，避免重复建 Bot。
 - 支持全局默认工作目录 + 单条 Bot 独立覆盖目录（调用系统原生 `NSOpenPanel`）。
 - **渐进式高级配置（默认折叠、跟随 CLI 默认）**：每张支持参数覆盖的 Adapter 卡片右侧提供 `[▾ 高级]` 展开入口（默认折叠，摘要显示 `跟随 CLI 默认 · workspace-write`），展开后按 CLI 能力动态展示：

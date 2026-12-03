@@ -145,15 +145,16 @@ export function DesktopOnboardingWizard({
         '';
       setDefaultCwd(inferredCwd);
 
+      const normalizeFamily = (cliId: string) => (cliId === 'codex-app' ? 'codex' : cliId);
       const existingCliSet = new Set([
-        ...desktopAgents.map((a) => a.cli),
-        ...importable.map((b) => b.cli),
+        ...desktopAgents.map((a) => normalizeFamily(a.cli)),
+        ...importable.map((b) => normalizeFamily(b.cli)),
       ]);
       const drafts: Record<string, AdapterDraft> = {};
       for (const item of clis) {
         if (!item.installed || item.supported === false) continue;
         drafts[item.id] = {
-          selected: !existingCliSet.has(item.id),
+          selected: !existingCliSet.has(normalizeFamily(item.id)),
           name: defaultBotNameForCli(item.id, item.name),
           cwd: inferredCwd,
           advancedOpen: false,

@@ -126,7 +126,7 @@ describe('Desktop first-launch onboarding wizard', () => {
             if (command === 'bridge_detect_clis') {
               return [
                 { id: 'claude', name: 'Claude Code', installed: true, supported: true, path: '/opt/homebrew/bin/claude', version: 'v1.0.32' },
-                { id: 'codex', name: 'Codex CLI', installed: true, supported: true, path: '/Users/dev/.local/bin/codex', version: 'v0.42.0' },
+                { id: 'codex-app', name: 'Codex App', installed: true, supported: true, path: '/Users/dev/.local/bin/codex', version: 'v0.42.0' },
                 { id: 'antigravity', name: 'Antigravity (AGY)', installed: true, supported: true, path: '/Users/dev/.local/bin/agy', version: 'v0.9.1' },
                 { id: 'grok', name: 'Grok CLI', installed: false, supported: true },
                 { id: 'pi', name: 'Pi Agent', installed: false, supported: true },
@@ -177,22 +177,22 @@ describe('Desktop first-launch onboarding wizard', () => {
       assert.deepEqual(importCall.botIds, ['cli-codex-dev', 'cli-agy-neon']);
       assert.equal(importCall.takeover, true);
 
-      // Enable Codex adapter too, open advanced panel, and set model + reasoning effort
-      await tab.eval("document.querySelector('[data-onboarding-adapter-toggle=\"codex\"]')?.click()");
-      await until('codex advanced toggle visible', () =>
-        tab.eval("Boolean(document.querySelector('[data-onboarding-adapter-advanced=\"codex\"]'))"),
+      // Enable Codex App adapter too, open advanced panel, and set model + reasoning effort
+      await tab.eval("document.querySelector('[data-onboarding-adapter-toggle=\"codex-app\"]')?.click()");
+      await until('codex-app advanced toggle visible', () =>
+        tab.eval("Boolean(document.querySelector('[data-onboarding-adapter-advanced=\"codex-app\"]'))"),
       );
-      await tab.eval("document.querySelector('[data-onboarding-adapter-advanced=\"codex\"]')?.click()");
-      await until('codex model input visible', () =>
-        tab.eval("Boolean(document.querySelector('[data-agent-runtime-fields=\"codex\"] [data-runtime-model]'))"),
+      await tab.eval("document.querySelector('[data-onboarding-adapter-advanced=\"codex-app\"]')?.click()");
+      await until('codex-app model input visible', () =>
+        tab.eval("Boolean(document.querySelector('[data-agent-runtime-fields=\"codex-app\"] [data-runtime-model]'))"),
       );
       await tab.eval(`(() => {
-        const el = document.querySelector('[data-agent-runtime-fields="codex"] [data-runtime-model]');
+        const el = document.querySelector('[data-agent-runtime-fields="codex-app"] [data-runtime-model]');
         el?.scrollIntoView({ block: 'center' });
         el?.focus();
       })()`);
       await tab.send('Input.insertText', { text: 'gpt-5' });
-      await tab.eval("document.querySelector('[data-onboarding-adapter=\"codex\"]')?.scrollIntoView({ block: 'center' })");
+      await tab.eval("document.querySelector('[data-onboarding-adapter=\"codex-app\"]')?.scrollIntoView({ block: 'center' })");
       await saveScreenshot(tab, 'desktop-onboarding-step2-adapters-advanced.png');
 
       await tab.eval("document.querySelector('[data-onboarding-next=\"adapters\"]')?.click()");
@@ -205,7 +205,7 @@ describe('Desktop first-launch onboarding wizard', () => {
         "window.onboardingCalls.filter(c => c.command === 'bridge_add_agent').map(c => c.args.req)",
       );
       assert.ok(addedReqs.some((r) => r.cli === 'claude'));
-      const codexReq = addedReqs.find((r) => r.cli === 'codex');
+      const codexReq = addedReqs.find((r) => r.cli === 'codex-app');
       assert.equal(codexReq?.model, 'gpt-5');
       assert.equal(codexReq?.permission, 'workspace-write');
 

@@ -10,6 +10,11 @@ import {
 
 describe('desktop onboarding runtime options', () => {
   it('exposes exact model, reasoning effort, and service tier support per CLI', () => {
+    const codexApp = getCliRuntimeCapabilities('codex-app');
+    assert.equal(codexApp.supportsModel, true);
+    assert.ok(codexApp.efforts.includes('ultra'));
+    assert.deepEqual(codexApp.serviceTiers, ['default', 'priority', 'ultrafast']);
+
     const codex = getCliRuntimeCapabilities('codex');
     assert.equal(codex.supportsModel, true);
     assert.ok(codex.efforts.includes('ultra'));

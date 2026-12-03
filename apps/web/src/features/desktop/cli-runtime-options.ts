@@ -12,6 +12,11 @@ export interface CliRuntimeDraft {
 }
 
 const CAPABILITIES: Record<string, CliRuntimeCapabilities> = {
+  'codex-app': {
+    supportsModel: true,
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+    serviceTiers: ['default', 'priority', 'ultrafast'],
+  },
   codex: {
     supportsModel: true,
     efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
@@ -90,6 +95,7 @@ export function resetDesktopOnboardingDone(serverUrl: string, userId: string): v
 export function defaultBotNameForCli(cliId: string, displayName: string): string {
   const map: Record<string, string> = {
     claude: 'Local Claude',
+    'codex-app': 'Local Codex',
     codex: 'Local Codex',
     antigravity: 'Local AGY',
     grok: 'Local Grok',

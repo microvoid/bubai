@@ -94,9 +94,10 @@ pub async fn bridge_detect_clis(
     shell_env: State<'_, ShellEnvCache>,
 ) -> Result<Vec<DetectedCli>, String> {
     // Botmux is an HTTP bridge, not a Direct CLI. Do not offer a nonfunctional add action.
+    // Prefer `codex-app` (JSON-RPC app-server) over `codex` (codex exec) when `codex` is installed.
     let candidates: &[(&str, &str, &str)] = &[
         ("claude", "Claude Code", "claude"),
-        ("codex", "Codex CLI", "codex"),
+        ("codex-app", "Codex App", "codex"),
         ("antigravity", "Antigravity (AGY)", "agy"),
         ("grok", "Grok CLI", "grok"),
         ("cursor", "Cursor Agent", "cursor-agent"),
@@ -170,6 +171,7 @@ pub async fn bridge_add_agent(
     let _operation = supervisor.lock_operation().await;
     let supported_clis = [
         "claude",
+        "codex-app",
         "codex",
         "antigravity",
         "grok",

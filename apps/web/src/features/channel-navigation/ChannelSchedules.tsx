@@ -1,5 +1,6 @@
 import * as React from 'react';
 import type { AgentSchedule } from '@buzz-botmux/chat-client';
+import { PlusIcon, XIcon } from '../../design-system/icons';
 import { Button } from '../../design-system/ui/Button';
 import { IconButton } from '../../design-system/ui/IconButton';
 import { Panel } from '../../design-system/ui/Panel';
@@ -86,7 +87,7 @@ export function ChannelSchedulesPanel({
   });
 
   return (
-    <Panel style={{ width: 340, flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <Panel style={{ width: 360, flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PanelHeader
         title={`#${channelName} 定时任务`}
         actions={
@@ -100,9 +101,15 @@ export function ChannelSchedulesPanel({
                 setEditorOpen(true);
               }}
             >
+              <PlusIcon size={13} aria-hidden="true" />
               新建
             </Button>
-            <IconButton type="button" aria-label="关闭定时任务面板" icon={<span>×</span>} onClick={onClose} />
+            <IconButton
+              type="button"
+              aria-label="关闭定时任务面板"
+              icon={<XIcon size={15} aria-hidden="true" />}
+              onClick={onClose}
+            />
           </div>
         }
       />

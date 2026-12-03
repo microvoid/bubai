@@ -17,7 +17,7 @@ import {
 } from './features/channel-navigation/ChannelMembers';
 import { DmMembersDialog } from './features/channel-navigation/DmMembersDialog';
 import { ChannelPinsButton, ChannelPinsPanel } from './features/channel-navigation/ChannelPins';
-import { ChannelSchedulesButton, ChannelSchedulesPanel } from './features/channel-navigation/ChannelSchedules';
+import { ChannelSchedulesPanel } from './features/channel-navigation/ChannelSchedules';
 import {
   SidebarChannelRow,
   hasSidebarUnread,
@@ -3572,19 +3572,6 @@ function Workspace() {
                           </MenuPopup>
                         </MenuRoot>
                       )}
-                      <ChannelSchedulesButton
-                        activeCount={activeChannelSchedulesCount}
-                        active={showSchedulesPanel}
-                        onClick={() => {
-                          if (showSchedulesPanel) setShowSchedulesPanel(false);
-                          else {
-                            setSelectedAgentProfileId(null);
-                            setTerminalSessionId(null);
-                            setShowPinsPanel(false);
-                            setShowSchedulesPanel(true);
-                          }
-                        }}
-                      />
                       <ChannelPinsButton
                         ref={pinsButton}
                         open={showPinsPanel}

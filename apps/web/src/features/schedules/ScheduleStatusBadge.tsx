@@ -13,5 +13,10 @@ const BADGE_CLASS_BY_KIND = {
 
 export function ScheduleStatusBadge({ schedule }: { schedule: AgentSchedule }) {
   const status = getScheduleStatus(schedule);
-  return <span className={`${styles.badge} ${BADGE_CLASS_BY_KIND[status.kind]}`}>{status.label}</span>;
+  return (
+    <span className={`${styles.badge} ${BADGE_CLASS_BY_KIND[status.kind]}`}>
+      <span className={styles.badgeDot} aria-hidden="true" />
+      {status.label}
+    </span>
+  );
 }

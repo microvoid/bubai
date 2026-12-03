@@ -292,9 +292,9 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
     });
     await browser.page.send('Page.navigate', { url: browser.url });
     try {
-      await until('Channel link or ChannelSchedulesButton visible', () =>
+      await until('Channel menu button visible', () =>
         browser.page.eval(`(() => {
-          if (document.querySelector('button[aria-label="频道定时任务"]')) return true;
+          if (document.querySelector('button[aria-label="Channel menu"]')) return true;
           const ch = [...document.querySelectorAll('button, a')].find(el => el.textContent?.includes('bubai-web'));
           if (ch) { ch.click(); return false; }
           return false;
@@ -324,8 +324,18 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
   it('creates, edits (custom cron), runs, inspects runs, pauses/resumes, views in AgentProfilePanel, and deletes via AlertDialog', async () => {
     const { page } = browser;
 
-    // 1. Open ChannelSchedulesPanel
-    await page.eval(`document.querySelector('button[aria-label="频道定时任务"]')?.click()`);
+    // 1. Verify schedule entry is tucked into the "..." Channel menu (not a standalone header button)
+    const standaloneBtn = await page.eval(`Boolean(document.querySelector('button[aria-label="频道定时任务"]'))`);
+    assert.equal(standaloneBtn, false, 'Expected schedule button to be moved into Channel menu');
+
+    await page.eval(`document.querySelector('button[aria-label="Channel menu"]')?.click()`);
+    await until('Schedules menu item visible in Channel menu', () =>
+      page.eval(`Boolean([...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('定时任务')))`),
+    );
+    await page.eval(`(() => {
+      const item = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('定时任务'));
+      item?.click();
+    })()`);
     try {
       await until('ChannelSchedulesPanel open', () =>
         page.eval(`Boolean(document.querySelector('button[aria-label="关闭定时任务面板"]'))`),
@@ -366,11 +376,19 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
     );
     await saveScreenshot(page, '01-channel-schedules-drawer.png');
 
+    const openCardMenuAndClick = async (label: string, scopeSelector = '') => {
+      await page.eval(`document.querySelector('${scopeSelector ? `${scopeSelector} ` : ''}button[aria-label="定时任务操作"]')?.click()`);
+      await until(`Schedule menu item "${label}" visible`, () =>
+        page.eval(`Boolean([...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.trim() === ${JSON.stringify(label)}))`),
+      );
+      await page.eval(`(() => {
+        const item = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.trim() === ${JSON.stringify(label)});
+        item?.click();
+      })()`);
+    };
+
     // 3. Edit schedule -> switch to custom_cron ("30 10 * * 1-5")
-    await page.eval(`(() => {
-      const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '编辑');
-      btn?.click();
-    })()`);
+    await openCardMenuAndClick('编辑');
     await until('Edit dialog open', () =>
       page.eval(`document.body.textContent?.includes('编辑定时任务')`),
     );
@@ -407,22 +425,16 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
       btn?.click();
     })()`);
     await until('Updated cron expression rendered with timezone', () =>
-      page.eval(`document.body.textContent?.includes('Cron 30 10 * * 1-5') && document.body.textContent?.includes('定时 (1)')`),
+      page.eval(`document.body.textContent?.includes('Cron 30 10 * * 1-5')`),
     );
 
     // 4. Trigger 立即运行 -> open 运行记录 -> verify completed run
-    await page.eval(`(() => {
-      const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '立即运行');
-      btn?.click();
-    })()`);
+    await openCardMenuAndClick('立即运行');
     await until('Run count incremented to 1', () =>
       page.eval(`document.body.textContent?.includes('已执行 1 次')`),
     );
 
-    await page.eval(`(() => {
-      const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '运行记录');
-      btn?.click();
-    })()`);
+    await openCardMenuAndClick('运行记录');
     await until('ScheduleRunsList displays completed run', () =>
       page.eval(`document.body.textContent?.includes('收起记录') && document.body.textContent?.includes('成功')`),
     );
@@ -459,10 +471,7 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
     await saveScreenshot(page, '04-agent-schedules-tab.png');
 
     // 7. Delete schedule via AlertDialog
-    await page.eval(`(() => {
-      const btn = [...document.querySelectorAll('aside[aria-label="Agent details"] button')].find(b => b.textContent?.trim() === '删除');
-      btn?.click();
-    })()`);
+    await openCardMenuAndClick('删除', 'aside[aria-label="Agent details"]');
     await until('Delete AlertDialog visible', () =>
       page.eval(`document.body.textContent?.includes('删除定时任务？')`),
     );

@@ -1,15 +1,31 @@
 import * as React from 'react';
 import type { AgentSchedule, AgentScheduleRun } from '@buzz-botmux/chat-client';
+import {
+  DotsThreeIcon,
+  ListBulletsIcon,
+  PencilSimpleIcon,
+  PlayIcon,
+  TrashIcon,
+} from '../../design-system/icons';
 import { AlertDialog } from '../../design-system/ui/AlertDialog';
 import { Button } from '../../design-system/ui/Button';
+import { IconButton } from '../../design-system/ui/IconButton';
+import {
+  MenuIcon,
+  MenuItem,
+  MenuPopup,
+  MenuRoot,
+  MenuSeparator,
+  MenuTrigger,
+} from '../../design-system/ui/Menu';
 import { Switch } from '../../design-system/ui/Switch';
 import {
   describeSchedule,
   formatNextRunLabel,
   formatScheduleDateTime,
+  getScheduleStatus,
 } from './schedule-expression';
 import { ScheduleRunsList } from './ScheduleRunsList';
-import { ScheduleStatusBadge } from './ScheduleStatusBadge';
 import styles from './Schedules.module.css';
 
 export interface ScheduleRowProps {
@@ -97,52 +113,116 @@ export function ScheduleRow({
       }
     });
 
+  const scheduleSummary = describeSchedule(schedule);
+  const status = getScheduleStatus(schedule);
+  const nextRunLabel = schedule.enabled
+    ? formatNextRunLabel(schedule.nextRunAt, schedule.timezone)
+    : null;
+  const primaryText = schedule.title?.trim() || schedule.prompt;
+
+  const dotClass =
+    status.kind === 'failing'
+      ? styles.dotFailing
+      : status.kind === 'expired'
+        ? styles.dotExpired
+        : status.kind === 'done'
+          ? styles.dotDone
+          : status.kind === 'paused'
+            ? styles.dotPaused
+            : styles.dotActive;
+
+  const metaParts: string[] = [status.label, scheduleSummary];
+  if (nextRunLabel) metaParts.push(nextRunLabel);
+  if (schedule.expiresAt) {
+    metaParts.push(`到期 ${formatScheduleDateTime(schedule.expiresAt, schedule.timezone)}`);
+  }
+  metaParts.push(
+    `已执行 ${schedule.runCount}${schedule.maxRuns !== null ? `/${schedule.maxRuns}` : ''} 次`,
+  );
+  if (botName) metaParts.push(`@${botName}`);
+  if (schedule.silent) metaParts.push('静默');
+  if (schedule.threadId) metaParts.push('话题内');
+  const metaLine = metaParts.join(' · ');
+
   return (
     <div className={`${styles.card} ${!schedule.enabled ? styles.cardPaused : ''}`}>
-      <div className={styles.cardTop}>
-        <div className={styles.cardTitleWrap}>
-          <div className={styles.cardTitle}>
-            {schedule.title || schedule.prompt.slice(0, 48)}
+      <div className={styles.rowMain}>
+        <span className={`${styles.statusDot} ${dotClass}`} aria-hidden="true" />
+        <div className={styles.rowContent}>
+          <div className={styles.rowTitle} title={schedule.prompt}>
+            {primaryText}
           </div>
-          {schedule.title && <div className={styles.cardPrompt}>{schedule.prompt}</div>}
+          <div className={styles.rowMeta} title={metaLine}>
+            <span>{metaLine}</span>
+            {channelName && (
+              <>
+                <span> · </span>
+                {onSelectChannel ? (
+                  <button
+                    type="button"
+                    className={styles.channelLink}
+                    onClick={() => onSelectChannel(schedule.channelId)}
+                  >
+                    #{channelName}
+                  </button>
+                ) : (
+                  <span>#{channelName}</span>
+                )}
+              </>
+            )}
+          </div>
         </div>
-        <div className={styles.cardActions}>
-          <Switch
-            checked={schedule.enabled}
-            disabled={busy}
-            aria-label={schedule.enabled ? '暂停定时任务' : '恢复定时任务'}
-            onCheckedChange={(checked) => void runAction(() => onToggle(schedule, checked))}
-          />
+        <div className={styles.rowControls}>
+          <div className={styles.cardSwitchWrap}>
+            <Switch
+              checked={schedule.enabled}
+              disabled={busy}
+              aria-label={schedule.enabled ? '暂停定时任务' : '恢复定时任务'}
+              onCheckedChange={(checked) => void runAction(() => onToggle(schedule, checked))}
+            />
+          </div>
+          <MenuRoot>
+            <MenuTrigger
+              render={
+                <IconButton
+                  type="button"
+                  size="sm"
+                  disabled={busy}
+                  aria-label="定时任务操作"
+                  title="更多操作"
+                  icon={<DotsThreeIcon size={15} aria-hidden="true" />}
+                />
+              }
+            />
+            <MenuPopup align="end" size="compact">
+              <MenuItem onClick={handleRunNowClick}>
+                <MenuIcon>
+                  <PlayIcon size={14} />
+                </MenuIcon>
+                立即运行
+              </MenuItem>
+              <MenuItem onClick={toggleRuns}>
+                <MenuIcon>
+                  <ListBulletsIcon size={14} />
+                </MenuIcon>
+                {showRuns ? '收起记录' : '运行记录'}
+              </MenuItem>
+              <MenuItem onClick={() => onEdit(schedule)}>
+                <MenuIcon>
+                  <PencilSimpleIcon size={14} />
+                </MenuIcon>
+                编辑
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem tone="danger" onClick={() => setConfirmDelete(true)}>
+                <MenuIcon>
+                  <TrashIcon size={14} />
+                </MenuIcon>
+                删除
+              </MenuItem>
+            </MenuPopup>
+          </MenuRoot>
         </div>
-      </div>
-
-      <div className={styles.cardMeta}>
-        <ScheduleStatusBadge schedule={schedule} />
-        <span>{describeSchedule(schedule)}</span>
-        {schedule.enabled && <span>{formatNextRunLabel(schedule.nextRunAt, schedule.timezone)}</span>}
-        {schedule.expiresAt && (
-          <span>到期 {formatScheduleDateTime(schedule.expiresAt, schedule.timezone)}</span>
-        )}
-        <span>
-          已执行 {schedule.runCount}
-          {schedule.maxRuns !== null ? ` / ${schedule.maxRuns}` : ''} 次
-        </span>
-        {schedule.silent && <span>静默</span>}
-        {schedule.threadId && <span>话题内</span>}
-        {botName && <span>@{botName}</span>}
-        {channelName && (
-          onSelectChannel ? (
-            <button
-              type="button"
-              className={styles.channelLink}
-              onClick={() => onSelectChannel(schedule.channelId)}
-            >
-              #{channelName}
-            </button>
-          ) : (
-            <span>#{channelName}</span>
-          )
-        )}
       </div>
 
       {actionError && (
@@ -151,39 +231,26 @@ export function ScheduleRow({
         </div>
       )}
 
-      <div className={styles.cardActions} style={{ justifyContent: 'flex-end', marginTop: 2 }}>
-        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={handleRunNowClick}>
-          立即运行
-        </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={toggleRuns}>
-          {showRuns ? '收起记录' : '运行记录'}
-        </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onEdit(schedule)}>
-          编辑
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => setConfirmDelete(true)}
-        >
-          删除
-        </Button>
-      </div>
-
       {showRuns && (
-        <ScheduleRunsList
-          runs={runs}
-          loading={loadingRuns}
-          error={runsError}
-          onRetry={() => void fetchRuns()}
-          onOpenMessage={
-            onOpenMessage
-              ? (messageId) => onOpenMessage(schedule.channelId, messageId)
-              : undefined
-          }
-        />
+        <div className={styles.runsSection}>
+          <div className={styles.runsHeader}>
+            <span>运行记录</span>
+            <button type="button" className={styles.runsCloseBtn} onClick={toggleRuns}>
+              收起记录
+            </button>
+          </div>
+          <ScheduleRunsList
+            runs={runs}
+            loading={loadingRuns}
+            error={runsError}
+            onRetry={() => void fetchRuns()}
+            onOpenMessage={
+              onOpenMessage
+                ? (messageId) => onOpenMessage(schedule.channelId, messageId)
+                : undefined
+            }
+          />
+        </div>
       )}
 
       {confirmDelete && (

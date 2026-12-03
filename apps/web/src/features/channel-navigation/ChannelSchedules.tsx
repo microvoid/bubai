@@ -1,7 +1,6 @@
 import * as React from 'react';
 import type { AgentSchedule } from '@buzz-botmux/chat-client';
-import { PlusIcon, XIcon } from '../../design-system/icons';
-import { Button } from '../../design-system/ui/Button';
+import { CaretDownIcon, CaretRightIcon, PlusIcon, XIcon } from '../../design-system/icons';
 import { IconButton } from '../../design-system/ui/IconButton';
 import { Panel } from '../../design-system/ui/Panel';
 import { PanelHeader } from '../../design-system/ui/PanelHeader';
@@ -9,27 +8,6 @@ import { ScheduleEditorDialog } from '../schedules/ScheduleEditorDialog';
 import { ScheduleRow } from '../schedules/ScheduleRow';
 import { useSchedules } from '../schedules/useSchedules';
 import styles from '../schedules/Schedules.module.css';
-
-export interface ChannelSchedulesButtonProps {
-  activeCount: number;
-  active: boolean;
-  onClick: () => void;
-}
-
-export function ChannelSchedulesButton({ activeCount, active, onClick }: ChannelSchedulesButtonProps) {
-  return (
-    <Button
-      type="button"
-      size="sm"
-      variant={active ? 'primary' : 'ghost'}
-      aria-label="频道定时任务"
-      title="频道定时任务"
-      onClick={onClick}
-    >
-      定时{activeCount > 0 ? ` (${activeCount})` : ''}
-    </Button>
-  );
-}
 
 export interface ChannelSchedulesPanelProps {
   channelId: string;
@@ -56,6 +34,7 @@ export function ChannelSchedulesPanel({
 }: ChannelSchedulesPanelProps) {
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<AgentSchedule | null>(null);
+  const [pausedExpanded, setPausedExpanded] = React.useState(false);
 
   const botNameById = React.useMemo(
     () => new Map(bots.map((b) => [b.id, b.name])),
@@ -86,59 +65,105 @@ export function ChannelSchedulesPanel({
     onSchedulesChange: handleSchedulesChange,
   });
 
+  const activeSchedules = React.useMemo(() => schedules.filter((s) => s.enabled), [schedules]);
+  const pausedSchedules = React.useMemo(() => schedules.filter((s) => !s.enabled), [schedules]);
+  const showPausedList = pausedExpanded || activeSchedules.length === 0;
+
   return (
-    <Panel style={{ width: 360, flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <Panel style={{ width: 340, flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PanelHeader
         title={`#${channelName} 定时任务`}
         actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Button
-              type="button"
-              size="sm"
-              disabled={!bots.length}
-              onClick={() => {
-                setEditing(null);
-                setEditorOpen(true);
-              }}
-            >
-              <PlusIcon size={13} aria-hidden="true" />
-              新建
-            </Button>
-            <IconButton
-              type="button"
-              aria-label="关闭定时任务面板"
-              icon={<XIcon size={15} aria-hidden="true" />}
-              onClick={onClose}
-            />
-          </div>
+          <IconButton
+            type="button"
+            aria-label="关闭定时任务面板"
+            icon={<XIcon size={15} aria-hidden="true" />}
+            onClick={onClose}
+          />
         }
       />
 
-      <div style={{ padding: 12, overflowY: 'auto', flex: 1 }}>
-        {error && <div className={styles.errorText} style={{ marginBottom: 8 }}>{error}</div>}
+      <div className={styles.panelBody}>
+        <button
+          type="button"
+          className={styles.createActionRow}
+          disabled={!bots.length}
+          onClick={() => {
+            setEditing(null);
+            setEditorOpen(true);
+          }}
+        >
+          <PlusIcon size={15} aria-hidden="true" />
+          <span>新建任务</span>
+        </button>
+
+        {error && <div className={styles.errorText} style={{ padding: '0 10px' }}>{error}</div>}
         {loading && !schedules.length ? (
           <div className={styles.emptyBox}>加载中…</div>
         ) : !schedules.length ? (
           <div className={styles.emptyBox}>
             <div>当前频道暂无定时任务</div>
-            <div>点击右上角「新建」，或在频道里直接 `@Bot` 设定周期任务。</div>
+            <div>点击上方「新建任务」，或在频道里直接 `@Bot` 设定周期任务。</div>
           </div>
         ) : (
-          <div className={styles.list}>
-            {schedules.map((s) => (
-              <ScheduleRow
-                key={s.id}
-                schedule={s}
-                botName={botNameById.get(s.botId) || s.botId}
-                refreshSignal={refreshSignal}
-                onOpenMessage={onOpenMessage}
-                onToggle={toggleSchedule}
-                onRunNow={runScheduleNow}
-                onEdit={(row) => { setEditing(row); setEditorOpen(true); }}
-                onDelete={deleteSchedule}
-                onLoadRuns={loadRuns}
-              />
-            ))}
+          <div className={styles.groupsStack}>
+            {activeSchedules.length > 0 && (
+              <div className={styles.groupBlock}>
+                <div className={styles.groupLabel}>已开启</div>
+                <div className={styles.list}>
+                  {activeSchedules.map((s) => (
+                    <ScheduleRow
+                      key={s.id}
+                      schedule={s}
+                      botName={botNameById.get(s.botId) || s.botId}
+                      refreshSignal={refreshSignal}
+                      onOpenMessage={onOpenMessage}
+                      onToggle={toggleSchedule}
+                      onRunNow={runScheduleNow}
+                      onEdit={(row) => { setEditing(row); setEditorOpen(true); }}
+                      onDelete={deleteSchedule}
+                      onLoadRuns={loadRuns}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {pausedSchedules.length > 0 && (
+              <div className={styles.groupBlock}>
+                <button
+                  type="button"
+                  className={styles.groupToggle}
+                  aria-expanded={showPausedList}
+                  onClick={() => setPausedExpanded((prev) => !prev)}
+                >
+                  <span>已暂停</span>
+                  {showPausedList ? (
+                    <CaretDownIcon size={12} aria-hidden="true" />
+                  ) : (
+                    <CaretRightIcon size={12} aria-hidden="true" />
+                  )}
+                </button>
+                {showPausedList && (
+                  <div className={styles.list}>
+                    {pausedSchedules.map((s) => (
+                      <ScheduleRow
+                        key={s.id}
+                        schedule={s}
+                        botName={botNameById.get(s.botId) || s.botId}
+                        refreshSignal={refreshSignal}
+                        onOpenMessage={onOpenMessage}
+                        onToggle={toggleSchedule}
+                        onRunNow={runScheduleNow}
+                        onEdit={(row) => { setEditing(row); setEditorOpen(true); }}
+                        onDelete={deleteSchedule}
+                        onLoadRuns={loadRuns}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

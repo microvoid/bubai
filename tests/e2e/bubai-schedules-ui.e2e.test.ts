@@ -349,9 +349,9 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
       throw err;
     }
 
-    // 2. Click 新建 -> ScheduleEditorDialog opens
+    // 2. Click 新建任务 -> ScheduleEditorDialog opens
     await page.eval(`(() => {
-      const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '新建');
+      const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '新建任务');
       btn?.click();
     })()`);
     await until('ScheduleEditorDialog open', () =>
@@ -428,15 +428,10 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
       page.eval(`document.body.textContent?.includes('Cron 30 10 * * 1-5')`),
     );
 
-    // 4. Trigger 立即运行 -> open 运行记录 -> verify completed run
+    // 4. Trigger 立即运行 -> auto-expands runs -> verify completed run
     await openCardMenuAndClick('立即运行');
-    await until('Run count incremented to 1', () =>
-      page.eval(`document.body.textContent?.includes('已执行 1 次')`),
-    );
-
-    await openCardMenuAndClick('运行记录');
-    await until('ScheduleRunsList displays completed run', () =>
-      page.eval(`document.body.textContent?.includes('收起记录') && document.body.textContent?.includes('成功')`),
+    await until('Run count incremented to 1 and runs list expanded', () =>
+      page.eval(`document.body.textContent?.includes('已执行 1 次') && document.body.textContent?.includes('收起记录') && document.body.textContent?.includes('成功')`),
     );
     await saveScreenshot(page, '03-schedule-runs-list.png');
 
@@ -446,8 +441,8 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
       page.eval(`document.body.textContent?.includes('已暂停')`),
     );
     await page.eval(`document.querySelector('[role="switch"][aria-label="恢复定时任务"]')?.click()`);
-    await until('Status restored to 运行中', () =>
-      page.eval(`document.body.textContent?.includes('运行中')`),
+    await until('Status restored to active', () =>
+      page.eval(`Boolean(document.querySelector('[role="switch"][aria-label="暂停定时任务"]')) && !document.body.textContent?.includes('已暂停')`),
     );
 
     // 6. Switch to Agents dock -> open Claude Architect -> switch to Schedules tab

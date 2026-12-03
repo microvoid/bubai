@@ -20,9 +20,8 @@ import {
 } from '../../design-system/ui/Menu';
 import { Switch } from '../../design-system/ui/Switch';
 import {
-  describeSchedule,
-  formatNextRunLabel,
-  formatScheduleDateTime,
+  formatCompactCadence,
+  formatCompactNextRun,
   getScheduleStatus,
 } from './schedule-expression';
 import { ScheduleRunsList } from './ScheduleRunsList';
@@ -108,15 +107,14 @@ export function ScheduleRow({
   const handleRunNowClick = () =>
     void runAction(async () => {
       await onRunNow(schedule);
-      if (showRuns) {
-        await fetchRuns();
-      }
+      setShowRuns(true);
+      await fetchRuns();
     });
 
-  const scheduleSummary = describeSchedule(schedule);
+  const cadence = formatCompactCadence(schedule);
   const status = getScheduleStatus(schedule);
-  const nextRunLabel = schedule.enabled
-    ? formatNextRunLabel(schedule.nextRunAt, schedule.timezone)
+  const compactNext = schedule.enabled
+    ? formatCompactNextRun(schedule.nextRunAt, schedule.timezone)
     : null;
   const primaryText = schedule.title?.trim() || schedule.prompt;
 
@@ -131,29 +129,36 @@ export function ScheduleRow({
             ? styles.dotPaused
             : styles.dotActive;
 
-  const metaParts: string[] = [status.label, scheduleSummary];
-  if (nextRunLabel) metaParts.push(nextRunLabel);
-  if (schedule.expiresAt) {
-    metaParts.push(`到期 ${formatScheduleDateTime(schedule.expiresAt, schedule.timezone)}`);
+  const subtitleParts: string[] = [];
+  if (status.kind === 'active') {
+    if (compactNext) subtitleParts.push(compactNext);
+  } else {
+    subtitleParts.push(status.label);
   }
-  metaParts.push(
-    `已执行 ${schedule.runCount}${schedule.maxRuns !== null ? `/${schedule.maxRuns}` : ''} 次`,
-  );
-  if (botName) metaParts.push(`@${botName}`);
-  if (schedule.silent) metaParts.push('静默');
-  if (schedule.threadId) metaParts.push('话题内');
-  const metaLine = metaParts.join(' · ');
+  subtitleParts.push(cadence);
+  const subtitleText = subtitleParts.join(' · ');
 
   return (
-    <div className={`${styles.card} ${!schedule.enabled ? styles.cardPaused : ''}`}>
-      <div className={styles.rowMain}>
-        <span className={`${styles.statusDot} ${dotClass}`} aria-hidden="true" />
+    <div className={`${styles.item} ${!schedule.enabled ? styles.itemPaused : ''} ${showRuns ? styles.itemExpanded : ''}`}>
+      <div
+        className={styles.rowMain}
+        role="button"
+        tabIndex={0}
+        aria-expanded={showRuns}
+        onClick={toggleRuns}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleRuns();
+          }
+        }}
+      >
         <div className={styles.rowContent}>
           <div className={styles.rowTitle} title={schedule.prompt}>
             {primaryText}
           </div>
-          <div className={styles.rowMeta} title={metaLine}>
-            <span>{metaLine}</span>
+          <div className={styles.rowMeta} title={subtitleText}>
+            <span>{subtitleText}</span>
             {channelName && (
               <>
                 <span> · </span>
@@ -161,7 +166,10 @@ export function ScheduleRow({
                   <button
                     type="button"
                     className={styles.channelLink}
-                    onClick={() => onSelectChannel(schedule.channelId)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectChannel(schedule.channelId);
+                    }}
                   >
                     #{channelName}
                   </button>
@@ -172,56 +180,72 @@ export function ScheduleRow({
             )}
           </div>
         </div>
-        <div className={styles.rowControls}>
-          <div className={styles.cardSwitchWrap}>
-            <Switch
-              checked={schedule.enabled}
-              disabled={busy}
-              aria-label={schedule.enabled ? '暂停定时任务' : '恢复定时任务'}
-              onCheckedChange={(checked) => void runAction(() => onToggle(schedule, checked))}
+
+        <div
+          className={styles.rowRight}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          {(status.kind === 'failing' ||
+            status.kind === 'expired' ||
+            (status.kind === 'active' && Boolean(schedule.lastRunAt))) && (
+            <span
+              className={`${styles.statusDot} ${dotClass}`}
+              aria-label={status.label}
+              title={status.label}
             />
+          )}
+          <div className={styles.rowControls}>
+            <div className={styles.cardSwitchWrap}>
+              <Switch
+                checked={schedule.enabled}
+                disabled={busy}
+                aria-label={schedule.enabled ? '暂停定时任务' : '恢复定时任务'}
+                onCheckedChange={(checked) => void runAction(() => onToggle(schedule, checked))}
+              />
+            </div>
+            <MenuRoot>
+              <MenuTrigger
+                render={
+                  <IconButton
+                    type="button"
+                    size="sm"
+                    disabled={busy}
+                    aria-label="定时任务操作"
+                    title="更多操作"
+                    icon={<DotsThreeIcon size={15} aria-hidden="true" />}
+                  />
+                }
+              />
+              <MenuPopup align="end" size="compact">
+                <MenuItem onClick={handleRunNowClick}>
+                  <MenuIcon>
+                    <PlayIcon size={14} />
+                  </MenuIcon>
+                  立即运行
+                </MenuItem>
+                <MenuItem onClick={toggleRuns}>
+                  <MenuIcon>
+                    <ListBulletsIcon size={14} />
+                  </MenuIcon>
+                  {showRuns ? '收起记录' : '运行记录'}
+                </MenuItem>
+                <MenuItem onClick={() => onEdit(schedule)}>
+                  <MenuIcon>
+                    <PencilSimpleIcon size={14} />
+                  </MenuIcon>
+                  编辑
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem tone="danger" onClick={() => setConfirmDelete(true)}>
+                  <MenuIcon>
+                    <TrashIcon size={14} />
+                  </MenuIcon>
+                  删除
+                </MenuItem>
+              </MenuPopup>
+            </MenuRoot>
           </div>
-          <MenuRoot>
-            <MenuTrigger
-              render={
-                <IconButton
-                  type="button"
-                  size="sm"
-                  disabled={busy}
-                  aria-label="定时任务操作"
-                  title="更多操作"
-                  icon={<DotsThreeIcon size={15} aria-hidden="true" />}
-                />
-              }
-            />
-            <MenuPopup align="end" size="compact">
-              <MenuItem onClick={handleRunNowClick}>
-                <MenuIcon>
-                  <PlayIcon size={14} />
-                </MenuIcon>
-                立即运行
-              </MenuItem>
-              <MenuItem onClick={toggleRuns}>
-                <MenuIcon>
-                  <ListBulletsIcon size={14} />
-                </MenuIcon>
-                {showRuns ? '收起记录' : '运行记录'}
-              </MenuItem>
-              <MenuItem onClick={() => onEdit(schedule)}>
-                <MenuIcon>
-                  <PencilSimpleIcon size={14} />
-                </MenuIcon>
-                编辑
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem tone="danger" onClick={() => setConfirmDelete(true)}>
-                <MenuIcon>
-                  <TrashIcon size={14} />
-                </MenuIcon>
-                删除
-              </MenuItem>
-            </MenuPopup>
-          </MenuRoot>
         </div>
       </div>
 
@@ -233,8 +257,15 @@ export function ScheduleRow({
 
       {showRuns && (
         <div className={styles.runsSection}>
+          {schedule.title?.trim() && (
+            <div className={styles.detailPrompt}>{schedule.prompt}</div>
+          )}
           <div className={styles.runsHeader}>
-            <span>运行记录</span>
+            <span>
+              已执行 {schedule.runCount}
+              {schedule.maxRuns !== null ? ` / ${schedule.maxRuns}` : ''} 次
+              {botName ? ` · @${botName}` : ''}
+            </span>
             <button type="button" className={styles.runsCloseBtn} onClick={toggleRuns}>
               收起记录
             </button>

@@ -1,8 +1,85 @@
 /* Adapted from Buzz watching/AttentionPage.css and workflows/workflows.css */
-.list {
+.panelBody {
+  padding: 8px 10px 14px;
+  overflow-y: auto;
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.createActionRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-primary, #111827);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.createActionRow:hover:not(:disabled) {
+  background: var(--surface-hover, rgba(15, 23, 42, 0.045));
+}
+
+.createActionRow:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.groupsStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.groupBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.groupLabel {
+  padding: 2px 10px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted, #6b7280);
+}
+
+.groupToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted, #6b7280);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.groupToggle:hover {
+  background: var(--surface-hover, rgba(15, 23, 42, 0.045));
+  color: var(--text-primary, #111827);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .headerRow {
@@ -21,30 +98,71 @@
   letter-spacing: 0.03em;
 }
 
-.card {
-  border: 1px solid var(--border-subtle, rgba(15, 23, 42, 0.08));
+.item {
   border-radius: 10px;
-  padding: 10px 10px 10px 12px;
-  background: var(--surface-elevated, var(--surface-primary, #ffffff));
+  padding: 9px 10px;
+  background: transparent;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: border-color 140ms ease, background-color 140ms ease, opacity 140ms ease;
+  transition: background-color 140ms ease, opacity 140ms ease;
 }
 
-.card:hover {
-  border-color: var(--border-default, rgba(15, 23, 42, 0.16));
+.item:hover,
+.item:focus-within,
+.itemExpanded {
+  background: var(--surface-hover, rgba(15, 23, 42, 0.04));
 }
 
-.cardPaused {
-  opacity: 0.62;
+.itemPaused .rowContent {
+  opacity: 0.52;
 }
 
 .rowMain {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   min-width: 0;
+  cursor: pointer;
+  outline: none;
+}
+
+.rowContent {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rowTitle {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.38;
+  color: var(--text-primary, #111827);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowMeta {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted, #6b7280);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowRight {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  min-width: 14px;
 }
 
 .statusDot {
@@ -52,10 +170,11 @@
   height: 7px;
   border-radius: 999px;
   flex-shrink: 0;
+  transition: opacity 120ms ease;
 }
 
 .dotActive {
-  background: #22c55e;
+  background: #3b82f6;
 }
 
 .dotPaused {
@@ -67,46 +186,33 @@
 }
 
 .dotDone {
-  background: #3b82f6;
+  background: #22c55e;
 }
 
 .dotExpired {
   background: #f59e0b;
 }
 
-.rowContent {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.rowTitle {
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--text-primary, #111827);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rowMeta {
-  font-size: 11.5px;
-  line-height: 1.35;
-  color: var(--text-muted, #6b7280);
-  font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .rowControls {
+  position: absolute;
+  right: 0;
   display: flex;
   align-items: center;
   gap: 2px;
-  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.item:hover .rowControls,
+.item:focus-within .rowControls,
+.itemExpanded .rowControls {
+  opacity: 1;
+}
+
+.item:hover .statusDot,
+.item:focus-within .statusDot,
+.itemExpanded .statusDot {
+  opacity: 0;
 }
 
 .cardSwitchWrap {
@@ -125,13 +231,23 @@
   gap: 6px;
 }
 
+.detailPrompt {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary, #4b5563);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .runsHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 11px;
   font-weight: 500;
   color: var(--text-muted, #6b7280);
+  font-variant-numeric: tabular-nums;
 }
 
 .runsCloseBtn {
@@ -141,6 +257,7 @@
   font: inherit;
   color: var(--text-secondary, #6b7280);
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .runsCloseBtn:hover {

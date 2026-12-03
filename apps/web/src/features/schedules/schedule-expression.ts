@@ -25,6 +25,56 @@ export {
   getScheduleStatus,
 };
 
+export function formatCompactNextRun(
+  iso: string | null | undefined,
+  timezone?: string | null,
+  now = new Date(),
+): string | null {
+  if (!iso) return null;
+  const target = new Date(iso);
+  if (Number.isNaN(target.getTime())) return null;
+
+  const tz = timezone || undefined;
+  const dayKey = (d: Date) =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d);
+
+  const timeParts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: tz,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(target);
+  const hour = timeParts.find((p) => p.type === 'hour')?.value ?? '00';
+  const minute = timeParts.find((p) => p.type === 'minute')?.value ?? '00';
+  const timeLabel = minute === '00' ? `${Number(hour)}时` : `${hour}:${minute}`;
+
+  const todayKey = dayKey(now);
+  const tomorrowKey = dayKey(new Date(now.getTime() + 86_400_000));
+  const targetKey = dayKey(target);
+
+  if (targetKey === todayKey) return `今天 ${timeLabel}`;
+  if (targetKey === tomorrowKey) return `明天 ${timeLabel}`;
+
+  const mdParts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: tz,
+    month: 'numeric',
+    day: 'numeric',
+  }).formatToParts(target);
+  const month = mdParts.find((p) => p.type === 'month')?.value ?? '';
+  const day = mdParts.find((p) => p.type === 'day')?.value ?? '';
+  return `${month}月${day}日`;
+}
+
+export function formatCompactCadence(schedule: AgentSchedule): string {
+  const full = describeSchedule(schedule);
+  return full.replace(/\s*\([^)]+\)\s*$/, '').trim();
+}
+
 export const SCHEDULE_FREQUENCIES = [
   'every_15_minutes',
   'every_30_minutes',

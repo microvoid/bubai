@@ -129,7 +129,14 @@ async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
 
 async function requiredInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   if (!isTauriDesktop()) return null;
-  return window.__TAURI_INTERNALS__!.invoke<T>(cmd, args);
+  try {
+    return await window.__TAURI_INTERNALS__!.invoke<T>(cmd, args);
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error(
+      typeof error === 'string' && error.trim() ? error : `Desktop command "${cmd}" failed`,
+    );
+  }
 }
 
 export interface DesktopTrayUpdate {

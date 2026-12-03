@@ -57,6 +57,12 @@ pub struct BridgeSupervisor {
 
 type Events = tauri::async_runtime::Receiver<CommandEvent>;
 
+/// Tauri bundles `externalBin: ["binaries/bub"]` flat next to the main executable
+/// (`Contents/MacOS/bub` on macOS). Rust's `app.shell().sidecar(...)` joins the
+/// argument directly onto `exe_dir` without stripping directory prefixes, so pass
+/// only the bare binary name here.
+pub(crate) const BUB_SIDECAR_NAME: &str = "bub";
+
 pub fn sidecar_command(
     app: &AppHandle,
     profile: &BridgeProfile,
@@ -65,7 +71,7 @@ pub fn sidecar_command(
 ) -> Result<tauri_plugin_shell::process::Command, String> {
     let mut cmd = app
         .shell()
-        .sidecar("binaries/bub")
+        .sidecar(BUB_SIDECAR_NAME)
         .map_err(|e| e.to_string())?
         .env_clear()
         .kill_on_drop(true)
@@ -360,5 +366,17 @@ impl BridgeSupervisor {
             online_agents: guard.online_agents,
             logs: guard.logs.iter().cloned().collect(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sidecar_name_is_bare_binary_without_directory_prefix() {
+        assert_eq!(BUB_SIDECAR_NAME, "bub");
+        assert!(!BUB_SIDECAR_NAME.contains('/'));
+        assert!(!BUB_SIDECAR_NAME.contains('\\'));
     }
 }

@@ -12,10 +12,6 @@ export interface AuthRequestContext {
     botUserId?: string;
     method?: 'bot-key' | 'bot-server-key' | 'static-token' | 'local-dev';
   };
-  soloScope?: {
-    userId: string;
-    organizationId: string;
-  };
 }
 
 export type AuthenticatedRequest = Request & {

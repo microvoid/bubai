@@ -66,7 +66,7 @@ export class ReplyPolicyService {
         const { channel } = member;
         return {
           channelId: channel.id,
-          channelName: channel.soloTitle || channel.name || channel.id,
+          channelName: channel.name || channel.id,
           channelKind: channel.kind,
           override: {
             triggerMode: member.triggerMode ?? null,

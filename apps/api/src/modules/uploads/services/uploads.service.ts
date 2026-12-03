@@ -2,12 +2,10 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
-  UnauthorizedException,
 } from '@nestjs/common';
 import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
@@ -44,8 +42,6 @@ export class UploadsService {
     authOrgId: string | null;
     turnChannelId: string | null;
     formChannelId?: string;
-    soloDraftId?: string;
-    formOrganizationId?: string;
   }) {
     const { file } = params;
     if (!file) {
@@ -53,27 +49,9 @@ export class UploadsService {
     }
 
     const channelId = params.turnChannelId ?? params.formChannelId;
-    const draftId = params.soloDraftId;
     let privateChannelId: string | null = null;
 
-    if (draftId !== undefined && draftId !== '') {
-      if (!params.authUserId) throw new UnauthorizedException('Sign in to attach a Solo file');
-      if (channelId || !UUID_REGEX.test(draftId)) {
-        throw new BadRequestException('Invalid Solo draft');
-      }
-      if (!params.authOrgId || params.formOrganizationId !== params.authOrgId) {
-        throw new ConflictException('The active community changed');
-      }
-      if (!(await this.workspaceAccess.hasWorkspaceAccess(params.authUserId, params.authOrgId))) {
-        throw new ForbiddenException('Community membership required');
-      }
-      const existing = await this.prisma.channel.findUnique({
-        where: { id: draftId },
-        select: { id: true },
-      });
-      if (existing) throw new ConflictException('This draft is no longer available');
-      privateChannelId = draftId;
-    } else if (channelId) {
+    if (channelId) {
       if (!UUID_REGEX.test(channelId)) throw new BadRequestException('Invalid channel');
       const channel = (await this.prisma.channel.findUnique({
         where: { id: channelId },
@@ -105,9 +83,7 @@ export class UploadsService {
         privateChannelId,
         organizationId: params.authOrgId,
         uploadedByUserId: params.authUserId,
-        pendingAttachment: (draftId !== undefined && draftId !== ''
-          ? { ...fileInfo, url: `/api/uploads/${encodeURIComponent(storedName)}` }
-          : Prisma.DbNull) as unknown as Prisma.InputJsonValue,
+        pendingAttachment: Prisma.DbNull as unknown as Prisma.InputJsonValue,
       },
     });
 

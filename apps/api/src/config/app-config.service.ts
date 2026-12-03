@@ -223,6 +223,20 @@ export class AppConfigService {
     return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 60;
   }
 
+  get defaultScheduleTimeZone(): string {
+    const raw = this.env.BUBAI_SCHEDULE_TIMEZONE?.trim();
+    if (raw) {
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: raw });
+        if (raw !== 'Etc/Unknown') return raw;
+      } catch {
+        // fallback below
+      }
+    }
+    const hostTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return hostTz && hostTz !== 'Etc/Unknown' ? hostTz : 'Asia/Shanghai';
+  }
+
   get botmuxProxyTerminal(): boolean {
     return this.env.BOTMUX_PROXY_TERMINAL !== 'false';
   }

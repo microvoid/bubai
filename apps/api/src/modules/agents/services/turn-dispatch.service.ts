@@ -377,7 +377,7 @@ export class TurnDispatchService {
       turnId,
       channel: {
         id: p.channelRow.id,
-        name: p.channelRow.soloTitle || p.channelRow.name || p.channelRow.id,
+        name: p.channelRow.name || p.channelRow.id,
         kind: p.channelRow.kind || 'channel',
         topic: p.channelRow.topic || '',
         replyMode: p.channelReplyMode,

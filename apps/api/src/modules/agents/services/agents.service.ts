@@ -277,10 +277,6 @@ export class AgentsService {
             c.reply_mode AS "replyMode",
             c.archived,
             c.dm_key AS "dmKey",
-            c.solo_agent_id AS "soloAgentId",
-            c.solo_workspace_id AS "soloWorkspaceId",
-            c.solo_title AS "soloTitle",
-            c.solo_seed_digest AS "soloSeedDigest",
             c.organization_id AS "organizationId",
             c.created_by_user_id AS "createdByUserId",
             c.created_at AS "createdAt"
@@ -328,7 +324,7 @@ export class AgentsService {
         const binding = bindingByChannel.get(ch.id);
         return {
           channelId: ch.id,
-          name: ch.soloTitle || ch.name,
+          name: ch.name,
           topic: ch.topic,
           kind: ch.kind as 'channel' | 'dm',
           autoReply: m.autoReply,
@@ -354,7 +350,7 @@ export class AgentsService {
           ...s,
           state: s.state || s.status,
           channelId: ch?.id,
-          channelName: ch?.soloTitle || ch?.name,
+          channelName: ch?.name,
           channelKind: ch?.kind,
         };
       });
@@ -369,9 +365,9 @@ export class AgentsService {
           botName: resolvedAgent.defaultName,
           cliId: resolvedAgent.cliId || undefined,
           state: 'offline',
-          title: ch ? `#${ch.soloTitle || ch.name}` : b.sessionId,
+          title: ch ? `#${ch.name}` : b.sessionId,
           channelId: ch?.id,
-          channelName: ch?.soloTitle || ch?.name,
+          channelName: ch?.name,
           channelKind: ch?.kind,
         });
       }
@@ -383,7 +379,7 @@ export class AgentsService {
       return {
         id: m.id,
         channelId: m.channelId,
-        channelName: ch?.soloTitle || ch?.name || m.channelId,
+        channelName: ch?.name || m.channelId,
         channelKind: ch?.kind || 'channel',
         content: m.content,
         botmuxSessionId: m.botmuxSessionId || undefined,

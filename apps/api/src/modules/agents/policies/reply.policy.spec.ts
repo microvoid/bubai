@@ -12,7 +12,6 @@ describe('reply-policy pure helpers', () => {
   test('resolveEffectiveReplyPolicy follows channel > legacy autoReply > agent default > channel kind fallback', () => {
     expect(ReplyPolicy.resolveEffectiveReplyPolicy({ channelKind: 'channel' }).triggerMode).toBe('mention');
     expect(ReplyPolicy.resolveEffectiveReplyPolicy({ channelKind: 'dm' }).triggerMode).toBe('always');
-    expect(ReplyPolicy.resolveEffectiveReplyPolicy({ channelKind: 'solo' }).triggerMode).toBe('always');
 
     // Agent default applies to normal channels
     const fromDefault = ReplyPolicy.resolveEffectiveReplyPolicy({

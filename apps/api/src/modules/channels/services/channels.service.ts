@@ -208,17 +208,14 @@ export class ChannelsService {
       throw new BadRequestException(`replyMode must be one of ${REPLY_MODES.join(', ')}`);
     }
 
-    const updates: { name?: string; soloTitle?: string; topic?: string; replyMode?: string } = {};
+    const updates: { name?: string; topic?: string; replyMode?: string } = {};
     if (body.name !== undefined) {
-      const cleanName = existing.soloAgentId
-        ? body.name.trim()
-        : body.name
-            .trim()
-            .toLowerCase()
-            .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, '-');
+      const cleanName = body.name
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, '-');
       if (!cleanName) throw new BadRequestException('Channel name required');
-      if (existing.soloAgentId) updates.soloTitle = cleanName;
-      else updates.name = cleanName;
+      updates.name = cleanName;
     }
     if (body.topic !== undefined) {
       updates.topic = body.topic.trim().slice(0, 280);

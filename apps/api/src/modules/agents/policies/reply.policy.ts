@@ -84,11 +84,11 @@ export class ReplyPolicy {
     } else if (
       profile?.defaultTriggerMode === 'always' ||
       profile?.defaultTriggerMode === 'smart' ||
-      (profile?.defaultTriggerMode === 'mention' && channelKind !== 'dm' && channelKind !== 'solo')
+      (profile?.defaultTriggerMode === 'mention' && channelKind !== 'dm')
     ) {
       triggerMode = profile.defaultTriggerMode;
       triggerSource = 'agent_default';
-    } else if (channelKind === 'dm' || channelKind === 'solo') {
+    } else if (channelKind === 'dm') {
       triggerMode = 'always';
       triggerSource = 'channel_kind_default';
     } else {

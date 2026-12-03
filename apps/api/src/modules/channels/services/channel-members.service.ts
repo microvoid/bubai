@@ -214,9 +214,6 @@ export class ChannelMembersService {
   }
 
   private assertMutableRoster(channel: ChannelRow | null): void {
-    if (channel?.soloAgentId) {
-      throw new ForbiddenException('Solo chats have a fixed assistant and owner');
-    }
     if (channel?.kind === 'dm') {
       throw new ForbiddenException('Direct message participants are fixed');
     }

@@ -65,9 +65,6 @@ export class UploadsController {
       authOrgId,
       turnChannelId,
       formChannelId: typeof body?.channelId === 'string' ? body.channelId : undefined,
-      soloDraftId: typeof body?.soloDraftId === 'string' ? body.soloDraftId : undefined,
-      formOrganizationId:
-        typeof body?.organizationId === 'string' ? body.organizationId : undefined,
     });
   }
 

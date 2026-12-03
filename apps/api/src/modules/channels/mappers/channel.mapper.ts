@@ -18,7 +18,7 @@ export class ChannelMapper {
   toChannelInfo(ch: ChannelRow) {
     return {
       id: ch.id,
-      name: ch.soloTitle || ch.name,
+      name: ch.name,
       topic: ch.topic,
       kind: ch.kind as 'channel' | 'dm',
       visibility: ch.visibility as 'public' | 'private',
@@ -29,8 +29,6 @@ export class ChannelMapper {
       createdByUserId: ch.createdByUserId || undefined,
       dmKey: ch.dmKey || undefined,
       organizationId: ch.organizationId || undefined,
-      soloAgentId: ch.soloAgentId || undefined,
-      soloWorkspaceId: ch.soloWorkspaceId || undefined,
       createdAt: ch.createdAt.getTime(),
     };
   }

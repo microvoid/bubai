@@ -51,6 +51,7 @@ export const EnvSchema = z.object({
   BUBAI_OPENAPI_ENABLED: z.string().optional(),
   BUBAI_ASYNC_PUSH: z.string().optional(),
   BUBAI_SCHEDULE_MIN_INTERVAL_SEC: z.string().optional(),
+  BUBAI_SCHEDULE_TIMEZONE: z.string().optional(),
   BOTMUX_PROXY_TERMINAL: z.string().optional(),
   EXPO_PUSH_ENDPOINT: z.string().optional(),
   EXPO_ACCESS_TOKEN: z.string().optional(),

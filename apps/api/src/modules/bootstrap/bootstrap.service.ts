@@ -133,7 +133,6 @@ export class BootstrapService {
       FROM channels c
       LEFT JOIN channel_members cm ON cm.channel_id = c.id
       WHERE c.kind = 'channel'
-        AND c.solo_agent_id IS NULL
         AND (
           (c.kind <> 'dm' AND c.visibility <> 'private')
           OR c.created_by_user_id = ${userId}

@@ -202,8 +202,17 @@ export class BotApiController {
       threadId: typeof body.threadId === 'string' && body.threadId.trim() ? body.threadId.trim() : null,
       botId,
       createdByUserId: typeof body.createdByUserId === 'string' ? body.createdByUserId : null,
+      title: typeof body.title === 'string' ? body.title : null,
       prompt: String(body.prompt || ''),
-      intervalSec: Number(body.intervalSec),
+      scheduleKind: typeof (body.scheduleKind ?? body.kind) === 'string'
+        ? ((body.scheduleKind ?? body.kind) as 'interval' | 'cron' | 'once')
+        : undefined,
+      intervalSec: body.intervalSec !== undefined && body.intervalSec !== null ? Number(body.intervalSec) : undefined,
+      cronExpr: typeof body.cronExpr === 'string' ? body.cronExpr : null,
+      timezone: typeof (body.timezone ?? body.timeZone) === 'string' ? String(body.timezone ?? body.timeZone) : null,
+      runAt: typeof body.runAt === 'string' ? body.runAt : null,
+      delaySec: body.delaySec !== undefined && body.delaySec !== null ? Number(body.delaySec) : undefined,
+      expiresAt: typeof body.expiresAt === 'string' ? body.expiresAt : null,
       silent: Boolean(body.silent),
       maxRuns: body.maxRuns === undefined || body.maxRuns === null ? null : Number(body.maxRuns),
     });
@@ -246,9 +255,19 @@ export class BotApiController {
       channelId,
       {
         ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+        ...(typeof body.title === 'string' || body.title === null ? { title: body.title as string | null } : {}),
         ...(typeof body.prompt === 'string' ? { prompt: body.prompt } : {}),
-        ...(body.intervalSec !== undefined ? { intervalSec: Number(body.intervalSec) } : {}),
+        ...(typeof (body.scheduleKind ?? body.kind) === 'string'
+          ? { scheduleKind: (body.scheduleKind ?? body.kind) as 'interval' | 'cron' | 'once' }
+          : {}),
+        ...(body.intervalSec !== undefined ? { intervalSec: body.intervalSec === null ? null : Number(body.intervalSec) } : {}),
+        ...(typeof body.cronExpr === 'string' || body.cronExpr === null ? { cronExpr: body.cronExpr as string | null } : {}),
+        ...(typeof (body.timezone ?? body.timeZone) === 'string' ? { timezone: String(body.timezone ?? body.timeZone) } : {}),
+        ...(typeof body.runAt === 'string' || body.runAt === null ? { runAt: body.runAt as string | null } : {}),
+        ...(body.delaySec !== undefined ? { delaySec: body.delaySec === null ? null : Number(body.delaySec) } : {}),
+        ...(typeof body.expiresAt === 'string' || body.expiresAt === null ? { expiresAt: body.expiresAt as string | null } : {}),
         ...(typeof body.silent === 'boolean' ? { silent: body.silent } : {}),
+        ...(body.maxRuns !== undefined ? { maxRuns: body.maxRuns === null ? null : Number(body.maxRuns) } : {}),
       },
       botId || undefined,
     );

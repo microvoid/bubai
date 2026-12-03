@@ -144,9 +144,6 @@ export class AgentProvisionService {
       ) {
         throw new NotFoundException('Channel not found');
       }
-      if (ch.soloAgentId) {
-        throw new ForbiddenException('Solo chats have a fixed assistant and owner');
-      }
       targetChannel = ch;
     }
 

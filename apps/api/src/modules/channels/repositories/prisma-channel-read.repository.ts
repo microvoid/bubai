@@ -61,10 +61,6 @@ export class PrismaChannelReadRepository implements ChannelReadRepository {
           replyMode: string;
           archived: boolean;
           dmKey: string | null;
-          soloAgentId: string | null;
-          soloWorkspaceId: string | null;
-          soloTitle: string | null;
-          soloSeedDigest: string | null;
           organizationId: string | null;
           createdByUserId: string | null;
           createdAt: Date;
@@ -90,10 +86,6 @@ export class PrismaChannelReadRepository implements ChannelReadRepository {
           c.reply_mode AS "replyMode",
           c.archived,
           c.dm_key AS "dmKey",
-          c.solo_agent_id AS "soloAgentId",
-          c.solo_workspace_id AS "soloWorkspaceId",
-          c.solo_title AS "soloTitle",
-          c.solo_seed_digest AS "soloSeedDigest",
           c.organization_id AS "organizationId",
           c.created_by_user_id AS "createdByUserId",
           c.created_at AS "createdAt",
@@ -138,10 +130,6 @@ export class PrismaChannelReadRepository implements ChannelReadRepository {
         replyMode: r.replyMode,
         archived: r.archived,
         dmKey: r.dmKey,
-        soloAgentId: r.soloAgentId,
-        soloWorkspaceId: r.soloWorkspaceId,
-        soloTitle: r.soloTitle,
-        soloSeedDigest: r.soloSeedDigest,
         organizationId: r.organizationId,
         createdByUserId: r.createdByUserId,
         createdAt: r.createdAt,

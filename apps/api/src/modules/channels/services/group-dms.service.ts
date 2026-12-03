@@ -54,17 +54,12 @@ export class GroupDmsService {
               reply_mode AS "replyMode",
               archived,
               dm_key AS "dmKey",
-              solo_agent_id AS "soloAgentId",
-              solo_workspace_id AS "soloWorkspaceId",
-              solo_title AS "soloTitle",
-              solo_seed_digest AS "soloSeedDigest",
               organization_id AS "organizationId",
               created_by_user_id AS "createdByUserId",
               created_at AS "createdAt"
             FROM channels
             WHERE id = ${sourceId}::uuid
               AND kind = 'dm'
-              AND solo_agent_id IS NULL
               ${organizationId ? Prisma.sql`AND organization_id = ${organizationId}` : Prisma.sql`AND organization_id IS NULL`}
             FOR UPDATE
           `)

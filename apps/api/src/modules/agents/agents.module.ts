@@ -7,12 +7,14 @@ import { BotGatewayAdapter } from './adapters/bot-gateway.adapter.js';
 import { BotmuxAgentAdapter } from './adapters/botmux-agent.adapter.js';
 import { WebhookAgentAdapter } from './adapters/webhook-agent.adapter.js';
 import { AgentsController } from './agents.controller.js';
+import { AgentSchedulesController } from './agent-schedules.controller.js';
 import { AgentDispatchListener } from './listeners/agent-dispatch.listener.js';
 import { AgentMapper } from './mappers/agent.mapper.js';
 import { AgentMentionPolicy } from './policies/agent-mention.policy.js';
 import { BotmuxTurnPollScheduler } from './schedulers/botmux-turn-poll.scheduler.js';
 import { AgentSchedulesScheduler } from './schedulers/agent-schedules.scheduler.js';
 import { AgentProvisionService } from './services/agent-provision.service.js';
+import { AgentScheduleRunnerService } from './services/agent-schedule-runner.service.js';
 import { AgentSchedulesService } from './services/agent-schedules.service.js';
 import { AgentSeedService } from './services/agent-seed.service.js';
 import { AgentsService } from './services/agents.service.js';
@@ -29,7 +31,7 @@ import { TurnStateService } from './services/turn-state.service.js';
 
 @Module({
   imports: [ChannelsModule, MessagesModule, HealthModule],
-  controllers: [AgentsController],
+  controllers: [AgentsController, AgentSchedulesController],
   providers: [
     WebhookAgentAdapter,
     BotmuxAgentAdapter,
@@ -52,6 +54,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     SmartGateService,
     AgentDispatchListener,
     BotmuxTurnPollScheduler,
+    AgentScheduleRunnerService,
     AgentSchedulesService,
     AgentSchedulesScheduler,
   ],
@@ -69,6 +72,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     TurnDispatchService,
     AgentSeedService,
     AgentsService,
+    AgentScheduleRunnerService,
     AgentSchedulesService,
     ReplyPolicyService,
     SmartGateService,

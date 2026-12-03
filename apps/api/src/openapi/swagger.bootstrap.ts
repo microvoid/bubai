@@ -40,7 +40,6 @@ export class SwaggerBootstrap {
       .addTag('Bot API')
       .addTag('Sessions')
       .addTag('Uploads')
-      .addTag('Solo')
       .addTag('Profile')
       .addTag('Reminders')
       .addTag('Push')

@@ -1,42 +1,76 @@
-import { randomUUID } from 'node:crypto';
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Prisma, type AsyncAgentTurnContext, type ChatPrismaClient } from '@buzz-botmux/db';
-import type { BuzzTurnContext } from '@bubx/bot-adapters/runtimes/botmux/client';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
-import type { MessageRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
-import { MessageMapper } from '../../messages/mappers/message.mapper.js';
-import { AgentDispatcherService } from '../adapters/agent-dispatcher.service.js';
-import { TurnSettlementService } from './turn-settlement.service.js';
-import { TurnStateService } from './turn-state.service.js';
+import { CronSchedulePolicy } from '../policies/cron-schedule.policy.js';
+import { ScheduleSpecPolicy } from '../policies/schedule-spec.policy.js';
+import { AgentScheduleRunnerService } from './agent-schedule-runner.service.js';
 
 export type AgentScheduleRow = NonNullable<
   Awaited<ReturnType<ChatPrismaClient['agentSchedule']['findUnique']>>
 >;
+
+export type AgentScheduleRunRow = NonNullable<
+  Awaited<ReturnType<ChatPrismaClient['agentScheduleRun']['findUnique']>>
+>;
+
+export type ScheduleKind = 'interval' | 'cron' | 'once';
 
 export interface CreateAgentScheduleInput {
   channelId: string;
   threadId?: string | null;
   botId: string;
   createdByUserId?: string | null;
+  title?: string | null;
   prompt: string;
-  intervalSec: number;
+  scheduleKind?: ScheduleKind;
+  kind?: ScheduleKind;
+  intervalSec?: number | null;
+  cronExpr?: string | null;
+  timezone?: string | null;
+  timeZone?: string | null;
+  runAt?: string | Date | null;
+  delaySec?: number | null;
+  expiresAt?: string | Date | null;
   silent?: boolean;
   maxRuns?: number | null;
 }
 
 export interface UpdateAgentScheduleInput {
   enabled?: boolean;
+  title?: string | null;
   prompt?: string;
-  intervalSec?: number;
+  scheduleKind?: ScheduleKind;
+  kind?: ScheduleKind;
+  intervalSec?: number | null;
+  cronExpr?: string | null;
+  timezone?: string | null;
+  timeZone?: string | null;
+  runAt?: string | Date | null;
+  delaySec?: number | null;
+  expiresAt?: string | Date | null;
   silent?: boolean;
   maxRuns?: number | null;
 }
 
 const MAX_SCHEDULES_PER_CHANNEL = 20;
-const CONSECUTIVE_FAILURE_LIMIT = 3;
+
+function parseOptionalDate(value: string | Date | null | undefined, label: string): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) throw new BadRequestException(`Invalid ${label}`);
+  return date;
+}
 
 @Injectable()
 export class AgentSchedulesService {
@@ -45,36 +79,168 @@ export class AgentSchedulesService {
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
-    private readonly dispatcher: AgentDispatcherService,
-    private readonly turnState: TurnStateService,
-    private readonly turnSettlement: TurnSettlementService,
     private readonly channelAccess: ChannelAccessPolicy,
     private readonly broadcast: BroadcastService,
-    private readonly messageMapper: MessageMapper,
+    private readonly runner: AgentScheduleRunnerService,
   ) {}
 
   formatSchedule(row: AgentScheduleRow) {
     return {
-      id: row.id, channelId: row.channelId, threadId: row.threadId ?? null,
-      botId: row.botId, createdByUserId: row.createdByUserId ?? null,
-      prompt: row.prompt, intervalSec: row.intervalSec, silent: row.silent, enabled: row.enabled,
-      nextRunAt: row.nextRunAt?.toISOString() ?? null, lastRunAt: row.lastRunAt?.toISOString() ?? null,
-      lastRunStatus: row.lastRunStatus ?? null, lastTurnId: row.lastTurnId ?? null,
-      consecutiveFailures: row.consecutiveFailures, runCount: row.runCount, maxRuns: row.maxRuns ?? null,
-      createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+      id: row.id,
+      channelId: row.channelId,
+      threadId: row.threadId ?? null,
+      botId: row.botId,
+      createdByUserId: row.createdByUserId ?? null,
+      title: row.title ?? null,
+      prompt: row.prompt,
+      scheduleKind: (row.scheduleKind || 'interval') as ScheduleKind,
+      intervalSec: row.intervalSec,
+      cronExpr: row.cronExpr ?? null,
+      timezone: row.timezone || this.config.defaultScheduleTimeZone,
+      runAt: row.runAt?.toISOString() ?? null,
+      expiresAt: row.expiresAt?.toISOString() ?? null,
+      silent: row.silent,
+      enabled: row.enabled,
+      nextRunAt: row.nextRunAt?.toISOString() ?? null,
+      lastRunAt: row.lastRunAt?.toISOString() ?? null,
+      lastRunStatus: row.lastRunStatus ?? null,
+      lastTurnId: row.lastTurnId ?? null,
+      consecutiveFailures: row.consecutiveFailures,
+      runCount: row.runCount,
+      maxRuns: row.maxRuns ?? null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
     };
+  }
+
+  formatRun(row: AgentScheduleRunRow) {
+    return {
+      id: row.id,
+      scheduleId: row.scheduleId,
+      turnId: row.turnId ?? null,
+      messageId: row.messageId ?? null,
+      status: row.status,
+      error: row.error ?? null,
+      startedAt: row.startedAt.toISOString(),
+      finishedAt: row.finishedAt?.toISOString() ?? null,
+    };
+  }
+
+  private resolveScheduleTiming(params: {
+    scheduleKind: ScheduleKind;
+    intervalSec?: number | null;
+    cronExpr?: string | null;
+    timezone?: string | null;
+    runAt?: string | Date | null;
+    delaySec?: number | null;
+    now?: Date;
+  }): {
+    scheduleKind: ScheduleKind;
+    intervalSec: number;
+    cronExpr: string | null;
+    timezone: string;
+    runAt: Date | null;
+    nextRunAt: Date;
+  } {
+    const now = params.now ?? new Date();
+    const minSec = this.config.scheduleMinIntervalSec;
+    let tz: string;
+    try {
+      tz = CronSchedulePolicy.assertValidTimeZone(params.timezone?.trim() || this.config.defaultScheduleTimeZone);
+    } catch (err) {
+      throw new BadRequestException(err instanceof Error ? err.message : 'Invalid timezone');
+    }
+
+    if (params.scheduleKind === 'cron') {
+      const expr = params.cronExpr?.trim();
+      if (!expr) throw new BadRequestException('cronExpr is required for cron schedules');
+      try {
+        CronSchedulePolicy.parseCronExpression(expr);
+        const next = CronSchedulePolicy.nextCronDate(expr, tz, now);
+        return { scheduleKind: 'cron', intervalSec: 0, cronExpr: expr, timezone: tz, runAt: null, nextRunAt: next };
+      } catch (err) {
+        throw new BadRequestException(err instanceof Error ? err.message : 'Invalid cron expression');
+      }
+    }
+
+    if (params.scheduleKind === 'once') {
+      let target: Date;
+      if (params.delaySec !== undefined && params.delaySec !== null) {
+        const delaySec = Math.floor(Number(params.delaySec));
+        if (!Number.isFinite(delaySec) || delaySec < minSec) {
+          throw new BadRequestException(`delaySec must be at least ${minSec}`);
+        }
+        target = new Date(now.getTime() + delaySec * 1000);
+      } else {
+        if (!params.runAt) throw new BadRequestException('runAt or delaySec is required for once schedules');
+        try {
+          target = ScheduleSpecPolicy.parseRunAtInput(params.runAt, tz);
+        } catch (err) {
+          throw new BadRequestException(err instanceof Error ? err.message : 'Invalid runAt');
+        }
+        if (target.getTime() <= now.getTime()) {
+          throw new BadRequestException('runAt must be in the future');
+        }
+      }
+      return { scheduleKind: 'once', intervalSec: 0, cronExpr: null, timezone: tz, runAt: target, nextRunAt: target };
+    }
+
+    const sec = Math.floor(Number(params.intervalSec));
+    if (!Number.isFinite(sec) || sec < minSec) {
+      throw new BadRequestException(`intervalSec must be at least ${minSec}`);
+    }
+    return {
+      scheduleKind: 'interval',
+      intervalSec: sec,
+      cronExpr: null,
+      timezone: tz,
+      runAt: null,
+      nextRunAt: new Date(now.getTime() + sec * 1000),
+    };
+  }
+
+  private async emitScheduleEvent(type: 'schedule.updated' | 'schedule.deleted', channelId: string, payload: unknown) {
+    const channelRow = await this.prisma.channel.findUnique({ where: { id: channelId } });
+    if (!channelRow) return;
+    await this.broadcast.broadcastChannel({ type, payload }, channelRow);
   }
 
   async createSchedule(input: CreateAgentScheduleInput) {
     const prompt = input.prompt?.trim();
     if (!prompt) throw new BadRequestException('prompt is required');
-    const minSec = this.config.scheduleMinIntervalSec;
-    const intervalSec = Math.floor(Number(input.intervalSec));
-    if (!Number.isFinite(intervalSec) || intervalSec < minSec) {
-      throw new BadRequestException(`intervalSec must be at least ${minSec}`);
+    const hasInterval = input.intervalSec !== undefined && input.intervalSec !== null;
+    const hasCron = typeof input.cronExpr === 'string' && input.cronExpr.trim().length > 0;
+    const hasRunAt = input.runAt !== undefined && input.runAt !== null && String(input.runAt).trim().length > 0;
+    const hasDelay = input.delaySec !== undefined && input.delaySec !== null;
+    const hasOnce = hasRunAt || hasDelay;
+    const modeCount = Number(hasInterval) + Number(hasCron) + Number(hasOnce);
+    if (modeCount > 1) {
+      throw new BadRequestException('Specify only one schedule mode: intervalSec, cronExpr, or runAt/delaySec');
     }
+    if (hasRunAt && hasDelay) {
+      throw new BadRequestException('Specify either runAt or delaySec, not both');
+    }
+
+    const explicitKind = input.scheduleKind ?? input.kind;
+    const inferredKind: ScheduleKind = explicitKind
+      ?? (hasCron ? 'cron' : hasOnce ? 'once' : 'interval');
+    if (inferredKind !== 'interval' && inferredKind !== 'cron' && inferredKind !== 'once') {
+      throw new BadRequestException('scheduleKind must be interval, cron, or once');
+    }
+    const expiresAt = parseOptionalDate(input.expiresAt, 'expiresAt') ?? null;
+    const timing = this.resolveScheduleTiming({
+      scheduleKind: inferredKind,
+      intervalSec: input.intervalSec,
+      cronExpr: input.cronExpr,
+      timezone: input.timezone ?? input.timeZone,
+      runAt: input.runAt,
+      delaySec: input.delaySec,
+    });
     if (input.maxRuns !== undefined && input.maxRuns !== null && (!Number.isInteger(input.maxRuns) || input.maxRuns < 1)) {
       throw new BadRequestException('maxRuns must be a positive integer');
+    }
+    if (timing.scheduleKind === 'once' && input.maxRuns !== undefined && input.maxRuns !== null && input.maxRuns > 1) {
+      throw new BadRequestException('One-shot schedules cannot have maxRuns > 1');
     }
 
     const channelRow = await this.prisma.channel.findUnique({ where: { id: input.channelId } });
@@ -96,15 +262,29 @@ export class AgentSchedulesService {
         threadId: input.threadId || null,
         botId: input.botId,
         createdByUserId: input.createdByUserId ?? null,
+        title: input.title?.trim() || null,
         prompt,
-        intervalSec,
+        scheduleKind: timing.scheduleKind,
+        intervalSec: timing.intervalSec,
+        cronExpr: timing.cronExpr,
+        timezone: timing.timezone,
+        runAt: timing.runAt,
+        expiresAt,
         silent: Boolean(input.silent),
         enabled: true,
-        nextRunAt: new Date(Date.now() + intervalSec * 1000),
-        maxRuns: input.maxRuns ?? null,
+        nextRunAt: timing.nextRunAt,
+        maxRuns: timing.scheduleKind === 'once' ? 1 : (input.maxRuns ?? null),
       },
     });
-    return this.formatSchedule(created);
+    const formatted = this.formatSchedule(created);
+    await this.emitScheduleEvent('schedule.updated', channelRow.id, { schedule: formatted });
+    return formatted;
+  }
+
+  async getScheduleById(id: string) {
+    const row = await this.prisma.agentSchedule.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException('Schedule not found');
+    return row;
   }
 
   async listSchedules(channelId: string, botId?: string) {
@@ -115,51 +295,120 @@ export class AgentSchedulesService {
     return rows.map((row) => this.formatSchedule(row));
   }
 
+  async listAgentSchedules(botId: string, organizationId?: string | null) {
+    const rows = await this.prisma.agentSchedule.findMany({
+      where: {
+        botId,
+        ...(organizationId ? { organizationId } : {}),
+      },
+      orderBy: [{ enabled: 'desc' }, { createdAt: 'desc' }],
+    });
+    return rows.map((row) => this.formatSchedule(row));
+  }
+
+  async listScheduleRuns(scheduleId: string, limit = 20) {
+    const rows = await this.prisma.agentScheduleRun.findMany({
+      where: { scheduleId },
+      orderBy: { startedAt: 'desc' },
+      take: Math.min(Math.max(limit, 1), 100),
+    });
+    return rows.map((row) => this.formatRun(row));
+  }
+
   async updateSchedule(id: string, channelId: string, patch: UpdateAgentScheduleInput, botId?: string) {
     const existing = await this.prisma.agentSchedule.findFirst({ where: { id, channelId, ...(botId ? { botId } : {}) } });
     if (!existing) throw new NotFoundException('Schedule not found');
 
     const updates: Prisma.AgentScheduleUpdateInput = { updatedAt: new Date() };
-    let nextIntervalSec = existing.intervalSec;
+    if (patch.title !== undefined) updates.title = patch.title?.trim() || null;
     if (patch.prompt !== undefined) {
       const trimmed = patch.prompt.trim();
       if (!trimmed) throw new BadRequestException('prompt cannot be empty');
       updates.prompt = trimmed;
     }
-    if (patch.intervalSec !== undefined) {
-      const minSec = this.config.scheduleMinIntervalSec;
-      const nextSec = Math.floor(Number(patch.intervalSec));
-      if (!Number.isFinite(nextSec) || nextSec < minSec) {
-        throw new BadRequestException(`intervalSec must be at least ${minSec}`);
-      }
-      nextIntervalSec = nextSec;
-      updates.intervalSec = nextSec;
-      if (patch.enabled ?? existing.enabled) updates.nextRunAt = new Date(Date.now() + nextSec * 1000);
-    }
+    const expiresAt = parseOptionalDate(patch.expiresAt, 'expiresAt');
+    if (expiresAt !== undefined) updates.expiresAt = expiresAt;
     if (patch.silent !== undefined) updates.silent = Boolean(patch.silent);
     if (patch.maxRuns !== undefined) updates.maxRuns = patch.maxRuns;
+
+    const explicitKind = patch.scheduleKind ?? patch.kind;
+    const patchTz = patch.timezone ?? patch.timeZone;
+    const timingChanged =
+      explicitKind !== undefined ||
+      patch.intervalSec !== undefined ||
+      patch.cronExpr !== undefined ||
+      patchTz !== undefined ||
+      patch.runAt !== undefined ||
+      patch.delaySec !== undefined;
+    const inferredPatchKind: ScheduleKind | undefined = explicitKind
+      ?? (patch.cronExpr !== undefined && patch.cronExpr !== null && patch.cronExpr.trim()
+        ? 'cron'
+        : patch.runAt !== undefined || patch.delaySec !== undefined
+          ? 'once'
+          : patch.intervalSec !== undefined
+            ? 'interval'
+            : undefined);
+    const nextKind = (inferredPatchKind ?? existing.scheduleKind ?? 'interval') as ScheduleKind;
+    const nextEnabled = patch.enabled ?? existing.enabled;
+
+    if (timingChanged || patch.enabled === true) {
+      const targetRunAt = patch.runAt !== undefined
+        ? patch.runAt
+        : nextKind === 'once'
+          ? (existing.runAt ?? existing.nextRunAt)
+          : null;
+      const timing = this.resolveScheduleTiming({
+        scheduleKind: nextKind,
+        intervalSec: patch.intervalSec !== undefined ? patch.intervalSec : existing.intervalSec,
+        cronExpr: patch.cronExpr !== undefined ? patch.cronExpr : existing.cronExpr,
+        timezone: patchTz ?? existing.timezone,
+        runAt: targetRunAt,
+        delaySec: patch.delaySec,
+      });
+      updates.scheduleKind = timing.scheduleKind;
+      updates.intervalSec = timing.intervalSec;
+      updates.cronExpr = timing.cronExpr;
+      updates.timezone = timing.timezone;
+      updates.runAt = timing.runAt;
+      if (timing.scheduleKind === 'once') {
+        updates.maxRuns = 1;
+      }
+      if (nextEnabled) updates.nextRunAt = timing.nextRunAt;
+    }
+
     if (patch.enabled !== undefined) {
       updates.enabled = Boolean(patch.enabled);
       if (patch.enabled) {
         updates.consecutiveFailures = 0;
-        updates.nextRunAt = new Date(Date.now() + nextIntervalSec * 1000);
+      } else {
+        updates.nextRunAt = null;
       }
     }
 
     const updated = await this.prisma.agentSchedule.update({ where: { id: existing.id }, data: updates });
-    return this.formatSchedule(updated);
+    const formatted = this.formatSchedule(updated);
+    await this.emitScheduleEvent('schedule.updated', existing.channelId, { schedule: formatted });
+    return formatted;
   }
 
   async deleteSchedule(id: string, channelId: string, botId?: string) {
-    const deleted = await this.prisma.agentSchedule.deleteMany({ where: { id, channelId, ...(botId ? { botId } : {}) } });
-    if (deleted.count === 0) throw new NotFoundException('Schedule not found');
+    const existing = await this.prisma.agentSchedule.findFirst({ where: { id, channelId, ...(botId ? { botId } : {}) } });
+    if (!existing) throw new NotFoundException('Schedule not found');
+    await this.prisma.agentSchedule.delete({ where: { id: existing.id } });
+    await this.emitScheduleEvent('schedule.deleted', channelId, {
+      scheduleId: id,
+      channelId,
+      botId: existing.botId,
+    });
     return { ok: true, id };
   }
 
   async triggerNow(id: string, channelId: string, botId?: string) {
     const row = await this.prisma.agentSchedule.findFirst({ where: { id, channelId, ...(botId ? { botId } : {}) } });
     if (!row) throw new NotFoundException('Schedule not found');
-    const result = await this.runSchedule(row, false);
+    const result = await this.runner.runSchedule(row, false, (updated) =>
+      this.emitScheduleEvent('schedule.updated', updated.channelId, { schedule: this.formatSchedule(updated) }),
+    );
     return { ok: true, ...result };
   }
 
@@ -169,260 +418,13 @@ export class AgentSchedulesService {
       take: 10,
     });
     for (const schedule of due) {
-      await this.runSchedule(schedule, true).catch((err) => {
-        this.logger.warn(`Scheduled turn ${schedule.id} failed: ${err instanceof Error ? err.message : String(err)}`);
-      });
-    }
-  }
-
-  private async runSchedule(schedule: AgentScheduleRow, claimDue: boolean): Promise<{ status: string; turnId?: string }> {
-    const now = new Date();
-    const nextRunCount = schedule.runCount + 1;
-    const hitMaxRuns = schedule.maxRuns !== null && nextRunCount >= schedule.maxRuns;
-    const nextRunAt = hitMaxRuns ? null : new Date(now.getTime() + schedule.intervalSec * 1000);
-
-    // Overlap guard: skip if the previous scheduled turn is still actively running.
-    if (schedule.lastTurnId && this.turnState.hasActiveTurn(schedule.lastTurnId)) {
-      if (claimDue) {
-        await this.prisma.agentSchedule.update({
-          where: { id: schedule.id },
-          data: {
-            lastRunStatus: 'skipped',
-            nextRunAt: new Date(now.getTime() + schedule.intervalSec * 1000),
-            updatedAt: now,
-          },
+      await this.runner
+        .runSchedule(schedule, true, (updated) =>
+          this.emitScheduleEvent('schedule.updated', updated.channelId, { schedule: this.formatSchedule(updated) }),
+        )
+        .catch((err) => {
+          this.logger.warn(`Scheduled turn ${schedule.id} failed: ${err instanceof Error ? err.message : String(err)}`);
         });
-      }
-      return { status: 'skipped' };
     }
-
-    // Atomically claim the due slot so concurrent ticks never double-fire.
-    if (claimDue) {
-      const claimed = await this.prisma.agentSchedule.updateMany({
-        where: {
-          id: schedule.id,
-          enabled: true,
-          nextRunAt: { lte: now },
-        },
-        data: {
-          lastRunAt: now,
-          lastRunStatus: 'running',
-          runCount: nextRunCount,
-          enabled: hitMaxRuns ? false : schedule.enabled,
-          nextRunAt,
-          updatedAt: now,
-        },
-      });
-      if (claimed.count === 0) return { status: 'skipped' };
-    } else {
-      await this.prisma.agentSchedule.update({
-        where: { id: schedule.id },
-        data: {
-          lastRunAt: now,
-          lastRunStatus: 'running',
-          runCount: nextRunCount,
-          enabled: hitMaxRuns ? false : schedule.enabled,
-          ...(hitMaxRuns ? { nextRunAt: null } : {}),
-          updatedAt: now,
-        },
-      });
-    }
-
-    const channelRow = await this.prisma.channel.findUnique({
-      where: { id: schedule.channelId },
-    });
-    if (!channelRow || channelRow.archived) {
-      await this.prisma.agentSchedule.update({
-        where: { id: schedule.id },
-        data: { enabled: false, lastRunStatus: 'skipped', updatedAt: new Date() },
-      });
-      return { status: 'skipped' };
-    }
-
-    const knownAgents = await this.dispatcher.listAgents();
-    const agent = knownAgents.find((a) => a.id === schedule.botId);
-    if (!agent || !agent.online) {
-      await this.prisma.agentSchedule.update({
-        where: { id: schedule.id },
-        data: { lastRunStatus: 'skipped', updatedAt: new Date() },
-      });
-      return { status: 'skipped' };
-    }
-
-    // Load recent conversation history for progress context
-    const recentRows = await this.prisma.message.findMany({
-      where: {
-        channelId: channelRow.id,
-        threadId: schedule.threadId ?? null,
-        deletedAt: null,
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 10,
-    });
-
-    const history: BuzzTurnContext['messages'] = recentRows
-      .reverse()
-      .filter((r) => (r.card as { status?: string } | null)?.status !== 'running' && r.content.trim().length > 0)
-      .map((r) => ({
-        sender: r.senderAgentId || r.senderUserId || 'User',
-        role: r.senderAgentId ? ('agent' as const) : ('human' as const),
-        content: r.content,
-      }));
-
-    const turnStartedAt = Date.now();
-    const triggerMessageId = randomUUID();
-    const replyThreadId = schedule.threadId ?? null;
-    const channelReplyMode = (channelRow.replyMode === 'channel' || channelRow.replyMode === 'thread' || channelRow.replyMode === 'auto')
-      ? channelRow.replyMode
-      : this.config.defaultReplyMode;
-    const baseOutboundUrl = this.config.publicUrl;
-    const prompt = `[定时任务 #${nextRunCount} · 每 ${schedule.intervalSec}s]\n${schedule.prompt}`;
-    const useAsyncPush = Boolean(agent.capabilities?.includes('async_push')) || this.config.asyncPushEnabled;
-
-    let turnId: string;
-    let workingTurn: (AsyncAgentTurnContext & { turnId: string; channelId: string }) | undefined;
-
-    if (useAsyncPush) {
-      turnId = randomUUID();
-      const context: AsyncAgentTurnContext = {
-        threadId: replyThreadId,
-        triggerMessageId,
-        agentRequestId: null,
-        botId: agent.id,
-        botName: agent.name,
-        startedAt: turnStartedAt,
-        phase: 'connecting',
-        initialAdapterMeta: { scheduleId: schedule.id, scheduleRun: nextRunCount },
-        nextHop: 0,
-      };
-      await this.prisma.asyncAgentTurn.create({
-        data: {
-          id: turnId,
-          channelId: channelRow.id,
-          context: context as unknown as Prisma.InputJsonValue,
-        },
-      });
-      workingTurn = { ...context, turnId, channelId: channelRow.id };
-      this.turnState.setActiveTurn(turnId, workingTurn);
-      if (!schedule.silent) {
-        await this.broadcast.broadcastChannel(
-          { type: 'agent.working', payload: this.turnState.toPublicWorkingTurn(workingTurn) },
-          channelRow,
-        );
-      }
-    } else {
-      const placeholder = await this.prisma.message.create({
-        data: {
-          channelId: channelRow.id,
-          threadId: replyThreadId,
-          senderAgentId: agent.id,
-          content: '',
-          adapterMeta: { scheduleId: schedule.id, scheduleRun: nextRunCount } as unknown as Prisma.InputJsonValue,
-          card: {
-            title: agent.name,
-            status: 'running',
-            phase: 'connecting',
-            triggerMessageId,
-            startedAt: turnStartedAt,
-          } as unknown as Prisma.InputJsonValue,
-        },
-      });
-      turnId = placeholder.id;
-      if (!schedule.silent) {
-        await this.broadcast.broadcastChannel(
-          {
-            type: 'message.created',
-            payload: this.messageMapper.formatMessageRow(placeholder as unknown as MessageRow),
-          },
-          channelRow,
-        );
-      }
-    }
-
-    await this.prisma.agentSchedule.update({
-      where: { id: schedule.id },
-      data: { lastTurnId: turnId, updatedAt: new Date() },
-    });
-
-    const dispatched = await this.dispatcher.dispatchTurn({
-      agent,
-      turnId,
-      channel: {
-        id: channelRow.id,
-        name: channelRow.soloTitle || channelRow.name || channelRow.id,
-        kind: channelRow.kind || 'channel',
-        topic: channelRow.topic || '',
-        replyMode: channelReplyMode,
-      },
-      ...(replyThreadId ? { threadId: replyThreadId } : {}),
-      replyThreadId,
-      triggerMessage: {
-        id: triggerMessageId,
-        senderId: schedule.createdByUserId || 'system:schedule',
-        senderName: 'Schedule',
-        content: prompt,
-        attachments: [],
-      },
-      promptWithAttachments: prompt,
-      history,
-      outboundApi: {
-        endpoint: `${baseOutboundUrl}/api/bot/messages`,
-        progressEndpoint: `${baseOutboundUrl}/api/bot/messages/${turnId}/progress`,
-        cliScriptPath: this.config.buzzSendCliPath,
-        botId: agent.id,
-        channelId: channelRow.id,
-        ...(replyThreadId ? { threadId: replyThreadId } : {}),
-        placeholderMessageId: turnId,
-        ...(useAsyncPush ? { asyncPush: true } : {}),
-      },
-      turnStartedAt,
-    });
-
-    if (!dispatched.ok) {
-      const failures = schedule.consecutiveFailures + 1;
-      const shouldDisable = failures >= CONSECUTIVE_FAILURE_LIMIT;
-      await this.prisma.agentSchedule.update({
-        where: { id: schedule.id },
-        data: {
-          lastRunStatus: 'failed',
-          consecutiveFailures: failures,
-          ...(shouldDisable ? { enabled: false, nextRunAt: null } : {}),
-          updatedAt: new Date(),
-        },
-      });
-
-      if (workingTurn) {
-        await this.turnSettlement.completeActiveWorkingTurn(workingTurn, {
-          content: schedule.silent ? '' : (dispatched.error || 'Scheduled turn dispatch failed'),
-          status: schedule.silent ? 'completed' : 'dispatch_failed',
-        });
-      } else {
-        await this.prisma.message.updateMany({
-          where: {
-            id: turnId,
-            card: { path: ['status'], equals: 'running' },
-          },
-          data: {
-            content: dispatched.error || 'Scheduled turn dispatch failed',
-            card: {
-              title: agent.name,
-              status: 'dispatch_failed',
-              triggerMessageId,
-              startedAt: turnStartedAt,
-              finishedAt: Date.now(),
-              summary: dispatched.error || 'Scheduled turn dispatch failed',
-            } as unknown as Prisma.InputJsonValue,
-          },
-        });
-      }
-      return { status: 'failed', turnId };
-    }
-
-    await this.prisma.agentSchedule.update({
-      where: { id: schedule.id },
-      data: { lastRunStatus: 'completed', consecutiveFailures: 0, updatedAt: new Date() },
-    });
-
-    return { status: 'dispatched', turnId };
   }
 }

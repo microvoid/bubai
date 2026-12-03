@@ -2,20 +2,20 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { AUTH_DDL, authSchema, createAuth } from '../../packages/auth/src';
-import { channels, eq, messages, openChatDatabase } from '../../packages/db/src';
+import { AUTH_DDL, createAuth } from '../../packages/auth/src';
+import { openChatDatabase } from '../../packages/db/src';
 import { resolveServerCommand } from '../helpers/spawn-server';
 
 const secret = 'isolated-visible-receipts-test-secret';
 const SERVER_CMD = resolveServerCommand();
 
 async function seed(directory: string, baseURL: string) {
-  const { db, close } = await openChatDatabase({
+  const { prisma, close } = await openChatDatabase({
     dataDir: join(directory, '.data/pglite'), databaseUrl: '', beforeDdl: AUTH_DDL,
   });
   try {
     let otp = '';
-    const auth = createAuth({ database: db, baseURL, secret, sendVerificationOTP: async message => { otp = message.otp; } });
+    const auth = createAuth({ prisma, baseURL, secret, sendVerificationOTP: async message => { otp = message.otp; } });
     async function signIn(email: string) {
       await auth.api.sendVerificationOTP({ body: { email, type: 'sign-in' } });
       const login = await auth.api.signInEmailOTP({ body: { email, otp }, returnHeaders: true });
@@ -29,28 +29,36 @@ async function seed(directory: string, baseURL: string) {
     const workspace = await auth.api.createOrganization({ headers: reader.headers, body: { name: 'A', slug: 'a' } });
     const other = await auth.api.createOrganization({ headers: peer.headers, body: { name: 'B', slug: 'b' } });
     if (!workspace || !other) throw new Error('Could not seed workspaces');
-    const memberships = await db.insert(authSchema.member).values([peer, revoked].map(user => ({
-      id: crypto.randomUUID(), organizationId: workspace.id, userId: user.id, role: 'member', createdAt: new Date(),
-    }))).returning();
+    const memberships = await prisma.member.createManyAndReturn({
+      data: [peer, revoked].map(user => ({
+        id: crypto.randomUUID(), organizationId: workspace.id, userId: user.id, role: 'member', createdAt: new Date(),
+      })),
+    });
     for (const user of [reader, peer, revoked]) {
       await auth.api.setActiveOrganization({ headers: user.headers, body: { organizationId: workspace.id } });
     }
     // The session still identifies the old workspace after membership is revoked.
-    await db.delete(authSchema.member).where(eq(authSchema.member.id, memberships.find(m => m.userId === revoked.id)!.id));
+    await prisma.member.delete({ where: { id: memberships.find(m => m.userId === revoked.id)!.id } });
 
-    const [room, sibling, foreign, dm] = await db.insert(channels).values([
-      { name: 'chat', organizationId: workspace.id }, { name: 'other-room', organizationId: workspace.id },
-      { name: 'private-to-B', organizationId: other.id },
-      { name: 'peer DM', kind: 'dm', dmKey: 'a:bot|u:' + peer.id, organizationId: workspace.id },
-    ]).returning();
+    const [room, sibling, foreign, dm] = await prisma.channel.createManyAndReturn({
+      data: [
+        { name: 'chat', organizationId: workspace.id }, { name: 'other-room', organizationId: workspace.id },
+        { name: 'private-to-B', organizationId: other.id },
+        { name: 'peer DM', kind: 'dm', dmKey: 'a:bot|u:' + peer.id, organizationId: workspace.id },
+      ],
+    });
     const epoch = Date.now() - 60_000;
-    const rows = await db.insert(messages).values(Array.from({ length: 100 }, (_, i) => ({
-      channelId: room!.id, content: '@all ' + i, createdAt: new Date(epoch + i),
-    }))).returning();
-    const [reply, unrelated] = await db.insert(messages).values([
-      { channelId: room!.id, threadId: rows[0]!.id, content: '@all thread' },
-      { channelId: sibling!.id, content: 'In another channel' },
-    ]).returning();
+    const rows = await prisma.message.createManyAndReturn({
+      data: Array.from({ length: 100 }, (_, i) => ({
+        channelId: room!.id, content: '@all ' + i, createdAt: new Date(epoch + i),
+      })),
+    });
+    const [reply, unrelated] = await prisma.message.createManyAndReturn({
+      data: [
+        { channelId: room!.id, threadId: rows[0]!.id, content: '@all thread' },
+        { channelId: sibling!.id, content: 'In another channel' },
+      ],
+    });
     const receipt = (row: typeof rows[number]) => ({ id: row.id, activityAt: row.createdAt.getTime() });
     return {
       reader, peer, revoked, dm: dm!.id, workspace: workspace.id, room: room!.id, sibling: sibling!.id, foreign: foreign!.id, first: rows[0]!.id,

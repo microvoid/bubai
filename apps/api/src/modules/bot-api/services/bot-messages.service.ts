@@ -7,20 +7,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import {
-  and,
-  channels,
-  desc,
-  eq,
-  isNull,
-  messageReactions,
-  messages,
-  sql,
-  type ChatDb,
-} from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
 import { finalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
 import type { BotAuthResult } from '../../../auth/auth.service.js';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import {
   MessageCreatedEvent,
@@ -38,10 +28,18 @@ import { ChannelAccessPolicy } from '../../channels/policies/channel-access.poli
 import { MessageMapper } from '../../messages/mappers/message.mapper.js';
 import type { BotPostMessageDto, BotReactionDto } from '../dto/bot-api.dto.js';
 
+const MESSAGE_SELECT_COLS = Prisma.sql`
+  id, channel_id AS "channelId", thread_id AS "threadId", reply_to_id AS "replyToId",
+  agent_request_id AS "agentRequestId", sender_user_id AS "senderUserId",
+  sender_agent_id AS "senderAgentId", content, card, attachments,
+  botmux_session_id AS "botmuxSessionId", adapter_meta AS "adapterMeta",
+  created_at AS "createdAt", updated_at AS "updatedAt", deleted_at AS "deletedAt"
+`;
+
 @Injectable()
 export class BotMessagesService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly events: EventEmitter2,
     private readonly broadcast: BroadcastService,
@@ -84,9 +82,9 @@ export class BotMessagesService {
       throw new ForbiddenException('Forbidden: bot key does not match botId');
     }
 
-    const [channelRow] = rawChannelId
-      ? await this.db.select().from(channels).where(eq(channels.id, rawChannelId))
-      : await this.db.select().from(channels).where(eq(channels.name, rawChannelName!));
+    const channelRow = (rawChannelId
+      ? await this.prisma.channel.findUnique({ where: { id: rawChannelId } })
+      : await this.prisma.channel.findFirst({ where: { name: rawChannelName! } })) as ChannelRow | null;
     if (!channelRow) throw new NotFoundException('Channel not found');
     if (channelRow.archived || (channelRow.expiresAt && channelRow.expiresAt.getTime() <= Date.now())) {
       throw new BadRequestException('Channel is archived');
@@ -103,65 +101,63 @@ export class BotMessagesService {
     const requestedMessageId = body.messageId ? body.messageId.trim() : null;
     const requestedSessionId = body.botmuxSessionId ? body.botmuxSessionId.trim() : null;
 
-    const placeholderConditions = [
-      eq(messages.channelId, channelRow.id),
-      eq(messages.senderAgentId, botId),
-      isNull(messages.deletedAt),
-      sql`${messages.card}->>'status' = 'running'`,
-    ];
-    if (requestedMessageId) {
-      placeholderConditions.push(eq(messages.id, requestedMessageId));
-    } else {
-      if (requestedSessionId) {
-        placeholderConditions.push(eq(messages.botmuxSessionId, requestedSessionId));
-      }
-      if (resolvedThreadId) {
-        placeholderConditions.push(eq(messages.threadId, resolvedThreadId));
-      } else {
-        placeholderConditions.push(isNull(messages.threadId));
-      }
-    }
-
-    const [pendingPlaceholder] =
+    const pendingPlaceholder =
       body.standalone === true
-        ? []
-        : await this.db
-            .select()
-            .from(messages)
-            .where(and(...placeholderConditions))
-            .orderBy(desc(messages.createdAt))
-            .limit(1);
+        ? undefined
+        : (
+            await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
+              SELECT ${MESSAGE_SELECT_COLS}
+              FROM messages
+              WHERE channel_id = ${channelRow.id}::uuid
+                AND sender_agent_id = ${botId}
+                AND deleted_at IS NULL
+                AND card->>'status' = 'running'
+                ${
+                  requestedMessageId
+                    ? Prisma.sql`AND id = ${requestedMessageId}::uuid`
+                    : Prisma.sql`
+                        ${requestedSessionId ? Prisma.sql`AND botmux_session_id = ${requestedSessionId}` : Prisma.empty}
+                        ${resolvedThreadId ? Prisma.sql`AND thread_id = ${resolvedThreadId}::uuid` : Prisma.sql`AND thread_id IS NULL`}
+                      `
+                }
+              ORDER BY created_at DESC
+              LIMIT 1
+            `)
+          )[0];
 
     if (pendingPlaceholder) {
       const settledProgress = finalizeProgressSnapshot(pendingPlaceholder.card?.progress, 'completed');
       const finishedAt = Date.now();
       const startedAt = pendingPlaceholder.card?.startedAt ?? pendingPlaceholder.createdAt.getTime();
-      const [settled] = await this.db
-        .update(messages)
-        .set({
-          content: trimmed,
-          attachments: hasFiles ? body.attachments! : pendingPlaceholder.attachments,
-          botmuxSessionId: body.botmuxSessionId || pendingPlaceholder.botmuxSessionId,
-          adapterMeta: this.mentionPolicy.mergeAgentMentionHop(
-            body.adapterMeta,
-            pendingPlaceholder.adapterMeta,
-          ),
-          updatedAt: new Date(),
-          card: {
-            title: pendingPlaceholder.card?.title || matchedAgent?.name || botId,
-            status: 'completed',
-            ...(pendingPlaceholder.card?.parallel ? { parallel: true } : {}),
-            ...(pendingPlaceholder.card?.triggerMessageId
-              ? { triggerMessageId: pendingPlaceholder.card.triggerMessageId }
-              : {}),
-            startedAt,
-            finishedAt,
-            summary: 'Agent turn completed (outbound reply)',
-            ...(settledProgress ? { progress: settledProgress } : {}),
-          },
-        })
-        .where(and(eq(messages.id, pendingPlaceholder.id), sql`${messages.card}->>'status' = 'running'`))
-        .returning();
+      const nextAttachments = hasFiles ? body.attachments! : pendingPlaceholder.attachments;
+      const nextAdapterMeta = this.mentionPolicy.mergeAgentMentionHop(
+        body.adapterMeta,
+        pendingPlaceholder.adapterMeta,
+      );
+      const nextCard = {
+        title: pendingPlaceholder.card?.title || matchedAgent?.name || botId,
+        status: 'completed',
+        ...(pendingPlaceholder.card?.parallel ? { parallel: true } : {}),
+        ...(pendingPlaceholder.card?.triggerMessageId
+          ? { triggerMessageId: pendingPlaceholder.card.triggerMessageId }
+          : {}),
+        startedAt,
+        finishedAt,
+        summary: 'Agent turn completed (outbound reply)',
+        ...(settledProgress ? { progress: settledProgress } : {}),
+      };
+      const [settled] = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
+        UPDATE messages
+        SET
+          content = ${trimmed},
+          attachments = ${nextAttachments ? JSON.stringify(nextAttachments) : null}::jsonb,
+          botmux_session_id = ${body.botmuxSessionId || pendingPlaceholder.botmuxSessionId},
+          adapter_meta = ${nextAdapterMeta ? JSON.stringify(nextAdapterMeta) : null}::jsonb,
+          updated_at = ${new Date()},
+          card = ${JSON.stringify(nextCard)}::jsonb
+        WHERE id = ${pendingPlaceholder.id}::uuid AND card->>'status' = 'running'
+        RETURNING ${MESSAGE_SELECT_COLS}
+      `);
 
       if (settled) {
         const reactions = (await this.messageMapper.getReactionsForMessages([settled.id])).get(settled.id) || [];
@@ -181,34 +177,34 @@ export class BotMessagesService {
 
     let standaloneAdapterMeta = body.adapterMeta ?? null;
     if (this.mentionPolicy.getAgentMentionHop(standaloneAdapterMeta) === 0) {
-      const [activeTurn] = await this.db
-        .select({ adapterMeta: messages.adapterMeta })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.channelId, channelRow.id),
-            eq(messages.senderAgentId, botId),
-            isNull(messages.deletedAt),
-            sql`${messages.card}->>'status' = 'running'`,
-          ),
-        )
-        .orderBy(desc(messages.createdAt))
-        .limit(1);
-      const [latestInScope] = await this.db
-        .select({ senderAgentId: messages.senderAgentId, adapterMeta: messages.adapterMeta })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.channelId, channelRow.id),
-            resolvedThreadId ? eq(messages.threadId, resolvedThreadId) : isNull(messages.threadId),
-            isNull(messages.deletedAt),
-          ),
-        )
-        .orderBy(desc(messages.createdAt))
-        .limit(1);
+      const [activeTurn] = await this.prisma.$queryRaw<
+        Array<{ adapterMeta: Record<string, unknown> | null }>
+      >(Prisma.sql`
+        SELECT adapter_meta AS "adapterMeta"
+        FROM messages
+        WHERE channel_id = ${channelRow.id}::uuid
+          AND sender_agent_id = ${botId}
+          AND deleted_at IS NULL
+          AND card->>'status' = 'running'
+        ORDER BY created_at DESC
+        LIMIT 1
+      `);
+      const latestInScope = await this.prisma.message.findFirst({
+        where: {
+          channelId: channelRow.id,
+          threadId: resolvedThreadId ?? null,
+          deletedAt: null,
+        },
+        select: { senderAgentId: true, adapterMeta: true },
+        orderBy: { createdAt: 'desc' },
+      });
       const inheritedHop = Math.max(
         this.mentionPolicy.getAgentMentionHop(activeTurn?.adapterMeta),
-        latestInScope?.senderAgentId ? this.mentionPolicy.getAgentMentionHop(latestInScope.adapterMeta) : 0,
+        latestInScope?.senderAgentId
+          ? this.mentionPolicy.getAgentMentionHop(
+              latestInScope.adapterMeta as Record<string, unknown> | null,
+            )
+          : 0,
       );
       if (inheritedHop > 0) {
         standaloneAdapterMeta = this.mentionPolicy.mergeAgentMentionHop(
@@ -219,19 +215,18 @@ export class BotMessagesService {
       }
     }
 
-    const [saved] = await this.db
-      .insert(messages)
-      .values({
+    const saved = (await this.prisma.message.create({
+      data: {
         channelId: channelRow.id,
         threadId: resolvedThreadId,
         replyToId: resolvedReplyToId,
         senderAgentId: botId,
         content: trimmed,
-        attachments: hasFiles ? body.attachments! : null,
+        attachments: (hasFiles ? body.attachments! : Prisma.DbNull) as unknown as Prisma.InputJsonValue,
         botmuxSessionId: body.botmuxSessionId || null,
-        adapterMeta: standaloneAdapterMeta,
-      })
-      .returning();
+        adapterMeta: (standaloneAdapterMeta ?? Prisma.DbNull) as unknown as Prisma.InputJsonValue,
+      },
+    })) as unknown as MessageRow;
 
     const dto = this.messageMapper.formatMessageRow(saved);
     await this.broadcast.broadcastChannel({ type: 'message.created', payload: dto }, channelRow);
@@ -271,14 +266,12 @@ export class BotMessagesService {
       botId = matchedAgent?.id || rawBotRef;
     }
 
-    const [found] = await this.db
-      .select({ id: messages.id, ch: channels })
-      .from(messages)
-      .innerJoin(channels, eq(channels.id, messages.channelId))
-      .where(and(eq(messages.id, trimmedId), isNull(messages.deletedAt)))
-      .limit(1);
+    const found = await this.prisma.message.findFirst({
+      where: { id: trimmedId, deletedAt: null },
+      select: { id: true, channel: true },
+    });
     if (!found) throw new NotFoundException('Message not found');
-    const { ch } = found;
+    const ch = found.channel as unknown as ChannelRow;
     if (
       (botAuth.method === 'bot-key' || ch.visibility === 'private') &&
       !(await this.channelAccess.isBotChannelMember(ch.id, botId))
@@ -287,31 +280,25 @@ export class BotMessagesService {
     }
 
     if (action === 'add') {
-      await this.db
-        .insert(messageReactions)
-        .values({ messageId: trimmedId, userId: botId, emoji })
-        .onConflictDoNothing();
+      await this.prisma.messageReaction.createMany({
+        data: [{ messageId: trimmedId, userId: botId, emoji }],
+        skipDuplicates: true,
+      });
     } else if (action === 'remove') {
-      await this.db
-        .delete(messageReactions)
-        .where(
-          and(
-            eq(messageReactions.messageId, trimmedId),
-            eq(messageReactions.userId, botId),
-            eq(messageReactions.emoji, emoji),
-          ),
-        );
+      await this.prisma.messageReaction.deleteMany({
+        where: { messageId: trimmedId, userId: botId, emoji },
+      });
     } else {
-      await this.db.execute(sql`
+      await this.prisma.$executeRaw(Prisma.sql`
         WITH deleted AS (
-          DELETE FROM ${messageReactions}
-          WHERE ${messageReactions.messageId} = ${trimmedId}
-            AND ${messageReactions.userId} = ${botId}
-            AND ${messageReactions.emoji} = ${emoji}
-          RETURNING ${messageReactions.emoji}
+          DELETE FROM message_reactions
+          WHERE message_id = ${trimmedId}::uuid
+            AND user_id = ${botId}
+            AND emoji = ${emoji}
+          RETURNING emoji
         )
-        INSERT INTO ${messageReactions} (message_id, user_id, emoji)
-        SELECT ${trimmedId}, ${botId}, ${emoji}
+        INSERT INTO message_reactions (message_id, user_id, emoji)
+        SELECT ${trimmedId}::uuid, ${botId}, ${emoji}
         WHERE NOT EXISTS (SELECT 1 FROM deleted)
         ON CONFLICT DO NOTHING
       `);
@@ -331,7 +318,7 @@ export class BotMessagesService {
     query: { botId?: string; threadId?: string; limit?: string },
   ) {
     const requestedBotId = query.botId?.trim() || botAuth.botUserId;
-    const [channel] = await this.db.select().from(channels).where(eq(channels.id, channelId)).limit(1);
+    const channel = await this.prisma.channel.findUnique({ where: { id: channelId } });
     if (!channel) throw new NotFoundException('Channel not found');
     const botId = botAuth.method === 'bot-key' ? botAuth.botUserId : requestedBotId;
     if (
@@ -345,18 +332,15 @@ export class BotMessagesService {
     }
     const threadId = query.threadId?.trim() || null;
     const limit = Math.min(Math.max(Number(query.limit || 30), 1), 100);
-    const conditions = [eq(messages.channelId, channelId), isNull(messages.deletedAt)];
-    if (threadId) {
-      conditions.push(eq(messages.threadId, threadId));
-    } else {
-      conditions.push(isNull(messages.threadId));
-    }
-    const rows = await this.db
-      .select()
-      .from(messages)
-      .where(and(...conditions))
-      .orderBy(desc(messages.createdAt))
-      .limit(limit);
+    const rows = (await this.prisma.message.findMany({
+      where: {
+        channelId,
+        deletedAt: null,
+        threadId: threadId ?? null,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    })) as unknown as MessageRow[];
     return {
       channelId,
       threadId,

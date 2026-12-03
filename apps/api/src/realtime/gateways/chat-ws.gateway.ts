@@ -1,9 +1,9 @@
 import type { IncomingMessage } from 'node:http';
 import { Inject, Injectable } from '@nestjs/common';
-import { channels, eq, type ChatDb, type MessageAttachment } from '@buzz-botmux/db';
+import type { ChatPrismaClient, MessageAttachment } from '@buzz-botmux/db';
 import { WebSocket } from 'ws';
 import { AuthService } from '../../auth/auth.service.js';
-import { DRIZZLE_DB } from '../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import type { ChannelRow, StructuredMentionPayload } from '../../common/events/domain-events.js';
 import { BroadcastService } from '../broadcast.service.js';
 import type { ChatWsData, GatewaySocket } from '../interfaces/gateway-socket.interface.js';
@@ -32,7 +32,7 @@ export class ChatWsGateway {
   private ingress: ChatWsMessageIngress | null = null;
 
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly authService: AuthService,
     private readonly broadcast: BroadcastService,
   ) {}
@@ -98,7 +98,9 @@ export class ChatWsGateway {
         const { channelId, userId: payloadUserId } = event.payload || {};
         const userId = ws.data.authenticated ? ws.data.userId : payloadUserId;
         if (channelId && userId && this.ingress) {
-          const [channel] = await this.db.select().from(channels).where(eq(channels.id, channelId));
+          const channel = (await this.prisma.channel.findUnique({
+            where: { id: channelId },
+          })) as ChannelRow | null;
           if (
             channel &&
             this.ingress.channelBelongsToOrg(channel, ws.data.organizationId) &&

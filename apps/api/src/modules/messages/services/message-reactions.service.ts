@@ -6,18 +6,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import {
-  and,
-  channels,
-  eq,
-  isNull,
-  messageReactions,
-  messages,
-  sql,
-  type ChatDb,
-} from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
-import { ReactionUpdatedEvent } from '../../../common/events/domain-events.js';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
+import { ReactionUpdatedEvent, type ChannelRow } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 import { MessageMapper } from '../mappers/message.mapper.js';
@@ -25,7 +16,7 @@ import { MessageMapper } from '../mappers/message.mapper.js';
 @Injectable()
 export class MessageReactionsService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly channelAccess: ChannelAccessPolicy,
     private readonly messageMapper: MessageMapper,
     private readonly events: EventEmitter2,
@@ -40,13 +31,12 @@ export class MessageReactionsService {
     const emoji = rawEmoji?.trim();
     if (!emoji) throw new BadRequestException('Emoji required');
 
-    const [found] = await this.db
-      .select({ id: messages.id, ch: channels })
-      .from(messages)
-      .innerJoin(channels, eq(channels.id, messages.channelId))
-      .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)));
+    const found = await this.prisma.message.findFirst({
+      where: { id: messageId, deletedAt: null },
+      select: { id: true, channel: true },
+    });
     if (!found) throw new NotFoundException('Message not found');
-    const { ch } = found;
+    const ch = found.channel as unknown as ChannelRow;
     if (
       !(await this.channelAccess.canReadChannel(ch, userId)) ||
       !this.channelAccess.channelBelongsToOrg(ch, orgId)
@@ -54,16 +44,16 @@ export class MessageReactionsService {
       throw new ForbiddenException('Forbidden');
     }
 
-    await this.db.execute(sql`
+    await this.prisma.$executeRaw(Prisma.sql`
       WITH deleted AS (
-        DELETE FROM ${messageReactions}
-        WHERE ${messageReactions.messageId} = ${messageId}
-          AND ${messageReactions.userId} = ${userId}
-          AND ${messageReactions.emoji} = ${emoji}
-        RETURNING ${messageReactions.emoji}
+        DELETE FROM message_reactions
+        WHERE message_id = ${messageId}::uuid
+          AND user_id = ${userId}
+          AND emoji = ${emoji}
+        RETURNING emoji
       )
-      INSERT INTO ${messageReactions} (message_id, user_id, emoji)
-      SELECT ${messageId}, ${userId}, ${emoji}
+      INSERT INTO message_reactions (message_id, user_id, emoji)
+      SELECT ${messageId}::uuid, ${userId}, ${emoji}
       WHERE NOT EXISTS (SELECT 1 FROM deleted)
       ON CONFLICT DO NOTHING
     `);

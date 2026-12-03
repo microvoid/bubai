@@ -1,14 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import {
-  agentProfiles,
-  channelMembers,
-  eq,
-  inArray,
-  messageReactions,
-  type ChatDb,
-} from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import type { AcceptUserPolicy, ChatPrismaClient, TriggerMode } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { ReactionUpdatedEvent, type ChannelRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
@@ -21,7 +14,7 @@ export class SmartGateService {
   private readonly logger = new Logger(SmartGateService.name);
 
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly messageMapper: MessageMapper,
     private readonly events: EventEmitter2,
@@ -35,31 +28,46 @@ export class SmartGateService {
     senderAgentId?: string;
     senderUserId?: string | null;
   }) {
-    const channelMemberRows = await this.db
-      .select()
-      .from(channelMembers)
-      .where(eq(channelMembers.channelId, params.channelId));
+    const channelMemberRows = await this.prisma.channelMember.findMany({
+      where: { channelId: params.channelId },
+    });
     const memberByAgentId = new Map(
       channelMemberRows
         .filter((m): m is typeof m & { agentId: string } => Boolean(m.agentId))
-        .map((m) => [m.agentId, m]),
+        .map((m) => [
+          m.agentId,
+          {
+            ...m,
+            triggerMode: (m.triggerMode as TriggerMode | null) ?? null,
+            acceptUsers: (m.acceptUsers as AcceptUserPolicy | null) ?? null,
+          },
+        ]),
     );
     const channelAgentIds = new Set(memberByAgentId.keys());
     const knownAgentIds = params.knownAgents.map((a) => a.id);
     const profileRows = knownAgentIds.length
-      ? await this.db
-          .select({
-            agentId: agentProfiles.agentId,
-            ownerUserId: agentProfiles.ownerUserId,
-            description: agentProfiles.description,
-            defaultTriggerMode: agentProfiles.defaultTriggerMode,
-            defaultSmartGuide: agentProfiles.defaultSmartGuide,
-            defaultAcceptUsers: agentProfiles.defaultAcceptUsers,
-          })
-          .from(agentProfiles)
-          .where(inArray(agentProfiles.agentId, knownAgentIds))
+      ? await this.prisma.agentProfile.findMany({
+          where: { agentId: { in: knownAgentIds } },
+          select: {
+            agentId: true,
+            ownerUserId: true,
+            description: true,
+            defaultTriggerMode: true,
+            defaultSmartGuide: true,
+            defaultAcceptUsers: true,
+          },
+        })
       : [];
-    const profileByAgentId = new Map(profileRows.map((p) => [p.agentId, p]));
+    const profileByAgentId = new Map(
+      profileRows.map((p) => [
+        p.agentId,
+        {
+          ...p,
+          defaultTriggerMode: (p.defaultTriggerMode as TriggerMode) ?? 'mention',
+          defaultAcceptUsers: (p.defaultAcceptUsers as AcceptUserPolicy | null) ?? null,
+        },
+      ]),
+    );
     const { policyByAgentId, acceptedAgentIds, autoReplyBotIds } = ReplyPolicy.buildChannelPolicies({
       channelKind: params.channelKind,
       requiresMembership: params.requiresMembership,
@@ -107,10 +115,10 @@ export class SmartGateService {
       let mutated = false;
       for (const item of smartResult.reactions) {
         if (!item.emoji) continue;
-        await this.db
-          .insert(messageReactions)
-          .values({ messageId: params.messageId, userId: item.agentId, emoji: item.emoji })
-          .onConflictDoNothing();
+        await this.prisma.messageReaction.createMany({
+          data: [{ messageId: params.messageId, userId: item.agentId, emoji: item.emoji }],
+          skipDuplicates: true,
+        });
         mutated = true;
       }
       if (mutated) {

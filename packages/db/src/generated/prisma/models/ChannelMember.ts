@@ -30,6 +30,8 @@ export type ChannelMemberMinAggregateOutputType = {
   userId: string | null
   agentId: string | null
   autoReply: boolean | null
+  triggerMode: string | null
+  smartGuide: string | null
   createdAt: Date | null
 }
 
@@ -39,6 +41,8 @@ export type ChannelMemberMaxAggregateOutputType = {
   userId: string | null
   agentId: string | null
   autoReply: boolean | null
+  triggerMode: string | null
+  smartGuide: string | null
   createdAt: Date | null
 }
 
@@ -48,6 +52,9 @@ export type ChannelMemberCountAggregateOutputType = {
   userId: number
   agentId: number
   autoReply: number
+  triggerMode: number
+  smartGuide: number
+  acceptUsers: number
   createdAt: number
   _all: number
 }
@@ -59,6 +66,8 @@ export type ChannelMemberMinAggregateInputType = {
   userId?: true
   agentId?: true
   autoReply?: true
+  triggerMode?: true
+  smartGuide?: true
   createdAt?: true
 }
 
@@ -68,6 +77,8 @@ export type ChannelMemberMaxAggregateInputType = {
   userId?: true
   agentId?: true
   autoReply?: true
+  triggerMode?: true
+  smartGuide?: true
   createdAt?: true
 }
 
@@ -77,6 +88,9 @@ export type ChannelMemberCountAggregateInputType = {
   userId?: true
   agentId?: true
   autoReply?: true
+  triggerMode?: true
+  smartGuide?: true
+  acceptUsers?: true
   createdAt?: true
   _all?: true
 }
@@ -159,6 +173,9 @@ export type ChannelMemberGroupByOutputType = {
   userId: string | null
   agentId: string | null
   autoReply: boolean
+  triggerMode: string | null
+  smartGuide: string | null
+  acceptUsers: runtime.JsonValue | null
   createdAt: Date
   _count: ChannelMemberCountAggregateOutputType | null
   _min: ChannelMemberMinAggregateOutputType | null
@@ -189,6 +206,9 @@ export type ChannelMemberWhereInput = {
   userId?: Prisma.StringNullableFilter<"ChannelMember"> | string | null
   agentId?: Prisma.StringNullableFilter<"ChannelMember"> | string | null
   autoReply?: Prisma.BoolFilter<"ChannelMember"> | boolean
+  triggerMode?: Prisma.StringNullableFilter<"ChannelMember"> | string | null
+  smartGuide?: Prisma.StringNullableFilter<"ChannelMember"> | string | null
+  acceptUsers?: Prisma.JsonNullableFilter<"ChannelMember">
   createdAt?: Prisma.DateTimeFilter<"ChannelMember"> | Date | string
   channel?: Prisma.XOR<Prisma.ChannelScalarRelationFilter, Prisma.ChannelWhereInput>
   user?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
@@ -200,6 +220,9 @@ export type ChannelMemberOrderByWithRelationInput = {
   userId?: Prisma.SortOrderInput | Prisma.SortOrder
   agentId?: Prisma.SortOrderInput | Prisma.SortOrder
   autoReply?: Prisma.SortOrder
+  triggerMode?: Prisma.SortOrderInput | Prisma.SortOrder
+  smartGuide?: Prisma.SortOrderInput | Prisma.SortOrder
+  acceptUsers?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   channel?: Prisma.ChannelOrderByWithRelationInput
   user?: Prisma.UserOrderByWithRelationInput
@@ -216,6 +239,9 @@ export type ChannelMemberWhereUniqueInput = Prisma.AtLeast<{
   userId?: Prisma.StringNullableFilter<"ChannelMember"> | string | null
   agentId?: Prisma.StringNullableFilter<"ChannelMember"> | string | null
   autoReply?: Prisma.BoolFilter<"ChannelMember"> | boolean
+  triggerMode?: Prisma.StringNullableFilter<"ChannelMember"> | string | null
+  smartGuide?: Prisma.StringNullableFilter<"ChannelMember"> | string | null
+  acceptUsers?: Prisma.JsonNullableFilter<"ChannelMember">
   createdAt?: Prisma.DateTimeFilter<"ChannelMember"> | Date | string
   channel?: Prisma.XOR<Prisma.ChannelScalarRelationFilter, Prisma.ChannelWhereInput>
   user?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
@@ -227,6 +253,9 @@ export type ChannelMemberOrderByWithAggregationInput = {
   userId?: Prisma.SortOrderInput | Prisma.SortOrder
   agentId?: Prisma.SortOrderInput | Prisma.SortOrder
   autoReply?: Prisma.SortOrder
+  triggerMode?: Prisma.SortOrderInput | Prisma.SortOrder
+  smartGuide?: Prisma.SortOrderInput | Prisma.SortOrder
+  acceptUsers?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.ChannelMemberCountOrderByAggregateInput
   _max?: Prisma.ChannelMemberMaxOrderByAggregateInput
@@ -242,6 +271,9 @@ export type ChannelMemberScalarWhereWithAggregatesInput = {
   userId?: Prisma.StringNullableWithAggregatesFilter<"ChannelMember"> | string | null
   agentId?: Prisma.StringNullableWithAggregatesFilter<"ChannelMember"> | string | null
   autoReply?: Prisma.BoolWithAggregatesFilter<"ChannelMember"> | boolean
+  triggerMode?: Prisma.StringNullableWithAggregatesFilter<"ChannelMember"> | string | null
+  smartGuide?: Prisma.StringNullableWithAggregatesFilter<"ChannelMember"> | string | null
+  acceptUsers?: Prisma.JsonNullableWithAggregatesFilter<"ChannelMember">
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"ChannelMember"> | Date | string
 }
 
@@ -249,6 +281,9 @@ export type ChannelMemberCreateInput = {
   id?: string
   agentId?: string | null
   autoReply?: boolean
+  triggerMode?: string | null
+  smartGuide?: string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   channel: Prisma.ChannelCreateNestedOneWithoutMembersInput
   user?: Prisma.UserCreateNestedOneWithoutChannelMembersInput
@@ -260,6 +295,9 @@ export type ChannelMemberUncheckedCreateInput = {
   userId?: string | null
   agentId?: string | null
   autoReply?: boolean
+  triggerMode?: string | null
+  smartGuide?: string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
 }
 
@@ -267,6 +305,9 @@ export type ChannelMemberUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   agentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   autoReply?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  triggerMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  smartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   channel?: Prisma.ChannelUpdateOneRequiredWithoutMembersNestedInput
   user?: Prisma.UserUpdateOneWithoutChannelMembersNestedInput
@@ -278,6 +319,9 @@ export type ChannelMemberUncheckedUpdateInput = {
   userId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   agentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   autoReply?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  triggerMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  smartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -287,6 +331,9 @@ export type ChannelMemberCreateManyInput = {
   userId?: string | null
   agentId?: string | null
   autoReply?: boolean
+  triggerMode?: string | null
+  smartGuide?: string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
 }
 
@@ -294,6 +341,9 @@ export type ChannelMemberUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   agentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   autoReply?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  triggerMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  smartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -303,6 +353,9 @@ export type ChannelMemberUncheckedUpdateManyInput = {
   userId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   agentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   autoReply?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  triggerMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  smartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -332,6 +385,9 @@ export type ChannelMemberCountOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   agentId?: Prisma.SortOrder
   autoReply?: Prisma.SortOrder
+  triggerMode?: Prisma.SortOrder
+  smartGuide?: Prisma.SortOrder
+  acceptUsers?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -341,6 +397,8 @@ export type ChannelMemberMaxOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   agentId?: Prisma.SortOrder
   autoReply?: Prisma.SortOrder
+  triggerMode?: Prisma.SortOrder
+  smartGuide?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -350,6 +408,8 @@ export type ChannelMemberMinOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   agentId?: Prisma.SortOrder
   autoReply?: Prisma.SortOrder
+  triggerMode?: Prisma.SortOrder
+  smartGuide?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -441,6 +501,9 @@ export type ChannelMemberCreateWithoutUserInput = {
   id?: string
   agentId?: string | null
   autoReply?: boolean
+  triggerMode?: string | null
+  smartGuide?: string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   channel: Prisma.ChannelCreateNestedOneWithoutMembersInput
 }
@@ -450,6 +513,9 @@ export type ChannelMemberUncheckedCreateWithoutUserInput = {
   channelId: string
   agentId?: string | null
   autoReply?: boolean
+  triggerMode?: string | null
+  smartGuide?: string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
 }
 
@@ -488,6 +554,9 @@ export type ChannelMemberScalarWhereInput = {
   userId?: Prisma.StringNullableFilter<"ChannelMember"> | string | null
   agentId?: Prisma.StringNullableFilter<"ChannelMember"> | string | null
   autoReply?: Prisma.BoolFilter<"ChannelMember"> | boolean
+  triggerMode?: Prisma.StringNullableFilter<"ChannelMember"> | string | null
+  smartGuide?: Prisma.StringNullableFilter<"ChannelMember"> | string | null
+  acceptUsers?: Prisma.JsonNullableFilter<"ChannelMember">
   createdAt?: Prisma.DateTimeFilter<"ChannelMember"> | Date | string
 }
 
@@ -495,6 +564,9 @@ export type ChannelMemberCreateWithoutChannelInput = {
   id?: string
   agentId?: string | null
   autoReply?: boolean
+  triggerMode?: string | null
+  smartGuide?: string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   user?: Prisma.UserCreateNestedOneWithoutChannelMembersInput
 }
@@ -504,6 +576,9 @@ export type ChannelMemberUncheckedCreateWithoutChannelInput = {
   userId?: string | null
   agentId?: string | null
   autoReply?: boolean
+  triggerMode?: string | null
+  smartGuide?: string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
 }
 
@@ -538,6 +613,9 @@ export type ChannelMemberCreateManyUserInput = {
   channelId: string
   agentId?: string | null
   autoReply?: boolean
+  triggerMode?: string | null
+  smartGuide?: string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
 }
 
@@ -545,6 +623,9 @@ export type ChannelMemberUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   agentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   autoReply?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  triggerMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  smartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   channel?: Prisma.ChannelUpdateOneRequiredWithoutMembersNestedInput
 }
@@ -554,6 +635,9 @@ export type ChannelMemberUncheckedUpdateWithoutUserInput = {
   channelId?: Prisma.StringFieldUpdateOperationsInput | string
   agentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   autoReply?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  triggerMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  smartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -562,6 +646,9 @@ export type ChannelMemberUncheckedUpdateManyWithoutUserInput = {
   channelId?: Prisma.StringFieldUpdateOperationsInput | string
   agentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   autoReply?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  triggerMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  smartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -570,6 +657,9 @@ export type ChannelMemberCreateManyChannelInput = {
   userId?: string | null
   agentId?: string | null
   autoReply?: boolean
+  triggerMode?: string | null
+  smartGuide?: string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
 }
 
@@ -577,6 +667,9 @@ export type ChannelMemberUpdateWithoutChannelInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   agentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   autoReply?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  triggerMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  smartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneWithoutChannelMembersNestedInput
 }
@@ -586,6 +679,9 @@ export type ChannelMemberUncheckedUpdateWithoutChannelInput = {
   userId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   agentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   autoReply?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  triggerMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  smartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -594,6 +690,9 @@ export type ChannelMemberUncheckedUpdateManyWithoutChannelInput = {
   userId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   agentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   autoReply?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  triggerMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  smartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  acceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -605,6 +704,9 @@ export type ChannelMemberSelect<ExtArgs extends runtime.Types.Extensions.Interna
   userId?: boolean
   agentId?: boolean
   autoReply?: boolean
+  triggerMode?: boolean
+  smartGuide?: boolean
+  acceptUsers?: boolean
   createdAt?: boolean
   channel?: boolean | Prisma.ChannelDefaultArgs<ExtArgs>
   user?: boolean | Prisma.ChannelMember$userArgs<ExtArgs>
@@ -616,6 +718,9 @@ export type ChannelMemberSelectCreateManyAndReturn<ExtArgs extends runtime.Types
   userId?: boolean
   agentId?: boolean
   autoReply?: boolean
+  triggerMode?: boolean
+  smartGuide?: boolean
+  acceptUsers?: boolean
   createdAt?: boolean
   channel?: boolean | Prisma.ChannelDefaultArgs<ExtArgs>
   user?: boolean | Prisma.ChannelMember$userArgs<ExtArgs>
@@ -627,6 +732,9 @@ export type ChannelMemberSelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   userId?: boolean
   agentId?: boolean
   autoReply?: boolean
+  triggerMode?: boolean
+  smartGuide?: boolean
+  acceptUsers?: boolean
   createdAt?: boolean
   channel?: boolean | Prisma.ChannelDefaultArgs<ExtArgs>
   user?: boolean | Prisma.ChannelMember$userArgs<ExtArgs>
@@ -638,10 +746,13 @@ export type ChannelMemberSelectScalar = {
   userId?: boolean
   agentId?: boolean
   autoReply?: boolean
+  triggerMode?: boolean
+  smartGuide?: boolean
+  acceptUsers?: boolean
   createdAt?: boolean
 }
 
-export type ChannelMemberOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "channelId" | "userId" | "agentId" | "autoReply" | "createdAt", ExtArgs["result"]["channelMember"]>
+export type ChannelMemberOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "channelId" | "userId" | "agentId" | "autoReply" | "triggerMode" | "smartGuide" | "acceptUsers" | "createdAt", ExtArgs["result"]["channelMember"]>
 export type ChannelMemberInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   channel?: boolean | Prisma.ChannelDefaultArgs<ExtArgs>
   user?: boolean | Prisma.ChannelMember$userArgs<ExtArgs>
@@ -667,6 +778,9 @@ export type $ChannelMemberPayload<ExtArgs extends runtime.Types.Extensions.Inter
     userId: string | null
     agentId: string | null
     autoReply: boolean
+    triggerMode: string | null
+    smartGuide: string | null
+    acceptUsers: runtime.JsonValue | null
     createdAt: Date
   }, ExtArgs["result"]["channelMember"]>
   composites: {}
@@ -1098,6 +1212,9 @@ export interface ChannelMemberFieldRefs {
   readonly userId: Prisma.FieldRef<"ChannelMember", 'String'>
   readonly agentId: Prisma.FieldRef<"ChannelMember", 'String'>
   readonly autoReply: Prisma.FieldRef<"ChannelMember", 'Boolean'>
+  readonly triggerMode: Prisma.FieldRef<"ChannelMember", 'String'>
+  readonly smartGuide: Prisma.FieldRef<"ChannelMember", 'String'>
+  readonly acceptUsers: Prisma.FieldRef<"ChannelMember", 'Json'>
   readonly createdAt: Prisma.FieldRef<"ChannelMember", 'DateTime'>
 }
     

@@ -1,16 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { authSchema } from '@bubai/auth';
-import {
-  and,
-  channelMembers,
-  channelReads,
-  channels,
-  eq,
-  sql,
-  type ChatDb,
-} from '@buzz-botmux/db';
+import { Prisma, type ChannelReadRecord, type ChatPrismaClient } from '@buzz-botmux/db';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
@@ -18,29 +9,43 @@ import { AppConfigService } from '../../../config/app-config.service.js';
 @Injectable()
 export class ChannelAccessPolicy {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
   ) {}
 
-  channelAccessCondition(userId?: string | typeof authSchema.user.id | null) {
-    const publicChannel = sql`(${channels.kind} <> 'dm' AND ${channels.visibility} <> 'private')`;
-    if (!userId) return publicChannel;
-    return sql`(${publicChannel} OR ${channels.createdByUserId} = ${userId}
-      OR EXISTS (SELECT 1 FROM ${channelMembers}
-        WHERE ${channelMembers.channelId} = ${channels.id} AND ${channelMembers.userId} = ${userId})
-      OR (${channels.kind} = 'dm' AND ('u:' || ${userId}) = ANY(string_to_array(${channels.dmKey}, '|'))))`;
+  channelAccessSql(userId?: string | null, tableAlias = 'c'): Prisma.Sql {
+    const col = (name: string) => Prisma.raw(`${tableAlias}.${name}`);
+    if (!userId) {
+      return Prisma.sql`(${col('kind')} <> 'dm' AND ${col('visibility')} <> 'private')`;
+    }
+    return Prisma.sql`(
+      (${col('kind')} <> 'dm' AND ${col('visibility')} <> 'private')
+      OR ${col('created_by_user_id')} = ${userId}
+      OR EXISTS (
+        SELECT 1 FROM channel_members cm
+        WHERE cm.channel_id = ${col('id')} AND cm.user_id = ${userId}
+      )
+      OR (${col('kind')} = 'dm' AND ('u:' || ${userId}) = ANY(string_to_array(${col('dm_key')}, '|')))
+    )`;
   }
 
   async canReadChannel(channel: ChannelRow, userId?: string | null): Promise<boolean> {
     if (channel.kind !== 'dm' && channel.visibility !== 'private') return true;
     if (!userId) return false;
-    const [row] = await this.db
-      .select({ id: channels.id })
-      .from(channels)
-      .where(and(eq(channels.id, channel.id), this.channelAccessCondition(userId)));
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+      SELECT id FROM channels
+      WHERE id = ${channel.id}::uuid
+        AND (
+          (kind <> 'dm' AND visibility <> 'private')
+          OR created_by_user_id = ${userId}
+          OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = channels.id AND cm.user_id = ${userId})
+          OR (kind = 'dm' AND ('u:' || ${userId}) = ANY(string_to_array(dm_key, '|')))
+        )
+      LIMIT 1
+    `);
     return (
-      Boolean(row) &&
+      rows.length > 0 &&
       (!this.config.authRequired ||
         (await this.workspaceAccess.isOrgMember(userId, channel.organizationId)))
     );
@@ -57,11 +62,10 @@ export class ChannelAccessPolicy {
 
   async getChannelOrgId(channelId: string): Promise<string | null> {
     if (!UUID_REGEX.test(channelId)) return null;
-    const [row] = await this.db
-      .select({ organizationId: channels.organizationId })
-      .from(channels)
-      .where(eq(channels.id, channelId))
-      .limit(1);
+    const row = await this.prisma.channel.findUnique({
+      where: { id: channelId },
+      select: { organizationId: true },
+    });
     return row?.organizationId ?? null;
   }
 
@@ -70,11 +74,10 @@ export class ChannelAccessPolicy {
   }
 
   async isBotChannelMember(channelId: string, botId: string): Promise<boolean> {
-    const [row] = await this.db
-      .select({ id: channelMembers.id })
-      .from(channelMembers)
-      .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.agentId, botId)))
-      .limit(1);
+    const row = await this.prisma.channelMember.findFirst({
+      where: { channelId, agentId: botId },
+      select: { id: true },
+    });
     return Boolean(row);
   }
 
@@ -84,56 +87,146 @@ export class ChannelAccessPolicy {
     organizationId: string | null,
     directoryPreview = false,
     preloadedChannel?: ChannelRow | null,
-  ): Promise<{ channel: ChannelRow; read: typeof channelReads.$inferSelect | null } | null> {
+  ): Promise<{ channel: ChannelRow; read: ChannelReadRecord | null } | null> {
     if (!channelId || !UUID_REGEX.test(channelId) || (this.config.authRequired && !organizationId)) {
       return null;
     }
-    let row: { channel: ChannelRow; read: typeof channelReads.$inferSelect | null } | undefined;
+    let row: { channel: ChannelRow; read: ChannelReadRecord | null } | undefined;
     if (preloadedChannel && preloadedChannel.id === channelId) {
       if (!this.channelBelongsToOrg(preloadedChannel, organizationId)) return null;
-      const [readRows, orgOk] = await Promise.all([
-        this.db
-          .select()
-          .from(channelReads)
-          .where(and(eq(channelReads.channelId, channelId), eq(channelReads.userId, userId)))
-          .limit(1),
+      const [readRow, orgOk] = await Promise.all([
+        this.prisma.channelRead.findUnique({
+          where: { channelId_userId: { channelId, userId } },
+        }),
         organizationId
           ? this.workspaceAccess.isOrgMember(userId, organizationId)
           : Promise.resolve(true),
       ]);
       if (!orgOk) return null;
-      row = { channel: preloadedChannel, read: readRows[0] ?? null };
+      row = {
+        channel: preloadedChannel,
+        read: readRow ?? null,
+      };
     } else {
-      [row] = await this.db
-        .select({ channel: channels, read: channelReads })
-        .from(channels)
-        .leftJoin(
-          channelReads,
-          and(eq(channelReads.channelId, channels.id), eq(channelReads.userId, userId)),
-        )
-        .where(
-          and(
-            eq(channels.id, channelId),
-            this.channelAccessCondition(userId),
+      const rawRows = await this.prisma.$queryRaw<
+        Array<{
+          id: string;
+          name: string;
+          topic: string;
+          ttlSeconds: number | null;
+          expiresAt: Date | null;
+          visibility: string;
+          kind: string;
+          replyMode: string;
+          archived: boolean;
+          dmKey: string | null;
+          soloAgentId: string | null;
+          soloWorkspaceId: string | null;
+          soloTitle: string | null;
+          soloSeedDigest: string | null;
+          organizationId: string | null;
+          createdByUserId: string | null;
+          createdAt: Date;
+          readChannelId: string | null;
+          readUserId: string | null;
+          readLastReadAt: Date | null;
+          readMuted: boolean | null;
+          readHidden: boolean | null;
+          readMarkedUnread: boolean | null;
+          readPinned: boolean | null;
+          readStarred: boolean | null;
+          readGroupId: string | null;
+        }>
+      >(Prisma.sql`
+        SELECT
+          c.id, c.name, c.topic,
+          c.ttl_seconds AS "ttlSeconds",
+          c.expires_at AS "expiresAt",
+          c.visibility, c.kind,
+          c.reply_mode AS "replyMode",
+          c.archived,
+          c.dm_key AS "dmKey",
+          c.solo_agent_id AS "soloAgentId",
+          c.solo_workspace_id AS "soloWorkspaceId",
+          c.solo_title AS "soloTitle",
+          c.solo_seed_digest AS "soloSeedDigest",
+          c.organization_id AS "organizationId",
+          c.created_by_user_id AS "createdByUserId",
+          c.created_at AS "createdAt",
+          cr.channel_id AS "readChannelId",
+          cr.user_id AS "readUserId",
+          cr.last_read_at AS "readLastReadAt",
+          cr.muted AS "readMuted",
+          cr.hidden AS "readHidden",
+          cr.marked_unread AS "readMarkedUnread",
+          cr.pinned AS "readPinned",
+          cr.starred AS "readStarred",
+          cr.group_id AS "readGroupId"
+        FROM channels c
+        LEFT JOIN channel_reads cr ON cr.channel_id = c.id AND cr.user_id = ${userId}
+        WHERE c.id = ${channelId}::uuid
+          AND (
+            (c.kind <> 'dm' AND c.visibility <> 'private')
+            OR c.created_by_user_id = ${userId}
+            OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = ${userId})
+            OR (c.kind = 'dm' AND ('u:' || ${userId}) = ANY(string_to_array(c.dm_key, '|')))
+          )
+          ${
             organizationId
-              ? sql`EXISTS (
-                  SELECT 1 FROM ${authSchema.member} WHERE ${authSchema.member.organizationId} = ${organizationId}
-                    AND ${authSchema.member.userId} = ${userId}
+              ? Prisma.sql`AND EXISTS (
+                  SELECT 1 FROM "member" m WHERE m.organization_id = ${organizationId} AND m.user_id = ${userId}
                 )`
-              : undefined,
-          ),
-        );
-      if (!row || !this.channelBelongsToOrg(row.channel, organizationId)) return null;
+              : Prisma.empty
+          }
+        LIMIT 1
+      `);
+      const r = rawRows[0];
+      if (!r) return null;
+      row = {
+        channel: {
+          id: r.id,
+          name: r.name,
+          topic: r.topic,
+          ttlSeconds: r.ttlSeconds,
+          expiresAt: r.expiresAt,
+          visibility: r.visibility,
+          kind: r.kind,
+          replyMode: r.replyMode,
+          archived: r.archived,
+          dmKey: r.dmKey,
+          soloAgentId: r.soloAgentId,
+          soloWorkspaceId: r.soloWorkspaceId,
+          soloTitle: r.soloTitle,
+          soloSeedDigest: r.soloSeedDigest,
+          organizationId: r.organizationId,
+          createdByUserId: r.createdByUserId,
+          createdAt: r.createdAt,
+        },
+        read: r.readChannelId
+          ? {
+              channelId: r.readChannelId,
+              userId: r.readUserId!,
+              lastReadAt: r.readLastReadAt!,
+              muted: Boolean(r.readMuted),
+              hidden: Boolean(r.readHidden),
+              markedUnread: Boolean(r.readMarkedUnread),
+              pinned: Boolean(r.readPinned),
+              starred: Boolean(r.readStarred),
+              groupId: r.readGroupId,
+            }
+          : null,
+      };
+      if (!this.channelBelongsToOrg(row.channel, organizationId)) return null;
     }
 
     const openPreview =
       directoryPreview && row.channel.kind === 'channel' && row.channel.visibility !== 'private';
     if (row.read?.hidden && !openPreview) return null;
     if (openPreview && row.channel.archived && row.channel.createdByUserId !== userId) {
-      const [member] = await this.db
-        .select({ id: channelMembers.id })
-        .from(channelMembers)
-        .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.userId, userId)));
+      const member = await this.prisma.channelMember.findFirst({
+        where: { channelId, userId },
+        select: { id: true },
+      });
       if (!member) return null;
     }
     return row;

@@ -1,23 +1,13 @@
 import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
-import { authSchema } from '@bubai/auth';
-import {
-  and,
-  channelMembers,
-  channelReads,
-  eq,
-  inArray,
-  pushDevices,
-  sql,
-  type ChatDb,
-} from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../common/constants/injection-tokens.js';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import type { ChannelRow, MessageRow } from '../../common/events/domain-events.js';
 import { AppConfigService } from '../../config/app-config.service.js';
 
 @Injectable()
 export class PushNotificationService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
   ) {}
 
@@ -31,22 +21,20 @@ export class PushNotificationService {
     ) {
       throw new BadRequestException('Invalid device registration');
     }
-    await this.db
-      .insert(pushDevices)
-      .values({ token, userId, platform })
-      .onConflictDoUpdate({
-        target: pushDevices.token,
-        set: { userId, platform },
-      });
+    await this.prisma.pushDevice.upsert({
+      where: { token },
+      create: { token, userId, platform },
+      update: { userId, platform },
+    });
     return { ok: true };
   }
 
   async unregisterDevice(userId: string | null, token?: string) {
     if (!userId) throw new UnauthorizedException('Sign in to manage notifications');
     if (typeof token !== 'string') throw new BadRequestException('Missing token');
-    await this.db
-      .delete(pushDevices)
-      .where(and(eq(pushDevices.token, token), eq(pushDevices.userId, userId)));
+    await this.prisma.pushDevice.deleteMany({
+      where: { token, userId },
+    });
     return { ok: true };
   }
 
@@ -59,10 +47,10 @@ export class PushNotificationService {
             .filter((key) => key.startsWith('u:'))
             .map((key) => key.slice(2))
         : (
-            await this.db
-              .select({ userId: channelMembers.userId })
-              .from(channelMembers)
-              .where(eq(channelMembers.channelId, channel.id))
+            await this.prisma.channelMember.findMany({
+              where: { channelId: channel.id },
+              select: { userId: true },
+            })
           ).flatMap((row) => (row.userId ? [row.userId] : []));
 
     const peers = recipients.filter(
@@ -70,21 +58,17 @@ export class PushNotificationService {
     );
     if (!peers.length) return;
 
-    const devices = await this.db
-      .select({ token: pushDevices.token })
-      .from(pushDevices)
-      .innerJoin(
-        authSchema.member,
-        and(
-          eq(authSchema.member.userId, pushDevices.userId),
-          eq(authSchema.member.organizationId, channel.organizationId),
-        ),
-      )
-      .leftJoin(
-        channelReads,
-        and(eq(channelReads.userId, pushDevices.userId), eq(channelReads.channelId, channel.id)),
-      )
-      .where(and(inArray(pushDevices.userId, peers), sql`coalesce(${channelReads.muted}, false) = false`));
+    const peerList = Prisma.join(peers);
+    const devices = await this.prisma.$queryRaw<{ token: string }[]>(Prisma.sql`
+      SELECT pd.token
+      FROM push_devices pd
+      INNER JOIN "member" m
+        ON m.user_id = pd.user_id AND m.organization_id = ${channel.organizationId}
+      LEFT JOIN channel_reads cr
+        ON cr.user_id = pd.user_id AND cr.channel_id = ${channel.id}::uuid
+      WHERE pd.user_id IN (${peerList})
+        AND COALESCE(cr.muted, false) = false
+    `);
 
     const endpoint = this.config.expoPushEndpoint;
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -118,7 +102,7 @@ export class PushNotificationService {
       };
       for (const [index, ticket] of (result.data || []).entries()) {
         if (ticket.details?.error === 'DeviceNotRegistered' && batch[index]) {
-          await this.db.delete(pushDevices).where(eq(pushDevices.token, batch[index]!.to));
+          await this.prisma.pushDevice.deleteMany({ where: { token: batch[index]!.to } });
         }
       }
     }

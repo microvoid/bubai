@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { channelReads } from '@buzz-botmux/db';
+import type { ChannelReadRecord } from '@buzz-botmux/db';
 import { REPLY_MODES, type ReplyMode } from '../../../common/constants/patterns.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
@@ -35,7 +35,7 @@ export class ChannelMapper {
     };
   }
 
-  toChannelMetadata(ch: ChannelRow, read?: typeof channelReads.$inferSelect | null) {
+  toChannelMetadata(ch: ChannelRow, read?: ChannelReadRecord | null) {
     return {
       ...this.toChannelInfo(ch),
       lastReadAt: read?.lastReadAt.getTime(),

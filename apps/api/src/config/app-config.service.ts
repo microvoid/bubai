@@ -105,10 +105,6 @@ export class AppConfigService {
     return this.env.BUBAI_DB_METRICS === '1';
   }
 
-  get orm(): 'drizzle' | 'prisma' {
-    return this.env.BUBAI_ORM;
-  }
-
   get botmuxDisabled(): boolean {
     return this.env.BOTMUX_DISABLED === 'true';
   }
@@ -222,6 +218,11 @@ export class AppConfigService {
     return this.env.BUBAI_ASYNC_PUSH === '1';
   }
 
+  get scheduleMinIntervalSec(): number {
+    const raw = Number(this.env.BUBAI_SCHEDULE_MIN_INTERVAL_SEC);
+    return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 60;
+  }
+
   get botmuxProxyTerminal(): boolean {
     return this.env.BOTMUX_PROXY_TERMINAL !== 'false';
   }
@@ -243,14 +244,14 @@ export class AppConfigService {
   }
 
   get smartGateCooldownMs(): number {
-    const raw = process.env.BUBAI_SMART_GATE_COOLDOWN_MS;
+    const raw = this.env.BUBAI_SMART_GATE_COOLDOWN_MS;
     if (raw === undefined || raw.trim() === '') return 3000;
     const parsed = Number(raw);
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : 3000;
   }
 
   get smartMaxResponders(): number {
-    const raw = process.env.BUBAI_SMART_MAX_RESPONDERS;
+    const raw = this.env.BUBAI_SMART_MAX_RESPONDERS;
     if (raw === undefined || raw.trim() === '') return 1;
     const parsed = Number.parseInt(raw, 10);
     return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
@@ -264,14 +265,14 @@ export class AppConfigService {
     elevatedMinConfidence: number;
     timeoutMs: number;
   } {
-    const apiKey = process.env.BUBAI_SMART_GATE_API_KEY?.trim();
+    const apiKey = this.env.BUBAI_SMART_GATE_API_KEY?.trim();
     const endpoint =
-      process.env.BUBAI_SMART_GATE_URL?.trim() ||
+      this.env.BUBAI_SMART_GATE_URL?.trim() ||
       (apiKey ? 'https://api.openai.com/v1/chat/completions' : undefined);
-    const model = process.env.BUBAI_SMART_GATE_MODEL?.trim() || 'gpt-4o-mini';
-    const minConfidence = Number(process.env.BUBAI_SMART_GATE_MIN_CONFIDENCE ?? 0.7);
-    const elevatedMinConfidence = Number(process.env.BUBAI_SMART_GATE_ELEVATED_MIN_CONFIDENCE ?? 0.8);
-    const timeoutMs = Number(process.env.BUBAI_SMART_GATE_TIMEOUT_MS ?? 4000);
+    const model = this.env.BUBAI_SMART_GATE_MODEL?.trim() || 'gpt-4o-mini';
+    const minConfidence = Number(this.env.BUBAI_SMART_GATE_MIN_CONFIDENCE ?? 0.7);
+    const elevatedMinConfidence = Number(this.env.BUBAI_SMART_GATE_ELEVATED_MIN_CONFIDENCE ?? 0.8);
+    const timeoutMs = Number(this.env.BUBAI_SMART_GATE_TIMEOUT_MS ?? 4000);
     return {
       endpoint,
       apiKey,

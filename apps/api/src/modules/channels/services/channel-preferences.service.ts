@@ -1,28 +1,19 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { authSchema } from '@bubai/auth';
-import {
-  and,
-  channelReads,
-  channels,
-  eq,
-  isNotNull,
-  isNull,
-  messages,
-  sql,
-  threadReads,
-  type ChatDb,
-} from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
 import { AuthService } from '../../../auth/auth.service.js';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { ChannelAccessPolicy } from '../policies/channel-access.policy.js';
 import { VisibleReadsService, type VisibleRoot } from './visible-reads.service.js';
 
+const MESSAGE_ACTIVITY_AT = Prisma.sql`CASE WHEN card->>'status' = 'completed'
+  THEN COALESCE(updated_at, created_at) ELSE created_at END`;
+
 @Injectable()
 export class ChannelPreferencesService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly authService: AuthService,
     private readonly channelAccess: ChannelAccessPolicy,
     private readonly visibleReads: VisibleReadsService,
@@ -32,13 +23,11 @@ export class ChannelPreferencesService {
     if (typeof pinned !== 'boolean') {
       throw new BadRequestException('Expected a pin setting');
     }
-    await this.db
-      .insert(channelReads)
-      .values({ channelId, userId, pinned })
-      .onConflictDoUpdate({
-        target: [channelReads.channelId, channelReads.userId],
-        set: { pinned },
-      });
+    await this.prisma.channelRead.upsert({
+      where: { channelId_userId: { channelId, userId } },
+      create: { channelId, userId, pinned },
+      update: { pinned },
+    });
     return { pinned };
   }
 
@@ -69,8 +58,7 @@ export class ChannelPreferencesService {
 
     const channel =
       params.preloaded ??
-      (await this.db.select().from(channels).where(eq(channels.id, channelId)))[0] ??
-      null;
+      ((await this.prisma.channel.findUnique({ where: { id: channelId } })) as ChannelRow | null);
     const needsAccessCheck = !params.preloaded || (!params.authUserId && Boolean(params.bodyUserId));
     if (
       !channel ||
@@ -81,21 +69,20 @@ export class ChannelPreferencesService {
     }
 
     const acknowledgedIds = await this.visibleReads.acknowledgeVisibleRoots(channelId, userId, batch);
-    const [[user], [read]] = await Promise.all([
-      this.db
-        .select({ name: authSchema.user.name, email: authSchema.user.email })
-        .from(authSchema.user)
-        .where(eq(authSchema.user.id, userId)),
-      this.db
-        .select()
-        .from(channelReads)
-        .where(and(eq(channelReads.channelId, channelId), eq(channelReads.userId, userId))),
+    const [user, read] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { name: true, email: true },
+      }),
+      this.prisma.channelRead.findUnique({
+        where: { channelId_userId: { channelId, userId } },
+      }),
     ]);
     const { rawUnread, firstUnreadMessageId, mentionCount } =
       await this.visibleReads.channelUnreadCounts(
         channelId,
         userId,
-        user && this.authService.resolveDisplayName(user.name, user.email),
+        user ? this.authService.resolveDisplayName(user.name, user.email) : undefined,
       );
     const markedUnread = Boolean(read?.markedUnread);
     return {
@@ -112,112 +99,100 @@ export class ChannelPreferencesService {
     let threadWritePromise: Promise<unknown> = Promise.resolve();
 
     if (includeThreads) {
-      const threadRows = await this.db
-        .selectDistinct({ threadId: messages.threadId })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.channelId, channelId),
-            isNotNull(messages.threadId),
-            isNull(messages.deletedAt),
+      const threadRows = await this.prisma.$queryRaw<{ threadId: string }[]>(Prisma.sql`
+        SELECT DISTINCT thread_id AS "threadId"
+        FROM messages
+        WHERE channel_id = ${channelId}::uuid
+          AND thread_id IS NOT NULL
+          AND deleted_at IS NULL
+      `);
+      if (threadRows.length > 0) {
+        const values = Prisma.join(
+          threadRows.map(
+            (row) => Prisma.sql`(${channelId}::uuid, ${row.threadId}::uuid, ${userId}, ${now})`,
           ),
         );
-      const threadValues = threadRows
-        .filter((row): row is { threadId: string } => Boolean(row.threadId))
-        .map((row) => ({ channelId, rootMessageId: row.threadId, userId, lastReadAt: now }));
-      if (threadValues.length > 0) {
-        threadWritePromise = this.db
-          .insert(threadReads)
-          .values(threadValues)
-          .onConflictDoUpdate({
-            target: [threadReads.rootMessageId, threadReads.userId],
-            set: { lastReadAt: sql`greatest(${threadReads.lastReadAt}, excluded.last_read_at)` },
-          });
+        threadWritePromise = this.prisma.$executeRaw(Prisma.sql`
+          INSERT INTO thread_reads (channel_id, root_message_id, user_id, last_read_at)
+          VALUES ${values}
+          ON CONFLICT (root_message_id, user_id)
+          DO UPDATE SET last_read_at = GREATEST(thread_reads.last_read_at, EXCLUDED.last_read_at)
+        `);
       }
     } else {
-      const [existingRead] = await this.db
-        .select({ lastReadAt: channelReads.lastReadAt })
-        .from(channelReads)
-        .where(and(eq(channelReads.channelId, channelId), eq(channelReads.userId, userId)));
+      const existingRead = await this.prisma.channelRead.findUnique({
+        where: { channelId_userId: { channelId, userId } },
+        select: { lastReadAt: true },
+      });
       const prevLastRead = existingRead?.lastReadAt ?? new Date(0);
-      const unreadThreadRows = await this.db
-        .selectDistinct({ threadId: messages.threadId })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.channelId, channelId),
-            isNotNull(messages.threadId),
-            isNull(messages.deletedAt),
-            sql`(${messages.senderUserId} IS NULL OR ${messages.senderUserId} <> ${userId})`,
-            sql`${this.visibleReads.messageActivityAt} > ${prevLastRead.toISOString()}::timestamptz`,
-          ),
-        );
-      const preserveValues = unreadThreadRows
-        .filter((row): row is { threadId: string } => Boolean(row.threadId))
-        .map((row) => ({
-          channelId,
-          rootMessageId: row.threadId,
-          userId,
-          lastReadAt: prevLastRead,
-        }));
-      if (preserveValues.length > 0) {
-        threadWritePromise = this.db
-          .insert(threadReads)
-          .values(preserveValues)
-          .onConflictDoNothing();
+      const unreadThreadRows = await this.prisma.$queryRaw<{ threadId: string }[]>(Prisma.sql`
+        SELECT DISTINCT thread_id AS "threadId"
+        FROM messages
+        WHERE channel_id = ${channelId}::uuid
+          AND thread_id IS NOT NULL
+          AND deleted_at IS NULL
+          AND (sender_user_id IS NULL OR sender_user_id <> ${userId})
+          AND ${MESSAGE_ACTIVITY_AT} > ${prevLastRead}
+      `);
+      if (unreadThreadRows.length > 0) {
+        threadWritePromise = this.prisma.threadRead.createMany({
+          data: unreadThreadRows.map((row) => ({
+            channelId,
+            rootMessageId: row.threadId,
+            userId,
+            lastReadAt: prevLastRead,
+          })),
+          skipDuplicates: true,
+        });
       }
     }
 
     await Promise.all([
       threadWritePromise,
-      this.db
-        .insert(channelReads)
-        .values({ channelId, userId, lastReadAt: now, markedUnread: false, hidden: false })
-        .onConflictDoUpdate({
-          target: [channelReads.channelId, channelReads.userId],
-          set: {
-            lastReadAt: sql`greatest(${channelReads.lastReadAt}, excluded.last_read_at)`,
-            markedUnread: false,
-            hidden: false,
-          },
-        }),
-      this.db.execute(sql`DELETE FROM visible_root_reads r USING ${messages}
-        WHERE r.message_id = ${messages.id} AND ${messages.channelId} = ${channelId}
-          AND r.user_id = ${userId} AND r.activity_at <= ${now.toISOString()}::timestamptz`),
+      this.prisma.$executeRaw(Prisma.sql`
+        INSERT INTO channel_reads (channel_id, user_id, last_read_at, marked_unread, hidden)
+        VALUES (${channelId}::uuid, ${userId}, ${now}, false, false)
+        ON CONFLICT (channel_id, user_id)
+        DO UPDATE SET
+          last_read_at = GREATEST(channel_reads.last_read_at, EXCLUDED.last_read_at),
+          marked_unread = false,
+          hidden = false
+      `),
+      this.prisma.$executeRaw(Prisma.sql`
+        DELETE FROM visible_root_reads r USING messages m
+        WHERE r.message_id = m.id
+          AND m.channel_id = ${channelId}::uuid
+          AND r.user_id = ${userId}
+          AND r.activity_at <= ${now}
+      `),
     ]);
     return { ok: true, channelId, userId, lastReadAt: now.getTime() };
   }
 
   async markUnread(channelId: string, userId: string) {
-    await this.db
-      .insert(channelReads)
-      .values({ channelId, userId, markedUnread: true })
-      .onConflictDoUpdate({
-        target: [channelReads.channelId, channelReads.userId],
-        set: { markedUnread: true },
-      });
+    await this.prisma.channelRead.upsert({
+      where: { channelId_userId: { channelId, userId } },
+      create: { channelId, userId, markedUnread: true },
+      update: { markedUnread: true },
+    });
     return { ok: true, channelId, userId, markedUnread: true };
   }
 
   async setMute(channelId: string, userId: string, muted: boolean) {
-    await this.db
-      .insert(channelReads)
-      .values({ channelId, userId, muted })
-      .onConflictDoUpdate({
-        target: [channelReads.channelId, channelReads.userId],
-        set: { muted },
-      });
+    await this.prisma.channelRead.upsert({
+      where: { channelId_userId: { channelId, userId } },
+      create: { channelId, userId, muted },
+      update: { muted },
+    });
     return { ok: true, channelId, userId, muted };
   }
 
   async setHidden(channelId: string, userId: string, hidden: boolean) {
-    await this.db
-      .insert(channelReads)
-      .values({ channelId, userId, hidden })
-      .onConflictDoUpdate({
-        target: [channelReads.channelId, channelReads.userId],
-        set: { hidden },
-      });
+    await this.prisma.channelRead.upsert({
+      where: { channelId_userId: { channelId, userId } },
+      create: { channelId, userId, hidden },
+      update: { hidden },
+    });
     return { ok: true, channelId, userId, hidden };
   }
 
@@ -228,21 +203,16 @@ export class ChannelPreferencesService {
   ) {
     const insertStarred = body.starred !== undefined ? Boolean(body.starred) : false;
     const insertGroupId = body.groupId !== undefined ? (body.groupId ? body.groupId : null) : null;
-    const updateSet: { starred?: boolean; groupId?: string | null } = {};
-    if (body.starred !== undefined) updateSet.starred = Boolean(body.starred);
-    if (body.groupId !== undefined) updateSet.groupId = body.groupId ? body.groupId : null;
+    const updateData: { starred?: boolean; groupId?: string | null } = {};
+    if (body.starred !== undefined) updateData.starred = Boolean(body.starred);
+    if (body.groupId !== undefined) updateData.groupId = body.groupId ? body.groupId : null;
 
-    const [saved] = await this.db
-      .insert(channelReads)
-      .values({ channelId, userId, starred: insertStarred, groupId: insertGroupId })
-      .onConflictDoUpdate({
-        target: [channelReads.channelId, channelReads.userId],
-        set:
-          Object.keys(updateSet).length > 0
-            ? updateSet
-            : { starred: sql`${channelReads.starred}` },
-      })
-      .returning({ starred: channelReads.starred, groupId: channelReads.groupId });
+    const saved = await this.prisma.channelRead.upsert({
+      where: { channelId_userId: { channelId, userId } },
+      create: { channelId, userId, starred: insertStarred, groupId: insertGroupId },
+      update: updateData,
+      select: { starred: true, groupId: true },
+    });
 
     return {
       ok: true,

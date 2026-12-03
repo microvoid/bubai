@@ -48,28 +48,117 @@ export class PrismaChannelReadRepository implements ChannelReadRepository {
   }
 
   async loadChannelsForUnread(userId: string, orgId: string | null, channelId?: string) {
-    const [channelRows, user] = await Promise.all([
-      this.prisma.channel.findMany({
-        where: {
-          AND: [
-            this.channelAccessWhere(userId),
-            ...(channelId ? [{ id: channelId }] : []),
-            ...(orgId ? [{ OR: [{ organizationId: orgId }, { organizationId: null }] }] : []),
-          ],
-        },
-        include: {
-          reads: { where: { userId } },
-        },
-      }),
+    const [rawRows, user] = await Promise.all([
+      this.prisma.$queryRaw<
+        Array<{
+          id: string;
+          name: string;
+          topic: string;
+          ttlSeconds: number | null;
+          expiresAt: Date | null;
+          visibility: string;
+          kind: string;
+          replyMode: string;
+          archived: boolean;
+          dmKey: string | null;
+          soloAgentId: string | null;
+          soloWorkspaceId: string | null;
+          soloTitle: string | null;
+          soloSeedDigest: string | null;
+          organizationId: string | null;
+          createdByUserId: string | null;
+          createdAt: Date;
+          readChannelId: string | null;
+          readUserId: string | null;
+          readLastReadAt: Date | null;
+          readMuted: boolean | null;
+          readHidden: boolean | null;
+          readMarkedUnread: boolean | null;
+          readPinned: boolean | null;
+          readStarred: boolean | null;
+          readGroupId: string | null;
+        }>
+      >(Prisma.sql`
+        SELECT
+          c.id,
+          c.name,
+          c.topic,
+          c.ttl_seconds AS "ttlSeconds",
+          c.expires_at AS "expiresAt",
+          c.visibility,
+          c.kind,
+          c.reply_mode AS "replyMode",
+          c.archived,
+          c.dm_key AS "dmKey",
+          c.solo_agent_id AS "soloAgentId",
+          c.solo_workspace_id AS "soloWorkspaceId",
+          c.solo_title AS "soloTitle",
+          c.solo_seed_digest AS "soloSeedDigest",
+          c.organization_id AS "organizationId",
+          c.created_by_user_id AS "createdByUserId",
+          c.created_at AS "createdAt",
+          cr.channel_id AS "readChannelId",
+          cr.user_id AS "readUserId",
+          cr.last_read_at AS "readLastReadAt",
+          cr.muted AS "readMuted",
+          cr.hidden AS "readHidden",
+          cr.marked_unread AS "readMarkedUnread",
+          cr.pinned AS "readPinned",
+          cr.starred AS "readStarred",
+          cr.group_id AS "readGroupId"
+        FROM channels c
+        LEFT JOIN channel_reads cr
+          ON cr.channel_id = c.id AND cr.user_id = ${userId}
+        WHERE (
+          (c.visibility = 'public' AND c.kind <> 'dm')
+          OR c.created_by_user_id = ${userId}
+          OR EXISTS (
+            SELECT 1 FROM channel_members cm
+            WHERE cm.channel_id = c.id AND cm.user_id = ${userId}
+          )
+        )
+        ${channelId ? Prisma.sql`AND c.id = ${channelId}::uuid` : Prisma.empty}
+        ${orgId ? Prisma.sql`AND (c.organization_id = ${orgId} OR c.organization_id IS NULL)` : Prisma.empty}
+      `),
       this.prisma.user.findUnique({
         where: { id: userId },
         select: { id: true, name: true, email: true },
       }),
     ]);
 
-    const rows: ChannelWithReadRow[] = channelRows.map(({ reads, ...channel }) => ({
-      channel: channel as ChannelRow,
-      read: (reads[0] as ChannelReadRow | undefined) ?? null,
+    const rows: ChannelWithReadRow[] = rawRows.map((r) => ({
+      channel: {
+        id: r.id,
+        name: r.name,
+        topic: r.topic,
+        ttlSeconds: r.ttlSeconds,
+        expiresAt: r.expiresAt,
+        visibility: r.visibility,
+        kind: r.kind,
+        replyMode: r.replyMode,
+        archived: r.archived,
+        dmKey: r.dmKey,
+        soloAgentId: r.soloAgentId,
+        soloWorkspaceId: r.soloWorkspaceId,
+        soloTitle: r.soloTitle,
+        soloSeedDigest: r.soloSeedDigest,
+        organizationId: r.organizationId,
+        createdByUserId: r.createdByUserId,
+        createdAt: r.createdAt,
+      },
+      read: r.readChannelId
+        ? {
+            channelId: r.readChannelId,
+            userId: r.readUserId!,
+            lastReadAt: r.readLastReadAt!,
+            muted: Boolean(r.readMuted),
+            hidden: Boolean(r.readHidden),
+            markedUnread: Boolean(r.readMarkedUnread),
+            pinned: Boolean(r.readPinned),
+            starred: Boolean(r.readStarred),
+            groupId: r.readGroupId,
+          }
+        : null,
     }));
 
     return {
@@ -134,10 +223,11 @@ export class PrismaChannelReadRepository implements ChannelReadRepository {
     agentId: string,
     autoReply: boolean,
   ): Promise<ChannelMemberRow> {
+    const triggerMode = autoReply ? 'always' : 'mention';
     const row = await this.prisma.channelMember.upsert({
       where: { channelId_agentId: { channelId, agentId } },
-      create: { channelId, agentId, autoReply },
-      update: { autoReply },
+      create: { channelId, agentId, autoReply, triggerMode },
+      update: { autoReply, triggerMode },
     });
     return row as ChannelMemberRow;
   }

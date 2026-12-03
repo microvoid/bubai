@@ -1,25 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { pushSchema } from 'drizzle-kit/api';
-import { drizzle } from 'drizzle-orm/pglite';
-import { authSchema, botCredentials, createAuth } from '../src/index.js';
+import { PrismaClient, PrismaPGlite } from '@buzz-botmux/db';
+import { AUTH_DDL, botCredentials, createAuth } from '../src/index.js';
 
 async function openDatabase() {
   const pglite = new PGlite();
-  const db = drizzle(pglite, { schema: authSchema });
-  const { apply } = await pushSchema(authSchema, db as never);
-  await apply();
-  return { db, close: () => pglite.close() };
+  await pglite.waitReady;
+  await pglite.exec(AUTH_DDL);
+  const prisma = new PrismaClient({ adapter: new PrismaPGlite(pglite) });
+  return {
+    prisma,
+    close: async () => {
+      await prisma.$disconnect();
+      await pglite.close();
+    },
+  };
 }
 
-test('createAuth works with the plugin-generated schema', async () => {
-  const { db, close } = await openDatabase();
+test('createAuth works with Prisma + PGlite adapter', async () => {
+  const { prisma, close } = await openDatabase();
   const otps: string[] = [];
 
   try {
     const auth = createAuth({
-      database: db,
+      prisma,
       secret: '0123456789abcdef0123456789abcdef',
       baseURL: 'http://127.0.0.1:4000',
       emailAndPassword: true,

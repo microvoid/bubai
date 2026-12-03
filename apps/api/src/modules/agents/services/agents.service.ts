@@ -6,30 +6,17 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { authSchema } from '@bubai/auth';
-import {
-  agentProfiles,
-  and,
-  asc,
-  botmuxBindings,
-  channelMembers,
-  channels,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNull,
-  messages,
-  profileStatuses,
-  sql,
-  type ChatDb,
-} from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
 import type { BotmuxPendingAsk, BotmuxSession } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { AuthService } from '../../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
-import { PresenceChangedEvent } from '../../../common/events/domain-events.js';
+import {
+  PresenceChangedEvent,
+  type ChannelRow,
+  type MessageRow,
+} from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
@@ -54,7 +41,7 @@ export class AgentsService {
   private sessionProvider: AgentSessionVisibilityProvider | null = null;
 
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly authService: AuthService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
     private readonly channelAccess: ChannelAccessPolicy,
@@ -82,50 +69,51 @@ export class AgentsService {
   }
 
   async listParticipants(organizationId?: string | null) {
+    const now = new Date();
     const [filteredUsers, filteredAgents] = await Promise.all([
-      organizationId
-        ? this.db
-            .select({ user: authSchema.user, customStatus: profileStatuses })
-            .from(authSchema.user)
-            .innerJoin(
-              authSchema.member,
-              and(
-                eq(authSchema.member.userId, authSchema.user.id),
-                eq(authSchema.member.organizationId, organizationId),
-              ),
-            )
-            .leftJoin(
-              profileStatuses,
-              and(
-                eq(profileStatuses.userId, authSchema.user.id),
-                gt(profileStatuses.expiresAt, new Date()),
-              ),
-            )
-            .where(eq(authSchema.user.kind, 'HUMAN'))
-            .orderBy(asc(authSchema.user.createdAt))
-        : this.db
-            .select({ user: authSchema.user, customStatus: profileStatuses })
-            .from(authSchema.user)
-            .leftJoin(
-              profileStatuses,
-              and(
-                eq(profileStatuses.userId, authSchema.user.id),
-                gt(profileStatuses.expiresAt, new Date()),
-              ),
-            )
-            .where(eq(authSchema.user.kind, 'HUMAN'))
-            .orderBy(asc(authSchema.user.createdAt)),
+      this.prisma.$queryRaw<
+        Array<{
+          id: string;
+          name: string;
+          email: string;
+          image: string | null;
+          createdAt: Date | string | null;
+          statusText: string | null;
+          statusEmoji: string | null;
+          statusExpiresAt: Date | string | null;
+        }>
+      >(Prisma.sql`
+        SELECT
+          u.id,
+          u.name,
+          u.email,
+          u.image,
+          u.created_at AS "createdAt",
+          ps.text AS "statusText",
+          ps.emoji AS "statusEmoji",
+          ps.expires_at AS "statusExpiresAt"
+        FROM "user" u
+        ${
+          organizationId
+            ? Prisma.sql`INNER JOIN "member" m ON m.user_id = u.id AND m.organization_id = ${organizationId}`
+            : Prisma.empty
+        }
+        LEFT JOIN profile_statuses ps
+          ON ps.user_id = u.id AND ps.expires_at > ${now}
+        WHERE u.kind = 'HUMAN'
+        ORDER BY u.created_at ASC
+      `),
       this.dispatcher.listAgents(organizationId),
     ]);
 
     const onlineUserIds = this.broadcast.getConnectedUserIds(organizationId);
-    const humans = filteredUsers.map(({ user: u, customStatus }) => ({
+    const humans = filteredUsers.map((u) => ({
       customStatus:
-        organizationId && customStatus
+        organizationId && u.statusExpiresAt && u.statusText !== null && u.statusEmoji !== null
           ? {
-              text: customStatus.text,
-              emoji: customStatus.emoji,
-              expiresAt: customStatus.expiresAt.getTime(),
+              text: u.statusText,
+              emoji: u.statusEmoji,
+              expiresAt: new Date(u.statusExpiresAt).getTime(),
             }
           : undefined,
       id: u.id,
@@ -133,7 +121,7 @@ export class AgentsService {
       role: 'human' as const,
       avatarUrl: u.image || undefined,
       status: onlineUserIds.has(u.id) ? ('online' as const) : ('offline' as const),
-      createdAt: u.createdAt ? u.createdAt.getTime() : undefined,
+      createdAt: u.createdAt ? new Date(u.createdAt).getTime() : undefined,
     }));
 
     const agents = filteredAgents.map((a) => this.agentMapper.toParticipantAgent(a));
@@ -152,23 +140,42 @@ export class AgentsService {
     if (!(await this.workspaceAccess.hasWorkspaceAccess(userId, orgId))) {
       throw new ForbiddenException('Forbidden');
     }
-    const rows = await this.db
-      .select({ message: messages })
-      .from(messages)
-      .innerJoin(channels, eq(messages.channelId, channels.id))
-      .where(
-        and(
-          eq(messages.senderAgentId, agentId),
-          isNull(messages.deletedAt),
-          this.channelAccess.channelAccessCondition(userId),
-          orgId ? eq(channels.organizationId, orgId) : undefined,
-          channelId ? eq(channels.id, channelId) : undefined,
-        ),
-      )
-      .orderBy(desc(messages.createdAt), desc(messages.id))
-      .limit(100);
+    const rows = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
+      SELECT
+        m.id,
+        m.channel_id AS "channelId",
+        m.thread_id AS "threadId",
+        m.reply_to_id AS "replyToId",
+        m.agent_request_id AS "agentRequestId",
+        m.sender_user_id AS "senderUserId",
+        m.sender_agent_id AS "senderAgentId",
+        m.content,
+        m.card,
+        m.attachments,
+        m.botmux_session_id AS "botmuxSessionId",
+        m.adapter_meta AS "adapterMeta",
+        m.created_at AS "createdAt",
+        m.updated_at AS "updatedAt",
+        m.deleted_at AS "deletedAt"
+      FROM messages m
+      INNER JOIN channels c ON m.channel_id = c.id
+      WHERE m.sender_agent_id = ${agentId}
+        AND m.deleted_at IS NULL
+        AND ${this.channelAccess.channelAccessSql(userId, 'c')}
+        ${orgId ? Prisma.sql`AND c.organization_id = ${orgId}` : Prisma.empty}
+        ${channelId ? Prisma.sql`AND c.id = ${channelId}::uuid` : Prisma.empty}
+      ORDER BY m.created_at DESC, m.id DESC
+      LIMIT 100
+    `);
     return {
-      messages: rows.reverse().map(({ message }) => this.messageMapper.formatMessageRow(message)),
+      messages: rows.reverse().map((message) =>
+        this.messageMapper.formatMessageRow({
+          ...message,
+          createdAt: new Date(message.createdAt),
+          updatedAt: message.updatedAt ? new Date(message.updatedAt) : null,
+          deletedAt: message.deletedAt ? new Date(message.deletedAt) : null,
+        }),
+      ),
     };
   }
 
@@ -193,13 +200,9 @@ export class AgentsService {
     if (organizationId && !(await this.workspaceAccess.isOrgMember(agentId, organizationId))) {
       throw new NotFoundException('Agent not found');
     }
-    const existing = await this.db
-      .select()
-      .from(agentProfiles)
-      .where(eq(agentProfiles.agentId, agentId));
-    const current = existing[0];
-    const ownerAccess = sql`(${agentProfiles.ownerUserId} IS NULL OR ${agentProfiles.ownerUserId} = ${actor} OR
-      EXISTS (SELECT 1 FROM ${authSchema.user} WHERE ${authSchema.user.id} = ${actor} AND ${authSchema.user.role} = 'admin'))`;
+    const current = await this.prisma.agentProfile.findUnique({
+      where: { agentId },
+    });
 
     const nextDisplayName =
       body.displayName !== undefined ? body.displayName?.trim() || null : (current?.displayName ?? null);
@@ -212,44 +215,39 @@ export class AgentsService {
     const nextAvatarUrl =
       body.avatarUrl !== undefined ? body.avatarUrl?.trim() || null : (current?.avatarUrl ?? null);
     const nextArchived = body.archived !== undefined ? Boolean(body.archived) : (current?.archived ?? false);
+    const now = new Date();
 
-    const updatedAgents = await this.db
-      .insert(agentProfiles)
-      .values({
-        agentId,
-        displayName: nextDisplayName,
-        description: nextDescription,
-        systemPrompt: nextSystemPrompt,
-        avatarUrl: nextAvatarUrl,
-        archived: nextArchived,
-        updatedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: agentProfiles.agentId,
-        setWhere: ownerAccess,
-        set: {
-          displayName: nextDisplayName,
-          description: nextDescription,
-          systemPrompt: nextSystemPrompt,
-          avatarUrl: nextAvatarUrl,
-          archived: nextArchived,
-          updatedAt: new Date(),
-        },
-      })
-      .returning({ id: agentProfiles.agentId });
+    const updatedAgents = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      INSERT INTO agent_profiles (
+        agent_id, display_name, description, system_prompt, avatar_url, archived, updated_at
+      ) VALUES (
+        ${agentId}, ${nextDisplayName}, ${nextDescription}, ${nextSystemPrompt}, ${nextAvatarUrl}, ${nextArchived}, ${now}
+      )
+      ON CONFLICT (agent_id) DO UPDATE SET
+        display_name = EXCLUDED.display_name,
+        description = EXCLUDED.description,
+        system_prompt = EXCLUDED.system_prompt,
+        avatar_url = EXCLUDED.avatar_url,
+        archived = EXCLUDED.archived,
+        updated_at = EXCLUDED.updated_at
+      WHERE agent_profiles.owner_user_id IS NULL
+        OR agent_profiles.owner_user_id = ${actor}
+        OR EXISTS (SELECT 1 FROM "user" u WHERE u.id = ${actor} AND u.role = 'admin')
+      RETURNING agent_id AS id
+    `);
     if (!updatedAgents.length) {
       throw new ForbiddenException('Only the agent owner can manage this agent');
     }
 
     if (body.displayName !== undefined || body.avatarUrl !== undefined) {
-      await this.db
-        .update(authSchema.user)
-        .set({
+      await this.prisma.user.updateMany({
+        where: { id: agentId, kind: 'BOT' },
+        data: {
           ...(nextDisplayName ? { name: nextDisplayName } : {}),
           ...(body.avatarUrl !== undefined ? { image: nextAvatarUrl } : {}),
           updatedAt: new Date(),
-        })
-        .where(and(eq(authSchema.user.id, agentId), eq(authSchema.user.kind, 'BOT')));
+        },
+      });
     }
 
     this.events.emit(EventNames.PresenceChanged, new PresenceChangedEvent(organizationId));
@@ -268,13 +266,28 @@ export class AgentsService {
     const [resolvedAgent, memberRows, bindingRows, allChannels, allSessions, allAsks] =
       await Promise.all([
         this.dispatcher.getAgent(agentId),
-        this.db.select().from(channelMembers).where(eq(channelMembers.agentId, agentId)),
-        this.db.select().from(botmuxBindings).where(eq(botmuxBindings.botId, agentId)),
-        this.db
-          .select()
-          .from(channels)
-          .where(this.channelAccess.channelAccessCondition(viewerUserId))
-          .orderBy(asc(channels.createdAt)),
+        this.prisma.channelMember.findMany({ where: { agentId } }),
+        this.prisma.botmuxBinding.findMany({ where: { botId: agentId } }),
+        this.prisma.$queryRaw<ChannelRow[]>(Prisma.sql`
+          SELECT
+            c.id, c.name, c.topic,
+            c.ttl_seconds AS "ttlSeconds",
+            c.expires_at AS "expiresAt",
+            c.visibility, c.kind,
+            c.reply_mode AS "replyMode",
+            c.archived,
+            c.dm_key AS "dmKey",
+            c.solo_agent_id AS "soloAgentId",
+            c.solo_workspace_id AS "soloWorkspaceId",
+            c.solo_title AS "soloTitle",
+            c.solo_seed_digest AS "soloSeedDigest",
+            c.organization_id AS "organizationId",
+            c.created_by_user_id AS "createdByUserId",
+            c.created_at AS "createdAt"
+          FROM channels c
+          WHERE ${this.channelAccess.channelAccessSql(viewerUserId, 'c')}
+          ORDER BY c.created_at ASC
+        `),
         this.sessionProvider
           ? this.sessionProvider.listSessionsForOrg(organizationId, viewerUserId)
           : Promise.resolve([]),
@@ -293,18 +306,15 @@ export class AgentsService {
 
     const recentMsgRows =
       visibleChannelIds.length > 0
-        ? await this.db
-            .select()
-            .from(messages)
-            .where(
-              and(
-                eq(messages.senderAgentId, agentId),
-                inArray(messages.channelId, visibleChannelIds),
-                isNull(messages.deletedAt),
-              ),
-            )
-            .orderBy(desc(messages.createdAt))
-            .limit(8)
+        ? await this.prisma.message.findMany({
+            where: {
+              senderAgentId: agentId,
+              channelId: { in: visibleChannelIds },
+              deletedAt: null,
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 8,
+          })
         : [];
 
     const visibleBindings = bindingRows.filter((b) => visibleChannelMap.has(b.channelId));

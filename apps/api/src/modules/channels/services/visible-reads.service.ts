@@ -1,11 +1,4 @@
 import { Inject, Injectable } from '@nestjs/common';
-import {
-  channelReads,
-  messages,
-  sql,
-  visibleRootReads,
-  type ChatDb,
-} from '@buzz-botmux/db';
 import { VISIBLE_READS_REPOSITORY } from '../../../common/constants/injection-tokens.js';
 import type { VisibleReadsRepository } from '../repositories/visible-reads.repository.interface.js';
 
@@ -23,30 +16,16 @@ export interface ChannelUnreadSummary {
 
 @Injectable()
 export class VisibleReadsService {
-  readonly messageActivityAt = sql<Date>`CASE WHEN ${messages.card}->>'status' = 'completed'
-    THEN COALESCE(${messages.updatedAt}, ${messages.createdAt}) ELSE ${messages.createdAt} END`;
-
   constructor(
     @Inject(VISIBLE_READS_REPOSITORY) private readonly repo: VisibleReadsRepository,
   ) {}
-
-  unreadRootCondition(userId: string) {
-    return sql`NOT EXISTS (
-      SELECT 1 FROM ${channelReads} WHERE ${channelReads.channelId} = ${messages.channelId}
-        AND ${channelReads.userId} = ${userId} AND ${channelReads.lastReadAt} >= ${this.messageActivityAt}
-    ) AND NOT EXISTS (
-      SELECT 1 FROM ${visibleRootReads} WHERE ${visibleRootReads.messageId} = ${messages.id}
-        AND ${visibleRootReads.userId} = ${userId} AND ${visibleRootReads.activityAt} >= ${this.messageActivityAt}
-    )`;
-  }
 
   async acknowledgeVisibleRoots(
     channelId: string,
     userId: string,
     batch: readonly VisibleRoot[],
-    tx?: Pick<ChatDb, 'execute'>,
   ): Promise<string[]> {
-    return this.repo.acknowledgeVisibleRoots(channelId, userId, batch, tx);
+    return this.repo.acknowledgeVisibleRoots(channelId, userId, batch);
   }
 
   messageMentionsUser(content: string, userName?: string): boolean {

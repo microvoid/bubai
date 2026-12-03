@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { formatLegacyBotmuxTurnFailure } from '@bubx/bot-adapters/runtimes/botmux/client';
-import type { messages, MessageCardData } from '@buzz-botmux/db';
+import type { MessageCardData, MessageRecord } from '@buzz-botmux/db';
 import { MESSAGE_REPOSITORY } from '../../../common/constants/injection-tokens.js';
 import {
   THREAD_REPLY_PREVIEW_LIMIT,
@@ -14,7 +14,7 @@ export interface ReactionGroup {
   userIds: string[];
 }
 
-export type MessageDisplayRow = Omit<typeof messages.$inferSelect, 'agentRequestId'>;
+export type MessageDisplayRow = Omit<MessageRecord, 'agentRequestId'>;
 
 const REPLY_PREVIEW_MAX_CONTENT_CHARS = 280;
 const MENTION_WORD_CHAR_RE = /[A-Za-z0-9_]/;
@@ -242,7 +242,7 @@ export class MessageMapper {
 
   async formatMessagesWithReplyPreviews(
     channelId: string,
-    roots: (typeof messages.$inferSelect)[],
+    roots: MessageRecord[],
     userId?: string,
   ) {
     if (roots.length === 0) return [];

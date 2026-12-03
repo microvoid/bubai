@@ -6,8 +6,8 @@ import {
   resolveDisplayName,
   type Auth,
 } from '@bubai/auth';
-import type { ChatDb } from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../common/constants/injection-tokens.js';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../common/constants/injection-tokens.js';
 import { AppConfigService } from '../config/app-config.service.js';
 import type { AuthRequestContext } from '../common/decorators/current-user.decorator.js';
 import { AccountEmailService } from './account-email.service.js';
@@ -45,7 +45,7 @@ export class AuthService {
   private readonly trustedOriginSet: Set<string>;
 
   constructor(
-    @Inject(DRIZZLE_DB) db: ChatDb,
+    @Inject(PRISMA_CLIENT) prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly accountEmail: AccountEmailService,
   ) {
@@ -53,7 +53,7 @@ export class AuthService {
     this.trustedOriginSet = new Set(this.trustedOriginList);
 
     this.authInstance = createAuth({
-      database: db,
+      prisma,
       secret: this.config.betterAuthSecret,
       baseURL: this.config.betterAuthBaseUrl,
       trustedOrigins: this.trustedOriginList,

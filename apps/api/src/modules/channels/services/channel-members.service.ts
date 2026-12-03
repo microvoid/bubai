@@ -6,21 +6,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { authSchema } from '@bubai/auth';
-import {
-  agentProfiles,
-  and,
-  channelMembers,
-  channelReads,
-  channels,
-  eq,
-  type ChatDb,
-} from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
 import { AuthService } from '../../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
 import {
   CHANNEL_READ_REPOSITORY,
-  DRIZZLE_DB,
+  PRISMA_CLIENT,
 } from '../../../common/constants/injection-tokens.js';
 import type { ChannelReadRepository } from '../repositories/channel-read.repository.interface.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
@@ -41,7 +32,7 @@ import {
 @Injectable()
 export class ChannelMembersService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     @Inject(CHANNEL_READ_REPOSITORY) private readonly channelReadRepo: ChannelReadRepository,
     private readonly authService: AuthService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
@@ -140,9 +131,9 @@ export class ChannelMembersService {
     this.assertMutableRoster(channel);
 
     if (body.agentId) {
-      await this.db
-        .delete(channelMembers)
-        .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.agentId, body.agentId)));
+      await this.prisma.channelMember.deleteMany({
+        where: { channelId, agentId: body.agentId },
+      });
     } else if (body.userId) {
       const userId = body.userId;
       if (!channel) throw new NotFoundException('Channel not found');
@@ -155,17 +146,15 @@ export class ChannelMembersService {
               (ws) => ws.data.userId === userId,
             )
           : [];
-      await this.db.transaction(async (tx) => {
-        await tx
-          .delete(channelMembers)
-          .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.userId, userId)));
-        await tx
-          .insert(channelReads)
-          .values({ channelId, userId, hidden: true })
-          .onConflictDoUpdate({
-            target: [channelReads.channelId, channelReads.userId],
-            set: { hidden: true },
-          });
+      await this.prisma.$transaction(async (tx) => {
+        await tx.channelMember.deleteMany({
+          where: { channelId, userId },
+        });
+        await tx.channelRead.upsert({
+          where: { channelId_userId: { channelId, userId } },
+          create: { channelId, userId, hidden: true },
+          update: { hidden: true },
+        });
       });
       this.broadcast.sendChannelEvent({ type: 'channel.deleted', payload: { id: channelId } }, recipients);
     }
@@ -264,25 +253,18 @@ export class ChannelMembersService {
   private async loadDirectory(organizationId: string | null): Promise<DirectoryPerson[]> {
     const [userRows, profileRows] = await Promise.all([
       organizationId
-        ? this.db
-            .select({
-              id: authSchema.user.id,
-              name: authSchema.user.name,
-              email: authSchema.user.email,
-              kind: authSchema.user.kind,
+        ? this.prisma.member
+            .findMany({
+              where: { organizationId },
+              select: {
+                user: { select: { id: true, name: true, email: true, kind: true } },
+              },
             })
-            .from(authSchema.member)
-            .innerJoin(authSchema.user, eq(authSchema.user.id, authSchema.member.userId))
-            .where(eq(authSchema.member.organizationId, organizationId))
-        : this.db
-            .select({
-              id: authSchema.user.id,
-              name: authSchema.user.name,
-              email: authSchema.user.email,
-              kind: authSchema.user.kind,
-            })
-            .from(authSchema.user),
-      this.db.select().from(agentProfiles),
+            .then((rows) => rows.map((r) => r.user))
+        : this.prisma.user.findMany({
+            select: { id: true, name: true, email: true, kind: true },
+          }),
+      this.prisma.agentProfile.findMany(),
     ]);
 
     const people: DirectoryPerson[] = [];
@@ -335,7 +317,7 @@ export class ChannelMembersService {
   }
 
   private async findChannel(channelId: string): Promise<ChannelRow | null> {
-    const [row] = await this.db.select().from(channels).where(eq(channels.id, channelId));
-    return row ?? null;
+    const row = await this.prisma.channel.findUnique({ where: { id: channelId } });
+    return (row as ChannelRow | null) ?? null;
   }
 }

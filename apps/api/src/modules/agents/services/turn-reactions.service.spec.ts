@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EventEmitter2 } from '@nestjs/event-emitter';
-import type { ChatDb } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
 import type { AppConfigService } from '../../../config/app-config.service.js';
 import type { MessageMapper } from '../../messages/mappers/message.mapper.js';
 import { TurnReactionsService } from './turn-reactions.service.js';
@@ -8,7 +8,7 @@ import { TurnReactionsService } from './turn-reactions.service.js';
 describe('TurnReactionsService', () => {
   const createService = (turnReactionEnv: Record<string, string | undefined> = {}) =>
     new TurnReactionsService(
-      {} as ChatDb,
+      {} as ChatPrismaClient,
       { turnReactionEnv } as AppConfigService,
       {} as MessageMapper,
       {} as EventEmitter2,

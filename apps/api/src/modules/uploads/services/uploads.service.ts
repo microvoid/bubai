@@ -9,10 +9,11 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { channels, eq, uploads, type ChatDb } from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
-import { DRIZZLE_DB, UPLOAD_STORAGE } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT, UPLOAD_STORAGE } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
+import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import type { StorageReadResult, UploadStorage } from '../../../storage/upload-storage.interface.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
@@ -28,7 +29,7 @@ export interface UploadedFileInput {
 @Injectable()
 export class UploadsService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     @Inject(UPLOAD_STORAGE) private readonly storage: UploadStorage,
     private readonly config: AppConfigService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
@@ -66,19 +67,17 @@ export class UploadsService {
       if (!(await this.workspaceAccess.hasWorkspaceAccess(params.authUserId, params.authOrgId))) {
         throw new ForbiddenException('Community membership required');
       }
-      const [existing] = await this.db
-        .select({ id: channels.id })
-        .from(channels)
-        .where(eq(channels.id, draftId));
+      const existing = await this.prisma.channel.findUnique({
+        where: { id: draftId },
+        select: { id: true },
+      });
       if (existing) throw new ConflictException('This draft is no longer available');
       privateChannelId = draftId;
     } else if (channelId) {
       if (!UUID_REGEX.test(channelId)) throw new BadRequestException('Invalid channel');
-      const [channel] = await this.db
-        .select()
-        .from(channels)
-        .where(eq(channels.id, channelId))
-        .limit(1);
+      const channel = (await this.prisma.channel.findUnique({
+        where: { id: channelId },
+      })) as ChannelRow | null;
       if (
         !channel ||
         (!params.turnChannelId &&
@@ -99,16 +98,17 @@ export class UploadsService {
     const mimeType = file.mimetype || 'application/octet-stream';
     const fileInfo = { id, name: file.originalname, mimeType, size: file.size };
 
-    await this.db.insert(uploads).values({
-      storedName,
-      mimeType,
-      privateChannelId,
-      organizationId: params.authOrgId,
-      uploadedByUserId: params.authUserId,
-      pendingAttachment:
-        draftId !== undefined && draftId !== ''
+    await this.prisma.upload.create({
+      data: {
+        storedName,
+        mimeType,
+        privateChannelId,
+        organizationId: params.authOrgId,
+        uploadedByUserId: params.authUserId,
+        pendingAttachment: (draftId !== undefined && draftId !== ''
           ? { ...fileInfo, url: `/api/uploads/${encodeURIComponent(storedName)}` }
-          : null,
+          : Prisma.DbNull) as unknown as Prisma.InputJsonValue,
+      },
     });
 
     const { url } = await this.storage.put(
@@ -131,11 +131,9 @@ export class UploadsService {
     const filename = path.basename(params.rawFilename);
     let sharedAvatarType: string | undefined;
 
-    const [meta] = await this.db
-      .select()
-      .from(uploads)
-      .where(eq(uploads.storedName, filename))
-      .limit(1);
+    const meta = await this.prisma.upload.findUnique({
+      where: { storedName: filename },
+    });
 
     if (meta?.pendingAttachment) {
       if (
@@ -149,11 +147,9 @@ export class UploadsService {
       }
     } else if (meta?.privateChannelId) {
       if (params.turnChannelId !== meta.privateChannelId) {
-        const [channel] = await this.db
-          .select()
-          .from(channels)
-          .where(eq(channels.id, meta.privateChannelId))
-          .limit(1);
+        const channel = (await this.prisma.channel.findUnique({
+          where: { id: meta.privateChannelId },
+        })) as ChannelRow | null;
         if (
           !channel ||
           !this.channelAccess.channelBelongsToOrg(channel, params.authOrgId) ||

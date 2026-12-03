@@ -1,4 +1,3 @@
-import type { ChatDb } from '@buzz-botmux/db';
 import type { ChannelUnreadSummary, VisibleRoot } from '../services/visible-reads.service.js';
 
 export interface VisibleReadsRepository {
@@ -6,7 +5,6 @@ export interface VisibleReadsRepository {
     channelId: string,
     userId: string,
     batch: readonly VisibleRoot[],
-    tx?: Pick<ChatDb, 'execute'>,
   ): Promise<string[]>;
 
   batchChannelUnreadCounts(

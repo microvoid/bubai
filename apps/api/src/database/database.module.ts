@@ -4,7 +4,6 @@ import { openChatDatabase } from '@buzz-botmux/db';
 import {
   DATABASE_DRIVER,
   DATABASE_HANDLE,
-  DRIZZLE_DB,
   PRISMA_CLIENT,
 } from '../common/constants/injection-tokens.js';
 import { AppConfigService } from '../config/app-config.service.js';
@@ -26,11 +25,6 @@ import { DatabaseLifecycleService } from './database-lifecycle.service.js';
       },
     },
     {
-      provide: DRIZZLE_DB,
-      inject: [DATABASE_HANDLE],
-      useFactory: (handle: Awaited<ReturnType<typeof openChatDatabase>>) => handle.db,
-    },
-    {
       provide: PRISMA_CLIENT,
       inject: [DATABASE_HANDLE],
       useFactory: (handle: Awaited<ReturnType<typeof openChatDatabase>>) => handle.prisma,
@@ -42,6 +36,6 @@ import { DatabaseLifecycleService } from './database-lifecycle.service.js';
     },
     DatabaseLifecycleService,
   ],
-  exports: [DRIZZLE_DB, PRISMA_CLIENT, DATABASE_DRIVER],
+  exports: [PRISMA_CLIENT, DATABASE_DRIVER],
 })
 export class DatabaseModule {}

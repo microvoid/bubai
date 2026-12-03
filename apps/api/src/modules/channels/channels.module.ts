@@ -3,7 +3,6 @@ import {
   CHANNEL_READ_REPOSITORY,
   VISIBLE_READS_REPOSITORY,
 } from '../../common/constants/injection-tokens.js';
-import { AppConfigService } from '../../config/app-config.service.js';
 import { ChannelCanvasController } from './controllers/channel-canvas.controller.js';
 import { ChannelMembersController } from './controllers/channel-members.controller.js';
 import { ChannelPinsController } from './controllers/channel-pins.controller.js';
@@ -12,8 +11,6 @@ import { ChannelsController } from './controllers/channels.controller.js';
 import { ChannelAccessGuard } from './guards/channel-access.guard.js';
 import { ChannelMapper } from './mappers/channel.mapper.js';
 import { ChannelAccessPolicy } from './policies/channel-access.policy.js';
-import { DrizzleChannelReadRepository } from './repositories/drizzle-channel-read.repository.js';
-import { DrizzleVisibleReadsRepository } from './repositories/drizzle-visible-reads.repository.js';
 import { PrismaChannelReadRepository } from './repositories/prisma-channel-read.repository.js';
 import { PrismaVisibleReadsRepository } from './repositories/prisma-visible-reads.repository.js';
 import { TemporaryChannelsScheduler } from './schedulers/temporary-channels.scheduler.js';
@@ -37,27 +34,15 @@ import { VisibleReadsService } from './services/visible-reads.service.js';
     ChannelAccessPolicy,
     ChannelAccessGuard,
     ChannelMapper,
-    DrizzleVisibleReadsRepository,
     PrismaVisibleReadsRepository,
     {
       provide: VISIBLE_READS_REPOSITORY,
-      inject: [AppConfigService, DrizzleVisibleReadsRepository, PrismaVisibleReadsRepository],
-      useFactory: (
-        config: AppConfigService,
-        drizzleRepo: DrizzleVisibleReadsRepository,
-        prismaRepo: PrismaVisibleReadsRepository,
-      ) => (config.orm === 'prisma' ? prismaRepo : drizzleRepo),
+      useExisting: PrismaVisibleReadsRepository,
     },
-    DrizzleChannelReadRepository,
     PrismaChannelReadRepository,
     {
       provide: CHANNEL_READ_REPOSITORY,
-      inject: [AppConfigService, DrizzleChannelReadRepository, PrismaChannelReadRepository],
-      useFactory: (
-        config: AppConfigService,
-        drizzleRepo: DrizzleChannelReadRepository,
-        prismaRepo: PrismaChannelReadRepository,
-      ) => (config.orm === 'prisma' ? prismaRepo : drizzleRepo),
+      useExisting: PrismaChannelReadRepository,
     },
     VisibleReadsService,
     ChannelCanvasService,

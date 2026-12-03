@@ -322,6 +322,7 @@ export type ChannelWhereInput = {
   messages?: Prisma.MessageListRelationFilter
   pins?: Prisma.MessagePinListRelationFilter
   botmuxBindings?: Prisma.BotmuxBindingListRelationFilter
+  agentSchedules?: Prisma.AgentScheduleListRelationFilter
 }
 
 export type ChannelOrderByWithRelationInput = {
@@ -352,6 +353,7 @@ export type ChannelOrderByWithRelationInput = {
   messages?: Prisma.MessageOrderByRelationAggregateInput
   pins?: Prisma.MessagePinOrderByRelationAggregateInput
   botmuxBindings?: Prisma.BotmuxBindingOrderByRelationAggregateInput
+  agentSchedules?: Prisma.AgentScheduleOrderByRelationAggregateInput
 }
 
 export type ChannelWhereUniqueInput = Prisma.AtLeast<{
@@ -385,6 +387,7 @@ export type ChannelWhereUniqueInput = Prisma.AtLeast<{
   messages?: Prisma.MessageListRelationFilter
   pins?: Prisma.MessagePinListRelationFilter
   botmuxBindings?: Prisma.BotmuxBindingListRelationFilter
+  agentSchedules?: Prisma.AgentScheduleListRelationFilter
 }, "id">
 
 export type ChannelOrderByWithAggregationInput = {
@@ -461,6 +464,7 @@ export type ChannelCreateInput = {
   messages?: Prisma.MessageCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelUncheckedCreateInput = {
@@ -489,6 +493,7 @@ export type ChannelUncheckedCreateInput = {
   messages?: Prisma.MessageUncheckedCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelUpdateInput = {
@@ -517,6 +522,7 @@ export type ChannelUpdateInput = {
   messages?: Prisma.MessageUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateInput = {
@@ -545,6 +551,7 @@ export type ChannelUncheckedUpdateInput = {
   messages?: Prisma.MessageUncheckedUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelCreateManyInput = {
@@ -884,6 +891,20 @@ export type ChannelUpdateOneRequiredWithoutBotmuxBindingsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.ChannelUpdateToOneWithWhereWithoutBotmuxBindingsInput, Prisma.ChannelUpdateWithoutBotmuxBindingsInput>, Prisma.ChannelUncheckedUpdateWithoutBotmuxBindingsInput>
 }
 
+export type ChannelCreateNestedOneWithoutAgentSchedulesInput = {
+  create?: Prisma.XOR<Prisma.ChannelCreateWithoutAgentSchedulesInput, Prisma.ChannelUncheckedCreateWithoutAgentSchedulesInput>
+  connectOrCreate?: Prisma.ChannelCreateOrConnectWithoutAgentSchedulesInput
+  connect?: Prisma.ChannelWhereUniqueInput
+}
+
+export type ChannelUpdateOneRequiredWithoutAgentSchedulesNestedInput = {
+  create?: Prisma.XOR<Prisma.ChannelCreateWithoutAgentSchedulesInput, Prisma.ChannelUncheckedCreateWithoutAgentSchedulesInput>
+  connectOrCreate?: Prisma.ChannelCreateOrConnectWithoutAgentSchedulesInput
+  upsert?: Prisma.ChannelUpsertWithoutAgentSchedulesInput
+  connect?: Prisma.ChannelWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ChannelUpdateToOneWithWhereWithoutAgentSchedulesInput, Prisma.ChannelUpdateWithoutAgentSchedulesInput>, Prisma.ChannelUncheckedUpdateWithoutAgentSchedulesInput>
+}
+
 export type ChannelCreateWithoutCreatedByUserInput = {
   id?: string
   name: string
@@ -909,6 +930,7 @@ export type ChannelCreateWithoutCreatedByUserInput = {
   messages?: Prisma.MessageCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelUncheckedCreateWithoutCreatedByUserInput = {
@@ -936,6 +958,7 @@ export type ChannelUncheckedCreateWithoutCreatedByUserInput = {
   messages?: Prisma.MessageUncheckedCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelCreateOrConnectWithoutCreatedByUserInput = {
@@ -1012,6 +1035,7 @@ export type ChannelCreateWithoutSoloWorkspaceInput = {
   messages?: Prisma.MessageCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelUncheckedCreateWithoutSoloWorkspaceInput = {
@@ -1039,6 +1063,7 @@ export type ChannelUncheckedCreateWithoutSoloWorkspaceInput = {
   messages?: Prisma.MessageUncheckedCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelCreateOrConnectWithoutSoloWorkspaceInput = {
@@ -1092,6 +1117,7 @@ export type ChannelCreateWithoutAsyncAgentTurnsInput = {
   messages?: Prisma.MessageCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelUncheckedCreateWithoutAsyncAgentTurnsInput = {
@@ -1119,6 +1145,7 @@ export type ChannelUncheckedCreateWithoutAsyncAgentTurnsInput = {
   messages?: Prisma.MessageUncheckedCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelCreateOrConnectWithoutAsyncAgentTurnsInput = {
@@ -1162,6 +1189,7 @@ export type ChannelUpdateWithoutAsyncAgentTurnsInput = {
   messages?: Prisma.MessageUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateWithoutAsyncAgentTurnsInput = {
@@ -1189,6 +1217,7 @@ export type ChannelUncheckedUpdateWithoutAsyncAgentTurnsInput = {
   messages?: Prisma.MessageUncheckedUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelCreateWithoutCanvasInput = {
@@ -1216,6 +1245,7 @@ export type ChannelCreateWithoutCanvasInput = {
   messages?: Prisma.MessageCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelUncheckedCreateWithoutCanvasInput = {
@@ -1243,6 +1273,7 @@ export type ChannelUncheckedCreateWithoutCanvasInput = {
   messages?: Prisma.MessageUncheckedCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelCreateOrConnectWithoutCanvasInput = {
@@ -1286,6 +1317,7 @@ export type ChannelUpdateWithoutCanvasInput = {
   messages?: Prisma.MessageUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateWithoutCanvasInput = {
@@ -1313,6 +1345,7 @@ export type ChannelUncheckedUpdateWithoutCanvasInput = {
   messages?: Prisma.MessageUncheckedUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelCreateWithoutReadsInput = {
@@ -1340,6 +1373,7 @@ export type ChannelCreateWithoutReadsInput = {
   messages?: Prisma.MessageCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelUncheckedCreateWithoutReadsInput = {
@@ -1367,6 +1401,7 @@ export type ChannelUncheckedCreateWithoutReadsInput = {
   messages?: Prisma.MessageUncheckedCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelCreateOrConnectWithoutReadsInput = {
@@ -1410,6 +1445,7 @@ export type ChannelUpdateWithoutReadsInput = {
   messages?: Prisma.MessageUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateWithoutReadsInput = {
@@ -1437,6 +1473,7 @@ export type ChannelUncheckedUpdateWithoutReadsInput = {
   messages?: Prisma.MessageUncheckedUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelCreateWithoutThreadReadsInput = {
@@ -1464,6 +1501,7 @@ export type ChannelCreateWithoutThreadReadsInput = {
   messages?: Prisma.MessageCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelUncheckedCreateWithoutThreadReadsInput = {
@@ -1491,6 +1529,7 @@ export type ChannelUncheckedCreateWithoutThreadReadsInput = {
   messages?: Prisma.MessageUncheckedCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelCreateOrConnectWithoutThreadReadsInput = {
@@ -1534,6 +1573,7 @@ export type ChannelUpdateWithoutThreadReadsInput = {
   messages?: Prisma.MessageUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateWithoutThreadReadsInput = {
@@ -1561,6 +1601,7 @@ export type ChannelUncheckedUpdateWithoutThreadReadsInput = {
   messages?: Prisma.MessageUncheckedUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelCreateWithoutMembersInput = {
@@ -1588,6 +1629,7 @@ export type ChannelCreateWithoutMembersInput = {
   messages?: Prisma.MessageCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelUncheckedCreateWithoutMembersInput = {
@@ -1615,6 +1657,7 @@ export type ChannelUncheckedCreateWithoutMembersInput = {
   messages?: Prisma.MessageUncheckedCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelCreateOrConnectWithoutMembersInput = {
@@ -1658,6 +1701,7 @@ export type ChannelUpdateWithoutMembersInput = {
   messages?: Prisma.MessageUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateWithoutMembersInput = {
@@ -1685,6 +1729,7 @@ export type ChannelUncheckedUpdateWithoutMembersInput = {
   messages?: Prisma.MessageUncheckedUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelCreateWithoutMessagesInput = {
@@ -1712,6 +1757,7 @@ export type ChannelCreateWithoutMessagesInput = {
   members?: Prisma.ChannelMemberCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelUncheckedCreateWithoutMessagesInput = {
@@ -1739,6 +1785,7 @@ export type ChannelUncheckedCreateWithoutMessagesInput = {
   members?: Prisma.ChannelMemberUncheckedCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelCreateOrConnectWithoutMessagesInput = {
@@ -1782,6 +1829,7 @@ export type ChannelUpdateWithoutMessagesInput = {
   members?: Prisma.ChannelMemberUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateWithoutMessagesInput = {
@@ -1809,6 +1857,7 @@ export type ChannelUncheckedUpdateWithoutMessagesInput = {
   members?: Prisma.ChannelMemberUncheckedUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelCreateWithoutPinsInput = {
@@ -1836,6 +1885,7 @@ export type ChannelCreateWithoutPinsInput = {
   members?: Prisma.ChannelMemberCreateNestedManyWithoutChannelInput
   messages?: Prisma.MessageCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelUncheckedCreateWithoutPinsInput = {
@@ -1863,6 +1913,7 @@ export type ChannelUncheckedCreateWithoutPinsInput = {
   members?: Prisma.ChannelMemberUncheckedCreateNestedManyWithoutChannelInput
   messages?: Prisma.MessageUncheckedCreateNestedManyWithoutChannelInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelCreateOrConnectWithoutPinsInput = {
@@ -1906,6 +1957,7 @@ export type ChannelUpdateWithoutPinsInput = {
   members?: Prisma.ChannelMemberUpdateManyWithoutChannelNestedInput
   messages?: Prisma.MessageUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateWithoutPinsInput = {
@@ -1933,6 +1985,7 @@ export type ChannelUncheckedUpdateWithoutPinsInput = {
   members?: Prisma.ChannelMemberUncheckedUpdateManyWithoutChannelNestedInput
   messages?: Prisma.MessageUncheckedUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelCreateWithoutBotmuxBindingsInput = {
@@ -1960,6 +2013,7 @@ export type ChannelCreateWithoutBotmuxBindingsInput = {
   members?: Prisma.ChannelMemberCreateNestedManyWithoutChannelInput
   messages?: Prisma.MessageCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelUncheckedCreateWithoutBotmuxBindingsInput = {
@@ -1987,6 +2041,7 @@ export type ChannelUncheckedCreateWithoutBotmuxBindingsInput = {
   members?: Prisma.ChannelMemberUncheckedCreateNestedManyWithoutChannelInput
   messages?: Prisma.MessageUncheckedCreateNestedManyWithoutChannelInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutChannelInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedCreateNestedManyWithoutChannelInput
 }
 
 export type ChannelCreateOrConnectWithoutBotmuxBindingsInput = {
@@ -2030,6 +2085,7 @@ export type ChannelUpdateWithoutBotmuxBindingsInput = {
   members?: Prisma.ChannelMemberUpdateManyWithoutChannelNestedInput
   messages?: Prisma.MessageUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateWithoutBotmuxBindingsInput = {
@@ -2057,6 +2113,135 @@ export type ChannelUncheckedUpdateWithoutBotmuxBindingsInput = {
   members?: Prisma.ChannelMemberUncheckedUpdateManyWithoutChannelNestedInput
   messages?: Prisma.MessageUncheckedUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput
+}
+
+export type ChannelCreateWithoutAgentSchedulesInput = {
+  id?: string
+  name: string
+  topic?: string
+  ttlSeconds?: number | null
+  expiresAt?: Date | string | null
+  visibility?: string
+  kind?: string
+  replyMode?: string
+  archived?: boolean
+  dmKey?: string | null
+  soloAgentId?: string | null
+  soloTitle?: string | null
+  soloSeedDigest?: string | null
+  organizationId?: string | null
+  createdAt?: Date | string
+  soloWorkspace?: Prisma.SoloWorkspaceCreateNestedOneWithoutChannelsInput
+  createdByUser?: Prisma.UserCreateNestedOneWithoutCreatedChannelsInput
+  asyncAgentTurns?: Prisma.AsyncAgentTurnCreateNestedManyWithoutChannelInput
+  canvas?: Prisma.ChannelCanvasCreateNestedOneWithoutChannelInput
+  reads?: Prisma.ChannelReadCreateNestedManyWithoutChannelInput
+  threadReads?: Prisma.ThreadReadCreateNestedManyWithoutChannelInput
+  members?: Prisma.ChannelMemberCreateNestedManyWithoutChannelInput
+  messages?: Prisma.MessageCreateNestedManyWithoutChannelInput
+  pins?: Prisma.MessagePinCreateNestedManyWithoutChannelInput
+  botmuxBindings?: Prisma.BotmuxBindingCreateNestedManyWithoutChannelInput
+}
+
+export type ChannelUncheckedCreateWithoutAgentSchedulesInput = {
+  id?: string
+  name: string
+  topic?: string
+  ttlSeconds?: number | null
+  expiresAt?: Date | string | null
+  visibility?: string
+  kind?: string
+  replyMode?: string
+  archived?: boolean
+  dmKey?: string | null
+  soloAgentId?: string | null
+  soloWorkspaceId?: string | null
+  soloTitle?: string | null
+  soloSeedDigest?: string | null
+  organizationId?: string | null
+  createdByUserId?: string | null
+  createdAt?: Date | string
+  asyncAgentTurns?: Prisma.AsyncAgentTurnUncheckedCreateNestedManyWithoutChannelInput
+  canvas?: Prisma.ChannelCanvasUncheckedCreateNestedOneWithoutChannelInput
+  reads?: Prisma.ChannelReadUncheckedCreateNestedManyWithoutChannelInput
+  threadReads?: Prisma.ThreadReadUncheckedCreateNestedManyWithoutChannelInput
+  members?: Prisma.ChannelMemberUncheckedCreateNestedManyWithoutChannelInput
+  messages?: Prisma.MessageUncheckedCreateNestedManyWithoutChannelInput
+  pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutChannelInput
+  botmuxBindings?: Prisma.BotmuxBindingUncheckedCreateNestedManyWithoutChannelInput
+}
+
+export type ChannelCreateOrConnectWithoutAgentSchedulesInput = {
+  where: Prisma.ChannelWhereUniqueInput
+  create: Prisma.XOR<Prisma.ChannelCreateWithoutAgentSchedulesInput, Prisma.ChannelUncheckedCreateWithoutAgentSchedulesInput>
+}
+
+export type ChannelUpsertWithoutAgentSchedulesInput = {
+  update: Prisma.XOR<Prisma.ChannelUpdateWithoutAgentSchedulesInput, Prisma.ChannelUncheckedUpdateWithoutAgentSchedulesInput>
+  create: Prisma.XOR<Prisma.ChannelCreateWithoutAgentSchedulesInput, Prisma.ChannelUncheckedCreateWithoutAgentSchedulesInput>
+  where?: Prisma.ChannelWhereInput
+}
+
+export type ChannelUpdateToOneWithWhereWithoutAgentSchedulesInput = {
+  where?: Prisma.ChannelWhereInput
+  data: Prisma.XOR<Prisma.ChannelUpdateWithoutAgentSchedulesInput, Prisma.ChannelUncheckedUpdateWithoutAgentSchedulesInput>
+}
+
+export type ChannelUpdateWithoutAgentSchedulesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  topic?: Prisma.StringFieldUpdateOperationsInput | string
+  ttlSeconds?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  visibility?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.StringFieldUpdateOperationsInput | string
+  replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  soloWorkspace?: Prisma.SoloWorkspaceUpdateOneWithoutChannelsNestedInput
+  createdByUser?: Prisma.UserUpdateOneWithoutCreatedChannelsNestedInput
+  asyncAgentTurns?: Prisma.AsyncAgentTurnUpdateManyWithoutChannelNestedInput
+  canvas?: Prisma.ChannelCanvasUpdateOneWithoutChannelNestedInput
+  reads?: Prisma.ChannelReadUpdateManyWithoutChannelNestedInput
+  threadReads?: Prisma.ThreadReadUpdateManyWithoutChannelNestedInput
+  members?: Prisma.ChannelMemberUpdateManyWithoutChannelNestedInput
+  messages?: Prisma.MessageUpdateManyWithoutChannelNestedInput
+  pins?: Prisma.MessagePinUpdateManyWithoutChannelNestedInput
+  botmuxBindings?: Prisma.BotmuxBindingUpdateManyWithoutChannelNestedInput
+}
+
+export type ChannelUncheckedUpdateWithoutAgentSchedulesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  topic?: Prisma.StringFieldUpdateOperationsInput | string
+  ttlSeconds?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  visibility?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.StringFieldUpdateOperationsInput | string
+  replyMode?: Prisma.StringFieldUpdateOperationsInput | string
+  archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  soloAgentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  soloWorkspaceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  soloTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  soloSeedDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  asyncAgentTurns?: Prisma.AsyncAgentTurnUncheckedUpdateManyWithoutChannelNestedInput
+  canvas?: Prisma.ChannelCanvasUncheckedUpdateOneWithoutChannelNestedInput
+  reads?: Prisma.ChannelReadUncheckedUpdateManyWithoutChannelNestedInput
+  threadReads?: Prisma.ThreadReadUncheckedUpdateManyWithoutChannelNestedInput
+  members?: Prisma.ChannelMemberUncheckedUpdateManyWithoutChannelNestedInput
+  messages?: Prisma.MessageUncheckedUpdateManyWithoutChannelNestedInput
+  pins?: Prisma.MessagePinUncheckedUpdateManyWithoutChannelNestedInput
+  botmuxBindings?: Prisma.BotmuxBindingUncheckedUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelCreateManyCreatedByUserInput = {
@@ -2103,6 +2288,7 @@ export type ChannelUpdateWithoutCreatedByUserInput = {
   messages?: Prisma.MessageUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateWithoutCreatedByUserInput = {
@@ -2130,6 +2316,7 @@ export type ChannelUncheckedUpdateWithoutCreatedByUserInput = {
   messages?: Prisma.MessageUncheckedUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateManyWithoutCreatedByUserInput = {
@@ -2195,6 +2382,7 @@ export type ChannelUpdateWithoutSoloWorkspaceInput = {
   messages?: Prisma.MessageUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateWithoutSoloWorkspaceInput = {
@@ -2222,6 +2410,7 @@ export type ChannelUncheckedUpdateWithoutSoloWorkspaceInput = {
   messages?: Prisma.MessageUncheckedUpdateManyWithoutChannelNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutChannelNestedInput
   botmuxBindings?: Prisma.BotmuxBindingUncheckedUpdateManyWithoutChannelNestedInput
+  agentSchedules?: Prisma.AgentScheduleUncheckedUpdateManyWithoutChannelNestedInput
 }
 
 export type ChannelUncheckedUpdateManyWithoutSoloWorkspaceInput = {
@@ -2256,6 +2445,7 @@ export type ChannelCountOutputType = {
   messages: number
   pins: number
   botmuxBindings: number
+  agentSchedules: number
 }
 
 export type ChannelCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -2266,6 +2456,7 @@ export type ChannelCountOutputTypeSelect<ExtArgs extends runtime.Types.Extension
   messages?: boolean | ChannelCountOutputTypeCountMessagesArgs
   pins?: boolean | ChannelCountOutputTypeCountPinsArgs
   botmuxBindings?: boolean | ChannelCountOutputTypeCountBotmuxBindingsArgs
+  agentSchedules?: boolean | ChannelCountOutputTypeCountAgentSchedulesArgs
 }
 
 /**
@@ -2327,6 +2518,13 @@ export type ChannelCountOutputTypeCountBotmuxBindingsArgs<ExtArgs extends runtim
   where?: Prisma.BotmuxBindingWhereInput
 }
 
+/**
+ * ChannelCountOutputType without action
+ */
+export type ChannelCountOutputTypeCountAgentSchedulesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.AgentScheduleWhereInput
+}
+
 
 export type ChannelSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -2356,6 +2554,7 @@ export type ChannelSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   messages?: boolean | Prisma.Channel$messagesArgs<ExtArgs>
   pins?: boolean | Prisma.Channel$pinsArgs<ExtArgs>
   botmuxBindings?: boolean | Prisma.Channel$botmuxBindingsArgs<ExtArgs>
+  agentSchedules?: boolean | Prisma.Channel$agentSchedulesArgs<ExtArgs>
   _count?: boolean | Prisma.ChannelCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["channel"]>
 
@@ -2435,6 +2634,7 @@ export type ChannelInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs
   messages?: boolean | Prisma.Channel$messagesArgs<ExtArgs>
   pins?: boolean | Prisma.Channel$pinsArgs<ExtArgs>
   botmuxBindings?: boolean | Prisma.Channel$botmuxBindingsArgs<ExtArgs>
+  agentSchedules?: boolean | Prisma.Channel$agentSchedulesArgs<ExtArgs>
   _count?: boolean | Prisma.ChannelCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type ChannelIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -2459,6 +2659,7 @@ export type $ChannelPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     messages: Prisma.$MessagePayload<ExtArgs>[]
     pins: Prisma.$MessagePinPayload<ExtArgs>[]
     botmuxBindings: Prisma.$BotmuxBindingPayload<ExtArgs>[]
+    agentSchedules: Prisma.$AgentSchedulePayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -2882,6 +3083,7 @@ export interface Prisma__ChannelClient<T, Null = never, ExtArgs extends runtime.
   messages<T extends Prisma.Channel$messagesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Channel$messagesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MessagePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   pins<T extends Prisma.Channel$pinsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Channel$pinsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MessagePinPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   botmuxBindings<T extends Prisma.Channel$botmuxBindingsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Channel$botmuxBindingsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$BotmuxBindingPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  agentSchedules<T extends Prisma.Channel$agentSchedulesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Channel$agentSchedulesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AgentSchedulePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -3551,6 +3753,30 @@ export type Channel$botmuxBindingsArgs<ExtArgs extends runtime.Types.Extensions.
   take?: number
   skip?: number
   distinct?: Prisma.BotmuxBindingScalarFieldEnum | Prisma.BotmuxBindingScalarFieldEnum[]
+}
+
+/**
+ * Channel.agentSchedules
+ */
+export type Channel$agentSchedulesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the AgentSchedule
+   */
+  select?: Prisma.AgentScheduleSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the AgentSchedule
+   */
+  omit?: Prisma.AgentScheduleOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentScheduleInclude<ExtArgs> | null
+  where?: Prisma.AgentScheduleWhereInput
+  orderBy?: Prisma.AgentScheduleOrderByWithRelationInput | Prisma.AgentScheduleOrderByWithRelationInput[]
+  cursor?: Prisma.AgentScheduleWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.AgentScheduleScalarFieldEnum | Prisma.AgentScheduleScalarFieldEnum[]
 }
 
 /**

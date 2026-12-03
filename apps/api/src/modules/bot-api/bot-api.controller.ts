@@ -1,6 +1,8 @@
 import {
+  BadRequestException,
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   HttpCode,
@@ -33,6 +35,7 @@ import { BotControlService } from './services/bot-control.service.js';
 import { BotMessagesService } from './services/bot-messages.service.js';
 import { BotTurnUpdatesService } from './services/bot-turn-updates.service.js';
 import { ReplyPolicyService } from '../agents/services/reply-policy.service.js';
+import { AgentSchedulesService } from '../agents/services/agent-schedules.service.js';
 
 @ApiTags('Bot API')
 @ApiBearerAuth('botBearerAuth')
@@ -45,6 +48,7 @@ export class BotApiController {
     private readonly botTurnUpdates: BotTurnUpdatesService,
     private readonly botControl: BotControlService,
     private readonly replyPolicyService: ReplyPolicyService,
+    private readonly agentSchedules: AgentSchedulesService,
   ) {}
 
   @Post('messages')
@@ -179,5 +183,110 @@ export class BotApiController {
   @ApiOkResponse({ description: 'Created ask' })
   createAsk(@BotAuth() botAuth: BotAuthResult, @Body() body: BotCreateAskDto) {
     return this.botControl.createAsk(botAuth, body);
+  }
+
+  @Post('schedules')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ operationId: 'bot_schedules_create', summary: 'Create a recurring schedule for a bot in a channel' })
+  @ApiOkResponse({ description: 'Created schedule' })
+  async createSchedule(@BotAuth() botAuth: BotAuthResult, @Body() body: Record<string, unknown>) {
+    const botId = String(body.botId || botAuth.botUserId || '').trim();
+    if (!botId) throw new BadRequestException('botId is required');
+    if (botAuth.method === 'bot-key' && botAuth.botUserId && botId !== botAuth.botUserId) {
+      throw new ForbiddenException('Bot credential is not authorized for this agent');
+    }
+    const channelId = String(body.channelId || '').trim();
+    if (!channelId) throw new BadRequestException('channelId is required');
+    const schedule = await this.agentSchedules.createSchedule({
+      channelId,
+      threadId: typeof body.threadId === 'string' && body.threadId.trim() ? body.threadId.trim() : null,
+      botId,
+      createdByUserId: typeof body.createdByUserId === 'string' ? body.createdByUserId : null,
+      prompt: String(body.prompt || ''),
+      intervalSec: Number(body.intervalSec),
+      silent: Boolean(body.silent),
+      maxRuns: body.maxRuns === undefined || body.maxRuns === null ? null : Number(body.maxRuns),
+    });
+    return { ok: true, schedule };
+  }
+
+  @Get('schedules')
+  @ApiOperation({ operationId: 'bot_schedules_list', summary: 'List schedules for a bot in a channel' })
+  @ApiOkResponse({ description: 'Schedule list' })
+  async listSchedules(
+    @BotAuth() botAuth: BotAuthResult,
+    @Query('channelId') channelId: string,
+    @Query('botId') rawBotId?: string,
+  ) {
+    if (!channelId?.trim()) throw new BadRequestException('channelId is required');
+    const botId = (rawBotId || botAuth.botUserId || '').trim();
+    if (botAuth.method === 'bot-key' && botAuth.botUserId && botId && botId !== botAuth.botUserId) {
+      throw new ForbiddenException('Bot credential is not authorized for this agent');
+    }
+    const schedules = await this.agentSchedules.listSchedules(channelId.trim(), botId || undefined);
+    return { ok: true, schedules };
+  }
+
+  @Patch('schedules/:id')
+  @ApiOperation({ operationId: 'bot_schedules_update', summary: 'Update or pause/resume a bot schedule' })
+  @ApiOkResponse({ description: 'Updated schedule' })
+  async updateSchedule(
+    @BotAuth() botAuth: BotAuthResult,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const channelId = String(body.channelId || '').trim();
+    if (!channelId) throw new BadRequestException('channelId is required');
+    const botId = String(body.botId || botAuth.botUserId || '').trim();
+    if (botAuth.method === 'bot-key' && botAuth.botUserId && botId && botId !== botAuth.botUserId) {
+      throw new ForbiddenException('Bot credential is not authorized for this agent');
+    }
+    const schedule = await this.agentSchedules.updateSchedule(
+      id,
+      channelId,
+      {
+        ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+        ...(typeof body.prompt === 'string' ? { prompt: body.prompt } : {}),
+        ...(body.intervalSec !== undefined ? { intervalSec: Number(body.intervalSec) } : {}),
+        ...(typeof body.silent === 'boolean' ? { silent: body.silent } : {}),
+      },
+      botId || undefined,
+    );
+    return { ok: true, schedule };
+  }
+
+  @Delete('schedules/:id')
+  @ApiOperation({ operationId: 'bot_schedules_delete', summary: 'Delete a bot schedule' })
+  @ApiOkResponse({ description: 'Deleted schedule' })
+  async deleteSchedule(
+    @BotAuth() botAuth: BotAuthResult,
+    @Param('id') id: string,
+    @Query('channelId') channelId: string,
+    @Query('botId') rawBotId?: string,
+  ) {
+    if (!channelId?.trim()) throw new BadRequestException('channelId is required');
+    const botId = (rawBotId || botAuth.botUserId || '').trim();
+    if (botAuth.method === 'bot-key' && botAuth.botUserId && botId && botId !== botAuth.botUserId) {
+      throw new ForbiddenException('Bot credential is not authorized for this agent');
+    }
+    return this.agentSchedules.deleteSchedule(id, channelId.trim(), botId || undefined);
+  }
+
+  @Post('schedules/:id/run')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ operationId: 'bot_schedules_run', summary: 'Trigger a bot schedule immediately' })
+  @ApiOkResponse({ description: 'Triggered schedule' })
+  async runScheduleNow(
+    @BotAuth() botAuth: BotAuthResult,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const channelId = String(body.channelId || '').trim();
+    if (!channelId) throw new BadRequestException('channelId is required');
+    const botId = String(body.botId || botAuth.botUserId || '').trim();
+    if (botAuth.method === 'bot-key' && botAuth.botUserId && botId && botId !== botAuth.botUserId) {
+      throw new ForbiddenException('Bot credential is not authorized for this agent');
+    }
+    return this.agentSchedules.triggerNow(id, channelId, botId || undefined);
   }
 }

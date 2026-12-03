@@ -1,14 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { authSchema } from '@bubai/auth';
-import { and, eq, inArray, type ChatDb } from '@buzz-botmux/db';
-import { DRIZZLE_DB, UPLOAD_STORAGE } from '../../../common/constants/injection-tokens.js';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT, UPLOAD_STORAGE } from '../../../common/constants/injection-tokens.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import type { UploadStorage } from '../../../storage/upload-storage.interface.js';
 
 @Injectable()
 export class UploadAccessPolicy {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     @Inject(UPLOAD_STORAGE) private readonly storage: UploadStorage,
     private readonly config: AppConfigService,
   ) {}
@@ -19,18 +18,17 @@ export class UploadAccessPolicy {
     ownerId: string,
     filename: string,
   ): Promise<boolean> {
-    const peers = await this.db
-      .select({ id: authSchema.user.id, image: authSchema.user.image })
-      .from(authSchema.member)
-      .innerJoin(authSchema.user, eq(authSchema.user.id, authSchema.member.userId))
-      .where(
-        and(
-          eq(authSchema.member.organizationId, orgId),
-          inArray(authSchema.member.userId, [viewerId, ownerId]),
-        ),
-      );
-    if (!peers.some((p) => p.id === viewerId)) return false;
-    const profileImage = peers.find((p) => p.id === ownerId)?.image;
+    const peers = await this.prisma.member.findMany({
+      where: {
+        organizationId: orgId,
+        userId: { in: [viewerId, ownerId] },
+      },
+      select: {
+        user: { select: { id: true, image: true } },
+      },
+    });
+    if (!peers.some((p) => p.user.id === viewerId)) return false;
+    const profileImage = peers.find((p) => p.user.id === ownerId)?.user.image;
     const assetPath = `/api/uploads/${encodeURIComponent(filename)}`;
     const publicBase = this.config.betterAuthBaseUrl;
     return profileImage === assetPath || profileImage === `${publicBase}${assetPath}`;

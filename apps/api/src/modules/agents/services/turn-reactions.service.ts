@@ -1,15 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import {
-  and,
-  eq,
-  isNull,
-  messageReactions,
-  messages,
-  type ChatDb,
-  type MessageCardStatus,
-} from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import type { ChatPrismaClient, MessageCardStatus } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import {
   ReactionUpdatedEvent,
   type ChannelRow,
@@ -45,7 +37,7 @@ export class TurnReactionsService {
   readonly config: TurnReactionConfig;
 
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     appConfig: AppConfigService,
     private readonly messageMapper: MessageMapper,
     private readonly events: EventEmitter2,
@@ -139,35 +131,30 @@ export class TurnReactionsService {
     const { channel, messageId, botId, transition } = params;
     if (!transition.removeEmoji && !transition.addEmoji) return;
 
-    const [exists] = await this.db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)))
-      .limit(1);
+    const exists = await this.prisma.message.findFirst({
+      where: { id: messageId, deletedAt: null },
+      select: { id: true },
+    });
     if (!exists) return;
 
     let changed = false;
     if (transition.removeEmoji && transition.removeEmoji !== transition.addEmoji) {
-      const deleted = await this.db
-        .delete(messageReactions)
-        .where(
-          and(
-            eq(messageReactions.messageId, messageId),
-            eq(messageReactions.userId, botId),
-            eq(messageReactions.emoji, transition.removeEmoji),
-          ),
-        )
-        .returning({ emoji: messageReactions.emoji });
-      if (deleted.length > 0) changed = true;
+      const deleted = await this.prisma.messageReaction.deleteMany({
+        where: {
+          messageId,
+          userId: botId,
+          emoji: transition.removeEmoji,
+        },
+      });
+      if (deleted.count > 0) changed = true;
     }
 
     if (transition.addEmoji) {
-      const inserted = await this.db
-        .insert(messageReactions)
-        .values({ messageId, userId: botId, emoji: transition.addEmoji })
-        .onConflictDoNothing()
-        .returning({ emoji: messageReactions.emoji });
-      if (inserted.length > 0) changed = true;
+      const inserted = await this.prisma.messageReaction.createMany({
+        data: [{ messageId, userId: botId, emoji: transition.addEmoji }],
+        skipDuplicates: true,
+      });
+      if (inserted.count > 0) changed = true;
     }
 
     if (!changed) return;

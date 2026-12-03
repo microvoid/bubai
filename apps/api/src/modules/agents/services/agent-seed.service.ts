@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { authSchema } from '@bubai/auth';
-import { channels, type ChatDb } from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import { AgentDispatcherService } from '../adapters/agent-dispatcher.service.js';
 
@@ -10,7 +9,7 @@ export class AgentSeedService {
   private seededDefaults = false;
 
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly dispatcher: AgentDispatcherService,
   ) {}
@@ -24,26 +23,23 @@ export class AgentSeedService {
     const ownerName = owner?.ok && owner.name ? owner.name : 'Owner';
     const ownerAvatar = owner?.ok ? (owner.avatarUrl ?? null) : null;
 
-    await this.db
-      .insert(authSchema.user)
-      .values({
+    await this.prisma.user.upsert({
+      where: { id: 'u-owner' },
+      create: {
         id: 'u-owner',
         name: ownerName,
         email: 'owner@local.bubai',
         emailVerified: true,
         image: ownerAvatar,
         kind: 'HUMAN',
-      })
-      .onConflictDoUpdate({
-        target: authSchema.user.id,
-        set: { name: ownerName, image: ownerAvatar, updatedAt: new Date() },
-      });
+      },
+      update: { name: ownerName, image: ownerAvatar, updatedAt: new Date() },
+    });
 
-    const existingChannels = await this.db.select({ id: channels.id }).from(channels).limit(1);
-    if (existingChannels.length === 0) {
-      await this.db
-        .insert(channels)
-        .values([
+    const existingChannel = await this.prisma.channel.findFirst({ select: { id: true } });
+    if (!existingChannel) {
+      await this.prisma.channel.createMany({
+        data: [
           {
             name: 'general',
             topic: '团队与 Agent 实时协作频道',
@@ -56,8 +52,9 @@ export class AgentSeedService {
             kind: 'channel',
             createdByUserId: 'u-owner',
           },
-        ])
-        .onConflictDoNothing();
+        ],
+        skipDuplicates: true,
+      });
     }
   }
 }

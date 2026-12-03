@@ -274,6 +274,7 @@ model Channel {
   messages        Message[]
   pins            MessagePin[]
   botmuxBindings  BotmuxBinding[]
+  agentSchedules  AgentSchedule[]
 
   @@index([organizationId], map: "channels_organization_idx")
   @@map("channels")
@@ -365,12 +366,15 @@ model ThreadRead {
 }
 
 model ChannelMember {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  channelId String   @map("channel_id") @db.Uuid
-  userId    String?  @map("user_id")
-  agentId   String?  @map("agent_id")
-  autoReply Boolean  @default(false) @map("auto_reply")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  channelId   String   @map("channel_id") @db.Uuid
+  userId      String?  @map("user_id")
+  agentId     String?  @map("agent_id")
+  autoReply   Boolean  @default(false) @map("auto_reply")
+  triggerMode String?  @map("trigger_mode")
+  smartGuide  String?  @map("smart_guide")
+  acceptUsers Json?    @map("accept_users")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   user    User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -487,9 +491,12 @@ model AgentProfile {
   cliId          String?   @map("cli_id")
   workingDir     String?   @map("working_dir")
   capabilities   Json?
-  webhookUrl     String?   @map("webhook_url")
-  webhookSecret  String?   @map("webhook_secret")
-  archived       Boolean   @default(false)
+  webhookUrl         String?   @map("webhook_url")
+  webhookSecret      String?   @map("webhook_secret")
+  defaultTriggerMode String    @default("mention") @map("default_trigger_mode")
+  defaultSmartGuide  String?   @map("default_smart_guide")
+  defaultAcceptUsers Json?     @map("default_accept_users")
+  archived           Boolean   @default(false)
   lastSeenAt     DateTime? @map("last_seen_at") @db.Timestamptz(6)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
@@ -524,4 +531,32 @@ model Upload {
 
   @@index([organizationId], map: "uploads_org_idx")
   @@map("uploads")
+}
+
+model AgentSchedule {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId      String?   @map("organization_id")
+  channelId           String    @map("channel_id") @db.Uuid
+  threadId            String?   @map("thread_id") @db.Uuid
+  botId               String    @map("bot_id")
+  createdByUserId     String?   @map("created_by_user_id")
+  prompt              String
+  intervalSec         Int       @map("interval_sec")
+  silent              Boolean   @default(false)
+  enabled             Boolean   @default(true)
+  nextRunAt           DateTime? @map("next_run_at") @db.Timestamptz(6)
+  lastRunAt           DateTime? @map("last_run_at") @db.Timestamptz(6)
+  lastRunStatus       String?   @map("last_run_status")
+  lastTurnId          String?   @map("last_turn_id") @db.Uuid
+  consecutiveFailures Int       @default(0) @map("consecutive_failures")
+  runCount            Int       @default(0) @map("run_count")
+  maxRuns             Int?      @map("max_runs")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([enabled, nextRunAt], map: "agent_schedules_due_idx")
+  @@index([channelId, enabled], map: "agent_schedules_channel_idx")
+  @@map("agent_schedules")
 }

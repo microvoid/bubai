@@ -39,6 +39,10 @@ export default tseslint.config(
               name: 'bun:test',
               message: '禁止使用 bun:test，请使用 Vitest。',
             },
+            {
+              name: 'drizzle-orm',
+              message: '已全面迁移至 Prisma 7，禁止引入 drizzle-orm。',
+            },
           ],
         },
       ],
@@ -85,6 +89,10 @@ export default tseslint.config(
             {
               name: '@buzz-botmux/db',
               message: 'Controller 必须保持薄层，禁止直接导入 @buzz-botmux/db 执行查询。',
+            },
+            {
+              name: '@prisma/client',
+              message: 'Controller 必须保持薄层，禁止直接导入 @prisma/client。',
             },
             {
               name: '@nestjs/common',

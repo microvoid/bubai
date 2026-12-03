@@ -7,19 +7,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { authSchema, botCredentials } from '@bubai/auth';
-import {
-  agentProfiles,
-  and,
-  channelMembers,
-  channels,
-  eq,
-  sql,
-  type ChatDb,
-} from '@buzz-botmux/db';
+import { botCredentials } from '@bubai/auth';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
 import { AuthService } from '../../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { PresenceChangedEvent, type ChannelRow } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
@@ -32,7 +24,7 @@ import { AgentMapper } from '../mappers/agent.mapper.js';
 @Injectable()
 export class AgentProvisionService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly authService: AuthService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
     private readonly channelAccess: ChannelAccessPolicy,
@@ -57,11 +49,10 @@ export class AgentProvisionService {
 
     let isAdmin = false;
     if (authUserId) {
-      const [caller] = await this.db
-        .select({ role: authSchema.user.role })
-        .from(authSchema.user)
-        .where(eq(authSchema.user.id, authUserId))
-        .limit(1);
+      const caller = await this.prisma.user.findUnique({
+        where: { id: authUserId },
+        select: { role: true },
+      });
       isAdmin = caller?.role === 'admin';
     }
     if (body?.issueKey && body?.keyScope === 'bot-server' && !isAdmin) {
@@ -83,18 +74,15 @@ export class AgentProvisionService {
 
     let authOrgId = sessionOrgId;
     if (authUserId && (requestedCommunity || !authOrgId)) {
-      const userOrgs = await this.db
-        .select({
-          id: authSchema.organization.id,
-          name: authSchema.organization.name,
-          slug: authSchema.organization.slug,
-        })
-        .from(authSchema.member)
-        .innerJoin(
-          authSchema.organization,
-          eq(authSchema.member.organizationId, authSchema.organization.id),
-        )
-        .where(eq(authSchema.member.userId, authUserId));
+      const memberships = await this.prisma.member.findMany({
+        where: { userId: authUserId },
+        include: {
+          organization: {
+            select: { id: true, name: true, slug: true },
+          },
+        },
+      });
+      const userOrgs = memberships.map((m) => m.organization);
 
       if (requestedCommunity) {
         const lower = requestedCommunity.toLowerCase();
@@ -119,7 +107,7 @@ export class AgentProvisionService {
       } else if (userOrgs.length > 1) {
         let inferredFromChannel: string | null = null;
         if (rawChannelId) {
-          const [ch] = await this.db.select().from(channels).where(eq(channels.id, rawChannelId));
+          const ch = await this.prisma.channel.findUnique({ where: { id: rawChannelId } });
           if (ch?.organizationId && userOrgs.some((o) => o.id === ch.organizationId)) {
             inferredFromChannel = ch.organizationId;
           }
@@ -141,16 +129,14 @@ export class AgentProvisionService {
 
     let targetChannel: ChannelRow | undefined;
     if (rawChannelId || rawChannelName) {
-      const [ch] = rawChannelId
-        ? await this.db.select().from(channels).where(eq(channels.id, rawChannelId))
-        : await this.db
-            .select()
-            .from(channels)
-            .where(
-              authOrgId
-                ? and(eq(channels.name, rawChannelName!), eq(channels.organizationId, authOrgId))
-                : eq(channels.name, rawChannelName!),
-            );
+      const ch = rawChannelId
+        ? await this.prisma.channel.findUnique({ where: { id: rawChannelId } })
+        : await this.prisma.channel.findFirst({
+            where: {
+              name: rawChannelName!,
+              ...(authOrgId ? { organizationId: authOrgId } : {}),
+            },
+          });
       if (
         !ch ||
         !this.channelAccess.channelBelongsToOrg(ch, authOrgId) ||
@@ -170,24 +156,30 @@ export class AgentProvisionService {
 
     const findExistingAgent = async () => {
       if (!requestedAgentId && !externalId) return undefined;
-      const matchConditions = [
-        ...(requestedAgentId ? [sql`${agentProfiles.agentId} = ${requestedAgentId}`] : []),
-        ...(externalId
-          ? [
-              sql`(COALESCE(${agentProfiles.organizationId}, '') = ${authOrgId ?? ''} AND ${agentProfiles.adapterType} = ${adapterType} AND ${agentProfiles.externalId} = ${externalId})`,
-            ]
-          : []),
-      ];
-      const rows = await this.db
-        .select()
-        .from(agentProfiles)
-        .where(sql.join(matchConditions, sql` OR `))
-        .limit(2);
+      const orConditions: Array<Record<string, unknown>> = [];
+      if (requestedAgentId) {
+        orConditions.push({ agentId: requestedAgentId });
+      }
+      if (externalId) {
+        orConditions.push(
+          authOrgId
+            ? { organizationId: authOrgId, adapterType, externalId }
+            : {
+                OR: [{ organizationId: null }, { organizationId: '' }],
+                adapterType,
+                externalId,
+              },
+        );
+      }
+      const rows = await this.prisma.agentProfile.findMany({
+        where: { OR: orConditions },
+        take: 2,
+      });
       return rows.find((row) => requestedAgentId && row.agentId === requestedAgentId) ?? rows[0];
     };
 
     let existing = await findExistingAgent();
-    const mayManage = (row: typeof agentProfiles.$inferSelect) =>
+    const mayManage = (row: { ownerUserId: string | null }) =>
       !row.ownerUserId || row.ownerUserId === authUserId || isAdmin;
     if (existing && !mayManage(existing)) {
       throw new ForbiddenException('Only the agent owner can manage this agent');
@@ -218,9 +210,7 @@ export class AgentProvisionService {
             webhookSecret: body?.webhookSecret,
           },
         ],
-        isAdmin
-          ? undefined
-          : sql`(${agentProfiles.ownerUserId} IS NULL OR ${agentProfiles.ownerUserId} = ${authUserId})`,
+        isAdmin ? undefined : { allowNullOrOwnerId: authUserId },
       );
     } catch (err) {
       const raced = await findExistingAgent();
@@ -231,7 +221,7 @@ export class AgentProvisionService {
       const code =
         (err as { code?: string; cause?: { code?: string } }).cause?.code ??
         (err as { code?: string }).code;
-      if (code !== '23505') throw err;
+      if (code !== '23505' && code !== 'P2002') throw err;
       existing = raced;
       agentId = raced.agentId;
     }
@@ -249,24 +239,20 @@ export class AgentProvisionService {
       }
 
       if (authOrgId) {
-        const existingOrgMember = await this.db
-          .select({ id: authSchema.member.id })
-          .from(authSchema.member)
-          .where(
-            and(
-              eq(authSchema.member.organizationId, authOrgId),
-              eq(authSchema.member.userId, agentId),
-            ),
-          )
-          .limit(1);
-        if (existingOrgMember.length === 0) {
+        const existingOrgMember = await this.prisma.member.findFirst({
+          where: { organizationId: authOrgId, userId: agentId },
+          select: { id: true },
+        });
+        if (!existingOrgMember) {
           try {
-            await this.db.insert(authSchema.member).values({
-              id: randomUUID(),
-              organizationId: authOrgId,
-              userId: agentId,
-              role: 'member',
-              createdAt: new Date(),
+            await this.prisma.member.create({
+              data: {
+                id: randomUUID(),
+                organizationId: authOrgId,
+                userId: agentId,
+                role: 'member',
+                createdAt: new Date(),
+              },
             });
           } catch {
             // Ignore duplicate race
@@ -286,27 +272,23 @@ export class AgentProvisionService {
     let joinedChannelId: string | undefined;
     if (targetChannel) {
       joinedChannelId = targetChannel.id;
-      const existingMember = await this.db
-        .select()
-        .from(channelMembers)
-        .where(
-          and(
-            eq(channelMembers.channelId, targetChannel.id),
-            eq(channelMembers.agentId, agentId),
-          ),
-        );
-      if (existingMember.length > 0) {
+      const existingMember = await this.prisma.channelMember.findFirst({
+        where: { channelId: targetChannel.id, agentId },
+      });
+      if (existingMember) {
         if (body?.autoReply !== undefined) {
-          await this.db
-            .update(channelMembers)
-            .set({ autoReply: Boolean(body.autoReply) })
-            .where(eq(channelMembers.id, existingMember[0]!.id));
+          await this.prisma.channelMember.update({
+            where: { id: existingMember.id },
+            data: { autoReply: Boolean(body.autoReply) },
+          });
         }
       } else {
-        await this.db.insert(channelMembers).values({
-          channelId: targetChannel.id,
-          agentId,
-          autoReply: Boolean(body?.autoReply),
+        await this.prisma.channelMember.create({
+          data: {
+            channelId: targetChannel.id,
+            agentId,
+            autoReply: Boolean(body?.autoReply),
+          },
         });
       }
       await this.channelMembersService.broadcastChannelMembers(targetChannel.id, targetChannel);

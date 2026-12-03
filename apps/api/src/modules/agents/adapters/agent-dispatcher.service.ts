@@ -1,13 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { authSchema } from '@bubai/auth';
 import type {
   BotmuxHealthStatus,
   BotmuxPendingAsk,
   BotmuxSession,
   DashboardAskAnswerRequest,
 } from '@bubx/bot-adapters/runtimes/botmux/client';
-import { agentProfiles, and, asc, eq, sql, type ChatDb } from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type {
   AgentAdapterType,
   AgentRegistrationInput,
@@ -24,7 +23,7 @@ export class AgentDispatcherService {
   private readonly httpHeartbeats = new Map<string, { expiresAt: number; capabilities?: string[] }>();
 
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     readonly botmux: BotmuxAgentAdapter,
     readonly gateway: BotGatewayAdapter,
     readonly webhook: WebhookAgentAdapter,
@@ -32,7 +31,7 @@ export class AgentDispatcherService {
 
   async upsertAgents(
     inputs: AgentRegistrationInput[],
-    updateWhere?: ReturnType<typeof sql>,
+    ownerGuard?: { allowNullOrOwnerId: string | null },
   ): Promise<void> {
     if (inputs.length === 0) return;
     const now = new Date();
@@ -40,11 +39,9 @@ export class AgentDispatcherService {
       const agentId = input.agentId?.trim();
       if (!agentId) continue;
 
-      const [existing] = await this.db
-        .select()
-        .from(agentProfiles)
-        .where(eq(agentProfiles.agentId, agentId))
-        .limit(1);
+      const existing = await this.prisma.agentProfile.findUnique({
+        where: { agentId },
+      });
 
       const adapterType =
         input.adapterType ?? (existing?.adapterType as AgentAdapterType | undefined) ?? 'botmux';
@@ -73,59 +70,54 @@ export class AgentDispatcherService {
       const workingDir =
         input.workingDir !== undefined ? input.workingDir : (existing?.workingDir ?? null);
       const capabilities =
-        input.capabilities !== undefined ? input.capabilities : (existing?.capabilities ?? null);
+        input.capabilities !== undefined
+          ? input.capabilities
+          : (Array.isArray(existing?.capabilities) ? (existing.capabilities as string[]) : null);
       const webhookUrl =
         input.webhookUrl !== undefined
           ? input.webhookUrl?.trim() || null
           : (existing?.webhookUrl ?? null);
       const webhookSecret =
         input.webhookSecret !== undefined ? input.webhookSecret : (existing?.webhookSecret ?? null);
+      const archived = existing?.archived ?? false;
+      const capabilitiesJson = capabilities !== null ? JSON.stringify(capabilities) : null;
 
-      const updated = await this.db
-        .insert(agentProfiles)
-        .values({
-          agentId,
-          organizationId,
-          ownerUserId,
-          adapterType,
-          externalId,
-          defaultName,
-          displayName,
-          description,
-          systemPrompt,
-          avatarUrl,
-          cliId,
-          workingDir,
-          capabilities,
-          webhookUrl,
-          webhookSecret,
-          archived: existing?.archived ?? false,
-          lastSeenAt: now,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: agentProfiles.agentId,
-          setWhere: updateWhere,
-          set: {
-            organizationId,
-            ownerUserId,
-            adapterType,
-            externalId,
-            defaultName,
-            displayName,
-            description,
-            systemPrompt,
-            avatarUrl,
-            cliId,
-            workingDir,
-            capabilities,
-            webhookUrl,
-            webhookSecret,
-            lastSeenAt: now,
-            updatedAt: now,
-          },
-        })
-        .returning({ id: agentProfiles.agentId });
+      const updateWhereSql = ownerGuard
+        ? Prisma.sql`WHERE agent_profiles.owner_user_id IS NULL OR agent_profiles.owner_user_id = ${ownerGuard.allowNullOrOwnerId}`
+        : Prisma.empty;
+
+      const updated = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        INSERT INTO agent_profiles (
+          agent_id, organization_id, owner_user_id, adapter_type, external_id,
+          default_name, display_name, description, system_prompt, avatar_url,
+          cli_id, working_dir, capabilities, webhook_url, webhook_secret,
+          archived, last_seen_at, updated_at
+        ) VALUES (
+          ${agentId}, ${organizationId}, ${ownerUserId}, ${adapterType}, ${externalId},
+          ${defaultName}, ${displayName}, ${description}, ${systemPrompt}, ${avatarUrl},
+          ${cliId}, ${workingDir}, ${capabilitiesJson}::jsonb, ${webhookUrl}, ${webhookSecret},
+          ${archived}, ${now}, ${now}
+        )
+        ON CONFLICT (agent_id) DO UPDATE SET
+          organization_id = EXCLUDED.organization_id,
+          owner_user_id = EXCLUDED.owner_user_id,
+          adapter_type = EXCLUDED.adapter_type,
+          external_id = EXCLUDED.external_id,
+          default_name = EXCLUDED.default_name,
+          display_name = EXCLUDED.display_name,
+          description = EXCLUDED.description,
+          system_prompt = EXCLUDED.system_prompt,
+          avatar_url = EXCLUDED.avatar_url,
+          cli_id = EXCLUDED.cli_id,
+          working_dir = EXCLUDED.working_dir,
+          capabilities = EXCLUDED.capabilities,
+          webhook_url = EXCLUDED.webhook_url,
+          webhook_secret = EXCLUDED.webhook_secret,
+          last_seen_at = EXCLUDED.last_seen_at,
+          updated_at = EXCLUDED.updated_at
+        ${updateWhereSql}
+        RETURNING agent_id AS id
+      `);
       if (!updated.length) throw new Error('Agent registration is owned by another user');
 
       if (webhookUrl) {
@@ -148,14 +140,16 @@ export class AgentDispatcherService {
       capabilities: opts?.capabilities,
     });
     const now = new Date();
-    await this.db
-      .update(agentProfiles)
-      .set({
+    await this.prisma.agentProfile.updateMany({
+      where: { agentId },
+      data: {
         lastSeenAt: now,
-        ...(opts?.capabilities ? { capabilities: opts.capabilities } : {}),
+        ...(opts?.capabilities
+          ? { capabilities: opts.capabilities as unknown as Prisma.InputJsonValue }
+          : {}),
         updatedAt: now,
-      })
-      .where(eq(agentProfiles.agentId, agentId));
+      },
+    });
   }
 
   async syncBotmuxAgents() {
@@ -168,27 +162,65 @@ export class AgentDispatcherService {
 
   async listAgents(organizationId?: string | null): Promise<ResolvedAgent[]> {
     const rows = organizationId
-      ? (
-          await this.db
-            .select({ profile: agentProfiles })
-            .from(agentProfiles)
-            .innerJoin(
-              authSchema.member,
-              and(
-                eq(authSchema.member.userId, agentProfiles.agentId),
-                eq(authSchema.member.organizationId, organizationId),
-              ),
-            )
-            .orderBy(asc(agentProfiles.createdAt))
-        ).map((r) => r.profile)
-      : await this.db.select().from(agentProfiles).orderBy(asc(agentProfiles.createdAt));
+      ? await this.prisma.$queryRaw<
+          Array<{
+            agentId: string;
+            organizationId: string | null;
+            ownerUserId: string | null;
+            adapterType: string;
+            externalId: string | null;
+            defaultName: string | null;
+            displayName: string | null;
+            description: string | null;
+            systemPrompt: string | null;
+            avatarUrl: string | null;
+            cliId: string | null;
+            workingDir: string | null;
+            capabilities: unknown;
+            webhookUrl: string | null;
+            webhookSecret: string | null;
+            archived: boolean;
+            lastSeenAt: Date | string | null;
+            createdAt: Date | string | null;
+            updatedAt: Date | string | null;
+          }>
+        >(Prisma.sql`
+          SELECT
+            ap.agent_id AS "agentId",
+            ap.organization_id AS "organizationId",
+            ap.owner_user_id AS "ownerUserId",
+            ap.adapter_type AS "adapterType",
+            ap.external_id AS "externalId",
+            ap.default_name AS "defaultName",
+            ap.display_name AS "displayName",
+            ap.description,
+            ap.system_prompt AS "systemPrompt",
+            ap.avatar_url AS "avatarUrl",
+            ap.cli_id AS "cliId",
+            ap.working_dir AS "workingDir",
+            ap.capabilities,
+            ap.webhook_url AS "webhookUrl",
+            ap.webhook_secret AS "webhookSecret",
+            ap.archived,
+            ap.last_seen_at AS "lastSeenAt",
+            ap.created_at AS "createdAt",
+            ap.updated_at AS "updatedAt"
+          FROM agent_profiles ap
+          INNER JOIN "member" m
+            ON m.user_id = ap.agent_id AND m.organization_id = ${organizationId}
+          ORDER BY ap.created_at ASC
+        `)
+      : await this.prisma.agentProfile.findMany({
+          orderBy: { createdAt: 'asc' },
+        });
 
     const now = Date.now();
     const resolved: ResolvedAgent[] = [];
 
     for (const row of rows) {
+      const rowCaps = Array.isArray(row.capabilities) ? (row.capabilities as string[]) : null;
       if (row.webhookUrl && !this.webhook.isAgentOnline(row.agentId)) {
-        this.webhook.registerWebhookAgent(row.agentId, row.webhookUrl, row.capabilities ?? undefined);
+        this.webhook.registerWebhookAgent(row.agentId, row.webhookUrl, rowCaps ?? undefined);
       }
 
       const gatewayPresence = this.gateway.getAgentPresence(row.agentId);
@@ -225,9 +257,7 @@ export class AgentDispatcherService {
       const capabilities =
         gatewayPresence?.capabilities ??
         heartbeat?.capabilities ??
-        (Array.isArray(row.capabilities) && row.capabilities.length > 0
-          ? row.capabilities
-          : (activePresence?.capabilities ?? []));
+        (rowCaps && rowCaps.length > 0 ? rowCaps : (activePresence?.capabilities ?? []));
 
       resolved.push({
         id: row.agentId,
@@ -247,9 +277,9 @@ export class AgentDispatcherService {
         webhookSecret: row.webhookSecret ?? null,
         archived: row.archived,
         online,
-        lastSeenAt: row.lastSeenAt ? row.lastSeenAt.getTime() : null,
-        createdAt: row.createdAt ? row.createdAt.getTime() : null,
-        updatedAt: row.updatedAt ? row.updatedAt.getTime() : null,
+        lastSeenAt: row.lastSeenAt ? new Date(row.lastSeenAt).getTime() : null,
+        createdAt: row.createdAt ? new Date(row.createdAt).getTime() : null,
+        updatedAt: row.updatedAt ? new Date(row.updatedAt).getTime() : null,
       });
     }
 

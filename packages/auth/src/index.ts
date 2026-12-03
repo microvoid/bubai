@@ -6,7 +6,7 @@ import {
   botServerApiKeyConfig,
 } from '@bubai/better-auth-bot/credentials';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
-import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { admin } from 'better-auth/plugins/admin';
 import { bearer } from 'better-auth/plugins/bearer';
 import { deviceAuthorization } from 'better-auth/plugins/device-authorization';
@@ -18,13 +18,11 @@ import {
   type OrganizationOptions,
   type TeamEndpoints,
 } from 'better-auth/plugins/organization';
-import * as schema from './schema.js';
 
 export { botCredentials } from '@bubai/better-auth-bot/credentials';
 export { AUTH_DDL } from './ddl.js';
-export * as authSchema from './schema.js';
 
-type DrizzleDatabase = Parameters<typeof drizzleAdapter>[0];
+type PrismaDatabase = Parameters<typeof prismaAdapter>[0];
 type DefaultOptions = Record<never, never>;
 
 type TeamOptions = OrganizationOptions & {
@@ -54,7 +52,7 @@ export const OTP_TTL_SECONDS = 300;
 export const ACCOUNT_LINK_TTL_SECONDS = 3600;
 
 export interface CreateAuthOptions {
-  database: DrizzleDatabase;
+  prisma: PrismaDatabase;
   secret: string;
   baseURL: string;
   trustedOrigins?: string[];
@@ -87,7 +85,7 @@ export const consoleVerificationOTP: EmailOTPOptions['sendVerificationOTP'] =
   };
 
 export function createAuth({
-  database,
+  prisma,
   secret,
   baseURL,
   trustedOrigins = [],
@@ -96,7 +94,7 @@ export function createAuth({
   sendVerificationOTP = consoleVerificationOTP,
 }: CreateAuthOptions): Auth {
   const options: AuthOptions = {
-    database: drizzleAdapter(database, { provider: 'pg', schema }),
+    database: prismaAdapter(prisma, { provider: 'postgresql' }),
     secret,
     baseURL,
     session: {

@@ -9,20 +9,19 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
-  and,
-  channels,
-  eq,
-  isNull,
-  messages,
-  sql,
-  type ChatDb,
+  Prisma,
+  type ChatPrismaClient,
   type MessageCardData,
 } from '@buzz-botmux/db';
 import { finalizeProgressSnapshot, normalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
 import type { BotAuthResult } from '../../../auth/auth.service.js';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
-import { MessageCreatedEvent } from '../../../common/events/domain-events.js';
+import {
+  MessageCreatedEvent,
+  type ChannelRow,
+  type MessageRow,
+} from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { AgentMentionPolicy } from '../../agents/policies/agent-mention.policy.js';
@@ -46,7 +45,7 @@ const BOT_TURN_TERMINAL_STATUSES: readonly BotTurnTerminalStatus[] = [
 @Injectable()
 export class BotTurnUpdatesService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly events: EventEmitter2,
     private readonly broadcast: BroadcastService,
     private readonly channelAccess: ChannelAccessPolicy,
@@ -81,11 +80,9 @@ export class BotTurnUpdatesService {
       return { ok: true, updated: Boolean(working), working };
     }
 
-    const [row] = await this.db
-      .select()
-      .from(messages)
-      .where(and(eq(messages.id, trimmedId), isNull(messages.deletedAt)))
-      .limit(1);
+    const row = (await this.prisma.message.findFirst({
+      where: { id: trimmedId, deletedAt: null },
+    })) as unknown as MessageRow | null;
     if (!row) throw new NotFoundException('Message not found');
     if (!row.senderAgentId) {
       throw new ForbiddenException('Forbidden: bots cannot update human messages');
@@ -191,11 +188,9 @@ export class BotTurnUpdatesService {
   async patchMessage(botAuth: BotAuthResult, messageId: string, body: BotPatchMessageDto) {
     const trimmedId = messageId?.trim();
     if (!trimmedId) throw new BadRequestException('messageId is required');
-    const [row] = await this.db
-      .select()
-      .from(messages)
-      .where(and(eq(messages.id, trimmedId), isNull(messages.deletedAt)))
-      .limit(1);
+    const row = (await this.prisma.message.findFirst({
+      where: { id: trimmedId, deletedAt: null },
+    })) as unknown as MessageRow | null;
     if (!row) throw new NotFoundException('Message not found');
     if (!row.senderAgentId) {
       throw new ForbiddenException('Forbidden: bots cannot update human messages');
@@ -236,23 +231,47 @@ export class BotTurnUpdatesService {
     const transitioningCardToCompleted = Boolean(
       row.card && row.card.status !== 'completed' && nextStatus === 'completed',
     );
-    const [updated] = await this.db
-      .update(messages)
-      .set({
-        ...(body.content !== undefined ? { content: body.content } : {}),
-        ...(body.attachments !== undefined ? { attachments: body.attachments } : {}),
-        ...(body.adapterMeta !== undefined
-          ? { adapterMeta: this.mentionPolicy.mergeAgentMentionHop(body.adapterMeta, row.adapterMeta) }
-          : {}),
-        ...(nextCard ? { card: nextCard } : {}),
-        updatedAt: new Date(),
-      })
-      .where(
-        transitioningCardToCompleted
-          ? and(eq(messages.id, trimmedId), sql`coalesce(${messages.card}->>'status', '') != 'completed'`)
-          : eq(messages.id, trimmedId),
-      )
-      .returning();
+    const nextAdapterMeta =
+      body.adapterMeta !== undefined
+        ? this.mentionPolicy.mergeAgentMentionHop(body.adapterMeta, row.adapterMeta)
+        : undefined;
+    const now = new Date();
+    let updated: MessageRow | null = null;
+    if (transitioningCardToCompleted) {
+      const updatedRows = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
+        UPDATE messages
+        SET
+          content = COALESCE(${body.content ?? null}, content),
+          attachments = COALESCE(${body.attachments !== undefined ? JSON.stringify(body.attachments) : null}::jsonb, attachments),
+          adapter_meta = COALESCE(${nextAdapterMeta !== undefined ? JSON.stringify(nextAdapterMeta) : null}::jsonb, adapter_meta),
+          card = COALESCE(${nextCard ? JSON.stringify(nextCard) : null}::jsonb, card),
+          updated_at = ${now}
+        WHERE id = ${trimmedId}::uuid
+          AND COALESCE(card->>'status', '') <> 'completed'
+        RETURNING
+          id, channel_id AS "channelId", thread_id AS "threadId", reply_to_id AS "replyToId",
+          agent_request_id AS "agentRequestId", sender_user_id AS "senderUserId",
+          sender_agent_id AS "senderAgentId", content, card, attachments,
+          botmux_session_id AS "botmuxSessionId", adapter_meta AS "adapterMeta",
+          created_at AS "createdAt", updated_at AS "updatedAt", deleted_at AS "deletedAt"
+      `);
+      updated = updatedRows[0] ?? null;
+    } else {
+      updated = (await this.prisma.message.update({
+        where: { id: trimmedId },
+        data: {
+          ...(body.content !== undefined ? { content: body.content } : {}),
+          ...(body.attachments !== undefined
+            ? { attachments: body.attachments as unknown as Prisma.InputJsonValue }
+            : {}),
+          ...(nextAdapterMeta !== undefined
+            ? { adapterMeta: (nextAdapterMeta ?? Prisma.DbNull) as unknown as Prisma.InputJsonValue }
+            : {}),
+          ...(nextCard ? { card: nextCard as unknown as Prisma.InputJsonValue } : {}),
+          updatedAt: now,
+        },
+      })) as unknown as MessageRow;
+    }
 
     if (!updated) {
       if (transitioningCardToCompleted) {
@@ -281,7 +300,9 @@ export class BotTurnUpdatesService {
       });
     }
     if (transitioningCardToCompleted) {
-      const [ch] = await this.db.select().from(channels).where(eq(channels.id, updated.channelId)).limit(1);
+      const ch = (await this.prisma.channel.findUnique({
+        where: { id: updated.channelId },
+      })) as ChannelRow | null;
       if (ch && !ch.archived) {
         this.events.emit(
           EventNames.MessageCreated,

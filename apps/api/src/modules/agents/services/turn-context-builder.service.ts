@@ -1,18 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { authSchema } from '@bubai/auth';
-import {
-  and,
-  desc,
-  eq,
-  isNull,
-  lt,
-  messages,
-  type ChatDb,
-  type MessageAttachment,
-} from '@buzz-botmux/db';
+import type { ChatPrismaClient, MessageAttachment } from '@buzz-botmux/db';
 import type { BuzzTurnContext } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { AuthService } from '../../../auth/auth.service.js';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type { MessageRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import type { ResolvedAgent } from '../adapters/agent-adapter.interface.js';
@@ -30,7 +20,7 @@ export interface BuiltTurnContext {
 @Injectable()
 export class TurnContextBuilderService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly authService: AuthService,
   ) {}
@@ -51,27 +41,29 @@ export class TurnContextBuilderService {
     const { senderId, senderName } = await this.resolveSender(senderAgentId, saved.senderUserId, botNameMap);
 
     const contextLimit = this.config.contextHistoryLimit;
-    const historyWhere = threadId
-      ? and(eq(messages.channelId, channelId), eq(messages.threadId, threadId), isNull(messages.deletedAt))
-      : and(eq(messages.channelId, channelId), isNull(messages.threadId), isNull(messages.deletedAt));
 
-    const [historyRowsDesc, threadRootRows, allUsers] = await Promise.all([
-      this.db
-        .select()
-        .from(messages)
-        .where(historyWhere)
-        .orderBy(desc(messages.createdAt))
-        .limit(contextLimit + 1),
+    const [historyRowsDescRaw, threadRootRow, allUsers] = await Promise.all([
+      this.prisma.message.findMany({
+        where: {
+          channelId,
+          threadId: threadId ?? null,
+          deletedAt: null,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: contextLimit + 1,
+      }),
       threadId
-        ? this.db
-            .select()
-            .from(messages)
-            .where(and(eq(messages.id, threadId), eq(messages.channelId, channelId), isNull(messages.deletedAt)))
-        : Promise.resolve([]),
-      this.db
-        .select({ id: authSchema.user.id, name: authSchema.user.name, email: authSchema.user.email })
-        .from(authSchema.user),
+        ? this.prisma.message.findFirst({
+            where: { id: threadId, channelId, deletedAt: null },
+          })
+        : Promise.resolve(null),
+      this.prisma.user.findMany({
+        select: { id: true, name: true, email: true },
+      }),
     ]);
+
+    const historyRowsDesc = historyRowsDescRaw as unknown as MessageRow[];
+    const threadRootRows = threadRootRow ? [threadRootRow as unknown as MessageRow] : [];
 
     const userNameMap = new Map(
       allUsers.map((u) => [u.id, this.authService.resolveDisplayName(u.name, u.email)]),
@@ -100,29 +92,27 @@ export class TurnContextBuilderService {
       : '';
 
     const [root] = threadRootRows;
-    const [origin] = root?.agentRequestId
-      ? await this.db
-          .select()
-          .from(messages)
-          .where(and(eq(messages.id, root.agentRequestId), eq(messages.channelId, channelId), isNull(messages.deletedAt)))
-      : [];
+    const originRow = root?.agentRequestId
+      ? await this.prisma.message.findFirst({
+          where: { id: root.agentRequestId, channelId, deletedAt: null },
+        })
+      : null;
+    const origin = (originRow as unknown as MessageRow | null) ?? undefined;
     const forkAnchor = origin ?? root;
-    const ancestorRowsDesc =
+    const ancestorRowsDesc = (
       threadId && forkAnchor && this.config.threadAncestorHistoryLimit > 0
-        ? await this.db
-            .select()
-            .from(messages)
-            .where(
-              and(
-                eq(messages.channelId, channelId),
-                isNull(messages.threadId),
-                isNull(messages.deletedAt),
-                lt(messages.createdAt, forkAnchor.createdAt),
-              ),
-            )
-            .orderBy(desc(messages.createdAt))
-            .limit(this.config.threadAncestorHistoryLimit)
-        : [];
+        ? await this.prisma.message.findMany({
+            where: {
+              channelId,
+              threadId: null,
+              deletedAt: null,
+              createdAt: { lt: forkAnchor.createdAt },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: this.config.threadAncestorHistoryLimit,
+          })
+        : []
+    ) as unknown as MessageRow[];
 
     const seenHistoryIds = new Set<string>();
     const rawHistoryRows = [
@@ -181,10 +171,10 @@ export class TurnContextBuilderService {
       return { senderId: senderAgentId, senderName: botNameMap.get(senderAgentId) || senderAgentId };
     }
     const senderId = senderUserId || 'anonymous';
-    const [senderUser] = await this.db
-      .select({ id: authSchema.user.id, name: authSchema.user.name, email: authSchema.user.email })
-      .from(authSchema.user)
-      .where(eq(authSchema.user.id, senderId));
+    const senderUser = await this.prisma.user.findUnique({
+      where: { id: senderId },
+      select: { id: true, name: true, email: true },
+    });
     return {
       senderId,
       senderName: senderUser ? this.authService.resolveDisplayName(senderUser.name, senderUser.email) : senderId,

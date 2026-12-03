@@ -12,19 +12,13 @@ import type {
   SqlQueryable,
   Transaction,
 } from '@prisma/driver-adapter-utils';
-import { drizzle as drizzlePglite, type PgliteDatabase } from 'drizzle-orm/pglite';
-import { drizzle as drizzlePg, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool, type PoolConfig } from 'pg';
 import { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { PrismaPGlite } from './pglite-adapter.js';
-import * as schema from './schema.js';
 
-export * from './schema.js';
-export { eq, asc, desc, and, lt, gt, isNull, isNotNull, inArray, ilike, sql } from 'drizzle-orm';
-export { Prisma, PrismaClient };
+export * from './types.js';
+export { Prisma, PrismaClient, PrismaPGlite };
 export type ChatPrismaClient = PrismaClient;
-
-export type ChatDb = NodePgDatabase<typeof schema>;
 
 function buildPgPoolConfig(databaseUrl: string): PoolConfig {
   const parsed = new URL(databaseUrl);
@@ -402,6 +396,30 @@ BEGIN
 END $$;
 CREATE INDEX IF NOT EXISTS uploads_org_idx ON uploads (organization_id);
 
+CREATE TABLE IF NOT EXISTS agent_schedules (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id text,
+  channel_id uuid NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  thread_id uuid,
+  bot_id text NOT NULL,
+  created_by_user_id text,
+  prompt text NOT NULL,
+  interval_sec integer NOT NULL,
+  silent boolean NOT NULL DEFAULT false,
+  enabled boolean NOT NULL DEFAULT true,
+  next_run_at timestamptz,
+  last_run_at timestamptz,
+  last_run_status text,
+  last_turn_id uuid,
+  consecutive_failures integer NOT NULL DEFAULT 0,
+  run_count integer NOT NULL DEFAULT 0,
+  max_runs integer,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS agent_schedules_due_idx ON agent_schedules (enabled, next_run_at);
+CREATE INDEX IF NOT EXISTS agent_schedules_channel_idx ON agent_schedules (channel_id, enabled);
+
 DO $$
 BEGIN
   IF to_regclass('public.users') IS NOT NULL THEN
@@ -530,7 +548,6 @@ export async function openChatDatabase(
   driver: 'postgres' | 'pglite';
   pglite?: PGlite;
   pool?: Pool;
-  db: ChatDb;
   prisma: ChatPrismaClient;
   close: () => Promise<void>;
 }> {
@@ -545,20 +562,17 @@ export async function openChatDatabase(
     const store = dbMetricsStorage.getStore();
     if (store) store.queries += 1;
   };
-  const logger = metricsEnabled ? { logQuery: recordQuery } : undefined;
 
   if (databaseUrl) {
     const pool = new Pool(buildPgPoolConfig(databaseUrl));
     await pool.query(fullDdl);
     attachFaultInjection(pool, readDelayMs, writeDelayMs);
-    const db = drizzlePg(pool, { schema, ...(logger ? { logger } : {}) });
     const rawAdapter = new PrismaPg(pool);
     const adapter = metricsEnabled ? instrumentAdapterFactory(rawAdapter, recordQuery) : rawAdapter;
     const prisma = new PrismaClient({ adapter });
     return {
       driver: 'postgres',
       pool,
-      db,
       prisma,
       close: async () => {
         await prisma.$disconnect();
@@ -573,14 +587,12 @@ export async function openChatDatabase(
   await pglite.waitReady;
   await pglite.exec(fullDdl);
   attachFaultInjection(pglite, readDelayMs, writeDelayMs);
-  const db = drizzlePglite(pglite, { schema, ...(logger ? { logger } : {}) }) as unknown as ChatDb;
   const rawAdapter = new PrismaPGlite(pglite);
   const adapter = metricsEnabled ? instrumentAdapterFactory(rawAdapter, recordQuery) : rawAdapter;
   const prisma = new PrismaClient({ adapter });
   return {
     driver: 'pglite',
     pglite,
-    db,
     prisma,
     close: async () => {
       await prisma.$disconnect();

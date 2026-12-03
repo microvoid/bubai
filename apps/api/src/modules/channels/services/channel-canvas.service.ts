@@ -6,19 +6,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import {
-  and,
-  channelCanvases,
-  channelMembers,
-  channels,
-  eq,
-  type ChatDb,
-} from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 
 @Injectable()
 export class ChannelCanvasService {
-  constructor(@Inject(DRIZZLE_DB) private readonly db: ChatDb) {}
+  constructor(@Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient) {}
 
   async getCanvas(channelId: string, viewer: string) {
     return this.executeCanvas(channelId, viewer);
@@ -44,27 +37,26 @@ export class ChannelCanvasService {
     viewer: string,
     change?: { content: string; revision: number },
   ) {
-    return this.db.transaction(async (tx) => {
-      const query = tx
-        .select({
-          id: channels.id,
-          owner: channels.createdByUserId,
-          archived: channels.archived,
-        })
-        .from(channels)
-        .where(eq(channels.id, channelId));
-      const [channel] = await (change ? query.for('update') : query);
+    return this.prisma.$transaction(async (tx) => {
+      const channelRows = await tx.$queryRaw<
+        Array<{ id: string; owner: string | null; archived: boolean }>
+      >(Prisma.sql`
+        SELECT id, created_by_user_id AS "owner", archived
+        FROM channels
+        WHERE id = ${channelId}::uuid
+        ${change ? Prisma.sql`FOR UPDATE` : Prisma.empty}
+      `);
+      const channel = channelRows[0];
       if (!channel) throw new NotFoundException('Channel not found');
 
-      const [membership] = await tx
-        .select({ id: channelMembers.id })
-        .from(channelMembers)
-        .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.userId, viewer)));
+      const membership = await tx.channelMember.findFirst({
+        where: { channelId, userId: viewer },
+        select: { id: true },
+      });
       const editable = !channel.archived && (channel.owner === viewer || Boolean(membership));
-      const [stored] = await tx
-        .select()
-        .from(channelCanvases)
-        .where(eq(channelCanvases.channelId, channelId));
+      const stored = await tx.channelCanvas.findUnique({
+        where: { channelId },
+      });
       const current = {
         content: stored?.content ?? '',
         revision: stored?.revision ?? 0,
@@ -79,10 +71,11 @@ export class ChannelCanvasService {
         throw new ConflictException('画布已更新。请重新打开，核对最新内容后再保存。');
       }
       const next = { content: change.content, revision: current.revision + 1 };
-      await tx
-        .insert(channelCanvases)
-        .values({ channelId, ...next })
-        .onConflictDoUpdate({ target: channelCanvases.channelId, set: next });
+      await tx.channelCanvas.upsert({
+        where: { channelId },
+        create: { channelId, ...next },
+        update: next,
+      });
       return { ...next, editable };
     });
   }

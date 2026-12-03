@@ -2,16 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
-  and,
-  asyncAgentTurns,
-  eq,
-  isNull,
-  messages,
-  sql,
+  Prisma,
   type AsyncAgentTurnContext,
-  type ChatDb,
+  type ChatPrismaClient,
 } from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import {
   BOTMUX_TRIGGER_SUMMARY_PREFIX,
   type ReplyMode,
@@ -63,7 +58,7 @@ export class TurnDispatchService {
   private readonly logger = new Logger(TurnDispatchService.name);
 
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly events: EventEmitter2,
     private readonly broadcast: BroadcastService,
@@ -238,7 +233,13 @@ export class TurnDispatchService {
       initialAdapterMeta: p.initialAdapterMeta,
       nextHop: p.nextHop,
     };
-    await this.db.insert(asyncAgentTurns).values({ id: turnId, channelId: p.channelRow.id, context });
+    await this.prisma.asyncAgentTurn.create({
+      data: {
+        id: turnId,
+        channelId: p.channelRow.id,
+        context: context as unknown as Prisma.InputJsonValue,
+      },
+    });
     const workingTurn = { ...context, turnId, channelId: p.channelRow.id };
     this.turnState.setActiveTurn(turnId, workingTurn);
     if (!p.smartSilentDispatch) {
@@ -280,24 +281,26 @@ export class TurnDispatchService {
   }
 
   private async dispatchPlaceholderTurn(p: SingleAgentDispatchParams) {
-    const [placeholder] = await this.db
-      .insert(messages)
-      .values({
+    const placeholder = (await this.prisma.message.create({
+      data: {
         channelId: p.channelRow.id,
         threadId: p.replyThreadId,
         agentRequestId: p.replyThreadId ? null : p.ctx.request.id,
         senderAgentId: p.agent.id,
         content: '',
-        adapterMeta: p.initialAdapterMeta,
+        adapterMeta:
+          p.initialAdapterMeta === null
+            ? Prisma.DbNull
+            : (p.initialAdapterMeta as unknown as Prisma.InputJsonValue),
         card: {
           title: p.agent.name,
           status: 'running',
           phase: 'connecting',
           triggerMessageId: p.saved.id,
           startedAt: p.turnStartedAt,
-        },
-      })
-      .returning();
+        } as unknown as Prisma.InputJsonValue,
+      },
+    })) as unknown as MessageRow;
     await this.broadcast.broadcastChannel(
       { type: 'message.created', payload: this.messageMapper.formatMessageRow(placeholder) },
       p.channelRow,
@@ -306,28 +309,17 @@ export class TurnDispatchService {
     const dispatched = await this.dispatcher.dispatchTurn(this.buildDispatchRequest(p, placeholder.id, false));
     if (!dispatched.ok) {
       const errMsg = dispatched.error || 'Agent 派发失败';
-      const [failed] = await this.db
-        .update(messages)
-        .set({
+      const failedRows = await this.prisma.message.updateManyAndReturn({
+        where: { id: placeholder.id, deletedAt: null, card: { path: ['status'], equals: 'running' } },
+        data: {
           content: errMsg,
           card: {
-            title: p.agent.name,
-            status: 'dispatch_failed',
-            ...(dispatched.parallel ? { parallel: true } : {}),
-            triggerMessageId: p.saved.id,
-            startedAt: p.turnStartedAt,
-            finishedAt: Date.now(),
-            summary: errMsg,
-          },
-        })
-        .where(
-          and(
-            eq(messages.id, placeholder.id),
-            isNull(messages.deletedAt),
-            sql`${messages.card}->>'status' = 'running'`,
-          ),
-        )
-        .returning();
+            title: p.agent.name, status: 'dispatch_failed', ...(dispatched.parallel ? { parallel: true } : {}),
+            triggerMessageId: p.saved.id, startedAt: p.turnStartedAt, finishedAt: Date.now(), summary: errMsg,
+          } as unknown as Prisma.InputJsonValue,
+        },
+      });
+      const failed = failedRows[0] as unknown as MessageRow | undefined;
       if (failed) {
         await this.broadcast.broadcastChannel(
           { type: 'message.updated', payload: this.messageMapper.formatMessageRow(failed) },
@@ -340,29 +332,26 @@ export class TurnDispatchService {
     const summary = dispatched.triggerId
       ? `${BOTMUX_TRIGGER_SUMMARY_PREFIX}${dispatched.triggerId}`
       : `adapter: ${dispatched.adapterType}`;
-    const [running] = await this.db
-      .update(messages)
-      .set({
+    const mergedMeta = this.mentionPolicy.mergeAgentMentionHop(
+      dispatched.adapterMeta,
+      placeholder.adapterMeta,
+      p.nextHop,
+    );
+    const runningRows = await this.prisma.message.updateManyAndReturn({
+      where: { id: placeholder.id, card: { path: ['status'], equals: 'running' } },
+      data: {
         botmuxSessionId: dispatched.sessionId || null,
-        adapterMeta: this.mentionPolicy.mergeAgentMentionHop(
-          dispatched.adapterMeta,
-          placeholder.adapterMeta,
-          p.nextHop,
-        ),
+        adapterMeta: mergedMeta ? (mergedMeta as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         content: '',
         updatedAt: new Date(),
         card: {
-          title: p.agent.name,
-          status: 'running',
-          phase: 'thinking',
+          title: p.agent.name, status: 'running', phase: 'thinking',
           ...(dispatched.parallel ? { parallel: true } : {}),
-          triggerMessageId: p.saved.id,
-          startedAt: p.turnStartedAt,
-          summary,
-        },
-      })
-      .where(and(eq(messages.id, placeholder.id), sql`${messages.card}->>'status' = 'running'`))
-      .returning();
+          triggerMessageId: p.saved.id, startedAt: p.turnStartedAt, summary,
+        } as unknown as Prisma.InputJsonValue,
+      },
+    });
+    const running = runningRows[0] as unknown as MessageRow | undefined;
     if (running) {
       await this.broadcast.broadcastChannel(
         { type: 'message.updated', payload: this.messageMapper.formatMessageRow(running) },

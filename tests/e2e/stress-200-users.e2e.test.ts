@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { AUTH_DDL, authSchema } from '../../packages/auth/src';
-import { channelMembers, channels, messages, openChatDatabase } from '../../packages/db/src';
+import { AUTH_DDL } from '../../packages/auth/src';
+import { openChatDatabase, Prisma } from '../../packages/db/src';
 import { freePort } from './local-services';
 import { resolveServerCommand } from '../helpers/spawn-server';
 
@@ -70,15 +70,17 @@ describe('200-User Multi-Channel Stress Test E2E', () => {
     const mainOrgId = `org-stress-main-${randomUUID().slice(0, 8)}`;
     const otherOrgId = `org-stress-other-${randomUUID().slice(0, 8)}`;
 
-    await handle.db.insert(authSchema.organization).values([
-      { id: mainOrgId, name: 'Stress Main Org', slug: 'stress-main', createdAt: now },
-      { id: otherOrgId, name: 'Stress Other Org', slug: 'stress-other', createdAt: now },
-    ]);
+    await handle.prisma.organization.createMany({
+      data: [
+        { id: mainOrgId, name: 'Stress Main Org', slug: 'stress-main', createdAt: now },
+        { id: otherOrgId, name: 'Stress Other Org', slug: 'stress-other', createdAt: now },
+      ],
+    });
 
     // 1. Bulk insert 200 users in mainOrg + 100 noise users in otherOrg
-    const userRows: Array<typeof authSchema.user.$inferInsert> = [];
-    const memberRows: Array<typeof authSchema.member.$inferInsert> = [];
-    const sessionRows: Array<typeof authSchema.session.$inferInsert> = [];
+    const userRows: Prisma.UserCreateManyInput[] = [];
+    const memberRows: Prisma.MemberCreateManyInput[] = [];
+    const sessionRows: Prisma.SessionCreateManyInput[] = [];
 
     for (let i = 0; i < USER_COUNT; i++) {
       const id = `stress-u-${String(i + 1).padStart(3, '0')}`;
@@ -133,12 +135,12 @@ describe('200-User Multi-Channel Stress Test E2E', () => {
       });
     }
 
-    await handle.db.insert(authSchema.user).values(userRows);
-    await handle.db.insert(authSchema.member).values(memberRows);
-    await handle.db.insert(authSchema.session).values(sessionRows);
+    await handle.prisma.user.createMany({ data: userRows });
+    await handle.prisma.member.createMany({ data: memberRows });
+    await handle.prisma.session.createMany({ data: sessionRows });
 
     // 2. Bulk insert 12 channels (10 public + 2 private)
-    const chRows: Array<typeof channels.$inferInsert> = [];
+    const chRows: Prisma.ChannelCreateManyInput[] = [];
     for (let c = 0; c < CHANNEL_COUNT; c++) {
       const id = randomUUID();
       channelIds.push(id);
@@ -153,19 +155,19 @@ describe('200-User Multi-Channel Stress Test E2E', () => {
         createdAt: now,
       });
     }
-    await handle.db.insert(channels).values(chRows);
+    await handle.prisma.channel.createMany({ data: chRows });
 
     // Add 50 members to each private channel
-    const privMembers: Array<typeof channelMembers.$inferInsert> = [];
+    const privMembers: Prisma.ChannelMemberCreateManyInput[] = [];
     for (const privId of channelIds.slice(10)) {
       for (let i = 0; i < 50; i++) {
         privMembers.push({ channelId: privId, userId: users[i]!.id });
       }
     }
-    await handle.db.insert(channelMembers).values(privMembers);
+    await handle.prisma.channelMember.createMany({ data: privMembers });
 
     // 3. Bulk insert 1,500 historical messages (300 roots + 1,200 replies with bulky cards & content)
-    const msgBatch: Array<typeof messages.$inferInsert> = [];
+    const msgBatch: Prisma.MessageCreateManyInput[] = [];
     const baseTs = Date.now() - 3_600_000;
     let seq = 0;
     const bulkySteps = Array.from({ length: 15 }, (_, s) => ({
@@ -207,8 +209,8 @@ describe('200-User Multi-Channel Stress Test E2E', () => {
                   summary: 'done',
                   progress: { activeLabel: 'done', toolCount: bulkySteps.length, steps: bulkySteps },
                 }
-              : null,
-            adapterMeta: k === 0 ? { trace: 'T'.repeat(1000) } : null,
+              : Prisma.DbNull,
+            adapterMeta: k === 0 ? { trace: 'T'.repeat(1000) } : Prisma.DbNull,
             createdAt: new Date(baseTs + seq++ * 1000),
           });
         }
@@ -217,7 +219,7 @@ describe('200-User Multi-Channel Stress Test E2E', () => {
 
     // Insert messages in chunks of 250
     for (let i = 0; i < msgBatch.length; i += 250) {
-      await handle.db.insert(messages).values(msgBatch.slice(i, i + 250));
+      await handle.prisma.message.createMany({ data: msgBatch.slice(i, i + 250) });
     }
 
     await handle.close();

@@ -1,11 +1,12 @@
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { and, channels, eq, isNull, messages, type ChatDb } from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import {
   AgentsDisconnectedEvent,
   MessageCreatedEvent,
+  type MessageRow,
 } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
@@ -22,7 +23,7 @@ export class AgentDispatchListener implements OnModuleInit {
   private readonly logger = new Logger(AgentDispatchListener.name);
 
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly channelAccess: ChannelAccessPolicy,
     private readonly healthService: HealthService,
     private readonly dispatcher: AgentDispatcherService,
@@ -57,11 +58,9 @@ export class AgentDispatchListener implements OnModuleInit {
           await this.turnState.applyActiveTurnProgress(activeTurn, progress);
           return;
         }
-        const [row] = await this.db
-          .select()
-          .from(messages)
-          .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)))
-          .limit(1);
+        const row = (await this.prisma.message.findFirst({
+          where: { id: messageId, deletedAt: null },
+        })) as unknown as MessageRow | null;
         if (
           row &&
           row.senderAgentId === botId &&
@@ -114,11 +113,10 @@ export class AgentDispatchListener implements OnModuleInit {
   }
 
   private async gatewayRequiresMembership(channelId: string): Promise<boolean> {
-    const [channel] = await this.db
-      .select()
-      .from(channels)
-      .where(eq(channels.id, channelId))
-      .limit(1);
+    const channel = await this.prisma.channel.findUnique({
+      where: { id: channelId },
+      select: { kind: true, visibility: true },
+    });
     return !channel || this.channelAccess.requiresAgentMembership(channel);
   }
 }

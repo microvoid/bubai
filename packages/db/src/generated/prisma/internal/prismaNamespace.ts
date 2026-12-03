@@ -426,7 +426,8 @@ export const ModelName = {
   BotmuxBinding: 'BotmuxBinding',
   AgentProfile: 'AgentProfile',
   ActivityReadMark: 'ActivityReadMark',
-  Upload: 'Upload'
+  Upload: 'Upload',
+  AgentSchedule: 'AgentSchedule'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -442,7 +443,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "soloWorkspace" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload"
+    modelProps: "user" | "session" | "account" | "verification" | "organization" | "team" | "teamMember" | "member" | "invitation" | "deviceCode" | "apikey" | "soloWorkspace" | "channel" | "asyncAgentTurn" | "profileStatus" | "pushDevice" | "channelCanvas" | "channelRead" | "sidebarGroup" | "threadRead" | "channelMember" | "message" | "messageReminder" | "visibleRootRead" | "messageReaction" | "messagePin" | "botmuxBinding" | "agentProfile" | "activityReadMark" | "upload" | "agentSchedule"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -2666,6 +2667,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    AgentSchedule: {
+      payload: Prisma.$AgentSchedulePayload<ExtArgs>
+      fields: Prisma.AgentScheduleFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.AgentScheduleFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentSchedulePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.AgentScheduleFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentSchedulePayload>
+        }
+        findFirst: {
+          args: Prisma.AgentScheduleFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentSchedulePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.AgentScheduleFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentSchedulePayload>
+        }
+        findMany: {
+          args: Prisma.AgentScheduleFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentSchedulePayload>[]
+        }
+        create: {
+          args: Prisma.AgentScheduleCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentSchedulePayload>
+        }
+        createMany: {
+          args: Prisma.AgentScheduleCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.AgentScheduleCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentSchedulePayload>[]
+        }
+        delete: {
+          args: Prisma.AgentScheduleDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentSchedulePayload>
+        }
+        update: {
+          args: Prisma.AgentScheduleUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentSchedulePayload>
+        }
+        deleteMany: {
+          args: Prisma.AgentScheduleDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.AgentScheduleUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.AgentScheduleUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentSchedulePayload>[]
+        }
+        upsert: {
+          args: Prisma.AgentScheduleUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AgentSchedulePayload>
+        }
+        aggregate: {
+          args: Prisma.AgentScheduleAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateAgentSchedule>
+        }
+        groupBy: {
+          args: Prisma.AgentScheduleGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AgentScheduleGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.AgentScheduleCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AgentScheduleCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -2991,6 +3066,9 @@ export const ChannelMemberScalarFieldEnum = {
   userId: 'userId',
   agentId: 'agentId',
   autoReply: 'autoReply',
+  triggerMode: 'triggerMode',
+  smartGuide: 'smartGuide',
+  acceptUsers: 'acceptUsers',
   createdAt: 'createdAt'
 } as const
 
@@ -3082,6 +3160,9 @@ export const AgentProfileScalarFieldEnum = {
   capabilities: 'capabilities',
   webhookUrl: 'webhookUrl',
   webhookSecret: 'webhookSecret',
+  defaultTriggerMode: 'defaultTriggerMode',
+  defaultSmartGuide: 'defaultSmartGuide',
+  defaultAcceptUsers: 'defaultAcceptUsers',
   archived: 'archived',
   lastSeenAt: 'lastSeenAt',
   createdAt: 'createdAt',
@@ -3113,6 +3194,31 @@ export const UploadScalarFieldEnum = {
 } as const
 
 export type UploadScalarFieldEnum = (typeof UploadScalarFieldEnum)[keyof typeof UploadScalarFieldEnum]
+
+
+export const AgentScheduleScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  channelId: 'channelId',
+  threadId: 'threadId',
+  botId: 'botId',
+  createdByUserId: 'createdByUserId',
+  prompt: 'prompt',
+  intervalSec: 'intervalSec',
+  silent: 'silent',
+  enabled: 'enabled',
+  nextRunAt: 'nextRunAt',
+  lastRunAt: 'lastRunAt',
+  lastRunStatus: 'lastRunStatus',
+  lastTurnId: 'lastTurnId',
+  consecutiveFailures: 'consecutiveFailures',
+  runCount: 'runCount',
+  maxRuns: 'maxRuns',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type AgentScheduleScalarFieldEnum = (typeof AgentScheduleScalarFieldEnum)[keyof typeof AgentScheduleScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -3426,6 +3532,7 @@ export type GlobalOmitConfig = {
   agentProfile?: Prisma.AgentProfileOmit
   activityReadMark?: Prisma.ActivityReadMarkOmit
   upload?: Prisma.UploadOmit
+  agentSchedule?: Prisma.AgentScheduleOmit
 }
 
 /* Types for Logging */

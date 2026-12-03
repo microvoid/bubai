@@ -1,26 +1,14 @@
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
-import {
-  and,
-  channelMembers,
-  channels,
-  desc,
-  eq,
-  ilike,
-  inArray,
-  isNull,
-  messages,
-  sql,
-  type ChatDb,
-} from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
 import { WorkspaceAccessPolicy } from '../../auth/workspace-access.policy.js';
-import { DRIZZLE_DB } from '../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
-import { MessageMapper } from '../messages/mappers/message.mapper.js';
+import { MessageMapper, type MessageDisplayRow } from '../messages/mappers/message.mapper.js';
 
 @Injectable()
 export class SearchService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
     private readonly channelAccess: ChannelAccessPolicy,
     private readonly messageMapper: MessageMapper,
@@ -38,23 +26,30 @@ export class SearchService {
     const q = params.query.trim();
     if (!q) return { results: [] };
 
-    const searchChannels = await this.db
-      .select({
-        id: channels.id,
-        kind: channels.kind,
-        dmKey: channels.dmKey,
-        organizationId: channels.organizationId,
-      })
-      .from(channels)
-      .where(
-        and(
-          this.channelAccess.channelAccessCondition(params.userId),
-          params.channelId ? eq(channels.id, params.channelId) : undefined,
-          sql`(NOT ${channels.archived} OR ${channels.createdByUserId} = ${params.userId} OR EXISTS (
-            SELECT 1 FROM ${channelMembers} WHERE ${channelMembers.channelId} = ${channels.id}
-              AND ${channelMembers.userId} = ${params.userId}))`,
-        ),
-      );
+    const searchChannels = await this.prisma.$queryRaw<
+      Array<{ id: string; kind: string; dmKey: string | null; organizationId: string | null }>
+    >(Prisma.sql`
+      SELECT id, kind, dm_key AS "dmKey", organization_id AS "organizationId"
+      FROM channels
+      WHERE (
+        (kind <> 'dm' AND visibility <> 'private')
+        OR created_by_user_id = ${params.userId}
+        OR EXISTS (
+          SELECT 1 FROM channel_members cm
+          WHERE cm.channel_id = channels.id AND cm.user_id = ${params.userId}
+        )
+        OR (kind = 'dm' AND ('u:' || ${params.userId}) = ANY(string_to_array(dm_key, '|')))
+      )
+      ${params.channelId ? Prisma.sql`AND id = ${params.channelId}::uuid` : Prisma.empty}
+      AND (
+        NOT archived
+        OR created_by_user_id = ${params.userId}
+        OR EXISTS (
+          SELECT 1 FROM channel_members cm
+          WHERE cm.channel_id = channels.id AND cm.user_id = ${params.userId}
+        )
+      )
+    `);
 
     const allowed = searchChannels.filter((channel) =>
       this.channelAccess.channelBelongsToOrg(channel, params.organizationId),
@@ -62,21 +57,30 @@ export class SearchService {
     if (!allowed.length) return { results: [] };
 
     const pattern = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
-    const rows = await this.db
-      .select()
-      .from(messages)
-      .where(
-        and(
-          isNull(messages.deletedAt),
-          ilike(messages.content, pattern),
-          inArray(
-            messages.channelId,
-            allowed.map((channel) => channel.id),
-          ),
-        ),
-      )
-      .orderBy(desc(messages.createdAt), desc(messages.id))
-      .limit(30);
+    const channelIdList = Prisma.join(allowed.map((ch) => Prisma.sql`${ch.id}::uuid`));
+    const rows = await this.prisma.$queryRaw<MessageDisplayRow[]>(Prisma.sql`
+      SELECT
+        id,
+        channel_id AS "channelId",
+        thread_id AS "threadId",
+        reply_to_id AS "replyToId",
+        sender_user_id AS "senderUserId",
+        sender_agent_id AS "senderAgentId",
+        content,
+        card,
+        attachments,
+        botmux_session_id AS "botmuxSessionId",
+        adapter_meta AS "adapterMeta",
+        created_at AS "createdAt",
+        updated_at AS "updatedAt",
+        deleted_at AS "deletedAt"
+      FROM messages
+      WHERE deleted_at IS NULL
+        AND content ILIKE ${pattern}
+        AND channel_id IN (${channelIdList})
+      ORDER BY created_at DESC, id DESC
+      LIMIT 30
+    `);
 
     return {
       results: rows.map((m) => this.messageMapper.formatMessageRow(m)),

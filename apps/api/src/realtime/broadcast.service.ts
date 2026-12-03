@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { channelMembers, channels, eq, type ChatDb } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
 import { WebSocket } from 'ws';
-import { DRIZZLE_DB } from '../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../common/constants/injection-tokens.js';
 import type { ChannelRow } from '../common/events/domain-events.js';
 import type {
   ChannelEventEnvelope,
@@ -20,7 +20,7 @@ export class BroadcastService {
   private readonly clients = new Set<GatewaySocket<ChatWsData>>();
   private viewerProvider: ViewerPayloadProvider | null = null;
 
-  constructor(@Inject(DRIZZLE_DB) private readonly db: ChatDb) {}
+  constructor(@Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient) {}
 
   registerViewerProvider(provider: ViewerPayloadProvider): void {
     this.viewerProvider = provider;
@@ -75,10 +75,10 @@ export class BroadcastService {
     );
     if (!open.length) return [];
     if (channel.kind !== 'dm' && channel.visibility !== 'private') return open;
-    const memberRows = await this.db
-      .select({ userId: channelMembers.userId })
-      .from(channelMembers)
-      .where(eq(channelMembers.channelId, channel.id));
+    const memberRows = await this.prisma.channelMember.findMany({
+      where: { channelId: channel.id },
+      select: { userId: true },
+    });
     const allowed = new Set(memberRows.map((m) => m.userId).filter(Boolean));
     return open.filter((ws) => ws.data.userId && allowed.has(ws.data.userId));
   }
@@ -100,8 +100,10 @@ export class BroadcastService {
     if (this.clients.size === 0) return;
     let channel: ChannelRow | undefined;
     if (typeof channelOrId === 'string') {
-      const [row] = await this.db.select().from(channels).where(eq(channels.id, channelOrId));
-      channel = row;
+      const row = (await this.prisma.channel.findUnique({
+        where: { id: channelOrId },
+      })) as ChannelRow | null;
+      channel = row ?? undefined;
     } else {
       channel = channelOrId;
     }

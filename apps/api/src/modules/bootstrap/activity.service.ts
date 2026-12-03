@@ -5,35 +5,28 @@ import {
   Inject,
   Injectable,
 } from '@nestjs/common';
-import { authSchema } from '@bubai/auth';
-import {
-  agentProfiles,
-  and,
-  asc,
-  channelReads,
-  channels,
-  desc,
-  eq,
-  inArray,
-  isNull,
-  messages,
-  sql,
-  threadReads,
-  type ChatDb,
-} from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
 import { AuthService } from '../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../auth/workspace-access.policy.js';
-import { DRIZZLE_DB } from '../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../common/constants/patterns.js';
+import type { ChannelRow } from '../../common/events/domain-events.js';
 import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
 import { VisibleReadsService } from '../channels/services/visible-reads.service.js';
-import { MessageMapper } from '../messages/mappers/message.mapper.js';
+import { MessageMapper, type MessageDisplayRow } from '../messages/mappers/message.mapper.js';
 import { ActivityReadService } from './activity-read.service.js';
+
+interface ActivityMessageRow extends MessageDisplayRow {
+  activityAt: Date;
+  rootUnread: boolean;
+}
+
+const EFFECTIVE_ACTIVITY_AT = Prisma.sql`CASE WHEN m.card->>'status' = 'completed' AND m.updated_at IS NOT NULL THEN m.updated_at ELSE m.created_at END`;
 
 @Injectable()
 export class ActivityService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly authService: AuthService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
     private readonly channelAccess: ChannelAccessPolicy,
@@ -79,33 +72,33 @@ export class ActivityService {
       throw new ForbiddenException('Forbidden');
     }
 
-    const [marks, channelRows, readRows, threadReadRows, currentUserRows] = await Promise.all([
+    const [marks, channelRows, readRows, threadReadRows, currentUser] = await Promise.all([
       this.activityRead.loadActivityMarks(userId),
-      this.db
-        .select()
-        .from(channels)
-        .where(this.channelAccess.channelAccessCondition(userId))
-        .orderBy(asc(channels.createdAt)),
-      this.db.select().from(channelReads).where(eq(channelReads.userId, userId)),
-      this.db.select().from(threadReads).where(eq(threadReads.userId, userId)),
-      this.db
-        .select({
-          id: authSchema.user.id,
-          name: authSchema.user.name,
-          email: authSchema.user.email,
-        })
-        .from(authSchema.user)
-        .where(eq(authSchema.user.id, userId))
-        .limit(1),
+      this.prisma.channel.findMany({
+        where: {
+          OR: [
+            { kind: { not: 'dm' }, visibility: { not: 'private' } },
+            { createdByUserId: userId },
+            { members: { some: { userId } } },
+          ],
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.channelRead.findMany({ where: { userId } }),
+      this.prisma.threadRead.findMany({ where: { userId } }),
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, name: true, email: true },
+      }),
     ]);
 
-    const currentUserName = currentUserRows[0]
-      ? this.authService.resolveDisplayName(currentUserRows[0].name, currentUserRows[0].email)
+    const currentUserName = currentUser
+      ? this.authService.resolveDisplayName(currentUser.name, currentUser.email)
       : undefined;
     const readMap = new Map(readRows.map((r) => [r.channelId, r]));
     const threadReadMap = new Map(threadReadRows.map((r) => [r.rootMessageId, r.lastReadAt]));
 
-    const activeChannels = channelRows.filter((ch) => {
+    const activeChannels = (channelRows as ChannelRow[]).filter((ch) => {
       if (ch.archived || !this.channelAccess.channelBelongsToOrg(ch, organizationId)) return false;
       const readRow = readMap.get(ch.id);
       if (readRow?.hidden || readRow?.muted) return false;
@@ -117,70 +110,89 @@ export class ActivityService {
     }
 
     const channelMap = new Map(activeChannels.map((ch) => [ch.id, ch]));
-    const effectiveActivityAt = sql<Date>`CASE WHEN ${messages.card}->>'status' = 'completed' AND ${messages.updatedAt} IS NOT NULL THEN ${messages.updatedAt} ELSE ${messages.createdAt} END`;
-    const rows = await this.db
-      .select({
-        msg: messages,
-        activityAt: effectiveActivityAt,
-        rootUnread: sql<boolean>`(${this.visibleReads.unreadRootCondition(userId)})`,
-      })
-      .from(messages)
-      .where(
-        and(
-          inArray(
-            messages.channelId,
-            activeChannels.map((ch) => ch.id),
-          ),
-          includeRead
-            ? undefined
-            : sql`(${messages.threadId} IS NOT NULL OR (${this.visibleReads.unreadRootCondition(userId)}) OR EXISTS (
-                SELECT 1 FROM activity_read_marks WHERE user_id = ${userId} AND scope = ${messages.id} AND unread))`,
-          isNull(messages.deletedAt),
-          sql`(${messages.senderUserId} IS NULL OR ${messages.senderUserId} <> ${userId})`,
-        ),
+    const channelIdList = Prisma.join(activeChannels.map((ch) => Prisma.sql`${ch.id}::uuid`));
+    const unreadRootSql = Prisma.sql`(
+      NOT EXISTS (
+        SELECT 1 FROM channel_reads cr
+        WHERE cr.channel_id = m.channel_id AND cr.user_id = ${userId}
+          AND cr.last_read_at >= ${EFFECTIVE_ACTIVITY_AT}
       )
-      .orderBy(desc(effectiveActivityAt))
-      .limit(300);
+      AND NOT EXISTS (
+        SELECT 1 FROM visible_root_reads vrr
+        WHERE vrr.message_id = m.id AND vrr.user_id = ${userId}
+          AND vrr.activity_at >= ${EFFECTIVE_ACTIVITY_AT}
+      )
+    )`;
+
+    const rows = await this.prisma.$queryRaw<ActivityMessageRow[]>(Prisma.sql`
+      SELECT
+        m.id,
+        m.channel_id AS "channelId",
+        m.thread_id AS "threadId",
+        m.reply_to_id AS "replyToId",
+        m.sender_user_id AS "senderUserId",
+        m.sender_agent_id AS "senderAgentId",
+        m.content,
+        m.card,
+        m.attachments,
+        m.botmux_session_id AS "botmuxSessionId",
+        m.adapter_meta AS "adapterMeta",
+        m.created_at AS "createdAt",
+        m.updated_at AS "updatedAt",
+        m.deleted_at AS "deletedAt",
+        ${EFFECTIVE_ACTIVITY_AT} AS "activityAt",
+        ${unreadRootSql} AS "rootUnread"
+      FROM messages m
+      WHERE m.channel_id IN (${channelIdList})
+        AND m.deleted_at IS NULL
+        AND (m.sender_user_id IS NULL OR m.sender_user_id <> ${userId})
+        ${
+          includeRead
+            ? Prisma.empty
+            : Prisma.sql`AND (
+                m.thread_id IS NOT NULL
+                OR ${unreadRootSql}
+                OR EXISTS (
+                  SELECT 1 FROM activity_read_marks arm
+                  WHERE arm.user_id = ${userId} AND arm.scope = m.id AND arm.unread
+                )
+              )`
+        }
+      ORDER BY ${EFFECTIVE_ACTIVITY_AT} DESC
+      LIMIT 300
+    `);
 
     const senderUserIds = [
-      ...new Set(rows.map((r) => r.msg.senderUserId).filter((id): id is string => Boolean(id))),
+      ...new Set(rows.map((r) => r.senderUserId).filter((id): id is string => Boolean(id))),
     ];
     const senderAgentIds = [
-      ...new Set(rows.map((r) => r.msg.senderAgentId).filter((id): id is string => Boolean(id))),
+      ...new Set(rows.map((r) => r.senderAgentId).filter((id): id is string => Boolean(id))),
     ];
 
     const [userRows, profileRows] = await Promise.all([
       senderUserIds.length > 0
-        ? this.db
-            .select({
-              id: authSchema.user.id,
-              name: authSchema.user.name,
-              email: authSchema.user.email,
-            })
-            .from(authSchema.user)
-            .where(inArray(authSchema.user.id, senderUserIds))
+        ? this.prisma.user.findMany({
+            where: { id: { in: senderUserIds } },
+            select: { id: true, name: true, email: true },
+          })
         : Promise.resolve([]),
       senderAgentIds.length > 0
-        ? this.db
-            .select({
-              id: agentProfiles.agentId,
-              displayName: agentProfiles.displayName,
-              defaultName: agentProfiles.defaultName,
-            })
-            .from(agentProfiles)
-            .where(inArray(agentProfiles.agentId, senderAgentIds))
+        ? this.prisma.agentProfile.findMany({
+            where: { agentId: { in: senderAgentIds } },
+            select: { agentId: true, displayName: true, defaultName: true },
+          })
         : Promise.resolve([]),
     ]);
 
     const userNameMap = new Map(
       userRows.map((u) => [u.id, this.authService.resolveDisplayName(u.name, u.email)]),
     );
-    if (currentUserRows[0]) userNameMap.set(currentUserRows[0].id, currentUserName!);
+    if (currentUser) userNameMap.set(currentUser.id, currentUserName!);
     const botNameMap = new Map(
-      profileRows.map((p) => [p.id, p.displayName?.trim() || p.defaultName?.trim() || p.id]),
+      profileRows.map((p) => [p.agentId, p.displayName?.trim() || p.defaultName?.trim() || p.agentId]),
     );
 
-    const senderNameFor = (m: typeof messages.$inferSelect) =>
+    const senderNameFor = (m: MessageDisplayRow) =>
       m.senderUserId
         ? userNameMap.get(m.senderUserId) || m.senderUserId
         : m.senderAgentId
@@ -190,10 +202,11 @@ export class ActivityService {
     const items: Array<Record<string, unknown> & { unreadCount: number; createdAt: number }> = [];
     const threadGroups = new Map<
       string,
-      { latest: typeof messages.$inferSelect; activityMs: number; count: number; hasMention: boolean }
+      { latest: MessageDisplayRow; activityMs: number; count: number; hasMention: boolean }
     >();
 
-    for (const { msg, activityAt, rootUnread } of rows) {
+    for (const row of rows) {
+      const { activityAt, rootUnread, ...msg } = row;
       const ch = channelMap.get(msg.channelId);
       if (!ch) continue;
       const channelLastRead = readMap.get(ch.id)?.lastReadAt;

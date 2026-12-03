@@ -1,46 +1,30 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
-import {
-  and,
-  desc,
-  eq,
-  inArray,
-  isNull,
-  messagePins,
-  messages,
-  type ChatDb,
-} from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 
 @Injectable()
 export class ChannelPinsService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly broadcast: BroadcastService,
   ) {}
 
   async listPins(channelId: string) {
-    const pinRows = await this.db
-      .select()
-      .from(messagePins)
-      .where(eq(messagePins.channelId, channelId))
-      .orderBy(desc(messagePins.pinnedAt));
+    const pinRows = await this.prisma.messagePin.findMany({
+      where: { channelId },
+      orderBy: { pinnedAt: 'desc' },
+    });
     if (pinRows.length === 0) return [];
 
-    const msgRows = await this.db
-      .select()
-      .from(messages)
-      .where(
-        and(
-          eq(messages.channelId, channelId),
-          inArray(
-            messages.id,
-            pinRows.map((p) => p.messageId),
-          ),
-          isNull(messages.deletedAt),
-        ),
-      );
+    const msgRows = await this.prisma.message.findMany({
+      where: {
+        channelId,
+        id: { in: pinRows.map((p) => p.messageId) },
+        deletedAt: null,
+      },
+    });
     const msgMap = new Map(msgRows.map((m) => [m.id, m]));
     return pinRows
       .map((p) => {
@@ -77,10 +61,10 @@ export class ChannelPinsService {
     preloaded: ChannelRow | null,
   ) {
     if (!messageId) throw new BadRequestException('messageId required');
-    await this.db
-      .insert(messagePins)
-      .values({ channelId, messageId, pinnedByUserId: userId })
-      .onConflictDoNothing();
+    await this.prisma.messagePin.createMany({
+      data: [{ channelId, messageId, pinnedByUserId: userId }],
+      skipDuplicates: true,
+    });
 
     const pins = await this.listPins(channelId);
     void this.broadcast
@@ -90,9 +74,9 @@ export class ChannelPinsService {
   }
 
   async unpinMessage(channelId: string, messageId: string, preloaded: ChannelRow | null) {
-    await this.db
-      .delete(messagePins)
-      .where(and(eq(messagePins.channelId, channelId), eq(messagePins.messageId, messageId)));
+    await this.prisma.messagePin.deleteMany({
+      where: { channelId, messageId },
+    });
 
     const pins = await this.listPins(channelId);
     void this.broadcast

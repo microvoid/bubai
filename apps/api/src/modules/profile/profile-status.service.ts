@@ -1,8 +1,7 @@
 import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { authSchema } from '@bubai/auth';
-import { and, eq, gt, profileStatuses, type ChatDb } from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../common/constants/injection-tokens.js';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { PresenceChangedEvent } from '../../common/events/domain-events.js';
 import { EventNames } from '../../common/events/event-names.js';
 import type { UpdateProfileStatusDto } from './dto/profile-status.dto.js';
@@ -10,16 +9,15 @@ import type { UpdateProfileStatusDto } from './dto/profile-status.dto.js';
 @Injectable()
 export class ProfileStatusService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly events: EventEmitter2,
   ) {}
 
   async getStatus(userId: string | null) {
     const owner = this.requireOwner(userId);
-    const [row] = await this.db
-      .select()
-      .from(profileStatuses)
-      .where(and(eq(profileStatuses.userId, owner), gt(profileStatuses.expiresAt, new Date())));
+    const row = await this.prisma.profileStatus.findFirst({
+      where: { userId: owner, expiresAt: { gt: new Date() } },
+    });
     return {
       status: row ? { text: row.text, emoji: row.emoji, expiresAt: row.expiresAt.getTime() } : null,
     };
@@ -43,17 +41,18 @@ export class ProfileStatusService {
       throw new BadRequestException('Choose a future expiration time');
     }
     const expiresAt = new Date(body.expiresAt);
-    await this.db
-      .insert(profileStatuses)
-      .values({ userId: owner, text, emoji, expiresAt })
-      .onConflictDoUpdate({ target: profileStatuses.userId, set: { text, emoji, expiresAt } });
+    await this.prisma.profileStatus.upsert({
+      where: { userId: owner },
+      create: { userId: owner, text, emoji, expiresAt },
+      update: { text, emoji, expiresAt },
+    });
     await this.notifyPresenceChange(owner);
     return { status: { text, emoji, expiresAt: expiresAt.getTime() } };
   }
 
   async deleteStatus(userId: string | null) {
     const owner = this.requireOwner(userId);
-    await this.db.delete(profileStatuses).where(eq(profileStatuses.userId, owner));
+    await this.prisma.profileStatus.deleteMany({ where: { userId: owner } });
     await this.notifyPresenceChange(owner);
     return { status: null };
   }
@@ -66,10 +65,10 @@ export class ProfileStatusService {
   }
 
   private async notifyPresenceChange(userId: string): Promise<void> {
-    const orgs = await this.db
-      .select({ organizationId: authSchema.member.organizationId })
-      .from(authSchema.member)
-      .where(eq(authSchema.member.userId, userId));
+    const orgs = await this.prisma.member.findMany({
+      where: { userId },
+      select: { organizationId: true },
+    });
     for (const org of orgs) {
       await this.events.emitAsync(
         EventNames.PresenceChanged,

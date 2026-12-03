@@ -1,29 +1,18 @@
 import { Inject, Injectable } from '@nestjs/common';
-import {
-  and,
-  botmuxBindings,
-  channels,
-  eq,
-  inArray,
-  messages,
-  sql,
-  type ChatDb,
-} from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
 import type { BotmuxPendingAsk, BotmuxSession } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import { AgentDispatcherService } from '../../agents/adapters/agent-dispatcher.service.js';
 import { ToolPermissionTurnsService } from '../../agents/services/tool-permission-turns.service.js';
-import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 
 @Injectable()
 export class SessionAccessPolicy {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
-    private readonly channelAccess: ChannelAccessPolicy,
     private readonly dispatcher: AgentDispatcherService,
     private readonly toolPermissions: ToolPermissionTurnsService,
   ) {}
@@ -35,25 +24,36 @@ export class SessionAccessPolicy {
   ): Promise<Map<string, boolean>> {
     const access = new Map<string, boolean>();
     if (!sessionIds.length) return access;
-    const visible = sql<boolean>`coalesce(${and(
-      organizationId ? eq(channels.organizationId, organizationId) : undefined,
-      this.channelAccess.channelAccessCondition(viewerId),
-    )}, false)`;
+    const idList = Prisma.join(sessionIds);
+    const accessCond = viewerId
+      ? Prisma.sql`(
+          (c.kind <> 'dm' AND c.visibility <> 'private')
+          OR c.created_by_user_id = ${viewerId}
+          OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = ${viewerId})
+          OR (c.kind = 'dm' AND ('u:' || ${viewerId}) = ANY(string_to_array(c.dm_key, '|')))
+        )`
+      : Prisma.sql`(c.kind <> 'dm' AND c.visibility <> 'private')`;
+    const visibleExpr = organizationId
+      ? Prisma.sql`COALESCE((c.organization_id = ${organizationId} AND ${accessCond}), false)`
+      : Prisma.sql`COALESCE(${accessCond}, false)`;
+
     const [bindings, records] = await Promise.all([
-      this.db
-        .selectDistinct({ sessionId: botmuxBindings.sessionId, visible })
-        .from(botmuxBindings)
-        .innerJoin(channels, eq(channels.id, botmuxBindings.channelId))
-        .where(inArray(botmuxBindings.sessionId, sessionIds)),
-      this.db
-        .selectDistinct({ sessionId: messages.botmuxSessionId, visible })
-        .from(messages)
-        .innerJoin(channels, eq(channels.id, messages.channelId))
-        .where(inArray(messages.botmuxSessionId, sessionIds)),
+      this.prisma.$queryRaw<Array<{ sessionId: string; visible: boolean }>>(Prisma.sql`
+        SELECT DISTINCT b.session_id AS "sessionId", ${visibleExpr} AS "visible"
+        FROM botmux_bindings b
+        INNER JOIN channels c ON c.id = b.channel_id
+        WHERE b.session_id IN (${idList})
+      `),
+      this.prisma.$queryRaw<Array<{ sessionId: string | null; visible: boolean }>>(Prisma.sql`
+        SELECT DISTINCT m.botmux_session_id AS "sessionId", ${visibleExpr} AS "visible"
+        FROM messages m
+        INNER JOIN channels c ON c.id = m.channel_id
+        WHERE m.botmux_session_id IN (${idList})
+      `),
     ]);
     for (const row of [...bindings, ...records]) {
       if (row.sessionId) {
-        access.set(row.sessionId, (access.get(row.sessionId) ?? true) && row.visible);
+        access.set(row.sessionId, (access.get(row.sessionId) ?? true) && Boolean(row.visible));
       }
     }
     return access;

@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { AUTH_DDL, authSchema } from '../../packages/auth/src';
-import { channels, messages, openChatDatabase } from '../../packages/db/src';
+import { AUTH_DDL } from '../../packages/auth/src';
+import { openChatDatabase, type Prisma } from '../../packages/db/src';
 import { freePort } from './local-services';
 import { resolveServerCommand } from '../helpers/spawn-server';
 
@@ -50,40 +50,48 @@ describe('Slow Read (60ms) + Slow Write (100ms) DB Fault-Injection Diagnosis E2E
     const rawToken = 'slow-db-session-token-1';
     signedToken = `${rawToken}.${createHmac('sha256', AUTH_SECRET).update(rawToken).digest('base64')}`;
 
-    await handle.db.insert(authSchema.organization).values({
-      id: orgId,
-      name: 'Slow DB Org',
-      slug: 'slow-db-org',
-      createdAt: now,
+    await handle.prisma.organization.create({
+      data: {
+        id: orgId,
+        name: 'Slow DB Org',
+        slug: 'slow-db-org',
+        createdAt: now,
+      },
     });
-    await handle.db.insert(authSchema.user).values({
-      id: userId,
-      name: 'SlowOwner',
-      email: 'slow@bubai.local',
-      emailVerified: true,
-      kind: 'HUMAN',
-      createdAt: now,
-      updatedAt: now,
+    await handle.prisma.user.create({
+      data: {
+        id: userId,
+        name: 'SlowOwner',
+        email: 'slow@bubai.local',
+        emailVerified: true,
+        kind: 'HUMAN',
+        createdAt: now,
+        updatedAt: now,
+      },
     });
-    await handle.db.insert(authSchema.member).values({
-      id: 'mem-slow-1',
-      organizationId: orgId,
-      userId,
-      role: 'owner',
-      createdAt: now,
+    await handle.prisma.member.create({
+      data: {
+        id: 'mem-slow-1',
+        organizationId: orgId,
+        userId,
+        role: 'owner',
+        createdAt: now,
+      },
     });
-    await handle.db.insert(authSchema.session).values({
-      id: 'sess-slow-1',
-      token: rawToken,
-      userId,
-      expiresAt: new Date(Date.now() + 86_400_000),
-      activeOrganizationId: orgId,
-      createdAt: now,
-      updatedAt: now,
+    await handle.prisma.session.create({
+      data: {
+        id: 'sess-slow-1',
+        token: rawToken,
+        userId,
+        expiresAt: new Date(Date.now() + 86_400_000),
+        activeOrganizationId: orgId,
+        createdAt: now,
+        updatedAt: now,
+      },
     });
 
     // Seed 10 channels + 20 threads (60 messages) in hot channel
-    const chRows: Array<typeof channels.$inferInsert> = [];
+    const chRows: Prisma.ChannelCreateManyInput[] = [];
     for (let i = 0; i < 10; i++) {
       const id = randomUUID();
       if (i === 0) hotChannelId = id;
@@ -98,9 +106,9 @@ describe('Slow Read (60ms) + Slow Write (100ms) DB Fault-Injection Diagnosis E2E
         createdAt: now,
       });
     }
-    await handle.db.insert(channels).values(chRows);
+    await handle.prisma.channel.createMany({ data: chRows });
 
-    const msgRows: Array<typeof messages.$inferInsert> = [];
+    const msgRows: Prisma.MessageCreateManyInput[] = [];
     const baseTs = Date.now() - 600_000;
     let seq = 0;
     for (let i = 0; i < 20; i++) {
@@ -124,7 +132,7 @@ describe('Slow Read (60ms) + Slow Write (100ms) DB Fault-Injection Diagnosis E2E
         });
       }
     }
-    await handle.db.insert(messages).values(msgRows);
+    await handle.prisma.message.createMany({ data: msgRows });
     await handle.close();
 
     serverProc = spawn(SERVER_CMD.command, SERVER_CMD.args, {

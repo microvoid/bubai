@@ -80,7 +80,8 @@ export const ModelName = {
   BotmuxBinding: 'BotmuxBinding',
   AgentProfile: 'AgentProfile',
   ActivityReadMark: 'ActivityReadMark',
-  Upload: 'Upload'
+  Upload: 'Upload',
+  AgentSchedule: 'AgentSchedule'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -385,6 +386,9 @@ export const ChannelMemberScalarFieldEnum = {
   userId: 'userId',
   agentId: 'agentId',
   autoReply: 'autoReply',
+  triggerMode: 'triggerMode',
+  smartGuide: 'smartGuide',
+  acceptUsers: 'acceptUsers',
   createdAt: 'createdAt'
 } as const
 
@@ -476,6 +480,9 @@ export const AgentProfileScalarFieldEnum = {
   capabilities: 'capabilities',
   webhookUrl: 'webhookUrl',
   webhookSecret: 'webhookSecret',
+  defaultTriggerMode: 'defaultTriggerMode',
+  defaultSmartGuide: 'defaultSmartGuide',
+  defaultAcceptUsers: 'defaultAcceptUsers',
   archived: 'archived',
   lastSeenAt: 'lastSeenAt',
   createdAt: 'createdAt',
@@ -507,6 +514,31 @@ export const UploadScalarFieldEnum = {
 } as const
 
 export type UploadScalarFieldEnum = (typeof UploadScalarFieldEnum)[keyof typeof UploadScalarFieldEnum]
+
+
+export const AgentScheduleScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  channelId: 'channelId',
+  threadId: 'threadId',
+  botId: 'botId',
+  createdByUserId: 'createdByUserId',
+  prompt: 'prompt',
+  intervalSec: 'intervalSec',
+  silent: 'silent',
+  enabled: 'enabled',
+  nextRunAt: 'nextRunAt',
+  lastRunAt: 'lastRunAt',
+  lastRunStatus: 'lastRunStatus',
+  lastTurnId: 'lastTurnId',
+  consecutiveFailures: 'consecutiveFailures',
+  runCount: 'runCount',
+  maxRuns: 'maxRuns',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type AgentScheduleScalarFieldEnum = (typeof AgentScheduleScalarFieldEnum)[keyof typeof AgentScheduleScalarFieldEnum]
 
 
 export const SortOrder = {

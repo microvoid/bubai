@@ -5,16 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import {
-  and,
-  asc,
-  channels,
-  eq,
-  isNull,
-  messages,
-  type ChatDb,
-} from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { SessionsChangedEvent } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
@@ -26,7 +18,7 @@ import { TerminalProxyService } from './terminal-proxy.service.js';
 @Injectable()
 export class SessionsService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly events: EventEmitter2,
     private readonly sessionAccess: SessionAccessPolicy,
@@ -80,27 +72,15 @@ export class SessionsService {
     }
     const [result, localRows] = await Promise.all([
       this.botmuxAdapter.getSessionHistory(sessionId),
-      authOrgId
-        ? this.db
-            .select({ message: messages })
-            .from(messages)
-            .innerJoin(channels, eq(messages.channelId, channels.id))
-            .where(
-              and(
-                eq(messages.botmuxSessionId, sessionId),
-                eq(channels.organizationId, authOrgId),
-                isNull(messages.deletedAt),
-              ),
-            )
-            .orderBy(asc(messages.createdAt))
-            .limit(100)
-            .then((rows) => rows.map((r) => r.message))
-        : this.db
-            .select()
-            .from(messages)
-            .where(and(eq(messages.botmuxSessionId, sessionId), isNull(messages.deletedAt)))
-            .orderBy(asc(messages.createdAt))
-            .limit(100),
+      this.prisma.message.findMany({
+        where: {
+          botmuxSessionId: sessionId,
+          deletedAt: null,
+          ...(authOrgId ? { channel: { organizationId: authOrgId } } : {}),
+        },
+        orderBy: { createdAt: 'asc' },
+        take: 100,
+      }),
     ]);
 
     const localMessages = localRows.map((m) => ({

@@ -1,19 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import {
-  and,
-  asyncAgentTurns,
-  eq,
-  isNull,
-  messages,
-  sql,
-  type AsyncAgentTurnContext,
-  type ChatDb,
-} from '@buzz-botmux/db';
+import { Prisma, type AsyncAgentTurnContext, type ChatPrismaClient } from '@buzz-botmux/db';
 import {
   normalizeProgressSnapshot,
   progressSnapshotEquals,
 } from '@bubx/bot-adapters/progress';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type { MessageRow } from '../../../common/events/domain-events.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { MessageMapper } from '../../messages/mappers/message.mapper.js';
@@ -29,7 +20,7 @@ export class TurnStateService {
   private readonly activeWorkingTurns = new Map<string, ActiveWorkingTurnRecord>();
 
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly broadcast: BroadcastService,
     private readonly messageMapper: MessageMapper,
     private readonly turnReactions: TurnReactionsService,
@@ -61,17 +52,18 @@ export class TurnStateService {
   ): Promise<ActiveWorkingTurnRecord | undefined> {
     const active = this.activeWorkingTurns.get(turnId);
     if (active) return active;
-    const [saved] = await this.db
-      .select()
-      .from(asyncAgentTurns)
-      .where(
-        and(
-          eq(asyncAgentTurns.id, turnId),
-          includeSettled ? undefined : eq(asyncAgentTurns.settledSilently, false),
-        ),
-      );
+    const saved = await this.prisma.asyncAgentTurn.findFirst({
+      where: {
+        id: turnId,
+        ...(includeSettled ? {} : { settledSilently: false }),
+      },
+    });
     if (saved) {
-      return { ...saved.context, turnId: saved.id, channelId: saved.channelId };
+      return {
+        ...(saved.context as unknown as AsyncAgentTurnContext),
+        turnId: saved.id,
+        channelId: saved.channelId,
+      };
     }
     return undefined;
   }
@@ -148,22 +140,20 @@ export class TurnStateService {
     if (!normalized) return null;
     if (progressSnapshotEquals(row.card.progress, normalized)) return null;
 
-    const [updated] = await this.db
-      .update(messages)
-      .set({
+    const updatedRows = await this.prisma.message.updateManyAndReturn({
+      where: {
+        id: row.id,
+        deletedAt: null,
+        card: { path: ['status'], equals: 'running' },
+      },
+      data: {
         card: {
           ...row.card,
           progress: normalized,
-        },
-      })
-      .where(
-        and(
-          eq(messages.id, row.id),
-          isNull(messages.deletedAt),
-          sql`${messages.card}->>'status' = 'running'`,
-        ),
-      )
-      .returning();
+        } as unknown as Prisma.InputJsonValue,
+      },
+    });
+    const updated = updatedRows[0] as unknown as MessageRow | undefined;
 
     if (updated) {
       const reactions = (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
@@ -180,11 +170,9 @@ export class TurnStateService {
   }
 
   async findBotTurnMessage(messageId: string): Promise<MessageRow | undefined> {
-    const [row] = await this.db
-      .select()
-      .from(messages)
-      .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)))
-      .limit(1);
-    return row;
+    const row = await this.prisma.message.findFirst({
+      where: { id: messageId, deletedAt: null },
+    });
+    return (row as unknown as MessageRow | null) ?? undefined;
   }
 }

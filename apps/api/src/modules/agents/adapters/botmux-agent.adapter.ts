@@ -10,16 +10,8 @@ import {
   type DashboardAskAnswerRequest,
   type TriggerResponse,
 } from '@bubx/bot-adapters/runtimes/botmux/client';
-import {
-  and,
-  botmuxBindings,
-  eq,
-  isNull,
-  messages,
-  sql,
-  type ChatDb,
-} from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import type {
   AgentAdapter,
@@ -46,7 +38,7 @@ export class BotmuxAgentAdapter implements AgentAdapter {
   private cachedBots: BotmuxBot[] = [];
 
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     config: AppConfigService,
   ) {
     this.enabled = !config.botmuxDisabled;
@@ -187,26 +179,22 @@ export class BotmuxAgentAdapter implements AgentAdapter {
     const liveSessions = await this.getSessions();
     const liveSessionById = new Map(liveSessions.map((s) => [s.sessionId, s]));
 
-    const [binding] = await this.db
-      .select()
-      .from(botmuxBindings)
-      .where(and(eq(botmuxBindings.channelId, req.channel.id), eq(botmuxBindings.botId, botId)));
+    const binding = await this.prisma.botmuxBinding.findUnique({
+      where: { channelId_botId: { channelId: req.channel.id, botId } },
+    });
 
     let existingSessionId: string | undefined = binding?.sessionId;
     let isOverflowParallel = false;
 
     if (existingSessionId) {
-      const [runningOnSession] = await this.db
-        .select({ id: messages.id })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.botmuxSessionId, existingSessionId),
-            isNull(messages.deletedAt),
-            sql`${messages.card}->>'status' = 'running'`,
-          ),
-        )
-        .limit(1);
+      const runningRows = await this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+        SELECT id FROM messages
+        WHERE botmux_session_id = ${existingSessionId}
+          AND deleted_at IS NULL
+          AND card->>'status' = 'running'
+        LIMIT 1
+      `);
+      const runningOnSession = runningRows[0];
 
       const liveSession = liveSessionById.get(existingSessionId);
       const liveState = (liveSession?.state || liveSession?.status || '').toLowerCase();
@@ -270,13 +258,11 @@ export class BotmuxAgentAdapter implements AgentAdapter {
     }
 
     if (!isOverflowParallel) {
-      await this.db
-        .insert(botmuxBindings)
-        .values({ channelId: req.channel.id, botId, sessionId, updatedAt: new Date() })
-        .onConflictDoUpdate({
-          target: [botmuxBindings.channelId, botmuxBindings.botId],
-          set: { sessionId, updatedAt: new Date() },
-        });
+      await this.prisma.botmuxBinding.upsert({
+        where: { channelId_botId: { channelId: req.channel.id, botId } },
+        create: { channelId: req.channel.id, botId, sessionId, updatedAt: new Date() },
+        update: { sessionId, updatedAt: new Date() },
+      });
     }
 
     return {

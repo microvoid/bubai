@@ -1,0 +1,103 @@
+import type {
+  Channel,
+  ChannelMember,
+  ChannelRead,
+  Message,
+  MessageReaction,
+  SidebarGroup,
+} from './generated/prisma/client.js';
+
+export type AgentProgressStepKind =
+  | 'read'
+  | 'shell'
+  | 'task'
+  | 'search'
+  | 'edit'
+  | 'web'
+  | 'tool';
+
+export type AgentProgressStepStatus = 'running' | 'done' | 'failed';
+
+export interface AgentProgressStep {
+  id: string;
+  kind: AgentProgressStepKind;
+  label: string;
+  status: AgentProgressStepStatus;
+  detail?: string;
+}
+
+export interface AgentProgressSnapshot {
+  activeLabel?: string;
+  toolCount: number;
+  steps: AgentProgressStep[];
+  updatedAt?: number;
+}
+
+export type MessageCardStatus =
+  | 'running'
+  | 'waiting_approval'
+  | 'completed'
+  | 'failed'
+  | 'interrupted'
+  | 'timeout'
+  | 'dispatch_failed';
+
+export interface MessageCardData {
+  title: string;
+  status: MessageCardStatus;
+  phase?: 'connecting' | 'thinking';
+  parallel?: boolean;
+  triggerMessageId?: string;
+  startedAt?: number;
+  finishedAt?: number;
+  summary?: string;
+  progress?: AgentProgressSnapshot;
+}
+
+export interface MessageAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  url: string;
+}
+
+// The bridge may deliver an accepted turn after its gateway connection has gone away.
+export interface AsyncAgentTurnContext {
+  threadId: string | null;
+  triggerMessageId?: string;
+  agentRequestId: string | null;
+  attachmentSourceId?: string | null;
+  botId: string;
+  botName: string;
+  startedAt: number;
+  phase: 'connecting' | 'thinking' | 'working';
+  progress?: AgentProgressSnapshot;
+  initialAdapterMeta: Record<string, unknown> | null;
+  nextHop: number;
+  parallel?: boolean;
+}
+
+export type TriggerMode = 'mention' | 'always' | 'smart';
+
+export interface AcceptUserPolicy {
+  mode: 'all' | 'owner_only' | 'allowlist';
+  allowedUserIds?: string[];
+  blockedUserIds?: string[];
+}
+
+export type ChannelRecord = Channel;
+export type ChannelReadRecord = ChannelRead;
+export type SidebarGroupRecord = SidebarGroup;
+export type MessageReactionRecord = MessageReaction;
+
+export type ChannelMemberRecord = Omit<ChannelMember, 'triggerMode' | 'acceptUsers'> & {
+  triggerMode: TriggerMode | null;
+  acceptUsers: AcceptUserPolicy | null;
+};
+
+export type MessageRecord = Omit<Message, 'card' | 'attachments' | 'adapterMeta'> & {
+  card: MessageCardData | null;
+  attachments: MessageAttachment[] | null;
+  adapterMeta: Record<string, unknown> | null;
+};

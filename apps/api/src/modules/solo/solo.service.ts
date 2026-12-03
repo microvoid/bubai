@@ -7,25 +7,18 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { authSchema } from '@bubai/auth';
 import {
-  agentProfiles,
-  and,
-  asc,
-  channelMembers,
-  channels,
-  eq,
-  inArray,
-  isNotNull,
-  messages,
-  soloWorkspaces,
-  uploads,
-  type ChatDb,
+  Prisma,
+  type ChatPrismaClient,
   type MessageAttachment,
 } from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../common/constants/patterns.js';
-import { MessageCreatedEvent } from '../../common/events/domain-events.js';
+import {
+  MessageCreatedEvent,
+  type ChannelRow,
+  type MessageRow,
+} from '../../common/events/domain-events.js';
 import { EventNames } from '../../common/events/event-names.js';
 import { BroadcastService } from '../../realtime/broadcast.service.js';
 import { ChannelMapper } from '../channels/mappers/channel.mapper.js';
@@ -36,10 +29,16 @@ export interface SoloScope {
   organizationId: string;
 }
 
+interface OwnedAgentRow {
+  id: string;
+  displayName: string | null;
+  defaultName: string | null;
+}
+
 @Injectable()
 export class SoloService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly channelMapper: ChannelMapper,
     private readonly broadcast: BroadcastService,
     private readonly events: EventEmitter2,
@@ -47,17 +46,15 @@ export class SoloService {
 
   async getOverview(scope: SoloScope) {
     const [workspaces, rows] = await Promise.all([
-      this.db
-        .select({ id: soloWorkspaces.id, name: soloWorkspaces.name })
-        .from(soloWorkspaces)
-        .where(
-          and(
-            eq(soloWorkspaces.ownerUserId, scope.userId),
-            eq(soloWorkspaces.organizationId, scope.organizationId),
-          ),
-        )
-        .orderBy(asc(soloWorkspaces.createdAt), asc(soloWorkspaces.id)),
-      this.ownedAgents(this.db, scope),
+      this.prisma.soloWorkspace.findMany({
+        where: {
+          ownerUserId: scope.userId,
+          organizationId: scope.organizationId,
+        },
+        select: { id: true, name: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      }),
+      this.ownedAgents(this.prisma, scope),
     ]);
     return {
       workspaces,
@@ -73,25 +70,21 @@ export class SoloService {
     if (body.organizationId !== scope.organizationId) {
       throw new ConflictException('The active community changed');
     }
-    const [created] = await this.db
-      .insert(soloWorkspaces)
-      .values({ id: body.id, ownerUserId: scope.userId, organizationId: scope.organizationId, name })
-      .onConflictDoNothing({ target: soloWorkspaces.id })
-      .returning();
-    if (created) {
-      return { status: 201 as const, body: { workspace: { id: created.id, name } } };
+    const inserted = await this.prisma.soloWorkspace.createMany({
+      data: [{ id: body.id, ownerUserId: scope.userId, organizationId: scope.organizationId, name }],
+      skipDuplicates: true,
+    });
+    if (inserted.count > 0) {
+      return { status: 201 as const, body: { workspace: { id: body.id, name } } };
     }
 
-    const [existing] = await this.db
-      .select()
-      .from(soloWorkspaces)
-      .where(
-        and(
-          eq(soloWorkspaces.id, body.id),
-          eq(soloWorkspaces.ownerUserId, scope.userId),
-          eq(soloWorkspaces.organizationId, scope.organizationId),
-        ),
-      );
+    const existing = await this.prisma.soloWorkspace.findFirst({
+      where: {
+        id: body.id,
+        ownerUserId: scope.userId,
+        organizationId: scope.organizationId,
+      },
+    });
     if (!existing) throw new NotFoundException('Workspace unavailable');
     if (existing.name !== name) {
       throw new ConflictException('This workspace ID already has a different name');
@@ -134,34 +127,32 @@ export class SoloService {
       .update(JSON.stringify([agentId, workspaceId, content, ...fileIds]))
       .digest('hex');
 
-    const result = await this.db.transaction(async (tx) => {
-      const [channel] = await tx
-        .insert(channels)
-        .values({
-          id,
-          name: `solo/${id}`,
-          visibility: 'private',
-          kind: 'channel',
-          organizationId: scope.organizationId,
-          createdByUserId: scope.userId,
-          soloAgentId: agentId,
-          soloTitle: this.startingTitle(content),
-          soloSeedDigest: seedDigest,
-        })
-        .onConflictDoNothing({ target: channels.id })
-        .returning();
+    const result = await this.prisma.$transaction(async (tx) => {
+      const inserted = await tx.channel.createMany({
+        data: [
+          {
+            id,
+            name: `solo/${id}`,
+            visibility: 'private',
+            kind: 'channel',
+            organizationId: scope.organizationId,
+            createdByUserId: scope.userId,
+            soloAgentId: agentId,
+            soloTitle: this.startingTitle(content),
+            soloSeedDigest: seedDigest,
+          },
+        ],
+        skipDuplicates: true,
+      });
 
-      if (!channel) {
-        const [existing] = await tx
-          .select()
-          .from(channels)
-          .where(
-            and(
-              eq(channels.id, id),
-              eq(channels.createdByUserId, scope.userId),
-              eq(channels.organizationId, scope.organizationId),
-            ),
-          );
+      if (inserted.count === 0) {
+        const existing = (await tx.channel.findFirst({
+          where: {
+            id,
+            createdByUserId: scope.userId,
+            organizationId: scope.organizationId,
+          },
+        })) as ChannelRow | null;
         if (!existing?.soloAgentId) throw new NotFoundException('Chat unavailable');
         if (existing.soloSeedDigest !== seedDigest) {
           throw new ConflictException('This chat ID is already in use');
@@ -169,76 +160,65 @@ export class SoloService {
         return { channel: existing };
       }
 
-      const [agent] = await this.ownedAgents(tx, scope, agentId).for('share');
+      const channel = (await tx.channel.findUnique({ where: { id } })) as ChannelRow;
+      const [agent] = await this.ownedAgents(tx, scope, agentId, true);
       if (!agent) throw new NotFoundException('Assistant unavailable');
       if (workspaceId) {
-        const [workspace] = await tx
-          .select({ id: soloWorkspaces.id })
-          .from(soloWorkspaces)
-          .where(
-            and(
-              eq(soloWorkspaces.id, workspaceId),
-              eq(soloWorkspaces.ownerUserId, scope.userId),
-              eq(soloWorkspaces.organizationId, scope.organizationId),
-            ),
-          )
-          .for('share');
-        if (!workspace) throw new NotFoundException('Workspace unavailable');
-        await tx.update(channels).set({ soloWorkspaceId: workspaceId }).where(eq(channels.id, id));
+        const workspaces = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+          SELECT id FROM solo_workspaces
+          WHERE id = ${workspaceId}::uuid
+            AND owner_user_id = ${scope.userId}
+            AND organization_id = ${scope.organizationId}
+          FOR SHARE
+        `);
+        if (workspaces.length === 0) throw new NotFoundException('Workspace unavailable');
+        await tx.channel.update({ where: { id }, data: { soloWorkspaceId: workspaceId } });
       }
 
       let attachments: MessageAttachment[] = [];
       if (fileIds.length) {
-        const staged = await tx
-          .select({ name: uploads.storedName, file: uploads.pendingAttachment })
-          .from(uploads)
-          .where(
-            and(
-              eq(uploads.privateChannelId, id),
-              eq(uploads.uploadedByUserId, scope.userId),
-              eq(uploads.organizationId, scope.organizationId),
-              isNotNull(uploads.pendingAttachment),
-            ),
-          )
-          .for('update');
-        const byId = new Map(staged.map((row) => [row.file!.id, row]));
+        const staged = await tx.$queryRaw<{ name: string; file: MessageAttachment }[]>(Prisma.sql`
+          SELECT stored_name AS "name", pending_attachment AS "file"
+          FROM uploads
+          WHERE private_channel_id = ${id}::uuid
+            AND uploaded_by_user_id = ${scope.userId}
+            AND organization_id = ${scope.organizationId}
+            AND pending_attachment IS NOT NULL
+          FOR UPDATE
+        `);
+        const byId = new Map(staged.map((row) => [row.file.id, row]));
         const selected = fileIds.map((fileId) => {
           const row = byId.get(fileId);
           if (!row) throw new NotFoundException('Draft attachment unavailable');
           return row;
         });
-        attachments = selected.map((row) => row.file!);
-        await tx
-          .update(uploads)
-          .set({ pendingAttachment: null })
-          .where(
-            inArray(
-              uploads.storedName,
-              selected.map((row) => row.name),
-            ),
-          );
+        attachments = selected.map((row) => row.file);
+        await tx.upload.updateMany({
+          where: { storedName: { in: selected.map((row) => row.name) } },
+          data: { pendingAttachment: Prisma.DbNull },
+        });
         if (!content) {
           channel.soloTitle = this.startingTitle(attachments[0]!.name);
-          await tx
-            .update(channels)
-            .set({ soloTitle: channel.soloTitle })
-            .where(eq(channels.id, id));
+          await tx.channel.update({ where: { id }, data: { soloTitle: channel.soloTitle } });
         }
       }
 
-      await tx.insert(channelMembers).values([
-        { channelId: id, userId: scope.userId },
-        { channelId: id, agentId, autoReply: true },
-      ]);
-      const [message] = await tx
-        .insert(messages)
-        .values({
+      await tx.channelMember.createMany({
+        data: [
+          { channelId: id, userId: scope.userId },
+          { channelId: id, agentId, autoReply: true },
+        ],
+      });
+      const message = (await tx.message.create({
+        data: {
           channelId: id,
           senderUserId: scope.userId,
           content,
-          attachments: attachments.length ? attachments : null,
-        })
-        .returning();
+          attachments: (attachments.length
+            ? attachments
+            : Prisma.DbNull) as unknown as Prisma.InputJsonValue,
+        },
+      })) as unknown as MessageRow;
       return { channel: { ...channel, soloWorkspaceId: workspaceId }, message };
     });
 
@@ -286,41 +266,28 @@ export class SoloService {
   }
 
   private ownedAgents(
-    db: Pick<ChatDb, 'select'>,
+    db: Pick<ChatPrismaClient, '$queryRaw'>,
     { userId, organizationId }: SoloScope,
     agentId?: string,
-  ) {
-    return db
-      .select({
-        id: agentProfiles.agentId,
-        displayName: agentProfiles.displayName,
-        defaultName: agentProfiles.defaultName,
-      })
-      .from(agentProfiles)
-      .innerJoin(
-        authSchema.user,
-        and(
-          eq(authSchema.user.id, agentProfiles.agentId),
-          eq(authSchema.user.kind, 'BOT'),
-          eq(authSchema.user.botCreatedByUserId, userId),
-        ),
-      )
-      .innerJoin(
-        authSchema.member,
-        and(
-          eq(authSchema.member.userId, agentProfiles.agentId),
-          eq(authSchema.member.organizationId, organizationId),
-        ),
-      )
-      .where(
-        and(
-          eq(agentProfiles.ownerUserId, userId),
-          eq(agentProfiles.organizationId, organizationId),
-          eq(agentProfiles.archived, false),
-          agentId ? eq(agentProfiles.agentId, agentId) : undefined,
-        ),
-      )
-      .orderBy(asc(agentProfiles.createdAt), asc(agentProfiles.agentId));
+    forShare = false,
+  ): Promise<OwnedAgentRow[]> {
+    return db.$queryRaw<OwnedAgentRow[]>(Prisma.sql`
+      SELECT
+        ap.agent_id AS "id",
+        ap.display_name AS "displayName",
+        ap.default_name AS "defaultName"
+      FROM agent_profiles ap
+      INNER JOIN "user" u
+        ON u.id = ap.agent_id AND u.kind = 'BOT' AND u.bot_created_by_user_id = ${userId}
+      INNER JOIN "member" m
+        ON m.user_id = ap.agent_id AND m.organization_id = ${organizationId}
+      WHERE ap.owner_user_id = ${userId}
+        AND ap.organization_id = ${organizationId}
+        AND ap.archived = false
+        ${agentId ? Prisma.sql`AND ap.agent_id = ${agentId}` : Prisma.empty}
+      ORDER BY ap.created_at ASC, ap.agent_id ASC
+      ${forShare ? Prisma.sql`FOR SHARE` : Prisma.empty}
+    `);
   }
 
   private startingTitle(content: string): string {

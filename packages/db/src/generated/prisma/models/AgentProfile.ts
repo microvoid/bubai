@@ -39,6 +39,8 @@ export type AgentProfileMinAggregateOutputType = {
   workingDir: string | null
   webhookUrl: string | null
   webhookSecret: string | null
+  defaultTriggerMode: string | null
+  defaultSmartGuide: string | null
   archived: boolean | null
   lastSeenAt: Date | null
   createdAt: Date | null
@@ -60,6 +62,8 @@ export type AgentProfileMaxAggregateOutputType = {
   workingDir: string | null
   webhookUrl: string | null
   webhookSecret: string | null
+  defaultTriggerMode: string | null
+  defaultSmartGuide: string | null
   archived: boolean | null
   lastSeenAt: Date | null
   createdAt: Date | null
@@ -82,6 +86,9 @@ export type AgentProfileCountAggregateOutputType = {
   capabilities: number
   webhookUrl: number
   webhookSecret: number
+  defaultTriggerMode: number
+  defaultSmartGuide: number
+  defaultAcceptUsers: number
   archived: number
   lastSeenAt: number
   createdAt: number
@@ -105,6 +112,8 @@ export type AgentProfileMinAggregateInputType = {
   workingDir?: true
   webhookUrl?: true
   webhookSecret?: true
+  defaultTriggerMode?: true
+  defaultSmartGuide?: true
   archived?: true
   lastSeenAt?: true
   createdAt?: true
@@ -126,6 +135,8 @@ export type AgentProfileMaxAggregateInputType = {
   workingDir?: true
   webhookUrl?: true
   webhookSecret?: true
+  defaultTriggerMode?: true
+  defaultSmartGuide?: true
   archived?: true
   lastSeenAt?: true
   createdAt?: true
@@ -148,6 +159,9 @@ export type AgentProfileCountAggregateInputType = {
   capabilities?: true
   webhookUrl?: true
   webhookSecret?: true
+  defaultTriggerMode?: true
+  defaultSmartGuide?: true
+  defaultAcceptUsers?: true
   archived?: true
   lastSeenAt?: true
   createdAt?: true
@@ -243,6 +257,9 @@ export type AgentProfileGroupByOutputType = {
   capabilities: runtime.JsonValue | null
   webhookUrl: string | null
   webhookSecret: string | null
+  defaultTriggerMode: string
+  defaultSmartGuide: string | null
+  defaultAcceptUsers: runtime.JsonValue | null
   archived: boolean
   lastSeenAt: Date | null
   createdAt: Date
@@ -286,6 +303,9 @@ export type AgentProfileWhereInput = {
   capabilities?: Prisma.JsonNullableFilter<"AgentProfile">
   webhookUrl?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
   webhookSecret?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
+  defaultTriggerMode?: Prisma.StringFilter<"AgentProfile"> | string
+  defaultSmartGuide?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
+  defaultAcceptUsers?: Prisma.JsonNullableFilter<"AgentProfile">
   archived?: Prisma.BoolFilter<"AgentProfile"> | boolean
   lastSeenAt?: Prisma.DateTimeNullableFilter<"AgentProfile"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"AgentProfile"> | Date | string
@@ -308,6 +328,9 @@ export type AgentProfileOrderByWithRelationInput = {
   capabilities?: Prisma.SortOrderInput | Prisma.SortOrder
   webhookUrl?: Prisma.SortOrderInput | Prisma.SortOrder
   webhookSecret?: Prisma.SortOrderInput | Prisma.SortOrder
+  defaultTriggerMode?: Prisma.SortOrder
+  defaultSmartGuide?: Prisma.SortOrderInput | Prisma.SortOrder
+  defaultAcceptUsers?: Prisma.SortOrderInput | Prisma.SortOrder
   archived?: Prisma.SortOrder
   lastSeenAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -333,6 +356,9 @@ export type AgentProfileWhereUniqueInput = Prisma.AtLeast<{
   capabilities?: Prisma.JsonNullableFilter<"AgentProfile">
   webhookUrl?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
   webhookSecret?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
+  defaultTriggerMode?: Prisma.StringFilter<"AgentProfile"> | string
+  defaultSmartGuide?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
+  defaultAcceptUsers?: Prisma.JsonNullableFilter<"AgentProfile">
   archived?: Prisma.BoolFilter<"AgentProfile"> | boolean
   lastSeenAt?: Prisma.DateTimeNullableFilter<"AgentProfile"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"AgentProfile"> | Date | string
@@ -355,6 +381,9 @@ export type AgentProfileOrderByWithAggregationInput = {
   capabilities?: Prisma.SortOrderInput | Prisma.SortOrder
   webhookUrl?: Prisma.SortOrderInput | Prisma.SortOrder
   webhookSecret?: Prisma.SortOrderInput | Prisma.SortOrder
+  defaultTriggerMode?: Prisma.SortOrder
+  defaultSmartGuide?: Prisma.SortOrderInput | Prisma.SortOrder
+  defaultAcceptUsers?: Prisma.SortOrderInput | Prisma.SortOrder
   archived?: Prisma.SortOrder
   lastSeenAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -383,6 +412,9 @@ export type AgentProfileScalarWhereWithAggregatesInput = {
   capabilities?: Prisma.JsonNullableWithAggregatesFilter<"AgentProfile">
   webhookUrl?: Prisma.StringNullableWithAggregatesFilter<"AgentProfile"> | string | null
   webhookSecret?: Prisma.StringNullableWithAggregatesFilter<"AgentProfile"> | string | null
+  defaultTriggerMode?: Prisma.StringWithAggregatesFilter<"AgentProfile"> | string
+  defaultSmartGuide?: Prisma.StringNullableWithAggregatesFilter<"AgentProfile"> | string | null
+  defaultAcceptUsers?: Prisma.JsonNullableWithAggregatesFilter<"AgentProfile">
   archived?: Prisma.BoolWithAggregatesFilter<"AgentProfile"> | boolean
   lastSeenAt?: Prisma.DateTimeNullableWithAggregatesFilter<"AgentProfile"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"AgentProfile"> | Date | string
@@ -405,6 +437,9 @@ export type AgentProfileCreateInput = {
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: string | null
   webhookSecret?: string | null
+  defaultTriggerMode?: string
+  defaultSmartGuide?: string | null
+  defaultAcceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   archived?: boolean
   lastSeenAt?: Date | string | null
   createdAt?: Date | string
@@ -427,6 +462,9 @@ export type AgentProfileUncheckedCreateInput = {
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: string | null
   webhookSecret?: string | null
+  defaultTriggerMode?: string
+  defaultSmartGuide?: string | null
+  defaultAcceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   archived?: boolean
   lastSeenAt?: Date | string | null
   createdAt?: Date | string
@@ -449,6 +487,9 @@ export type AgentProfileUpdateInput = {
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   webhookSecret?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  defaultTriggerMode?: Prisma.StringFieldUpdateOperationsInput | string
+  defaultSmartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  defaultAcceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastSeenAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -471,6 +512,9 @@ export type AgentProfileUncheckedUpdateInput = {
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   webhookSecret?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  defaultTriggerMode?: Prisma.StringFieldUpdateOperationsInput | string
+  defaultSmartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  defaultAcceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastSeenAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -493,6 +537,9 @@ export type AgentProfileCreateManyInput = {
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: string | null
   webhookSecret?: string | null
+  defaultTriggerMode?: string
+  defaultSmartGuide?: string | null
+  defaultAcceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   archived?: boolean
   lastSeenAt?: Date | string | null
   createdAt?: Date | string
@@ -515,6 +562,9 @@ export type AgentProfileUpdateManyMutationInput = {
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   webhookSecret?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  defaultTriggerMode?: Prisma.StringFieldUpdateOperationsInput | string
+  defaultSmartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  defaultAcceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastSeenAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -537,6 +587,9 @@ export type AgentProfileUncheckedUpdateManyInput = {
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   webhookSecret?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  defaultTriggerMode?: Prisma.StringFieldUpdateOperationsInput | string
+  defaultSmartGuide?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  defaultAcceptUsers?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastSeenAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -559,6 +612,9 @@ export type AgentProfileCountOrderByAggregateInput = {
   capabilities?: Prisma.SortOrder
   webhookUrl?: Prisma.SortOrder
   webhookSecret?: Prisma.SortOrder
+  defaultTriggerMode?: Prisma.SortOrder
+  defaultSmartGuide?: Prisma.SortOrder
+  defaultAcceptUsers?: Prisma.SortOrder
   archived?: Prisma.SortOrder
   lastSeenAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -580,6 +636,8 @@ export type AgentProfileMaxOrderByAggregateInput = {
   workingDir?: Prisma.SortOrder
   webhookUrl?: Prisma.SortOrder
   webhookSecret?: Prisma.SortOrder
+  defaultTriggerMode?: Prisma.SortOrder
+  defaultSmartGuide?: Prisma.SortOrder
   archived?: Prisma.SortOrder
   lastSeenAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -601,6 +659,8 @@ export type AgentProfileMinOrderByAggregateInput = {
   workingDir?: Prisma.SortOrder
   webhookUrl?: Prisma.SortOrder
   webhookSecret?: Prisma.SortOrder
+  defaultTriggerMode?: Prisma.SortOrder
+  defaultSmartGuide?: Prisma.SortOrder
   archived?: Prisma.SortOrder
   lastSeenAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -625,6 +685,9 @@ export type AgentProfileSelect<ExtArgs extends runtime.Types.Extensions.Internal
   capabilities?: boolean
   webhookUrl?: boolean
   webhookSecret?: boolean
+  defaultTriggerMode?: boolean
+  defaultSmartGuide?: boolean
+  defaultAcceptUsers?: boolean
   archived?: boolean
   lastSeenAt?: boolean
   createdAt?: boolean
@@ -647,6 +710,9 @@ export type AgentProfileSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   capabilities?: boolean
   webhookUrl?: boolean
   webhookSecret?: boolean
+  defaultTriggerMode?: boolean
+  defaultSmartGuide?: boolean
+  defaultAcceptUsers?: boolean
   archived?: boolean
   lastSeenAt?: boolean
   createdAt?: boolean
@@ -669,6 +735,9 @@ export type AgentProfileSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   capabilities?: boolean
   webhookUrl?: boolean
   webhookSecret?: boolean
+  defaultTriggerMode?: boolean
+  defaultSmartGuide?: boolean
+  defaultAcceptUsers?: boolean
   archived?: boolean
   lastSeenAt?: boolean
   createdAt?: boolean
@@ -691,13 +760,16 @@ export type AgentProfileSelectScalar = {
   capabilities?: boolean
   webhookUrl?: boolean
   webhookSecret?: boolean
+  defaultTriggerMode?: boolean
+  defaultSmartGuide?: boolean
+  defaultAcceptUsers?: boolean
   archived?: boolean
   lastSeenAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type AgentProfileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"agentId" | "organizationId" | "ownerUserId" | "adapterType" | "externalId" | "defaultName" | "displayName" | "description" | "systemPrompt" | "avatarUrl" | "cliId" | "workingDir" | "capabilities" | "webhookUrl" | "webhookSecret" | "archived" | "lastSeenAt" | "createdAt" | "updatedAt", ExtArgs["result"]["agentProfile"]>
+export type AgentProfileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"agentId" | "organizationId" | "ownerUserId" | "adapterType" | "externalId" | "defaultName" | "displayName" | "description" | "systemPrompt" | "avatarUrl" | "cliId" | "workingDir" | "capabilities" | "webhookUrl" | "webhookSecret" | "defaultTriggerMode" | "defaultSmartGuide" | "defaultAcceptUsers" | "archived" | "lastSeenAt" | "createdAt" | "updatedAt", ExtArgs["result"]["agentProfile"]>
 
 export type $AgentProfilePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "AgentProfile"
@@ -718,6 +790,9 @@ export type $AgentProfilePayload<ExtArgs extends runtime.Types.Extensions.Intern
     capabilities: runtime.JsonValue | null
     webhookUrl: string | null
     webhookSecret: string | null
+    defaultTriggerMode: string
+    defaultSmartGuide: string | null
+    defaultAcceptUsers: runtime.JsonValue | null
     archived: boolean
     lastSeenAt: Date | null
     createdAt: Date
@@ -1160,6 +1235,9 @@ export interface AgentProfileFieldRefs {
   readonly capabilities: Prisma.FieldRef<"AgentProfile", 'Json'>
   readonly webhookUrl: Prisma.FieldRef<"AgentProfile", 'String'>
   readonly webhookSecret: Prisma.FieldRef<"AgentProfile", 'String'>
+  readonly defaultTriggerMode: Prisma.FieldRef<"AgentProfile", 'String'>
+  readonly defaultSmartGuide: Prisma.FieldRef<"AgentProfile", 'String'>
+  readonly defaultAcceptUsers: Prisma.FieldRef<"AgentProfile", 'Json'>
   readonly archived: Prisma.FieldRef<"AgentProfile", 'Boolean'>
   readonly lastSeenAt: Prisma.FieldRef<"AgentProfile", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"AgentProfile", 'DateTime'>

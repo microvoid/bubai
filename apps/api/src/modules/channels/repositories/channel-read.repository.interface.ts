@@ -1,9 +1,13 @@
-import type { channelMembers, channelReads, sidebarGroups } from '@buzz-botmux/db';
+import type {
+  ChannelMemberRecord,
+  ChannelReadRecord,
+  SidebarGroupRecord,
+} from '@buzz-botmux/db';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 
-export type ChannelReadRow = typeof channelReads.$inferSelect;
-export type ChannelMemberRow = typeof channelMembers.$inferSelect;
-export type SidebarGroupRow = typeof sidebarGroups.$inferSelect;
+export type ChannelReadRow = ChannelReadRecord;
+export type ChannelMemberRow = ChannelMemberRecord;
+export type SidebarGroupRow = SidebarGroupRecord;
 
 export interface UserIdentityRow {
   id: string;

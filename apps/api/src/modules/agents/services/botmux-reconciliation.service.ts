@@ -1,21 +1,14 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
-  and,
-  channels,
-  eq,
-  isNotNull,
-  isNull,
-  lt,
-  messages,
-  sql,
+  Prisma,
   type AgentProgressSnapshot,
-  type ChatDb,
+  type ChatPrismaClient,
   type MessageCardData,
 } from '@buzz-botmux/db';
 import type { BotmuxSession } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { finalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import {
   BOTMUX_RESULT_GRACE_MS,
   BOTMUX_TRIGGER_SUMMARY_PREFIX,
@@ -23,6 +16,7 @@ import {
 import {
   MessageCreatedEvent,
   SessionsChangedEvent,
+  type ChannelRow,
   type MessageRow,
 } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
@@ -35,12 +29,20 @@ import { TurnReactionsService } from './turn-reactions.service.js';
 import { TurnSettlementService } from './turn-settlement.service.js';
 import { TurnStateService } from './turn-state.service.js';
 
+const MESSAGE_COLS = Prisma.sql`
+  id, channel_id AS "channelId", thread_id AS "threadId", reply_to_id AS "replyToId",
+  agent_request_id AS "agentRequestId", sender_user_id AS "senderUserId",
+  sender_agent_id AS "senderAgentId", content, card, attachments,
+  botmux_session_id AS "botmuxSessionId", adapter_meta AS "adapterMeta",
+  created_at AS "createdAt", updated_at AS "updatedAt", deleted_at AS "deletedAt"
+`;
+
 @Injectable()
 export class BotmuxReconciliationService {
   private readonly logger = new Logger(BotmuxReconciliationService.name);
 
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly events: EventEmitter2,
     private readonly broadcast: BroadcastService,
@@ -54,17 +56,15 @@ export class BotmuxReconciliationService {
 
   async pollBotmuxTurns(): Promise<void> {
     if (!this.botmuxAdapter.isEnabled()) return;
-    const pending = await this.db
-      .select()
-      .from(messages)
-      .where(
-        and(
-          isNotNull(messages.senderAgentId),
-          isNull(messages.deletedAt),
-          sql`${messages.card}->>'status' = 'running'`,
-          sql`${messages.card}->>'summary' LIKE ${`${BOTMUX_TRIGGER_SUMMARY_PREFIX}%`}`,
-        ),
-      );
+    const prefixLike = `${BOTMUX_TRIGGER_SUMMARY_PREFIX}%`;
+    const pending = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
+      SELECT ${MESSAGE_COLS}
+      FROM messages
+      WHERE sender_agent_id IS NOT NULL
+        AND deleted_at IS NULL
+        AND card->>'status' = 'running'
+        AND card->>'summary' LIKE ${prefixLike}
+    `);
     let sessions: Promise<BotmuxSession[]> | undefined;
     const results = await Promise.allSettled(
       pending.map((row) =>
@@ -85,23 +85,21 @@ export class BotmuxReconciliationService {
   async expireUntrackedBotTurns(): Promise<void> {
     const timeoutMs = this.config.botTurnTimeoutMs;
     if (timeoutMs === undefined) return;
-    const expired = await this.db
-      .select()
-      .from(messages)
-      .where(
-        and(
-          isNotNull(messages.senderAgentId),
-          isNull(messages.deletedAt),
-          lt(messages.createdAt, new Date(Date.now() - timeoutMs)),
-          sql`${messages.card}->>'status' = 'running'`,
+    const cutoff = new Date(Date.now() - timeoutMs);
+    const prefixLike = `${BOTMUX_TRIGGER_SUMMARY_PREFIX}%`;
+    const expired = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
+      SELECT ${MESSAGE_COLS}
+      FROM messages
+      WHERE sender_agent_id IS NOT NULL
+        AND deleted_at IS NULL
+        AND created_at < ${cutoff}
+        AND card->>'status' = 'running'
+        ${
           this.botmuxAdapter.isEnabled()
-            ? sql`(
-                ${messages.botmuxSessionId} IS NULL OR
-                coalesce(${messages.card}->>'summary', '') NOT LIKE ${`${BOTMUX_TRIGGER_SUMMARY_PREFIX}%`}
-              )`
-            : undefined,
-        ),
-      );
+            ? Prisma.sql`AND (botmux_session_id IS NULL OR COALESCE(card->>'summary', '') NOT LIKE ${prefixLike})`
+            : Prisma.empty
+        }
+    `);
     const results = await Promise.allSettled(
       expired.map((row) =>
         this.turnSettlement.settleBotTurn(row, { content: '等待回复超时', status: 'timeout' }),
@@ -205,31 +203,26 @@ export class BotmuxReconciliationService {
     );
     const finishedAt = Date.now();
     const startedAt = card.startedAt ?? row.createdAt.getTime();
-    const [updated] = await this.db
-      .update(messages)
-      .set({
-        content: content ?? '',
-        card: {
-          title: card.title,
-          status,
-          ...(card.parallel ? { parallel: true } : {}),
-          ...(card.triggerMessageId ? { triggerMessageId: card.triggerMessageId } : {}),
-          startedAt,
-          finishedAt,
-          summary: status === 'completed' ? `Botmux turn completed (${triggerId})` : content || status,
-          ...(settledProgress ? { progress: settledProgress } : {}),
-        },
-      })
-      .where(
-        and(
-          eq(messages.id, row.id),
-          eq(messages.botmuxSessionId, sessionId),
-          isNull(messages.deletedAt),
-          sql`${messages.card}->>'status' = 'running'`,
-          sql`${messages.card}->>'summary' = ${card.summary}`,
-        ),
-      )
-      .returning();
+    const nextCard = {
+      title: card.title,
+      status,
+      ...(card.parallel ? { parallel: true } : {}),
+      ...(card.triggerMessageId ? { triggerMessageId: card.triggerMessageId } : {}),
+      startedAt,
+      finishedAt,
+      summary: status === 'completed' ? `Botmux turn completed (${triggerId})` : content || status,
+      ...(settledProgress ? { progress: settledProgress } : {}),
+    };
+    const [updated] = await this.prisma.$queryRaw<MessageRow[]>(Prisma.sql`
+      UPDATE messages
+      SET content = ${content ?? ''}, card = ${JSON.stringify(nextCard)}::jsonb
+      WHERE id = ${row.id}::uuid
+        AND botmux_session_id = ${sessionId}
+        AND deleted_at IS NULL
+        AND card->>'status' = 'running'
+        AND card->>'summary' = ${card.summary}
+      RETURNING ${MESSAGE_COLS}
+    `);
     if (!updated) return false;
 
     const reactions = (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
@@ -248,11 +241,9 @@ export class BotmuxReconciliationService {
       useAsyncPush: false,
     });
     if (status === 'completed' && updated.senderAgentId && updated.content.trim()) {
-      const [channelRow] = await this.db
-        .select()
-        .from(channels)
-        .where(eq(channels.id, updated.channelId))
-        .limit(1);
+      const channelRow = (await this.prisma.channel.findUnique({
+        where: { id: updated.channelId },
+      })) as ChannelRow | null;
       if (channelRow && !channelRow.archived) {
         this.events.emit(
           EventNames.MessageCreated,

@@ -1,46 +1,37 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import {
-  and,
-  asc,
-  channelReads,
-  channels,
-  eq,
-  isNull,
-  messageReminders,
-  messages,
-  sql,
-  type ChatDb,
-} from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../common/constants/injection-tokens.js';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../common/constants/patterns.js';
-import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
 import type { SetReminderDto } from './dto/reminder.dto.js';
 
 @Injectable()
 export class RemindersService {
-  constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
-    private readonly channelAccess: ChannelAccessPolicy,
-  ) {}
+  constructor(@Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient) {}
 
   async listReminders(userId: string, organizationId: string | null) {
-    const rows = await this.db
-      .select({
-        messageId: messages.id,
-        channelId: messages.channelId,
-        threadId: messages.threadId,
-        content: messages.content,
-        dueAt: messageReminders.dueAt,
-      })
-      .from(messageReminders)
-      .innerJoin(messages, eq(messages.id, messageReminders.messageId))
-      .innerJoin(channels, eq(channels.id, messages.channelId))
-      .leftJoin(
-        channelReads,
-        and(eq(channelReads.channelId, channels.id), eq(channelReads.userId, userId)),
-      )
-      .where(and(eq(messageReminders.userId, userId), this.visibleTarget(userId, organizationId)))
-      .orderBy(asc(messageReminders.dueAt), asc(messages.id));
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        messageId: string;
+        channelId: string;
+        threadId: string | null;
+        content: string;
+        dueAt: Date;
+      }>
+    >(Prisma.sql`
+      SELECT
+        m.id AS "messageId",
+        m.channel_id AS "channelId",
+        m.thread_id AS "threadId",
+        m.content,
+        mr.due_at AS "dueAt"
+      FROM message_reminders mr
+      INNER JOIN messages m ON m.id = mr.message_id
+      INNER JOIN channels c ON c.id = m.channel_id
+      LEFT JOIN channel_reads cr ON cr.channel_id = c.id AND cr.user_id = ${userId}
+      WHERE mr.user_id = ${userId}
+        AND ${this.visibleTargetSql(userId, organizationId)}
+      ORDER BY mr.due_at ASC, m.id ASC
+    `);
 
     return {
       reminders: rows.map(({ content, dueAt, ...target }) => ({
@@ -67,32 +58,25 @@ export class RemindersService {
     ) {
       throw new BadRequestException('Choose a message and a future time');
     }
-    const [target] = await this.db
-      .select({ id: messages.id })
-      .from(messages)
-      .innerJoin(channels, eq(channels.id, messages.channelId))
-      .leftJoin(
-        channelReads,
-        and(eq(channelReads.channelId, channels.id), eq(channelReads.userId, userId)),
-      )
-      .where(
-        and(
-          eq(messages.id, messageId),
-          eq(channels.id, body.channelId),
-          this.visibleTarget(userId, organizationId),
-        ),
-      );
-    if (!target) {
+    const targets = await this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+      SELECT m.id
+      FROM messages m
+      INNER JOIN channels c ON c.id = m.channel_id
+      LEFT JOIN channel_reads cr ON cr.channel_id = c.id AND cr.user_id = ${userId}
+      WHERE m.id = ${messageId}::uuid
+        AND c.id = ${body.channelId}::uuid
+        AND ${this.visibleTargetSql(userId, organizationId)}
+      LIMIT 1
+    `);
+    if (targets.length === 0) {
       throw new NotFoundException('Message unavailable');
     }
     const dueAt = new Date(body.dueAt);
-    await this.db
-      .insert(messageReminders)
-      .values({ userId, messageId, dueAt })
-      .onConflictDoUpdate({
-        target: [messageReminders.userId, messageReminders.messageId],
-        set: { dueAt },
-      });
+    await this.prisma.messageReminder.upsert({
+      where: { userId_messageId: { userId, messageId } },
+      create: { userId, messageId, dueAt },
+      update: { dueAt },
+    });
     return { ok: true };
   }
 
@@ -100,27 +84,33 @@ export class RemindersService {
     if (!UUID_REGEX.test(messageId)) {
       throw new BadRequestException('Invalid message ID');
     }
-    await this.db
-      .delete(messageReminders)
-      .where(
-        and(
-          eq(messageReminders.userId, userId),
-          eq(messageReminders.messageId, messageId),
-          organizationId
-            ? sql`EXISTS (SELECT 1 FROM ${messages} JOIN ${channels} ON ${channels.id} = ${messages.channelId}
-                WHERE ${messages.id} = ${messageReminders.messageId} AND ${channels.organizationId} = ${organizationId})`
-            : undefined,
-        ),
-      );
+    if (organizationId) {
+      await this.prisma.$executeRaw(Prisma.sql`
+        DELETE FROM message_reminders mr
+        WHERE mr.user_id = ${userId}
+          AND mr.message_id = ${messageId}::uuid
+          AND EXISTS (
+            SELECT 1 FROM messages m
+            JOIN channels c ON c.id = m.channel_id
+            WHERE m.id = mr.message_id AND c.organization_id = ${organizationId}
+          )
+      `);
+    } else {
+      await this.prisma.messageReminder.deleteMany({
+        where: { userId, messageId },
+      });
+    }
     return { ok: true };
   }
 
-  private visibleTarget(userId: string, organizationId: string | null) {
-    return and(
-      this.channelAccess.channelAccessCondition(userId),
-      organizationId ? eq(channels.organizationId, organizationId) : undefined,
-      isNull(messages.deletedAt),
-      sql`NOT COALESCE(${channelReads.hidden}, false)`,
-    );
+  private visibleTargetSql(userId: string, organizationId: string | null): Prisma.Sql {
+    return Prisma.sql`(
+      ((c.visibility = 'public' AND c.kind <> 'dm')
+        OR c.created_by_user_id = ${userId}
+        OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = ${userId}))
+      ${organizationId ? Prisma.sql`AND c.organization_id = ${organizationId}` : Prisma.empty}
+      AND m.deleted_at IS NULL
+      AND NOT COALESCE(cr.hidden, false)
+    )`;
   }
 }

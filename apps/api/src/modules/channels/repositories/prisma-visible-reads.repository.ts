@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Prisma, type ChatDb, type ChatPrismaClient } from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type { ChannelUnreadSummary, VisibleRoot } from '../services/visible-reads.service.js';
 import type { VisibleReadsRepository } from './visible-reads.repository.interface.js';
@@ -28,7 +28,6 @@ export class PrismaVisibleReadsRepository implements VisibleReadsRepository {
     channelId: string,
     userId: string,
     batch: readonly VisibleRoot[],
-    _tx?: Pick<ChatDb, 'execute'>,
   ): Promise<string[]> {
     if (!batch.length) return [];
     const rows = await this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`

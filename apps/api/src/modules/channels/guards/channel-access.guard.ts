@@ -6,16 +6,17 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { channels, eq, type ChatDb } from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import type { AuthenticatedRequest } from '../../../common/decorators/current-user.decorator.js';
+import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { ChannelAccessPolicy } from '../policies/channel-access.policy.js';
 
 @Injectable()
 export class ChannelAccessGuard implements CanActivate {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly policy: ChannelAccessPolicy,
   ) {}
 
@@ -35,7 +36,9 @@ export class ChannelAccessGuard implements CanActivate {
     }
 
     const orgId = req.bubai.authOrgId ?? null;
-    const [ch] = await this.db.select().from(channels).where(eq(channels.id, channelId));
+    const ch = (await this.prisma.channel.findUnique({
+      where: { id: channelId },
+    })) as ChannelRow | null;
     if (ch && !this.policy.channelBelongsToOrg(ch, orgId)) {
       throw new ForbiddenException('Forbidden');
     }

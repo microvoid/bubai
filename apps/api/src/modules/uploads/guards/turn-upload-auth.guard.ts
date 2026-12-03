@@ -7,17 +7,30 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { asyncAgentTurns, eq, messages, uploads, type ChatDb } from '@buzz-botmux/db';
+import type {
+  AsyncAgentTurnContext,
+  ChatPrismaClient,
+  MessageAttachment,
+  MessageCardData,
+} from '@buzz-botmux/db';
 import { AuthService } from '../../../auth/auth.service.js';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import type { AuthenticatedRequest } from '../../../common/decorators/current-user.decorator.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 
+interface TurnMessageRecord {
+  channelId: string;
+  senderAgentId: string | null;
+  agentRequestId: string | null;
+  card: MessageCardData | null;
+  attachments: MessageAttachment[] | null;
+}
+
 @Injectable()
 export class TurnUploadAuthGuard implements CanActivate {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly authService: AuthService,
     private readonly channelAccess: ChannelAccessPolicy,
   ) {}
@@ -63,13 +76,11 @@ export class TurnUploadAuthGuard implements CanActivate {
       const filename = decodeURIComponent(
         Array.isArray(rawFilename) ? rawFilename[0] || '' : rawFilename || '',
       );
-      const [upload] = await this.db
-        .select()
-        .from(uploads)
-        .where(eq(uploads.storedName, filename))
-        .limit(1);
+      const upload = await this.prisma.upload.findUnique({
+        where: { storedName: filename },
+      });
 
-      const matchesFile = (msg: typeof messages.$inferSelect | undefined) =>
+      const matchesFile = (msg: TurnMessageRecord | null) =>
         msg?.channelId === turn.channelId &&
         Boolean(
           msg.attachments?.some(
@@ -85,7 +96,7 @@ export class TurnUploadAuthGuard implements CanActivate {
         turn.attachmentSourceId !== sourceId &&
         (!turn.triggerMessageId || sourceId === turn.triggerMessageId)
           ? await this.findMessage(turn.attachmentSourceId)
-          : undefined;
+          : null;
 
       if (
         !upload ||
@@ -108,13 +119,11 @@ export class TurnUploadAuthGuard implements CanActivate {
   }
 
   private async resolveTurn(turnId: string) {
-    const [active] = await this.db
-      .select()
-      .from(asyncAgentTurns)
-      .where(eq(asyncAgentTurns.id, turnId))
-      .limit(1);
+    const active = await this.prisma.asyncAgentTurn.findUnique({
+      where: { id: turnId },
+    });
     if (active && !active.settledSilently) {
-      const ctx = active.context;
+      const ctx = active.context as unknown as AsyncAgentTurnContext;
       return {
         channelId: active.channelId,
         senderAgentId: ctx.botId,
@@ -135,12 +144,17 @@ export class TurnUploadAuthGuard implements CanActivate {
     };
   }
 
-  private async findMessage(messageId: string) {
-    const [row] = await this.db
-      .select()
-      .from(messages)
-      .where(eq(messages.id, messageId))
-      .limit(1);
-    return row;
+  private async findMessage(messageId: string): Promise<TurnMessageRecord | null> {
+    const row = await this.prisma.message.findUnique({
+      where: { id: messageId },
+      select: {
+        channelId: true,
+        senderAgentId: true,
+        agentRequestId: true,
+        card: true,
+        attachments: true,
+      },
+    });
+    return (row as unknown as TurnMessageRecord | null) ?? null;
   }
 }

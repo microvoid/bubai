@@ -5,17 +5,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import {
-  and,
-  channelMembers,
-  channelReads,
-  channels,
-  eq,
-  isNull,
-  sql,
-  type ChatDb,
-} from '@buzz-botmux/db';
-import { DRIZZLE_DB } from '../../../common/constants/injection-tokens.js';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 
 export type DmChoice = 'ask' | 'include' | 'start-new';
@@ -32,7 +23,7 @@ export type OpenDmOutcome =
 
 @Injectable()
 export class GroupDmsService {
-  constructor(@Inject(DRIZZLE_DB) private readonly db: ChatDb) {}
+  constructor(@Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient) {}
 
   async openDirectConversation(
     organizationId: string | null,
@@ -49,27 +40,36 @@ export class GroupDmsService {
       throw new BadRequestException('Select a member of this community');
     }
 
-    return this.db.transaction(async (tx) => {
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext('bubai-direct-conversations'), hashtext(${organizationId ?? ''}))`,
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtext('bubai-direct-conversations'), hashtext(${organizationId ?? ''}))`,
       );
-      const inCommunity = organizationId
-        ? eq(channels.organizationId, organizationId)
-        : isNull(channels.organizationId);
-      const [source] = sourceId
-        ? await tx
-            .select()
-            .from(channels)
-            .where(
-              and(
-                inCommunity,
-                eq(channels.id, sourceId),
-                eq(channels.kind, 'dm'),
-                isNull(channels.soloAgentId),
-              ),
-            )
-            .for('update')
+      const sourceRows = sourceId
+        ? await tx.$queryRaw<ChannelRow[]>(Prisma.sql`
+            SELECT
+              id, name, topic,
+              ttl_seconds AS "ttlSeconds",
+              expires_at AS "expiresAt",
+              visibility, kind,
+              reply_mode AS "replyMode",
+              archived,
+              dm_key AS "dmKey",
+              solo_agent_id AS "soloAgentId",
+              solo_workspace_id AS "soloWorkspaceId",
+              solo_title AS "soloTitle",
+              solo_seed_digest AS "soloSeedDigest",
+              organization_id AS "organizationId",
+              created_by_user_id AS "createdByUserId",
+              created_at AS "createdAt"
+            FROM channels
+            WHERE id = ${sourceId}::uuid
+              AND kind = 'dm'
+              AND solo_agent_id IS NULL
+              ${organizationId ? Prisma.sql`AND organization_id = ${organizationId}` : Prisma.sql`AND organization_id IS NULL`}
+            FOR UPDATE
+          `)
         : [];
+      const source = sourceRows[0];
       const actorKey = `u:${actor}`;
       const previous = source?.dmKey?.split('|') ?? [actorKey];
       if (sourceId && (!source || !previous.includes(actorKey))) {
@@ -84,10 +84,12 @@ export class GroupDmsService {
       }
       const keys = [...new Set([...previous, ...additions])].sort();
       const dmKey = keys.length === 1 ? [keys[0], keys[0]].join('|') : keys.join('|');
-      const [existing] = await tx
-        .select()
-        .from(channels)
-        .where(and(inCommunity, eq(channels.dmKey, dmKey)));
+      const existing = (await tx.channel.findFirst({
+        where: {
+          organizationId: organizationId ?? null,
+          dmKey,
+        },
+      })) as ChannelRow | null;
       const grow = Boolean(source && (!morePeople || (humans >= 2 && history === 'include')));
       const label =
         keys
@@ -99,48 +101,38 @@ export class GroupDmsService {
           ? keys.map((key) => people.get(key)?.name ?? key.slice(2)).join('、')
           : `与 ${label} 的私聊`;
 
-      const channel =
+      const channel: ChannelRow =
         existing ??
         (grow
-          ? (
-              await tx
-                .update(channels)
-                .set({ dmKey, topic })
-                .where(eq(channels.id, source!.id))
-                .returning()
-            )[0]!
-          : (
-              await tx
-                .insert(channels)
-                .values({
-                  name: `dm-${randomUUID()}`,
-                  kind: 'dm',
-                  visibility: 'private',
-                  dmKey,
-                  topic,
-                  organizationId,
-                  createdByUserId: actor,
-                })
-                .returning()
-            )[0]!);
+          ? ((await tx.channel.update({
+              where: { id: source!.id },
+              data: { dmKey, topic },
+            })) as ChannelRow)
+          : ((await tx.channel.create({
+              data: {
+                name: `dm-${randomUUID()}`,
+                kind: 'dm',
+                visibility: 'private',
+                dmKey,
+                topic,
+                organizationId,
+                createdByUserId: actor,
+              },
+            })) as ChannelRow));
 
-      await tx
-        .insert(channelMembers)
-        .values(
-          keys.map((key) =>
-            key.startsWith('u:')
-              ? { channelId: channel.id, userId: key.slice(2), autoReply: false }
-              : { channelId: channel.id, agentId: key.slice(2), autoReply: true },
-          ),
-        )
-        .onConflictDoNothing();
-      await tx
-        .insert(channelReads)
-        .values({ channelId: channel.id, userId: actor, hidden: false })
-        .onConflictDoUpdate({
-          target: [channelReads.channelId, channelReads.userId],
-          set: { hidden: false },
-        });
+      await tx.channelMember.createMany({
+        data: keys.map((key) =>
+          key.startsWith('u:')
+            ? { channelId: channel.id, userId: key.slice(2), autoReply: false }
+            : { channelId: channel.id, agentId: key.slice(2), autoReply: true },
+        ),
+        skipDuplicates: true,
+      });
+      await tx.channelRead.upsert({
+        where: { channelId_userId: { channelId: channel.id, userId: actor } },
+        create: { channelId: channel.id, userId: actor, hidden: false },
+        update: { hidden: false },
+      });
       return {
         channel,
         event: existing ? null : grow ? 'channel.updated' : 'channel.created',

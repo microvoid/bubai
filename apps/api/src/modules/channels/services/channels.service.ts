@@ -7,19 +7,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import {
-  and,
-  channelMembers,
-  channels,
-  eq,
-  isNull,
-  type ChatDb,
-} from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@buzz-botmux/db';
 import { AuthService } from '../../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
 import {
   CHANNEL_READ_REPOSITORY,
-  DRIZZLE_DB,
+  PRISMA_CLIENT,
 } from '../../../common/constants/injection-tokens.js';
 import type { ChannelReadRepository } from '../repositories/channel-read.repository.interface.js';
 import { REPLY_MODES } from '../../../common/constants/patterns.js';
@@ -40,7 +33,7 @@ const ALLOWED_TTL_SECONDS = [1800, 3600, 21600, 43200, 86400, 259200, 604800, 12
 @Injectable()
 export class ChannelsService {
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     @Inject(CHANNEL_READ_REPOSITORY) private readonly channelReadRepo: ChannelReadRepository,
     private readonly authService: AuthService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
@@ -52,22 +45,23 @@ export class ChannelsService {
   ) {}
 
   async ensureOrgDefaultChannel(organizationId: string, createdByUserId: string): Promise<void> {
-    const existing = await this.db
-      .select({ id: channels.id })
-      .from(channels)
-      .where(eq(channels.organizationId, organizationId))
-      .limit(1);
-    if (existing.length > 0) return;
-    await this.db
-      .insert(channels)
-      .values({
-        name: 'general',
-        topic: '团队与 Agent 实时协作频道',
-        kind: 'channel',
-        organizationId,
-        createdByUserId,
-      })
-      .onConflictDoNothing();
+    const existing = await this.prisma.channel.findFirst({
+      where: { organizationId },
+      select: { id: true },
+    });
+    if (existing) return;
+    await this.prisma.channel.createMany({
+      data: [
+        {
+          name: 'general',
+          topic: '团队与 Agent 实时协作频道',
+          kind: 'channel',
+          organizationId,
+          createdByUserId,
+        },
+      ],
+      skipDuplicates: true,
+    });
   }
 
   async listChannelsWithUnread(userId: string, organizationId?: string | null) {
@@ -151,10 +145,9 @@ export class ChannelsService {
 
     let created: ChannelRow;
     try {
-      created = await this.db.transaction(async (tx) => {
-        const [row] = await tx
-          .insert(channels)
-          .values({
+      created = await this.prisma.$transaction(async (tx) => {
+        const row = (await tx.channel.create({
+          data: {
             name: cleanName,
             topic: body.topic?.trim() || '',
             kind: 'channel',
@@ -163,28 +156,30 @@ export class ChannelsService {
             expiresAt: ttlSeconds ? new Date(Date.now() + ttlSeconds * 1000) : null,
             organizationId,
             createdByUserId: userId,
-          })
-          .returning();
+          },
+        })) as ChannelRow;
         if (visibility === 'private') {
-          await tx.insert(channelMembers).values({ channelId: row.id, userId });
+          await tx.channelMember.create({ data: { channelId: row.id, userId } });
         }
         return row;
       });
     } catch (err) {
-      const pgCode =
+      const code =
         (err as { code?: string; cause?: { code?: string } })?.code ||
         (err as { cause?: { code?: string } })?.cause?.code;
-      if (pgCode === '23505') {
-        const [existing] = await this.db
-          .select({ archived: channels.archived })
-          .from(channels)
-          .where(
-            and(
-              eq(channels.name, cleanName),
-              this.channelAccess.channelAccessCondition(userId),
-              organizationId ? eq(channels.organizationId, organizationId) : isNull(channels.organizationId),
-            ),
-          );
+      if (code === '23505' || code === 'P2002') {
+        const existing = await this.prisma.channel.findFirst({
+          where: {
+            name: cleanName,
+            organizationId: organizationId ?? null,
+            OR: [
+              { kind: { not: 'dm' }, visibility: { not: 'private' } },
+              { createdByUserId: userId },
+              { members: { some: { userId } } },
+            ],
+          },
+          select: { archived: true },
+        });
         throw new ConflictException(
           existing?.archived
             ? `频道「${cleanName}」已存在（位于已归档频道中）`
@@ -213,7 +208,7 @@ export class ChannelsService {
       throw new BadRequestException(`replyMode must be one of ${REPLY_MODES.join(', ')}`);
     }
 
-    const updates: Partial<typeof channels.$inferInsert> = {};
+    const updates: { name?: string; soloTitle?: string; topic?: string; replyMode?: string } = {};
     if (body.name !== undefined) {
       const cleanName = existing.soloAgentId
         ? body.name.trim()
@@ -235,12 +230,10 @@ export class ChannelsService {
     let updated = existing;
     if (Object.keys(updates).length > 0) {
       try {
-        const [row] = await this.db
-          .update(channels)
-          .set(updates)
-          .where(eq(channels.id, channelId))
-          .returning();
-        if (row) updated = row;
+        updated = (await this.prisma.channel.update({
+          where: { id: channelId },
+          data: updates,
+        })) as ChannelRow;
       } catch {
         throw new ConflictException('Channel name already exists');
       }
@@ -271,16 +264,15 @@ export class ChannelsService {
     }
 
     const archived = Boolean(body.archived);
-    const [updated] = await this.db
-      .update(channels)
-      .set({
+    const updated = (await this.prisma.channel.update({
+      where: { id: channelId },
+      data: {
         archived,
         ...(!archived && existing.ttlSeconds
           ? { expiresAt: new Date(Date.now() + existing.ttlSeconds * 1000) }
           : {}),
-      })
-      .where(eq(channels.id, channelId))
-      .returning();
+      },
+    })) as ChannelRow;
 
     const dto = this.channelMapper.toChannelInfo(updated);
     void this.events
@@ -300,13 +292,13 @@ export class ChannelsService {
     }
 
     const recipients = await this.broadcast.channelRecipients(existing);
-    await this.db.delete(channels).where(eq(channels.id, channelId));
+    await this.prisma.channel.deleteMany({ where: { id: channelId } });
     this.broadcast.sendChannelEvent({ type: 'channel.deleted', payload: { id: channelId } }, recipients);
     return { ok: true, id: channelId };
   }
 
   private async findChannel(channelId: string): Promise<ChannelRow | null> {
-    const [row] = await this.db.select().from(channels).where(eq(channels.id, channelId));
-    return row ?? null;
+    const row = await this.prisma.channel.findUnique({ where: { id: channelId } });
+    return (row as ChannelRow | null) ?? null;
   }
 }

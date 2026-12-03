@@ -1,4 +1,3 @@
-export const DRIZZLE_DB = Symbol('DRIZZLE_DB');
 export const PRISMA_CLIENT = Symbol('PRISMA_CLIENT');
 export const DATABASE_DRIVER = Symbol('DATABASE_DRIVER');
 export const DATABASE_HANDLE = Symbol('DATABASE_HANDLE');

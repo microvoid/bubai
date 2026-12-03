@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { AUTH_DDL } from '../../packages/auth/src';
-import { openChatDatabase, sql } from '../../packages/db/src';
+import { openChatDatabase, Prisma } from '../../packages/db/src';
 import { registerTestUser } from './account-mailbox';
 import { freePort } from './local-services';
 import { resolveServerCommand } from '../helpers/spawn-server';
@@ -347,10 +347,10 @@ describe('API Query Budget, Load Benchmark & Index Verification E2E', () => {
     const idxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-idx-verify-'));
     const handle = await openChatDatabase({ dataDir: idxDir, databaseUrl: '', beforeDdl: AUTH_DDL });
     try {
-      const res = await handle.db.execute<{ indexname: string }>(
-        sql`SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`,
+      const rows = await handle.prisma.$queryRaw<Array<{ indexname: string }>>(
+        Prisma.sql`SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`,
       );
-      const names = new Set(res.rows.map((r) => r.indexname));
+      const names = new Set(rows.map((r) => r.indexname));
       const required = [
         'messages_channel_roots_created_idx',
         'messages_channel_thread_created_idx',

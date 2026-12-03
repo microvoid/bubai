@@ -104,7 +104,7 @@ function normalizeTimestamp(val: string): string {
 }
 
 function normalizeTimestamptz(val: string): string {
-  return val.replace(' ', 'T').replace(/[+-]\d{2}(:\d{2})?$/, '+00:00');
+  return new Date(val).toISOString();
 }
 
 // Keep raw wire text for types Prisma's client deserializes directly.

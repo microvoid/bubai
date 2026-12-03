@@ -167,3 +167,8 @@ export type ActivityReadMark = Prisma.ActivityReadMarkModel
  * 
  */
 export type Upload = Prisma.UploadModel
+/**
+ * Model AgentSchedule
+ * 
+ */
+export type AgentSchedule = Prisma.AgentScheduleModel

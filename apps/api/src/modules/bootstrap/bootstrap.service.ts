@@ -1,17 +1,9 @@
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
-import {
-  and,
-  asc,
-  channelMembers,
-  channels,
-  eq,
-  isNull,
-  type ChatDb,
-} from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
 import { WorkspaceAccessPolicy } from '../../auth/workspace-access.policy.js';
 import {
   CHANNEL_READ_REPOSITORY,
-  DRIZZLE_DB,
+  PRISMA_CLIENT,
 } from '../../common/constants/injection-tokens.js';
 import type { ChannelReadRepository } from '../channels/repositories/channel-read.repository.interface.js';
 import { AppConfigService } from '../../config/app-config.service.js';
@@ -33,7 +25,7 @@ export class BootstrapService {
   private runtimeProvider: BootstrapRuntimeProvider | null = null;
 
   constructor(
-    @Inject(DRIZZLE_DB) private readonly db: ChatDb,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     @Inject(CHANNEL_READ_REPOSITORY) private readonly channelReadRepo: ChannelReadRepository,
     private readonly config: AppConfigService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
@@ -119,27 +111,40 @@ export class BootstrapService {
     if (!(await this.workspaceAccess.hasWorkspaceAccess(userId, orgId))) {
       throw new ForbiddenException('Forbidden');
     }
-    const rows = await this.db
-      .select({
-        id: channels.id,
-        name: channels.name,
-        visibility: channels.visibility,
-        archived: channels.archived,
-        owner: channels.createdByUserId,
-        user: channelMembers.userId,
-        agent: channelMembers.agentId,
-      })
-      .from(channels)
-      .leftJoin(channelMembers, eq(channelMembers.channelId, channels.id))
-      .where(
-        and(
-          eq(channels.kind, 'channel'),
-          isNull(channels.soloAgentId),
-          this.channelAccess.channelAccessCondition(userId),
-          orgId ? eq(channels.organizationId, orgId) : isNull(channels.organizationId),
-        ),
-      )
-      .orderBy(asc(channels.createdAt), asc(channels.id));
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        id: string;
+        name: string;
+        visibility: string;
+        archived: boolean;
+        owner: string | null;
+        user: string | null;
+        agent: string | null;
+      }>
+    >(Prisma.sql`
+      SELECT
+        c.id,
+        c.name,
+        c.visibility,
+        c.archived,
+        c.created_by_user_id AS "owner",
+        cm.user_id AS "user",
+        cm.agent_id AS "agent"
+      FROM channels c
+      LEFT JOIN channel_members cm ON cm.channel_id = c.id
+      WHERE c.kind = 'channel'
+        AND c.solo_agent_id IS NULL
+        AND (
+          (c.kind <> 'dm' AND c.visibility <> 'private')
+          OR c.created_by_user_id = ${userId}
+          OR EXISTS (
+            SELECT 1 FROM channel_members m2
+            WHERE m2.channel_id = c.id AND m2.user_id = ${userId}
+          )
+        )
+        ${orgId ? Prisma.sql`AND c.organization_id = ${orgId}` : Prisma.sql`AND c.organization_id IS NULL`}
+      ORDER BY c.created_at ASC, c.id ASC
+    `);
 
     const directory = new Map<
       string,

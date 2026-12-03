@@ -1,13 +1,13 @@
 import type {
   MessageAttachment,
   MessageCardData,
-  messageReactions,
-  messages,
+  MessageReactionRecord,
+  MessageRecord,
 } from '@buzz-botmux/db';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 
-export type MessageTableRow = typeof messages.$inferSelect;
-export type MessageReactionRow = typeof messageReactions.$inferSelect;
+export type MessageTableRow = MessageRecord;
+export type MessageReactionRow = MessageReactionRecord;
 
 export interface ReplyPreviewRow {
   threadId: string;

@@ -139,16 +139,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
       const res = await authClient.organization.list();
       if (userIdRef.current !== targetUserId) return;
       const list = Array.isArray(res.data) ? (res.data as AuthOrgSummary[]) : [];
-      setOrganizations(list);
       // Auto-activate first organization if user has orgs but none is active yet
       if (list.length > 0 && !activeOrgId) {
         await authClient.organization.setActive({ organizationId: list[0]!.id });
         await refetchSession();
       }
+      if (userIdRef.current !== targetUserId) return;
+      setOrganizations(list);
+      setLoadedOrgsForUserId(targetUserId);
     } catch {
-      if (userIdRef.current === targetUserId) setOrganizations([]);
-    } finally {
-      if (userIdRef.current === targetUserId) setLoadedOrgsForUserId(targetUserId);
+      if (userIdRef.current === targetUserId) {
+        setOrganizations([]);
+        setLoadedOrgsForUserId(targetUserId);
+      }
     }
   }, [user, activeOrgId, refetchSession]);
 
@@ -358,9 +361,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
           inviteId={inviteId}
           user={user}
           onAccepted={async () => {
+            await refreshOrganizations();
             window.history.replaceState({}, '', '/');
             setInviteId(null);
-            await refreshOrganizations();
             setOrgRevision((r) => r + 1);
           }}
           onRejected={() => {

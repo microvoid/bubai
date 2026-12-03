@@ -42,14 +42,24 @@ async function compose(o: TodoUiOptions, prompt: string, threaded: boolean) {
 
 async function openReply(browser: CdpSession, id: string, quote = false) {
   const selector = (quote ? threadPanel + ' ' : '') + row(id);
-  const point = await browser.eval<{x: number; y: number}>(`(() => {
-    const el = document.querySelector(${q(selector)});
-    el.scrollIntoView({block:'center'});
-    const r = el.getBoundingClientRect();
-    return {x:r.x+r.width/2,y:r.y+Math.min(15,r.height/2)};
-  })()`);
-  await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-  await browser.clickElement(selector + (quote ? ' button[aria-label="Reply to message"]' : ' button[aria-label="Reply in thread"]'));
+  const btnSel = selector + (quote ? ' button[aria-label="Reply to message"]' : ' button[aria-label="Reply in thread"]');
+  await browser.waitFor(async () => {
+    const point = await browser.eval<{ x: number; y: number } | null>(`(() => {
+      const el = document.querySelector(${q(selector)});
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      return { x: r.x + Math.min(80, r.width / 2), y: r.y + Math.min(20, r.height / 2) };
+    })()`);
+    if (!point) return false;
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+    return browser.eval<boolean>(`(() => {
+      const btn = document.querySelector(${q(btnSel)});
+      return Boolean(btn && getComputedStyle(btn).pointerEvents !== 'none');
+    })()`);
+  }, 10000);
+  await browser.clickElement(btnSel);
   const target = threadPanel + (quote ? ' [data-reply-context]' : ' .spike-editor');
   await browser.waitFor(() => browser.eval(`!!document.querySelector(${q(target)})`));
 }

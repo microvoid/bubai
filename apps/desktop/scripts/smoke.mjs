@@ -39,6 +39,10 @@ function checkSidecar(binary) {
     if (!help.includes('BubaiCLI')) throw new Error('Sidecar --help did not execute the bundled CLI.');
     const expected = JSON.parse(fs.readFileSync(path.join(desktopDir, '../cli/package.json'), 'utf8')).version;
     if (run(binary, ['--version'], { env }).trim() !== expected) throw new Error('Packaged sidecar version does not match apps/cli.');
+    const statusRaw = run(binary, ['_desktop', 'status'], { env }).trim();
+    if (JSON.parse(statusRaw) !== null) throw new Error(`Expected null _desktop status for empty dir, got: ${statusRaw}`);
+    const listRaw = run(binary, ['_desktop', 'list'], { env }).trim();
+    if (!Array.isArray(JSON.parse(listRaw))) throw new Error(`Expected JSON array from _desktop list, got: ${listRaw}`);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
@@ -67,8 +71,12 @@ if (!bundleDir) {
   requireFile(main);
   checkArchitectures(main);
   checkSidecar(path.join(app, 'Contents/MacOS/bub'));
+  const smokeOut = run(main, ['--smoke-sidecar']).trim();
+  if (!smokeOut.includes('[smoke-sidecar] OK')) {
+    throw new Error(`Bundled app --smoke-sidecar failed: ${smokeOut}`);
+  }
   run('codesign', ['--verify', '--deep', '--strict', app]);
-  console.log('[smoke] Application structure, packaged sidecar and code signature verified.');
+  console.log('[smoke] Application structure, main->sidecar launch, packaged sidecar and code signature verified.');
   if (release) {
     // codesign writes metadata to stderr; the filename remains a positional argument.
     const metadata = run('sh', ['-c', 'exec codesign -d --verbose=4 "$1" 2>&1', 'codesign-metadata', app]);

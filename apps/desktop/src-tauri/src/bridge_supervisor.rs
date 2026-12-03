@@ -369,6 +369,77 @@ impl BridgeSupervisor {
     }
 }
 
+/// Headless smoke check executed via `bubai-desktop --smoke-sidecar` in CI after
+/// bundling. Resolves `BUB_SIDECAR_NAME` next to the running main executable (the
+/// exact same path resolution used by `tauri_plugin_shell::Shell::sidecar`) and
+/// exercises `_desktop status` and `_desktop list` against an isolated temp config dir.
+pub fn run_sidecar_smoke_check() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("Failed to locate current exe: {e}"))?;
+    let exe_dir = exe
+        .parent()
+        .ok_or_else(|| "Current executable has no parent directory".to_string())?;
+    let sidecar = exe_dir.join(BUB_SIDECAR_NAME);
+    if !sidecar.is_file() {
+        return Err(format!(
+            "Bundled sidecar not found at {} (BUB_SIDECAR_NAME={:?})",
+            sidecar.display(),
+            BUB_SIDECAR_NAME
+        ));
+    }
+
+    let smoke_dir = std::env::temp_dir().join(format!(
+        "bubai-desktop-sidecar-smoke-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&smoke_dir);
+    std::fs::create_dir_all(&smoke_dir)
+        .map_err(|e| format!("Failed to create smoke config dir: {e}"))?;
+
+    let result = (|| -> Result<(), String> {
+        let status_out = std::process::Command::new(&sidecar)
+            .args(["_desktop", "status"])
+            .env("BUBAI_CONFIG_DIR", &smoke_dir)
+            .output()
+            .map_err(|e| format!("Failed to spawn sidecar {}: {e}", sidecar.display()))?;
+        if !status_out.status.success() {
+            return Err(format!(
+                "Sidecar `_desktop status` failed: {}",
+                String::from_utf8_lossy(&status_out.stderr).trim()
+            ));
+        }
+        let status_json: serde_json::Value = serde_json::from_slice(&status_out.stdout)
+            .map_err(|e| format!("Invalid `_desktop status` JSON: {e}"))?;
+        if !status_json.is_null() {
+            return Err(format!(
+                "Expected null `_desktop status` for fresh temp dir, got {status_json}"
+            ));
+        }
+
+        let list_out = std::process::Command::new(&sidecar)
+            .args(["_desktop", "list"])
+            .env("BUBAI_CONFIG_DIR", &smoke_dir)
+            .output()
+            .map_err(|e| format!("Failed to spawn sidecar `_desktop list`: {e}"))?;
+        if !list_out.status.success() {
+            return Err(format!(
+                "Sidecar `_desktop list` failed: {}",
+                String::from_utf8_lossy(&list_out.stderr).trim()
+            ));
+        }
+        let list_json: serde_json::Value = serde_json::from_slice(&list_out.stdout)
+            .map_err(|e| format!("Invalid `_desktop list` JSON: {e}"))?;
+        if list_json.as_array().map(|a| a.len()) != Some(0) {
+            return Err(format!(
+                "Expected empty `_desktop list` array for fresh temp dir, got {list_json}"
+            ));
+        }
+        Ok(())
+    })();
+
+    let _ = std::fs::remove_dir_all(&smoke_dir);
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

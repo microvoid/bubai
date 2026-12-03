@@ -7,6 +7,7 @@ mod shortcuts;
 mod tray;
 
 use bridge_supervisor::BridgeSupervisor;
+pub use bridge_supervisor::run_sidecar_smoke_check;
 use commands::http::HttpClientState;
 use shell_env::ShellEnvCache;
 use tauri::{Manager, WindowEvent};

@@ -82,9 +82,10 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
-      - name: Test release tooling and compile Universal sidecar
+      - name: Test release tooling, Rust unit tests and compile Universal sidecar
         run: |
           pnpm --filter @bubai/desktop test:scripts
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
           node apps/desktop/scripts/build-sidecar.mjs --universal
           node apps/desktop/scripts/smoke.mjs --universal
       - name: Build, sign and notarize the Universal app

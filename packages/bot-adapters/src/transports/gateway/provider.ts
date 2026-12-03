@@ -25,6 +25,8 @@ export type GatewayOptions = {
   onReady?: (info: { agentIds: string[]; connectionId: string }) => void;
   /** Interval (ms) for turn liveness heartbeat while executing a turn. Default 60_000. Set 0 to disable. */
   turnHeartbeatIntervalMs?: number;
+  /** Max time (ms) without real agent activity (progress/stdout/IPC) before stopping heartbeat and aborting a hung turn. Default 900_000 (15m). Set 0 to disable. */
+  turnIdleTimeoutMs?: number;
 };
 
 export interface TurnContext {
@@ -34,6 +36,8 @@ export interface TurnContext {
   files?: TurnFiles;
   event?: BotTurnRequestedEvent;
   progress(snapshot: AgentProgressSnapshot): Promise<void>;
+  /** Report raw agent output/IPC activity (resets the idle-stall detector without emitting a progress card update). */
+  activity?(): void;
 }
 
 export interface LocalRuntimeProvider {

@@ -24,6 +24,44 @@ export function isRetryable(status?: number): boolean {
   return status === undefined || status === 408 || status === 429 || status >= 500;
 }
 
+export const DEFAULT_TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
+
+export function createIdleStallGuard(
+  idleTimeoutMs: number,
+  onStall: (elapsedMs: number) => void,
+) {
+  let active = false;
+  let stalled = false;
+  let lastActivityAt = Date.now();
+
+  return {
+    start(now = Date.now()) {
+      active = true;
+      stalled = false;
+      lastActivityAt = now;
+    },
+    touch(now = Date.now()) {
+      lastActivityAt = now;
+    },
+    /** Returns true if heartbeat is allowed; returns false and triggers onStall once idleTimeoutMs is exceeded. */
+    checkHeartbeatAllowed(now = Date.now()): boolean {
+      if (!active || !Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) return true;
+      const elapsed = now - lastActivityAt;
+      if (elapsed >= idleTimeoutMs) {
+        if (!stalled) {
+          stalled = true;
+          onStall(elapsed);
+        }
+        return false;
+      }
+      return true;
+    },
+    isStalled() {
+      return stalled;
+    },
+  };
+}
+
 export function startTurnHeartbeat(
   intervalMs: number,
   signal: AbortSignal,
@@ -169,25 +207,42 @@ export async function startRuntimeBridge(
       if (turn.stage !== 'deliver') {
         let lastProgress: AgentProgressSnapshot | undefined;
         let lastBeatAt = Date.now();
-        const execute = (files?: TurnFiles) => provider.executeTurn({
-          files, sdk, signal: turnSignal,
-          initial: turn,
-          event: loaded.event,
-          async progress(snapshot) {
-            if (signal.aborted || progressSnapshotEquals(lastProgress, snapshot)) return;
-            try {
-              await sdk.sendBotProgress(messageId, snapshot, AbortSignal.any([turnSignal, AbortSignal.timeout(5000)]));
-              lastProgress = snapshot;
-              lastBeatAt = Date.now();
-            } catch {
-              /* Retry on the next snapshot. */
-            }
-          },
-        });
         const event = loaded.event;
-        const turnSignal = turnAbortSignal(signal, turn.stage === 'dispatch' || turn.stage === 'poll' ? undefined : turn.deadline);
+        const baseTurnSignal = turnAbortSignal(signal, turn.stage === 'dispatch' || turn.stage === 'poll' ? undefined : turn.deadline);
+        const idleController = new AbortController();
+        const turnSignal = AbortSignal.any([baseTurnSignal, idleController.signal]);
+        const idleTimeoutMs = options.turnIdleTimeoutMs ?? DEFAULT_TURN_IDLE_TIMEOUT_MS;
+        const idleGuard = createIdleStallGuard(idleTimeoutMs, (elapsedMs) => {
+          const mins = Math.max(1, Math.round(elapsedMs / 60_000));
+          idleController.abort(
+            new DOMException(`Turn timed out: no agent activity for ${mins}m`, 'TimeoutError'),
+          );
+        });
+        const execute = (files?: TurnFiles) => {
+          idleGuard.start();
+          return provider.executeTurn({
+            files, sdk, signal: turnSignal,
+            initial: turn,
+            event: loaded.event,
+            activity() {
+              idleGuard.touch();
+            },
+            async progress(snapshot) {
+              idleGuard.touch();
+              if (signal.aborted || progressSnapshotEquals(lastProgress, snapshot)) return;
+              try {
+                await sdk.sendBotProgress(messageId, snapshot, AbortSignal.any([turnSignal, AbortSignal.timeout(5000)]));
+                lastProgress = snapshot;
+                lastBeatAt = Date.now();
+              } catch {
+                /* Retry on the next snapshot. */
+              }
+            },
+          });
+        };
         const heartbeatIntervalMs = options.turnHeartbeatIntervalMs ?? 60_000;
         const stopHeartbeat = startTurnHeartbeat(heartbeatIntervalMs, turnSignal, async () => {
+          if (!idleGuard.checkHeartbeatAllowed()) return;
           if (Date.now() - lastBeatAt < heartbeatIntervalMs * 0.8) return;
           await sdk.sendBotTurnHeartbeat(
             messageId,

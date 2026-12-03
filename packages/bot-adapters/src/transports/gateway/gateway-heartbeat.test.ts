@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { startTurnHeartbeat } from './gateway.js';
+import { createIdleStallGuard, startTurnHeartbeat } from './gateway.js';
 
 describe('startTurnHeartbeat', () => {
   it('fires periodically while active and stops cleanly when stopped', async () => {
@@ -48,5 +48,62 @@ describe('startTurnHeartbeat', () => {
     await Bun.sleep(100);
     stop();
     expect(maxConcurrent).toBe(1);
+  });
+});
+
+describe('createIdleStallGuard', () => {
+  it('allows heartbeats while queued before execution starts', () => {
+    let stalledCount = 0;
+    const guard = createIdleStallGuard(1000, () => {
+      stalledCount += 1;
+    });
+    expect(guard.checkHeartbeatAllowed(Date.now() + 60_000)).toBe(true);
+    expect(stalledCount).toBe(0);
+    expect(guard.isStalled()).toBe(false);
+  });
+
+  it('stops heartbeats and triggers onStall once idle timeout elapses without activity', () => {
+    let stalledElapsed = 0;
+    let stalledCount = 0;
+    const guard = createIdleStallGuard(10_000, (elapsed) => {
+      stalledCount += 1;
+      stalledElapsed = elapsed;
+    });
+
+    guard.start(1000);
+    expect(guard.checkHeartbeatAllowed(5000)).toBe(true);
+    expect(stalledCount).toBe(0);
+
+    // Real activity resets the idle window
+    guard.touch(8000);
+    expect(guard.checkHeartbeatAllowed(17_999)).toBe(true);
+    expect(stalledCount).toBe(0);
+
+    // Exceeding idleTimeoutMs blocks heartbeat and fires onStall exactly once
+    expect(guard.checkHeartbeatAllowed(18_000)).toBe(false);
+    expect(guard.checkHeartbeatAllowed(25_000)).toBe(false);
+    expect(stalledCount).toBe(1);
+    expect(stalledElapsed).toBe(10_000);
+    expect(guard.isStalled()).toBe(true);
+  });
+
+  it('aborts heartbeat loop when combined with AbortController on stall', async () => {
+    const controller = new AbortController();
+    let beats = 0;
+    const guard = createIdleStallGuard(60, () => {
+      controller.abort(new DOMException('No agent activity', 'TimeoutError'));
+    });
+    guard.start();
+
+    startTurnHeartbeat(20, controller.signal, async () => {
+      if (!guard.checkHeartbeatAllowed()) return;
+      beats += 1;
+    });
+
+    await Bun.sleep(130);
+    expect(controller.signal.aborted).toBe(true);
+    expect((controller.signal.reason as Error)?.name).toBe('TimeoutError');
+    expect(guard.isStalled()).toBe(true);
+    expect(beats).toBeLessThanOrEqual(3);
   });
 });

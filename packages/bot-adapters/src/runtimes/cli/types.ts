@@ -55,6 +55,8 @@ export interface CliExecutionOptions {
   turnWorkerCommand?: readonly string[];
   /** Turn-scoped environment variables injected into the CLI child process (e.g. BUBAI_POST_TOKEN). */
   turnEnv?: Record<string, string>;
+  /** Invoked whenever the CLI child process produces real output (stdout/stderr) to prove liveness. */
+  onActivity?: () => void;
 }
 
 export interface StreamEvent {

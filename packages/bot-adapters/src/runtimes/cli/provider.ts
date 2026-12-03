@@ -212,6 +212,7 @@ export async function startDirectBridge(
               workerCommand: options.workerCommand,
               turnWorkerCommand: options.turnWorkerCommand,
               turnEnv,
+              onActivity: ctx.activity,
             },
           );
         const reply = await invoke(session).catch((err) => {

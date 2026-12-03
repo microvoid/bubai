@@ -40,6 +40,7 @@ interface DirectTurnWorkerRequest {
 
 type DirectTurnWorkerMessage =
   | { type: 'progress'; snapshot: Parameters<CliProgress>[0] }
+  | { type: 'activity' }
   | { type: 'result'; result: { content: string; sessionId?: string } }
   | { type: 'error'; message: string };
 
@@ -61,6 +62,7 @@ async function executeCliViaTurnWorker(
   let stderr = '';
   child.stderr!.setEncoding('utf8').on('data', (data) => {
     stderr = (stderr + data).slice(-4000);
+    options.onActivity?.();
   });
   const abort = () => {
     if (child.connected) child.disconnect();
@@ -78,7 +80,12 @@ async function executeCliViaTurnWorker(
     };
     child.on('message', (msg: DirectTurnWorkerMessage) => {
       if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'activity') {
+        options.onActivity?.();
+        return;
+      }
       if (msg.type === 'progress') {
+        options.onActivity?.();
         void Promise.resolve(progress(msg.snapshot)).catch(() => {});
         return;
       }
@@ -137,14 +144,24 @@ export function runDirectTurnWorker() {
       void send({ type: 'error', message: 'Invalid Direct turn request' }).finally(() => process.exit(1));
       return;
     }
+    let lastActivitySentAt = 0;
+    const reportActivity = () => {
+      const now = Date.now();
+      if (now - lastActivitySentAt < 5_000) return;
+      lastActivitySentAt = now;
+      void send({ type: 'activity' });
+    };
     void executeCli(
       req.agent,
       req.prompt,
       req.session,
       controller.signal,
-      (snapshot) => send({ type: 'progress', snapshot }),
+      (snapshot) => {
+        lastActivitySentAt = Date.now();
+        return send({ type: 'progress', snapshot });
+      },
       req.files,
-      { workerCommand: req.workerCommand, turnEnv: req.turnEnv },
+      { workerCommand: req.workerCommand, turnEnv: req.turnEnv, onActivity: reportActivity },
     )
       .then(async (result) => {
         await send({ type: 'result', result });
@@ -215,6 +232,7 @@ export async function executeCli(
   let stderr = '';
   child.stderr!.setEncoding('utf8').on('data', (data) => {
     stderr = (stderr + data).slice(-4000);
+    options.onActivity?.();
   });
   child.stdin!.on('error', () => {});
   const abort = () => {
@@ -251,11 +269,13 @@ export async function executeCli(
     }
     if (outputMode === 'text') {
       for await (const chunk of child.stdout!.setEncoding('utf8')) {
+        options.onActivity?.();
         accumulated += chunk;
       }
     } else {
       for await (const line of createInterface({ input: child.stdout!, crlfDelay: Infinity })) {
         if (!line.trim()) continue;
+        options.onActivity?.();
         let parsed: Record<string, any>;
         try {
           const value = JSON.parse(line);

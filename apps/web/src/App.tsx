@@ -75,7 +75,7 @@ import { apiFetch, AUTH_SERVER_HTTP, buildAuthenticatedWsUrl, desktopAuthFetch, 
 import { appNotify, appSetBadge, appTakePendingRoute, appUpdateTray, isTauriDesktop, onDesktopEvent } from './shared/desktop-bridge';
 import { AlertHistory, approvalAlerts, messageAlert } from './features/desktop/notifications';
 import { DesktopUpdate } from './features/desktop/DesktopUpdate';
-import { DesktopOnboardingWizard, type ProjectProvisionRequest, type ProjectProvisionResult } from './features/desktop/DesktopOnboardingWizard';
+import { DesktopOnboardingWizard } from './features/desktop/DesktopOnboardingWizard';
 import { isDesktopOnboardingDone, markDesktopOnboardingDone, resetDesktopOnboardingDone } from './features/desktop/cli-runtime-options';
 import { useBubaiAuth } from './features/auth/AuthGate';
 import { ProfileButton } from './features/auth/ProfileButton';
@@ -660,6 +660,7 @@ function Workspace() {
   const desktopAlertHistory = useRef(new AlertHistory());
   const [showSettings, setShowSettings] = useState(false);
   const [showDesktopOnboarding, setShowDesktopOnboarding] = useState(false);
+  const [desktopOnboardingManual, setDesktopOnboardingManual] = useState(false);
   const desktopOnboardingCheckedRef = useRef<string | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const lastTypingSentRef = useRef(0);
@@ -681,58 +682,6 @@ function Workspace() {
   const currentUserId = auth.user?.id || (auth.authRequired ? '' : 'u-owner');
   const workspaceId = auth.activeOrganizationId || '@instance';
 
-  const handleProvisionOnboardingProjects = async (
-    req: ProjectProvisionRequest,
-  ): Promise<ProjectProvisionResult> => {
-    const createdChannels: Array<{ id: string; name: string }> = [];
-    const createdGroups: string[] = [];
-    const ensureGroup = async (groupName: string): Promise<string | null> => {
-      const existing = sidebarGroups.find(
-        (g) => g.name.trim().toLowerCase() === groupName.trim().toLowerCase(),
-      );
-      if (existing) return existing.id;
-      const res = await apiFetch(`${SERVER_HTTP}/api/sidebar-groups`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: currentUserId, name: groupName }),
-      });
-      if (!res.ok) return null;
-      const data = (await res.json()) as { group?: SidebarGroup };
-      if (!data.group) return null;
-      setSidebarGroups((prev) =>
-        prev.some((g) => g.id === data.group!.id) ? prev : [...prev, data.group!],
-      );
-      createdGroups.push(data.group.name);
-      return data.group.id;
-    };
-
-    const sharedGroupId = req.mode === 'single-group' ? await ensureGroup('本地项目') : null;
-    for (const project of req.projects) {
-      const targetGroupId =
-        req.mode === 'group-per-project' ? await ensureGroup(project.name) : sharedGroupId;
-      const channelName = req.mode === 'group-per-project' ? `${project.name}-general` : project.name;
-      const res = await apiFetch(`${SERVER_HTTP}/api/channels`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: channelName, userId: currentUserId }),
-      });
-      if (!res.ok) continue;
-      const data = (await res.json()) as { channel?: Channel };
-      if (!data.channel) continue;
-      const created = data.channel;
-      setChannels((prev) =>
-        prev.some((c) => c.id === created.id)
-          ? prev.map((c) => (c.id === created.id ? { ...c, ...created } : c))
-          : [...prev, created],
-      );
-      if (targetGroupId) {
-        await handleSetChannelPlacement(created, { starred: false, groupId: targetGroupId });
-        sectionView.change(`group:${targetGroupId}`, 'collapsed', false);
-      }
-      createdChannels.push({ id: created.id, name: created.name });
-    }
-    return { createdChannels, createdGroups };
-  };
   useEffect(() => {
     if (!isTauriDesktop()) return;
     const pending = approvalAlerts(asks, sessions, currentUserId, new Set(channels.map(channel => channel.id)));
@@ -4145,18 +4094,17 @@ function Workspace() {
         onReplayOnboarding={auth.user?.id ? () => {
           resetDesktopOnboardingDone(SERVER_HTTP, auth.user!.id);
           setShowSettings(false);
+          setDesktopOnboardingManual(true);
           setShowDesktopOnboarding(true);
         } : undefined}
       />
       {showDesktopOnboarding && auth.user?.id && (
         <DesktopOnboardingWizard
-          existingChannelNames={channels.map((c) => c.name)}
-          existingGroupNames={sidebarGroups.map((g) => g.name)}
-          onProvisionProjects={handleProvisionOnboardingProjects}
-          onComplete={(firstChannelId) => {
+          manual={desktopOnboardingManual}
+          onComplete={() => {
             markDesktopOnboardingDone(SERVER_HTTP, auth.user!.id);
             setShowDesktopOnboarding(false);
-            if (firstChannelId) openChannel(firstChannelId);
+            setDesktopOnboardingManual(false);
           }}
         />
       )}

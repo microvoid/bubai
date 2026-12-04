@@ -97,6 +97,7 @@ export interface BuzzPageSearchProps {
   onOpenMessage: (message: ChatMessage) => void;
   onOpenChannel: (id: string) => void;
   onOpenParticipant?: (participant: Participant) => void;
+  compact?: boolean;
 }
 
 /** The upstream PageSearch and SearchChoices presentation over local chat data. */
@@ -109,6 +110,7 @@ export function BuzzPageSearch({
   onOpenMessage,
   onOpenChannel,
   onOpenParticipant,
+  compact = false,
 }: BuzzPageSearchProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -353,29 +355,47 @@ export function BuzzPageSearch({
   }
 
   return (
-    <div className="shell-menu-search">
-      <Button
-        ref={trigger}
-        variant="inverted"
-        size="sm"
-        shape="capsule"
-        aria-label="Search Buzz"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={`Search Buzz (${binding.text})`}
-        onClick={() => {
-          trigger.current?.focus();
-          begin();
-        }}
-      >
-        <span className="shell-search-content">
+    <div className={compact ? "shell-menu-search-compact" : "shell-menu-search"}>
+      {compact ? (
+        <button
+          ref={trigger}
+          type="button"
+          className="shell-search-icon-button"
+          aria-label="Search BubAI"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          title={`Search (${binding.text})`}
+          onClick={() => {
+            trigger.current?.focus();
+            begin();
+          }}
+        >
           <MagnifyingGlassIcon size={16} aria-hidden="true" />
-          <span className="shell-search-label">Search</span>
-          <span className="shell-search-shortcut">
-            <KeyboardShortcut {...binding} />
+        </button>
+      ) : (
+        <Button
+          ref={trigger}
+          variant="inverted"
+          size="sm"
+          shape="capsule"
+          aria-label="Search Buzz"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          title={`Search Buzz (${binding.text})`}
+          onClick={() => {
+            trigger.current?.focus();
+            begin();
+          }}
+        >
+          <span className="shell-search-content">
+            <MagnifyingGlassIcon size={16} aria-hidden="true" />
+            <span className="shell-search-label">Search</span>
+            <span className="shell-search-shortcut">
+              <KeyboardShortcut {...binding} />
+            </span>
           </span>
-        </span>
-      </Button>
+        </Button>
+      )}
       <Dialog
         open={open}
         onOpenChange={(next) => (next ? setOpen(true) : close())}

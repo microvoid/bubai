@@ -572,12 +572,12 @@ function WorkspaceMessages() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   categoryBar: {
-    paddingTop: 4,
-    paddingBottom: 8,
+    marginTop: -4,
+    marginBottom: -2,
   },
   categoryStrip: {
     paddingHorizontal: 18,
-    paddingVertical: 4,
+    paddingVertical: 12,
     gap: 8,
     alignItems: 'center',
   },

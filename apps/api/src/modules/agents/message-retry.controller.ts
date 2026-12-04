@@ -1,0 +1,31 @@
+import { Controller, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentOrg } from '../../common/decorators/current-org.decorator.js';
+import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { TurnRetryService } from './services/turn-retry.service.js';
+
+@ApiTags('Messages')
+@ApiBearerAuth('bearerAuth')
+@Controller('api/messages')
+export class MessageRetryController {
+  constructor(private readonly turnRetry: TurnRetryService) {}
+
+  @Post(':messageId/retry')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'messages_retry_agent_turn',
+    summary: 'Retry a failed or interrupted agent message in-place',
+  })
+  @ApiOkResponse({ description: 'Updated message reset to running and re-dispatched' })
+  retryAgentTurn(
+    @Param('messageId') messageId: string,
+    @CurrentUser() userId: string,
+    @CurrentOrg() orgId: string | null,
+  ) {
+    return this.turnRetry.retryBotTurn({
+      messageId,
+      userId,
+      orgId,
+    });
+  }
+}

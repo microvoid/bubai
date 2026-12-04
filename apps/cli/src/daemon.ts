@@ -89,6 +89,10 @@ function sendRawDaemonCommand<T>(command: string, sock: string, timeoutMs: numbe
     let body = '';
     req.setEncoding('utf8').on('data', part => { body += part; });
     req.on('end', () => {
+      if (!body.trim()) {
+        resolve(null);
+        return;
+      }
       try {
         const response = JSON.parse(body);
         if (response.error) throw new Error(response.error);
@@ -96,8 +100,16 @@ function sendRawDaemonCommand<T>(command: string, sock: string, timeoutMs: numbe
       } catch (err) { reject(err); }
     });
     req.on('error', (err: NodeJS.ErrnoException) => {
-      if (err.code === 'ENOENT' || err.code === 'ECONNREFUSED') resolve(null);
-      else reject(err);
+      if (
+        err.code === 'ENOENT' ||
+        err.code === 'ECONNREFUSED' ||
+        err.code === 'ECONNRESET' ||
+        err.code === 'EPIPE'
+      ) {
+        resolve(null);
+      } else {
+        reject(err);
+      }
     });
     req.setTimeout(timeoutMs, () => req.destroy(new Error('Local bridge did not respond')));
   });
@@ -400,8 +412,13 @@ export async function runDaemon(
         void gracefulShutdown({ timeoutMs, respawn: { entry, args } });
         return;
       }
+      if (command === 'stop') {
+        client.end(JSON.stringify(status()), () => {
+          void shutdown();
+        });
+        return;
+      }
       client.end(JSON.stringify(status()));
-      if (command === 'stop') void shutdown();
     }
     client.setEncoding('utf8').on('data', read);
   });

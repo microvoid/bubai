@@ -8,6 +8,7 @@ import { BotmuxAgentAdapter } from './adapters/botmux-agent.adapter.js';
 import { WebhookAgentAdapter } from './adapters/webhook-agent.adapter.js';
 import { AgentsController } from './agents.controller.js';
 import { AgentSchedulesController } from './agent-schedules.controller.js';
+import { MessageRetryController } from './message-retry.controller.js';
 import { AgentDispatchListener } from './listeners/agent-dispatch.listener.js';
 import { AgentMapper } from './mappers/agent.mapper.js';
 import { AgentMentionPolicy } from './policies/agent-mention.policy.js';
@@ -26,13 +27,14 @@ import { SmartGateService } from './services/smart-gate.service.js';
 import { ToolPermissionTurnsService } from './services/tool-permission-turns.service.js';
 import { TurnContextBuilderService } from './services/turn-context-builder.service.js';
 import { TurnDispatchService } from './services/turn-dispatch.service.js';
+import { TurnRetryService } from './services/turn-retry.service.js';
 import { TurnReactionsService } from './services/turn-reactions.service.js';
 import { TurnSettlementService } from './services/turn-settlement.service.js';
 import { TurnStateService } from './services/turn-state.service.js';
 
 @Module({
   imports: [ChannelsModule, MessagesModule, HealthModule],
-  controllers: [AgentsController, AgentSchedulesController],
+  controllers: [AgentsController, AgentSchedulesController, MessageRetryController],
   providers: [
     WebhookAgentAdapter,
     BotmuxAgentAdapter,
@@ -49,6 +51,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     BotmuxReconciliationService,
     TurnContextBuilderService,
     TurnDispatchService,
+    TurnRetryService,
     AgentSeedService,
     AgentsService,
     AgentProvisionService,
@@ -73,6 +76,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     AgentScheduleSettlementService,
     TurnSettlementService,
     TurnDispatchService,
+    TurnRetryService,
     AgentSeedService,
     AgentsService,
     AgentScheduleRunnerService,

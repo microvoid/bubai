@@ -15,6 +15,7 @@ import {
   MenuTrigger,
 } from '../../design-system/ui/Menu';
 import {
+  ArrowsClockwiseIcon,
   CheckIcon,
   CopyIcon,
   DotsThreeIcon,
@@ -42,6 +43,8 @@ export function MessageActionBar({
   onReact,
   onEdit,
   onDelete,
+  onRetryAgentTurn,
+  retryingAgentTurn = false,
 }: {
   content: string;
   canEdit: boolean;
@@ -54,6 +57,8 @@ export function MessageActionBar({
   onReact: (emoji: string) => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  onRetryAgentTurn?: () => void;
+  retryingAgentTurn?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -69,6 +74,7 @@ export function MessageActionBar({
         className={styles.messageActions}
         data-message-actions=""
         data-open={menuOpen ? '' : undefined}
+        data-pinned-actions={onRetryAgentTurn ? '' : undefined}
         role="group"
         aria-label="Message actions"
       >
@@ -151,6 +157,24 @@ export function MessageActionBar({
               )}
             </MenuPopup>
           </MenuRoot>
+        )}
+        {onRetryAgentTurn && (
+          <button
+            type="button"
+            className={styles.messageRetryAction}
+            data-retry-agent-turn=""
+            disabled={retryingAgentTurn}
+            aria-label="重试"
+            title="重新生成回复"
+            onClick={onRetryAgentTurn}
+          >
+            <ArrowsClockwiseIcon
+              size={13}
+              className={retryingAgentTurn ? styles.messageRetrySpinner : undefined}
+              aria-hidden="true"
+            />
+            <span>{retryingAgentTurn ? '重试中…' : '重试'}</span>
+          </button>
         )}
       </div>
     </div>

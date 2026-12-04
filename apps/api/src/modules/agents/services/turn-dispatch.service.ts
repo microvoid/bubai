@@ -37,7 +37,7 @@ import { TurnReactionsService } from './turn-reactions.service.js';
 import { TurnSettlementService } from './turn-settlement.service.js';
 import { TurnStateService } from './turn-state.service.js';
 
-interface SingleAgentDispatchParams {
+export interface SingleAgentDispatchParams {
   agent: ResolvedAgent;
   channelRow: ChannelRow;
   channelReplyMode: ReplyMode;
@@ -306,6 +306,10 @@ export class TurnDispatchService {
       p.channelRow,
     );
 
+    await this.dispatchExistingPlaceholderTurn(placeholder, p);
+  }
+
+  async dispatchExistingPlaceholderTurn(placeholder: MessageRow, p: SingleAgentDispatchParams) {
     const dispatched = await this.dispatcher.dispatchTurn(this.buildDispatchRequest(p, placeholder.id, false));
     if (!dispatched.ok) {
       const errMsg = dispatched.error || 'Agent 派发失败';
@@ -320,13 +324,11 @@ export class TurnDispatchService {
         },
       });
       const failed = failedRows[0] as unknown as MessageRow | undefined;
-      if (failed) {
-        await this.broadcast.broadcastChannel(
-          { type: 'message.updated', payload: this.messageMapper.formatMessageRow(failed) },
-          p.channelRow,
-        );
-      }
-      return;
+      if (!failed) return { dispatched: false, message: this.messageMapper.formatMessageRow(placeholder), error: errMsg };
+      const reactions = (await this.messageMapper.getReactionsForMessages([failed.id])).get(failed.id) || [];
+      const formatted = this.messageMapper.formatMessageRow(failed, 0, reactions);
+      await this.broadcast.broadcastChannel({ type: 'message.updated', payload: formatted }, p.channelRow);
+      return { dispatched: false, message: formatted, error: errMsg };
     }
 
     const summary = dispatched.triggerId
@@ -352,9 +354,12 @@ export class TurnDispatchService {
       },
     });
     const running = runningRows[0] as unknown as MessageRow | undefined;
+    let formatted = this.messageMapper.formatMessageRow(placeholder);
     if (running) {
+      const reactions = (await this.messageMapper.getReactionsForMessages([running.id])).get(running.id) || [];
+      formatted = this.messageMapper.formatMessageRow(running, 0, reactions);
       await this.broadcast.broadcastChannel(
-        { type: 'message.updated', payload: this.messageMapper.formatMessageRow(running) },
+        { type: 'message.updated', payload: formatted },
         p.channelRow,
       );
       await this.turnReactions.markTurnWorking({
@@ -369,6 +374,7 @@ export class TurnDispatchService {
         this.events.emit(EventNames.SessionsChanged, new SessionsChangedEvent(sessions));
       });
     }
+    return { dispatched: true, message: formatted };
   }
 
   private buildDispatchRequest(p: SingleAgentDispatchParams, turnId: string, asyncPush: boolean) {

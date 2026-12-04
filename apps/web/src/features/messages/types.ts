@@ -55,6 +55,7 @@ export interface MessageCard {
   status: MessageCardStatus;
   phase?: 'connecting' | 'thinking';
   parallel?: boolean;
+  triggerMessageId?: string;
   startedAt?: number;
   finishedAt?: number;
   summary?: string;
@@ -73,6 +74,7 @@ export interface ChatMessage {
   card?: MessageCard;
   attachments?: UploadedAttachment[];
   botmuxSessionId?: string;
+  adapterMeta?: Record<string, unknown>;
   replyCount?: number;
   unreadReplyCount?: number;
   firstUnreadReplyId?: string;

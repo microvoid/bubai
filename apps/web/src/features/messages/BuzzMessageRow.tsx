@@ -25,7 +25,14 @@ import {
 } from './MessageTimestamp';
 import styles from './Messages.module.css';
 import type { UploadedAttachment } from './ProseMirrorComposer';
-import type { ChatMessage, Participant } from './types';
+import type { ChatMessage, MessageCardStatus, Participant } from './types';
+
+const RETRYABLE_AGENT_STATUSES = new Set<MessageCardStatus>([
+  'failed',
+  'interrupted',
+  'timeout',
+  'dispatch_failed',
+]);
 
 const MAX_IMAGE_WIDTH = 360;
 const MAX_IMAGE_HEIGHT = 320;
@@ -189,6 +196,7 @@ export interface BuzzMessageRowProps {
   onTogglePin?: (msg: ChatMessage) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
   onRetryDelivery?: (messageId: string) => void;
+  onRetryAgentTurn?: (messageId: string) => void | Promise<void>;
   onOpenThread?: (messageId: string, compose?: boolean) => void;
   replyQuote?: ReactNode;
   replyPreview?: ReactNode;
@@ -224,6 +232,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   onTogglePin,
   onToggleReaction,
   onRetryDelivery,
+  onRetryAgentTurn,
   onOpenThread,
   replyQuote,
   replyPreview,
@@ -238,7 +247,17 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
     attachment: UploadedAttachment;
     url: string;
   } | null>(null);
+  const [retryingAgentTurn, setRetryingAgentTurn] = useState(false);
   const isAgent = msg.senderRole === 'agent';
+  const isScheduleTurn = Boolean(msg.adapterMeta?.scheduleId);
+  const canRetryAgentTurn = Boolean(
+    isAgent &&
+      onRetryAgentTurn &&
+      msg.card &&
+      RETRYABLE_AGENT_STATUSES.has(msg.card.status) &&
+      msg.card.triggerMessageId &&
+      !isScheduleTurn,
+  );
   const isViewer = msg.senderRole === 'human' && msg.senderId === currentUserId;
   const delivery = isViewer ? msg.delivery : undefined;
   const isEditing = editRequested && !delivery;
@@ -660,6 +679,18 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
               onReact={(emoji) => onToggleReaction(msg.id, emoji)}
               onEdit={onStartEdit ? () => onStartEdit(msg) : undefined}
               onDelete={onDelete ? () => onDelete(msg.id) : undefined}
+              onRetryAgentTurn={
+                canRetryAgentTurn && onRetryAgentTurn
+                  ? () => {
+                      if (retryingAgentTurn) return;
+                      setRetryingAgentTurn(true);
+                      void Promise.resolve(onRetryAgentTurn(msg.id)).finally(() => {
+                        setRetryingAgentTurn(false);
+                      });
+                    }
+                  : undefined
+              }
+              retryingAgentTurn={retryingAgentTurn}
             />
           )}
 

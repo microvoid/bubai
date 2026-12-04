@@ -412,6 +412,14 @@ export class BubaiClient {
     });
   }
 
+  retryMessage(
+    messageId: string,
+  ): Promise<{ ok: boolean; message: ChatMessage; error?: string }> {
+    return this.requestJson(`/api/messages/${encodeURIComponent(messageId)}/retry`, {
+      method: 'POST',
+    });
+  }
+
   toggleReaction(
     messageId: string,
     emoji: string,

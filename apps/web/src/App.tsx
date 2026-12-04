@@ -280,6 +280,7 @@ function ConversationSurface({
   onUploadFile,
   onSendMessage,
   onRetryDelivery,
+  onRetryAgentTurn,
   onSendThreadReply, approvalActions,
   onTyping,
   onUnarchiveChannel,
@@ -328,6 +329,7 @@ function ConversationSurface({
     mentions?: MessageMention[],
   ) => Promise<boolean | void>;
   onRetryDelivery: (messageId: string) => void;
+  onRetryAgentTurn: (messageId: string) => Promise<void>;
   onSendThreadReply: (
     content: string,
     attachments: UploadedAttachment[],
@@ -453,6 +455,7 @@ function ConversationSurface({
         onTogglePin={onTogglePin}
         onToggleReaction={onToggleReaction}
         onRetryDelivery={onRetryDelivery}
+        onRetryAgentTurn={onRetryAgentTurn}
         onOpenThread={(id, write) => {
           opener.current = document.activeElement as HTMLElement;
           setCompose(Boolean(write));
@@ -583,6 +586,7 @@ function ConversationSurface({
         onUploadFile={onUploadFile}
         onSendReply={onSendThreadReply}
         onRetryDelivery={onRetryDelivery}
+        onRetryAgentTurn={onRetryAgentTurn}
         onClose={onCloseThread}
       />
     </div>
@@ -3151,6 +3155,20 @@ function Workspace() {
     });
   };
 
+  const handleRetryAgentTurn = async (messageId: string) => {
+    try {
+      const res = await apiFetch(`${SERVER_HTTP}/api/messages/${encodeURIComponent(messageId)}/retry`, {
+        method: 'POST',
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { message?: string; error?: string } | null;
+        console.warn('[Web] Retry agent turn failed:', body?.message || body?.error || res.statusText);
+      }
+    } catch (error) {
+      console.warn('[Web] Retry agent turn error:', error);
+    }
+  };
+
   const handleOpenDm = async (target: Participant) => {
     const res = await apiFetch(`${SERVER_HTTP}/api/dms`, {
       method: 'POST',
@@ -3400,37 +3418,60 @@ function Workspace() {
   return (
     <div className={workspaceStyles.shell} data-thread-visible={page === 'messages' && activeThreadRootId ? true : undefined}>
       <header className={workspaceStyles.titleBar} data-tauri-drag-region={isTauriDesktop() ? 'deep' : undefined}>
-        <nav aria-label="Navigation history" className={workspaceStyles.history}>
-          <IconButton ref={navButton} data-highlight-expanded="false"
-            disabled={page === 'agents'}
-            aria-label={isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar')}
-            title={page === 'agents' || page === 'workshop' ? 'Sidebar unavailable on this page' : (isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar'))}
-            aria-expanded={page === 'agents' || page === 'workshop' ? false : navigationVisible} aria-controls="workspace-navigation" icon={<SidebarIcon size={16} />}
-            onClick={() => {
-              if (page === 'agents' || page === 'workshop') return;
-              if (isNarrow) setMobileNavOpen(!mobileNavOpen);
-              else {
-                setSidebarOpen(!sidebarOpen);
-                writeView(outboxScope, 'shell-sidebar-open', !sidebarOpen);
-              }
-            }} />
-          <IconButton aria-label="Go back" title="Go back" disabled={!shellHistory.canGoBack} icon={<ArrowLeftIcon size={16} />} onClick={() => history.back()} />
-          <IconButton aria-label="Go forward" title="Go forward" disabled={!shellHistory.canGoForward} icon={<ArrowRightIcon size={16} />} onClick={() => history.forward()} />
+        <nav aria-label="Workspace controls" className={workspaceStyles.history}>
+          {page !== 'agents' && page !== 'workshop' && (
+            <IconButton ref={navButton} data-highlight-expanded="false"
+              aria-label={isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar')}
+              title={isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar')}
+              aria-expanded={navigationVisible} aria-controls="workspace-navigation" icon={<SidebarIcon size={16} />}
+              onClick={() => {
+                if (isNarrow) setMobileNavOpen(!mobileNavOpen);
+                else {
+                  setSidebarOpen(!sidebarOpen);
+                  writeView(outboxScope, 'shell-sidebar-open', !sidebarOpen);
+                }
+              }} />
+          )}
         </nav>
-        <BuzzPageSearch
-          serverHttp={SERVER_HTTP}
-          activeChannelId={activeChannelId}
-          currentUserId={currentUserId}
-          channels={channels}
-          participants={participants}
-          onOpenMessage={openMessage}
-          onOpenChannel={openChannel}
-          onOpenParticipant={(participant) => {
-            if (participant.role === 'agent') openAgentProfile(participant.id);
-            else void handleOpenDm(participant);
-          }}
-        />
+        <nav aria-label="Primary navigation" className={workspaceStyles.topNav}>
+          <div role="tablist" aria-label="Apps" aria-orientation="horizontal" style={{ display: 'inline-flex', gap: 2 }}
+            onKeyDown={event => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+              event.preventDefault();
+              const dockOrder: WorkspacePage[] = ['messages', 'agents', 'workshop'];
+              const currentIdx = Math.max(0, dockOrder.indexOf(page === 'activity' ? 'messages' : page));
+              const next =
+                event.key === 'Home'
+                  ? dockOrder[0]
+                  : event.key === 'End'
+                    ? dockOrder[dockOrder.length - 1]
+                    : dockOrder[(currentIdx + (event.key === 'ArrowRight' ? 1 : -1) + dockOrder.length) % dockOrder.length];
+              openPage(next);
+              event.currentTarget.querySelector<HTMLButtonElement>(`[data-app="${next}"]`)?.focus();
+            }}>
+            <button type="button" role="tab" data-app="messages" aria-label="Messages" title="Messages" aria-selected={page !== 'agents' && page !== 'workshop'} tabIndex={page !== 'agents' && page !== 'workshop' ? 0 : -1}
+              onClick={() => openPage('messages')}><ChatsCircleIcon size={15} /><span>Messages</span></button>
+            <button type="button" role="tab" data-app="agents" aria-label="Agents" title="Agents" aria-selected={page === 'agents'} tabIndex={page === 'agents' ? 0 : -1}
+              onClick={() => openPage('agents')}><RobotIcon size={15} /><span>Agents</span></button>
+            <button type="button" role="tab" data-app="workshop" aria-label="Workshop (Beta)" title="Workshop (Beta)" aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
+              onClick={() => openPage('workshop')}><SparklesIcon size={15} /><span>Workshop</span></button>
+          </div>
+        </nav>
         <div className={workspaceStyles.titleBarActions}>
+          <BuzzPageSearch
+            compact
+            serverHttp={SERVER_HTTP}
+            activeChannelId={activeChannelId}
+            currentUserId={currentUserId}
+            channels={channels}
+            participants={participants}
+            onOpenMessage={openMessage}
+            onOpenChannel={openChannel}
+            onOpenParticipant={(participant) => {
+              if (participant.role === 'agent') openAgentProfile(participant.id);
+              else void handleOpenDm(participant);
+            }}
+          />
           <button
             type="button"
             className={workspaceStyles.activityButton}
@@ -3446,32 +3487,6 @@ function Workspace() {
               <CountBadge count={unreadActivity.totalUnread} label={`${unreadActivity.totalUnread} unread items`} />
             ) : null}
           </button>
-        </div>
-      </header>
-      <div className={workspaceStyles.workspace}>
-        <nav aria-label="Apps dock" className={workspaceStyles.dock}>
-          <div role="tablist" aria-label="Apps" aria-orientation="vertical" className={workspaceStyles.dockPages}
-            onKeyDown={event => {
-              if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-              event.preventDefault();
-              const dockOrder: WorkspacePage[] = ['messages', 'agents', 'workshop'];
-              const currentIdx = Math.max(0, dockOrder.indexOf(page === 'activity' ? 'messages' : page));
-              const next =
-                event.key === 'Home'
-                  ? dockOrder[0]
-                  : event.key === 'End'
-                    ? dockOrder[dockOrder.length - 1]
-                    : dockOrder[(currentIdx + (event.key === 'ArrowDown' ? 1 : -1) + dockOrder.length) % dockOrder.length];
-              openPage(next);
-              event.currentTarget.querySelector<HTMLButtonElement>(`[data-app="${next}"]`)?.focus();
-            }}>
-            <button type="button" role="tab" data-app="messages" aria-label="Messages" title="Messages" aria-selected={page !== 'agents' && page !== 'workshop'} tabIndex={page !== 'agents' && page !== 'workshop' ? 0 : -1}
-              onClick={() => openPage('messages')}><ChatsCircleIcon size={20} /></button>
-            <button type="button" role="tab" data-app="agents" aria-label="Agents" title="Agents" aria-selected={page === 'agents'} tabIndex={page === 'agents' ? 0 : -1}
-              onClick={() => openPage('agents')}><RobotIcon size={20} /></button>
-            <button type="button" role="tab" data-app="workshop" aria-label="Workshop (Beta)" title="Workshop (Beta)" aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
-              onClick={() => openPage('workshop')}><SparklesIcon size={20} /></button>
-          </div>
           <ProfileButton user={auth.user}
             fallbackName={participants.find(p => p.id === currentUserId)?.name || 'Owner'}
             fallbackAvatarUrl={participants.find(p => p.id === currentUserId)?.avatarUrl}
@@ -3481,25 +3496,14 @@ function Workspace() {
             onOpenCreateOrg={() => setShowCreateCommunity(true)} onOpenCommunityMembers={() => setShowCommunityMembers(true)}
             onOpenProfileSettings={() => setShowProfileSettings(true)} onOpenSettings={() => setShowSettings(true)}
             settingsTrigger={settingsButton} onSignOut={() => void auth.signOut()} />
-        </nav>
+        </div>
+      </header>
+      <div className={workspaceStyles.workspace}>
         <Panel as="div" joined>
           <div className={workspaceStyles.columns} data-mobile-nav-open={drawerOpen}>
             {page !== 'agents' && page !== 'workshop' && <div className={workspaceStyles.navigation} id="workspace-navigation" hidden={!navigationVisible}>
             <ResizableSidebar scope={outboxScope}>
               <SidebarFrame label="Workspace navigation">
-                <button
-                  type="button"
-                  className={workspaceStyles.sidebarAiEntry}
-                  onClick={() => openPage('workshop')}
-                >
-                  <span className={workspaceStyles.sidebarAiEntryLeft}>
-                    <span className={workspaceStyles.sidebarAiIcon} aria-hidden="true">
-                      <SparklesIcon size={15} />
-                    </span>
-                    <span>Ask BubAI · Workshop</span>
-                  </span>
-                  <span className={workspaceStyles.sidebarAiTag}>AI</span>
-                </button>
                 {reconnecting && <div role="status" className={workspaceStyles.connection}>Reconnecting…</div>}
                 {visibleConversationSections.map(({ key, title }) => {
                   const group = key.startsWith('group:') ? sidebarGroups.find(g => 'group:' + g.id === key) : undefined;
@@ -3900,6 +3904,7 @@ function Workspace() {
                     onUploadFile={handleUploadFile}
                     onSendMessage={handleSendMessage}
                     onRetryDelivery={retryMessageDelivery}
+                    onRetryAgentTurn={handleRetryAgentTurn}
                     approvalActions={(reply) => asksForReply(reply).map(renderAsk)}
                     onSendThreadReply={handleSendThreadReply}
                     onTyping={handleTyping}

@@ -121,6 +121,7 @@ export interface BuzzChannelTimelineProps {
   onTogglePin: (msg: ChatMessage) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
   onRetryDelivery?: (messageId: string) => void;
+  onRetryAgentTurn?: (messageId: string) => void | Promise<void>;
   onOpenThread: (messageId: string, compose?: boolean) => void;
   onOpenReply: (message: ChatMessage) => void;
   onOpenTerminal: (sessionId: string) => void;
@@ -186,6 +187,7 @@ function Timeline({
   onTogglePin,
   onToggleReaction,
   onRetryDelivery,
+  onRetryAgentTurn,
   onOpenThread,
   onOpenReply,
   onOpenTerminal,
@@ -769,6 +771,7 @@ function Timeline({
                   onTogglePin={onTogglePin}
                   onToggleReaction={onToggleReaction}
                   onRetryDelivery={onRetryDelivery}
+                  onRetryAgentTurn={onRetryAgentTurn}
                   onOpenThread={onOpenThread}
                   hasRunningReply={Boolean(replies?.some((reply) => reply.card?.status === 'running'))}
                   replyPreview={replies?.length ? (

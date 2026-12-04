@@ -51,9 +51,22 @@ const prompt = fs.readFileSync(0, 'utf8');
 const latest = prompt.split('发送了消息：').pop() || prompt;
 
 if (latest.includes('长任务强停')) {
-  fs.writeFileSync(${JSON.stringify(longTaskStartedFile)}, String(process.pid));
-  console.log(JSON.stringify({ type: 'system', session_id: 'restart-session-3' }));
-  setTimeout(() => process.exit(0), 60_000);
+  if (fs.existsSync(${JSON.stringify(longTaskStartedFile)})) {
+    setTimeout(() => {
+      console.log(JSON.stringify({ type: 'system', session_id: 'restart-session-3-retry' }));
+      console.log(JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        result: '重试成功，原气泡已原地更新！',
+        session_id: 'restart-session-3-retry',
+      }));
+      process.exit(0);
+    }, 250);
+  } else {
+    fs.writeFileSync(${JSON.stringify(longTaskStartedFile)}, String(process.pid));
+    console.log(JSON.stringify({ type: 'system', session_id: 'restart-session-3' }));
+    setTimeout(() => process.exit(0), 60_000);
+  }
 } else if (latest.includes('重启后验证')) {
   console.log(JSON.stringify({ type: 'system', session_id: 'restart-session-2' }));
   console.log(JSON.stringify({
@@ -332,6 +345,9 @@ if (latest.includes('长任务强停')) {
     await until(() => Promise.resolve(fs.existsSync(longTaskStartedFile)), 'Long task started', 15_000);
 
     const stopRes = await runBub(['stop', '--json']);
+    if (stopRes.code !== 0) {
+      throw new Error(`bub stop failed (code=${stopRes.code}): stdout=${stopRes.out} stderr=${stopRes.err}`);
+    }
     expect(stopRes.code).toBe(0);
 
     await until(
@@ -339,7 +355,59 @@ if (latest.includes('长任务强停')) {
       'Force-stopped turn settled immediately as interrupted in Web UI',
       10_000,
     );
+    await until(
+      () => page.eval<boolean>(`Boolean(document.querySelector('[data-retry-agent-turn]'))`),
+      'Retry button rendered beneath interrupted bot message',
+      5_000,
+    );
     await captureScreenshot('03-force-stop-interrupted-turn3.png');
+
+    // === Scenario 4: Bring daemon back online and click Retry button in Web UI -> in-place reset & completion ===
+    const startAgain = await runBub(['start', '--json']);
+    expect(startAgain.code).toBe(0);
+    await until(async () => {
+      const res = await runBub(['status', '--json']);
+      if (res.code !== 0) return false;
+      try {
+        const parsed = JSON.parse(res.out);
+        return parsed.bridge?.state === 'online';
+      } catch {
+        return false;
+      }
+    }, 'bub daemon back online before retry', 20_000);
+
+    const beforeRetryMessages = (await apiClient.getChannelMessages(channel.id)).messages;
+    const interruptedMsg = beforeRetryMessages.find(
+      (m) => m.senderRole === 'agent' && m.card?.status === 'interrupted',
+    );
+    expect(interruptedMsg).toBeTruthy();
+
+    await page.eval(`(() => {
+      const btn = document.querySelector('[data-retry-agent-turn]');
+      if (!btn) throw new Error('Retry button not found');
+      btn.click();
+    })()`);
+
+    await until(
+      () => page.eval<boolean>(`document.body.innerText.includes('重试成功，原气泡已原地更新！')`),
+      'Retried turn completed in-place in Web UI',
+      25_000,
+    );
+    const hasOldError = await page.eval<boolean>(
+      `document.body.innerText.includes('本地 bub 已停止/重启，本次回复已中断')`,
+    );
+    expect(hasOldError).toBe(false);
+    const hasRetryButtonAfter = await page.eval<boolean>(
+      `Boolean(document.querySelector('[data-retry-agent-turn]'))`,
+    );
+    expect(hasRetryButtonAfter).toBe(false);
+
+    const afterRetryMessages = (await apiClient.getChannelMessages(channel.id)).messages;
+    expect(afterRetryMessages.length).toBe(beforeRetryMessages.length);
+    const updatedMsg = afterRetryMessages.find((m) => m.id === interruptedMsg!.id);
+    expect(updatedMsg?.card?.status).toBe('completed');
+    expect(updatedMsg?.content).toContain('重试成功，原气泡已原地更新！');
+    await captureScreenshot('04-retry-in-place-completed.png');
   } finally {
     await runBub(['stop']).catch(() => {});
     await browser?.close().catch(() => {});

@@ -235,25 +235,30 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
     kind: 'remote-bot',
     category: 'im-bridge',
     name: '飞书直连桥接 (Feishu / Lark)',
-    tagline: '基于统一 Webhook 引擎将任意 Bub Bot 桥接到飞书单聊与群聊（参考 Botmux）',
+    tagline: '纯 Server 端无状态对接飞书单聊与群聊，零本地 CLI / 零 Worker',
     description:
-      '支持飞书事件订阅 Webhook、流式卡片更新与工具审批回调。桥接层可部署为 Cloudflare Worker 或 VPS 轻量服务，复用 Bub 统一 Bridge API 与出站事件流。',
+      '直接在 BubAI Server 接收飞书事件订阅 Webhook（https://bubai.app/api/workshop/webhooks/<installationId>），自动拉起绑定的 Bub Bot 并以 Markdown 卡片回写飞书，支持可选 Encrypt Key 解密与 Verification Token 校验。',
     icon: { type: 'emoji', value: '🪶', background: '#0090FF' },
     author: { name: 'BubAI Official' },
     source: { type: 'builtin' },
     permissions: ['channel:read', 'channel:write', 'media:upload', 'network:outbound'],
-    secretFields: ['signingSecret', 'appSecret'],
+    secretFields: ['appSecret', 'verificationToken', 'encryptKey', 'signingSecret'],
     configSchema: {
       type: 'object',
-      required: ['displayName', 'botId', 'endpointUrl'],
+      required: ['displayName', 'botId', 'appId', 'appSecret'],
       properties: {
         displayName: { type: 'string', title: '桥接名称', default: '飞书直连桥接' },
         botId: { type: 'string', title: '绑定的 Bub Bot', 'x-widget': 'bot-picker' },
-        endpointUrl: {
+        appId: {
           type: 'string',
-          format: 'uri',
-          title: '桥接 Worker 出站回调 URL',
-          placeholder: 'https://feishu-bridge.workers.dev/bub/events',
+          title: '飞书 App ID',
+          placeholder: 'cli_xxxxxxxxxxxxxxxx',
+        },
+        appSecret: {
+          type: 'string',
+          title: '飞书 App Secret',
+          format: 'password',
+          placeholder: '填入后将使用 AES-256-GCM 加密存储',
         },
         domain: {
           type: 'string',
@@ -261,19 +266,31 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
           enum: ['feishu', 'lark'],
           default: 'feishu',
         },
-        syncMode: {
+        groupTrigger: {
           type: 'string',
-          title: '频道映射模式',
-          enum: ['shadow_channel', 'bind_existing'],
-          default: 'shadow_channel',
+          title: '群聊触发方式',
+          enum: ['mention', 'all'],
+          default: 'mention',
+        },
+        verificationToken: {
+          type: 'string',
+          title: 'Verification Token（可选）',
+          format: 'password',
+          placeholder: '飞书事件与回调页的 Verification Token',
+        },
+        encryptKey: {
+          type: 'string',
+          title: 'Encrypt Key（可选，开启消息加密时填写）',
+          format: 'password',
+          placeholder: '飞书事件与回调页的 Encrypt Key',
         },
       },
     },
     spec: {
       transport: 'webhook',
       bridgePlatform: 'feishu',
-      autoGenerateSigningSecret: true,
-      autoIssueBotToken: true,
+      autoGenerateSigningSecret: false,
+      autoIssueBotToken: false,
     },
   },
   {

@@ -32,6 +32,8 @@ beforeAll(async () => {
       ...process.env,
       PORT: String(port),
       DATABASE_URL: '',
+      S3_BUCKET: '',
+      UPLOAD_DIR: join(directory, 'uploads'),
       BUZZ_BOT_TOKEN: '',
       BUBAI_AUTH_REQUIRED: 'false',
       BOTMUX_ENDPOINT: 'http://127.0.0.1:19998',

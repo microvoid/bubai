@@ -341,6 +341,8 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
       env: {
         ...process.env,
         DATABASE_URL: '',
+        S3_BUCKET: '',
+        UPLOAD_DIR: path.join(tmpDataDir, 'uploads'),
         PORT: String(serverPort),
         BUBAI_BIND_HOST: '127.0.0.1',
         BOTMUX_DISABLED: 'true',

@@ -278,6 +278,18 @@ describe('Web Workshop E2E', () => {
       return ok;
     }, 15_000);
 
+    // 0. Capture Channel view first (low-line sidebar & header)
+    await new Promise((r) => setTimeout(r, 250));
+    await saveShot('00-channel-low-line.png');
+
+    // 0b. Capture Agents view (borderless tonal agent list)
+    await page.eval(`document.querySelector('button[data-app="agents"]')?.click()`);
+    await until('agent row rendered', async () => {
+      return page.eval<boolean>(`Boolean(document.querySelector('[role="option"][data-agent]'))`);
+    }, 10_000);
+    await new Promise((r) => setTimeout(r, 250));
+    await saveShot('00b-agents-low-line.png');
+
     // 1. Navigate to Workshop via Dock button
     await page.eval(`document.querySelector('button[data-app="workshop"]')?.click()`);
     await until('workshop catalog cards', async () => {

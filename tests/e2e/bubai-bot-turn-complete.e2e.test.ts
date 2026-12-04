@@ -32,6 +32,8 @@ function startServer(dataDir: string, port: number, turnTimeoutMs?: number) {
       ...process.env,
       CLOUDFLARE_ACCOUNT_ID: '', CLOUDFLARE_EMAIL_API_TOKEN: '', EMAIL_FROM: '',
       DATABASE_URL: '',
+      S3_BUCKET: '',
+      UPLOAD_DIR: path.join(dataDir, 'uploads'),
       PORT: String(port),
       BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
       BUBAI_AUTH_REQUIRED: 'true',

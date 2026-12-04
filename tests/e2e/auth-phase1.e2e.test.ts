@@ -95,6 +95,8 @@ describe('Phase 1 Auth & Tenant Isolation E2E (isolated server with BUBAI_AUTH_R
         BUBAI_BIND_HOST: '127.0.0.1',
         CLOUDFLARE_ACCOUNT_ID: '', CLOUDFLARE_EMAIL_API_TOKEN: '', EMAIL_FROM: '',
         DATABASE_URL: '',
+        S3_BUCKET: '',
+        UPLOAD_DIR: path.join(tempDir, 'uploads'),
         BUBAI_AUTH_REQUIRED: 'true',
         BETTER_AUTH_SECRET: AUTH_SECRET,
         BETTER_AUTH_URL: BASE_URL,

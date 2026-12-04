@@ -211,6 +211,8 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
           PORT: String(SERVER_PORT),
           CLOUDFLARE_ACCOUNT_ID: '', CLOUDFLARE_EMAIL_API_TOKEN: '', EMAIL_FROM: '',
           DATABASE_URL: '',
+          S3_BUCKET: '',
+          UPLOAD_DIR: path.join(tempDir, 'uploads'),
           BUBAI_AUTH_REQUIRED: 'true',
           BETTER_AUTH_SECRET: 'e2e-phase2-secret-0123456789abcdef0123456789',
           BETTER_AUTH_URL: SERVER_URL,

@@ -1718,7 +1718,7 @@
   .navigation-section-heading-actions[data-has-metadata]
     .navigation-section-heading-buttons {
     z-index: 1;
-    background: var(--surface-sidebar, var(--surface-popover));
+    background: transparent;
     border-radius: var(--radius-control);
   }
 
@@ -1767,7 +1767,8 @@
     transition: background-color 120ms ease;
   }
 
-  .navigation-section-heading[data-disclosure]:hover {
+  .navigation-section-heading[data-disclosure]:hover,
+  .navigation-section-heading[data-disclosure]:has([aria-expanded="true"][aria-haspopup="menu"]) {
     background: color-mix(in srgb, var(--text-standard) 4.5%, transparent);
   }
 
@@ -1863,7 +1864,7 @@
       position: absolute;
       inset-block: 0;
       inset-inline-end: 0;
-      background: var(--surface-sidebar, var(--surface-popover));
+      background: transparent;
     }
 
     /* Keep the caret outside the action overlay when the title truncates. */

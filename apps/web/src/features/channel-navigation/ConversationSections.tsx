@@ -53,7 +53,7 @@ export function ConversationSection({ id, title, icon, view, add, actions, child
   const unreadOnly = view.unreads.includes(id);
   return (
     <section data-buzz-ui="" className="navigation-section" data-sidebar-section={id} aria-label={title}>
-      <NavigationSectionHeading disclosure revealActions="overlay" actions={<>
+      <NavigationSectionHeading disclosure revealActions actions={<>
         <MenuRoot open={menuOpen} onOpenChange={setMenuOpen}>
           <MenuTrigger render={<IconButton size="compact" aria-label={`More actions for ${title}`}
             icon={<DotsThreeIcon size={15} strokeWidth={2.5} />} />} />

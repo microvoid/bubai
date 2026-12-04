@@ -53,6 +53,7 @@ export function BuzzComposer({
 
   const { sendTyping, subscribeWsEvents } = useBubai();
   const [typingUserId, setTypingUserId] = useState('');
+  const [focused, setFocused] = useState(false);
   const typingName = participants.find(p => p.id === typingUserId)?.name || typingUserId;
   const lastTyped = useRef(0);
   const inputRef = useRef<TextInput>(null);
@@ -177,7 +178,9 @@ export function BuzzComposer({
         style={[
           styles.capsule,
           {
-            backgroundColor: colors.surfaceContainerHigh,
+            backgroundColor: colors.surfaceContainerLowest,
+            borderColor: focused ? colors.primary : colors.outline,
+            borderWidth: focused ? 1.5 : StyleSheet.hairlineWidth,
           },
         ]}
       >
@@ -189,7 +192,7 @@ export function BuzzComposer({
               void Haptics.selectionAsync();
               onPickAttachment();
             }}
-            style={[styles.attachBtn, { backgroundColor: colors.surface }]}
+            style={[styles.attachBtn, { backgroundColor: colors.surfaceContainerLow }]}
             accessibilityLabel="添加附件"
           >
             <Ionicons
@@ -201,6 +204,8 @@ export function BuzzComposer({
         )}
         <TextInput ref={inputRef} testID="message-input"
           value={value}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onChangeText={text => {
             onChangeText(text);
             if (channel && text && Date.now() - lastTyped.current > 1000) {
@@ -243,9 +248,9 @@ export function BuzzComposer({
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: buzzGrid.lg,
+    paddingHorizontal: buzzGrid.xs,
     paddingTop: 6,
-    paddingBottom: 4,
+    paddingBottom: 6,
     gap: 8,
   },
   mentionTray: {
@@ -285,7 +290,6 @@ const styles = StyleSheet.create({
     minHeight: 52,
   },
   input: {
-    fontFamily: 'Inter',
     flex: 1,
     maxHeight: 120,
     paddingTop: 6,

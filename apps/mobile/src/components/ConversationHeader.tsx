@@ -24,8 +24,9 @@ export function ConversationBack({
       style={({ pressed }) => [
         styles.back,
         {
-          backgroundColor: surface ?? colors.surfaceContainerHigh,
-          opacity: pressed ? 0.7 : 1,
+          backgroundColor: surface ?? colors.surfaceContainerLow,
+          borderColor: colors.outlineVariant,
+          opacity: pressed ? 0.72 : 1,
         },
       ]}
     >
@@ -51,7 +52,7 @@ export function ConversationHeader({
 }) {
   const { colors } = useBuzzTheme();
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, { borderBottomColor: colors.outlineVariant }]}>
       <ConversationBack onPress={onBack} />
       {onDetails ? (
         <Pressable
@@ -63,8 +64,8 @@ export function ConversationHeader({
           style={({ pressed }) => [
             styles.pill,
             {
-              backgroundColor: colors.surfaceContainerLow,
-              opacity: pressed ? 0.7 : 1,
+              backgroundColor: pressed ? colors.surfaceContainer : colors.surfaceContainerLow,
+              borderColor: colors.outlineVariant,
             },
           ]}
         >
@@ -72,18 +73,18 @@ export function ConversationHeader({
             <BuzzAvatar
               name={peer.name}
               uri={peer.avatarUrl}
-              size={32}
+              size={30}
               isAgent={peer.role === 'agent'}
             />
           ) : (
             <View
               style={[
                 styles.symbol,
-                { backgroundColor: colors.surfaceContainerHigh },
+                { backgroundColor: colors.primaryContainer },
               ]}
             >
-              {groupDm ? <Ionicons name="people" size={19} color={colors.onSurface} /> : <Text
-                style={[buzzTypography.author, { color: colors.onSurface }]}
+              {groupDm ? <Ionicons name="people" size={17} color={colors.primary} /> : <Text
+                style={[buzzTypography.author, { color: colors.primary }]}
               >
                 #
               </Text>}
@@ -124,33 +125,37 @@ export function ConversationHeader({
 
 const styles = StyleSheet.create({
   header: {
-    minHeight: 64,
+    minHeight: 58,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 20,
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   back: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pill: {
-    maxWidth: '80%',
-    minHeight: 48,
-    borderRadius: 24,
+    maxWidth: '82%',
+    minHeight: 42,
+    borderRadius: 21,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingLeft: 7,
-    paddingRight: 16,
+    paddingLeft: 6,
+    paddingRight: 14,
   },
   symbol: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     justifyContent: 'center',
     alignItems: 'center',
   },

@@ -11,6 +11,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
 import { groupDmLabel, type Channel, type Participant } from '@buzz-botmux/chat-client';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { BuzzCountBadge } from '@/components/BuzzComponents';
@@ -64,8 +65,8 @@ function HomeSection({
         onPress={toggle}
         style={styles.sectionHeader}
       >
-        <Text style={[styles.sectionTitle, { color: colors.onSurface }]}>{title}</Text>
-        {!expanded && <Ionicons name="chevron-forward" size={12} color={colors.onSurfaceVariant} />}
+        <Text style={[buzzTypography.sectionLabel, { color: colors.onSurfaceVariant }]}>{title}</Text>
+        <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={13} color={colors.onSurfaceVariant} style={{ opacity: 0.7 }} />
       </Pressable>
       {expanded && (
         <>
@@ -228,6 +229,7 @@ function WorkspaceMessages() {
   }
   function row(ch: Channel, beforeOpen?: () => void) {
     const { person, label } = conversationLabel(ch);
+    const hasUnread = visibleUnread(ch);
     return (
       <Pressable
         key={ch.id}
@@ -238,28 +240,58 @@ function WorkspaceMessages() {
           beforeOpen?.();
           router.push({ pathname: '/channel/[id]', params: { id: ch.id } });
         }}
-        style={styles.channel}
+        style={({ pressed }) => [
+          styles.channel,
+          pressed && { backgroundColor: colors.surfaceContainerLow },
+        ]}
       >
         {ch.kind === 'dm' ? (
-          <BuzzAvatar size={21} name={label} uri={person?.avatarUrl} isAgent={person?.role === 'agent'} />
-        ) : ch.visibility === 'private' ? (
-          <Ionicons name="lock-closed-outline" size={20} color={colors.onSurface} />
+          <BuzzAvatar size={28} name={label} uri={person?.avatarUrl} isAgent={person?.role === 'agent'} />
         ) : (
-          <Text style={[styles.hash, { color: colors.onSurface }]}>#</Text>
+          <View
+            style={[
+              styles.channelIconBadge,
+              {
+                backgroundColor: hasUnread ? colors.primaryContainer : colors.surfaceContainerLow,
+              },
+            ]}
+          >
+            {ch.visibility === 'private' ? (
+              <Ionicons
+                name="lock-closed-outline"
+                size={15}
+                color={hasUnread ? colors.primary : colors.onSurfaceVariant}
+              />
+            ) : (
+              <Text
+                style={[
+                  styles.hash,
+                  { color: hasUnread ? colors.primary : colors.onSurfaceVariant },
+                ]}
+              >
+                #
+              </Text>
+            )}
+          </View>
         )}
         <Text
           numberOfLines={1}
           style={[
+            buzzTypography.body,
             styles.channelText,
             {
               color: ch.muted ? colors.onSurfaceVariant : colors.onSurface,
-              fontWeight: visibleUnread(ch) ? '700' : '400',
+              fontWeight: hasUnread ? '600' : '400',
             },
           ]}
         >
           {label}
         </Text>
-        {!!ch.mentionCount && <Text style={{ color: colors.primary }}>@{ch.mentionCount}</Text>}
+        {!!ch.mentionCount && (
+          <View style={[styles.mentionPill, { backgroundColor: colors.primaryContainer }]}>
+            <Text style={[buzzTypography.micro, { color: colors.primary }]}>@{ch.mentionCount}</Text>
+          </View>
+        )}
         {ch.muted && <Ionicons name="volume-mute-outline" size={15} color={colors.onSurfaceVariant} />}
         <BuzzCountBadge count={unreadCount(ch)} />
       </Pressable>
@@ -299,18 +331,38 @@ function WorkspaceMessages() {
             <Text style={{ color: colors.onSurfaceVariant }}>{error} · 点击切换服务器</Text>
           </Pressable>
         )}
-        {visible.some(ch => ch.pinned) && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'space-around' }}>
-          {visible.filter(ch => ch.pinned).map(ch => {
-            const { label, person } = conversationLabel(ch);
-            return <Pressable key={ch.id} accessibilityRole="button" accessibilityLabel={'置顶会话，' + label}
-              onPress={() => router.push({ pathname: '/channel/[id]', params: { id: ch.id } })}
-              onLongPress={() => router.push({ pathname: '/channel/details/[id]', params: { id: ch.id } })}
-              style={{ width: '31%', alignItems: 'center', gap: 6, paddingVertical: 8 }}>
-              <BuzzAvatar size={46} name={label} uri={person?.avatarUrl} isAgent={person?.role === 'agent'} />
-              <Text numberOfLines={2} style={{ fontSize: 12, color: colors.onSurfaceVariant, textAlign: 'center' }}>{label}</Text>
-            </Pressable>;
-          })}
-        </View>}
+        {visible.some(ch => ch.pinned) && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.pinnedStrip}
+          >
+            {visible.filter(ch => ch.pinned).map(ch => {
+              const { label, person } = conversationLabel(ch);
+              return (
+                <Pressable
+                  key={ch.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={'置顶会话，' + label}
+                  onPress={() => router.push({ pathname: '/channel/[id]', params: { id: ch.id } })}
+                  onLongPress={() => router.push({ pathname: '/channel/details/[id]', params: { id: ch.id } })}
+                  style={({ pressed }) => [
+                    styles.pinnedCard,
+                    {
+                      backgroundColor: pressed ? colors.surfaceContainer : colors.surfaceContainerLow,
+                      borderColor: colors.outlineVariant,
+                    },
+                  ]}
+                >
+                  <BuzzAvatar size={44} name={label} uri={person?.avatarUrl} isAgent={person?.role === 'agent'} />
+                  <Text numberOfLines={1} style={[buzzTypography.caption, { color: colors.onSurface, textAlign: 'center' }]}>
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
         {visible.some((ch) => ch.starred) && (
           <HomeSection
             scope={displayKey}
@@ -511,20 +563,54 @@ function WorkspaceMessages() {
 }
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  sections: { paddingHorizontal: 16, paddingTop: 5, paddingBottom: 110 },
-  section: { marginBottom: 12 },
+  sections: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 116 },
+  section: { marginBottom: 18 },
   sectionHeader: {
-    minHeight: 42,
+    minHeight: 34,
     alignSelf: 'stretch',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
+    paddingHorizontal: 10,
+    marginBottom: 2,
   },
-  sectionTitle: { fontSize: 16, fontWeight: '600' },
-  emptyLabel: { fontSize: 14, paddingVertical: 6 },
-  channel: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 2 },
-  hash: { width: 21, fontSize: 21, textAlign: 'center' },
-  channelText: { fontSize: 16, flex: 1 },
+  emptyLabel: { fontSize: 14, paddingVertical: 8, paddingHorizontal: 10 },
+  channel: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 10,
+    borderRadius: buzzRadii.md,
+  },
+  channelIconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: buzzRadii.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hash: { fontSize: 16, fontWeight: '700', textAlign: 'center' },
+  channelText: { flex: 1 },
+  mentionPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: buzzRadii.pill,
+  },
+  pinnedStrip: {
+    paddingHorizontal: 6,
+    paddingBottom: 14,
+    gap: 10,
+  },
+  pinnedCard: {
+    width: 82,
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderRadius: buzzRadii.card,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   notice: {
     position: 'absolute',
     alignSelf: 'center',

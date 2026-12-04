@@ -2,7 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useColorScheme } from 'react-native';
 import {
-  buzzAccentChoices,
+  DEFAULT_BUZZ_ACCENT_ID,
   getBuzzAccent,
   getBuzzColors,
   type BuzzColorScheme,
@@ -29,7 +29,7 @@ const BuzzThemeContext = createContext<BuzzThemeContextValue | null>(null);
 export function BuzzThemeProvider({ children }: { children: React.ReactNode }) {
   const systemScheme = useColorScheme();
   const [preference, setPreferenceState] = useState<ThemePreference>('system');
-  const [accentId, setAccentIdState] = useState<string>(buzzAccentChoices[0].id);
+  const [accentId, setAccentIdState] = useState<string>(DEFAULT_BUZZ_ACCENT_ID);
 
   useEffect(() => {
     void Promise.all([

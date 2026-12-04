@@ -526,6 +526,8 @@ export function BuzzMessageBubble({
                     {
                       backgroundColor: bubbleBg,
                       borderRadius: buzzRadii.card,
+                      borderWidth: isOwn ? 0 : StyleSheet.hairlineWidth,
+                      borderColor: isOwn ? 'transparent' : colors.outlineVariant,
                       opacity: pressed ? 0.88 : 1,
                     },
                   ]}

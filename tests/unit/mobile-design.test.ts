@@ -9,8 +9,8 @@ test('an unknown saved accent falls back to the neutral palette and explicit col
   expect(getBuzzAccent('neutral', 'light').fill).toBe('#262626');
 });
 
-test('message metrics match the Buzz mobile reference', () => {
-  expect(buzzTypography.message).toMatchObject({fontSize: 17, lineHeight: 23, letterSpacing: -0.45});
-  expect(buzzTypography.timestamp).toEqual({fontSize: 13.1, lineHeight: 17});
-  expect(buzzMessageLayout).toEqual({avatar: 36, avatarGap: 12, insetX: 14, insetY: 10, widthFraction: 2 / 3});
+test('message metrics match the Impeccable mobile typography and layout tokens', () => {
+  expect(buzzTypography.message).toMatchObject({ fontSize: 16, lineHeight: 23, letterSpacing: 0 });
+  expect(buzzTypography.timestamp).toEqual({ fontSize: 12.5, lineHeight: 16, fontVariant: ['tabular-nums'] });
+  expect(buzzMessageLayout).toEqual({ avatar: 36, avatarGap: 12, insetX: 14, insetY: 10, widthFraction: 2 / 3 });
 });

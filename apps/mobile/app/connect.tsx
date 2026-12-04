@@ -67,6 +67,7 @@ export default function ConnectScreen() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [focusedField, setFocusedField] = useState<'email' | 'otp' | 'name' | 'password' | null>(null);
 
   const goBack = useCallback(() => {
     if (busy) return true;
@@ -267,21 +268,23 @@ export default function ConnectScreen() {
           contentContainerStyle={{ paddingBottom: 16 }}
         >
           <View style={styles.hero}>
-            <BubaiLogo size={64} />
+            <View style={[styles.brandBadge, { backgroundColor: colors.primaryContainer, borderColor: colors.outline }]}>
+              <BubaiLogo size={44} />
+            </View>
             <Text
               style={[buzzTypography.largeTitle, { color: colors.onSurface }]}
             >
-              {step === 'signup' ? '注册账号' : '登录 Bubai'}
+              {step === 'signup' ? '创建 Bubai 账号' : '登录 Bubai'}
             </Text>
             <Text
               style={[
-                buzzTypography.bodySmall,
-                { color: colors.onSurfaceVariant, textAlign: 'center' },
+                buzzTypography.body,
+                { color: colors.onSurfaceVariant },
               ]}
             >
               {step === 'otp'
                 ? `已发送 6 位验证码至 ${email}`
-                : '登录你的账号以同步社区与消息。'}
+                : '登录你的账号以同步社区、频道与智能体协作。'}
             </Text>
           </View>
 
@@ -289,16 +292,18 @@ export default function ConnectScreen() {
             <View style={styles.form}>
               <Text
                 style={[
-                  buzzTypography.caption,
+                  buzzTypography.sectionLabel,
                   { color: colors.onSurfaceVariant },
                 ]}
               >
-                邮箱
+                邮箱地址
               </Text>
               <TextInput
                 testID="auth-email"
                 value={email}
                 onChangeText={setEmail}
+                onFocus={() => setFocusedField('email')}
+                onBlur={() => setFocusedField(f => (f === 'email' ? null : f))}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="email-address"
@@ -308,8 +313,9 @@ export default function ConnectScreen() {
                   styles.input,
                   buzzTypography.body,
                   {
-                    backgroundColor: colors.surfaceContainerLow,
-                    borderColor: error ? colors.error : colors.outline,
+                    backgroundColor: colors.surfaceContainerLowest,
+                    borderColor: error ? colors.error : focusedField === 'email' ? colors.primary : colors.outline,
+                    borderWidth: focusedField === 'email' || error ? 1.5 : 1,
                     color: colors.onSurface,
                   },
                 ]}
@@ -607,23 +613,32 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   hero: {
-    alignItems: 'center',
-    gap: buzzGrid.twelve,
-    marginTop: buzzGrid.md,
+    alignItems: 'flex-start',
+    gap: 10,
+    marginTop: buzzGrid.sm,
     marginBottom: buzzGrid.md,
   },
+  brandBadge: {
+    width: 60,
+    height: 60,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+  },
   form: {
-    gap: buzzGrid.twelve,
+    gap: 12,
   },
   input: {
-    height: 48,
+    height: 50,
     borderRadius: buzzRadii.md,
     borderWidth: 1,
     paddingHorizontal: 14,
   },
   primaryBtn: {
-    height: 50,
-    borderRadius: buzzRadii.pill,
+    height: 52,
+    borderRadius: buzzRadii.md,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: buzzGrid.xxs,

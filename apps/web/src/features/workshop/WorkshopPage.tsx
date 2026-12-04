@@ -5,10 +5,9 @@ import {
   PlusIcon,
   SparklesIcon,
 } from '../../design-system/icons';
-import { Badge } from '../../design-system/ui/Badge';
 import { Button } from '../../design-system/ui/Button';
 import { EmptyState } from '../../design-system/ui/EmptyState';
-import { PanelHeader } from '../../design-system/ui/PanelHeader';
+import { IconButton } from '../../design-system/ui/IconButton';
 import type { Participant } from '../messages/types';
 import { ImportWorkshopDialog } from './ImportWorkshopDialog';
 import {
@@ -189,90 +188,79 @@ export function WorkshopPage({
   return (
     <div className={styles.shell}>
       <main className={styles.page} data-workshop-page="true">
-        <PanelHeader
-          title={
-            <span className={styles.headerTitle}>
-              <span>Workshop</span>
-              <Badge tone="neutral">Beta</Badge>
-            </span>
-          }
-          actions={
-            <div className={styles.headerActions}>
-              <Button size="sm" onClick={() => setImportOpen(true)}>
-                <PlusIcon size={14} />
-                Import JSON
-              </Button>
-            </div>
-          }
-        />
-
-        <div className={styles.commandBar}>
-          <div className={styles.commandLeft}>
-            <div className={styles.segmented} role="tablist" aria-label="Workshop sections">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'discover'}
-                className={styles.segmentBtn}
-                data-active={tab === 'discover' ? 'true' : undefined}
-                onClick={() => setTab('discover')}
-              >
-                <span>Discover</span>
-                <span className={styles.segmentCount}>{catalog.length}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'installed'}
-                className={styles.segmentBtn}
-                data-active={tab === 'installed' ? 'true' : undefined}
-                onClick={() => setTab('installed')}
-              >
-                <span>Installed</span>
-                <span className={styles.segmentCount}>{installations.length}</span>
-              </button>
-            </div>
-
-            <div className={styles.segmented} role="group" aria-label="Filter by plugin type">
-              {(
-                [
-                  ['all', 'All'],
-                  ['bot-template', 'CLI Templates'],
-                  ['remote-bot', 'Remote & Bridges'],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={styles.segmentBtn}
-                  data-active={kindFilter === value ? 'true' : undefined}
-                  onClick={() => setKindFilter(value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className={styles.commandRight}>
-            <label className={styles.searchWrap}>
-              <span className={styles.searchIcon} aria-hidden="true">
-                <MagnifyingGlassIcon size={14} />
-              </span>
-              <input
-                type="search"
-                className={styles.searchInput}
-                aria-label="Search Workshop plugins"
-                placeholder="Search templates & bridges…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-          </div>
-        </div>
-
         <div className={styles.content}>
           <div className={styles.canvas}>
+            <div className={styles.commandBar}>
+              <div className={styles.commandLeft}>
+                <div className={styles.segmented} role="tablist" aria-label="Workshop sections">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === 'discover'}
+                    className={styles.segmentBtn}
+                    data-active={tab === 'discover' ? 'true' : undefined}
+                    onClick={() => setTab('discover')}
+                  >
+                    <span>Discover</span>
+                    <span className={styles.segmentCount}>{catalog.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === 'installed'}
+                    className={styles.segmentBtn}
+                    data-active={tab === 'installed' ? 'true' : undefined}
+                    onClick={() => setTab('installed')}
+                  >
+                    <span>Installed</span>
+                    <span className={styles.segmentCount}>{installations.length}</span>
+                  </button>
+                </div>
+
+                <div className={styles.segmented} role="group" aria-label="Filter by plugin type">
+                  {(
+                    [
+                      ['all', 'All'],
+                      ['bot-template', 'CLI Templates'],
+                      ['remote-bot', 'Remote & Bridges'],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={styles.segmentBtn}
+                      data-active={kindFilter === value ? 'true' : undefined}
+                      onClick={() => setKindFilter(value)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className={styles.commandRight}>
+                <label className={styles.searchWrap}>
+                  <span className={styles.searchIcon} aria-hidden="true">
+                    <MagnifyingGlassIcon size={14} />
+                  </span>
+                  <input
+                    type="search"
+                    className={styles.searchInput}
+                    aria-label="Search Workshop plugins"
+                    placeholder="Search templates & bridges…"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </label>
+                <IconButton
+                  aria-label="Import JSON"
+                  title="Import workshop.json"
+                  icon={<PlusIcon size={15} />}
+                  onClick={() => setImportOpen(true)}
+                />
+              </div>
+            </div>
+
             {error && (
               <div className={styles.statusBanner} data-tone="error">
                 {error}

@@ -58,6 +58,15 @@
   color: var(--text-sidebar-selected);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
+.topNavBeta {
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  color: var(--text-subtle);
+  background: color-mix(in srgb, var(--text-standard) 7%, transparent);
+}
 .titleBarActions {
   display: flex;
   align-items: center;

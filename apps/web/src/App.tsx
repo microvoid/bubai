@@ -3454,7 +3454,7 @@ function Workspace() {
             <button type="button" role="tab" data-app="agents" aria-label="Agents" title="Agents" aria-selected={page === 'agents'} tabIndex={page === 'agents' ? 0 : -1}
               onClick={() => openPage('agents')}><RobotIcon size={15} /><span>Agents</span></button>
             <button type="button" role="tab" data-app="workshop" aria-label="Workshop (Beta)" title="Workshop (Beta)" aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
-              onClick={() => openPage('workshop')}><SparklesIcon size={15} /><span>Workshop</span></button>
+              onClick={() => openPage('workshop')}><SparklesIcon size={15} /><span>Workshop</span><span className={workspaceStyles.topNavBeta}>Beta</span></button>
           </div>
         </nav>
         <div className={workspaceStyles.titleBarActions}>

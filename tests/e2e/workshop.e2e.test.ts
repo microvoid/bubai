@@ -368,7 +368,9 @@ describe('Web Workshop E2E', () => {
 
     // 5. Open Import JSON dialog
     await page.eval(`(() => {
-      const importBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('Import JSON'));
+      const importBtn =
+        document.querySelector('button[aria-label="Import JSON"]') ||
+        Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('Import JSON'));
       importBtn?.click();
     })()`);
     await until('import json dialog visible', async () => {

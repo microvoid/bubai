@@ -25,6 +25,7 @@ import { ChannelCanvasEditor } from './ChannelCanvasEditor';
 import { ChannelSchedulesSheet } from './ChannelSchedulesSheet';
 import { BuzzAvatar } from './BuzzAvatar';
 import { ConversationBack } from './ConversationHeader';
+import { NavigationGlass } from './NavigationGlass';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 type Panel = 'edit' | 'dmAdd' | 'members' | 'add' | 'groups' | 'replies' | 'pins' | 'schedules' | 'person';
@@ -152,7 +153,7 @@ export function ChannelSettings({
   openAgent,
 }: ChannelSettingsProps) {
   const { client, currentUserId: userId, participants, sidebarGroups, refreshBootstrap, removeChannel, subscribeWsEvents } = useBubai();
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
   const copy = useCopyFeedback();
   const toast = useToast();
   const insets = useSafeAreaInsets();
@@ -577,14 +578,19 @@ export function ChannelSettings({
               <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
                 {panelTitles[panel]}
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="关闭"
-                onPress={closePanel}
-                style={[styles.close, { backgroundColor: colors.surfaceContainerHigh }]}
-              >
-                <Ionicons name="close" size={22} color={colors.onSurface} />
-              </Pressable>
+              <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerHigh}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="关闭"
+                  onPress={closePanel}
+                  style={({ pressed }) => [
+                    styles.close,
+                    Platform.OS !== 'ios' && pressed && { opacity: 0.65 },
+                  ]}
+                >
+                  <Ionicons name="close" size={22} color={colors.onSurface} />
+                </Pressable>
+              </NavigationGlass>
             </View>
             <ScrollView
               key={panel}

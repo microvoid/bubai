@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -17,6 +18,7 @@ import { groupDmLabel, type Channel, type Participant } from '@buzz-botmux/chat-
 import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { BuzzCountBadge } from '@/components/BuzzComponents';
 import { BuzzPageModal } from '@/components/BuzzPageModal';
+import { NavigationGlass } from '@/components/NavigationGlass';
 import { useToast } from '@/components/CopyFeedback';
 import { WorkspaceDock, WorkspaceHeader, type MessagesFilter } from '@/components/WorkspaceControls';
 import { channelDurations, CreationChoice } from '@/components/CreationChoice';
@@ -49,7 +51,7 @@ function WorkspaceMessages() {
   }, []);
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
   const toast = useToast();
   const {
     client,
@@ -309,42 +311,45 @@ function WorkspaceMessages() {
               const selected = cat.id === activeCategory?.id;
               const catUnread = !selected && cat.items.some((ch) => visibleUnread(ch));
               return (
-                <Pressable
+                <NavigationGlass
                   key={cat.id}
-                  accessibilityRole="tab"
-                  accessibilityLabel={cat.label}
-                  accessibilityState={{ selected }}
-                  testID={'section-' + cat.id}
-                  onPress={() => setSelectedCategoryId(cat.id)}
-                  style={({ pressed }) => [
-                    styles.categoryPill,
-                    {
-                      backgroundColor: selected
-                        ? colors.primary
-                        : pressed
-                          ? colors.surfaceContainerLow
-                          : colors.surfaceContainerLowest,
-                      borderColor: selected ? colors.primary : colors.outlineVariant,
-                    },
-                  ]}
+                  appearance={mode}
+                  fallbackColor={selected ? colors.primary : colors.surfaceContainerLowest}
                 >
-                  <Text
-                    style={[
-                      buzzTypography.caption,
-                      {
-                        color: selected ? colors.onPrimary : colors.onSurface,
-                        fontWeight: selected ? '600' : '500',
+                  <Pressable
+                    accessibilityRole="tab"
+                    accessibilityLabel={cat.label}
+                    accessibilityState={{ selected }}
+                    testID={'section-' + cat.id}
+                    onPress={() => setSelectedCategoryId(cat.id)}
+                    style={({ pressed }) => [
+                      styles.categoryPill,
+                      selected && { backgroundColor: colors.primary },
+                      Platform.OS !== 'ios' && {
+                        borderWidth: StyleSheet.hairlineWidth,
+                        borderColor: selected ? colors.primary : colors.outlineVariant,
+                        opacity: pressed ? 0.72 : 1,
                       },
                     ]}
                   >
-                    {cat.label}
-                  </Text>
-                  {catUnread && (
-                    <View
-                      style={[styles.categoryUnreadDot, { backgroundColor: colors.primary }]}
-                    />
-                  )}
-                </Pressable>
+                    <Text
+                      style={[
+                        buzzTypography.caption,
+                        {
+                          color: selected ? colors.onPrimary : colors.onSurface,
+                          fontWeight: selected ? '600' : '500',
+                        },
+                      ]}
+                    >
+                      {cat.label}
+                    </Text>
+                    {catUnread && (
+                      <View
+                        style={[styles.categoryUnreadDot, { backgroundColor: colors.primary }]}
+                      />
+                    )}
+                  </Pressable>
+                </NavigationGlass>
               );
             })}
           </ScrollView>
@@ -572,6 +577,7 @@ const styles = StyleSheet.create({
   },
   categoryStrip: {
     paddingHorizontal: 18,
+    paddingVertical: 4,
     gap: 8,
     alignItems: 'center',
   },
@@ -579,7 +585,6 @@ const styles = StyleSheet.create({
     minHeight: 34,
     paddingHorizontal: 14,
     borderRadius: buzzRadii.pill,
-    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

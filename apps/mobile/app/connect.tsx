@@ -26,6 +26,7 @@ import { DEFAULT_SERVER_URL, useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
 import { BubaiLogo } from '@/components/BubaiLogo';
+import { NavigationGlass } from '@/components/NavigationGlass';
 import { CommunityWelcome } from '@/components/CommunityWelcome';
 import { readCommunityLink } from '@/services/communityLink';
 
@@ -36,7 +37,7 @@ export default function ConnectScreen() {
   const router = useRouter();
   const { resume } = useLocalSearchParams<{ resume?: string }>();
   const insets = useSafeAreaInsets();
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
   const {
     serverUrl,
     authRequired,
@@ -234,33 +235,37 @@ export default function ConnectScreen() {
       >
         <View style={styles.header}>
           {step !== 'email' ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="返回"
-              testID="change-server"
-              onPress={goBack}
-              style={[
-                styles.closeBtn,
-                { backgroundColor: colors.surfaceContainerLow },
-              ]}
-            >
-              <Ionicons name="arrow-back" size={20} color={colors.onSurface} />
-            </Pressable>
+            <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="返回"
+                testID="change-server"
+                onPress={goBack}
+                style={({ pressed }) => [
+                  styles.closeBtn,
+                  Platform.OS !== 'ios' && pressed && { opacity: 0.65 },
+                ]}
+              >
+                <Ionicons name="arrow-back" size={20} color={colors.onSurface} />
+              </Pressable>
+            </NavigationGlass>
           ) : (
             <View style={styles.closeBtn} />
           )}
           {/* Server URL / QR scan switch entry temporarily hidden on login screen. */}
           {router.canGoBack() && (
-            <Pressable
-              accessibilityLabel="关闭"
-              onPress={() => router.back()}
-              style={[
-                styles.closeBtn,
-                { backgroundColor: colors.surfaceContainerLow },
-              ]}
-            >
-              <Ionicons name="close" size={20} color={colors.onSurface} />
-            </Pressable>
+            <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
+              <Pressable
+                accessibilityLabel="关闭"
+                onPress={() => router.back()}
+                style={({ pressed }) => [
+                  styles.closeBtn,
+                  Platform.OS !== 'ios' && pressed && { opacity: 0.65 },
+                ]}
+              >
+                <Ionicons name="close" size={20} color={colors.onSurface} />
+              </Pressable>
+            </NavigationGlass>
           )}
         </View>
         <ScrollView

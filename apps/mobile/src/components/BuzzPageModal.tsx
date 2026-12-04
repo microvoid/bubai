@@ -13,6 +13,7 @@ import {
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import { ToastModalHost } from './CopyFeedback';
+import { NavigationGlass } from './NavigationGlass';
 
 export interface BuzzPageModalProps {
   visible: boolean;
@@ -45,17 +46,22 @@ export function BuzzPageModal({
   safeAreaEdges = ['top', 'bottom'],
   children,
 }: BuzzPageModalProps) {
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
 
   const closeButton = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="关闭"
-      onPress={onClose}
-      style={styles.barButton}
-    >
-      <Ionicons name="close" size={22} color={colors.onSurface} />
-    </Pressable>
+    <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerHigh}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="关闭"
+        onPress={onClose}
+        style={({ pressed }) => [
+          styles.closeButton,
+          Platform.OS !== 'ios' && pressed && { opacity: 0.65 },
+        ]}
+      >
+        <Ionicons name="close" size={20} color={colors.onSurface} />
+      </Pressable>
+    </NavigationGlass>
   );
 
   const header =
@@ -150,6 +156,13 @@ const styles = StyleSheet.create({
     minWidth: 44,
     minHeight: 44,
     paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },

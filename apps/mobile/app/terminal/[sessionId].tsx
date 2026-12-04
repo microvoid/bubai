@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { BuzzBadge } from '@/components/BuzzComponents';
 import { BuzzPageModal } from '@/components/BuzzPageModal';
+import { NavigationGlass } from '@/components/NavigationGlass';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
@@ -64,7 +65,7 @@ export default function TerminalScreen() {
 
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
   const { client, participants, sessions, refreshBootstrap } = useBubai();
 
   const [sessionId, setSessionId] = useState(initialSessionId);
@@ -182,9 +183,15 @@ export default function TerminalScreen() {
     <View style={[styles.root, { backgroundColor: colors.surface, paddingTop: insets.top }]}>
       {/* Semantic Top Header */}
       <View style={[styles.header, { borderBottomColor: colors.outline }]}>
-        <Pressable onPress={() => router.back()} style={styles.iconBtn} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.onSurface} />
-        </Pressable>
+        <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
+          <Pressable
+            onPress={() => router.back()}
+            style={({ pressed }) => [styles.iconBtn, Platform.OS !== 'ios' && pressed && { opacity: 0.65 }]}
+            hitSlop={8}
+          >
+            <Ionicons name="chevron-back" size={22} color={colors.onSurface} />
+          </Pressable>
+        </NavigationGlass>
 
         <View style={styles.identity}>
           {agent && (
@@ -208,38 +215,50 @@ export default function TerminalScreen() {
               </Text>
             </Pressable>
           )}
-          <Pressable
-            onPress={() => siblingSessions.length > 1 && setSwitcherOpen(true)}
-            style={[styles.sessionPill, { backgroundColor: colors.surfaceContainerLow }]}
-          >
-            <Text
-              style={[buzzTypography.micro, styles.sessionTitle, { color: colors.onSurface }]}
-              numberOfLines={1}
-              ellipsizeMode="tail"
+          <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
+            <Pressable
+              onPress={() => siblingSessions.length > 1 && setSwitcherOpen(true)}
+              style={({ pressed }) => [
+                styles.sessionPill,
+                Platform.OS !== 'ios' && pressed && { opacity: 0.65 },
+              ]}
             >
-              {activeSession?.title || sessionId.slice(0, 8)}
-            </Text>
-            {siblingSessions.length > 1 && (
-              <Ionicons name="chevron-down" size={12} color={colors.onSurfaceVariant} />
-            )}
-          </Pressable>
+              <Text
+                style={[buzzTypography.micro, styles.sessionTitle, { color: colors.onSurface }]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {activeSession?.title || sessionId.slice(0, 8)}
+              </Text>
+              {siblingSessions.length > 1 && (
+                <Ionicons name="chevron-down" size={12} color={colors.onSurfaceVariant} />
+              )}
+            </Pressable>
+          </NavigationGlass>
         </View>
 
         <View style={styles.actions}>
-          <Pressable onPress={() => void handleToggleHistory()} style={styles.iconBtn}>
-            <Ionicons
-              name={showHistory ? 'terminal-outline' : 'time-outline'}
-              size={20}
-              color={colors.onSurface}
-            />
-          </Pressable>
-          <Pressable
-            disabled={busyOp !== null}
-            onPress={() => void handleSessionOp('restart')}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="refresh-outline" size={20} color={colors.onSurface} />
-          </Pressable>
+          <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
+            <Pressable
+              onPress={() => void handleToggleHistory()}
+              style={({ pressed }) => [styles.iconBtn, Platform.OS !== 'ios' && pressed && { opacity: 0.65 }]}
+            >
+              <Ionicons
+                name={showHistory ? 'terminal-outline' : 'time-outline'}
+                size={20}
+                color={colors.onSurface}
+              />
+            </Pressable>
+          </NavigationGlass>
+          <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
+            <Pressable
+              disabled={busyOp !== null}
+              onPress={() => void handleSessionOp('restart')}
+              style={({ pressed }) => [styles.iconBtn, Platform.OS !== 'ios' && pressed && { opacity: 0.65 }]}
+            >
+              <Ionicons name="refresh-outline" size={20} color={colors.onSurface} />
+            </Pressable>
+          </NavigationGlass>
         </View>
       </View>
 

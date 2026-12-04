@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { BuzzBadge, BuzzSectionGroup } from '@/components/BuzzComponents';
 import { BuzzPageModal } from '@/components/BuzzPageModal';
+import { NavigationGlass } from '@/components/NavigationGlass';
 import { useToast } from '@/components/CopyFeedback';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -47,7 +48,7 @@ export default function AgentDetailScreen() {
 
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, accent } = useBuzzTheme();
+  const { colors, accent, mode } = useBuzzTheme();
   const toast = useToast();
   const { client, currentUserId, channels, refreshBootstrap } = useBubai();
 
@@ -268,16 +269,28 @@ export default function AgentDetailScreen() {
     >
       {/* Top Bar */}
       <View style={[styles.header, { borderBottomColor: colors.outline }]}>
-        <Pressable onPress={() => router.back()} style={styles.iconBtn} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.onSurface} />
-        </Pressable>
+        <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
+          <Pressable
+            onPress={() => router.back()}
+            style={({ pressed }) => [styles.iconBtn, Platform.OS !== 'ios' && pressed && { opacity: 0.65 }]}
+            hitSlop={8}
+          >
+            <Ionicons name="chevron-back" size={22} color={colors.onSurface} />
+          </Pressable>
+        </NavigationGlass>
         <Text style={[buzzTypography.titleSmall, { color: colors.onSurface, flex: 1 }]}>
           智能体资料
         </Text>
         {agent && (
-          <Pressable onPress={openEdit} style={styles.iconBtn} hitSlop={6}>
-            <Ionicons name="pencil-outline" size={20} color={colors.onSurface} />
-          </Pressable>
+          <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
+            <Pressable
+              onPress={openEdit}
+              style={({ pressed }) => [styles.iconBtn, Platform.OS !== 'ios' && pressed && { opacity: 0.65 }]}
+              hitSlop={6}
+            >
+              <Ionicons name="pencil-outline" size={19} color={colors.onSurface} />
+            </Pressable>
+          </NavigationGlass>
         )}
       </View>
 

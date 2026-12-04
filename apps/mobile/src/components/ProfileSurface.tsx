@@ -3,6 +3,7 @@ import { buzzTypography } from '@buzz-botmux/design-tokens';
 import { useRouter } from 'expo-router';
 import React, { type ReactNode } from 'react';
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +12,7 @@ import {
 } from 'react-native';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { BuzzBottomSheet, useSheetScrollOffset } from './BuzzBottomSheet';
+import { NavigationGlass } from './NavigationGlass';
 
 export function RoundClose({
   onPress,
@@ -21,24 +23,23 @@ export function RoundClose({
   background?: string;
   testID?: string;
 }) {
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel="关闭"
-      testID={testID}
-      hitSlop={5}
-      style={({ pressed }) => [
-        styles.round,
-        {
-          backgroundColor: background ?? colors.surfaceContainerHigh,
-          opacity: pressed ? 0.7 : 1,
-        },
-      ]}
-    >
-      <Ionicons name="close" color={colors.onSurface} size={22} />
-    </Pressable>
+    <NavigationGlass appearance={mode} fallbackColor={background ?? colors.surfaceContainerHigh}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel="关闭"
+        testID={testID}
+        hitSlop={5}
+        style={({ pressed }) => [
+          styles.round,
+          Platform.OS !== 'ios' && { opacity: pressed ? 0.7 : 1 },
+        ]}
+      >
+        <Ionicons name="close" color={colors.onSurface} size={22} />
+      </Pressable>
+    </NavigationGlass>
   );
 }
 

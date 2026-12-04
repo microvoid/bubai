@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
+import { NavigationGlass } from '@/components/NavigationGlass';
 import { useToast } from '@/components/CopyFeedback';
 import { searchDirectory } from '@/services/search-channels';
 import { useBubai } from '@/store/BubaiProvider';
@@ -45,7 +46,7 @@ export default function SearchScreen() {
 
 function WorkspaceSearch({ scope }: { scope: string }) {
   const router = useRouter();
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
   const {
     client,
     currentUserId,
@@ -268,19 +269,21 @@ function WorkspaceSearch({ scope }: { scope: string }) {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.header}>
-          <Pressable
-            style={[
-              styles.close,
-              { backgroundColor: colors.surfaceContainerHigh },
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="关闭搜索"
-            onPress={() =>
-              router.canGoBack() ? router.back() : router.replace('/')
-            }
-          >
-            <Ionicons name="close" size={20} color={colors.onSurface} />
-          </Pressable>
+          <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerHigh}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.close,
+                Platform.OS !== 'ios' && pressed && { opacity: 0.65 },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="关闭搜索"
+              onPress={() =>
+                router.canGoBack() ? router.back() : router.replace('/')
+              }
+            >
+              <Ionicons name="close" size={20} color={colors.onSurface} />
+            </Pressable>
+          </NavigationGlass>
           <View
             style={[
               styles.search,
@@ -327,37 +330,43 @@ function WorkspaceSearch({ scope }: { scope: string }) {
           </View>
         </View>
         <View style={styles.filters}>
-          {(Object.keys(filters) as Filter[]).map((key) => (
-            <Pressable
-              key={key}
-              testID={'search-filter-' + key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: key === filter }}
-              onPress={() => setFilter(key)}
-              style={({ pressed }) => [
-                styles.pill,
-                {
-                  backgroundColor:
-                    key === filter
-                      ? colors.primary
-                      : pressed
-                        ? colors.surfaceContainer
-                        : colors.surfaceContainerLowest,
-                  borderColor: key === filter ? colors.primary : colors.outlineVariant,
-                },
-              ]}
-            >
-              <Text
-                style={{
-                  color: key === filter ? colors.onPrimary : colors.onSurface,
-                  fontSize: 14,
-                  fontWeight: '500',
-                }}
+          {(Object.keys(filters) as Filter[]).map((key) => {
+            const active = key === filter;
+            return (
+              <NavigationGlass
+                key={key}
+                appearance={mode}
+                fallbackColor={active ? colors.primary : colors.surfaceContainerLowest}
+                style={styles.pillGlass}
               >
-                {filters[key]}
-              </Text>
-            </Pressable>
-          ))}
+                <Pressable
+                  testID={'search-filter-' + key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setFilter(key)}
+                  style={({ pressed }) => [
+                    styles.pill,
+                    active && { backgroundColor: colors.primary },
+                    Platform.OS !== 'ios' && {
+                      borderWidth: StyleSheet.hairlineWidth,
+                      borderColor: active ? colors.primary : colors.outlineVariant,
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color: active ? colors.onPrimary : colors.onSurface,
+                      fontSize: 14,
+                      fontWeight: '500',
+                    }}
+                  >
+                    {filters[key]}
+                  </Text>
+                </Pressable>
+              </NavigationGlass>
+            );
+          })}
         </View>
         <SectionList
           sections={sections}
@@ -566,13 +575,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
   },
-  pill: {
+  pillGlass: {
     flex: 1,
+  },
+  pill: {
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 34,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   results: { paddingHorizontal: 18, paddingBottom: 24 },
   sectionTitle: {

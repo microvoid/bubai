@@ -4,6 +4,7 @@ import {
   Animated,
   Image,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -21,6 +22,7 @@ import {
 } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BUZZ_EASING, BUZZ_MOTION, shouldDismissSheet, useReduceMotion } from '../theme/motion';
+import { NavigationGlass } from './NavigationGlass';
 
 interface BuzzImageLightboxProps {
   /** Single image convenience prop (kept for backward compatibility). */
@@ -248,14 +250,19 @@ export function BuzzImageLightbox({
             </Animated.View>
           )}
           <Animated.View style={[styles.closeWrap, { top: insets.top + 12, opacity: progress }]}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="关闭"
-              onPress={() => animateOut(true)}
-              style={({ pressed }) => [styles.closeBtn, { opacity: pressed ? 0.65 : 1 }]}
-            >
-              <Ionicons name="close" size={22} color="#fff" />
-            </Pressable>
+            <NavigationGlass appearance="dark" fallbackColor="rgba(255,255,255,0.18)">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="关闭"
+                onPress={() => animateOut(true)}
+                style={({ pressed }) => [
+                  styles.closeBtn,
+                  Platform.OS !== 'ios' && { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <Ionicons name="close" size={22} color="#fff" />
+              </Pressable>
+            </NavigationGlass>
           </Animated.View>
           <GestureDetector gesture={dismissPan}>
             <Animated.View
@@ -332,10 +339,9 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },

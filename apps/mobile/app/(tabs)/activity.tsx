@@ -9,10 +9,11 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, useRouter } from 'expo-router';
 import React, { useRef, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzBadge, BuzzSectionGroup } from '@/components/BuzzComponents';
 import { BuzzBottomSheet } from '@/components/BuzzBottomSheet';
+import { NavigationGlass } from '@/components/NavigationGlass';
 import { useToast } from '@/components/CopyFeedback';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -34,7 +35,7 @@ const senders = { all: '任何人', human: '人员', agent: '智能体' } as con
 
 export default function ActivityScreen() {
   const router = useRouter();
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
   const { asks, sessions, answerAsk, refreshBootstrap, participants, channels, client, serverUrl, currentUserId, activeOrgId } = useBubai();
   const [filter, setFilter] = useState<keyof typeof kinds>('all');
   const [sender, setSender] = useState<keyof typeof senders>('all');
@@ -106,17 +107,22 @@ export default function ActivityScreen() {
     <SafeAreaView style={[styles.root, { backgroundColor: colors.surface }]}>
       <Stack.Screen options={{ headerShown: false }} />
       <View
-        style={[styles.topBar, { justifyContent: 'flex-start', gap: 8, minHeight: 48, paddingBottom: 0 }]}
+        style={[styles.topBar, { justifyContent: 'flex-start', gap: 10, minHeight: 52, paddingBottom: 0 }]}
       >
-        <Pressable
-          testID="workspace-back"
-          accessibilityRole="button"
-          accessibilityLabel="关闭动态"
-          style={styles.close}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-        >
-          <Ionicons name="close" size={22} color={colors.onSurface} />
-        </Pressable>
+        <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerHigh}>
+          <Pressable
+            testID="workspace-back"
+            accessibilityRole="button"
+            accessibilityLabel="关闭动态"
+            style={({ pressed }) => [
+              styles.close,
+              Platform.OS !== 'ios' && pressed && { opacity: 0.65 },
+            ]}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+          >
+            <Ionicons name="close" size={22} color={colors.onSurface} />
+          </Pressable>
+        </NavigationGlass>
         <Text accessibilityRole="header" style={{ color: colors.onSurface, fontSize: 22, fontWeight: '600' }}>
           动态
         </Text>
@@ -126,45 +132,48 @@ export default function ActivityScreen() {
           const value = key === 'kind' ? kinds[filter] : key === 'sender' ? senders[sender] : '未读';
           const active = key === 'kind' ? filter !== 'all' : key === 'sender' ? sender !== 'all' : unread;
           return (
-            <Pressable
+            <NavigationGlass
               key={key}
-              testID={'activity-filter-' + key}
-              accessibilityRole="button"
-              accessibilityLabel={value}
-              accessibilityState={{ selected: active }}
-              onPress={(event) => {
-                if (key === 'unread') {
-                  setUnread((v) => !v);
-                  return;
-                }
-                event.currentTarget.measureInWindow((left, top, _width, height) => {
-                  setAnchor({ left, top: top + height });
-                  setMenu(key);
-                });
-              }}
-              style={({ pressed }) => [
-                styles.filter,
-                {
-                  backgroundColor: active
-                    ? colors.primary
-                    : pressed
-                      ? colors.surfaceContainer
-                      : colors.surfaceContainerLowest,
-                  borderColor: active ? colors.primary : colors.outlineVariant,
-                },
-              ]}
+              appearance={mode}
+              fallbackColor={active ? colors.primary : colors.surfaceContainerLowest}
             >
-              <Text style={[buzzTypography.filter, { color: active ? colors.onPrimary : colors.onSurface }]}>
-                {value}
-              </Text>
-              {key !== 'unread' && (
-                <Ionicons
-                  name="chevron-down"
-                  size={12}
-                  color={active ? colors.onPrimary : colors.onSurface}
-                />
-              )}
-            </Pressable>
+              <Pressable
+                testID={'activity-filter-' + key}
+                accessibilityRole="button"
+                accessibilityLabel={value}
+                accessibilityState={{ selected: active }}
+                onPress={(event) => {
+                  if (key === 'unread') {
+                    setUnread((v) => !v);
+                    return;
+                  }
+                  event.currentTarget.measureInWindow((left, top, _width, height) => {
+                    setAnchor({ left, top: top + height });
+                    setMenu(key);
+                  });
+                }}
+                style={({ pressed }) => [
+                  styles.filter,
+                  active && { backgroundColor: colors.primary },
+                  Platform.OS !== 'ios' && {
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderColor: active ? colors.primary : colors.outlineVariant,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Text style={[buzzTypography.filter, { color: active ? colors.onPrimary : colors.onSurface }]}>
+                  {value}
+                </Text>
+                {key !== 'unread' && (
+                  <Ionicons
+                    name="chevron-down"
+                    size={12}
+                    color={active ? colors.onPrimary : colors.onSurface}
+                  />
+                )}
+              </Pressable>
+            </NavigationGlass>
           );
         })}
       </View>
@@ -425,13 +434,12 @@ const styles = StyleSheet.create({
     paddingBottom: buzzGrid.md,
     gap: 4,
   },
-  close: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
+  close: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   filters: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
   filter: {
     minHeight: 36,
     paddingHorizontal: 14,
     borderRadius: buzzRadii.pill,
-    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,

@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { buzzTypography } from '@buzz-botmux/design-tokens';
 import type { Participant } from '@buzz-botmux/chat-client';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import { BuzzAvatar } from './BuzzAvatar';
+import { NavigationGlass } from './NavigationGlass';
 
 export function ConversationBack({
   onPress,
@@ -14,24 +15,26 @@ export function ConversationBack({
   label?: string;
   surface?: string;
 }) {
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={4}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.back,
-        {
-          backgroundColor: surface ?? colors.surfaceContainerLow,
-          borderColor: colors.outlineVariant,
-          opacity: pressed ? 0.72 : 1,
-        },
-      ]}
-    >
-      <Ionicons name="chevron-back" size={22} color={colors.onSurface} />
-    </Pressable>
+    <NavigationGlass appearance={mode} fallbackColor={surface ?? colors.surfaceContainerLow}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        hitSlop={4}
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.back,
+          Platform.OS !== 'ios' && {
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: colors.outlineVariant,
+            opacity: pressed ? 0.72 : 1,
+          },
+        ]}
+      >
+        <Ionicons name="chevron-back" size={22} color={colors.onSurface} />
+      </Pressable>
+    </NavigationGlass>
   );
 }
 
@@ -50,57 +53,64 @@ export function ConversationHeader({
   onDetails?: () => void;
   subtitle?: string;
 }) {
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
   return (
     <View style={[styles.header, { borderBottomColor: colors.outlineVariant }]}>
       <ConversationBack onPress={onBack} />
       {onDetails ? (
-        <Pressable
-          testID="conversation-details"
-          accessibilityRole="button"
-          accessibilityLabel="频道设置与成员"
-          accessibilityHint={title}
-          onPress={onDetails}
-          style={({ pressed }) => [
-            styles.pill,
-            {
-              backgroundColor: pressed ? colors.surfaceContainer : colors.surfaceContainerLow,
-              borderColor: colors.outlineVariant,
-            },
-          ]}
+        <NavigationGlass
+          appearance={mode}
+          fallbackColor={colors.surfaceContainerLow}
+          style={styles.pillGlass}
         >
-          {peer ? (
-            <BuzzAvatar
-              name={peer.name}
-              uri={peer.avatarUrl}
-              size={30}
-              isAgent={peer.role === 'agent'}
-            />
-          ) : (
-            <View
-              style={[
-                styles.symbol,
-                { backgroundColor: colors.primaryContainer },
-              ]}
-            >
-              {groupDm ? <Ionicons name="people" size={17} color={colors.primary} /> : <Text
-                style={[buzzTypography.author, { color: colors.primary }]}
-              >
-                #
-              </Text>}
-            </View>
-          )}
-          <Text
-            numberOfLines={1}
-            style={[
-              buzzTypography.titleSmall,
-              styles.pillTitle,
-              { color: colors.onSurface },
+          <Pressable
+            testID="conversation-details"
+            accessibilityRole="button"
+            accessibilityLabel="频道设置与成员"
+            accessibilityHint={title}
+            onPress={onDetails}
+            style={({ pressed }) => [
+              styles.pill,
+              Platform.OS !== 'ios' && {
+                backgroundColor: pressed ? colors.surfaceContainer : colors.surfaceContainerLow,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: colors.outlineVariant,
+              },
             ]}
           >
-            {title}
-          </Text>
-        </Pressable>
+            {peer ? (
+              <BuzzAvatar
+                name={peer.name}
+                uri={peer.avatarUrl}
+                size={30}
+                isAgent={peer.role === 'agent'}
+              />
+            ) : (
+              <View
+                style={[
+                  styles.symbol,
+                  { backgroundColor: colors.primaryContainer },
+                ]}
+              >
+                {groupDm ? <Ionicons name="people" size={17} color={colors.primary} /> : <Text
+                  style={[buzzTypography.author, { color: colors.primary }]}
+                >
+                  #
+                </Text>}
+              </View>
+            )}
+            <Text
+              numberOfLines={1}
+              style={[
+                buzzTypography.titleSmall,
+                styles.pillTitle,
+                { color: colors.onSurface },
+              ]}
+            >
+              {title}
+            </Text>
+          </Pressable>
+        </NavigationGlass>
       ) : (
         <View style={styles.threadTitle}>
           <Text style={[buzzTypography.title, { color: colors.onSurface }]}>
@@ -137,15 +147,16 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pill: {
+  pillGlass: {
     maxWidth: '82%',
+    flexShrink: 1,
+  },
+  pill: {
     minHeight: 42,
     borderRadius: 21,
-    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

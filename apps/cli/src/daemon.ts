@@ -13,7 +13,7 @@ import { type BotmuxBridgeOptions } from '@bubx/bot-adapters/runtimes/botmux';
 import { findStdinAliasPath, loadOrCreatePostSecret, verifyPostToken } from '@bubx/bot-adapters/runtimes/cli';
 import type { MessageAttachment } from '@buzz-botmux/chat-client';
 
-export type Status = { supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; legacyOwnerPid?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
+export type Status = { supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; supportsDrain?: boolean; draining?: boolean; restartScheduled?: boolean; activeTurns?: number; legacyOwnerPid?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
 
 export type DaemonScope = 'main' | 'companion';
 
@@ -131,6 +131,18 @@ export function daemonRequest(stop = false, scope: DaemonScope = 'main') {
   return sendDaemonCommand(stop ? 'stop' : 'status', scope, 3000);
 }
 
+export function drainDaemon(timeoutMs?: number, scope: DaemonScope = 'main') {
+  const payload = timeoutMs !== undefined ? JSON.stringify({ timeoutMs }) : '{}';
+  return sendDaemonCommand('drain ' + payload, scope, 5000);
+}
+
+export function restartDaemon(
+  payload: { entry: string; args: string[]; timeoutMs?: number },
+  scope: DaemonScope = 'main',
+) {
+  return sendDaemonCommand('restart ' + JSON.stringify(payload), scope, 5000);
+}
+
 export async function activateOnDaemon(ids: string[], scope: DaemonScope = 'main') {
   const response = await sendDaemonCommand('activate ' + JSON.stringify(ids), scope, activationTimeoutMs + 5000);
   if (!response?.supportsActivation) throw new Error('The bridge changed during activation. Retry the add command.');
@@ -154,11 +166,17 @@ export async function runDaemon(
   const postSecret = loadOrCreatePostSecret(options.stateDir);
   const postRateLimits = new Map<string, { count: number; windowStart: number }>();
   let bridge: Awaited<ReturnType<typeof startRuntime>> | undefined;
+  let draining = false;
+  let restartScheduled = false;
   function status(): Status {
     return {
       supportsActivation: true,
       supportsDirectPresets: true,
       supportsToolHydration: true,
+      supportsDrain: true,
+      ...(draining ? { draining: true } : {}),
+      ...(restartScheduled ? { restartScheduled: true } : {}),
+      activeTurns: bridge?.activeTurnCount() ?? 0,
       ...(legacyOwnerPid ? { legacyOwnerPid } : {}),
       state: bridge && bridge.agentIds.every(id => online.has(id)) ? 'online' : 'connecting',
       mode: bridge?.mode ?? mode,
@@ -351,8 +369,39 @@ export async function runDaemon(
         );
         return;
       }
+      if (command.startsWith('drain')) {
+        let timeoutMs: number | undefined;
+        const jsonPart = command.slice('drain'.length).trim();
+        if (jsonPart) {
+          try {
+            const parsed = JSON.parse(jsonPart) as { timeoutMs?: number };
+            if (typeof parsed.timeoutMs === 'number' && parsed.timeoutMs >= 0) timeoutMs = parsed.timeoutMs;
+          } catch { /* ignore */ }
+        }
+        draining = true;
+        client.end(JSON.stringify(status()));
+        void gracefulShutdown({ timeoutMs });
+        return;
+      }
+      if (command.startsWith('restart ')) {
+        let parsed: { entry?: string; args?: string[]; timeoutMs?: number } = {};
+        try {
+          parsed = JSON.parse(command.slice('restart '.length)) as typeof parsed;
+        } catch {
+          client.end(JSON.stringify({ error: 'Invalid restart payload' }));
+          return;
+        }
+        const entry = typeof parsed.entry === 'string' && parsed.entry ? parsed.entry : process.argv[1]!;
+        const args = Array.isArray(parsed.args) ? parsed.args.filter((a): a is string => typeof a === 'string') : [];
+        const timeoutMs = typeof parsed.timeoutMs === 'number' && parsed.timeoutMs >= 0 ? parsed.timeoutMs : undefined;
+        draining = true;
+        restartScheduled = true;
+        client.end(JSON.stringify(status()));
+        void gracefulShutdown({ timeoutMs, respawn: { entry, args } });
+        return;
+      }
       client.end(JSON.stringify(status()));
-      if (command === 'stop') shutdown();
+      if (command === 'stop') void shutdown();
     }
     client.setEncoding('utf8').on('data', read);
   });
@@ -360,14 +409,53 @@ export async function runDaemon(
   let configWatcher: fs.FSWatcher | undefined;
   let configReloadTimer: NodeJS.Timeout | undefined;
   let closing = false;
-  function shutdown() {
-    if (closing) return;
-    closing = true;
+  async function finalizeShutdown(respawn?: { entry: string; args: string[] }) {
     clearInterval(ownerWatch);
     clearTimeout(configReloadTimer);
     configWatcher?.close();
-    bridge?.stop();
-    server.close(() => { void waitForProcessGroups().then(() => process.exit(0)); });
+    await new Promise<void>((resolve) => {
+      try {
+        server.close(() => resolve());
+      } catch {
+        resolve();
+      }
+    });
+    await clearStaleSocket(scope).catch(() => {});
+    await waitForProcessGroups();
+    if (respawn) {
+      const dir = path.dirname(getConfigPath());
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const log = path.join(dir, scope === 'companion' ? 'bridge-companion.log' : 'bridge.log');
+      const fd = fs.openSync(log, 'a', 0o600);
+      try {
+        const nextChild = spawn(process.execPath, [respawn.entry, '_bridge-daemon', ...respawn.args], {
+          detached: true,
+          stdio: ['ignore', fd, fd],
+        });
+        nextChild.unref();
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+    process.exit(0);
+  }
+  async function shutdown() {
+    if (closing) return;
+    closing = true;
+    await bridge?.stopAndReportInterrupted().catch(() => bridge?.stop());
+    await finalizeShutdown();
+  }
+  async function gracefulShutdown(opts: { timeoutMs?: number; respawn?: { entry: string; args: string[] } }) {
+    if (closing) return;
+    closing = true;
+    draining = true;
+    try {
+      await bridge?.drain(opts.timeoutMs ?? 300_000);
+    } catch {
+      /* proceed to stop remaining */
+    }
+    await bridge?.stopAndReportInterrupted('本地 bub 排空超时已重启，本次回复已中断').catch(() => bridge?.stop());
+    await finalizeShutdown(opts.respawn);
   }
   const socket = socketPath(scope);
   await clearStaleSocket(scope);
@@ -375,8 +463,8 @@ export async function runDaemon(
     server.once('error', reject);
     server.listen(socket, resolve);
   });
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', () => { void shutdown(); });
+  process.once('SIGINT', () => { void shutdown(); });
   try {
     if (scope === 'companion') {
       const isOwnerRunning = async () => (await daemonRequest())?.pid === legacyOwnerPid;

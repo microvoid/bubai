@@ -14,7 +14,11 @@ export async function startRuntime(
   selectedAgents?: string[],
 ) {
   const localOptions = { ...options, limiter: new TurnLimiter(concurrency ?? 3) };
-  type Instance = Awaited<ReturnType<typeof startBotmuxBridge>>;
+  type Instance = Awaited<ReturnType<typeof startBotmuxBridge>> & {
+    activeTurnCount?: () => number;
+    drain?: (timeoutMs?: number) => Promise<{ drained: boolean; remaining: number }>;
+    stopAndReportInterrupted?: (reason?: string) => Promise<void>;
+  };
   const instances: Instance[] = [];
   const localAgents = new Map<string, { id: string; kind: 'direct' | 'pi' | 'botmux' }>();
   const directBridges = new Map<string, Awaited<ReturnType<typeof startDirectBridge>>>();
@@ -143,6 +147,29 @@ export async function startRuntime(
         const pending = activation.then(() => activate(ids));
         activation = pending.catch(() => {});
         return pending;
+      },
+      activeTurnCount() {
+        return instances.reduce((sum, inst) => sum + (inst.activeTurnCount?.() ?? 0), 0);
+      },
+      async drain(timeoutMs = 300_000) {
+        const results = await Promise.all(
+          instances.map((inst) => (inst.drain ? inst.drain(timeoutMs) : Promise.resolve({ drained: true, remaining: 0 }))),
+        );
+        const remaining = results.reduce((sum, r) => sum + r.remaining, 0);
+        return { drained: remaining === 0, remaining };
+      },
+      async stopAndReportInterrupted(reason?: string) {
+        stopped = true;
+        const active = instances.splice(0);
+        localAgents.clear();
+        directBridges.clear();
+        await Promise.allSettled(
+          active.map((inst) =>
+            inst.stopAndReportInterrupted
+              ? inst.stopAndReportInterrupted(reason)
+              : Promise.resolve(inst.stop()),
+          ),
+        );
       },
       stop,
     };

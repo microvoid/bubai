@@ -5,7 +5,7 @@ import { configurePiAgent, detectedProfiles } from './pi-profiles';
 import { BubaiClient } from '@buzz-botmux/chat-client';
 import { version } from '../package.json';
 import { getConfigPath, loadCliConfig, saveCliConfig, resolvePiModel } from './config';
-import { activateOnDaemon, daemonRequest, postViaDaemon, runDaemon, scheduleViaDaemon, startDaemon } from './daemon';
+import { activateOnDaemon, daemonRequest, drainDaemon, postViaDaemon, restartDaemon, runDaemon, scheduleViaDaemon, startDaemon } from './daemon';
 import { activateLegacyAgents, combinedBridgeStatus, stopBridges } from './legacy-activation';
 import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, configureHydratedAgent, selectRuntime, type RuntimeMode } from './direct-config';
@@ -132,7 +132,8 @@ Usage:
                 [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--json]
   bub agent remove <externalId|name> [--json]
   bub reload [--json]
-  bub stop [--json]
+  bub restart [--force] [--timeout-ms <ms>] [--json]
+  bub stop [--drain] [--timeout-ms <ms>] [--json]
   bub status [--server <url>] [--token <token>] [--json]
   bub agent create --name <name> [--id <id>] [--external-id <ext>] [--community <name|slug|id>] [--channel <name|id>] [--auto-reply] [--issue-key] [--json]
   bub agent list [--server <url>] [--token <token>] [--json]
@@ -450,7 +451,72 @@ async function main() {
     }
     return;
   }
+  if (cmd === 'restart') {
+    const force = Boolean(flags.force);
+    const timeoutMs = flags['timeout-ms'] !== undefined ? Number(flags['timeout-ms']) : undefined;
+    const running = await daemonRequest();
+    const startArgs = await prepareBridgeStart(flags, process.argv.slice(3), Boolean(flags.json));
+    if (!running) {
+      await startDaemon(async () => startArgs);
+      if (flags.json) {
+        console.log(JSON.stringify({ ok: true, restarted: true, draining: false, activeTurns: 0 }, null, 2));
+      }
+      return;
+    }
+    if (!force && running.supportsDrain) {
+      const res = await restartDaemon({ entry: process.argv[1]!, args: startArgs, timeoutMs });
+      if (flags.json) {
+        console.log(
+          JSON.stringify(
+            {
+              ok: true,
+              restarted: true,
+              draining: Boolean(res?.draining ?? true),
+              restartScheduled: Boolean(res?.restartScheduled ?? true),
+              previousPid: running.pid,
+              activeTurns: res?.activeTurns ?? running.activeTurns ?? 0,
+            },
+            null,
+            2,
+          ),
+        );
+      } else {
+        const active = res?.activeTurns ?? running.activeTurns ?? 0;
+        console.log(
+          active > 0
+            ? `Graceful restart scheduled on PID ${running.pid} (draining ${active} active turn(s) before respawning).`
+            : `Restarting bridge PID ${running.pid}…`,
+        );
+      }
+      return;
+    }
+    await stopBridges();
+    await startDaemon(async () => startArgs);
+    if (flags.json) {
+      console.log(JSON.stringify({ ok: true, restarted: true, draining: false, forced: force, previousPid: running.pid }, null, 2));
+    }
+    return;
+  }
   if (cmd === 'stop') {
+    const drain = Boolean(flags.drain);
+    const timeoutMs = flags['timeout-ms'] !== undefined ? Number(flags['timeout-ms']) : undefined;
+    if (drain) {
+      const running = await daemonRequest();
+      if (!running) {
+        if (flags.json) console.log(JSON.stringify({ ok: true, stopped: false, draining: false }, null, 2));
+        else console.log('Bridge is already stopped.');
+        return;
+      }
+      if (running.supportsDrain) {
+        const res = await drainDaemon(timeoutMs);
+        if (flags.json) {
+          console.log(JSON.stringify({ ok: true, stopped: true, draining: true, pid: running.pid, activeTurns: res?.activeTurns ?? 0 }, null, 2));
+        } else {
+          console.log(`Graceful stop scheduled on PID ${running.pid} (draining ${res?.activeTurns ?? 0} active turn(s)).`);
+        }
+        return;
+      }
+    }
     const bridge = await stopBridges();
     if (flags.json) {
       console.log(JSON.stringify({ ok: true, stopped: Boolean(bridge) }, null, 2));

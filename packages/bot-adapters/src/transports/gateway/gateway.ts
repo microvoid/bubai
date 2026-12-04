@@ -172,6 +172,15 @@ export async function startRuntimeBridge(
   for (const agent of agents) provisionedEntries.push(await register(agent, true));
 
   const gateways: BotGatewayHandle[] = [];
+  const activeTurnMeta = new Map<string, { sdk: BubaiClient; agentId: string }>();
+  const drainWaiters = new Set<() => void>();
+  let draining = false;
+
+  function notifyDrainWaiters() {
+    if (activeTurns.size > 0) return;
+    for (const resolve of drainWaiters) resolve();
+    drainWaiters.clear();
+  }
 
   async function deliverTurn(turn: Extract<PendingTurn, { stage: 'deliver' }>, sdk: BubaiClient) {
     let retryMs = 250;
@@ -198,12 +207,13 @@ export async function startRuntimeBridge(
     sdk: BubaiClient,
     load: () => { turn: PendingTurn; event?: BotTurnRequestedEvent } | undefined,
   ) {
-    if (signal.aborted || activeTurns.has(messageId)) return;
+    if (signal.aborted || draining || activeTurns.has(messageId)) return;
     activeTurns.add(messageId);
     void (async () => {
       const loaded = load();
       if (!loaded) return;
       let { turn } = loaded;
+      activeTurnMeta.set(messageId, { sdk, agentId: turn.agentId });
       if (turn.stage !== 'deliver') {
         let lastProgress: AgentProgressSnapshot | undefined;
         let lastBeatAt = Date.now();
@@ -293,7 +303,11 @@ export async function startRuntimeBridge(
       .catch((error) => {
         if (!signal.aborted) console.error('Bridge could not settle message', messageId, error);
       })
-      .finally(() => activeTurns.delete(messageId));
+      .finally(() => {
+        activeTurns.delete(messageId);
+        activeTurnMeta.delete(messageId);
+        notifyDrainWaiters();
+      });
   }
 
   // Group entries by gatewayToken so a shared bot-server_ / static token uses 1 WS connection,
@@ -448,6 +462,12 @@ export async function startRuntimeBridge(
 
   return {
     agentIds: provisionedEntries.map((e) => e.descriptor.id),
+    activeTurnCount() {
+      return activeTurns.size;
+    },
+    isDraining() {
+      return draining;
+    },
     sdkFor(botId: string) {
       return sdksByBotId.get(botId);
     },
@@ -455,6 +475,49 @@ export async function startRuntimeBridge(
       const refresh = refreshers.get(agent.id);
       if (!refresh) throw new Error('Unknown gateway agent: ' + agent.id);
       await refresh(agent);
+    },
+    async drain(timeoutMs = 300_000): Promise<{ drained: boolean; remaining: number }> {
+      draining = true;
+      // Close inbound WS connections so the server stops routing new turns here,
+      // while keeping controller un-aborted so in-flight turns finish and POST their replies.
+      for (const gw of gateways) gw.close();
+      if (activeTurns.size === 0) return { drained: true, remaining: 0 };
+      await new Promise<void>((resolve) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const done = () => {
+          if (timer) clearTimeout(timer);
+          drainWaiters.delete(done);
+          resolve();
+        };
+        drainWaiters.add(done);
+        if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+          timer = setTimeout(done, timeoutMs);
+          timer.unref?.();
+        }
+        if (activeTurns.size === 0) done();
+      });
+      return { drained: activeTurns.size === 0, remaining: activeTurns.size };
+    },
+    async stopAndReportInterrupted(reason = '本地 bub 已停止/重启，本次回复已中断'): Promise<void> {
+      const interrupted = [...activeTurnMeta.entries()];
+      controller.abort();
+      provider.stop();
+      for (const gw of gateways) gw.close();
+      if (!interrupted.length) return;
+      await Promise.allSettled(
+        interrupted.map(async ([messageId, meta]) => {
+          try {
+            await meta.sdk.completeBotTurn(
+              messageId,
+              { content: reason, status: 'interrupted' },
+              { signal: AbortSignal.timeout(3_000) },
+            );
+            journal.remove(messageId);
+          } catch {
+            /* Best-effort immediate settlement; journal retains unacknowledged turns if server is unreachable. */
+          }
+        }),
+      );
     },
     stop: () => {
       controller.abort();

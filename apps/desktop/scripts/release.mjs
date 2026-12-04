@@ -27,6 +27,16 @@ export function createReleaseConfig({ publicKey, endpoint }) {
   };
 }
 
+function validateAssetName(name) {
+  if (!name || path.basename(name) !== name) {
+    throw new Error(`Invalid updater asset filename: ${name}`);
+  }
+}
+
+function downloadUrl(repository, tag, filename) {
+  return `https://github.com/${repository}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(filename)}`;
+}
+
 export function createUpdateManifest({ version, repository, tag, archiveName, signature, date = new Date() }) {
   releaseVersion(tag, [version]);
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || repository.includes('..')) {
@@ -37,11 +47,54 @@ export function createUpdateManifest({ version, repository, tag, archiveName, si
   }
   const asset = {
     signature: signature.trim(),
-    url: `https://github.com/${repository}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(archiveName)}`,
+    url: downloadUrl(repository, tag, archiveName),
   };
   return {
     version, notes: `BubAI Desktop ${version}`, pub_date: date.toISOString(),
     platforms: { 'darwin-aarch64': asset, 'darwin-x86_64': { ...asset } },
+  };
+}
+
+export function createMultiPlatformManifest({ version, repository, tag, assets, date = new Date() }) {
+  releaseVersion(tag, [version]);
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || repository.includes('..')) {
+    throw new Error('GITHUB_REPOSITORY must identify an owner/repository.');
+  }
+  const platforms = {};
+  if (assets.macos) {
+    validateAssetName(assets.macos.filename);
+    if (!assets.macos.signature?.trim()) throw new Error('macOS updater signature is required.');
+    const entry = {
+      signature: assets.macos.signature.trim(),
+      url: downloadUrl(repository, tag, assets.macos.filename),
+    };
+    platforms['darwin-aarch64'] = entry;
+    platforms['darwin-x86_64'] = { ...entry };
+  }
+  if (assets.windows) {
+    validateAssetName(assets.windows.filename);
+    if (!assets.windows.signature?.trim()) throw new Error('Windows updater signature is required.');
+    platforms['windows-x86_64'] = {
+      signature: assets.windows.signature.trim(),
+      url: downloadUrl(repository, tag, assets.windows.filename),
+    };
+  }
+  if (assets.linux) {
+    validateAssetName(assets.linux.filename);
+    if (!assets.linux.signature?.trim()) throw new Error('Linux updater signature is required.');
+    platforms['linux-x86_64'] = {
+      signature: assets.linux.signature.trim(),
+      url: downloadUrl(repository, tag, assets.linux.filename),
+    };
+  }
+  if (Object.keys(platforms).length === 0) {
+    throw new Error('At least one signed updater platform asset is required.');
+  }
+  return {
+    version,
+    notes: `BubAI Desktop ${version}`,
+    pub_date: date.toISOString(),
+    platforms,
   };
 }
 
@@ -53,8 +106,17 @@ function readVersion() {
   return releaseVersion(process.env.RELEASE_TAG, [pkg.version, config.version, cargoVersion]);
 }
 
+function findSignedAsset(dir, predicate) {
+  const files = fs.readdirSync(dir);
+  const match = files.find(name => predicate(name) && files.includes(`${name}.sig`));
+  if (!match) return null;
+  const signature = fs.readFileSync(path.join(dir, `${match}.sig`), 'utf8').trim();
+  if (!signature) throw new Error(`Empty signature file for ${match}`);
+  return { filename: match, signature };
+}
+
 function main() {
-  const [command, output] = process.argv.slice(2);
+  const [command, output, extra] = process.argv.slice(2);
   const version = readVersion();
   if (command === 'config') {
     if (!output) throw new Error('Usage: release.mjs config <output.json>');
@@ -80,7 +142,24 @@ function main() {
     console.log(`[release] Generated latest.json for both macOS architectures (${version}).`);
     return;
   }
-  throw new Error('Expected config or manifest command.');
+  if (command === 'merge-manifest') {
+    if (!output || !extra) throw new Error('Usage: release.mjs merge-manifest <assets-dir> <output-latest.json>');
+    const assets = {
+      macos: findSignedAsset(output, name => name.endsWith('.app.tar.gz')),
+      windows: findSignedAsset(output, name => name.endsWith('-setup.exe') || name.endsWith('.nsis.zip')),
+      linux: findSignedAsset(output, name => name.endsWith('.AppImage')),
+    };
+    const manifest = createMultiPlatformManifest({
+      version,
+      repository: process.env.GITHUB_REPOSITORY,
+      tag: process.env.RELEASE_TAG,
+      assets,
+    });
+    fs.writeFileSync(extra, JSON.stringify(manifest, null, 2) + '\n');
+    console.log(`[release] Generated multi-platform latest.json (${Object.keys(manifest.platforms).join(', ')}) for ${version}.`);
+    return;
+  }
+  throw new Error('Expected config, manifest, or merge-manifest command.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) main();

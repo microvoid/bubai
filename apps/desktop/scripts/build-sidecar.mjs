@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Compile apps/cli/src/index.ts into standalone native macOS sidecar binary(ies)
- * for Tauri v2 externalBin (`apps/desktop/src-tauri/binaries/bub-{target-triple}`).
+ * Compile apps/cli/src/index.ts into standalone native sidecar binary(ies)
+ * for Tauri v2 externalBin (`apps/desktop/src-tauri/binaries/bub-{target-triple}[.exe]`).
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -16,35 +16,58 @@ const cliEntry = path.join(repoRoot, 'apps/cli/src/index.ts');
 const outDir = path.join(desktopDir, 'src-tauri/binaries');
 
 const universal = process.argv.includes('--universal');
-if (process.platform !== 'darwin') throw new Error('Build the macOS sidecar on a macOS host.');
+const platform = process.platform;
 const hostArch = os.arch() === 'arm64' ? 'aarch64' : 'x86_64';
 
-const targets = universal
-  ? [
-      { bunTarget: 'bun-darwin-arm64', tauriTriple: 'aarch64-apple-darwin' },
-      { bunTarget: 'bun-darwin-x64-baseline', tauriTriple: 'x86_64-apple-darwin' },
-    ]
-  : [
+if (universal && platform !== 'darwin') {
+  throw new Error('--universal sidecar builds are only supported on macOS.');
+}
+
+function resolveTargets() {
+  if (platform === 'darwin') {
+    return universal
+      ? [
+          { bunTarget: 'bun-darwin-arm64', tauriTriple: 'aarch64-apple-darwin', ext: '' },
+          { bunTarget: 'bun-darwin-x64-baseline', tauriTriple: 'x86_64-apple-darwin', ext: '' },
+        ]
+      : [
+          {
+            bunTarget: hostArch === 'aarch64' ? 'bun-darwin-arm64' : 'bun-darwin-x64-baseline',
+            tauriTriple: `${hostArch}-apple-darwin`,
+            ext: '',
+          },
+        ];
+  }
+  if (platform === 'win32') {
+    return [{ bunTarget: 'bun-windows-x64-baseline', tauriTriple: 'x86_64-pc-windows-msvc', ext: '.exe' }];
+  }
+  if (platform === 'linux') {
+    return [
       {
-        bunTarget: hostArch === 'aarch64' ? 'bun-darwin-arm64' : 'bun-darwin-x64-baseline',
-        tauriTriple: `${hostArch}-apple-darwin`,
+        bunTarget: hostArch === 'aarch64' ? 'bun-linux-arm64' : 'bun-linux-x64-baseline',
+        tauriTriple: `${hostArch}-unknown-linux-gnu`,
+        ext: '',
       },
     ];
+  }
+  throw new Error(`Unsupported sidecar build platform: ${platform}`);
+}
 
+const targets = resolveTargets();
 fs.mkdirSync(outDir, { recursive: true });
 
-for (const { bunTarget, tauriTriple } of targets) {
-  const outfile = path.join(outDir, `bub-${tauriTriple}`);
+for (const { bunTarget, tauriTriple, ext } of targets) {
+  const outfile = path.join(outDir, `bub-${tauriTriple}${ext}`);
   console.log(`[build-sidecar] Compiling ${cliEntry} -> ${outfile} (${bunTarget})`);
   execFileSync(
     'bun',
     ['build', cliEntry, '--compile', '--minify', `--target=${bunTarget}`, `--outfile=${outfile}`],
     { cwd: repoRoot, stdio: 'inherit' },
   );
-  fs.chmodSync(outfile, 0o755);
+  if (platform !== 'win32') fs.chmodSync(outfile, 0o755);
 }
 
-if (universal) {
+if (universal && platform === 'darwin') {
   // Tauri's Universal bundle resolves externalBin with the universal target
   // suffix. Compiling two thin binaries alone does not provide that file.
   const outfile = path.join(outDir, 'bub-universal-apple-darwin');

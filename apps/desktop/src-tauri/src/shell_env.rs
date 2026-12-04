@@ -33,9 +33,21 @@ impl ShellEnvCache {
         let env = self.get().await;
         let path_var = env.get("PATH").cloned().unwrap_or_default();
         for dir in std::env::split_paths(&path_var) {
-            let candidate = dir.join(name);
-            if is_executable_file(&candidate) {
-                return Some(candidate);
+            #[cfg(windows)]
+            {
+                for suffix in ["", ".exe", ".cmd", ".bat"] {
+                    let candidate = dir.join(format!("{name}{suffix}"));
+                    if is_executable_file(&candidate) {
+                        return Some(candidate);
+                    }
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                let candidate = dir.join(name);
+                if is_executable_file(&candidate) {
+                    return Some(candidate);
+                }
             }
         }
         None
@@ -62,24 +74,28 @@ fn is_executable_file(path: &std::path::Path) -> bool {
 
 async fn resolve_login_shell_env() -> HashMap<String, String> {
     let mut base: HashMap<String, String> = std::env::vars().collect();
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
 
-    let output = tokio::time::timeout(
-        Duration::from_secs(3),
-        Command::new(&shell)
-            .args(["-ilc", "env -0"])
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await;
+    #[cfg(unix)]
+    {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
 
-    if let Ok(Ok(out)) = output {
-        if out.status.success() {
-            for entry in out.stdout.split(|&b| b == 0) {
-                if let Ok(text) = std::str::from_utf8(entry) {
-                    if let Some((k, v)) = text.split_once('=') {
-                        if !k.is_empty() {
-                            base.insert(k.to_string(), v.to_string());
+        let output = tokio::time::timeout(
+            Duration::from_secs(3),
+            Command::new(&shell)
+                .args(["-ilc", "env -0"])
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await;
+
+        if let Ok(Ok(out)) = output {
+            if out.status.success() {
+                for entry in out.stdout.split(|&b| b == 0) {
+                    if let Ok(text) = std::str::from_utf8(entry) {
+                        if let Some((k, v)) = text.split_once('=') {
+                            if !k.is_empty() {
+                                base.insert(k.to_string(), v.to_string());
+                            }
                         }
                     }
                 }
@@ -87,8 +103,9 @@ async fn resolve_login_shell_env() -> HashMap<String, String> {
         }
     }
 
-    // Ensure common macOS CLI install paths are always present as fallback
+    // Ensure common CLI install paths are always present as fallback
     let home = dirs::home_dir().unwrap_or_default();
+    #[cfg(unix)]
     let fallback_dirs = [
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
@@ -96,11 +113,20 @@ async fn resolve_login_shell_env() -> HashMap<String, String> {
         home.join(".bun/bin"),
         home.join(".cargo/bin"),
     ];
+    #[cfg(windows)]
+    let fallback_dirs = [
+        home.join(".local").join("bin"),
+        home.join(".bun").join("bin"),
+        home.join(".cargo").join("bin"),
+        std::env::var_os("APPDATA")
+            .map(|p| PathBuf::from(p).join("npm"))
+            .unwrap_or_default(),
+    ];
 
     let existing_path = base.get("PATH").cloned().unwrap_or_default();
     let mut parts: Vec<PathBuf> = std::env::split_paths(&existing_path).collect();
     for dir in fallback_dirs {
-        if dir.is_dir() && !parts.contains(&dir) {
+        if !dir.as_os_str().is_empty() && dir.is_dir() && !parts.contains(&dir) {
             parts.push(dir);
         }
     }

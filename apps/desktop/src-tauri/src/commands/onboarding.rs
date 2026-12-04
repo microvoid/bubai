@@ -57,7 +57,7 @@ pub struct DiscoveredLocalProject {
 }
 
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    dirs::home_dir()
 }
 
 fn read_json_file(path: &Path) -> Option<Value> {

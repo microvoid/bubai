@@ -378,7 +378,12 @@ pub fn run_sidecar_smoke_check() -> Result<(), String> {
     let exe_dir = exe
         .parent()
         .ok_or_else(|| "Current executable has no parent directory".to_string())?;
-    let sidecar = exe_dir.join(BUB_SIDECAR_NAME);
+    let sidecar_filename = if cfg!(windows) {
+        format!("{BUB_SIDECAR_NAME}.exe")
+    } else {
+        BUB_SIDECAR_NAME.to_string()
+    };
+    let sidecar = exe_dir.join(&sidecar_filename);
     if !sidecar.is_file() {
         return Err(format!(
             "Bundled sidecar not found at {} (BUB_SIDECAR_NAME={:?})",

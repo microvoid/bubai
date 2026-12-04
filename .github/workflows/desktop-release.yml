@@ -1,4 +1,4 @@
-name: Desktop Release (macOS Universal)
+name: Desktop Release (macOS, Windows, Linux)
 
 on:
   push:
@@ -21,8 +21,6 @@ jobs:
     if: github.repository == 'microvoid/bubai' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
     runs-on: macos-latest
     environment: desktop-release
-    permissions:
-      contents: write
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       BUBAI_UPDATER_PUBLIC_KEY: ${{ vars.BUBAI_UPDATER_PUBLIC_KEY }}
@@ -107,35 +105,216 @@ jobs:
             unset APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
           fi
           [ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ] || unset TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-          pnpm --filter @bubai/desktop exec tauri build --target universal-apple-darwin --config "$RUNNER_TEMP/desktop-release.json"
+          pnpm --filter @bubai/desktop exec tauri build --target universal-apple-darwin --bundles dmg,app --config "$RUNNER_TEMP/desktop-release.json"
       - name: Verify signatures, notarization, packaged sidecar and updater assets
         run: |
-          node apps/desktop/scripts/release.mjs manifest apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
           node apps/desktop/scripts/smoke.mjs --universal --release --bundle-dir apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
-      - name: Publish verified assets to GitHub Release
+      - name: Upload macOS release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-assets-macos
+          path: |
+            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
+            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
+          if-no-files-found: error
+
+  windows-x64:
+    if: github.repository == 'microvoid/bubai' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: windows-latest
+    environment: desktop-release
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      BUBAI_UPDATER_PUBLIC_KEY: ${{ vars.BUBAI_UPDATER_PUBLIC_KEY }}
+      BUBAI_UPDATER_ENDPOINT: ${{ vars.BUBAI_UPDATER_ENDPOINT }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Validate release prerequisites
+        shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "TAURI_SIGNING_PRIVATE_KEY is required" >&2
+            exit 1
+          fi
+          node apps/desktop/scripts/release.mjs config "$RUNNER_TEMP/desktop-release.json"
+      - name: Install pnpm and workspace dependencies
+        shell: bash
+        run: |
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - name: Compile Windows sidecar and run tests
+        shell: bash
+        run: |
+          node apps/desktop/scripts/build-sidecar.mjs
+          node apps/desktop/scripts/smoke.mjs
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Build Windows NSIS installer and updater artifact
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          [ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ] || unset TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          pnpm --filter @bubai/desktop exec tauri build --bundles nsis --config "$RUNNER_TEMP/desktop-release.json"
+      - name: Verify Windows binary, sidecar and updater signature
+        shell: bash
+        run: |
+          node apps/desktop/scripts/smoke.mjs --release --bundle-dir apps/desktop/src-tauri/target/release/bundle
+      - name: Upload Windows release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-assets-windows
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
+          if-no-files-found: error
+
+  linux-x64:
+    if: github.repository == 'microvoid/bubai' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-22.04
+    environment: desktop-release
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      BUBAI_UPDATER_PUBLIC_KEY: ${{ vars.BUBAI_UPDATER_PUBLIC_KEY }}
+      BUBAI_UPDATER_ENDPOINT: ${{ vars.BUBAI_UPDATER_ENDPOINT }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install Linux Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libxdo-dev
+      - name: Validate release prerequisites
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "TAURI_SIGNING_PRIVATE_KEY is required" >&2
+            exit 1
+          fi
+          node apps/desktop/scripts/release.mjs config "$RUNNER_TEMP/desktop-release.json"
+      - name: Install pnpm and workspace dependencies
+        run: |
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - name: Compile Linux sidecar and run tests
+        run: |
+          node apps/desktop/scripts/build-sidecar.mjs
+          node apps/desktop/scripts/smoke.mjs
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Build Linux AppImage and deb packages
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          [ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ] || unset TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          pnpm --filter @bubai/desktop exec tauri build --bundles appimage,deb --config "$RUNNER_TEMP/desktop-release.json"
+      - name: Verify Linux binary, sidecar and updater signature
+        run: |
+          node apps/desktop/scripts/smoke.mjs --release --bundle-dir apps/desktop/src-tauri/target/release/bundle
+      - name: Upload Linux release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-assets-linux
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage.sig
+            apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+  publish:
+    if: github.repository == 'microvoid/bubai' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    needs: [macos-universal, windows-x64, linux-x64]
+    runs-on: ubuntu-latest
+    environment: desktop-release
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Download all platform release assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-assets-*
+          path: release-assets
+          merge-multiple: true
+      - name: Generate unified multi-platform latest.json
+        run: |
+          ls -lh release-assets
+          node apps/desktop/scripts/release.mjs merge-manifest release-assets release-assets/latest.json
+          cat release-assets/latest.json
+      - name: Publish verified assets to GitHub Release
         run: |
           if gh release view "$RELEASE_TAG" --json isDraft > "$RUNNER_TEMP/desktop-release-state.json"; then
             node -e 'if (!require(process.argv[1]).isDraft) throw new Error("Refusing to replace a published release")' "$RUNNER_TEMP/desktop-release-state.json"
           else
             cat > "$RUNNER_TEMP/desktop-release-notes.md" <<'NOTES'
-          Universal macOS app for Apple Silicon and Intel, with the bundled local Agent runtime.
+          Cross-platform BubAI Desktop release with the bundled local Agent runtime:
+          - **macOS (Apple Silicon & Intel Universal)**: `.dmg` (Developer ID signed & Apple notarized)
+          - **Windows (x64)**: NSIS `-setup.exe`
+          - **Linux (x64)**: `.AppImage` and `.deb`
 
-          Build checks include both binary architectures, the packaged sidecar, Developer ID signatures, Gatekeeper, notarization and updater artifacts.
+          All builds pass sidecar protocol smoke checks (`--smoke-sidecar`) and ship signed auto-updater manifests (`latest.json`).
           NOTES
             gh release create "$RELEASE_TAG" --verify-tag --draft --title "BubAI Desktop $RELEASE_TAG" --notes-file "$RUNNER_TEMP/desktop-release-notes.md"
           fi
-          gh release upload "$RELEASE_TAG" --clobber \
-            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg \
-            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz \
-            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig \
-            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/latest.json
+          gh release upload "$RELEASE_TAG" --clobber release-assets/*
           gh release edit "$RELEASE_TAG" --draft=false --latest=false
           if gh release view desktop-latest >/dev/null 2>&1; then
-            gh release upload desktop-latest --clobber apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/latest.json
+            gh release upload desktop-latest --clobber release-assets/latest.json
           else
             gh release create desktop-latest --latest=false --title "BubAI Desktop Latest Manifest" \
               --notes "Pointer release hosting the latest signed BubAI Desktop updater manifest (latest.json)." \
-              apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/latest.json
+              release-assets/latest.json
           fi

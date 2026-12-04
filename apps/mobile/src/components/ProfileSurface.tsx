@@ -25,7 +25,11 @@ export function RoundClose({
 }) {
   const { colors, mode } = useBuzzTheme();
   return (
-    <NavigationGlass appearance={mode} fallbackColor={background ?? colors.surfaceContainerHigh}>
+    <NavigationGlass
+      appearance={mode}
+      fallbackColor={background ?? colors.surfaceContainerHigh}
+      style={styles.roundGlass}
+    >
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
@@ -119,6 +123,9 @@ export function PresenceBadge({ online }: { online: boolean }) {
 }
 
 const styles = StyleSheet.create({
+  roundGlass: {
+    alignSelf: 'flex-start',
+  },
   round: {
     width: 44,
     height: 44,

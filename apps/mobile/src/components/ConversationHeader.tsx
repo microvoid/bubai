@@ -17,7 +17,11 @@ export function ConversationBack({
 }) {
   const { colors, mode } = useBuzzTheme();
   return (
-    <NavigationGlass appearance={mode} fallbackColor={surface ?? colors.surfaceContainerLow}>
+    <NavigationGlass
+      appearance={mode}
+      fallbackColor={surface ?? colors.surfaceContainerLow}
+      style={styles.backGlass}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -142,6 +146,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  backGlass: {
+    alignSelf: 'flex-start',
   },
   back: {
     width: 40,

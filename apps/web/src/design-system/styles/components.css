@@ -1763,6 +1763,12 @@
     min-height: var(--size-control-sm);
     gap: 0;
     padding: 0;
+    border-radius: 8px;
+    transition: background-color 120ms ease;
+  }
+
+  .navigation-section-heading[data-disclosure]:hover {
+    background: color-mix(in srgb, var(--text-standard) 4.5%, transparent);
   }
 
   /* Quiet section actions use text-subtle; disabled actions keep their own

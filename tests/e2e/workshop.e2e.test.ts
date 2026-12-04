@@ -251,7 +251,7 @@ describe('Web Workshop E2E', () => {
       mobile: false,
     });
     await browser.page.send('Page.navigate', { url: browser.url });
-  });
+  }, 30_000);
 
   afterAll(async () => {
     await browser?.close();

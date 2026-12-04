@@ -216,6 +216,11 @@
 }
 .navigation { display: flex; flex: none; min-height: 0; }
 .navigation[hidden] { display: none; }
+.navigation [data-buzz-surface] {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
 .navigation nav[aria-label="Pages"] {
   padding: var(--space-2) var(--space-1h);
   border-bottom: 0;

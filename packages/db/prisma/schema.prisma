@@ -320,14 +320,16 @@ model ChannelRead {
 }
 
 model SidebarGroup {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String   @map("user_id")
-  name      String
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String   @map("user_id")
+  organizationId String?  @map("organization_id")
+  name           String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId], map: "sidebar_groups_user_idx")
+  @@index([userId, organizationId], map: "sidebar_groups_user_org_idx")
   @@map("sidebar_groups")
 }
 

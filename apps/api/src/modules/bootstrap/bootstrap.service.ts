@@ -76,7 +76,7 @@ export class BootstrapService {
         this.runtimeProvider
           ? this.runtimeProvider.checkBotmuxHealth()
           : Promise.resolve({ connected: false, authenticated: false }),
-        this.channelReadRepo.listSidebarGroups(userId),
+        this.channelReadRepo.listSidebarGroups(userId, organizationId),
       ]);
 
     let channelList = initialChannelList;

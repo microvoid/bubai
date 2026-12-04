@@ -6,20 +6,25 @@ import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 export class SidebarGroupsService {
   constructor(@Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient) {}
 
-  async create(userId: string, rawName?: string) {
+  async create(userId: string, organizationId: string | null, rawName?: string) {
     const name = (rawName || '').trim().slice(0, 60);
     if (!name) throw new BadRequestException('Group name required');
     const created = await this.prisma.sidebarGroup.create({
-      data: { userId, name },
+      data: { userId, organizationId, name },
     });
     return { group: { id: created.id, name: created.name } };
   }
 
-  async rename(userId: string, groupId: string, rawName?: string) {
+  async rename(
+    userId: string,
+    organizationId: string | null,
+    groupId: string,
+    rawName?: string,
+  ) {
     const name = (rawName || '').trim().slice(0, 60);
     if (!name) throw new BadRequestException('Group name required');
     const existing = await this.prisma.sidebarGroup.findFirst({
-      where: { id: groupId, userId },
+      where: { id: groupId, userId, organizationId },
       select: { id: true },
     });
     if (!existing) throw new NotFoundException('Group not found');
@@ -30,14 +35,16 @@ export class SidebarGroupsService {
     return { group: { id: updated.id, name: updated.name } };
   }
 
-  async remove(userId: string, groupId: string) {
-    await this.prisma.channelRead.updateMany({
-      where: { userId, groupId },
-      data: { groupId: null },
+  async remove(userId: string, organizationId: string | null, groupId: string) {
+    const deleted = await this.prisma.sidebarGroup.deleteMany({
+      where: { id: groupId, userId, organizationId },
     });
-    await this.prisma.sidebarGroup.deleteMany({
-      where: { id: groupId, userId },
-    });
+    if (deleted.count > 0) {
+      await this.prisma.channelRead.updateMany({
+        where: { userId, groupId },
+        data: { groupId: null },
+      });
+    }
     return { ok: true, id: groupId };
   }
 }

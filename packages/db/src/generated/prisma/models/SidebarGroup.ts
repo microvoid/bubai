@@ -27,6 +27,7 @@ export type AggregateSidebarGroup = {
 export type SidebarGroupMinAggregateOutputType = {
   id: string | null
   userId: string | null
+  organizationId: string | null
   name: string | null
   createdAt: Date | null
 }
@@ -34,6 +35,7 @@ export type SidebarGroupMinAggregateOutputType = {
 export type SidebarGroupMaxAggregateOutputType = {
   id: string | null
   userId: string | null
+  organizationId: string | null
   name: string | null
   createdAt: Date | null
 }
@@ -41,6 +43,7 @@ export type SidebarGroupMaxAggregateOutputType = {
 export type SidebarGroupCountAggregateOutputType = {
   id: number
   userId: number
+  organizationId: number
   name: number
   createdAt: number
   _all: number
@@ -50,6 +53,7 @@ export type SidebarGroupCountAggregateOutputType = {
 export type SidebarGroupMinAggregateInputType = {
   id?: true
   userId?: true
+  organizationId?: true
   name?: true
   createdAt?: true
 }
@@ -57,6 +61,7 @@ export type SidebarGroupMinAggregateInputType = {
 export type SidebarGroupMaxAggregateInputType = {
   id?: true
   userId?: true
+  organizationId?: true
   name?: true
   createdAt?: true
 }
@@ -64,6 +69,7 @@ export type SidebarGroupMaxAggregateInputType = {
 export type SidebarGroupCountAggregateInputType = {
   id?: true
   userId?: true
+  organizationId?: true
   name?: true
   createdAt?: true
   _all?: true
@@ -144,6 +150,7 @@ export type SidebarGroupGroupByArgs<ExtArgs extends runtime.Types.Extensions.Int
 export type SidebarGroupGroupByOutputType = {
   id: string
   userId: string
+  organizationId: string | null
   name: string
   createdAt: Date
   _count: SidebarGroupCountAggregateOutputType | null
@@ -172,6 +179,7 @@ export type SidebarGroupWhereInput = {
   NOT?: Prisma.SidebarGroupWhereInput | Prisma.SidebarGroupWhereInput[]
   id?: Prisma.UuidFilter<"SidebarGroup"> | string
   userId?: Prisma.StringFilter<"SidebarGroup"> | string
+  organizationId?: Prisma.StringNullableFilter<"SidebarGroup"> | string | null
   name?: Prisma.StringFilter<"SidebarGroup"> | string
   createdAt?: Prisma.DateTimeFilter<"SidebarGroup"> | Date | string
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
@@ -180,6 +188,7 @@ export type SidebarGroupWhereInput = {
 export type SidebarGroupOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
+  organizationId?: Prisma.SortOrderInput | Prisma.SortOrder
   name?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   user?: Prisma.UserOrderByWithRelationInput
@@ -191,6 +200,7 @@ export type SidebarGroupWhereUniqueInput = Prisma.AtLeast<{
   OR?: Prisma.SidebarGroupWhereInput[]
   NOT?: Prisma.SidebarGroupWhereInput | Prisma.SidebarGroupWhereInput[]
   userId?: Prisma.StringFilter<"SidebarGroup"> | string
+  organizationId?: Prisma.StringNullableFilter<"SidebarGroup"> | string | null
   name?: Prisma.StringFilter<"SidebarGroup"> | string
   createdAt?: Prisma.DateTimeFilter<"SidebarGroup"> | Date | string
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
@@ -199,6 +209,7 @@ export type SidebarGroupWhereUniqueInput = Prisma.AtLeast<{
 export type SidebarGroupOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
+  organizationId?: Prisma.SortOrderInput | Prisma.SortOrder
   name?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.SidebarGroupCountOrderByAggregateInput
@@ -212,12 +223,14 @@ export type SidebarGroupScalarWhereWithAggregatesInput = {
   NOT?: Prisma.SidebarGroupScalarWhereWithAggregatesInput | Prisma.SidebarGroupScalarWhereWithAggregatesInput[]
   id?: Prisma.UuidWithAggregatesFilter<"SidebarGroup"> | string
   userId?: Prisma.StringWithAggregatesFilter<"SidebarGroup"> | string
+  organizationId?: Prisma.StringNullableWithAggregatesFilter<"SidebarGroup"> | string | null
   name?: Prisma.StringWithAggregatesFilter<"SidebarGroup"> | string
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"SidebarGroup"> | Date | string
 }
 
 export type SidebarGroupCreateInput = {
   id?: string
+  organizationId?: string | null
   name: string
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutSidebarGroupsInput
@@ -226,12 +239,14 @@ export type SidebarGroupCreateInput = {
 export type SidebarGroupUncheckedCreateInput = {
   id?: string
   userId: string
+  organizationId?: string | null
   name: string
   createdAt?: Date | string
 }
 
 export type SidebarGroupUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutSidebarGroupsNestedInput
@@ -240,6 +255,7 @@ export type SidebarGroupUpdateInput = {
 export type SidebarGroupUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -247,12 +263,14 @@ export type SidebarGroupUncheckedUpdateInput = {
 export type SidebarGroupCreateManyInput = {
   id?: string
   userId: string
+  organizationId?: string | null
   name: string
   createdAt?: Date | string
 }
 
 export type SidebarGroupUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -260,6 +278,7 @@ export type SidebarGroupUpdateManyMutationInput = {
 export type SidebarGroupUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -277,6 +296,7 @@ export type SidebarGroupOrderByRelationAggregateInput = {
 export type SidebarGroupCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
+  organizationId?: Prisma.SortOrder
   name?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
@@ -284,6 +304,7 @@ export type SidebarGroupCountOrderByAggregateInput = {
 export type SidebarGroupMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
+  organizationId?: Prisma.SortOrder
   name?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
@@ -291,6 +312,7 @@ export type SidebarGroupMaxOrderByAggregateInput = {
 export type SidebarGroupMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
+  organizationId?: Prisma.SortOrder
   name?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
@@ -339,12 +361,14 @@ export type SidebarGroupUncheckedUpdateManyWithoutUserNestedInput = {
 
 export type SidebarGroupCreateWithoutUserInput = {
   id?: string
+  organizationId?: string | null
   name: string
   createdAt?: Date | string
 }
 
 export type SidebarGroupUncheckedCreateWithoutUserInput = {
   id?: string
+  organizationId?: string | null
   name: string
   createdAt?: Date | string
 }
@@ -381,30 +405,35 @@ export type SidebarGroupScalarWhereInput = {
   NOT?: Prisma.SidebarGroupScalarWhereInput | Prisma.SidebarGroupScalarWhereInput[]
   id?: Prisma.UuidFilter<"SidebarGroup"> | string
   userId?: Prisma.StringFilter<"SidebarGroup"> | string
+  organizationId?: Prisma.StringNullableFilter<"SidebarGroup"> | string | null
   name?: Prisma.StringFilter<"SidebarGroup"> | string
   createdAt?: Prisma.DateTimeFilter<"SidebarGroup"> | Date | string
 }
 
 export type SidebarGroupCreateManyUserInput = {
   id?: string
+  organizationId?: string | null
   name: string
   createdAt?: Date | string
 }
 
 export type SidebarGroupUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type SidebarGroupUncheckedUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type SidebarGroupUncheckedUpdateManyWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -414,6 +443,7 @@ export type SidebarGroupUncheckedUpdateManyWithoutUserInput = {
 export type SidebarGroupSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   userId?: boolean
+  organizationId?: boolean
   name?: boolean
   createdAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -422,6 +452,7 @@ export type SidebarGroupSelect<ExtArgs extends runtime.Types.Extensions.Internal
 export type SidebarGroupSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   userId?: boolean
+  organizationId?: boolean
   name?: boolean
   createdAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -430,6 +461,7 @@ export type SidebarGroupSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
 export type SidebarGroupSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   userId?: boolean
+  organizationId?: boolean
   name?: boolean
   createdAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -438,11 +470,12 @@ export type SidebarGroupSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
 export type SidebarGroupSelectScalar = {
   id?: boolean
   userId?: boolean
+  organizationId?: boolean
   name?: boolean
   createdAt?: boolean
 }
 
-export type SidebarGroupOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "name" | "createdAt", ExtArgs["result"]["sidebarGroup"]>
+export type SidebarGroupOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "organizationId" | "name" | "createdAt", ExtArgs["result"]["sidebarGroup"]>
 export type SidebarGroupInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }
@@ -461,6 +494,7 @@ export type $SidebarGroupPayload<ExtArgs extends runtime.Types.Extensions.Intern
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
     userId: string
+    organizationId: string | null
     name: string
     createdAt: Date
   }, ExtArgs["result"]["sidebarGroup"]>
@@ -889,6 +923,7 @@ export interface Prisma__SidebarGroupClient<T, Null = never, ExtArgs extends run
 export interface SidebarGroupFieldRefs {
   readonly id: Prisma.FieldRef<"SidebarGroup", 'String'>
   readonly userId: Prisma.FieldRef<"SidebarGroup", 'String'>
+  readonly organizationId: Prisma.FieldRef<"SidebarGroup", 'String'>
   readonly name: Prisma.FieldRef<"SidebarGroup", 'String'>
   readonly createdAt: Prisma.FieldRef<"SidebarGroup", 'DateTime'>
 }

@@ -3403,6 +3403,7 @@ export type ChannelReadScalarFieldEnum = (typeof ChannelReadScalarFieldEnum)[key
 export const SidebarGroupScalarFieldEnum = {
   id: 'id',
   userId: 'userId',
+  organizationId: 'organizationId',
   name: 'name',
   createdAt: 'createdAt'
 } as const

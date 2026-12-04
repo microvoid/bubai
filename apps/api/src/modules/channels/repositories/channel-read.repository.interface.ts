@@ -46,7 +46,7 @@ export interface ChannelReadRepository {
     activities: ChannelLastActivityRow[];
   }>;
 
-  listSidebarGroups(userId: string): Promise<SidebarGroupRow[]>;
+  listSidebarGroups(userId: string, organizationId?: string | null): Promise<SidebarGroupRow[]>;
 
   listChannelMembers(channelId: string): Promise<{
     channel: ChannelRow | null;

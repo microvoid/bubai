@@ -184,9 +184,12 @@ export class PrismaChannelReadRepository implements ChannelReadRepository {
     };
   }
 
-  async listSidebarGroups(userId: string): Promise<SidebarGroupRow[]> {
+  async listSidebarGroups(
+    userId: string,
+    organizationId: string | null = null,
+  ): Promise<SidebarGroupRow[]> {
     const rows = await this.prisma.sidebarGroup.findMany({
-      where: { userId },
+      where: { userId, organizationId },
       orderBy: { createdAt: 'asc' },
     });
     return rows as SidebarGroupRow[];

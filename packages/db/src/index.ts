@@ -166,10 +166,41 @@ ALTER TABLE channel_reads ADD COLUMN IF NOT EXISTS group_id text;
 CREATE TABLE IF NOT EXISTS sidebar_groups (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  organization_id text,
   name text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE sidebar_groups ADD COLUMN IF NOT EXISTS organization_id text;
 CREATE INDEX IF NOT EXISTS sidebar_groups_user_idx ON sidebar_groups (user_id);
+CREATE INDEX IF NOT EXISTS sidebar_groups_user_org_idx ON sidebar_groups (user_id, organization_id);
+
+UPDATE sidebar_groups sg
+SET organization_id = sub.organization_id
+FROM (
+  SELECT DISTINCT ON (cr.group_id) cr.group_id, c.organization_id
+  FROM channel_reads cr
+  JOIN channels c ON c.id = cr.channel_id
+  WHERE cr.group_id IS NOT NULL AND c.organization_id IS NOT NULL
+  GROUP BY cr.group_id, c.organization_id
+  ORDER BY cr.group_id, COUNT(*) DESC
+) sub
+WHERE sg.organization_id IS NULL AND sg.id::text = sub.group_id;
+
+DO $$
+BEGIN
+  IF to_regclass('public.member') IS NOT NULL THEN
+    UPDATE sidebar_groups sg
+    SET organization_id = (
+      SELECT m.organization_id
+      FROM member m
+      WHERE m.user_id = sg.user_id
+      ORDER BY m.created_at ASC
+      LIMIT 1
+    )
+    WHERE sg.organization_id IS NULL
+      AND EXISTS (SELECT 1 FROM member m WHERE m.user_id = sg.user_id);
+  END IF;
+END $$;
 
 ALTER TABLE channel_reads ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS channel_canvases (

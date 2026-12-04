@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentOrg } from '../../common/decorators/current-org.decorator.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import {
   SidebarGroupDeleteResponseDto,
@@ -20,10 +21,11 @@ export class SidebarGroupsController {
   @ApiCreatedResponse({ type: SidebarGroupResponseDto })
   create(
     @CurrentUser({ allowFallback: false }) authedUserId: string | null,
+    @CurrentOrg() orgId: string | null,
     @Body() body: SidebarGroupMutationDto,
   ) {
     const userId = authedUserId || body.userId?.trim() || 'u-owner';
-    return this.service.create(userId, body.name);
+    return this.service.create(userId, orgId, body.name);
   }
 
   @Patch(':groupId')
@@ -31,11 +33,12 @@ export class SidebarGroupsController {
   @ApiOkResponse({ type: SidebarGroupResponseDto })
   rename(
     @CurrentUser({ allowFallback: false }) authedUserId: string | null,
+    @CurrentOrg() orgId: string | null,
     @Param('groupId') groupId: string,
     @Body() body: SidebarGroupMutationDto,
   ) {
     const userId = authedUserId || body.userId?.trim() || 'u-owner';
-    return this.service.rename(userId, groupId, body.name);
+    return this.service.rename(userId, orgId, groupId, body.name);
   }
 
   @Delete(':groupId')
@@ -43,10 +46,11 @@ export class SidebarGroupsController {
   @ApiOkResponse({ type: SidebarGroupDeleteResponseDto })
   remove(
     @CurrentUser({ allowFallback: false }) authedUserId: string | null,
+    @CurrentOrg() orgId: string | null,
     @Param('groupId') groupId: string,
     @Query('userId') queryUserId?: string,
   ) {
     const userId = authedUserId || queryUserId?.trim() || 'u-owner';
-    return this.service.remove(userId, groupId);
+    return this.service.remove(userId, orgId, groupId);
   }
 }

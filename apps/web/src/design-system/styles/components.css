@@ -1505,7 +1505,7 @@
   }
 
   .panel-header {
-    border-block-end: 1px solid var(--border-standard);
+    border-block-end: 1px solid color-mix(in srgb, var(--border-standard) 35%, transparent);
     position: relative;
     display: flex;
     min-height: var(--size-panel-header);

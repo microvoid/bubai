@@ -28,14 +28,14 @@
   gap: var(--space-2);
 }
 
-/* Unified Studio Command Bar */
+/* Unified Studio Command Bar — borderless, separated by whitespace */
 .commandBar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 24px;
-  border-bottom: 1px solid var(--border-standard);
+  padding: 12px 24px 4px;
+  border-bottom: 0;
   flex-wrap: wrap;
 }
 
@@ -58,8 +58,8 @@
   align-items: center;
   padding: 3px;
   border-radius: 10px;
-  border: 1px solid var(--border-standard);
-  background: var(--interaction-hover, rgba(128, 128, 128, 0.05));
+  border: 0;
+  background: color-mix(in srgb, var(--text-standard) 4.5%, var(--surface-panel));
   gap: 2px;
 }
 
@@ -117,8 +117,8 @@
   height: 32px;
   padding: 0 10px 0 30px;
   border-radius: 9px;
-  border: 1px solid var(--border-standard);
-  background: transparent;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--text-standard) 4.5%, var(--surface-panel));
   color: var(--text-standard);
   font-size: 12.5px;
   outline: none;
@@ -130,8 +130,8 @@
 }
 
 .searchInput:focus {
-  border-color: var(--text-standard);
-  background: var(--interaction-hover, rgba(128, 128, 128, 0.04));
+  border-color: color-mix(in srgb, var(--text-standard) 28%, transparent);
+  background: var(--surface-panel);
 }
 
 /* Main scrolling canvas */
@@ -182,8 +182,8 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border-standard);
+  padding-bottom: 4px;
+  border-bottom: 0;
 }
 
 .groupTitleWrap {
@@ -226,16 +226,15 @@
   gap: 14px;
   padding: 16px;
   border-radius: 14px;
-  border: 1px solid var(--border-standard);
-  background: var(--surface-panel);
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--text-standard) 3.2%, var(--surface-panel));
   text-align: left;
   cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 
 .card:hover {
-  background: var(--interaction-hover, rgba(128, 128, 128, 0.04));
-  border-color: color-mix(in srgb, var(--text-standard) 26%, var(--border-standard));
+  background: color-mix(in srgb, var(--text-standard) 6%, var(--surface-panel));
 }
 
 .card:focus-visible {
@@ -244,9 +243,8 @@
 }
 
 .card[data-selected='true'] {
-  border-color: var(--text-standard);
-  box-shadow: 0 0 0 1px var(--text-standard);
-  background: var(--interaction-selected, rgba(128, 128, 128, 0.06));
+  border-color: color-mix(in srgb, var(--text-standard) 22%, transparent);
+  background: color-mix(in srgb, var(--text-standard) 7.5%, var(--surface-panel));
 }
 
 .cardIcon {
@@ -354,12 +352,12 @@
   transform: translateX(2px);
 }
 
-/* Right studio inspector drawer */
+/* Right studio inspector drawer — soft tonal separation instead of hard box */
 .drawer {
   width: 440px;
   max-width: 48vw;
   min-width: 360px;
-  border-left: 1px solid var(--border-standard);
+  border-left: 1px solid color-mix(in srgb, var(--border-standard) 42%, transparent);
   background: var(--surface-panel);
   display: flex;
   flex-direction: column;
@@ -367,8 +365,8 @@
 }
 
 .drawerTabs {
-  padding: 10px 20px;
-  border-bottom: 1px solid var(--border-standard);
+  padding: 10px 20px 6px;
+  border-bottom: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -422,8 +420,8 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-standard);
+  padding-top: 8px;
+  border-top: 0;
 }
 
 .sectionTitle {
@@ -505,10 +503,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--surface-panel);
-  border: 1px solid var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 4%, var(--surface-panel));
+  border: 0;
   border-radius: 9px;
-  padding: 6px 8px 6px 10px;
+  padding: 7px 8px 7px 11px;
 }
 
 .codeText {
@@ -556,10 +554,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 14px;
   border-radius: 12px;
-  border: 1px solid var(--border-standard);
-  background: var(--interaction-hover, rgba(128, 128, 128, 0.04));
+  border: 0;
+  background: color-mix(in srgb, var(--text-standard) 4%, var(--surface-panel));
 }
 
 .healthMeta {
@@ -580,8 +578,8 @@
   gap: 4px;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--border-standard);
-  background: var(--surface-panel);
+  border: 0;
+  background: color-mix(in srgb, var(--text-standard) 3.5%, var(--surface-panel));
   font-size: 12px;
 }
 

@@ -33,14 +33,14 @@
   gap: var(--space-3);
 }
 
-/* Clean iOS / Linear-style list container matching Buzz SettingsGroup */
+/* Borderless tonal studio list — zero outer box, zero row dividers */
 .list {
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius-container);
-  border: 1px solid var(--border-standard);
-  background: var(--surface-panel);
-  overflow: hidden;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  overflow: visible;
   outline: none;
 }
 
@@ -51,37 +51,24 @@
   gap: var(--space-3);
   padding: 0.75rem var(--space-4);
   min-height: 3.75rem;
-  border-bottom: 1px solid var(--border-standard);
-  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text-standard) 2.6%, var(--surface-panel));
   color: var(--text-standard);
   text-align: left;
   user-select: none;
   box-sizing: border-box;
   cursor: pointer;
-  transition: background-color 120ms ease;
-}
-
-.agentRow:last-child {
-  border-bottom: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .agentRow:hover {
-  background: var(--interaction-hover, rgba(128, 128, 128, 0.05));
+  background: color-mix(in srgb, var(--text-standard) 5.5%, var(--surface-panel));
 }
 
 .agentRow:is([aria-selected='true'], [data-selected='true']) {
-  background: var(--interaction-selected, rgba(128, 128, 128, 0.09));
-}
-
-.agentRow:is([aria-selected='true'], [data-selected='true'])::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--text-standard);
+  background: color-mix(in srgb, var(--text-standard) 7.5%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--text-standard) 18%, transparent);
 }
 
 .agentRow:focus {

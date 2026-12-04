@@ -1,7 +1,8 @@
 .sidebar {
   flex: none;
   max-width: max(220px, calc(100vw - 52px - 21rem));
-  border-inline-end: 1px solid var(--border-standard);
+  background: color-mix(in srgb, var(--text-standard) 2.2%, var(--surface-panel));
+  border-inline-end: 1px solid color-mix(in srgb, var(--border-standard) 38%, transparent);
 }
 
 /* Keep the resize grip on the joined sidebar/conversation boundary. */

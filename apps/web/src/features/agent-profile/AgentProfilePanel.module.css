@@ -213,9 +213,9 @@
 
 .activityCard {
   position: relative;
-  border-radius: var(--radius-container);
-  border: 1px solid var(--border-standard);
-  background: var(--surface-inset, var(--surface-base));
+  border-radius: 12px;
+  border: 0;
+  background: color-mix(in srgb, var(--text-standard) 3.5%, var(--surface-panel));
   padding: var(--space-3) var(--space-4) var(--space-10, 2.5rem);
   min-height: 7.5rem;
   max-height: 11.5rem;
@@ -227,11 +227,11 @@
   text-align: left;
   width: 100%;
   box-sizing: border-box;
-  transition: border-color 140ms ease;
+  transition: background-color 140ms ease;
 }
 
 .activityCard:hover {
-  border-color: var(--border-prominent);
+  background: color-mix(in srgb, var(--text-standard) 6%, var(--surface-panel));
 }
 
 .activityItem {
@@ -288,7 +288,7 @@
   border-radius: var(--radius-pill, 999px);
   background: var(--surface-panel);
   color: var(--text-secondary, var(--text-standard));
-  border: 1px solid var(--border-standard);
+  border: 0;
 }
 
 /* ── Channel & Session Helpers ────────────────────────────────────── */
@@ -371,9 +371,9 @@
 .logPre {
   margin: 0;
   padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-control);
-  border: 1px solid var(--border-standard);
-  background: var(--surface-inset, var(--surface-base));
+  border-radius: 10px;
+  border: 0;
+  background: color-mix(in srgb, var(--text-standard) 3.5%, var(--surface-panel));
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 0.75rem;
   line-height: 1.5;
@@ -472,7 +472,7 @@
   width: 100%;
   appearance: none;
   border: 0;
-  border-bottom: 1px solid var(--border-standard);
+  border-radius: 10px;
   background: transparent;
   padding: var(--space-2) var(--space-3);
   text-align: left;
@@ -481,10 +481,7 @@
   flex-direction: column;
   gap: 3px;
   color: var(--text-standard);
-}
-
-.messageRowBtn:last-child {
-  border-bottom: 0;
+  transition: background-color 120ms ease;
 }
 
 .messageRowBtn:hover {

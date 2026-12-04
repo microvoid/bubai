@@ -96,7 +96,7 @@
 .navigation[hidden] { display: none; }
 .navigation nav[aria-label="Pages"] {
   padding: var(--space-2) var(--space-1h);
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 0;
 }
 .connection { font-size: 0.75rem; padding: var(--space-2); color: var(--text-subtle); }
 .scrim { position: absolute; inset: 0; z-index: 6; background: transparent; }
@@ -132,7 +132,7 @@
   flex: 0 0 min(var(--details-width), var(--details-share), calc(100% - 20rem));
   min-width: 0;
   min-height: 0;
-  border-inline-start: 1px solid var(--border-standard);
+  border-inline-start: 1px solid color-mix(in srgb, var(--border-standard) 42%, transparent);
   background: var(--surface-panel);
 }
 

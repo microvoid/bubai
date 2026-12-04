@@ -37,6 +37,41 @@ export class WorkshopService {
     private readonly feishuWebhook: FeishuWebhookService,
   ) {}
 
+  private partitionSecrets(
+    config: Record<string, unknown> | undefined,
+    secrets: Record<string, string> | undefined,
+    secretFields: readonly string[] | undefined,
+  ) {
+    const secretSet = new Set(secretFields ?? []);
+    const cleanConfig: Record<string, unknown> = {};
+    const extractedSecrets: Record<string, string> = { ...(secrets ?? {}) };
+    for (const [key, value] of Object.entries(config ?? {})) {
+      if (secretSet.has(key)) {
+        if (typeof value === 'string' && value.trim()) extractedSecrets[key] = value.trim();
+      } else {
+        cleanConfig[key] = value;
+      }
+    }
+    return { cleanConfig, extractedSecrets };
+  }
+
+  private async persistSecrets(
+    organizationId: string | null,
+    installationId: string,
+    secrets: Record<string, string>,
+  ) {
+    for (const [secretKey, plaintext] of Object.entries(secrets)) {
+      if (plaintext.trim()) {
+        await this.vault.putSecret({
+          organizationId,
+          installationId,
+          secretKey,
+          plaintext: plaintext.trim(),
+        });
+      }
+    }
+  }
+
   listCatalog(organizationId: string | null) {
     return this.catalog.listCatalog(organizationId);
   }
@@ -53,33 +88,36 @@ export class WorkshopService {
     return this.catalog.importPlugin(organizationId, userId, dto);
   }
 
+  private async formatInstallation(
+    row: NonNullable<Awaited<ReturnType<ChatPrismaClient['workshopInstallation']['findUnique']>>>,
+  ) {
+    return {
+      id: row.id,
+      pluginId: row.pluginId,
+      version: row.version,
+      kind: row.kind,
+      name: row.name,
+      enabled: row.enabled,
+      config: safeJsonParse<Record<string, unknown>>(row.configJson, {}),
+      botId: row.botId,
+      endpointUrl: row.endpointUrl,
+      transportMode: row.transportMode,
+      status: row.status,
+      consecutiveFailures: row.consecutiveFailures,
+      lastError: row.lastError,
+      lastTestedAt: row.lastTestedAt,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      secrets: await this.vault.listMaskedSecrets(row.id),
+    };
+  }
+
   async listInstallations(organizationId: string | null) {
     const rows = await this.prisma.workshopInstallation.findMany({
       where: organizationId ? { organizationId } : { organizationId: null },
       orderBy: { createdAt: 'desc' },
     });
-    const items = await Promise.all(
-      rows.map(async (row) => ({
-        id: row.id,
-        pluginId: row.pluginId,
-        version: row.version,
-        kind: row.kind,
-        name: row.name,
-        enabled: row.enabled,
-        config: safeJsonParse<Record<string, unknown>>(row.configJson, {}),
-        botId: row.botId,
-        endpointUrl: row.endpointUrl,
-        transportMode: row.transportMode,
-        status: row.status,
-        consecutiveFailures: row.consecutiveFailures,
-        lastError: row.lastError,
-        lastTestedAt: row.lastTestedAt,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        secrets: await this.vault.listMaskedSecrets(row.id),
-      })),
-    );
-    return { installations: items };
+    return { installations: await Promise.all(rows.map((row) => this.formatInstallation(row))) };
   }
 
   async createInstallation(
@@ -125,17 +163,11 @@ export class WorkshopService {
         ? dto.config.botId.trim()
         : `workshop-${plugin.id.replace(/[^a-z0-9]/gi, '-')}-${randomUUID().slice(0, 8)}`);
 
-    // Strip any secretFields from plain configJson so secrets only live in WorkshopSecret
-    const secretFieldSet = new Set(plugin.secretFields ?? []);
-    const cleanConfig: Record<string, unknown> = {};
-    const extractedSecrets: Record<string, string> = { ...(dto.secrets ?? {}) };
-    for (const [key, value] of Object.entries(dto.config ?? {})) {
-      if (secretFieldSet.has(key) && typeof value === 'string' && value.trim()) {
-        extractedSecrets[key] = value.trim();
-      } else {
-        cleanConfig[key] = value;
-      }
-    }
+    const { cleanConfig, extractedSecrets } = this.partitionSecrets(
+      dto.config,
+      dto.secrets,
+      plugin.secretFields,
+    );
 
     const row = await this.prisma.workshopInstallation.create({
       data: {
@@ -160,32 +192,10 @@ export class WorkshopService {
       extractedSecrets.signingSecret = issuedSigningSecret;
     }
 
-    for (const [secretKey, plaintext] of Object.entries(extractedSecrets)) {
-      if (plaintext.trim()) {
-        await this.vault.putSecret({
-          organizationId,
-          installationId: row.id,
-          secretKey,
-          plaintext: plaintext.trim(),
-        });
-      }
-    }
+    await this.persistSecrets(organizationId, row.id, extractedSecrets);
 
     return {
-      installation: {
-        id: row.id,
-        pluginId: row.pluginId,
-        version: row.version,
-        kind: row.kind,
-        name: row.name,
-        enabled: row.enabled,
-        config: cleanConfig,
-        botId: row.botId,
-        endpointUrl: row.endpointUrl,
-        transportMode: row.transportMode,
-        status: row.status,
-        secrets: await this.vault.listMaskedSecrets(row.id),
-      },
+      installation: await this.formatInstallation(row),
       issuedCredentials: issuedSigningSecret
         ? {
             signingSecret: issuedSigningSecret,
@@ -218,12 +228,25 @@ export class WorkshopService {
       }
     }
 
+    const plugin = await this.resolvePlugin(organizationId, existing.pluginId);
+    const { cleanConfig, extractedSecrets } = this.partitionSecrets(
+      dto.config,
+      dto.secrets,
+      plugin?.secretFields,
+    );
+    const nextConfigJson = dto.config ? JSON.stringify(cleanConfig) : existing.configJson;
+    const nextBotId =
+      dto.config && typeof cleanConfig.botId === 'string' && cleanConfig.botId.trim()
+        ? cleanConfig.botId.trim()
+        : existing.botId;
+
     const updated = await this.prisma.workshopInstallation.update({
       where: { id: existing.id },
       data: {
         name: dto.name?.trim() || existing.name,
         enabled: dto.enabled ?? existing.enabled,
-        configJson: dto.config ? JSON.stringify(dto.config) : existing.configJson,
+        configJson: nextConfigJson,
+        botId: nextBotId,
         endpointUrl:
           dto.endpointUrl !== undefined ? dto.endpointUrl : existing.endpointUrl,
         transportMode: dto.transportMode ?? existing.transportMode,
@@ -231,38 +254,9 @@ export class WorkshopService {
       },
     });
 
-    if (dto.secrets) {
-      for (const [key, value] of Object.entries(dto.secrets)) {
-        if (value.trim()) {
-          await this.vault.putSecret({
-            organizationId,
-            installationId: existing.id,
-            secretKey: key,
-            plaintext: value.trim(),
-          });
-        }
-      }
-    }
+    await this.persistSecrets(organizationId, existing.id, extractedSecrets);
 
-    return {
-      installation: {
-        id: updated.id,
-        pluginId: updated.pluginId,
-        version: updated.version,
-        kind: updated.kind,
-        name: updated.name,
-        enabled: updated.enabled,
-        config: safeJsonParse<Record<string, unknown>>(updated.configJson, {}),
-        botId: updated.botId,
-        endpointUrl: updated.endpointUrl,
-        transportMode: updated.transportMode,
-        status: updated.status,
-        consecutiveFailures: updated.consecutiveFailures,
-        lastError: updated.lastError,
-        lastTestedAt: updated.lastTestedAt,
-        secrets: await this.vault.listMaskedSecrets(updated.id),
-      },
-    };
+    return { installation: await this.formatInstallation(updated) };
   }
 
   async deleteInstallation(organizationId: string | null, installationId: string) {

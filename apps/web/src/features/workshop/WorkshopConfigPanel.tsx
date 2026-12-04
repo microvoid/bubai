@@ -403,6 +403,7 @@ export function WorkshopConfigPanel({
           </div>
 
           {plugin.kind === 'remote-bot' &&
+            plugin.id !== 'bub.feishu-bridge' &&
             !schemaProps.some(([key]) => key === 'endpointUrl') && (
               <div className={styles.field}>
                 <label className={styles.fieldLabel} htmlFor="ws-field-endpoint">
@@ -421,8 +422,13 @@ export function WorkshopConfigPanel({
             const label = prop.title || key;
             const isRequired = requiredSet.has(key);
             const maskedSecret = installation?.secrets.find((s) => s.key === key);
+            const isSecretField = Boolean(
+              prop['x-secret'] ||
+                prop.format === 'password' ||
+                plugin.secretFields?.includes(key),
+            );
 
-            if (prop['x-secret']) {
+            if (isSecretField) {
               return (
                 <div className={styles.field} key={key}>
                   <label className={styles.fieldLabel} htmlFor={`ws-secret-${key}`}>

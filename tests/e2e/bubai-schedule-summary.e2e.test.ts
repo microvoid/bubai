@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { BubaiClient } from '../../packages/chat-client/src';
 import { registerTestUser } from './account-mailbox';
+import { freePort } from './local-services';
 
 const root = path.resolve(import.meta.dir, '../..');
 
@@ -72,7 +73,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: reply, 
   const claudeBin = path.join(dir, 'claude');
   fs.writeFileSync(claudeBin, claudeFixture, { mode: 0o700 });
 
-  const port = 33000 + Math.floor(Math.random() * 10000);
+  const port = freePort();
   const serverUrl = `http://127.0.0.1:${port}`;
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
@@ -91,6 +92,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: reply, 
     env: {
       ...env,
       PORT: String(port),
+      BUBAI_BIND_HOST: '127.0.0.1',
       DATABASE_URL: '',
       BOTMUX_DISABLED: 'true',
       BUBAI_AUTH_REQUIRED: 'true',

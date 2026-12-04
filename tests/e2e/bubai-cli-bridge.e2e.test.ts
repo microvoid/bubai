@@ -6,15 +6,26 @@ import path from 'node:path';
 import { type TriggerRequest, validateTriggerRequest } from '../../packages/bot-adapters/src/runtimes/botmux/client/index.ts';
 import { BubaiClient, type ChatMessage, type MessageAttachment } from '../../packages/chat-client/src/index.ts';
 import { resolveServerCommand } from '../helpers/spawn-server';
+import { freePort } from './local-services';
 
 const SERVER_CMD = resolveServerCommand();
 const CLI_ENTRY = path.resolve(import.meta.dir, '../../apps/cli/src/index.ts');
 const BOT_ID = 'e2e_botmux_agent_1';
 const ANTIGRAVITY_BOT_ID = 'e2e_antigravity_agent';
 
-async function waitForHttp(url: string, timeoutMs = 20_000): Promise<void> {
+async function waitForHttp(
+  url: string,
+  timeoutMs = 20_000,
+  proc?: ChildProcess | null,
+  getStderr?: () => string,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (proc && proc.exitCode !== null) {
+      throw new Error(
+        `Server exited prematurely (code=${proc.exitCode}) before ${url} became ready: ${getStderr?.().slice(-2000) ?? ''}`,
+      );
+    }
     try {
       const res = await fetch(url);
       if (res.ok) return;
@@ -64,7 +75,7 @@ async function runCli(args: string[], env: Record<string, string>): Promise<{
 }
 
 describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
-  const serverPort = 4310 + Math.floor(Math.random() * 400);
+  const serverPort = freePort();
   const serverUrl = `http://127.0.0.1:${serverPort}`;
   let tmpDataDir: string;
   let tmpConfigDir: string;
@@ -324,20 +335,25 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
     fakeBotmuxUrl = `http://127.0.0.1:${fakeBotmux.port}`;
 
     // 2. Start real BubAI Server with BOTMUX_DISABLED=true (zero direct Botmux coupling!)
+    let serverStderr = '';
     serverProc = spawn(SERVER_CMD.command, SERVER_CMD.args, {
       cwd: tmpDataDir,
       env: {
         ...process.env,
         DATABASE_URL: '',
         PORT: String(serverPort),
+        BUBAI_BIND_HOST: '127.0.0.1',
         BOTMUX_DISABLED: 'true',
         BUBAI_AUTH_REQUIRED: 'false',
         BUZZ_BOT_TOKEN: 'e2e-cli-secret-token',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    serverProc.stderr?.on('data', (chunk) => {
+      serverStderr += String(chunk);
+    });
 
-    await waitForHttp(`${serverUrl}/healthz`, 75_000);
+    await waitForHttp(`${serverUrl}/healthz`, 75_000, serverProc, () => serverStderr);
   }, 90_000);
 
   afterAll(async () => {

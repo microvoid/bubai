@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { BubaiClient, type ChatMessage } from '../../packages/chat-client/src';
 import { registerTestUser } from './account-mailbox';
+import { freePort } from './local-services';
 
 const root = path.resolve(import.meta.dir, '../..');
 async function until<T>(fn: () => Promise<T | undefined | false>, label: string, timeout = 12_000) {
@@ -74,7 +75,7 @@ for (const cli of ['codex', 'claude', 'grok']) {
     ]);
     const executable = path.join(dir, cli);
     fs.writeFileSync(executable, fixture, { mode: 0o700 });
-    const port = 31000 + Math.floor(Math.random() * 10000);
+    const port = freePort();
     const serverUrl = `http://127.0.0.1:${port}`;
     const env = {
       ...process.env,
@@ -90,6 +91,7 @@ for (const cli of ['codex', 'claude', 'grok']) {
       env: {
         ...env,
         PORT: String(port),
+        BUBAI_BIND_HOST: '127.0.0.1',
         DATABASE_URL: '',
         BOTMUX_DISABLED: 'true',
         BUBAI_AUTH_REQUIRED: String(cli === 'grok'),

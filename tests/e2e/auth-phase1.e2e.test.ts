@@ -1,4 +1,5 @@
 import { registerTestUser } from './account-mailbox';
+import { freePort } from './local-services';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,15 +10,25 @@ import { botCredentials, createAuth } from '@bubai/auth';
 import { openChatDatabase } from '@buzz-botmux/db';
 import { resolveServerCommand } from '../helpers/spawn-server';
 
-const PORT = 4199;
+const PORT = freePort();
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const SERVER_CMD = resolveServerCommand();
 const BOT_TOKEN = 'legacy-e2e-bot-token';
 const AUTH_SECRET = 'e2e-phase1-secret-0123456789abcdef0123456789';
 
-async function waitForServerReady(url: string, timeoutMs = 75_000): Promise<void> {
+async function waitForServerReady(
+  url: string,
+  timeoutMs = 75_000,
+  proc?: ChildProcess | null,
+  getStderr?: () => string,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (proc && proc.exitCode !== null) {
+      throw new Error(
+        `Isolated server exited prematurely (code=${proc.exitCode}) before ${url} became ready: ${getStderr?.().slice(-2000) ?? ''}`,
+      );
+    }
     try {
       const res = await fetch(`${url}/healthz`);
       if (res.ok) return;
@@ -81,6 +92,7 @@ describe('Phase 1 Auth & Tenant Isolation E2E (isolated server with BUBAI_AUTH_R
       env: {
         ...process.env,
         PORT: String(PORT),
+        BUBAI_BIND_HOST: '127.0.0.1',
         CLOUDFLARE_ACCOUNT_ID: '', CLOUDFLARE_EMAIL_API_TOKEN: '', EMAIL_FROM: '',
         DATABASE_URL: '',
         BUBAI_AUTH_REQUIRED: 'true',
@@ -94,7 +106,7 @@ describe('Phase 1 Auth & Tenant Isolation E2E (isolated server with BUBAI_AUTH_R
     serverProc.stderr?.on('data', (chunk) => {
       serverStderr += String(chunk);
     });
-    await waitForServerReady(BASE_URL);
+    await waitForServerReady(BASE_URL, 75_000, serverProc, () => serverStderr);
   });
 
   after(() => {

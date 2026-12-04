@@ -1,4 +1,5 @@
 import { registerTestUser } from './account-mailbox';
+import { freePort } from './local-services';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -11,9 +12,19 @@ import { resolveServerCommand } from '../helpers/spawn-server';
 const SERVER_CMD = resolveServerCommand();
 const CLI_ENTRY = path.resolve(import.meta.dir, '../../apps/cli/src/index.ts');
 
-async function waitForHttp(url: string, timeoutMs = 20_000): Promise<void> {
+async function waitForHttp(
+  url: string,
+  timeoutMs = 20_000,
+  proc?: ChildProcess | null,
+  getStderr?: () => string,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (proc && proc.exitCode !== null) {
+      throw new Error(
+        `Server exited prematurely (code=${proc.exitCode}) before ${url} became ready: ${getStderr?.().slice(-2000) ?? ''}`,
+      );
+    }
     try {
       const res = await fetch(url);
       if (res.ok) return;
@@ -85,7 +96,7 @@ async function signUpAndGetToken(serverUrl: string, email: string, name: string)
 }
 
 describe('E2E: Security boundaries, strict auth bridge & idempotency regressions', () => {
-  const serverPort = 4720 + Math.floor(Math.random() * 200);
+  const serverPort = freePort();
   const serverUrl = `http://127.0.0.1:${serverPort}`;
   let tmpDataDir: string;
   let tmpConfigDir: string;
@@ -192,6 +203,7 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
 
     // Real BubAI server with STRICT AUTH enabled and BOTMUX_DISABLED=true
     serverMailPath = path.join(tmpDataDir, 'account-mail.log');
+    let serverStderr = '';
     serverProc = spawn('sh', ['-c', 'exec "$1" "$2" > "$3"', 'test-server', SERVER_CMD.command, SERVER_CMD.args[0]!, serverMailPath], {
       cwd: tmpDataDir,
       env: {
@@ -199,6 +211,7 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
         CLOUDFLARE_ACCOUNT_ID: '', CLOUDFLARE_EMAIL_API_TOKEN: '', EMAIL_FROM: '',
         DATABASE_URL: '',
         PORT: String(serverPort),
+        BUBAI_BIND_HOST: '127.0.0.1',
         BETTER_AUTH_URL: serverUrl,
         BOTMUX_DISABLED: 'true',
         BUBAI_AUTH_REQUIRED: 'true',
@@ -207,8 +220,11 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
       },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
+    serverProc.stderr?.on('data', (chunk) => {
+      serverStderr += String(chunk);
+    });
 
-    await waitForHttp(`${serverUrl}/health`, 60_000);
+    await waitForHttp(`${serverUrl}/health`, 60_000, serverProc, () => serverStderr);
   }, 65_000);
 
   afterAll(async () => {

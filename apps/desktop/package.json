@@ -1,6 +1,6 @@
 {
   "name": "@bubai/desktop",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "description": "BubAI Desktop (Tauri v2 · macOS)",

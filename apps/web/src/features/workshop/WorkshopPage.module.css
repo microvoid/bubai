@@ -1,4 +1,5 @@
 .shell {
+  position: relative;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -619,4 +620,51 @@
 
 .emptyWrap {
   padding: 48px 16px;
+}
+
+@media (max-width: 650px) {
+  .content {
+    padding: 14px 14px 32px;
+  }
+  .canvas {
+    gap: 20px;
+  }
+  .commandBar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .commandLeft {
+    width: 100%;
+  }
+  .segmented {
+    width: 100%;
+    display: flex;
+  }
+  .segmentBtn {
+    flex: 1;
+    justify-content: center;
+    padding: 6px 6px;
+    white-space: nowrap;
+  }
+  .commandRight {
+    width: 100%;
+  }
+  .searchWrap {
+    flex: 1;
+    width: auto;
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .drawer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    z-index: 10;
+    border-left: 0;
+  }
 }

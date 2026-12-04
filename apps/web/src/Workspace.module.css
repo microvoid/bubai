@@ -351,14 +351,83 @@
 }
 
 @media (max-width: 650px) {
-  .titleBar { grid-template-columns: max-content minmax(0, 1fr) max-content; gap: var(--space-2); padding-inline-end: var(--space-2); }
+  .shell {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .titleBar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px;
+    min-height: 44px;
+    padding: 4px 8px;
+  }
+  .history button {
+    width: 30px;
+    height: 30px;
+  }
+  .topNav {
+    max-width: 100%;
+    overflow: hidden;
+    padding: 2px;
+    gap: 2px;
+  }
+  .topNav button {
+    height: 30px;
+    padding: 0 9px;
+    font-size: 12px;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .topNav button span {
+    display: none;
+  }
+  .topNav button[aria-selected="true"] span:not(.topNavBeta) {
+    display: inline;
+  }
+  .topNavBeta {
+    display: none;
+  }
+  .titleBarActions {
+    gap: 2px;
+  }
+  .titleBarActions :global(.shell-search-icon-button) {
+    width: 30px;
+    height: 30px;
+  }
+  .activityButton {
+    min-width: 30px;
+    height: 30px;
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .conversationLayout,
+  .columns:not(:has(.navigation:not([hidden]))) .conversationLayout {
+    margin: 0;
+    border-radius: 0;
+    border-inline: 0;
+    border-bottom: 0;
+    box-shadow: none;
+  }
   .navigation {
-    position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 7;
-    width: min(220px, 100%); background: var(--surface-panel);
-    border-inline-end: 1px solid var(--border-standard);
-    box-shadow: var(--shadow-panel);
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    z-index: 7;
+    width: min(280px, 84vw);
+    background: var(--bg-app);
+    border-inline-end: 1px solid color-mix(in srgb, var(--border-standard) 55%, transparent);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  }
+  .scrim {
+    background: rgba(0, 0, 0, 0.36);
+    backdrop-filter: blur(2px);
   }
   .details { width: 100%; }
+}
+
+@media (max-width: 360px) {
+  .topNav button[aria-selected="true"] span {
+    display: none;
+  }
 }
 
 .navigationError {

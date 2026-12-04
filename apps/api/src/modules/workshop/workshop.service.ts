@@ -80,11 +80,7 @@ export class WorkshopService {
     return this.catalog.resolvePlugin(organizationId, pluginId);
   }
 
-  importPlugin(
-    organizationId: string | null,
-    userId: string,
-    dto: ImportWorkshopPluginDto,
-  ) {
+  importPlugin(organizationId: string | null, userId: string, dto: ImportWorkshopPluginDto) {
     return this.catalog.importPlugin(organizationId, userId, dto);
   }
 
@@ -162,6 +158,9 @@ export class WorkshopService {
       (typeof dto.config?.botId === 'string' && dto.config.botId.trim()
         ? dto.config.botId.trim()
         : `workshop-${plugin.id.replace(/[^a-z0-9]/gi, '-')}-${randomUUID().slice(0, 8)}`);
+    if (dto.botId || (typeof dto.config?.botId === 'string' && dto.config.botId.trim())) {
+      await this.assertBotBelongsToOrg(organizationId, botId);
+    }
 
     const { cleanConfig, extractedSecrets } = this.partitionSecrets(
       dto.config,
@@ -239,6 +238,9 @@ export class WorkshopService {
       dto.config && typeof cleanConfig.botId === 'string' && cleanConfig.botId.trim()
         ? cleanConfig.botId.trim()
         : existing.botId;
+    if (nextBotId && nextBotId !== existing.botId) {
+      await this.assertBotBelongsToOrg(organizationId, nextBotId);
+    }
 
     const updated = await this.prisma.workshopInstallation.update({
       where: { id: existing.id },
@@ -365,7 +367,7 @@ export class WorkshopService {
     }
 
     if (installation.pluginId === 'bub.feishu-bridge') {
-      return this.feishuWebhook.handleInboundEvent(installation, body);
+      return this.feishuWebhook.handleInboundEvent(installation, body, headers);
     }
 
     // Support Feishu / Slack URL verification challenge out of the box
@@ -425,5 +427,13 @@ export class WorkshopService {
     });
 
     return { ok: true, accepted: true, deliveryId: headerDeliveryId };
+  }
+
+  private async assertBotBelongsToOrg(organizationId: string | null, botId: string) {
+    if (!organizationId || !botId) return;
+    const profile = await this.prisma.agentProfile.findUnique({ where: { agentId: botId }, select: { organizationId: true } });
+    if (profile?.organizationId && profile.organizationId !== organizationId) {
+      throw new BadRequestException('Selected bot does not belong to this workspace');
+    }
   }
 }

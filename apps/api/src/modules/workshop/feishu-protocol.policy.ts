@@ -1,5 +1,5 @@
 import { createDecipheriv, createHash } from 'node:crypto';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 
 export interface FeishuInstallationConfig {
   appId?: string;
@@ -100,5 +100,40 @@ export class FeishuProtocol {
       return true;
     }
     return !card;
+  }
+
+  static extractExternalMessageId(adapterMeta: unknown): string | undefined {
+    const id = (adapterMeta as { bridge?: { externalMessageId?: unknown } } | null)?.bridge
+      ?.externalMessageId;
+    return typeof id === 'string' && id.trim() ? id.trim() : undefined;
+  }
+
+  static verifyWebhookTimestamp(
+    headers?: Record<string, string | string[] | undefined>,
+    maxSkewSeconds = 300,
+  ): void {
+    const raw = headers?.['x-lark-request-timestamp'];
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    if (!value) return;
+    const ts = Number(value);
+    if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > maxSkewSeconds) {
+      throw new UnauthorizedException('Stale or invalid Feishu webhook timestamp');
+    }
+  }
+
+  static async parseFeishuApiResponse(res: Response): Promise<{
+    ok: boolean;
+    status: number;
+    code?: number;
+    msg?: string;
+    data?: Record<string, unknown>;
+  }> {
+    const body = (await res.json().catch(() => ({}))) as {
+      code?: number;
+      msg?: string;
+      data?: Record<string, unknown>;
+    };
+    const ok = res.ok && (body.code === 0 || body.code === undefined);
+    return { ok, status: res.status, code: body.code, msg: body.msg, data: body.data };
   }
 }

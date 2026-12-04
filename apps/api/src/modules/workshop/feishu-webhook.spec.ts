@@ -84,9 +84,21 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
               (d) =>
                 d.installationId === where.installationId &&
                 d.direction === where.direction &&
-                d.deliveryId === where.deliveryId,
+                d.deliveryId === where.deliveryId &&
+                (where.ok === undefined || d.ok === where.ok),
             ) ?? null
           );
+        }),
+      },
+      message: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+          if (where.id === 'msg-agent-final-1') return { agentRequestId: 'msg-bub-1' };
+          if (where.id === 'msg-bub-1') {
+            return { adapterMeta: { bridge: { provider: 'feishu', externalMessageId: 'om_msg_1' } } };
+          }
+          if (where.id === 'msg-agent-local-only') return { agentRequestId: 'msg-local-human' };
+          if (where.id === 'msg-local-human') return { adapterMeta: {} };
+          return null;
         }),
       },
       externalChannelBinding: {
@@ -138,7 +150,15 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       createdBy: 'user-1',
     };
 
-    // 1. Encrypted url_verification
+    // 1. Encrypted url_verification & plaintext rejection when encryptKey is set
+    await expect(
+      service.handleInboundEvent(installation, {
+        type: 'url_verification',
+        challenge: 'plain_should_fail',
+        token: 'ver_tok_123',
+      }),
+    ).rejects.toThrow('Encrypted Feishu payload required');
+
     const encryptedChallenge = encryptFeishuForTest(
       { type: 'url_verification', challenge: 'ok_challenge', token: 'ver_tok_123' },
       'enc_key_123',
@@ -148,23 +168,45 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
     });
     expect(verifyRes).toEqual({ challenge: 'ok_challenge' });
 
-    // 2. Inbound im.message.receive_v1
-    const inboundRes = await service.handleInboundEvent(installation, {
-      header: {
-        event_id: 'evt-1',
-        event_type: 'im.message.receive_v1',
-        token: 'ver_tok_123',
-      },
-      event: {
-        sender: { sender_type: 'user', sender_id: { open_id: 'ou_alice' } },
-        message: {
-          message_id: 'om_msg_1',
-          chat_id: 'oc_chat_1',
-          chat_type: 'p2p',
-          message_type: 'text',
-          content: JSON.stringify({ text: 'Hello from Feishu' }),
+    // 2. Encrypted inbound im.message.receive_v1 (app_id mismatch rejected)
+    const wrongAppEncrypted = encryptFeishuForTest(
+      {
+        header: {
+          event_id: 'evt-bad-app',
+          event_type: 'im.message.receive_v1',
+          token: 'ver_tok_123',
+          app_id: 'cli_other_app',
         },
+        event: { sender: { sender_type: 'user' }, message: { message_id: 'om_bad', chat_id: 'oc_1' } },
       },
+      'enc_key_123',
+    );
+    await expect(
+      service.handleInboundEvent(installation, { encrypt: wrongAppEncrypted }),
+    ).rejects.toThrow('Feishu app_id mismatch');
+
+    const inboundRes = await service.handleInboundEvent(installation, {
+      encrypt: encryptFeishuForTest(
+        {
+          header: {
+            event_id: 'evt-1',
+            event_type: 'im.message.receive_v1',
+            token: 'ver_tok_123',
+            app_id: 'cli_test_app',
+          },
+          event: {
+            sender: { sender_type: 'user', sender_id: { open_id: 'ou_alice' } },
+            message: {
+              message_id: 'om_msg_1',
+              chat_id: 'oc_chat_1',
+              chat_type: 'p2p',
+              message_type: 'text',
+              content: JSON.stringify({ text: 'Hello from Feishu' }),
+            },
+          },
+        },
+        'enc_key_123',
+      ),
     });
     expect(inboundRes).toMatchObject({ ok: true, channelId: 'ch-shadow-1' });
     expect(bridge.ingestMessage).toHaveBeenCalledWith(
@@ -183,21 +225,27 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
 
     // 2b. Non-mentioned group message is forwarded with chatType='group', mentionedBot=false
     await service.handleInboundEvent(installation, {
-      header: {
-        event_id: 'evt-2',
-        event_type: 'im.message.receive_v1',
-        token: 'ver_tok_123',
-      },
-      event: {
-        sender: { sender_type: 'user', sender_id: { open_id: 'ou_bob' } },
-        message: {
-          message_id: 'om_msg_group_1',
-          chat_id: 'oc_group_1',
-          chat_type: 'group',
-          message_type: 'text',
-          content: JSON.stringify({ text: 'Group chat without mention' }),
+      encrypt: encryptFeishuForTest(
+        {
+          header: {
+            event_id: 'evt-2',
+            event_type: 'im.message.receive_v1',
+            token: 'ver_tok_123',
+            app_id: 'cli_test_app',
+          },
+          event: {
+            sender: { sender_type: 'user', sender_id: { open_id: 'ou_bob' } },
+            message: {
+              message_id: 'om_msg_group_1',
+              chat_id: 'oc_group_1',
+              chat_type: 'group',
+              message_type: 'text',
+              content: JSON.stringify({ text: 'Group chat without mention' }),
+            },
+          },
         },
-      },
+        'enc_key_123',
+      ),
     });
     expect(bridge.ingestMessage).toHaveBeenLastCalledWith(
       'org-1',
@@ -253,6 +301,110 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
     });
     expect(sentSecond).toBe(false);
     expect(fetchCalls.length).toBe(2);
+
+    // Non-Feishu triggered agent reply is NOT leaked to Feishu
+    const sentLocal = await service.maybeDispatchOutbound('ch-shadow-1', {
+      id: 'msg-agent-local-only',
+      senderId: 'bot-1',
+      senderRole: 'agent',
+      content: 'Internal BubAI reply',
+      card: { status: 'completed' },
+      justCompleted: true,
+    });
+    expect(sentLocal).toBe(false);
+  });
+
+  it('rejects Feishu HTTP 200 with non-zero business code and allows retry after failure', async () => {
+    const deliveryLogs: Array<Record<string, unknown>> = [];
+    const prisma = {
+      workshopDeliveryLog: {
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          deliveryLogs.push(data);
+          return data;
+        }),
+        findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+          return (
+            deliveryLogs.find(
+              (d) =>
+                d.installationId === where.installationId &&
+                d.direction === where.direction &&
+                d.deliveryId === where.deliveryId &&
+                (where.ok === undefined || d.ok === where.ok),
+            ) ?? null
+          );
+        }),
+      },
+      externalChannelBinding: {
+        findFirst: vi.fn(async () => ({
+          installationId: 'inst-feishu-2',
+          platform: 'feishu',
+          externalChatId: 'oc_chat_2',
+          bubChannelId: 'ch-shadow-2',
+          botId: 'bot-1',
+        })),
+      },
+      workshopInstallation: {
+        findUnique: vi.fn(async () => ({
+          id: 'inst-feishu-2',
+          organizationId: 'org-1',
+          pluginId: 'bub.feishu-bridge',
+          enabled: true,
+          botId: 'bot-1',
+          configJson: JSON.stringify({ appId: 'cli_test_2', domain: 'feishu' }),
+          createdBy: 'user-1',
+        })),
+        update: vi.fn(async () => ({})),
+      },
+      message: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+          if (where.id === 'msg-retry-1') return { agentRequestId: 'msg-req-1' };
+          if (where.id === 'msg-req-1') {
+            return { adapterMeta: { bridge: { provider: 'feishu', externalMessageId: 'om_req_1' } } };
+          }
+          return null;
+        }),
+      },
+    };
+    const vault = { getSecret: vi.fn(async (_id: string, key: string) => (key === 'appSecret' ? 'sec-ok' : null)) };
+    const bridge = { ingestMessage: vi.fn() };
+    const service = new FeishuWebhookService(prisma as never, vault as never, bridge as never);
+
+    let failBizCode = true;
+    service.setFetchForTest(
+      vi.fn(async (url: string | URL | Request) => {
+        if (String(url).includes('tenant_access_token')) {
+          return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tok-2', expire: 7200 }), { status: 200 });
+        }
+        if (failBizCode) {
+          return new Response(JSON.stringify({ code: 230001, msg: 'card rejected' }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ code: 0, data: { message_id: 'om_ok' } }), { status: 200 });
+      }) as typeof fetch,
+    );
+
+    const firstAttempt = await service.maybeDispatchOutbound('ch-shadow-2', {
+      id: 'msg-retry-1',
+      senderId: 'bot-1',
+      senderRole: 'agent',
+      content: 'Hello retry',
+      card: { status: 'completed' },
+      justCompleted: true,
+    });
+    expect(firstAttempt).toBe(false);
+    expect(deliveryLogs[0]?.ok).toBe(false);
+
+    // Retry succeeds because failed delivery log does NOT block retry
+    failBizCode = false;
+    const secondAttempt = await service.maybeDispatchOutbound('ch-shadow-2', {
+      id: 'msg-retry-1',
+      senderId: 'bot-1',
+      senderRole: 'agent',
+      content: 'Hello retry',
+      card: { status: 'completed' },
+      justCompleted: true,
+    });
+    expect(secondAttempt).toBe(true);
+    expect(deliveryLogs[1]?.ok).toBe(true);
   });
 
   it('maps ownerOpenId to actorUserId, sets non-owner senderUserId to null, and respects channel reply policy', async () => {

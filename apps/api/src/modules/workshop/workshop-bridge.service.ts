@@ -9,6 +9,8 @@ import type { BridgeInboundMessageDto } from './workshop.dto.js';
 
 @Injectable()
 export class WorkshopBridgeService {
+  private readonly inflightInboundKeys = new Set<string>();
+
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     @Optional() private readonly events?: EventEmitter2,
@@ -30,6 +32,23 @@ export class WorkshopBridgeService {
   }
 
   async ingestMessage(
+    organizationId: string | null,
+    actorUserId: string | null,
+    dto: BridgeInboundMessageDto,
+  ) {
+    const inflightKey = `${dto.installationId}:${dto.externalMessageId}`;
+    if (this.inflightInboundKeys.has(inflightKey)) {
+      return { ok: true, duplicate: true, channelId: null, messageId: null };
+    }
+    this.inflightInboundKeys.add(inflightKey);
+    try {
+      return await this.ingestMessageInner(organizationId, actorUserId, dto);
+    } finally {
+      this.inflightInboundKeys.delete(inflightKey);
+    }
+  }
+
+  private async ingestMessageInner(
     organizationId: string | null,
     actorUserId: string | null,
     dto: BridgeInboundMessageDto,
@@ -83,10 +102,18 @@ export class WorkshopBridgeService {
           topic: `Bridged from ${dto.provider} (${dto.externalChatId})`,
           organizationId: installation.organizationId,
           createdByUserId: actorUserId,
-          visibility: 'public',
+          visibility: dto.chatType === 'dm' ? 'private' : 'public',
           kind: 'channel',
         },
       });
+      if (dto.chatType === 'dm' && actorUserId) {
+        await this.prisma.channelMember.create({
+          data: {
+            channelId: channel.id,
+            userId: actorUserId,
+          },
+        });
+      }
       channelRecord = channel as unknown as ChannelRecord;
       binding = await this.prisma.externalChannelBinding.create({
         data: {

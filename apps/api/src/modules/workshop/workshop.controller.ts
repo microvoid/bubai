@@ -4,6 +4,8 @@ import {
   Delete,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -145,6 +147,7 @@ export class WorkshopController {
 
   @Public()
   @Post('webhooks/:installationId')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ operationId: 'workshop_webhook_ingress', summary: 'Unified stateless inbound webhook ingress for remote bots and IM bridges' })
   @ApiOkResponse({ description: 'Webhook acknowledgement or challenge response' })
   handleInboundWebhook(

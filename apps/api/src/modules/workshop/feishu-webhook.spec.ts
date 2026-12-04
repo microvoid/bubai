@@ -1,7 +1,9 @@
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
 import { FeishuProtocol } from './feishu-protocol.policy.js';
-import { FeishuWebhookService } from './feishu-webhook.service.js';
+import type { ImBridgeAdapter } from './im-bridge-adapter.interface.js';
+import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
 import { WorkshopBridgeService } from './workshop-bridge.service.js';
 
 function encryptFeishuForTest(payload: Record<string, unknown>, encryptKey: string): string {
@@ -140,11 +142,13 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       })),
     };
 
-    const service = new FeishuWebhookService(prisma as never, vault as never, bridge as never);
+    const feishuAdapter = new FeishuBridgeAdapter(vault as never);
+    const service = new ImBridgeDispatcherService(prisma as never, bridge as never, feishuAdapter);
 
     const installation = {
       id: 'inst-feishu-1',
       organizationId: 'org-1',
+      pluginId: 'bub.feishu-bridge',
       botId: 'bot-1',
       configJson: JSON.stringify({ appId: 'cli_test_app', domain: 'feishu' }),
       createdBy: 'user-1',
@@ -152,7 +156,7 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
 
     // 1. Encrypted url_verification & plaintext rejection when encryptKey is set
     await expect(
-      service.handleInboundEvent(installation, {
+      service.handleInboundWebhook(installation, {
         type: 'url_verification',
         challenge: 'plain_should_fail',
         token: 'ver_tok_123',
@@ -163,7 +167,7 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       { type: 'url_verification', challenge: 'ok_challenge', token: 'ver_tok_123' },
       'enc_key_123',
     );
-    const verifyRes = await service.handleInboundEvent(installation, {
+    const verifyRes = await service.handleInboundWebhook(installation, {
       encrypt: encryptedChallenge,
     });
     expect(verifyRes).toEqual({ challenge: 'ok_challenge' });
@@ -182,10 +186,10 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       'enc_key_123',
     );
     await expect(
-      service.handleInboundEvent(installation, { encrypt: wrongAppEncrypted }),
+      service.handleInboundWebhook(installation, { encrypt: wrongAppEncrypted }),
     ).rejects.toThrow('Feishu app_id mismatch');
 
-    const inboundRes = await service.handleInboundEvent(installation, {
+    const inboundRes = await service.handleInboundWebhook(installation, {
       encrypt: encryptFeishuForTest(
         {
           header: {
@@ -224,7 +228,7 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
     );
 
     // 2b. Non-mentioned group message is forwarded with chatType='group', mentionedBot=false
-    await service.handleInboundEvent(installation, {
+    await service.handleInboundWebhook(installation, {
       encrypt: encryptFeishuForTest(
         {
           header: {
@@ -262,7 +266,7 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
 
     // 3. Outbound agent reply -> Feishu Open API (token + reply card) + idempotent dedup
     const fetchCalls: Array<{ url: string; body: string }> = [];
-    service.setFetchForTest(
+    feishuAdapter.setFetchForTest(
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         const urlStr = String(url);
         fetchCalls.push({ url: urlStr, body: String(init?.body ?? '') });
@@ -367,10 +371,11 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
     };
     const vault = { getSecret: vi.fn(async (_id: string, key: string) => (key === 'appSecret' ? 'sec-ok' : null)) };
     const bridge = { ingestMessage: vi.fn() };
-    const service = new FeishuWebhookService(prisma as never, vault as never, bridge as never);
+    const feishuAdapter = new FeishuBridgeAdapter(vault as never);
+    const service = new ImBridgeDispatcherService(prisma as never, bridge as never, feishuAdapter);
 
     let failBizCode = true;
-    service.setFetchForTest(
+    feishuAdapter.setFetchForTest(
       vi.fn(async (url: string | URL | Request) => {
         if (String(url).includes('tenant_access_token')) {
           return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tok-2', expire: 7200 }), { status: 200 });
@@ -500,5 +505,109 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
 
     expect(createdMessages[1]?.senderUserId).toBe('u-owner');
     expect(emittedEvents[1]?.event.options?.mentions).toEqual([{ id: 'bot-1', role: 'agent' }]);
+  });
+
+  it('dispatches any registered ImBridgeAdapter (e.g. Telegram) through the shared pipeline', async () => {
+    const sentReplies: Array<{ chatId: string; replyToMessageId: string; content: string }> = [];
+    const telegramAdapter: ImBridgeAdapter = {
+      pluginId: 'bub.telegram-bridge',
+      platform: 'telegram',
+      parseInbound: vi.fn(async (_inst, body) => ({
+        kind: 'message' as const,
+        message: {
+          externalChatId: String(body.chatId),
+          externalMessageId: String(body.msgId),
+          senderExternalId: String(body.userId),
+          content: String(body.text),
+          chatType: 'dm' as const,
+          mentionedBot: false,
+        },
+      })),
+      sendReply: vi.fn(async (_inst, params) => {
+        sentReplies.push(params);
+        return { httpStatus: 200 };
+      }),
+      testConnection: vi.fn(async () => ({
+        ok: true,
+        checkName: 'Telegram Bot API',
+        detail: 'getMe OK',
+      })),
+    };
+
+    const prisma = {
+      workshopDeliveryLog: {
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => data),
+        findFirst: vi.fn(async () => null),
+      },
+      externalChannelBinding: {
+        findFirst: vi.fn(async () => ({
+          installationId: 'inst-tg-1',
+          platform: 'telegram',
+          externalChatId: 'tg-chat-42',
+          bubChannelId: 'ch-tg-1',
+          botId: 'bot-1',
+        })),
+      },
+      workshopInstallation: {
+        findUnique: vi.fn(async () => ({
+          id: 'inst-tg-1',
+          organizationId: 'org-1',
+          pluginId: 'bub.telegram-bridge',
+          enabled: true,
+          botId: 'bot-1',
+          configJson: '{}',
+          createdBy: 'u-1',
+        })),
+      },
+      message: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+          if (where.id === 'msg-tg-reply') return { agentRequestId: 'msg-tg-req' };
+          if (where.id === 'msg-tg-req') {
+            return { adapterMeta: { bridge: { provider: 'telegram', externalMessageId: 'tg-99' } } };
+          }
+          return null;
+        }),
+      },
+    };
+    const bridge = {
+      ingestMessage: vi.fn(async () => ({ ok: true, duplicate: false, channelId: 'ch-tg-1', messageId: 'msg-tg-req' })),
+    };
+    const dispatcher = new ImBridgeDispatcherService(
+      prisma as never,
+      bridge as never,
+      new FeishuBridgeAdapter({ getSecret: vi.fn() } as never),
+    );
+    dispatcher.registerAdapter(telegramAdapter);
+
+    expect(dispatcher.hasAdapter('bub.telegram-bridge')).toBe(true);
+    await dispatcher.handleInboundWebhook(
+      {
+        id: 'inst-tg-1',
+        organizationId: 'org-1',
+        pluginId: 'bub.telegram-bridge',
+        botId: 'bot-1',
+        configJson: '{}',
+        createdBy: 'u-1',
+      },
+      { chatId: 'tg-chat-42', msgId: 'tg-99', userId: '12345', text: 'Hi from TG' },
+    );
+    expect(bridge.ingestMessage).toHaveBeenCalledWith(
+      'org-1',
+      'u-1',
+      expect.objectContaining({ provider: 'telegram', externalChatId: 'tg-chat-42', content: 'Hi from TG' }),
+    );
+
+    const dispatched = await dispatcher.maybeDispatchOutbound('ch-tg-1', {
+      id: 'msg-tg-reply',
+      senderId: 'bot-1',
+      senderRole: 'agent',
+      content: 'Hello Telegram!',
+      card: { status: 'completed' },
+      justCompleted: true,
+    });
+    expect(dispatched).toBe(true);
+    expect(sentReplies).toEqual([
+      { chatId: 'tg-chat-42', replyToMessageId: 'tg-99', content: 'Hello Telegram!' },
+    ]);
   });
 });

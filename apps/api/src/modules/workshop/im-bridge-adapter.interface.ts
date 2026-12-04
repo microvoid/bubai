@@ -1,0 +1,50 @@
+export type ImBridgePlatform = 'feishu' | 'telegram' | 'slack' | 'discord' | 'custom';
+
+export interface ImBridgeInstallationContext {
+  id: string;
+  organizationId: string | null;
+  pluginId: string;
+  botId: string | null;
+  configJson: string;
+  createdBy: string | null;
+}
+
+export interface NormalizedInboundMessage {
+  externalChatId: string;
+  externalChatName?: string;
+  externalMessageId: string;
+  senderExternalId?: string;
+  senderName?: string;
+  content: string;
+  chatType: 'dm' | 'group';
+  mentionedBot: boolean;
+}
+
+export type ImBridgeInboundResult =
+  | { kind: 'challenge'; eventType: string; response: Record<string, unknown> }
+  | { kind: 'ignore'; reason: string }
+  | { kind: 'message'; message: NormalizedInboundMessage };
+
+export interface ImBridgeAdapter {
+  readonly pluginId: string;
+  readonly platform: ImBridgePlatform;
+
+  parseInbound(
+    installation: ImBridgeInstallationContext,
+    rawBody: Record<string, unknown>,
+    headers?: Record<string, string | string[] | undefined>,
+  ): Promise<ImBridgeInboundResult>;
+
+  sendReply(
+    installation: ImBridgeInstallationContext,
+    params: {
+      chatId: string;
+      replyToMessageId: string;
+      content: string;
+    },
+  ): Promise<{ httpStatus: number }>;
+
+  testConnection(
+    installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>,
+  ): Promise<{ ok: boolean; checkName: string; detail: string }>;
+}

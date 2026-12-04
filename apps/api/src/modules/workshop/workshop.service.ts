@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
-import { FeishuWebhookService } from './feishu-webhook.service.js';
+import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
 import { SafeOutboundHttpService } from './safe-http.service.js';
 import { SecretVaultService } from './secret-vault.service.js';
 import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
@@ -34,7 +34,7 @@ export class WorkshopService {
     private readonly vault: SecretVaultService,
     private readonly safeHttp: SafeOutboundHttpService,
     private readonly dispatcher: WebhookDispatcherService,
-    private readonly feishuWebhook: FeishuWebhookService,
+    private readonly imBridge: ImBridgeDispatcherService,
   ) {}
 
   private partitionSecrets(
@@ -280,8 +280,8 @@ export class WorkshopService {
       throw new NotFoundException('Workshop installation not found');
     }
 
-    if (existing.pluginId === 'bub.feishu-bridge' && !existing.endpointUrl) {
-      return this.feishuWebhook.testInstallation(existing);
+    if (this.imBridge.hasAdapter(existing.pluginId) && !existing.endpointUrl) {
+      return this.imBridge.testInstallation(existing);
     }
 
     if (existing.kind === 'remote-bot' && existing.endpointUrl) {
@@ -366,8 +366,8 @@ export class WorkshopService {
       throw new NotFoundException('Workshop webhook endpoint not found or disabled');
     }
 
-    if (installation.pluginId === 'bub.feishu-bridge') {
-      return this.feishuWebhook.handleInboundEvent(installation, body, headers);
+    if (this.imBridge.hasAdapter(installation.pluginId)) {
+      return this.imBridge.handleInboundWebhook(installation, body, headers);
     }
 
     // Support Feishu / Slack URL verification challenge out of the box

@@ -1,22 +1,11 @@
-import { randomUUID } from 'node:crypto';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
-import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  Logger,
-  UnauthorizedException,
-} from '@nestjs/common';
-import { OnEvent } from '@nestjs/event-emitter';
-import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
-import {
-  MessageCreatedEvent,
-  MessageUpdatedEvent,
-} from '../../common/events/domain-events.js';
-import { EventNames } from '../../common/events/event-names.js';
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { FeishuProtocol } from './feishu-protocol.policy.js';
+import type {
+  ImBridgeAdapter,
+  ImBridgeInboundResult,
+  ImBridgeInstallationContext,
+} from './im-bridge-adapter.interface.js';
 import { SecretVaultService } from './secret-vault.service.js';
-import { WorkshopBridgeService } from './workshop-bridge.service.js';
 
 interface FeishuTokenCacheEntry {
   token: string;
@@ -24,19 +13,17 @@ interface FeishuTokenCacheEntry {
 }
 
 @Injectable()
-export class FeishuWebhookService {
-  private readonly logger = new Logger(FeishuWebhookService.name);
+export class FeishuBridgeAdapter implements ImBridgeAdapter {
+  readonly pluginId = 'bub.feishu-bridge';
+  readonly platform = 'feishu' as const;
+
   private readonly tokenCache = new Map<string, FeishuTokenCacheEntry>();
   private readonly botOpenIdCache = new Map<string, string>();
   private fetchImpl: typeof fetch = fetch;
 
-  constructor(
-    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
-    private readonly vault: SecretVaultService,
-    private readonly bridge: WorkshopBridgeService,
-  ) {}
+  constructor(private readonly vault: SecretVaultService) {}
 
-  setFetchForTest(fn: typeof fetch) {
+  setFetchForTest(fn: typeof fetch): void {
     this.fetchImpl = fn;
   }
 
@@ -109,53 +96,41 @@ export class FeishuWebhookService {
     return null;
   }
 
-  async testInstallation(installation: { id: string; configJson: string }) {
+  async testConnection(
+    installation: Pick<ImBridgeInstallationContext, 'id' | 'configJson'>,
+  ): Promise<{ ok: boolean; checkName: string; detail: string }> {
     const cfg = FeishuProtocol.parseConfig(installation.configJson);
     const appId = cfg.appId?.trim();
     const appSecret = await this.vault.getSecret(installation.id, 'appSecret');
-    let ok = false;
-    let detail = 'Missing Feishu App ID or App Secret';
-    if (appId && appSecret) {
-      try {
-        const started = Date.now();
-        await this.fetchTenantAccessToken(appId, appSecret, cfg.domain, { bypassCache: true });
-        ok = true;
-        detail = `Feishu Open API verified (${cfg.domain || 'feishu'}, ${Date.now() - started}ms)`;
-      } catch (err) {
-        detail = err instanceof Error ? err.message : String(err);
-      }
+    if (!appId || !appSecret) {
+      return {
+        ok: false,
+        checkName: 'Feishu Open API Credentials',
+        detail: 'Missing Feishu App ID or App Secret',
+      };
     }
-    await this.prisma.workshopInstallation.update({
-      where: { id: installation.id },
-      data: {
-        lastTestedAt: new Date(),
-        lastError: ok ? null : detail,
-        status: ok ? 'active' : 'degraded',
-      },
-    });
-    return {
-      ok,
-      checks: [
-        {
-          name: 'Feishu Open API Credentials',
-          status: ok ? 'pass' : 'fail',
-          detail,
-        },
-      ],
-    };
+    try {
+      const started = Date.now();
+      await this.fetchTenantAccessToken(appId, appSecret, cfg.domain, { bypassCache: true });
+      return {
+        ok: true,
+        checkName: 'Feishu Open API Credentials',
+        detail: `Feishu Open API verified (${cfg.domain || 'feishu'}, ${Date.now() - started}ms)`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        checkName: 'Feishu Open API Credentials',
+        detail: err instanceof Error ? err.message : String(err),
+      };
+    }
   }
 
-  async handleInboundEvent(
-    installation: {
-      id: string;
-      organizationId: string | null;
-      botId: string | null;
-      configJson: string;
-      createdBy: string | null;
-    },
+  async parseInbound(
+    installation: ImBridgeInstallationContext,
     rawBody: Record<string, unknown>,
     headers?: Record<string, string | string[] | undefined>,
-  ): Promise<Record<string, unknown>> {
+  ): Promise<ImBridgeInboundResult> {
     FeishuProtocol.verifyWebhookTimestamp(headers);
     const cfg = FeishuProtocol.parseConfig(installation.configJson);
     const encryptKey = await this.vault.getSecret(installation.id, 'encryptKey');
@@ -169,7 +144,9 @@ export class FeishuWebhookService {
       }
       payload = FeishuProtocol.decryptPayload(rawBody.encrypt, encryptKey);
     } else if (encryptKey) {
-      throw new UnauthorizedException('Encrypted Feishu payload required when encryptKey is configured');
+      throw new UnauthorizedException(
+        'Encrypted Feishu payload required when encryptKey is configured',
+      );
     }
 
     const expectedToken = await this.vault.getSecret(installation.id, 'verificationToken');
@@ -190,24 +167,16 @@ export class FeishuWebhookService {
     }
 
     if (payload.type === 'url_verification' && typeof payload.challenge === 'string') {
-      await this.prisma.workshopDeliveryLog.create({
-        data: {
-          organizationId: installation.organizationId,
-          installationId: installation.id,
-          direction: 'inbound',
-          eventType: 'feishu.url_verification',
-          deliveryId: randomUUID(),
-          httpStatus: 200,
-          latencyMs: 0,
-          ok: true,
-        },
-      });
-      return { challenge: payload.challenge };
+      return {
+        kind: 'challenge',
+        eventType: 'feishu.url_verification',
+        response: { challenge: payload.challenge },
+      };
     }
 
     const eventType = header?.event_type || (typeof payload.type === 'string' ? payload.type : '');
     if (eventType !== 'im.message.receive_v1') {
-      return { ok: true, ignored: eventType || 'unknown' };
+      return { kind: 'ignore', reason: eventType || 'unknown' };
     }
 
     const event = payload.event as
@@ -228,16 +197,16 @@ export class FeishuWebhookService {
       | undefined;
 
     if (event?.sender?.sender_type === 'app') {
-      return { ok: true, ignored: 'bot_message' };
+      return { kind: 'ignore', reason: 'bot_message' };
     }
 
     const msg = event?.message;
     if (!msg?.chat_id || !msg?.message_id) {
-      return { ok: true, ignored: 'missing_message_fields' };
+      return { kind: 'ignore', reason: 'missing_message_fields' };
     }
 
     const text = FeishuProtocol.extractText(msg.message_type, msg.content);
-    if (!text) return { ok: true, ignored: 'empty_text' };
+    if (!text) return { kind: 'ignore', reason: 'empty_text' };
 
     const senderExternalId =
       event?.sender?.sender_id?.open_id || event?.sender?.sender_id?.user_id || undefined;
@@ -246,152 +215,38 @@ export class FeishuWebhookService {
     if (msg.mentions && msg.mentions.length > 0) {
       const appId = cfg.appId?.trim();
       const appSecret = appId ? await this.vault.getSecret(installation.id, 'appSecret') : null;
-      const botOpenId = appId && appSecret ? await this.getBotOpenId(appId, appSecret, cfg.domain) : null;
-      mentionedBot = botOpenId
-        ? msg.mentions.some((m) => m.id?.open_id === botOpenId)
-        : true;
+      const botOpenId =
+        appId && appSecret ? await this.getBotOpenId(appId, appSecret, cfg.domain) : null;
+      mentionedBot = botOpenId ? msg.mentions.some((m) => m.id?.open_id === botOpenId) : true;
     }
 
-    return this.bridge.ingestMessage(
-      installation.organizationId,
-      installation.createdBy,
-      {
-        installationId: installation.id,
-        provider: 'feishu',
+    return {
+      kind: 'message',
+      message: {
         externalChatId: msg.chat_id,
         externalMessageId: msg.message_id,
         senderExternalId,
         content: text,
-        targetBotId: installation.botId ?? undefined,
         chatType,
         mentionedBot,
       },
-    );
+    };
   }
 
-  @OnEvent(EventNames.MessageCreated)
-  async onMessageCreated(event: MessageCreatedEvent): Promise<void> {
-    await this.maybeDispatchOutbound(event.channel.id, event.formattedPayload);
-  }
-
-  @OnEvent(EventNames.MessageUpdated)
-  async onMessageUpdated(event: MessageUpdatedEvent): Promise<void> {
-    const channelId = typeof event.channel === 'string' ? event.channel : event.channel.id;
-    await this.maybeDispatchOutbound(channelId, event.formattedPayload);
-  }
-
-  async maybeDispatchOutbound(
-    channelId: string,
-    payload: Record<string, unknown>,
-  ): Promise<boolean> {
-    if (!FeishuProtocol.isTerminalAgentPayload(payload)) return false;
-    const messageId = typeof payload.id === 'string' ? payload.id : '';
-    const content = typeof payload.content === 'string' ? payload.content.trim() : '';
-    if (!messageId || !content) return false;
-
-    const binding = await this.prisma.externalChannelBinding.findFirst({
-      where: { bubChannelId: channelId, platform: 'feishu' },
-    });
-    if (!binding) return false;
-
-    if (binding.botId && typeof payload.senderId === 'string' && payload.senderId !== binding.botId) {
-      return false;
-    }
-
-    const installation = await this.prisma.workshopInstallation.findUnique({
-      where: { id: binding.installationId },
-    });
-    if (!installation || !installation.enabled || installation.pluginId !== 'bub.feishu-bridge') {
-      return false;
-    }
-
-    const alreadySent = await this.prisma.workshopDeliveryLog.findFirst({
-      where: {
-        installationId: installation.id,
-        direction: 'outbound',
-        deliveryId: messageId,
-        ok: true,
-      },
-      select: { id: true },
-    });
-    if (alreadySent) return false;
-
-    const agentMsg = await this.prisma.message.findUnique({
-      where: { id: messageId },
-      select: { agentRequestId: true },
-    });
-    if (!agentMsg?.agentRequestId) return false;
-    const triggerMsg = await this.prisma.message.findUnique({
-      where: { id: agentMsg.agentRequestId },
-      select: { adapterMeta: true },
-    });
-    const replyToId = FeishuProtocol.extractExternalMessageId(triggerMsg?.adapterMeta);
-    if (!replyToId) return false;
-
+  async sendReply(
+    installation: ImBridgeInstallationContext,
+    params: { chatId: string; replyToMessageId: string; content: string },
+  ): Promise<{ httpStatus: number }> {
     const cfg = FeishuProtocol.parseConfig(installation.configJson);
     const appId = cfg.appId?.trim();
     const appSecret = await this.vault.getSecret(installation.id, 'appSecret');
-    if (!appId || !appSecret) return false;
-
-    const started = Date.now();
-    try {
-      const token = await this.fetchTenantAccessToken(appId, appSecret, cfg.domain);
-      const httpStatus = await this.sendFeishuReply({
-        domain: cfg.domain,
-        token,
-        chatId: binding.externalChatId,
-        replyToMessageId: replyToId,
-        content,
-      });
-
-      await this.prisma.workshopDeliveryLog.create({
-        data: {
-          organizationId: installation.organizationId,
-          installationId: installation.id,
-          direction: 'outbound',
-          eventType: 'bridge.feishu.reply',
-          deliveryId: messageId,
-          turnId: messageId,
-          httpStatus,
-          latencyMs: Date.now() - started,
-          attempt: 1,
-          ok: true,
-          requestPreview: content.slice(0, 500),
-        },
-      });
-      return true;
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      this.logger.warn(`Failed to send Feishu reply for channel=${channelId}: ${errMsg}`);
-      await this.prisma.workshopDeliveryLog.create({
-        data: {
-          organizationId: installation.organizationId,
-          installationId: installation.id,
-          direction: 'outbound',
-          eventType: 'bridge.feishu.reply',
-          deliveryId: messageId,
-          turnId: messageId,
-          httpStatus: 0,
-          latencyMs: Date.now() - started,
-          attempt: 1,
-          ok: false,
-          error: errMsg.slice(0, 500),
-        },
-      });
-      return false;
+    if (!appId || !appSecret) {
+      throw new Error('Missing Feishu App ID or App Secret');
     }
-  }
-
-  private async sendFeishuReply(params: {
-    domain?: string;
-    token: string;
-    chatId: string;
-    replyToMessageId: string;
-    content: string;
-  }): Promise<number> {
-    const base = FeishuProtocol.apiBase(params.domain);
+    const token = await this.fetchTenantAccessToken(appId, appSecret, cfg.domain);
+    const base = FeishuProtocol.apiBase(cfg.domain);
     const headers = {
-      Authorization: `Bearer ${params.token}`,
+      Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     };
     const cardContent = JSON.stringify({
@@ -417,7 +272,7 @@ export class FeishuWebhookService {
         body: JSON.stringify(attempt.body),
       });
       const parsed = await FeishuProtocol.parseFeishuApiResponse(res);
-      if (parsed.ok) return parsed.status;
+      if (parsed.ok) return { httpStatus: parsed.status };
       lastErr = `Feishu send failed (HTTP ${parsed.status}, code=${parsed.code ?? 'unknown'}): ${parsed.msg || 'rejected'}`;
     }
     throw new Error(lastErr);

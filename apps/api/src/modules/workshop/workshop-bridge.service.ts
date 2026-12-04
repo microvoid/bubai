@@ -150,15 +150,16 @@ export class WorkshopBridgeService {
       }
     }
 
-    let ownerOpenId = '';
+    let ownerExternalId = '';
     try {
       const cfg = JSON.parse(installation.configJson || '{}') as Record<string, unknown>;
-      if (typeof cfg.ownerOpenId === 'string') ownerOpenId = cfg.ownerOpenId.trim();
+      const rawOwner = cfg.ownerExternalId ?? cfg.ownerOpenId;
+      if (typeof rawOwner === 'string') ownerExternalId = rawOwner.trim();
     } catch {
       // ignore invalid configJson
     }
     const resolvedSenderUserId = dto.senderExternalId
-      ? ownerOpenId && dto.senderExternalId === ownerOpenId
+      ? ownerExternalId && dto.senderExternalId === ownerExternalId
         ? actorUserId
         : null
       : actorUserId;

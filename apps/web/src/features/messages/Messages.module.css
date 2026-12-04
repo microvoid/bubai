@@ -855,10 +855,61 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
   font-size: var(--text-body-sm);
 }
 .emptyConversation {
-  padding-block: var(--space-panel-inset);
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px 20px;
 }
+
+.channelWelcome {
+  width: 100%;
+  max-width: 780px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.welcomeIcon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--bub-accent, #2563eb);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--bub-accent, #2563eb) 14%, var(--surface-panel)),
+    color-mix(in srgb, var(--bub-accent, #2563eb) 5%, var(--surface-panel))
+  );
+  border: 1px solid color-mix(in srgb, var(--bub-accent, #2563eb) 16%, transparent);
+  margin-bottom: 4px;
+}
+
+.welcomeTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-standard);
+}
+
+.welcomeSub {
+  margin: 0;
+  max-width: 480px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-subtle);
+}
+
 .composer[data-chat-presentation] {
-  margin-bottom: var(--space-3);
+  max-width: 840px;
+  width: calc(100% - 48px);
+  margin-inline: auto;
+  margin-bottom: 16px;
 }
 /* The composer spans the same full width as a compact list. */
 :where(html[data-message-density="compact"]) .composer {

@@ -464,20 +464,22 @@ function ConversationSurface({
         onOpenAgentProfile={onOpenAgentProfile}
         onMentionParticipant={(p) => composerRef.current?.insertMention(p)}
         emptyState={
-          <EmptyState
-            icon={<SparklesIcon size={24} />}
-            title={
-              activeChannel?.kind === 'dm'
+          <div className={messageStyles.channelWelcome}>
+            <span className={messageStyles.welcomeIcon} aria-hidden="true">
+              <SparklesIcon size={22} />
+            </span>
+            <h2 className={messageStyles.welcomeTitle}>
+              {activeChannel?.kind === 'dm'
                 ? activeChannel.topic || activeChannel.name
-                : `#${activeChannel?.name || 'channel'}`
-            }
-            description={
-              activeChannel?.kind === 'dm'
-                ? '私聊模式：直接发送消息即可与该 Bot 对话（无需 @）。'
+                : `#${activeChannel?.name || 'channel'}`}
+            </h2>
+            <p className={messageStyles.welcomeSub}>
+              {activeChannel?.kind === 'dm'
+                ? '私聊模式：直接发送消息即可与该 Agent 实时协作（无需 @）。'
                 : activeChannel?.topic ||
-                  '在下方输入框输入 @ 召唤本地 Botmux Agent 开始协作对话，支持上传或粘贴图片。'
-            }
-          />
+                  '输入 @ 召唤本地或云端 Agent 协同处理任务，支持文件与图片上下文。'}
+            </p>
+          </div>
         }
       />
 
@@ -3484,9 +3486,20 @@ function Workspace() {
           <div className={workspaceStyles.columns} data-mobile-nav-open={drawerOpen}>
             {page !== 'agents' && page !== 'workshop' && <div className={workspaceStyles.navigation} id="workspace-navigation" hidden={!navigationVisible}>
             <ResizableSidebar scope={outboxScope}>
-              <SidebarFrame label="Workspace navigation"
-                footer={<SidebarNewOptions onNewChannel={() => openChannelCreator('channels')}
-                  onNewDm={() => setNewConversation('dm')} />}>
+              <SidebarFrame label="Workspace navigation">
+                <button
+                  type="button"
+                  className={workspaceStyles.sidebarAiEntry}
+                  onClick={() => openPage('workshop')}
+                >
+                  <span className={workspaceStyles.sidebarAiEntryLeft}>
+                    <span className={workspaceStyles.sidebarAiIcon} aria-hidden="true">
+                      <SparklesIcon size={15} />
+                    </span>
+                    <span>Ask BubAI · Workshop</span>
+                  </span>
+                  <span className={workspaceStyles.sidebarAiTag}>AI</span>
+                </button>
                 {reconnecting && <div role="status" className={workspaceStyles.connection}>Reconnecting…</div>}
                 {visibleConversationSections.map(({ key, title }) => {
                   const group = key.startsWith('group:') ? sidebarGroups.find(g => 'group:' + g.id === key) : undefined;

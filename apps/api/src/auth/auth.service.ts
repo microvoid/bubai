@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
 import { Inject, Injectable } from '@nestjs/common';
 import {
@@ -105,9 +106,39 @@ export class AuthService {
     return headers;
   }
 
+  private readonly sessionCache = new Map<
+    string,
+    { expiresAt: number; value: ResolvedAuthSession }
+  >();
+  private readonly sessionCacheTtlMs = 15_000;
+  private readonly sessionCacheMaxEntries = 500;
+
+  clearSessionCache(): void {
+    this.sessionCache.clear();
+  }
+
+  private sessionCacheKey(headers: Headers): string | null {
+    const auth = headers.get('authorization')?.trim();
+    const cookie = headers.get('cookie')?.trim();
+    if (!auth && !cookie) return null;
+    return createHash('sha256')
+      .update(`${auth || ''}\0${cookie || ''}`)
+      .digest('base64url');
+  }
+
   async resolveAuthSession(rawHeaders: IncomingHttpHeaders | Headers): Promise<ResolvedAuthSession | null> {
     try {
       const headers = this.toWebHeaders(rawHeaders);
+      const cacheKey = this.sessionCacheKey(headers);
+      const now = Date.now();
+      if (cacheKey) {
+        const cached = this.sessionCache.get(cacheKey);
+        if (cached && cached.expiresAt > now) {
+          return cached.value;
+        }
+        if (cached) this.sessionCache.delete(cacheKey);
+      }
+
       const result = await this.authInstance.api.getSession({ headers });
       if (!result?.user?.id || !result.session) return null;
       const activeOrgId =
@@ -116,7 +147,7 @@ export class AuthService {
         result.session.activeOrganizationId.trim()
           ? result.session.activeOrganizationId.trim()
           : null;
-      return {
+      const resolved: ResolvedAuthSession = {
         userId: result.user.id,
         organizationId: activeOrgId,
         user: {
@@ -126,6 +157,17 @@ export class AuthService {
           image: result.user.image ?? null,
         },
       };
+      if (cacheKey) {
+        if (this.sessionCache.size >= this.sessionCacheMaxEntries) {
+          const oldest = this.sessionCache.keys().next().value;
+          if (oldest) this.sessionCache.delete(oldest);
+        }
+        this.sessionCache.set(cacheKey, {
+          expiresAt: now + this.sessionCacheTtlMs,
+          value: resolved,
+        });
+      }
+      return resolved;
     } catch {
       return null;
     }

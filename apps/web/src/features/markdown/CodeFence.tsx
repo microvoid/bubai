@@ -45,24 +45,47 @@ export function codeLanguage(pre: ExtraProps['node']): string | undefined {
     : undefined;
 }
 
+const MAX_CODE_HTML_CACHE = 300;
+const codeHtmlCache = new Map<string, string>();
+
+function rememberCodeHtml(key: string, html: string): void {
+  if (codeHtmlCache.size >= MAX_CODE_HTML_CACHE && !codeHtmlCache.has(key)) {
+    const oldest = codeHtmlCache.keys().next().value;
+    if (oldest !== undefined) codeHtmlCache.delete(oldest);
+  }
+  codeHtmlCache.set(key, html);
+}
+
 export function CodeFence({ node, children, ...props }: ComponentProps<'pre'> & ExtraProps) {
   const [copied, setCopied] = useState(false);
-  const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
   const code = labelText(children).replace(/\n$/, '');
   const lang = codeLanguage(node);
+  const theme =
+    typeof document !== 'undefined' && document.documentElement.getAttribute('data-color-mode') === 'light'
+      ? 'github-light'
+      : 'github-dark';
+  const cacheKey = lang && code ? `${theme}\0${lang}\0${code}` : null;
+  const [highlightedHtml, setHighlightedHtml] = useState<string | null>(() =>
+    cacheKey ? (codeHtmlCache.get(cacheKey) ?? null) : null,
+  );
 
   useEffect(() => {
-    if (!lang || !code) {
+    if (!lang || !code || !cacheKey) {
       setHighlightedHtml(null);
       return;
     }
+    const cached = codeHtmlCache.get(cacheKey);
+    if (cached !== undefined) {
+      setHighlightedHtml(cached);
+      return;
+    }
     let cancelled = false;
-    const isLight = document.documentElement.getAttribute('data-color-mode') === 'light';
     void codeToHtml(code, {
       lang,
-      theme: isLight ? 'github-light' : 'github-dark',
+      theme,
     })
       .then((html) => {
+        rememberCodeHtml(cacheKey, html);
         if (!cancelled) setHighlightedHtml(html);
       })
       .catch(() => {
@@ -71,7 +94,7 @@ export function CodeFence({ node, children, ...props }: ComponentProps<'pre'> & 
     return () => {
       cancelled = true;
     };
-  }, [code, lang]);
+  }, [cacheKey, code, lang, theme]);
 
   const handleCopy = () => {
     void writeClipboardText(code).then(() => {

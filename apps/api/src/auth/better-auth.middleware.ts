@@ -30,6 +30,9 @@ export class BetterAuthMiddleware implements NestMiddleware {
       });
 
       const webRes = await this.authService.auth.handler(webReq);
+      if (req.method === 'POST') {
+        this.authService.clearSessionCache();
+      }
       res.status(webRes.status);
 
       const setCookies =

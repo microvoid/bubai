@@ -20,19 +20,30 @@ export class ThreadsService {
   }
 
   async getThreadDetail(channelId: string, rootMessageId: string) {
-    const { root, replies, pinnedIds } = await this.messageRepo.loadThreadDetailData(
+    const startedAt = performance.now();
+    const { root, replies, pinnedIds, reactionRows } = await this.messageRepo.loadThreadDetailData(
       channelId,
       rootMessageId,
     );
     if (!root) throw new NotFoundException('Thread root not found');
 
-    const reactionMap = await this.messageMapper.getReactionsForMessages([
-      root.id,
-      ...replies.map((r) => r.id),
-    ]);
+    const reactionMap = new Map<string, Array<{ emoji: string; userIds: string[] }>>();
+    for (const r of reactionRows) {
+      let groups = reactionMap.get(r.messageId);
+      if (!groups) {
+        groups = [];
+        reactionMap.set(r.messageId, groups);
+      }
+      let group = groups.find((x) => x.emoji === r.emoji);
+      if (!group) {
+        group = { emoji: r.emoji, userIds: [] };
+        groups.push(group);
+      }
+      group.userIds.push(r.userId);
+    }
     const pinned = new Set(pinnedIds);
 
-    return {
+    const payload = {
       root: this.messageMapper.formatMessageRow(
         root,
         replies.length,
@@ -43,6 +54,15 @@ export class ThreadsService {
         this.messageMapper.formatMessageRow(r, 0, reactionMap.get(r.id) || [], pinned.has(r.id)),
       ),
     };
+
+    const elapsedMs = performance.now() - startedAt;
+    if (elapsedMs > 500) {
+      console.warn(
+        `[Api][SlowThread] channel=${channelId} root=${rootMessageId} replies=${replies.length} elapsed=${elapsedMs.toFixed(0)}ms`,
+      );
+    }
+
+    return payload;
   }
 
   async markThreadRead(channelId: string, rootMessageId: string, userId: string) {

@@ -227,24 +227,32 @@ export class PrismaMessageRepository implements MessageRepository {
   }
 
   async loadThreadDetailData(channelId: string, rootMessageId: string) {
-    const [root, replies, pinRows] = await Promise.all([
-      this.prisma.message.findFirst({
-        where: { channelId, id: rootMessageId, deletedAt: null },
-      }),
+    const [threadMessages, pinRows, reactionRows] = await Promise.all([
       this.prisma.message.findMany({
-        where: { channelId, threadId: rootMessageId, deletedAt: null },
-        orderBy: { createdAt: 'asc' },
+        where: { channelId, deletedAt: null, OR: [{ id: rootMessageId }, { threadId: rootMessageId }] },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       }),
-      this.prisma.messagePin.findMany({
-        where: { channelId },
-        select: { messageId: true },
-      }),
+      this.prisma.$queryRaw<Array<{ messageId: string }>>(Prisma.sql`
+        SELECT p.message_id AS "messageId" FROM message_pins p
+        INNER JOIN messages m ON m.id = p.message_id
+        WHERE p.channel_id = ${channelId}::uuid AND m.deleted_at IS NULL
+          AND (m.id = ${rootMessageId}::uuid OR m.thread_id = ${rootMessageId}::uuid)
+      `),
+      this.prisma.$queryRaw<MessageReactionRow[]>(Prisma.sql`
+        SELECT r.message_id AS "messageId", r.user_id AS "userId", r.emoji, r.created_at AS "createdAt"
+        FROM message_reactions r INNER JOIN messages m ON m.id = r.message_id
+        WHERE m.channel_id = ${channelId}::uuid AND m.deleted_at IS NULL
+          AND (m.id = ${rootMessageId}::uuid OR m.thread_id = ${rootMessageId}::uuid)
+        ORDER BY r.created_at ASC
+      `),
     ]);
-    return {
-      root: (root as unknown as MessageTableRow | null) ?? null,
-      replies: replies as unknown as MessageTableRow[],
-      pinnedIds: pinRows.map((p) => p.messageId),
-    };
+    let root: MessageTableRow | null = null;
+    const replies: MessageTableRow[] = [];
+    for (const row of threadMessages as unknown as MessageTableRow[]) {
+      if (row.id === rootMessageId) root = row;
+      else if (row.threadId === rootMessageId) replies.push(row);
+    }
+    return { root, replies, pinnedIds: pinRows.map((p) => p.messageId), reactionRows };
   }
 
   async markThreadRead(

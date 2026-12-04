@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MessageMention } from '@buzz-botmux/chat-client';
 import { XIcon } from '../../design-system/icons/index';
 import { calendarDay, toUnixSeconds } from '../../shared/datetime';
@@ -95,6 +95,12 @@ export function BuzzInlineThreadSheet({
   const userScrolledRef = useRef(false);
   const lastScrollTopRef = useRef(0);
   const threadComposerRef = useRef<ProseMirrorComposerHandle | null>(null);
+  const handleMentionParticipant = useCallback(
+    (p: { id: string; name: string; role: 'human' | 'agent' }) => {
+      threadComposerRef.current?.insertMention(p);
+    },
+    [],
+  );
 
   const participantMap = useMemo(
     () => new Map(participants.map((p) => [p.id, p])),
@@ -354,7 +360,7 @@ export function BuzzInlineThreadSheet({
             onOpenTerminal={onOpenTerminal}
             onOpenMedia={onOpenMedia}
             onOpenAgentProfile={onOpenAgentProfile}
-            onMentionParticipant={(p) => threadComposerRef.current?.insertMention(p)}
+            onMentionParticipant={handleMentionParticipant}
           />
           {row.card?.status === 'waiting_approval' && approvalActions?.(row)}
         </li>
@@ -443,7 +449,7 @@ export function BuzzInlineThreadSheet({
                     onOpenTerminal={onOpenTerminal}
                     onOpenMedia={onOpenMedia}
                     onOpenAgentProfile={onOpenAgentProfile}
-                    onMentionParticipant={(p) => threadComposerRef.current?.insertMention(p)}
+                    onMentionParticipant={handleMentionParticipant}
                   />
                 </div>
 

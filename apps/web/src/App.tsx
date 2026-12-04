@@ -879,6 +879,7 @@ function Workspace() {
   activeThreadRootRef.current = activeThreadRootId;
   const [threadRoot, setThreadRoot] = useState<Message | null>(null);
   const [threadReplies, setThreadReplies] = useState<Message[]>([]);
+  const threadCacheRef = useRef<Map<string, { root: Message | null; replies: Message[] }>>(new Map());
   const [threadLoading, setThreadLoading] = useState(false);
   const [threadError, setThreadError] = useState<string | null>(null);
   const [threadRetryNonce, setThreadRetryNonce] = useState(0);
@@ -1377,21 +1378,33 @@ function Workspace() {
       setThreadError(null);
       return;
     }
+    const channelId = activeChannelId;
+    const rootId = activeThreadRootId;
     const belongsToThread = (message: Message) =>
-      message.channelId === activeChannelId && message.threadId === activeThreadRootId;
+      message.channelId === channelId && message.threadId === rootId;
+    const threadCacheKey = `${channelId}:${rootId}`;
+    const cachedThread = threadCacheRef.current.get(threadCacheKey);
     const cachedRoot =
       channelHistory.snapshot().messages.find(
         (m) => m.channelId === activeChannelId && m.id === activeThreadRootId,
-      ) ?? null;
+      ) ??
+      cachedThread?.root ??
+      null;
+    const seedReplies: Message[] = cachedThread?.replies.length
+      ? cachedThread.replies
+      : (cachedRoot?.replyPreviews ?? []).filter(belongsToThread);
     setThreadRoot((current) =>
       current?.channelId === activeChannelId && current.id === activeThreadRootId
         ? current
         : cachedRoot,
     );
-    setThreadReplies((current) => current.filter(belongsToThread));
-    setThreadLoading(true);
+    setThreadReplies((current) => {
+      const existing = current.filter(belongsToThread);
+      if (existing.length > 0) return existing;
+      return seedReplies;
+    });
+    setThreadLoading(!cachedThread?.replies.length);
     setThreadError(null);
-    markThreadRead(activeChannelId, activeThreadRootId, currentUserId);
     const controller = new AbortController();
     const url = `${SERVER_HTTP}/api/channels/${encodeURIComponent(activeChannelId)}/threads/${encodeURIComponent(activeThreadRootId)}`;
 
@@ -1422,17 +1435,37 @@ function Workspace() {
           }
           const data = (await response.json()) as { root?: Message; replies?: Message[] };
           if (controller.signal.aborted) return;
-          setThreadRoot(data.root || cachedRoot);
+          const nextRoot = data.root || cachedRoot;
+          setThreadRoot(nextRoot);
           setThreadReplies((current) => {
-            const replies = new Map((data.replies || []).map((reply) => [reply.id, reply]));
+            const serverReplies = data.replies || [];
+            const replies = new Map(serverReplies.map((reply) => [reply.id, reply]));
+            const maxServerCreatedAt = serverReplies.reduce(
+              (max, reply) => (reply.createdAt > max ? reply.createdAt : max),
+              0,
+            );
             for (const reply of current) {
-              if (belongsToThread(reply)) replies.set(reply.id, reply);
+              if (
+                belongsToThread(reply) &&
+                !replies.has(reply.id) &&
+                reply.createdAt > maxServerCreatedAt
+              ) {
+                replies.set(reply.id, reply);
+              }
             }
-            return Array.from(replies.values()).sort(
+            const sorted = Array.from(replies.values()).sort(
               (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
             );
+            const cache = threadCacheRef.current;
+            if (cache.size >= 40 && !cache.has(threadCacheKey)) {
+              const oldest = cache.keys().next().value;
+              if (oldest !== undefined) cache.delete(oldest);
+            }
+            cache.set(threadCacheKey, { root: nextRoot, replies: sorted });
+            return sorted;
           });
           setThreadError(null);
+          markThreadRead(channelId, rootId, currentUserId);
           return;
         } catch (err) {
           if (controller.signal.aborted) return;
@@ -1444,6 +1477,7 @@ function Workspace() {
       if (!controller.signal.aborted) {
         console.error('[Web] Could not load thread replies:', lastError);
         setThreadError('回复加载失败，请重试');
+        markThreadRead(channelId, rootId, currentUserId);
       }
     }
 
@@ -3611,6 +3645,35 @@ function Workspace() {
                           }
                         />
                         <MenuPopup align="end" size="compact">
+                          <MenuItem
+                            onClick={() => {
+                              if (showSchedulesPanel) setShowSchedulesPanel(false);
+                              else {
+                                setSelectedAgentProfileId(null);
+                                setTerminalSessionId(null);
+                                setShowPinsPanel(false);
+                                setShowSchedulesPanel(true);
+                              }
+                            }}
+                          >
+                            <MenuIcon>
+                              <ClockIcon size={14} />
+                            </MenuIcon>
+                            <span style={{ flex: 1 }}>定时任务</span>
+                            {activeChannelSchedulesCount > 0 && (
+                              <span
+                                style={{
+                                  marginLeft: 12,
+                                  fontSize: 11,
+                                  fontWeight: 500,
+                                  color: 'var(--text-muted, #6b7280)',
+                                  fontVariantNumeric: 'tabular-nums',
+                                }}
+                              >
+                                {activeChannelSchedulesCount}
+                              </span>
+                            )}
+                          </MenuItem>
                           {activeChannel.kind !== 'dm' &&
                             (!activeChannel.createdByUserId ||
                               activeChannel.createdByUserId === currentUserId) && (

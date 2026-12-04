@@ -334,7 +334,13 @@ describe('Web Workshop E2E', () => {
     }, 5_000);
 
     await new Promise((r) => setTimeout(r, 250));
-    await saveShot('02-workshop-remote-bot-installed-ping.png');
+    await saveShot('02-workshop-diagnostics-light.png');
+
+    // Switch to dark mode to verify Light/Dark parity
+    await page.eval(`document.documentElement.dataset.theme = 'dark'; document.documentElement.classList.add('dark');`);
+    await new Promise((r) => setTimeout(r, 250));
+    await saveShot('03-workshop-diagnostics-dark.png');
+    await page.eval(`document.documentElement.dataset.theme = 'light'; document.documentElement.classList.remove('dark');`);
 
     // 4. Switch to Installed tab and verify card appears
     await page.eval(`(() => {
@@ -358,9 +364,6 @@ describe('Web Workshop E2E', () => {
         `Boolean(document.getElementById('workshop-import-manifest'))`,
       );
     }, 5_000);
-
-    await new Promise((r) => setTimeout(r, 250));
-    await saveShot('03-workshop-import-dialog.png');
 
     assert.equal(page.consoleErrors.length, 0, `Expected 0 console errors, got: ${page.consoleErrors.join('; ')}`);
   }, 45_000);

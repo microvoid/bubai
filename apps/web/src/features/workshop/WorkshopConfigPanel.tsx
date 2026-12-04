@@ -86,6 +86,7 @@ export function WorkshopConfigPanel({
     () => buildInitialValues(plugin, installation),
     [plugin, installation],
   );
+  const [drawerTab, setDrawerTab] = useState<'setup' | 'diagnostics'>('setup');
   const [name, setName] = useState(initial.name);
   const [config, setConfig] = useState<Record<string, unknown>>(initial.config);
   const [secrets, setSecrets] = useState<Record<string, string>>(initial.secrets);
@@ -129,6 +130,7 @@ export function WorkshopConfigPanel({
     setEndpointUrl(initial.endpointUrl);
 
     if (!isSameTarget && !isJustCreated) {
+      setDrawerTab('setup');
       setError(null);
       setFeedback(null);
       setTestResult(null);
@@ -221,6 +223,9 @@ export function WorkshopConfigPanel({
     try {
       const res = await testWorkshopInstallation(serverHttp, installation.id);
       setTestResult(res);
+      if (plugin.kind === 'remote-bot') {
+        setDrawerTab('diagnostics');
+      }
       await loadDeliveries();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Connectivity test failed');
@@ -268,7 +273,7 @@ export function WorkshopConfigPanel({
   return (
     <aside className={styles.drawer} aria-label={`${plugin.name} configuration`}>
       <PanelHeader
-        title={installation ? 'Configure installation' : 'Install plugin'}
+        title={installation ? installation.name : `Install ${plugin.name}`}
         actions={
           <IconButton
             aria-label="Close panel"
@@ -279,7 +284,43 @@ export function WorkshopConfigPanel({
         }
       />
 
+      {installation && plugin.kind === 'remote-bot' && (
+        <div className={styles.drawerTabs}>
+          <div className={styles.segmented} role="tablist" aria-label="Installation inspector">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === 'setup'}
+              className={styles.segmentBtn}
+              data-active={drawerTab === 'setup' ? 'true' : undefined}
+              onClick={() => setDrawerTab('setup')}
+            >
+              Setup
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === 'diagnostics'}
+              className={styles.segmentBtn}
+              data-active={drawerTab === 'diagnostics' ? 'true' : undefined}
+              onClick={() => setDrawerTab('diagnostics')}
+            >
+              <span>Diagnostics</span>
+              <span className={styles.segmentCount}>{deliveries.length}</span>
+            </button>
+          </div>
+          <span
+            className={styles.statusDot}
+            data-state={installation.status === 'active' ? 'active' : 'degraded'}
+          >
+            {installation.status}
+          </span>
+        </div>
+      )}
+
       <div className={styles.drawerBody}>
+        {(!installation || plugin.kind !== 'remote-bot' || drawerTab === 'setup') ? (
+          <>
         <div className={styles.hero}>
           <span
             className={styles.cardIcon}
@@ -291,25 +332,20 @@ export function WorkshopConfigPanel({
           <div className={styles.heroMeta}>
             <h3 className={styles.heroTitle}>{plugin.name}</h3>
             <p className={styles.heroSub}>{plugin.description || plugin.tagline}</p>
-            <div className={styles.tagList} style={{ marginTop: 8 }}>
+            <div className={styles.heroBadges}>
               <Badge tone="neutral">
-                {plugin.kind === 'bot-template' ? 'CLI Bot Template' : 'Remote Bot'}
+                {plugin.kind === 'bot-template' ? 'CLI Template' : 'Remote Bot'}
               </Badge>
               <Badge tone="neutral">v{plugin.version}</Badge>
-              {installation && (
-                <Badge tone={installation.status === 'active' ? 'success' : 'neutral'}>
-                  {installation.status}
-                </Badge>
-              )}
             </div>
           </div>
         </div>
 
         {issuedCredentials?.signingSecret && (
           <div className={styles.credentialBox}>
-            <strong style={{ fontSize: 12 }}>
+            <span className={styles.credentialTitle}>
               One-time Signing Secret (save now — never shown again)
-            </strong>
+            </span>
             <div className={styles.codeRow}>
               <span className={styles.codeText}>{issuedCredentials.signingSecret}</span>
               <IconButton
@@ -566,60 +602,89 @@ export function WorkshopConfigPanel({
           )}
         </div>
 
-        {testResult && (
+        {testResult && plugin.kind !== 'remote-bot' && (
           <div
             className={styles.statusBanner}
             data-tone={testResult.ok ? 'success' : 'error'}
           >
-            {testResult.delivery ? (
-              <>
-                <strong>{testResult.ok ? 'Ping succeeded' : 'Ping failed'}</strong>
-                {' · '}
-                HTTP {testResult.delivery.httpStatus ?? 'N/A'} ({testResult.delivery.latencyMs}ms)
-                {testResult.delivery.error ? ` — ${testResult.delivery.error}` : ''}
-              </>
-            ) : (
-              testResult.message || (testResult.ok ? 'Preflight check passed.' : 'Preflight failed.')
-            )}
+            {testResult.message || (testResult.ok ? 'Preflight check passed.' : 'Preflight failed.')}
           </div>
         )}
-
-        {installation && plugin.kind === 'remote-bot' && (
-          <div className={styles.section}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <h4 className={styles.sectionTitle}>Delivery Inspector</h4>
-              <Button variant="quiet" size="xs" onClick={() => void loadDeliveries()}>
-                Refresh
+          </>
+        ) : (
+          <>
+            <div className={styles.healthCard}>
+              <div className={styles.healthMeta}>
+                <span className={styles.fieldLabel}>Webhook Endpoint Health</span>
+                <span className={styles.fieldHint}>
+                  {installation.endpointUrl || 'No endpoint URL configured'}
+                </span>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={testing}
+                onClick={() => void handleTest()}
+              >
+                <PlugIcon size={14} />
+                {testing ? 'Testing…' : 'Send Test Ping'}
               </Button>
             </div>
-            {deliveries.length === 0 ? (
-              <span className={styles.fieldHint}>
-                No webhook deliveries yet. Click &ldquo;Send Test Ping&rdquo; to verify your endpoint.
-              </span>
-            ) : (
-              <div className={styles.deliveryList}>
-                {deliveries.slice(0, 10).map((log) => (
-                  <div className={styles.deliveryRow} key={log.id}>
-                    <div className={styles.deliveryRowTop}>
-                      <strong>
-                        {log.direction === 'inbound' ? '↓' : '↑'} {log.eventType}
-                      </strong>
-                      <Badge tone={log.ok ? 'success' : 'neutral'}>
-                        {log.httpStatus ?? (log.ok ? 'OK' : 'ERR')}
-                      </Badge>
-                    </div>
-                    <div className={styles.deliveryMeta}>
-                      {log.latencyMs != null ? `${log.latencyMs}ms · ` : ''}
-                      attempt {log.attempt} · {new Date(log.createdAt).toLocaleTimeString()}
-                    </div>
-                    {log.error && (
-                      <div style={{ color: 'var(--status-danger, #dc2626)' }}>{log.error}</div>
-                    )}
-                  </div>
-                ))}
+
+            {testResult && (
+              <div
+                className={styles.statusBanner}
+                data-tone={testResult.ok ? 'success' : 'error'}
+              >
+                {testResult.delivery ? (
+                  <>
+                    <strong>{testResult.ok ? 'Ping succeeded' : 'Ping failed'}</strong>
+                    {' · '}
+                    HTTP {testResult.delivery.httpStatus ?? 'N/A'} ({testResult.delivery.latencyMs}ms)
+                    {testResult.delivery.error ? ` — ${testResult.delivery.error}` : ''}
+                  </>
+                ) : (
+                  testResult.message || (testResult.ok ? 'Check passed.' : 'Check failed.')
+                )}
               </div>
             )}
-          </div>
+
+            <div className={styles.section}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <h4 className={styles.sectionTitle}>Delivery Inspector</h4>
+                <Button variant="quiet" size="xs" onClick={() => void loadDeliveries()}>
+                  Refresh
+                </Button>
+              </div>
+              {deliveries.length === 0 ? (
+                <span className={styles.fieldHint}>
+                  No webhook deliveries yet. Click &ldquo;Send Test Ping&rdquo; to verify your endpoint.
+                </span>
+              ) : (
+                <div className={styles.deliveryList}>
+                  {deliveries.slice(0, 10).map((log) => (
+                    <div className={styles.deliveryRow} key={log.id}>
+                      <div className={styles.deliveryRowTop}>
+                        <span className={styles.deliveryEvent}>
+                          {log.direction === 'inbound' ? '↓' : '↑'} {log.eventType}
+                        </span>
+                        <Badge tone={log.ok ? 'success' : 'neutral'}>
+                          {log.httpStatus ?? (log.ok ? 'OK' : 'ERR')}
+                        </Badge>
+                      </div>
+                      <div className={styles.deliveryMeta}>
+                        {log.latencyMs != null ? `${log.latencyMs}ms · ` : ''}
+                        attempt {log.attempt} · {new Date(log.createdAt).toLocaleTimeString()}
+                      </div>
+                      {log.error && (
+                        <div style={{ color: '#dc2626' }}>{log.error}</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
         )}
       </div>
     </aside>

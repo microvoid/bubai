@@ -2415,31 +2415,6 @@ html[data-keyboard-navigation] .membership .membershipName:focus-visible {
   }
 }
 
-.messageRetryAction {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  margin-left: 4px;
-  padding: 0 8px;
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.1));
-  border-radius: 999px;
-  background: var(--surface-panel, transparent);
-  color: var(--text-standard);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
-}
-.messageRetryAction:hover:not(:disabled) {
-  background: var(--affordance-subtle-hover, var(--affordance-panel-hover));
-  border-color: var(--border-standard, rgba(0, 0, 0, 0.2));
-}
-.messageRetryAction:disabled {
-  opacity: 0.6;
-  cursor: progress;
-}
 .messageRetrySpinner {
   animation: message-retry-spin 0.9s linear infinite;
 }

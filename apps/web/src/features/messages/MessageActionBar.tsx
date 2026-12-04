@@ -159,22 +159,21 @@ export function MessageActionBar({
           </MenuRoot>
         )}
         {onRetryAgentTurn && (
-          <button
-            type="button"
-            className={styles.messageRetryAction}
+          <IconButton
+            hint="familiar"
+            size="xs"
             data-retry-agent-turn=""
             disabled={retryingAgentTurn}
             aria-label="重试"
-            title="重新生成回复"
+            title={retryingAgentTurn ? '重试中…' : '重新生成回复'}
+            icon={
+              <ArrowsClockwiseIcon
+                size={15}
+                className={retryingAgentTurn ? styles.messageRetrySpinner : undefined}
+              />
+            }
             onClick={onRetryAgentTurn}
-          >
-            <ArrowsClockwiseIcon
-              size={13}
-              className={retryingAgentTurn ? styles.messageRetrySpinner : undefined}
-              aria-hidden="true"
-            />
-            <span>{retryingAgentTurn ? '重试中…' : '重试'}</span>
-          </button>
+          />
         )}
       </div>
     </div>

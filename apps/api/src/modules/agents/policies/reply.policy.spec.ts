@@ -76,6 +76,23 @@ describe('reply-policy pure helpers', () => {
     expect(
       ReplyPolicy.isUserAcceptedByPolicy({ mode: 'allowlist', allowedUserIds: ['u-alice'] }, { senderUserId: 'u-bob', ownerUserId: 'u-owner' }),
     ).toBe(false);
+
+    // External bridged sender IDs (e.g. feishu:ou_xxx)
+    expect(
+      ReplyPolicy.isUserAcceptedByPolicy({ mode: 'owner_only' }, { senderUserId: 'feishu:ou_other', ownerUserId: 'u-owner' }),
+    ).toBe(false);
+    expect(
+      ReplyPolicy.isUserAcceptedByPolicy({ mode: 'allowlist', allowedUserIds: ['ou_alice'] }, { senderUserId: 'feishu:ou_alice', ownerUserId: 'u-owner' }),
+    ).toBe(true);
+    expect(
+      ReplyPolicy.isUserAcceptedByPolicy({ mode: 'allowlist', allowedUserIds: ['feishu:ou_alice'] }, { senderUserId: 'feishu:ou_alice', ownerUserId: 'u-owner' }),
+    ).toBe(true);
+    expect(
+      ReplyPolicy.isUserAcceptedByPolicy({ mode: 'allowlist', allowedUserIds: ['ou_alice'] }, { senderUserId: 'feishu:ou_bob', ownerUserId: 'u-owner' }),
+    ).toBe(false);
+    expect(
+      ReplyPolicy.isUserAcceptedByPolicy({ mode: 'all', blockedUserIds: ['ou_bad'] }, { senderUserId: 'feishu:ou_bad', ownerUserId: 'u-owner' }),
+    ).toBe(false);
   });
 
   test('isNoReplyContent detects empty and [[NO_REPLY]] sentinels', () => {

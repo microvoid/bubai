@@ -128,19 +128,37 @@ export class ReplyPolicy {
     };
   }
 
+  static resolveEffectiveSenderId(
+    senderUserId?: string | null,
+    adapterMeta?: unknown,
+  ): string | null {
+    if (senderUserId) return senderUserId;
+    const bridge = (
+      adapterMeta as { bridge?: { provider?: string; senderExternalId?: string } } | null
+    )?.bridge;
+    if (!bridge?.senderExternalId) return null;
+    return bridge.provider
+      ? `${bridge.provider}:${bridge.senderExternalId}`
+      : bridge.senderExternalId;
+  }
+
   static isUserAcceptedByPolicy(
     policy: AcceptUserPolicy,
     ctx: { senderUserId?: string | null; ownerUserId?: string | null },
   ): boolean {
     const sender = ctx.senderUserId?.trim() || '';
     if (!sender) return policy.mode === 'all';
-    if (policy.blockedUserIds?.includes(sender)) return false;
+    const colonIdx = sender.indexOf(':');
+    const bareSender = colonIdx > 0 ? sender.slice(colonIdx + 1) : '';
+    const matchesList = (list?: readonly string[]) =>
+      Boolean(list?.includes(sender) || (bareSender && list?.includes(bareSender)));
+    if (matchesList(policy.blockedUserIds)) return false;
     if (policy.mode === 'all') return true;
     if (policy.mode === 'owner_only') {
       return Boolean(ctx.ownerUserId && sender === ctx.ownerUserId);
     }
     if (ctx.ownerUserId && sender === ctx.ownerUserId) return true;
-    return Boolean(policy.allowedUserIds?.includes(sender));
+    return matchesList(policy.allowedUserIds);
   }
 
   static buildChannelPolicies(params: {

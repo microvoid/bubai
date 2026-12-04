@@ -124,7 +124,6 @@ export class FeishuWebhookService {
     },
     rawBody: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    const cfg = FeishuProtocol.parseConfig(installation.configJson);
     let payload = rawBody;
 
     if (typeof rawBody.encrypt === 'string') {
@@ -197,19 +196,13 @@ export class FeishuWebhookService {
       return { ok: true, ignored: 'missing_message_fields' };
     }
 
-    if (
-      msg.chat_type === 'group' &&
-      cfg.groupTrigger !== 'all' &&
-      (!msg.mentions || msg.mentions.length === 0)
-    ) {
-      return { ok: true, ignored: 'group_not_mentioned' };
-    }
-
     const text = FeishuProtocol.extractText(msg.message_type, msg.content);
     if (!text) return { ok: true, ignored: 'empty_text' };
 
     const senderExternalId =
       event?.sender?.sender_id?.open_id || event?.sender?.sender_id?.user_id || undefined;
+    const chatType: 'dm' | 'group' = msg.chat_type === 'p2p' ? 'dm' : 'group';
+    const mentionedBot = Boolean(msg.mentions && msg.mentions.length > 0);
 
     const result = await this.bridge.ingestMessage(
       installation.organizationId,
@@ -222,6 +215,8 @@ export class FeishuWebhookService {
         senderExternalId,
         content: text,
         targetBotId: installation.botId ?? undefined,
+        chatType,
+        mentionedBot,
       },
     );
 

@@ -102,7 +102,7 @@ export class TurnDispatchService {
         requiresMembership: enforceMembership,
         knownAgents,
         senderAgentId: senderAgentId ?? undefined,
-        senderUserId: saved.senderUserId,
+        senderUserId: ReplyPolicy.resolveEffectiveSenderId(saved.senderUserId, saved.adapterMeta),
       });
     const currentHop = this.mentionPolicy.getAgentMentionHop(saved.adapterMeta);
     const eligibleKnownAgents = senderAgentId

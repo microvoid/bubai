@@ -41,6 +41,8 @@ const BridgeInboundMessageSchema = z.object({
   senderName: z.string().min(1).max(120).optional(),
   content: z.string().min(1).max(20_000),
   targetBotId: z.string().min(1).max(128).optional(),
+  mentionedBot: z.boolean().optional(),
+  chatType: z.enum(['dm', 'group']).optional(),
 });
 
 export class BridgeInboundMessageDto extends createZodDto(BridgeInboundMessageSchema) {}

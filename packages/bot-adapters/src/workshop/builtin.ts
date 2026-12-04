@@ -267,11 +267,11 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
           enum: ['feishu', 'lark'],
           default: 'feishu',
         },
-        groupTrigger: {
+        ownerOpenId: {
           type: 'string',
-          title: '群聊触发方式',
-          enum: ['mention', 'all'],
-          default: 'mention',
+          title: 'Owner 飞书 open_id（可选）',
+          placeholder: 'ou_xxxxxxxxxxxxxxxx',
+          description: '将此飞书用户映射为 Bot Owner，用于「Owner only」回复策略识别',
         },
         verificationToken: {
           type: 'string',

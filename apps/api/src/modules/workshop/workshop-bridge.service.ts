@@ -116,18 +116,31 @@ export class WorkshopBridgeService {
           data: {
             channelId: binding.bubChannelId,
             agentId: targetBotId,
-            autoReply: true,
-            triggerMode: 'always',
+            autoReply: false,
+            triggerMode: null,
           },
         });
       }
     }
 
+    let ownerOpenId = '';
+    try {
+      const cfg = JSON.parse(installation.configJson || '{}') as Record<string, unknown>;
+      if (typeof cfg.ownerOpenId === 'string') ownerOpenId = cfg.ownerOpenId.trim();
+    } catch {
+      // ignore invalid configJson
+    }
+    const resolvedSenderUserId = dto.senderExternalId
+      ? ownerOpenId && dto.senderExternalId === ownerOpenId
+        ? actorUserId
+        : null
+      : actorUserId;
+
     const prefix = dto.senderName ? `[${dto.senderName}] ` : '';
     const message = await this.prisma.message.create({
       data: {
         channelId: binding.bubChannelId,
-        senderUserId: actorUserId,
+        senderUserId: resolvedSenderUserId,
         content: `${prefix}${dto.content}`,
         adapterMeta: {
           bridge: {
@@ -161,13 +174,19 @@ export class WorkshopBridgeService {
     if (this.events && this.messageMapper && channelRecord) {
       const messageRow = message as unknown as MessageRecord;
       const formatted = this.messageMapper.formatMessageRow(messageRow);
+      const shouldMention = Boolean(
+        targetBotId &&
+          (dto.mentionedBot === true ||
+            dto.chatType === 'dm' ||
+            (dto.mentionedBot === undefined && dto.chatType === undefined)),
+      );
       await this.events.emitAsync(
         EventNames.MessageCreated,
         new MessageCreatedEvent(channelRecord, messageRow, formatted, {
           dispatchAgents: true,
           notifyMobile: true,
           broadcast: true,
-          ...(targetBotId ? { mentions: [{ id: targetBotId, role: 'agent' }] } : {}),
+          ...(shouldMention && targetBotId ? { mentions: [{ id: targetBotId, role: 'agent' }] } : {}),
         }),
       );
     }

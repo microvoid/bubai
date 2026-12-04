@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -26,76 +27,13 @@ import { cached, saveSnapshot } from '@/store/localTimeline';
 import { unreadCount, visibleUnread } from '@/store/unread';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
-function HomeSection({
-  id,
-  title,
-  empty,
-  scope,
-  items,
-  preview,
-  row,
-}: {
+const PAGE_SIZE = 20;
+
+interface HomeCategory {
   id: string;
-  title: string;
-  empty?: string;
-  scope: string;
+  label: string;
   items: Channel[];
-  preview: number;
-  row: (ch: Channel, beforeOpen?: () => void) => React.ReactNode;
-}) {
-  const collapseKey = JSON.stringify(['messages-section-collapsed', scope, id]);
-  const persisted = useMemo(() => cached<boolean>(collapseKey) ?? false, [collapseKey]);
-  const [toggled, setToggled] = useState<{ key: string; collapsed: boolean }>();
-  const expanded = !(toggled?.key === collapseKey ? toggled.collapsed : persisted);
-  function toggle() {
-    saveSnapshot(collapseKey, expanded);
-    setToggled({ key: collapseKey, collapsed: expanded });
-  }
-  const [showAll, setShowAll] = useState(false);
-  const { colors } = useBuzzTheme();
-  const close = () => setShowAll(false);
-  const displayed = preview ? items.slice(0, preview) : items;
-  return (
-    <View style={styles.section}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={title}
-        testID={'section-' + id}
-        accessibilityState={{ expanded }}
-        onPress={toggle}
-        style={styles.sectionHeader}
-      >
-        <Text style={[buzzTypography.sectionLabel, { color: colors.onSurfaceVariant }]}>{title}</Text>
-        <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={13} color={colors.onSurfaceVariant} style={{ opacity: 0.7 }} />
-      </Pressable>
-      {expanded && (
-        <>
-          {!items.length && empty && (
-            <Text style={[styles.emptyLabel, { color: colors.onSurfaceVariant }]}>{empty}</Text>
-          )}
-          {displayed.map((ch) => row(ch))}
-          {displayed.length < items.length && (
-            <Pressable
-              accessibilityRole="button"
-              testID={'section-all-' + id}
-              onPress={() => setShowAll(true)}
-              style={styles.channel}
-            >
-              <Text style={{ fontSize: 14, color: colors.onSurfaceVariant }}>查看全部</Text>
-              <Ionicons name="chevron-forward" size={14} color={colors.onSurfaceVariant} />
-            </Pressable>
-          )}
-        </>
-      )}
-      {showAll && (
-        <BuzzPageModal visible onClose={close} title={title}>
-          <ScrollView contentContainerStyle={styles.sections}>
-            {items.map((ch) => row(ch, close))}
-          </ScrollView>
-        </BuzzPageModal>
-      )}
-    </View>
-  );
+  empty?: string;
 }
 
 export default function MessagesScreen() {
@@ -178,10 +116,49 @@ function WorkspaceMessages() {
     if (filter === 'dms') return ch.kind === 'dm';
     return true;
   }), order), [channels, filter, activeDays, order, clock]);
-  const team = visible.filter((ch) => !ch.starred && !ch.groupId && ch.kind !== 'dm');
-  const direct = visible.filter(
-    (ch) => !ch.starred && !ch.groupId && ch.kind === 'dm',
+  const team = useMemo(() => visible.filter((ch) => !ch.starred && !ch.groupId && ch.kind !== 'dm'), [visible]);
+  const direct = useMemo(() => visible.filter((ch) => !ch.starred && !ch.groupId && ch.kind === 'dm'), [visible]);
+  const categories = useMemo<HomeCategory[]>(() => {
+    const list: HomeCategory[] = [];
+    const starred = visible.filter((ch) => ch.starred);
+    if (starred.length) {
+      list.push({ id: 'starred', label: '星标', items: starred });
+    }
+    for (const group of sidebarGroups) {
+      const items = visible.filter((ch) => !ch.starred && ch.groupId === group.id);
+      if (items.length) {
+        list.push({ id: group.id, label: group.name, items });
+      }
+    }
+    if (filter !== 'dms' && (filter === 'all' || team.length > 0)) {
+      list.push({ id: 'team', label: '团队', items: team, empty: !isLoading ? '暂无频道' : undefined });
+    }
+    if (filter !== 'channels' && (filter === 'all' || direct.length > 0)) {
+      list.push({ id: 'dm', label: '私聊', items: direct, empty: !isLoading ? '暂无私聊' : undefined });
+    }
+    return list;
+  }, [direct, filter, isLoading, sidebarGroups, team, visible]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const activeCategory = useMemo(
+    () => categories.find((cat) => cat.id === selectedCategoryId) ?? categories[0] ?? null,
+    [categories, selectedCategoryId],
   );
+  const [loadedCount, setLoadedCount] = useState(PAGE_SIZE);
+  const listRef = useRef<FlatList<Channel>>(null);
+  const activeCategoryId = activeCategory?.id ?? '';
+  useEffect(() => {
+    setLoadedCount(PAGE_SIZE);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [activeCategoryId, filter, order]);
+  const activeItems = activeCategory?.items ?? [];
+  const pagedItems = useMemo(() => activeItems.slice(0, loadedCount), [activeItems, loadedCount]);
+  const hasMore = loadedCount < activeItems.length;
+  const loadMore = () => {
+    if (hasMore) {
+      setLoadedCount((prev) => Math.min(prev + PAGE_SIZE, activeItems.length));
+    }
+  };
+  const pinnedChannels = useMemo(() => visible.filter((ch) => ch.pinned), [visible]);
   const people = participants.filter(
     (p) => !p.archived && p.id !== currentUserId && p.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
@@ -321,98 +298,124 @@ function WorkspaceMessages() {
         preview={preview}
         selectPreview={setPreview}
       />
-      <ScrollView
-        contentContainerStyle={styles.sections}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
-      >
-        {error && !channels.length && (
-          <Pressable onPress={() => router.push('/connect')} style={styles.section}>
-            <Text style={{ color: colors.error }}>连接失败（{serverUrl}）</Text>
-            <Text style={{ color: colors.onSurfaceVariant }}>{error} · 点击切换服务器</Text>
-          </Pressable>
-        )}
-        {visible.some(ch => ch.pinned) && (
+      {categories.length > 0 && (
+        <View style={styles.categoryBar}>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.pinnedStrip}
+            contentContainerStyle={styles.categoryStrip}
           >
-            {visible.filter(ch => ch.pinned).map(ch => {
-              const { label, person } = conversationLabel(ch);
+            {categories.map((cat) => {
+              const selected = cat.id === activeCategory?.id;
+              const catUnread = !selected && cat.items.some((ch) => visibleUnread(ch));
               return (
                 <Pressable
-                  key={ch.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={'置顶会话，' + label}
-                  onPress={() => router.push({ pathname: '/channel/[id]', params: { id: ch.id } })}
-                  onLongPress={() => router.push({ pathname: '/channel/details/[id]', params: { id: ch.id } })}
+                  key={cat.id}
+                  accessibilityRole="tab"
+                  accessibilityLabel={cat.label}
+                  accessibilityState={{ selected }}
+                  testID={'section-' + cat.id}
+                  onPress={() => setSelectedCategoryId(cat.id)}
                   style={({ pressed }) => [
-                    styles.pinnedCard,
+                    styles.categoryPill,
                     {
-                      backgroundColor: pressed ? colors.surfaceContainer : colors.surfaceContainerLow,
-                      borderColor: colors.outlineVariant,
+                      backgroundColor: selected
+                        ? colors.primary
+                        : pressed
+                          ? colors.surfaceContainerLow
+                          : colors.surfaceContainerLowest,
+                      borderColor: selected ? colors.primary : colors.outlineVariant,
                     },
                   ]}
                 >
-                  <BuzzAvatar size={44} name={label} uri={person?.avatarUrl} isAgent={person?.role === 'agent'} />
-                  <Text numberOfLines={1} style={[buzzTypography.caption, { color: colors.onSurface, textAlign: 'center' }]}>
-                    {label}
+                  <Text
+                    style={[
+                      buzzTypography.caption,
+                      {
+                        color: selected ? colors.onPrimary : colors.onSurface,
+                        fontWeight: selected ? '600' : '500',
+                      },
+                    ]}
+                  >
+                    {cat.label}
                   </Text>
+                  {catUnread && (
+                    <View
+                      style={[styles.categoryUnreadDot, { backgroundColor: colors.primary }]}
+                    />
+                  )}
                 </Pressable>
               );
             })}
           </ScrollView>
-        )}
-        {visible.some((ch) => ch.starred) && (
-          <HomeSection
-            scope={displayKey}
-            id="starred"
-            title="星标"
-            items={visible.filter((ch) => ch.starred)}
-            row={row}
-            preview={preview}
-          />
-        )}
-        {sidebarGroups.map((group) => {
-          const items = visible.filter((ch) => !ch.starred && ch.groupId === group.id);
-          return items.length ? (
-            <HomeSection
-              scope={displayKey}
-              key={group.id}
-              id={group.id}
-              title={group.name}
-              items={items}
-              preview={preview}
-              row={row}
-            />
-          ) : null;
-        })}
-        {filter !== 'dms' && (filter === 'all' || team.length > 0) && (
-          <HomeSection
-            scope={displayKey}
-            id="team"
-            title="团队"
-            empty={!isLoading ? '暂无频道' : undefined}
-            items={team}
-            preview={preview}
-            row={row}
-          />
-        )}
-        {filter !== 'channels' && (filter === 'all' || direct.length > 0) && (
-          <HomeSection
-            scope={displayKey}
-            id="dm"
-            title="私聊"
-            empty={!isLoading ? '暂无私聊' : undefined}
-            items={direct}
-            preview={preview}
-            row={row}
-          />
-        )}
-        {filter !== 'all' && !visible.length && !isLoading && (
-          <Text style={[styles.emptyLabel, { color: colors.onSurfaceVariant }]}>没有符合条件的会话</Text>
-        )}
-      </ScrollView>
+        </View>
+      )}
+      <FlatList
+        ref={listRef}
+        data={pagedItems}
+        keyExtractor={(ch) => ch.id}
+        renderItem={({ item }) => <>{row(item)}</>}
+        contentContainerStyle={styles.sections}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.35}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
+        ListHeaderComponent={
+          <>
+            {error && !channels.length && (
+              <Pressable onPress={() => router.push('/connect')} style={styles.section}>
+                <Text style={{ color: colors.error }}>连接失败（{serverUrl}）</Text>
+                <Text style={{ color: colors.onSurfaceVariant }}>{error} · 点击切换服务器</Text>
+              </Pressable>
+            )}
+            {pinnedChannels.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.pinnedStrip}
+              >
+                {pinnedChannels.map(ch => {
+                  const { label, person } = conversationLabel(ch);
+                  return (
+                    <Pressable
+                      key={ch.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={'置顶会话，' + label}
+                      onPress={() => router.push({ pathname: '/channel/[id]', params: { id: ch.id } })}
+                      onLongPress={() => router.push({ pathname: '/channel/details/[id]', params: { id: ch.id } })}
+                      style={({ pressed }) => [
+                        styles.pinnedCard,
+                        {
+                          backgroundColor: pressed ? colors.surfaceContainer : colors.surfaceContainerLow,
+                          borderColor: colors.outlineVariant,
+                        },
+                      ]}
+                    >
+                      <BuzzAvatar size={44} name={label} uri={person?.avatarUrl} isAgent={person?.role === 'agent'} />
+                      <Text numberOfLines={1} style={[buzzTypography.caption, { color: colors.onSurface, textAlign: 'center' }]}>
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </>
+        }
+        ListEmptyComponent={
+          !isLoading ? (
+            <Text style={[styles.emptyLabel, { color: colors.onSurfaceVariant }]}>
+              {activeCategory?.empty ?? (filter !== 'all' ? '没有符合条件的会话' : '暂无会话')}
+            </Text>
+          ) : null
+        }
+        ListFooterComponent={
+          hasMore ? (
+            <Text style={[buzzTypography.caption, styles.loadMoreHint, { color: colors.onSurfaceVariant }]}>
+              上滑加载更多（{pagedItems.length}/{activeItems.length}）
+            </Text>
+          ) : null
+        }
+      />
       {notice && (
         <Pressable
           accessibilityRole="button"
@@ -563,18 +566,34 @@ function WorkspaceMessages() {
 }
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  sections: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 116 },
-  section: { marginBottom: 18 },
-  sectionHeader: {
+  categoryBar: {
+    paddingTop: 4,
+    paddingBottom: 8,
+  },
+  categoryStrip: {
+    paddingHorizontal: 18,
+    gap: 8,
+    alignItems: 'center',
+  },
+  categoryPill: {
     minHeight: 34,
-    alignSelf: 'stretch',
+    paddingHorizontal: 14,
+    borderRadius: buzzRadii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    marginBottom: 2,
+    justifyContent: 'center',
+    gap: 6,
   },
-  emptyLabel: { fontSize: 14, paddingVertical: 8, paddingHorizontal: 10 },
+  categoryUnreadDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  sections: { paddingHorizontal: 14, paddingTop: 4, paddingBottom: 120 },
+  section: { marginBottom: 14 },
+  emptyLabel: { fontSize: 14, paddingVertical: 16, paddingHorizontal: 10 },
+  loadMoreHint: { textAlign: 'center', paddingVertical: 14 },
   channel: {
     minHeight: 48,
     flexDirection: 'row',

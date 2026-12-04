@@ -6,7 +6,7 @@ test('an unknown saved accent falls back to the neutral palette and explicit col
     expect(getBuzzAccent('retired-accent', mode)).toEqual(getBuzzAccent('neutral', mode));
     expect(getBuzzAccent('Chartreuse', mode)).not.toEqual(getBuzzAccent('neutral', mode));
   }
-  expect(getBuzzAccent('neutral', 'light').fill).toBe('#262626');
+  expect(getBuzzAccent('neutral', 'light').fill).toBe('#18181B');
 });
 
 test('message metrics match the Impeccable mobile typography and layout tokens', () => {

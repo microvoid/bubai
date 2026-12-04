@@ -284,10 +284,13 @@ function WorkspaceSearch({ scope }: { scope: string }) {
           <View
             style={[
               styles.search,
-              { backgroundColor: colors.surfaceContainerLow },
+              {
+                backgroundColor: colors.surfaceContainerLowest,
+                borderColor: colors.outline,
+              },
             ]}
           >
-            <Ionicons name="search" size={18} color={colors.onSurface} />
+            <Ionicons name="search" size={18} color={colors.onSurfaceVariant} />
             <TextInput
               ref={input}
               testID="message-search-input"
@@ -331,13 +334,16 @@ function WorkspaceSearch({ scope }: { scope: string }) {
               accessibilityRole="button"
               accessibilityState={{ selected: key === filter }}
               onPress={() => setFilter(key)}
-              style={[
+              style={({ pressed }) => [
                 styles.pill,
                 {
                   backgroundColor:
                     key === filter
                       ? colors.primary
-                      : colors.surfaceContainerLow,
+                      : pressed
+                        ? colors.surfaceContainer
+                        : colors.surfaceContainerLowest,
+                  borderColor: key === filter ? colors.primary : colors.outlineVariant,
                 },
               ]}
             >
@@ -547,15 +553,16 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minHeight: 42,
-    borderRadius: 23,
-    paddingHorizontal: 12,
+    gap: 8,
+    minHeight: 44,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
   },
-  input: { flex: 1, paddingVertical: 6, fontSize: 16 },
+  input: { flex: 1, paddingVertical: 6, fontSize: 15.5 },
   filters: {
     flexDirection: 'row',
-    gap: 5,
+    gap: 6,
     paddingHorizontal: 16,
     paddingVertical: 8,
   },
@@ -564,7 +571,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 34,
-    borderRadius: 18,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   results: { paddingHorizontal: 18, paddingBottom: 24 },
   sectionTitle: {

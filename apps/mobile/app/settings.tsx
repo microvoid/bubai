@@ -40,7 +40,7 @@ const modes: Array<{ id: ThemePreference; label: string }> = [
 function Group({ children }: { children: ReactNode }) {
   const { colors } = useBuzzTheme();
   return (
-    <View style={[styles.group, { backgroundColor: colors.surface }]}>
+    <View style={[styles.group, { backgroundColor: colors.surfaceContainerLowest, borderColor: colors.outlineVariant }]}>
       {children}
     </View>
   );
@@ -72,7 +72,8 @@ function Row({
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,
-        { opacity: pressed || disabled ? 0.62 : 1 },
+        pressed && onPress && { backgroundColor: colors.surfaceContainerLow },
+        disabled && { opacity: 0.55 },
       ]}
     >
       <View style={{ flex: 1 }}>
@@ -474,7 +475,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingBottom: 28, gap: 12 },
   identity: { alignItems: 'center', gap: 8, paddingVertical: 16 },
   center: { textAlign: 'center' },
-  group: { borderRadius: 20, overflow: 'hidden' },
+  group: { borderRadius: 18, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
   groupTitle: { paddingTop: 14, paddingHorizontal: 16 },
   row: {
     minHeight: 52,
@@ -489,11 +490,11 @@ const styles = StyleSheet.create({
   modes: { padding: 8, flexDirection: 'row', gap: 6 },
   mode: {
     padding: 8,
-    minHeight: 44,
+    minHeight: 42,
     alignItems: 'center',
     justifyContent: 'center',
     flex: 1,
-    borderRadius: 14,
+    borderRadius: 12,
   },
   swatches: {
     paddingHorizontal: 8,

@@ -98,9 +98,9 @@ export default function AgentsScreen() {
                 styles.card,
                 {
                   width: cardWidth,
-                  minHeight: 220 * Math.max(1, fontScale),
-                  backgroundColor: colors.surfaceContainerLow,
-                  opacity: pressed ? 0.82 : 1,
+                  minHeight: 214 * Math.max(1, fontScale),
+                  backgroundColor: pressed ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+                  borderColor: colors.outlineVariant,
                 },
               ]}
             >
@@ -177,11 +177,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  scroll: { paddingHorizontal: 8, paddingBottom: 20, paddingTop: 4 },
+  scroll: { paddingHorizontal: 14, paddingBottom: 24, paddingTop: 6 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   card: {
-    borderRadius: 22,
-    padding: 12,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 14,
     alignItems: 'center',
     overflow: 'hidden',
   },

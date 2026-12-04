@@ -142,12 +142,19 @@ export default function ActivityScreen() {
                   setMenu(key);
                 });
               }}
-              style={[
+              style={({ pressed }) => [
                 styles.filter,
-                { backgroundColor: active ? colors.primary : colors.surfaceContainerLow },
+                {
+                  backgroundColor: active
+                    ? colors.primary
+                    : pressed
+                      ? colors.surfaceContainer
+                      : colors.surfaceContainerLowest,
+                  borderColor: active ? colors.primary : colors.outlineVariant,
+                },
               ]}
             >
-              <Text style={{ fontSize: 14, color: active ? colors.onPrimary : colors.onSurface }}>
+              <Text style={[buzzTypography.filter, { color: active ? colors.onPrimary : colors.onSurface }]}>
                 {value}
               </Text>
               {key !== 'unread' && (
@@ -421,15 +428,16 @@ const styles = StyleSheet.create({
   close: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
   filters: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
   filter: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderRadius: 24,
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: buzzRadii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
   },
-  menuRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 14 },
-  activityRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 8 },
+  menuRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 14, borderRadius: buzzRadii.md },
+  activityRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 10, paddingHorizontal: 10, borderRadius: buzzRadii.md },
   dot: { width: 7, height: 7, borderRadius: 4, marginTop: 9 },
   emptyRow: {
     flexDirection: 'row',

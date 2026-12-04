@@ -3,8 +3,9 @@
     container-type: inline-size;
     inline-size: 100%;
     min-inline-size: 0;
-    border: 1px solid var(--border-standard);
-    border-radius: var(--radius-container);
+    border: 0;
+    background: color-mix(in srgb, var(--text-standard) 2.2%, var(--surface-panel));
+    border-radius: 16px;
     text-align: center;
     overflow-wrap: anywhere;
   }

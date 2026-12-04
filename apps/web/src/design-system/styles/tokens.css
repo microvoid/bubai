@@ -1708,8 +1708,9 @@
   --affordance-reaction-self-own: var(--surface-message);
   --text-reaction-self-own: var(--text-standard);
   --text-message-link: var(--accent-link);
-  --surface-sidebar-selected: var(--accent-9);
-  --text-sidebar-selected: var(--accent-contrast);
+  --bub-accent: #2563eb;
+  --surface-sidebar-selected: color-mix(in srgb, var(--text-standard) 8.5%, transparent);
+  --text-sidebar-selected: var(--text-standard);
   /* Corner counts keep a dark fill and readable accent ink in both modes. */
   --surface-dock-count: var(--mono-2-dark);
   --text-dock-count: var(--accent-link-dark);
@@ -1757,8 +1758,9 @@
   --affordance-reaction-self-own: var(--surface-message);
   --text-reaction-self-own: var(--text-standard);
   --text-message-link: var(--accent-link);
-  --surface-sidebar-selected: var(--accent-9);
-  --text-sidebar-selected: var(--accent-contrast);
+  --bub-accent: #60a5fa;
+  --surface-sidebar-selected: color-mix(in srgb, var(--text-standard) 12%, transparent);
+  --text-sidebar-selected: var(--text-standard);
   /* Corner counts keep a dark fill and readable accent ink in both modes. */
   --surface-dock-count: var(--mono-2-dark);
   --text-dock-count: var(--accent-link-dark);

@@ -5,8 +5,7 @@
   height: 100dvh;
   overflow: hidden;
   background-color: var(--bg-app);
-  background-image: radial-gradient(var(--texture-dots-color) 1px, transparent 1px);
-  background-size: var(--texture-dots-size) var(--texture-dots-size);
+  background-image: none;
   color: var(--text-standard);
 }
 
@@ -14,10 +13,10 @@
   display: grid;
   grid-template-columns: minmax(max-content, 1fr) minmax(0, 32rem) minmax(max-content, 1fr);
   gap: var(--space-6);
-  min-height: 44px;
+  min-height: 42px;
   flex: none;
   align-items: center;
-  padding: var(--space-1) var(--space-2);
+  padding: 4px 10px;
 }
 .history { display: flex; align-items: center; justify-self: start; }
 .history button { width: 32px; height: 32px; }
@@ -64,34 +63,61 @@
   min-width: 0;
   align-self: stretch;
   height: auto;
-  margin-inline-end: calc(var(--space-panel-gap) - var(--space-half));
-  margin-block-end: var(--space-panel-gap);
+  margin-inline-end: 8px;
+  margin-block-end: 8px;
+  border-radius: 14px;
+  border: 0;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.04),
+    0 0 0 1px color-mix(in srgb, var(--border-standard) 42%, transparent);
 }
 .dock {
   display: flex;
   flex: none;
   flex-direction: column;
   align-items: center;
-  width: 52px;
+  width: 54px;
   min-height: 0;
-  gap: 6px;
-  padding: 6px 6px 8px;
+  gap: 8px;
+  padding: 6px 7px 10px;
 }
 .dockDivider {
-  width: 24px;
+  width: 22px;
   height: 1px;
   flex: none;
   background: var(--border-standard);
-  opacity: 0.7;
+  opacity: 0.45;
 }
 .dockPages { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
 .dockPages button {
-  width: 40px; height: 40px; display: grid; place-items: center;
-  border-radius: calc(var(--radius-row) - var(--space-1)); corner-shape: squircle;
-  color: var(--text-chrome-subtle); cursor: pointer;
+  position: relative;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--text-chrome-subtle, var(--text-subtle));
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
 }
-.dockPages button:hover { background: var(--affordance-backdrop-hover); }
-.dockPages button[aria-selected="true"] { color: var(--text-sidebar-selected); background: var(--surface-sidebar-selected); }
+.dockPages button:hover {
+  background: var(--affordance-backdrop-hover);
+  color: var(--text-standard);
+}
+.dockPages button[aria-selected="true"] {
+  color: var(--text-standard);
+  background: var(--surface-sidebar-selected);
+}
+.dockPages button[aria-selected="true"]::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--bub-accent, #2563eb);
+}
 .navigation { display: flex; flex: none; min-height: 0; }
 .navigation[hidden] { display: none; }
 .navigation nav[aria-label="Pages"] {

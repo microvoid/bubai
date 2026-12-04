@@ -12,18 +12,19 @@
   gap: var(--space-4);
   margin: 0;
   padding: var(--space-4) calc(var(--space-5) / 2) calc(var(--space-5) / 2);
-  border: 1px solid var(--border-standard);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-xs);
+  border: 1px solid color-mix(in srgb, var(--border-standard) 55%, transparent);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
   background: var(--surface-composer);
   color: var(--text-standard);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .buzz-composer:focus-within {
-  border-color: var(--border-focus);
+  border-color: color-mix(in srgb, var(--bub-accent, var(--border-focus)) 55%, transparent);
   box-shadow:
-    var(--shadow-xs),
-    0 0 0 1px var(--border-focus);
+    0 4px 16px rgba(0, 0, 0, 0.06),
+    0 0 0 2px color-mix(in srgb, var(--bub-accent, var(--border-focus)) 16%, transparent);
 }
 
 .buzz-composer[data-disabled] {

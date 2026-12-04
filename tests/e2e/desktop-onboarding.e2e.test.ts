@@ -54,7 +54,7 @@ describe('Desktop first-launch onboarding wizard', () => {
                 bots: [
                   {
                     id: 'cli-codex-app-dev',
-                    name: 'Local Codex App',
+                    name: 'CodexApp GPT-6 Astra Ultra',
                     cli: 'codex-app',
                     cwd: '/Users/dev/Projects/github/bubai',
                     serverUrl: window.location.origin,
@@ -63,9 +63,45 @@ describe('Desktop first-launch onboarding wizard', () => {
                   },
                   {
                     id: 'cli-agy-neon',
-                    name: 'AGY Gemini 4 Neon',
+                    name: 'AGY Gemini 4 Neon Medium',
                     cli: 'antigravity',
                     cwd: '/Users/dev/Projects/github/bubai',
+                    serverUrl: window.location.origin,
+                    matchesCurrentServer: true,
+                    alreadyInDesktop: false,
+                  },
+                  {
+                    id: 'cli-grok-47',
+                    name: 'Grok 4.7',
+                    cli: 'grok',
+                    cwd: '/Users/dev/Projects/github/bubai',
+                    serverUrl: window.location.origin,
+                    matchesCurrentServer: true,
+                    alreadyInDesktop: false,
+                  },
+                  {
+                    id: 'cli-claude-code',
+                    name: 'Claude Code',
+                    cli: 'claude',
+                    cwd: '/Users/dev/Projects/github/bubai',
+                    serverUrl: window.location.origin,
+                    matchesCurrentServer: true,
+                    alreadyInDesktop: false,
+                  },
+                  {
+                    id: 'cli-opencode-1',
+                    name: 'OpenCode Big Pickle',
+                    cli: 'opencode',
+                    cwd: '/Users/dev/Projects/github/bubai',
+                    serverUrl: window.location.origin,
+                    matchesCurrentServer: true,
+                    alreadyInDesktop: false,
+                  },
+                  {
+                    id: 'cli-codex-sol',
+                    name: 'CodexApp GPT-6.2 Sol Ultra',
+                    cli: 'codex-app',
+                    cwd: '/Users/dev/Projects/github/convax',
                     serverUrl: window.location.origin,
                     matchesCurrentServer: true,
                     alreadyInDesktop: false,
@@ -112,7 +148,14 @@ describe('Desktop first-launch onboarding wizard', () => {
       const importCall = await tab.eval<{ botIds: string[]; takeover: boolean }>(
         "window.onboardingCalls.find(c => c.command === 'bridge_import_cli_bots')?.args?.req",
       );
-      assert.deepEqual(importCall.botIds, ['cli-codex-app-dev', 'cli-agy-neon']);
+      assert.deepEqual(importCall.botIds, [
+        'cli-codex-app-dev',
+        'cli-agy-neon',
+        'cli-grok-47',
+        'cli-claude-code',
+        'cli-opencode-1',
+        'cli-codex-sol',
+      ]);
       assert.equal(importCall.takeover, true);
       assert.equal(
         await tab.eval("Object.keys(localStorage).some(k => k.startsWith('bubai:desktop_onboarding_done:') && localStorage.getItem(k) === '1')"),

@@ -32,12 +32,12 @@ export default function AgentsScreen() {
   const visibleAgents = agents.filter(
     (agent) => showArchived || !agent.archived,
   );
-  const gridWidth = width - 16;
+  const gridWidth = width - 28;
   const columns = Math.max(
     1,
     Math.min(4, Math.floor((gridWidth + 12) / (160 * fontScale + 12))),
   );
-  const cardWidth = (gridWidth - (columns - 1) * 12) / columns;
+  const cardWidth = Math.floor((gridWidth - (columns - 1) * 12) / columns);
   const refresh = async () => {
     setRefreshing(true);
     try {

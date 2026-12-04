@@ -1,11 +1,19 @@
-import type { ChatPrismaClient } from '@buzz-botmux/db';
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import type { ChannelRecord, ChatPrismaClient, MessageRecord } from '@buzz-botmux/db';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
+import { EventNames } from '../../common/events/event-names.js';
+import { MessageCreatedEvent } from '../../common/events/domain-events.js';
+import { MessageMapper } from '../messages/mappers/message.mapper.js';
 import type { BridgeInboundMessageDto } from './workshop.dto.js';
 
 @Injectable()
 export class WorkshopBridgeService {
-  constructor(@Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient) {}
+  constructor(
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
+    @Optional() private readonly events?: EventEmitter2,
+    @Optional() private readonly messageMapper?: MessageMapper,
+  ) {}
 
   async listBindings(organizationId: string | null, installationId: string) {
     const inst = await this.prisma.workshopInstallation.findUnique({
@@ -64,6 +72,7 @@ export class WorkshopBridgeService {
     }
 
     let binding = existingBinding;
+    let channelRecord: ChannelRecord | null = null;
     if (!binding) {
       const channelName =
         dto.externalChatName?.trim() ||
@@ -78,6 +87,7 @@ export class WorkshopBridgeService {
           kind: 'channel',
         },
       });
+      channelRecord = channel as unknown as ChannelRecord;
       binding = await this.prisma.externalChannelBinding.create({
         data: {
           organizationId: installation.organizationId,
@@ -88,6 +98,29 @@ export class WorkshopBridgeService {
           botId: dto.targetBotId ?? installation.botId ?? null,
         },
       });
+    } else {
+      const found = await this.prisma.channel.findUnique({
+        where: { id: binding.bubChannelId },
+      });
+      channelRecord = (found as unknown as ChannelRecord | null) ?? null;
+    }
+
+    const targetBotId = dto.targetBotId ?? binding.botId ?? installation.botId ?? null;
+    if (targetBotId) {
+      const existingMember = await this.prisma.channelMember.findFirst({
+        where: { channelId: binding.bubChannelId, agentId: targetBotId },
+        select: { id: true },
+      });
+      if (!existingMember) {
+        await this.prisma.channelMember.create({
+          data: {
+            channelId: binding.bubChannelId,
+            agentId: targetBotId,
+            autoReply: true,
+            triggerMode: 'always',
+          },
+        });
+      }
     }
 
     const prefix = dto.senderName ? `[${dto.senderName}] ` : '';
@@ -124,6 +157,20 @@ export class WorkshopBridgeService {
         requestPreview: dto.content.slice(0, 500),
       },
     });
+
+    if (this.events && this.messageMapper && channelRecord) {
+      const messageRow = message as unknown as MessageRecord;
+      const formatted = this.messageMapper.formatMessageRow(messageRow);
+      await this.events.emitAsync(
+        EventNames.MessageCreated,
+        new MessageCreatedEvent(channelRecord, messageRow, formatted, {
+          dispatchAgents: true,
+          notifyMobile: true,
+          broadcast: true,
+          ...(targetBotId ? { mentions: [{ id: targetBotId, role: 'agent' }] } : {}),
+        }),
+      );
+    }
 
     return {
       ok: true,

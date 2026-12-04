@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { MessagesModule } from '../messages/messages.module.js';
+import { FeishuWebhookService } from './feishu-webhook.service.js';
 import { SafeOutboundHttpService } from './safe-http.service.js';
 import { SecretVaultService } from './secret-vault.service.js';
 import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
@@ -8,6 +10,7 @@ import { WorkshopController } from './workshop.controller.js';
 import { WorkshopService } from './workshop.service.js';
 
 @Module({
+  imports: [MessagesModule],
   controllers: [WorkshopController],
   providers: [
     SecretVaultService,
@@ -15,6 +18,7 @@ import { WorkshopService } from './workshop.service.js';
     WebhookDispatcherService,
     WorkshopCatalogService,
     WorkshopBridgeService,
+    FeishuWebhookService,
     WorkshopService,
   ],
   exports: [
@@ -23,6 +27,7 @@ import { WorkshopService } from './workshop.service.js';
     WebhookDispatcherService,
     WorkshopCatalogService,
     WorkshopBridgeService,
+    FeishuWebhookService,
     WorkshopService,
   ],
 })

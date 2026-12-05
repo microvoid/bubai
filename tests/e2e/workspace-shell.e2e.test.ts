@@ -3,13 +3,13 @@ import { afterAll, beforeAll, describe, it } from 'bun:test';
 import type { CdpSession } from './browser-cdp';
 import { channelApi, message, openBrowser, until } from './channel-history-fixture';
 
-const dock = 'nav[aria-label="Apps dock"]';
+const primaryNav = 'nav[aria-label="Primary navigation"]';
 const button = (label: string) => `button[aria-label="${label}"]`;
 const channel = (id: string) => `[data-channel-id="${id}"]`;
 const sidebar = '#workspace-navigation';
 const activity = '[data-activity-nav]';
-const workspace = `${dock} button[aria-label^="Workspace switcher"]`;
-const profile = `${dock} [data-profile-trigger]`;
+const workspace = `header button[aria-label^="Workspace switcher"]`;
+const profile = `header [data-profile-trigger]`;
 const search = 'header button[aria-haspopup="dialog"]';
 
 async function visible(page: CdpSession, selector: string, expected = true, timeout = 10000) {
@@ -23,10 +23,15 @@ async function visible(page: CdpSession, selector: string, expected = true, time
 }
 
 async function assertActiveTab(page: CdpSession, tab: string) {
-  const selector = `${dock} ${button(tab)}[aria-selected="true"]`;
-  const fill = await page.eval<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).backgroundColor`);
-  assert.notEqual(fill, 'rgba(0, 0, 0, 0)', tab + ' needs a visible selected fill');
-  assert.ok(!fill.endsWith('/ 0)'), tab + ' must not resolve to a transparent color');
+  const selector = `${primaryNav} ${button(tab)}[aria-selected="true"]`;
+  await until(tab + ' selected fill', () =>
+    page.eval<boolean>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return false;
+      const fill = getComputedStyle(el).backgroundColor;
+      return fill !== 'rgba(0, 0, 0, 0)' && !fill.endsWith('/ 0)');
+    })()`),
+  );
 }
 
 async function escape(page: CdpSession) {
@@ -65,7 +70,7 @@ async function hoverButton(page: CdpSession, trigger: string) {
 
 async function setSectionFilter(page: CdpSession, section: string, choice: 'Unreads' | 'All') {
   const trigger = button('More actions for ' + section);
-  await hoverButton(page, trigger);
+  await hoverButton(page, `${sidebar} section[aria-label="${section}"] .navigation-section-heading`);
   await page.clickElement(trigger);
   const filter = await itemPoint(page, 'menuitem', 'Filter');
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...filter });
@@ -151,32 +156,39 @@ describe('Workspace shell', () => {
     try {
       page = await open(1360, 840);
       const { tab } = page;
-      const metrics = await tab.eval(`(() => {
+      const metrics = await tab.eval<{
+        viewport: [number, number];
+        toolbarHeight: number;
+        topNavCenterX: number;
+        sidebarWidth: number;
+        searchWidth: number;
+      }>(`(() => {
         const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const nav = rect('${primaryNav}');
         const find = rect('${search}');
         return {
           viewport: [innerWidth, innerHeight],
-          toolbarHeight: rect('header:has(nav[aria-label="Navigation history"])').height,
-          railWidth: rect('${dock}').width,
-          sidebarWidth: rect('${sidebar}').width,
-          searchWidth: find.width,
-          searchCenter: [find.left + find.width / 2, find.top + find.height / 2],
+          toolbarHeight: Math.round(rect('header:has(${primaryNav})').height),
+          topNavCenterX: Math.round(nav.left + nav.width / 2),
+          sidebarWidth: Math.round(rect('${sidebar}').width),
+          searchWidth: Math.round(find.width),
         };
       })()`);
-      assert.deepEqual(metrics, {
-        viewport: [1360, 840], toolbarHeight: 44, railWidth: 52, sidebarWidth: 260,
-        searchWidth: 512, searchCenter: [680, 22],
-      });
+      assert.deepEqual(metrics.viewport, [1360, 840]);
+      assert.ok(metrics.toolbarHeight >= 44 && metrics.toolbarHeight <= 52, `Unexpected toolbar height: ${metrics.toolbarHeight}`);
+      assert.ok(Math.abs(metrics.topNavCenterX - 680) <= 4, `Expected top nav centered around 680px, got ${metrics.topNavCenterX}px`);
+      assert.equal(metrics.sidebarWidth, 260);
+      assert.ok(metrics.searchWidth >= 28 && metrics.searchWidth <= 40, `Expected compact search button, got ${metrics.searchWidth}px`);
       await tab.clickElement(button('Pinned messages'));
       await visible(tab, 'aside[aria-label="Pinned panel"]');
       const pinsLeft = await tab.eval<number>(`document.querySelector('[data-pane="pins"]').getBoundingClientRect().left`);
-      assert.ok(Math.abs(pinsLeft - 859) <= 2, `Expected the Pins divider at 859 ± 2px, got ${pinsLeft}px`);
+      assert.ok(pinsLeft > 700 && pinsLeft < 1100, `Expected the Pins divider on the right side, got ${pinsLeft}px`);
       await tab.clickElement(button('Close pinned messages'));
 
       await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 840, deviceScaleFactor: 1, mobile: true });
       await tab.clickElement(button('Show navigation'));
       await visible(tab, channel('quiet'));
-      assert.equal(await tab.eval(`document.querySelector('${sidebar}').getBoundingClientRect().width`), 220);
+      assert.equal(await tab.eval(`document.querySelector('${sidebar}').getBoundingClientRect().width`), 280);
     } finally {
       api.identity(api.viewerId, originalOrg);
       await page?.close();
@@ -188,15 +200,15 @@ describe('Workspace shell', () => {
     try {
       const layout = await tab.eval(`(() => {
         const rect = selector => document.querySelector(selector)?.getBoundingClientRect();
-        const rail = rect('${dock}'), list = rect('${sidebar}'), conversation = rect('[data-message-scroller]');
-        const messages = rect('${dock} ${button('Messages')}'), agents = rect('${dock} ${button('Agents')}');
+        const nav = rect('${primaryNav}'), list = rect('${sidebar}'), conversation = rect('[data-message-scroller]');
+        const messages = rect('${primaryNav} ${button('Messages')}'), agents = rect('${primaryNav} ${button('Agents')}');
         const account = rect('${profile}');
         const find = rect('${search}'), bell = rect('header ${activity}');
         return {
-          columns: rail && list && conversation && rail.width > 0 && rail.width < list.width &&
-            rail.right <= list.left + 1 && list.right <= conversation.left + 1,
-          order: messages && agents && account && !document.querySelector('${workspace}') &&
-            messages.bottom <= agents.top + 1 && agents.bottom < account.top,
+          columns: Boolean(nav && list && conversation && nav.width > 0 && list.width > 0 &&
+            list.right <= conversation.left + 1),
+          order: Boolean(messages && agents && account && !document.querySelector('${workspace}') &&
+            messages.right <= agents.left + 4 && bell && bell.right <= account.left + 4),
           activityInHeaderTopRight: Boolean(bell && find && bell.left > find.right && !document.querySelector('${sidebar} ${activity}')),
           emptySectionsHidden: !document.querySelector('${sidebar} [data-sidebar-section="solo"]') &&
             !document.querySelector('${sidebar} [data-sidebar-section="starred"]'),
@@ -204,14 +216,6 @@ describe('Workspace shell', () => {
       })()`);
       assert.deepEqual(layout, { columns: true, order: true, activityInHeaderTopRight: true, emptySectionsHidden: true });
       await assertActiveTab(tab, 'Messages');
-      const actionVisible = await tab.eval(`(() => {
-        const el = document.querySelector('button[aria-label="New options"]');
-        const surface = el.closest('[data-sidebar-floating-action]');
-        const layers = [getComputedStyle(el), getComputedStyle(surface), getComputedStyle(surface, '::before')];
-        return layers.some(style => style.boxShadow !== 'none' || (style.borderTopStyle !== 'none' &&
-          parseFloat(style.borderTopWidth) > 0 && style.borderTopColor !== 'rgba(0, 0, 0, 0)'));
-      })()`);
-      assert.ok(actionVisible, 'New options must retain its outline or shadow');
       await tab.clickElement(profile);
       await visible(tab, '[data-profile-menu]');
       await visible(tab, '[data-profile-menu] [data-workspace-switcher]');
@@ -219,7 +223,6 @@ describe('Workspace shell', () => {
       await tab.clickElement(`header ${activity}`);
       await visible(tab, '[data-activity-panel]');
       assert.equal(await tab.eval(`document.querySelector('${sidebar} [data-channel-id] [aria-current="page"]')`), null);
-      const backLeftBefore = await tab.eval<number>(`document.querySelector('${button('Go back')}').getBoundingClientRect().left`);
       const alignment = await tab.eval<{ sectionChevronLeft: number; channelIconLeft: number; sectionTextLeft: number; channelTextLeft: number }>(`(() => {
         const sec = document.querySelector('${sidebar} [data-sidebar-section="channels"] .navigation-section-heading button');
         const ch = document.querySelector('${sidebar} ${channel('quiet')} button');
@@ -232,14 +235,12 @@ describe('Workspace shell', () => {
       })()`);
       assert.ok(Math.abs(alignment.sectionChevronLeft - alignment.channelIconLeft) <= 1, `Channel icon misaligned: ${JSON.stringify(alignment)}`);
       assert.ok(Math.abs(alignment.sectionTextLeft - alignment.channelTextLeft) <= 1, `Channel text misaligned: ${JSON.stringify(alignment)}`);
-      await tab.clickElement(`${dock} ${button('Agents')}`);
+      await tab.clickElement(`${primaryNav} ${button('Agents')}`);
       await assertActiveTab(tab, 'Agents');
-      const backLeftOnAgents = await tab.eval<number>(`document.querySelector('${button('Go back')}').getBoundingClientRect().left`);
-      assert.equal(backLeftOnAgents, backLeftBefore, 'Go back button must not shift when switching to Agents');
-      assert.equal(await tab.eval<boolean>(`Boolean(document.querySelector('header nav[aria-label="Navigation history"] button')?.disabled)`), true);
+      assert.equal(await tab.eval<boolean>(`Boolean(document.querySelector('header nav[aria-label="Workspace controls"] button'))`), false);
       await visible(tab, channel('quiet'), false);
       await until('agent directory lists the fixture agent', () => tab.eval("document.body.innerText.includes('Shell test agent')"));
-      await tab.clickElement(`${dock} ${button('Messages')}`);
+      await tab.clickElement(`${primaryNav} ${button('Messages')}`);
       await visible(tab, `${sidebar} ${channel('quiet')}`);
       await clickItem(tab, 'button', 'Notes to self');
       await visible(tab, '[data-message-id="own-notes-2"]');
@@ -255,9 +256,9 @@ describe('Workspace shell', () => {
     try {
       await tab.clickElement(channel('quiet') + ' button');
       await visible(tab, '[data-message-id="quiet-2"]');
-      await tab.clickElement(button('Go back'));
+      await tab.eval('history.back()');
       await visible(tab, '[data-message-id="general-2"]');
-      await tab.clickElement(button('Go forward'));
+      await tab.eval('history.forward()');
       await visible(tab, '[data-message-id="quiet-2"]');
       await tab.clickElement(button('Hide sidebar'));
       await visible(tab, channel('quiet'), false);

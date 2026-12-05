@@ -32,20 +32,19 @@ describe('Workspace navigation in short and narrow viewports', () => {
     });
     await page.send('Page.navigate', { url: browser.url + '#channel=general' });
     const read = () => page.eval<{
-      scrollTop: number; max: number; headerY: number; actionY: number; avatarY: number;
+      scrollTop: number; max: number; headerY: number; avatarY: number;
       x: number; y: number; lastHit: boolean;
     } | null>(`(() => {
       const scroll = document.querySelector('#workspace-navigation [data-sidebar-scrollport]');
       const header = document.querySelector('header button[aria-haspopup="dialog"]');
-      const action = document.querySelector('button[aria-label="New options"]');
       const avatar = document.querySelector('[data-profile-trigger]');
       const rows = scroll?.querySelectorAll('[data-channel-id] button.navigation-item');
       const last = rows?.[rows.length - 1];
-      if (!last || !scroll || !header || !action || !avatar) return null;
+      if (!last || !scroll || !header || !avatar) return null;
       const view = scroll.getBoundingClientRect(), end = last.getBoundingClientRect();
       return {
         scrollTop: scroll.scrollTop, max: scroll.scrollHeight - scroll.clientHeight,
-        headerY: header.getBoundingClientRect().top, actionY: action.getBoundingClientRect().top,
+        headerY: header.getBoundingClientRect().top,
         avatarY: avatar.getBoundingClientRect().top, x: view.x + view.width / 2, y: view.y + view.height / 2,
         lastHit: last.contains(document.elementFromPoint(end.x + end.width / 2, end.y + end.height / 2)),
       };
@@ -58,14 +57,13 @@ describe('Workspace navigation in short and narrow viewports', () => {
       const r = await read(); return r && r.max - r.scrollTop < 2 && r.lastHit && r;
     });
     assert.equal(end.headerY, initial.headerY);
-    assert.equal(end.actionY, initial.actionY);
     assert.equal(end.avatarY, initial.avatarY);
     await page.clickElement('[data-profile-trigger]');
     await until('account menu opens', () => page.eval("Boolean(document.querySelector('[data-profile-menu][data-open]'))"));
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 
-    await page.clickElement('nav[aria-label="Apps dock"] button[aria-label="Agents"]');
+    await page.clickElement('nav[aria-label="Primary navigation"] button[aria-label="Agents"]');
     const archivedTab = 'main[aria-label="Agents"] [role="tab"][aria-controls="agents-archived"]';
     const activeTab = 'main[aria-label="Agents"] [role="tab"][aria-controls="agents-yours"]';
     await until('archived agents tab', () => page.eval(`Boolean(document.querySelector('${archivedTab}'))`));
@@ -89,8 +87,7 @@ describe('Workspace navigation in short and narrow viewports', () => {
         const scroller = document.querySelector('[data-message-scroller]');
         if (!row || !scroller || getComputedStyle(row).visibility !== 'visible') return false;
         const viewport = scroller.getBoundingClientRect(), rect = row.getBoundingClientRect();
-        const dockWidth = document.querySelector('nav[aria-label="Apps dock"]').getBoundingClientRect().width;
-        return viewport.width >= ${width} - dockWidth - 24 && rect.height > 0 &&
+        return viewport.width >= ${width} - 32 && rect.height > 0 &&
           rect.bottom <= viewport.bottom + 1 && rect.top >= viewport.top &&
           row.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
       })()`));

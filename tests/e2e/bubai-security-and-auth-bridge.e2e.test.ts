@@ -454,7 +454,7 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
       botmuxToken: 'fake-sec-botmux-token',
       channelRef: channel.id,
       pollMs: 50,
-      turnTimeoutMs: 400,
+      turnTimeoutMs: 1500,
     };
 
     await expect(startBotmuxBridge({

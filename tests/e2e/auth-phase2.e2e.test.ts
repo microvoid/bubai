@@ -500,7 +500,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     );
     // Activity is a page. Return to the conversation where Alice was writing before checking its draft.
     if (await cdp.eval(`Boolean(document.querySelector('[data-activity-panel]'))`)) {
-      await cdp.click('button[aria-label="Go back"]');
+      await cdp.click('nav[aria-label="Primary navigation"] button[aria-label="Messages"]');
     }
     await cdp.waitFor(() => cdp!.eval(`Boolean(document.querySelector('.spike-editor'))`), 'Composer after re-authentication');
     const preservedDraft = await cdp.eval<string>(

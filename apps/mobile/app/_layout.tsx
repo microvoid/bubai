@@ -102,7 +102,7 @@ function RootNavigator() {
         <Stack.Screen name="channel/[id]" />
         <Stack.Screen name="channel/details/[id]" />
         <Stack.Screen name="thread/[channelId]/[rootId]" />
-        <Stack.Screen name="agent/[id]" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
+        <Stack.Screen name="agent/[id]" />
         <Stack.Screen name="agent/manage/[id]" />
         <Stack.Screen name="agent/activity/[id]" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
         <Stack.Screen name="search" />

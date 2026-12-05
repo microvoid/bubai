@@ -122,6 +122,11 @@ fn collect_unix_fallback_dirs(home: &std::path::Path) -> Vec<PathBuf> {
         home.join(".mise/shims"),
     ];
 
+    #[cfg(target_os = "macos")]
+    dirs.push(PathBuf::from(
+        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
+    ));
+
     // Scan nvm / fnm installed Node bin directories (newest first)
     for (root, suffix) in [
         (home.join(".nvm/versions/node"), PathBuf::from("bin")),

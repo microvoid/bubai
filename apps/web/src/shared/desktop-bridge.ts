@@ -37,6 +37,11 @@ export interface DetectedCli {
   version?: string | null;
 }
 
+export interface CliModelOption {
+  id: string;
+  label: string;
+}
+
 export interface LocalAgentConfig {
   id: string;
   name: string;
@@ -202,6 +207,10 @@ export async function bridgeTakeover(): Promise<BridgeStatus | null> {
 
 export async function bridgeDetectClis(): Promise<DetectedCli[]> {
   return (await requiredInvoke<DetectedCli[]>('bridge_detect_clis')) ?? [];
+}
+
+export async function bridgeListCliModels(cli: string): Promise<CliModelOption[]> {
+  return (await tauriInvoke<CliModelOption[]>('bridge_list_cli_models', { cli })) ?? [];
 }
 
 export async function bridgeListAgents(): Promise<LocalAgentConfig[]> {

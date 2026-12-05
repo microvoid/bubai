@@ -142,6 +142,7 @@ pub fn run() {
             commands::bridge::bridge_restart,
             commands::bridge::bridge_takeover,
             commands::bridge::bridge_detect_clis,
+            commands::bridge::bridge_list_cli_models,
             commands::bridge::bridge_list_agents,
             commands::bridge::bridge_add_agent,
             commands::bridge::bridge_remove_agent,

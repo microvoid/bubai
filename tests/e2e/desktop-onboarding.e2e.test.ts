@@ -325,4 +325,53 @@ describe('Desktop first-launch onboarding wizard', () => {
       await close();
     }
   }, 45000);
+
+  it('populates AGY models from bridge_list_cli_models and submits the chosen model', async () => {
+    const { tab, close } = await browser.newTab();
+    try {
+      await tab.send('Emulation.setDeviceMetricsOverride', {
+        width: 1280,
+        height: 840,
+        deviceScaleFactor: 2,
+        mobile: false,
+      });
+      await installDesktopBridge(tab, 'desktop-onboarding-token');
+      await tab.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `
+          const baseInvoke = window.__TAURI_INTERNALS__.invoke;
+          window.agyCalls = [];
+          window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+            window.agyCalls.push({ command, args });
+            if (command === 'bridge_detect_clis') {
+              return [{ id: 'antigravity', name: 'Antigravity (AGY)', installed: true, supported: true }];
+            }
+            if (command === 'bridge_list_cli_models' && args?.cli === 'antigravity') {
+              return [
+                { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+                { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)' },
+                { id: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
+              ];
+            }
+            if (command === 'app_pick_directory') return '/Users/dev/Projects/github/bubai';
+            if (command === 'bridge_add_agent') return { id: 'desktop-agy', ...args.req };
+            if (command === 'updater_check') return { available: false, enabled: false };
+            return baseInvoke(command, args);
+          };
+        `,
+      });
+      await tab.send('Page.navigate', { url: browser.url + '#page=agents' });
+      await until('agents empty state', () => tab.eval("Boolean(document.querySelector('main[aria-label=\"Agents\"] [data-agent-action=\"new\"]'))"), 30000);
+      await tab.clickElement('[data-agent-action="new"]');
+      await until('AGY form ready with model selector', () =>
+        tab.eval("Boolean(document.querySelector('[data-agent-model-fields=\"antigravity\"]')) && window.agyCalls.some(c => c.command === 'bridge_list_cli_models')"),
+      );
+      await tab.clickElement('[data-local-agent-action="directory"]');
+      await until('directory filled', () =>
+        tab.eval("document.querySelector('[data-local-agent-form]')?.textContent?.includes('~/Projects/github/bubai')"),
+      );
+      await saveScreenshot(tab, 'desktop-agent-agy-create.png');
+    } finally {
+      await close();
+    }
+  }, 45000);
 });

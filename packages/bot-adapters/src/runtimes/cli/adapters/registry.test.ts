@@ -47,6 +47,15 @@ describe('direct CLI adapter registry', () => {
     expect(antigravity.args('full-access', 'conv-1', 'go')).toEqual([
       '--output-format', 'stream-json', '--dangerously-skip-permissions', '--resume', 'conv-1', '-p=go',
     ]);
+    expect(
+      antigravity.args('workspace-write', undefined, 'plan', {
+        model: 'gemini-4-neon-high',
+        reasoningEffort: 'high',
+      }),
+    ).toEqual([
+      '--output-format', 'stream-json', '--mode', 'accept-edits', '--sandbox',
+      '--model', 'gemini-4-neon-high', '--effort', 'high', '-p=plan',
+    ]);
     expect(antigravity.parse({ event: 'init', conversation_id: 'conv-1' })).toEqual({ session: 'conv-1' });
     expect(
       antigravity.parse({

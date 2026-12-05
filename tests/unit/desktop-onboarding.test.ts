@@ -26,9 +26,14 @@ describe('desktop onboarding runtime options', () => {
     assert.deepEqual(claude.serviceTiers, []);
 
     const agy = getCliRuntimeCapabilities('antigravity');
-    assert.equal(agy.supportsModel, false);
-    assert.deepEqual(agy.efforts, []);
+    assert.equal(agy.supportsModel, true);
+    assert.deepEqual(agy.efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
     assert.deepEqual(agy.serviceTiers, []);
+
+    const cursor = getCliRuntimeCapabilities('cursor');
+    assert.equal(cursor.supportsModel, false);
+    assert.deepEqual(cursor.efforts, []);
+    assert.deepEqual(cursor.serviceTiers, []);
   });
 
   it('summarizes runtime drafts clearly for collapsed adapter cards', () => {
@@ -45,7 +50,11 @@ describe('desktop onboarding runtime options', () => {
     );
     assert.equal(
       summarizeRuntimeDraft('antigravity', defaults),
-      '使用 ANTIGRAVITY 默认模型 · workspace-write',
+      '跟随 CLI 默认 · workspace-write',
+    );
+    assert.equal(
+      summarizeRuntimeDraft('cursor', defaults),
+      '使用 CURSOR 默认模型 · workspace-write',
     );
   });
 

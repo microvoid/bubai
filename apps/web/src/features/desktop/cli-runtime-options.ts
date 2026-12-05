@@ -29,6 +29,11 @@ const CAPABILITIES: Record<string, CliRuntimeCapabilities> = {
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     serviceTiers: [],
   },
+  antigravity: {
+    supportsModel: true,
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    serviceTiers: [],
+  },
   grok: {
     supportsModel: true,
     efforts: ['low', 'medium', 'high', 'xhigh'],

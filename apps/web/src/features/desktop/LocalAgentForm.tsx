@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { FolderOpenIcon } from '../../design-system/icons';
+import { CaretDownIcon, FolderOpenIcon } from '../../design-system/icons';
 import { Button } from '../../design-system/ui/Button';
 import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
@@ -9,13 +9,20 @@ import {
   appPickDirectory,
   bridgeAddAgent,
   bridgeDetectClis,
+  bridgeListCliModels,
+  type CliModelOption,
   type DetectedCli,
   type LocalAgentConfig,
 } from '../../shared/desktop-bridge';
+import { HarnessIcon } from '../agent-profile/HarnessIcon';
 import { ensureDesktopBridgeSession } from '../auth/auth-client';
-import { AgentRuntimeFields } from './AgentRuntimeFields';
+import { AgentModelFields, AgentRuntimeFields } from './AgentRuntimeFields';
 import { defaultBotNameForCli, defaultRuntimeDraft, getCliRuntimeCapabilities } from './cli-runtime-options';
 import styles from './DesktopSettings.module.css';
+
+function formatDisplayPath(raw: string): string {
+  return raw.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~');
+}
 
 export function LocalAgentForm({
   userId,
@@ -46,6 +53,8 @@ export function LocalAgentForm({
   const [cwd, setCwd] = useState('');
   const [channel, setChannel] = useState('');
   const [runtime, setRuntime] = useState(defaultRuntimeDraft);
+  const [cliModels, setCliModels] = useState<CliModelOption[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
   const directoryLabelId = useId();
   const availableClis = clis.filter(item => item.installed && item.supported !== false);
   const selectedCli = availableClis.find(item => item.id === cliId) ?? availableClis[0];
@@ -65,7 +74,26 @@ export function LocalAgentForm({
     return () => { active = false; };
   }, [detectionAttempt]);
 
-  useEffect(() => { setRuntime(defaultRuntimeDraft()); }, [selectedCli?.id]);
+  useEffect(() => {
+    setRuntime(defaultRuntimeDraft());
+    const id = selectedCli?.id;
+    if (!id || !getCliRuntimeCapabilities(id).supportsModel) {
+      setCliModels([]);
+      setLoadingModels(false);
+      return;
+    }
+    let active = true;
+    setCliModels([]);
+    setLoadingModels(true);
+    void bridgeListCliModels(id).then(models => {
+      if (active) setCliModels(models);
+    }).catch(() => {
+      if (active) setCliModels([]);
+    }).finally(() => {
+      if (active) setLoadingModels(false);
+    });
+    return () => { active = false; };
+  }, [selectedCli?.id]);
 
   function detectAgain() {
     setDetecting(true);
@@ -119,16 +147,23 @@ export function LocalAgentForm({
     if (agent) onCreated?.(agent);
   }
 
+  const selectedChannelName = channels.find(item => item.id === channel)?.name ?? channel.trim();
+  const advancedSummary = [
+    runtime.permission,
+    runtime.serviceTier || null,
+    selectedChannelName ? `#${selectedChannelName}` : null,
+  ].filter(Boolean).join(' · ');
+
   return (
     <form className={styles.form} onSubmit={event => void add(event)} aria-label="创建本地 Agent" data-local-agent-form="">
       {detecting && (
         <LoadingRegion pending label="正在检测本机运行时…">{null}</LoadingRegion>
       )}
-      {detectionError && <p role="alert" className="text-body-sm">无法检测本机运行时。{detectionError}</p>}
+      {detectionError && <p role="alert" className={styles.errorBanner}>无法检测本机运行时。{detectionError}</p>}
       {!detecting && !selectedCli && !detectionError && (
         <div className={styles.runtimeNotice}>
           <strong className="text-body">未检测到可用的本机运行时</strong>
-          <p className="text-body-sm text-subtle">BubAI 桌面端已内置连接组件。请在这台电脑安装并配置一个受支持的运行时，例如 Codex CLI 或 Claude Code，然后重新检测。</p>
+          <p className="text-body-sm text-subtle">BubAI 桌面端已内置连接组件。请在这台电脑安装并配置一个受支持的运行时，例如 Codex CLI、Claude Code 或 Antigravity，然后重新检测。</p>
         </div>
       )}
       {(showRuntimeDetails || (!detecting && (!selectedCli || detectionError))) && (
@@ -148,37 +183,132 @@ export function LocalAgentForm({
       )}
       {selectedCli && !detectionError && (
         <>
-          <Select label="运行时" variant="field" value={selectedCli.id} disabled={locked || detecting}
-            onValueChange={setCliId}
-            groups={[{ label: '', options: availableClis.map(item => ({ value: item.id, label: item.name })) }]} />
-          <Field label="Agent 名称">
-            <Input data-local-agent-name="" value={name} onChange={event => setCustomName(event.target.value)} disabled={locked} required />
-          </Field>
-          <div className={styles.actions}>
-            <Button variant="outline" size="sm" disabled={locked} data-local-agent-action="directory"
-              aria-describedby={directoryLabelId} onClick={() => void pickDirectory()}>
-              <FolderOpenIcon size={16} /> 选择工作目录
-            </Button>
-            <span id={directoryLabelId} className={`text-body-sm text-subtle ${styles.directory}`} title={cwd || undefined}>{cwd || '未选择目录'}</span>
+          <div className={styles.fieldGrid}>
+            <Select
+              label="运行时"
+              variant="field"
+              value={selectedCli.id}
+              disabled={locked || detecting}
+              leading={<HarnessIcon cliId={selectedCli.id} size={16} />}
+              onValueChange={setCliId}
+              groups={[{
+                label: '',
+                options: availableClis.map(item => ({
+                  value: item.id,
+                  label: item.name,
+                  leading: <HarnessIcon cliId={item.id} size={16} />,
+                })),
+              }]}
+            />
+            <Field label="Agent 名称">
+              <Input
+                data-local-agent-name=""
+                value={name}
+                onChange={event => setCustomName(event.target.value)}
+                disabled={locked}
+                required
+              />
+            </Field>
           </div>
+
+          <AgentModelFields
+            cliId={selectedCli.id}
+            value={runtime}
+            onChange={setRuntime}
+            models={cliModels}
+            loadingModels={loadingModels}
+            disabled={locked}
+          />
+
+          <Field label="工作目录">
+            <div className={styles.directoryPicker} data-has-value={cwd ? '' : undefined}>
+              <span
+                id={directoryLabelId}
+                className={cwd ? styles.directoryValue : styles.directoryPlaceholder}
+                title={cwd || undefined}
+              >
+                {cwd ? formatDisplayPath(cwd) : '选择 Agent 的项目根目录'}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={locked}
+                data-local-agent-action="directory"
+                aria-describedby={directoryLabelId}
+                onClick={() => void pickDirectory()}
+              >
+                <FolderOpenIcon size={14} /> {cwd ? '更换' : '选择目录'}
+              </Button>
+            </div>
+          </Field>
+
           <details className={styles.advanced}>
-            <summary className="text-body-sm text-subtle">高级选项</summary>
-            {channels.length ? <Select label="绑定频道" variant="field" value={channel} onValueChange={setChannel} disabled={locked}
-              groups={[{ label: '', options: [{ value: '', label: '不绑定频道' }, ...channels.map(item => ({ value: item.id, label: item.name }))] }]} /> :
-              <Field label="绑定频道 ID（可选）"><Input value={channel} onChange={event => setChannel(event.target.value)} disabled={locked} /></Field>}
-            <AgentRuntimeFields cliId={selectedCli.id} value={runtime} onChange={setRuntime} disabled={locked} />
+            <summary className={styles.advancedSummary}>
+              <span className={styles.advancedTitle}>
+                <CaretDownIcon size={14} className={styles.advancedChevron} />
+                <span>高级选项</span>
+              </span>
+              <span className={styles.advancedMeta}>{advancedSummary}</span>
+            </summary>
+            <div className={styles.advancedBody}>
+              <AgentRuntimeFields
+                cliId={selectedCli.id}
+                value={runtime}
+                onChange={setRuntime}
+                disabled={locked}
+              />
+              {channels.length ? (
+                <Select
+                  label="绑定频道"
+                  variant="field"
+                  value={channel}
+                  onValueChange={setChannel}
+                  disabled={locked}
+                  groups={[{
+                    label: '',
+                    options: [
+                      { value: '', label: '不绑定频道' },
+                      ...channels.map(item => ({ value: item.id, label: `#${item.name}` })),
+                    ],
+                  }]}
+                />
+              ) : (
+                <Field label="绑定频道 ID（可选）">
+                  <Input value={channel} onChange={event => setChannel(event.target.value)} disabled={locked} />
+                </Field>
+              )}
+            </div>
           </details>
         </>
       )}
-      {error && <p role="alert" className="text-body-sm">{error}</p>}
+      {error && <p role="alert" className={styles.errorBanner}>{error}</p>}
       {(cancelAction || selectedCli) && (
         <div className={styles.formActions}>
-          {cancelAction && <Button type="button" size="sm" variant="quiet" disabled={locked}
-            data-local-agent-action="cancel" onClick={cancelAction.onClick}>{cancelAction.label}</Button>}
-          {selectedCli && !detectionError && <Button data-local-agent-action="add" type="submit" size="sm" variant="primary" loading={busy}
-            disabled={disabled || pickingDirectory || detecting || !cwd || !name.trim()}>
-            {busy ? '正在创建…' : '创建并上线'}
-          </Button>}
+          {cancelAction && (
+            <Button
+              type="button"
+              size="sm"
+              variant="quiet"
+              disabled={locked}
+              data-local-agent-action="cancel"
+              onClick={cancelAction.onClick}
+            >
+              {cancelAction.label}
+            </Button>
+          )}
+          {selectedCli && !detectionError && (
+            <Button
+              data-local-agent-action="add"
+              type="submit"
+              size="sm"
+              variant="primary"
+              loading={busy}
+              disabled={disabled || pickingDirectory || detecting || !cwd || !name.trim()}
+            >
+              {busy ? '正在创建…' : '创建并上线'}
+            </Button>
+          )}
         </div>
       )}
     </form>

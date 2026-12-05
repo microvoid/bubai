@@ -13,7 +13,7 @@ function stepKindFor(stepType: string, toolName?: string): AgentProgressStepKind
 
 export const antigravity: CliAdapter = {
   promptMode: 'arg',
-  args(permission, session, prompt = '') {
+  args(permission, session, prompt = '', runtime) {
     const perms =
       permission === 'read-only'
         ? ['--mode', 'plan', '--sandbox']
@@ -23,6 +23,8 @@ export const antigravity: CliAdapter = {
     return [
       '--output-format', 'stream-json',
       ...perms,
+      ...(runtime?.model ? ['--model', runtime.model] : []),
+      ...(runtime?.reasoningEffort ? ['--effort', runtime.reasoningEffort] : []),
       ...(session ? ['--resume', session] : []),
       `-p=${prompt}`,
     ];

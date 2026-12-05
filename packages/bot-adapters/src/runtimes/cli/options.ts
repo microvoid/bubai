@@ -48,6 +48,7 @@ const efforts: Partial<Record<CliId, readonly string[]>> = {
   codex: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
   'codex-app': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
+  antigravity: ['low', 'medium', 'high', 'xhigh', 'max'],
   grok: ['low', 'medium', 'high', 'xhigh'],
 };
 

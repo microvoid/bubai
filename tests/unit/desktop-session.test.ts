@@ -38,7 +38,7 @@ describe('desktop bridge session lifecycle', () => {
   });
   it('allows retry after native startup fails', async () => {
     const session = new DesktopBridgeSession(async () => {});
-    await expect(session.setSession('a', async () => { throw new Error('Keychain locked'); })).rejects.toThrow('Keychain locked');
+    await expect(session.setSession('a', async () => { throw new Error('Credential store unavailable'); })).rejects.toThrow('Credential store unavailable');
     let started = false;
     await session.setSession('a', async () => { started = true; });
     expect(started).toBe(true);

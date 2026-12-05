@@ -5,8 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 
-const KEYCHAIN_SERVICE: &str = "app.bubai.desktop";
-
 #[derive(Clone, Debug)]
 pub struct BridgeProfile {
     pub server_url: String,
@@ -55,6 +53,77 @@ fn profile_for(app: &AppHandle, server_url: &str, user_id: &str) -> Result<Bridg
     })
 }
 
+fn credentials_file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("credentials.json"))
+}
+
+fn load_stored_token(path: &Path, server_url: &str) -> Result<Option<String>, String> {
+    let raw = match std::fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    let doc: Value = serde_json::from_str(&raw)
+        .map_err(|e| format!("Invalid desktop credentials store: {e}"))?;
+    Ok(doc
+        .get("tokens")
+        .and_then(Value::as_object)
+        .and_then(|tokens| tokens.get(server_url))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map(ToString::to_string))
+}
+
+fn save_stored_token(path: &Path, server_url: &str, token: &str) -> Result<(), String> {
+    let mut doc: Value = match std::fs::read_to_string(path) {
+        Ok(raw) => serde_json::from_str(&raw).unwrap_or_else(|_| json!({})),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(e) => return Err(e.to_string()),
+    };
+    if !doc.is_object() {
+        doc = json!({});
+    }
+    let root = doc.as_object_mut().ok_or("Invalid desktop credentials store")?;
+    if !root.get("tokens").is_some_and(Value::is_object) {
+        root.insert("tokens".into(), json!({}));
+    }
+    let tokens = root
+        .get_mut("tokens")
+        .and_then(Value::as_object_mut)
+        .ok_or("Invalid desktop credentials store")?;
+    if tokens.get(server_url).and_then(Value::as_str) == Some(token) {
+        return Ok(());
+    }
+    tokens.insert(server_url.into(), Value::String(token.into()));
+    write_private_json(path, &doc)
+}
+
+fn delete_stored_token(path: &Path, server_url: &str) -> Result<(), String> {
+    let raw = match std::fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut doc: Value = match serde_json::from_str(&raw) {
+        Ok(doc) => doc,
+        Err(_) => return write_private_json(path, &json!({ "tokens": {} })),
+    };
+    let removed = doc
+        .get_mut("tokens")
+        .and_then(Value::as_object_mut)
+        .and_then(|tokens| tokens.remove(server_url))
+        .is_some();
+    if removed {
+        write_private_json(path, &doc)?;
+    }
+    Ok(())
+}
+
 /// Credentials never overwrite the user's global bub CLI configuration.
 /// Atomic replacement plus private permissions also protects against torn writes.
 pub fn write_private_json(path: &Path, doc: &Value) -> Result<(), String> {
@@ -79,6 +148,7 @@ pub fn write_private_json(path: &Path, doc: &Value) -> Result<(), String> {
     file.write_all(&serde_json::to_vec_pretty(doc).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
     file.sync_all().map_err(|e| e.to_string())?;
+    drop(file);
     std::fs::rename(tmp, path).map_err(|e| e.to_string())
 }
 
@@ -123,7 +193,8 @@ pub async fn auth_save_token(
     user_id: Option<String>,
 ) -> Result<bool, String> {
     let server_url = normalize_server_url(&server_url)?;
-    if token.trim().is_empty() {
+    let token = token.trim();
+    if token.is_empty() {
         return Err("Session token cannot be empty".into());
     }
     let _operation = supervisor.lock_operation().await;
@@ -147,30 +218,25 @@ pub async fn auth_save_token(
         *auth.0.lock().map_err(|e| e.to_string())? = None;
     }
     let mut active = auth.0.lock().map_err(|e| e.to_string())?;
-    let keychain_result = keyring::Entry::new(KEYCHAIN_SERVICE, &server_url)
-        .and_then(|entry| entry.set_password(&token));
-    // Before the session identity is available only Keychain may be updated.
+    let creds_path = credentials_file(&app)?;
+    save_stored_token(&creds_path, &server_url, token)?;
     if let Some(profile) = next_profile {
-        sync_cli_config(&profile, Some(&token))?;
+        sync_cli_config(&profile, Some(token))?;
         *active = Some(profile);
-        if let Err(err) = keychain_result {
-            eprintln!("[DesktopAuth] Keychain write failed (using private profile config): {err}");
-        }
-    } else if let Err(err) = keychain_result {
-        return Err(err.to_string());
     }
     Ok(true)
 }
 
 #[tauri::command]
-pub fn auth_load_token(server_url: String) -> Result<Option<String>, String> {
+pub fn auth_load_token(
+    app: AppHandle,
+    auth: State<'_, DesktopAuthState>,
+    server_url: String,
+) -> Result<Option<String>, String> {
     let server_url = normalize_server_url(&server_url)?;
-    let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &server_url).map_err(|e| e.to_string())?;
-    match entry.get_password() {
-        Ok(pw) => Ok(Some(pw)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+    let _guard = auth.0.lock().map_err(|e| e.to_string())?;
+    let creds_path = credentials_file(&app)?;
+    load_stored_token(&creds_path, &server_url)
 }
 
 #[tauri::command]
@@ -199,11 +265,8 @@ pub async fn auth_clear_token(
             sync_cli_config(&profile, None)?;
         }
     }
-    let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &server_url).map_err(|e| e.to_string())?;
-    match entry.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => {}
-        Err(e) => return Err(e.to_string()),
-    }
+    let creds_path = credentials_file(&app)?;
+    delete_stored_token(&creds_path, &server_url)?;
     Ok(true)
 }
 
@@ -255,6 +318,38 @@ mod tests {
         assert_eq!(doc["localAgents"][0]["externalId"], "agent1");
         assert!(doc.get("token").is_none());
         assert!(!root.join("config.json").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn stores_loads_and_clears_tokens_in_private_credentials_file() {
+        let root = std::env::temp_dir().join(format!(
+            "bubai-desktop-creds-test-{}",
+            std::process::id()
+        ));
+        let path = root.join("credentials.json");
+        assert_eq!(load_stored_token(&path, "https://a.example").unwrap(), None);
+        save_stored_token(&path, "https://a.example", "tok-a").unwrap();
+        save_stored_token(&path, "https://b.example", "tok-b").unwrap();
+        assert_eq!(
+            load_stored_token(&path, "https://a.example").unwrap().as_deref(),
+            Some("tok-a")
+        );
+        assert_eq!(
+            load_stored_token(&path, "https://b.example").unwrap().as_deref(),
+            Some("tok-b")
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        delete_stored_token(&path, "https://a.example").unwrap();
+        assert_eq!(load_stored_token(&path, "https://a.example").unwrap(), None);
+        assert_eq!(
+            load_stored_token(&path, "https://b.example").unwrap().as_deref(),
+            Some("tok-b")
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

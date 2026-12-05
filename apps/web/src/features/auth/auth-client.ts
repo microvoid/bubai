@@ -79,11 +79,11 @@ export function setDesktopBearerToken(token: string | null, serverUrl = AUTH_SER
     const key = tokenStorageKey(server);
     if (normalized) window.localStorage.setItem(key, normalized);
     else window.localStorage.removeItem(key);
-  } catch { /* Keychain persistence still runs if browser storage is unavailable. */ }
+  } catch { /* Local credential store persistence still runs if browser storage is unavailable. */ }
   credentialWrite = credentialWrite.catch(() => {}).then(async () => {
     if (normalized && persistedDesktopBearerTokens.get(server) === normalized) return;
     const saved = normalized ? await authSaveToken(server, normalized) : await authClearToken(server);
-    if (!saved) throw new Error('无法保存桌面登录凭据，请检查钥匙串权限后重试');
+    if (!saved) throw new Error('无法保存桌面登录凭据，请检查本地应用数据目录权限后重试');
     persistedDesktopBearerTokens.set(server, normalized);
   });
   return credentialWrite;
@@ -93,12 +93,12 @@ export async function hydrateDesktopBearerToken(serverUrl = AUTH_SERVER_HTTP): P
   if (!isTauriDesktop()) return null;
   const server = normalizeServerUrl(serverUrl);
   const generation = tokenGeneration;
-  const fromKeychain = await authLoadToken(server);
+  const fromStore = await authLoadToken(server);
   if (generation !== tokenGeneration) return getDesktopBearerToken(server);
-  if (fromKeychain) {
-    cachedDesktopBearerTokens.set(server, fromKeychain);
-    try { window.localStorage.setItem(tokenStorageKey(server), fromKeychain); } catch { /* memory-only */ }
-    return fromKeychain;
+  if (fromStore) {
+    cachedDesktopBearerTokens.set(server, fromStore);
+    try { window.localStorage.setItem(tokenStorageKey(server), fromStore); } catch { /* memory-only */ }
+    return fromStore;
   }
   return getDesktopBearerToken(server);
 }
@@ -125,7 +125,7 @@ export function syncDesktopBridgeSession(userId: string | null): Promise<void> {
   return desktopSession.setSession(userId ? `${AUTH_SERVER_HTTP}:${userId}` : null, async () => {
     const token = await resolveDesktopBridgeToken();
     if (!token) throw new Error('本地 Agent 需要登录凭据，请重新登录后重试');
-    // Re-select the server's isolated native config even when restored from Keychain.
+    // Re-select the server's isolated native config even when restored from the local credential store.
     if (!await authSaveToken(AUTH_SERVER_HTTP, token, userId ?? undefined)) throw new Error('同步本地登录凭据失败，请重试');
     const status = await bridgeStart();
     if (!status || status.state === 'error') throw new Error(status?.lastError || '本地 Bridge 启动失败');

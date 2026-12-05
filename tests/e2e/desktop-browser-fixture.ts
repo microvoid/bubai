@@ -1,7 +1,7 @@
 import type { CdpSession } from './browser-cdp';
 
 // Exercise the web app's production Tauri transport, substituting only the OS-side
-// Keychain and HTTP IPC. There is deliberately no browser cookie in desktop mode.
+// credential store and HTTP IPC. There is deliberately no browser cookie in desktop mode.
 export async function installDesktopBridge(
   page: CdpSession,
   token: string | null = null,

@@ -40,16 +40,108 @@ pub fn normalize_server_url(raw: &str) -> Result<String, String> {
     Ok(parsed.as_str().trim_end_matches('/').to_string())
 }
 
-fn profile_directory(base: &Path, server_url: &str, user_id: &str) -> PathBuf {
+fn legacy_profile_directory(base: &Path, server_url: &str, user_id: &str) -> PathBuf {
     let digest = Sha256::digest(format!("{server_url}\0{user_id}").as_bytes());
     base.join("bridge").join(format!("{digest:x}"))
 }
 
+/// Share ~/.bubai with BubCLI by default (like Codex App & Codex CLI share ~/.codex),
+/// while still honoring an explicit BUBAI_CONFIG_DIR override.
+fn shared_cli_config_dir(fallback_base: &Path) -> PathBuf {
+    if let Some(override_dir) = std::env::var_os("BUBAI_CONFIG_DIR") {
+        let path = PathBuf::from(override_dir);
+        if !path.as_os_str().is_empty() {
+            return path;
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        return home.join(".bubai");
+    }
+    fallback_base.join("bridge")
+}
+
+/// One-way merge of agents/bindings from an older isolated desktop profile into shared ~/.bubai/config.json.
+fn migrate_legacy_profile_agents(legacy_dir: &Path, shared_dir: &Path) {
+    if legacy_dir == shared_dir {
+        return;
+    }
+    let legacy_path = legacy_dir.join("config.json");
+    let Ok(legacy_raw) = std::fs::read_to_string(&legacy_path) else {
+        return;
+    };
+    let Ok(legacy_doc) = serde_json::from_str::<Value>(&legacy_raw) else {
+        return;
+    };
+    let legacy_agents = legacy_doc
+        .get("localAgents")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let legacy_bindings = legacy_doc
+        .get("desktopBindings")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    if legacy_agents.is_empty() && legacy_bindings.is_empty() {
+        return;
+    }
+
+    let shared_path = shared_dir.join("config.json");
+    let mut shared_doc: Value = std::fs::read_to_string(&shared_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}));
+    let Some(shared_obj) = shared_doc.as_object_mut() else {
+        return;
+    };
+
+    let mut changed = false;
+    if !legacy_agents.is_empty() {
+        let entry = shared_obj
+            .entry("localAgents".to_string())
+            .or_insert_with(|| json!([]));
+        if let Some(arr) = entry.as_array_mut() {
+            for agent in legacy_agents {
+                let ext_id = agent.get("externalId").and_then(Value::as_str);
+                let already = ext_id.is_some_and(|id| {
+                    arr.iter()
+                        .any(|item| item.get("externalId").and_then(Value::as_str) == Some(id))
+                });
+                if !already {
+                    arr.push(agent);
+                    changed = true;
+                }
+            }
+        }
+    }
+    if !legacy_bindings.is_empty() {
+        let entry = shared_obj
+            .entry("desktopBindings".to_string())
+            .or_insert_with(|| json!({}));
+        if let Some(map) = entry.as_object_mut() {
+            for (k, v) in legacy_bindings {
+                if !map.contains_key(&k) {
+                    map.insert(k, v);
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    if changed {
+        let _ = write_private_json(&shared_path, &shared_doc);
+    }
+}
+
 fn profile_for(app: &AppHandle, server_url: &str, user_id: &str) -> Result<BridgeProfile, String> {
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let shared_dir = shared_cli_config_dir(&base);
+    let legacy_dir = legacy_profile_directory(&base, server_url, user_id);
+    migrate_legacy_profile_agents(&legacy_dir, &shared_dir);
     Ok(BridgeProfile {
         server_url: server_url.into(),
-        config_dir: profile_directory(&base, server_url, user_id),
+        config_dir: shared_dir,
     })
 }
 
@@ -207,9 +299,9 @@ pub async fn auth_save_token(
             .lock()
             .ok()
             .and_then(|active| {
-                active
-                    .as_ref()
-                    .map(|profile| profile.config_dir != next.config_dir)
+                active.as_ref().map(|profile| {
+                    profile.server_url != next.server_url || profile.config_dir != next.config_dir
+                })
             })
             .unwrap_or(false)
     });
@@ -227,6 +319,20 @@ pub async fn auth_save_token(
     Ok(true)
 }
 
+fn load_cli_config_token(config_dir: &Path, server_url: &str) -> Option<String> {
+    let raw = std::fs::read_to_string(config_dir.join("config.json")).ok()?;
+    let doc: Value = serde_json::from_str(&raw).ok()?;
+    let cfg_server = doc.get("serverUrl").and_then(Value::as_str)?;
+    if normalize_server_url(cfg_server).ok().as_deref() != Some(server_url) {
+        return None;
+    }
+    doc.get("token")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(ToString::to_string)
+}
+
 #[tauri::command]
 pub fn auth_load_token(
     app: AppHandle,
@@ -236,7 +342,13 @@ pub fn auth_load_token(
     let server_url = normalize_server_url(&server_url)?;
     let _guard = auth.0.lock().map_err(|e| e.to_string())?;
     let creds_path = credentials_file(&app)?;
-    load_stored_token(&creds_path, &server_url)
+    if let Some(token) = load_stored_token(&creds_path, &server_url)? {
+        return Ok(Some(token));
+    }
+    // Share login state with BubCLI (~/.bubai/config.json) when server URL matches.
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let shared_dir = shared_cli_config_dir(&base);
+    Ok(load_cli_config_token(&shared_dir, &server_url))
 }
 
 #[tauri::command]
@@ -289,12 +401,40 @@ mod tests {
         }
     }
     #[test]
-    fn profiles_are_isolated_by_server_and_account() {
-        let base = Path::new("/tmp/bubai-profile-test");
-        let first = profile_directory(base, "https://a.example", "alice");
-        assert_ne!(first, profile_directory(base, "https://a.example", "bob"));
-        assert_ne!(first, profile_directory(base, "https://b.example", "alice"));
-        assert_eq!(first, profile_directory(base, "https://a.example", "alice"));
+    fn legacy_profiles_migrate_into_shared_cli_config() {
+        let root = std::env::temp_dir().join(format!(
+            "bubai-profile-migrate-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let legacy = legacy_profile_directory(&root, "https://a.example", "alice");
+        let shared = root.join(".bubai");
+        write_private_json(
+            &legacy.join("config.json"),
+            &json!({
+                "localAgents": [{"externalId": "legacy-1", "name": "Legacy Bot"}],
+                "desktopBindings": {"legacy-1": {"autoReply": true}}
+            }),
+        )
+        .unwrap();
+        write_private_json(
+            &shared.join("config.json"),
+            &json!({
+                "localAgents": [{"externalId": "cli-1", "name": "CLI Bot"}]
+            }),
+        )
+        .unwrap();
+        migrate_legacy_profile_agents(&legacy, &shared);
+        let doc: Value = serde_json::from_str(
+            &std::fs::read_to_string(shared.join("config.json")).unwrap(),
+        )
+        .unwrap();
+        let agents = doc["localAgents"].as_array().unwrap();
+        assert_eq!(agents.len(), 2);
+        assert_eq!(agents[0]["externalId"], "cli-1");
+        assert_eq!(agents[1]["externalId"], "legacy-1");
+        assert_eq!(doc["desktopBindings"]["legacy-1"]["autoReply"], true);
+        let _ = std::fs::remove_dir_all(&root);
     }
     #[test]
     fn writes_only_requested_profile_and_preserves_agents() {

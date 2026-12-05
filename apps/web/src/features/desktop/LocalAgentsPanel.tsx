@@ -10,7 +10,7 @@ import { LocalAgentForm } from './LocalAgentForm';
 import styles from './DesktopSettings.module.css';
 
 const stateLabels: Record<BridgeStatus['state'], string> = {
-  stopped: '已停止', starting: '正在启动', running: '运行中', external_cli: '由外部 CLI 托管', error: '启动失败',
+  stopped: '已停止', starting: '正在启动', running: '运行中', external_cli: '与 BubCLI 共享运行中', error: '启动失败',
 };
 
 export function LocalAgentsPanel({
@@ -86,7 +86,7 @@ export function LocalAgentsPanel({
             data-local-agent-action="replay-onboarding" onClick={onReplayOnboarding}>重新运行初始化引导</Button>
         )}
       </div>
-      {status?.state === 'external_cli' && <p className="text-body-sm text-subtle">接管将停止外部 CLI 进程，由桌面端继续托管。</p>}
+      {status?.state === 'external_cli' && <p className="text-body-sm text-subtle">桌面端与 BubCLI 共享 ~/.bubai 配置和同一后台进程，可直接增删 Agent；如需改由桌面端托管进程生命周期，可点击接管。</p>}
       <ul className={styles.list} aria-label="已配置的本地 Agent">
         {agents.map(agent => <li key={agent.id} className={styles.item}>
           <strong>{agent.name}</strong> · {agent.cli}

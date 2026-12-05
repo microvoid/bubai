@@ -152,8 +152,11 @@ impl BridgeSupervisor {
         let profile = app.state::<DesktopAuthState>().profile()?;
         {
             let mut guard = self.inner.lock().await;
+            let same_profile = guard.profile.as_ref().is_some_and(|p| {
+                p.config_dir == profile.config_dir && p.server_url == profile.server_url
+            });
             if guard.child.is_some() {
-                if guard.profile.as_ref().map(|p| &p.config_dir) != Some(&profile.config_dir) {
+                if !same_profile {
                     return Err(
                         "Stop the current desktop bridge before switching servers or accounts"
                             .into(),
@@ -161,7 +164,7 @@ impl BridgeSupervisor {
                 }
                 return Ok(Self::snapshot(&guard));
             }
-            if guard.profile.as_ref().map(|p| &p.config_dir) != Some(&profile.config_dir) {
+            if !same_profile {
                 guard.logs.clear();
                 guard.last_error = None;
                 guard.online_agents = 0;
@@ -341,7 +344,7 @@ impl BridgeSupervisor {
         shell_env: &ShellEnvCache,
     ) -> Result<BridgeStatus, String> {
         let _operation = self.lock_operation().await;
-        // The explicit takeover only applies to the desktop profile, never ~/.bubai.
+        // Explicit takeover stops the external CLI-started daemon on the shared profile and re-spawns it under Desktop ownership.
         let profile = app.state::<DesktopAuthState>().profile()?;
         let env = shell_env.get().await;
         self.stop_locked(app).await;

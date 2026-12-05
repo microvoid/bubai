@@ -187,10 +187,7 @@ pub async fn bridge_add_agent(
     if !std::path::Path::new(&req.cwd).is_absolute() || !std::path::Path::new(&req.cwd).is_dir() {
         return Err("Choose an existing working directory".into());
     }
-    let state = supervisor.start_locked(&app, &shell_env).await?;
-    if matches!(state.state, BridgeState::ExternalCli) {
-        return Err("Take over the external desktop bridge before adding agents".into());
-    }
+    let _state = supervisor.start_locked(&app, &shell_env).await?;
     let profile = app.state::<DesktopAuthState>().profile()?;
     let env = shell_env.get().await;
     // Wait for the local socket; remote registration is handled by the add command.
@@ -237,6 +234,24 @@ pub async fn bridge_add_agent(
     serde_json::from_value(cli_json(&app, &profile, &env, &args).await?).map_err(|e| e.to_string())
 }
 
+async fn restart_bridge_after_change(
+    app: &AppHandle,
+    supervisor: &BridgeSupervisor,
+    shell_env: &ShellEnvCache,
+    profile: &crate::commands::auth::BridgeProfile,
+    env: &std::collections::HashMap<String, String>,
+    state: &BridgeState,
+    require_running: bool,
+) -> Result<(), String> {
+    if matches!(state, BridgeState::ExternalCli) {
+        let _ = cli_json(app, profile, env, &["_desktop".into(), "stop".into()]).await;
+        supervisor.start_locked(app, shell_env).await?;
+    } else if require_running || matches!(state, BridgeState::Running | BridgeState::Starting) {
+        supervisor.restart_locked(app, shell_env).await?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn bridge_remove_agent(
     app: AppHandle,
@@ -246,9 +261,6 @@ pub async fn bridge_remove_agent(
 ) -> Result<bool, String> {
     let _operation = supervisor.lock_operation().await;
     let status = supervisor.status().await;
-    if matches!(status.state, BridgeState::ExternalCli) {
-        return Err("Take over the external desktop bridge before removing agents".into());
-    }
     let profile = app.state::<DesktopAuthState>().profile()?;
     let env = shell_env.get().await;
     let removed = cli_json(
@@ -260,8 +272,17 @@ pub async fn bridge_remove_agent(
     .await?
     .as_bool()
     .unwrap_or(false);
-    if removed && matches!(status.state, BridgeState::Running | BridgeState::Starting) {
-        supervisor.restart_locked(&app, &shell_env).await?;
+    if removed {
+        let _ = restart_bridge_after_change(
+            &app,
+            &supervisor,
+            &shell_env,
+            &profile,
+            &env,
+            &status.state,
+            false,
+        )
+        .await;
     }
     Ok(removed)
 }
@@ -305,9 +326,6 @@ pub async fn bridge_connect_botmux(
 ) -> Result<serde_json::Value, String> {
     let _lease = supervisor.lock_operation().await;
     let state = supervisor.start_locked(&app, &shell_env).await?;
-    if matches!(state.state, BridgeState::ExternalCli) {
-        return Err("Take over the external desktop bridge before connecting Botmux".into());
-    }
     let profile = app.state::<DesktopAuthState>().profile()?;
     let env = shell_env.get().await;
     let mut args = vec![
@@ -325,7 +343,16 @@ pub async fn bridge_connect_botmux(
         args.push("--auto-reply".into());
     }
     let agent = cli_json(&app, &profile, &env, &args).await?;
-    supervisor.restart_locked(&app, &shell_env).await?;
+    restart_bridge_after_change(
+        &app,
+        &supervisor,
+        &shell_env,
+        &profile,
+        &env,
+        &state.state,
+        true,
+    )
+    .await?;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
     while tokio::time::Instant::now() < deadline {
         let status = cli_json(&app, &profile, &env, &["_desktop".into(), "status".into()]).await?;
@@ -346,9 +373,6 @@ pub async fn bridge_remove_botmux(
 ) -> Result<bool, String> {
     let _lease = supervisor.lock_operation().await;
     let status = supervisor.status().await;
-    if matches!(status.state, BridgeState::ExternalCli) {
-        return Err("Take over the external desktop bridge before disconnecting Botmux".into());
-    }
     let profile = app.state::<DesktopAuthState>().profile()?;
     let env = shell_env.get().await;
     let removed = cli_json(
@@ -360,8 +384,17 @@ pub async fn bridge_remove_botmux(
     .await?
     .as_bool()
     .unwrap_or(false);
-    if removed && matches!(status.state, BridgeState::Running | BridgeState::Starting) {
-        supervisor.restart_locked(&app, &shell_env).await?;
+    if removed {
+        let _ = restart_bridge_after_change(
+            &app,
+            &supervisor,
+            &shell_env,
+            &profile,
+            &env,
+            &status.state,
+            false,
+        )
+        .await;
     }
     Ok(removed)
 }

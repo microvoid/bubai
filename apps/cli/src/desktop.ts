@@ -44,7 +44,10 @@ export async function desktopCommand(command: string | undefined, args: string[]
     if (typeof flags.cli !== 'string' || flags.cli.includes(',')) throw new Error('Choose one supported CLI');
     if (!(await daemonRequest())?.supportsActivation) throw new Error('Start the desktop bridge before adding an agent');
     const permission =
-      typeof flags.permission === 'string' && (flags.permission === 'read-only' || flags.permission === 'workspace-write')
+      typeof flags.permission === 'string' &&
+      (flags.permission === 'read-only' ||
+        flags.permission === 'workspace-write' ||
+        flags.permission === 'full-access')
         ? flags.permission
         : 'workspace-write';
     const [agent] = configureAgents({ ...flags, name: flags.name.trim(), permission });

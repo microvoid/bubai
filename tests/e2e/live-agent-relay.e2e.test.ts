@@ -38,7 +38,7 @@ async function runBrowserTurn(mode: Mode) {
     const serverCmd = resolveServerCommand();
     processes.push(Bun.spawn([serverCmd.command, ...serverCmd.args], {
       cwd: dir, env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(apiPort),
-        BETTER_AUTH_URL: api, NODE_ENV: 'development', DATABASE_URL: '', BUBAI_AUTH_REQUIRED: 'false', BOTMUX_DISABLED: String(mode !== 'relay'), BUZZ_BOT_TOKEN: 'local-e2e',
+        BETTER_AUTH_URL: api, NODE_ENV: 'development', DATABASE_URL: '', BUBAI_AUTH_REQUIRED: 'false', BOTMUX_DISABLED: String(mode !== 'relay'), BUBAI_BOT_TOKEN: 'local-e2e',
         BOTMUX_ENDPOINT: process.env.BOTMUX_ENDPOINT, BOTMUX_TOKEN: process.env.BOTMUX_TOKEN,
         BETTER_AUTH_TRUSTED_ORIGINS: web, BUBAI_MAX_AGENT_MENTION_HOPS: '2' },
       stdout: Bun.file(path.join(dir, 'server.log')), stderr: 'inherit',

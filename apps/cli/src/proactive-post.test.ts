@@ -49,7 +49,6 @@ const envSnapshot = {
   BUBAI_POST_TOKEN: process.env.BUBAI_POST_TOKEN,
   BUBAI_TOKEN: process.env.BUBAI_TOKEN,
   BUBAI_BOT_TOKEN: process.env.BUBAI_BOT_TOKEN,
-  BUZZ_BOT_TOKEN: process.env.BUZZ_BOT_TOKEN,
 };
 fs.writeFileSync(${JSON.stringify(capturedEnvFile)}, JSON.stringify(envSnapshot));
 execFileSync('bub', ['chat', 'post', '--text', 'Mid-turn progress update', '--file', ${JSON.stringify(reportFile)}, '--json'], {
@@ -229,7 +228,6 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Turn c
     expect(captured.BUBAI_POST_TOKEN).toBeTruthy();
     expect(captured.BUBAI_TOKEN).toBeUndefined();
     expect(captured.BUBAI_BOT_TOKEN).toBeUndefined();
-    expect(captured.BUZZ_BOT_TOKEN).toBeUndefined();
 
     // Verify mid-turn upload + standalone post in thread + --top-level post in channel
     expect(uploadedFiles.length).toBe(1);

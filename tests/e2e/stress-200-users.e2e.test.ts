@@ -235,7 +235,7 @@ describe('200-User Multi-Channel Stress Test E2E', () => {
         UPLOAD_DIR: path.join(tempDir, 'uploads'),
         S3_BUCKET: '',
         BOTMUX_DISABLED: 'true',
-        BUZZ_BOT_TOKEN: 'stress-bot-token',
+        BUBAI_BOT_TOKEN: 'stress-bot-token',
         BUBAI_AUTH_REQUIRED: 'true',
         BUBAI_DB_METRICS: '1',
         BETTER_AUTH_URL: baseUrl,

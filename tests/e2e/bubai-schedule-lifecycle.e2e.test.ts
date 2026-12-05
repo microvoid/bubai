@@ -39,7 +39,7 @@ test('schedule runs settle with their real turns, claim once, and retry offline 
     env: {
       ...process.env,
       DATABASE_URL: '', PORT: String(port), BETTER_AUTH_URL: baseUrl,
-      BUBAI_AUTH_REQUIRED: 'true', BOTMUX_DISABLED: 'true', BUZZ_BOT_TOKEN: '',
+      BUBAI_AUTH_REQUIRED: 'true', BOTMUX_DISABLED: 'true', BUBAI_BOT_TOKEN: '',
       BUBAI_ASYNC_PUSH: '1', BUBAI_SCHEDULE_MIN_INTERVAL_SEC: '1',
       BUBAI_BOT_TURN_TIMEOUT_MS: String(timeoutMs), BUBAI_BOT_TURN_MAX_DURATION_MS: '0',
       CLOUDFLARE_ACCOUNT_ID: '', CLOUDFLARE_EMAIL_API_TOKEN: '', EMAIL_FROM: '',

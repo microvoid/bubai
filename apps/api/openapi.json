@@ -2997,7 +2997,7 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "type": "http",
-        "description": "Bot API key (bot_ / bot-server_ / BUZZ_BOT_TOKEN)"
+        "description": "Bot API key (bot_ / bot-server_ / BUBAI_BOT_TOKEN)"
       }
     },
     "schemas": {

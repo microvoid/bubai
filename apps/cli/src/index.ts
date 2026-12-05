@@ -103,7 +103,6 @@ function resolveConnection(flags: Record<string, string | boolean>) {
     getStringFlag(flags, 'token') ||
     process.env.BUBAI_TOKEN ||
     process.env.BUBAI_BOT_TOKEN ||
-    process.env.BUZZ_BOT_TOKEN ||
     saved.token;
   return { serverUrl, token };
 }

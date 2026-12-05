@@ -86,7 +86,6 @@ test.each(['stopped', 'botmux'] as const)(
       BOTMUX_ENDPOINT: server.url.href,
       BUBAI_TOKEN: 'test-user',
       BUBAI_BOT_TOKEN: '',
-      BUZZ_BOT_TOKEN: '',
       BUBAI_LLM_MODEL: 'test-model',
       BUBAI_LLM_API_KEY: 'test-key',
       BUBAI_LLM_BASE_URL: server.url.href,

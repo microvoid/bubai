@@ -99,7 +99,7 @@ for (const cli of ['codex', 'claude', 'grok']) {
         BETTER_AUTH_SECRET: 'local-direct-bridge-test-secret-forty-characters',
         NODE_ENV: 'test', BUBAI_EMAIL_PASSWORD_ENABLED: 'true',
         CLOUDFLARE_ACCOUNT_ID: '', CLOUDFLARE_EMAIL_API_TOKEN: '', EMAIL_FROM: '',
-        BUZZ_BOT_TOKEN: 'fixture-token',
+        BUBAI_BOT_TOKEN: 'fixture-token',
       },
       stdout: Bun.file(path.join(dir, 'server.log')),
       stderr: Bun.file(path.join(dir, 'server.stderr')),

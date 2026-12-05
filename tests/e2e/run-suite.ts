@@ -43,7 +43,7 @@ try {
     const serverCmd = resolveServerCommand();
     await start('server', api + '/healthz', [serverCmd.command, ...serverCmd.args], directory, {
       PORT: String(port), BUBAI_BIND_HOST: '127.0.0.1', DATABASE_URL: '', UPLOAD_DIR: join(directory, 'uploads'),
-      S3_BUCKET: '', BOTMUX_DISABLED: 'true', BUZZ_BOT_TOKEN: '', BUBAI_AUTH_REQUIRED: 'false',
+      S3_BUCKET: '', BOTMUX_DISABLED: 'true', BUBAI_BOT_TOKEN: '', BUBAI_AUTH_REQUIRED: 'false',
       BUBAI_ALLOW_LOCAL_WEBHOOKS: 'true', BETTER_AUTH_URL: api, BETTER_AUTH_TRUSTED_ORIGINS: web,
       BETTER_AUTH_SECRET: crypto.randomUUID(), EMAIL_FROM: '', CLOUDFLARE_EMAIL_API_TOKEN: '',
     });

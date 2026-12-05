@@ -26,7 +26,7 @@ export class SwaggerBootstrap {
       )
       .addCookieAuth('better-auth.session_token', { type: 'apiKey', in: 'cookie' }, 'cookieAuth')
       .addBearerAuth(
-        { type: 'http', scheme: 'bearer', description: 'Bot API key (bot_ / bot-server_ / BUZZ_BOT_TOKEN)' },
+        { type: 'http', scheme: 'bearer', description: 'Bot API key (bot_ / bot-server_ / BUBAI_BOT_TOKEN)' },
         'botBearerAuth',
       )
       .addTag('Health')

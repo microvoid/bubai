@@ -145,7 +145,7 @@ describe('Slow Read (60ms) + Slow Write (100ms) DB Fault-Injection Diagnosis E2E
         UPLOAD_DIR: path.join(tempDir, 'uploads'),
         S3_BUCKET: '',
         BOTMUX_DISABLED: 'true',
-        BUZZ_BOT_TOKEN: 'slow-bot-token',
+        BUBAI_BOT_TOKEN: 'slow-bot-token',
         BUBAI_AUTH_REQUIRED: 'true',
         BUBAI_DB_METRICS: '1',
         BUBAI_DB_FAULT_READ_MS: String(READ_DELAY_MS),

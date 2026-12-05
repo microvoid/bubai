@@ -197,7 +197,7 @@ export async function executeCli(
     fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker-entry.ts' : './worker-entry.js', import.meta.url)),
   ];
   const env = { ...process.env };
-  for (const key of ['BUBAI_TOKEN', 'BUBAI_BOT_TOKEN', 'BUZZ_BOT_TOKEN', 'BOTMUX_TOKEN', 'BUBAI_LLM_API_KEY']) delete env[key];
+  for (const key of ['BUBAI_TOKEN', 'BUBAI_BOT_TOKEN', 'BOTMUX_TOKEN', 'BUBAI_LLM_API_KEY']) delete env[key];
   if (files) {
     env.BUBAI_OUTPUT_DIR = files.output;
     env.BUBAI_INPUT_FILES = JSON.stringify(files.inputs);

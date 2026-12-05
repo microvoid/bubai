@@ -347,7 +347,7 @@ describe('E2E: BubaiCLI + Unified SDK + AgentUser + Botmux Bridge', () => {
         BUBAI_BIND_HOST: '127.0.0.1',
         BOTMUX_DISABLED: 'true',
         BUBAI_AUTH_REQUIRED: 'false',
-        BUZZ_BOT_TOKEN: 'e2e-cli-secret-token',
+        BUBAI_BOT_TOKEN: 'e2e-cli-secret-token',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

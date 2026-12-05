@@ -214,8 +214,7 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
         BUBAI_BIND_HOST: '127.0.0.1',
         BETTER_AUTH_URL: serverUrl,
         BOTMUX_DISABLED: 'true',
-        BUBAI_AUTH_REQUIRED: 'true',
-        BUZZ_BOT_TOKEN: '',
+        BUBAI_AUTH_REQUIRED: 'true', BUBAI_BOT_TOKEN: '',
         NODE_ENV: 'development',
       },
       stdio: ['ignore', 'ignore', 'pipe'],
@@ -652,7 +651,7 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
       // Provisioning without --channel attaches the bot to org1 and makes it visible to Dave's web session
       const createRes = await runCli(
         ['agent', 'create', '--name', 'CLI Auto Org Bot', '--id', 'bot_cli_auto_org', '--json'],
-        { BUBAI_CONFIG_DIR: cliCfgDir, BUBAI_TOKEN: '', BUBAI_BOT_TOKEN: '', BUZZ_BOT_TOKEN: '' },
+        { BUBAI_CONFIG_DIR: cliCfgDir, BUBAI_TOKEN: '', BUBAI_BOT_TOKEN: '' },
       );
       expect(createRes.code).toBe(0);
       const createJson = JSON.parse(createRes.stdout) as { ok: boolean; organizationId?: string };
@@ -725,7 +724,6 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
         BUBAI_CONFIG_DIR: cliCfgDir,
         BUBAI_TOKEN: '',
         BUBAI_BOT_TOKEN: '',
-        BUZZ_BOT_TOKEN: '',
       });
       expect(listRes.code).toBe(0);
       const listJson = JSON.parse(listRes.stdout) as { ok: boolean; communities: Array<{ slug: string }> };
@@ -736,7 +734,6 @@ describe('E2E: Security boundaries, strict auth bridge & idempotency regressions
         BUBAI_CONFIG_DIR: cliCfgDir,
         BUBAI_TOKEN: '',
         BUBAI_BOT_TOKEN: '',
-        BUZZ_BOT_TOKEN: '',
       });
       expect(useRes.code).toBe(0);
       const useJson = JSON.parse(useRes.stdout) as { ok: boolean; community: { id: string } };

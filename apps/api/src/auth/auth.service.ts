@@ -223,7 +223,7 @@ export class AuthService {
       return { ok: true, botUserId: verified.userId, method: 'bot-key' };
     }
 
-    const staticToken = this.config.buzzBotToken;
+    const staticToken = this.config.bubaiBotToken;
     if (staticToken) {
       if (bearer !== staticToken) return { ok: false };
       return { ok: true, method: 'static-token' };

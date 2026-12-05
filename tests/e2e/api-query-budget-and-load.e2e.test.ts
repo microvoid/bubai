@@ -118,7 +118,7 @@ describe('API Query Budget, Load Benchmark & Index Verification E2E', () => {
         UPLOAD_DIR: path.join(tempDir, 'uploads'),
         S3_BUCKET: '',
         BOTMUX_DISABLED: 'true',
-        BUZZ_BOT_TOKEN: BOT_TOKEN,
+        BUBAI_BOT_TOKEN: BOT_TOKEN,
         BUBAI_AUTH_REQUIRED: 'true',
         BUBAI_EMAIL_PASSWORD_ENABLED: 'true',
         BUBAI_DB_METRICS: '1',

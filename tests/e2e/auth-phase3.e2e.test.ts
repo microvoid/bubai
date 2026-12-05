@@ -91,7 +91,7 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     } });
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-auth-phase3-'));
     cliConfigDir = path.join(tempDir, 'cli-config');
-    // Note: BUZZ_BOT_TOKEN is intentionally EMPTY while BUBAI_AUTH_REQUIRED=true
+    // Note: BUBAI_BOT_TOKEN is intentionally EMPTY while BUBAI_AUTH_REQUIRED=true
     // to verify that local-dev bypass is closed and bot_ API keys are enforced.
     serverMailPath = path.join(tempDir, 'account-mail.log');
     serverProc = spawn('sh', ['-c', 'exec "$1" "$2" > "$3"', 'test-server', SERVER_CMD.command, SERVER_CMD.args[0]!, serverMailPath], {
@@ -108,8 +108,7 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
         BUBAI_AUTH_REQUIRED: 'true',
         BETTER_AUTH_SECRET: AUTH_SECRET,
         BETTER_AUTH_URL: BASE_URL,
-        PUBLIC_URL: BASE_URL,
-        BUZZ_BOT_TOKEN: '',
+        PUBLIC_URL: BASE_URL, BUBAI_BOT_TOKEN: '',
         BOTMUX_ENDPOINT: 'http://127.0.0.1:19998',
       },
       stdio: ['ignore', 'ignore', 'inherit'],
@@ -315,7 +314,7 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
     const general = boot.channels.find((c) => c.name === 'general');
     assert.ok(general, 'Expected default #general channel');
 
-    // (a) When BUBAI_AUTH_REQUIRED=true and BUZZ_BOT_TOKEN is unset, unauthenticated /api/bot/messages MUST be rejected (401)
+    // (a) When BUBAI_AUTH_REQUIRED=true and BUBAI_BOT_TOKEN is unset, unauthenticated /api/bot/messages MUST be rejected (401)
     const unauthBotRes = await fetch(`${BASE_URL}/api/bot/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -407,8 +406,7 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
       ],
       {
         env: {
-          ...process.env,
-          BUZZ_BOT_TOKEN: '',
+          ...process.env, BUBAI_BOT_TOKEN: '',
           BUBAI_BOT_TOKEN: provData.apiKey,
         },
       },
@@ -493,7 +491,6 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
         BUBAI_CONFIG_DIR: cliConfigDir,
         BUBAI_TOKEN: '',
         BUBAI_BOT_TOKEN: '',
-        BUZZ_BOT_TOKEN: '',
       },
     };
     const { stdout: statusOut } = await runCommand('bun', [CLI_ENTRY, 'status', '--json'], statusOptions);

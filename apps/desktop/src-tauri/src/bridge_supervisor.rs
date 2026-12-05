@@ -80,7 +80,7 @@ pub fn sidecar_command(
         // Server credentials come exclusively from the selected desktop profile.
         if !matches!(
             key.as_str(),
-            "BUBAI_CONFIG_DIR" | "BUBAI_TOKEN" | "BUBAI_BOT_TOKEN" | "BUZZ_BOT_TOKEN"
+            "BUBAI_CONFIG_DIR" | "BUBAI_TOKEN" | "BUBAI_BOT_TOKEN"
         ) {
             cmd = cmd.env(key, value);
         }

@@ -57,7 +57,7 @@ Options:
   --message-id <id>     Optional running placeholder message ID to settle in place
   --session <sid>       Optional Botmux session ID
   --server <url>        Buzz server URL (default: env BUZZ_SERVER_URL or http://127.0.0.1:4000)
-  --token <token>       Optional Bearer token (env: BUZZ_BOT_TOKEN)
+  --token <token>       Optional Bearer token (env: BUBAI_BOT_TOKEN)
   -h, --help            Show this help`);
 }
 
@@ -73,7 +73,7 @@ async function main() {
     '',
   );
   const token =
-    args.token || process.env.BUBAI_BOT_TOKEN || process.env.BUBAI_TOKEN || process.env.BUZZ_BOT_TOKEN || '';
+    args.token || process.env.BUBAI_BOT_TOKEN || process.env.BUBAI_TOKEN || '';
   const botRef = (args.bot || process.env.BUZZ_BOT_ID || '').trim();
   const channelRef = (args.channel || process.env.BUZZ_CHANNEL_ID || '').trim();
   const text = (args.text !== undefined ? args.text : await readStdin()).trim();

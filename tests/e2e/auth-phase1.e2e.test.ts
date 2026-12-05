@@ -100,7 +100,7 @@ describe('Phase 1 Auth & Tenant Isolation E2E (isolated server with BUBAI_AUTH_R
         BUBAI_AUTH_REQUIRED: 'true',
         BETTER_AUTH_SECRET: AUTH_SECRET,
         BETTER_AUTH_URL: BASE_URL,
-        BUZZ_BOT_TOKEN: BOT_TOKEN,
+        BUBAI_BOT_TOKEN: BOT_TOKEN,
         BOTMUX_ENDPOINT: 'http://127.0.0.1:19999', // unreachable dummy; server degrades gracefully
       },
       stdio: ['ignore', 'ignore', 'pipe'],

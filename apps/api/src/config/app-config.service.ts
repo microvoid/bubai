@@ -117,8 +117,8 @@ export class AppConfigService {
     return this.env.BOTMUX_TOKEN?.trim() || undefined;
   }
 
-  get buzzBotToken(): string | undefined {
-    return this.env.BUZZ_BOT_TOKEN?.trim() || undefined;
+  get bubaiBotToken(): string | undefined {
+    return this.env.BUBAI_BOT_TOKEN?.trim() || undefined;
   }
 
   get buzzSendCliPath(): string {
@@ -126,17 +126,17 @@ export class AppConfigService {
   }
 
   get contextHistoryLimit(): number {
-    const raw = this.env.BUZZ_CONTEXT_LIMIT ?? 20;
+    const raw = this.env.BUBAI_CONTEXT_LIMIT ?? 20;
     return Math.min(Math.max(raw, 1), 50);
   }
 
   get threadAncestorHistoryLimit(): number {
-    const raw = this.env.BUZZ_THREAD_ANCESTOR_LIMIT ?? 5;
+    const raw = this.env.BUBAI_THREAD_ANCESTOR_LIMIT ?? 5;
     return Math.min(Math.max(raw, 0), 20);
   }
 
   get defaultReplyMode(): ReplyMode {
-    const raw = this.env.BUZZ_REPLY_MODE?.trim();
+    const raw = this.env.BUBAI_REPLY_MODE?.trim();
     if (raw && (REPLY_MODES as readonly string[]).includes(raw)) {
       return raw as ReplyMode;
     }

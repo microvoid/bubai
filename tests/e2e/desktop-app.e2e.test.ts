@@ -57,7 +57,7 @@ describe('BubAI Desktop (Tauri v2 · macOS) E2E', () => {
         UPLOAD_DIR: path.join(tempDir, 'uploads'),
         S3_BUCKET: '',
         BOTMUX_DISABLED: 'true',
-        BUZZ_BOT_TOKEN: 'desktop-e2e-bot-token',
+        BUBAI_BOT_TOKEN: 'desktop-e2e-bot-token',
         BUBAI_AUTH_REQUIRED: 'true',
         BUBAI_EMAIL_PASSWORD_ENABLED: 'true',
         BETTER_AUTH_URL: baseUrl,

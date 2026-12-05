@@ -62,6 +62,7 @@ export default function AgentDetailScreen() {
   // Edit modal
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
+  const [editFocused, setEditFocused] = useState<'name' | 'desc' | 'avatar' | 'prompt' | null>(null);
   const [editDesc, setEditDesc] = useState('');
   const [editAvatar, setEditAvatar] = useState('');
   const [editPrompt, setEditPrompt] = useState('');
@@ -766,17 +767,37 @@ export default function AgentDetailScreen() {
             <TextInput
               value={editName}
               onChangeText={setEditName}
-              style={[styles.input, buzzTypography.body, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline, color: colors.onSurface }]}
+              onFocus={() => setEditFocused('name')}
+              onBlur={() => setEditFocused(null)}
+              style={[
+                styles.input,
+                buzzTypography.body,
+                {
+                  backgroundColor: colors.surfaceContainerLowest,
+                  borderColor: editFocused === 'name' ? colors.primary : colors.outline,
+                  color: colors.onSurface,
+                },
+              ]}
             />
           </View>
           <View style={{ gap: 6 }}>
             <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-              DESCRIPTION ({editDesc.length}/280)
+              简介（{editDesc.length}/280）
             </Text>
             <TextInput
               value={editDesc}
               onChangeText={(t) => setEditDesc(t.slice(0, 280))}
-              style={[styles.input, buzzTypography.body, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline, color: colors.onSurface }]}
+              onFocus={() => setEditFocused('desc')}
+              onBlur={() => setEditFocused(null)}
+              style={[
+                styles.input,
+                buzzTypography.body,
+                {
+                  backgroundColor: colors.surfaceContainerLowest,
+                  borderColor: editFocused === 'desc' ? colors.primary : colors.outline,
+                  color: colors.onSurface,
+                },
+              ]}
             />
           </View>
           <View style={{ gap: 6 }}>
@@ -786,8 +807,18 @@ export default function AgentDetailScreen() {
             <TextInput
               value={editAvatar}
               onChangeText={setEditAvatar}
+              onFocus={() => setEditFocused('avatar')}
+              onBlur={() => setEditFocused(null)}
               autoCapitalize="none"
-              style={[styles.input, buzzTypography.body, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline, color: colors.onSurface }]}
+              style={[
+                styles.input,
+                buzzTypography.body,
+                {
+                  backgroundColor: colors.surfaceContainerLowest,
+                  borderColor: editFocused === 'avatar' ? colors.primary : colors.outline,
+                  color: colors.onSurface,
+                },
+              ]}
             />
           </View>
           <View style={{ gap: 6 }}>
@@ -797,9 +828,19 @@ export default function AgentDetailScreen() {
             <TextInput
               value={editPrompt}
               onChangeText={setEditPrompt}
+              onFocus={() => setEditFocused('prompt')}
+              onBlur={() => setEditFocused(null)}
               multiline
               textAlignVertical="top"
-              style={[styles.textarea, buzzTypography.bodySmall, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline, color: colors.onSurface }]}
+              style={[
+                styles.textarea,
+                buzzTypography.bodySmall,
+                {
+                  backgroundColor: colors.surfaceContainerLowest,
+                  borderColor: editFocused === 'prompt' ? colors.primary : colors.outline,
+                  color: colors.onSurface,
+                },
+              ]}
             />
           </View>
         </ScrollView>
@@ -815,7 +856,7 @@ export default function AgentDetailScreen() {
       >
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <Text style={[buzzTypography.body, { color: colors.onSurface }]} selectable>
-            {agent?.systemPrompt || 'No instruction set.'}
+            {agent?.systemPrompt || '暂无指令'}
           </Text>
         </ScrollView>
       </BuzzPageModal>
@@ -861,22 +902,27 @@ export default function AgentDetailScreen() {
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <BuzzSectionGroup>
             {unjoinedChannels.map((ch, idx) => (
-              <TouchableOpacity
+              <Pressable
                 key={ch.id}
-                onPress={() => void handleAddToChannel(ch.id)}
-                style={[
+                accessibilityRole="button"
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => {});
+                  void handleAddToChannel(ch.id);
+                }}
+                style={({ pressed }) => [
                   styles.row,
                   idx > 0 && {
                     borderTopWidth: StyleSheet.hairlineWidth,
                     borderTopColor: colors.outline,
                   },
+                  pressed && { backgroundColor: colors.surfaceContainerHigh },
                 ]}
               >
                 <Text style={[buzzTypography.titleSmall, { color: colors.onSurface, flex: 1 }]}>
                   #{ch.name}
                 </Text>
                 <Ionicons name="add" size={20} color={colors.tertiary} />
-              </TouchableOpacity>
+              </Pressable>
             ))}
           </BuzzSectionGroup>
         </ScrollView>

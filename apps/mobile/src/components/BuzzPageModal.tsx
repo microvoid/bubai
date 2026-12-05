@@ -39,7 +39,7 @@ export function BuzzPageModal({
   title,
   surfaceColor,
   keyboardAvoiding = false,
-  headerBorder = false,
+  headerBorder = true,
   closePlacement = 'left',
   leftAction,
   rightAction,
@@ -88,7 +88,7 @@ export function BuzzPageModal({
           headerBorder && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.outline },
         ]}
       >
-        {leftAction ?? closeButton}
+        <View style={styles.headerSideLeft}>{leftAction ?? closeButton}</View>
         <Text
           accessibilityRole="header"
           numberOfLines={1}
@@ -96,7 +96,7 @@ export function BuzzPageModal({
         >
           {title}
         </Text>
-        {rightAction ?? <View style={styles.barButton} />}
+        <View style={styles.headerSideRight}>{rightAction ?? <View style={styles.barButton} />}</View>
       </View>
     );
 
@@ -151,6 +151,16 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 16,
     fontWeight: '600',
+  },
+  headerSideLeft: {
+    minWidth: 44,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+  },
+  headerSideRight: {
+    minWidth: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
   barButton: {
     minWidth: 44,

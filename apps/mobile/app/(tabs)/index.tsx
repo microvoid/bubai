@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
 import { groupDmLabel, type Channel, type Participant } from '@buzz-botmux/chat-client';
@@ -287,7 +288,15 @@ function WorkspaceMessages() {
   let notice: string | undefined;
   if (error && channels.length) notice = wsState === 'open' ? '同步暂时不可用' : '离线 · 显示已缓存的内容';
   else if (wsState === 'reconnecting') notice = '实时连接已断开，正在重连';
-  const field = [styles.input, { backgroundColor: colors.surfaceContainerHigh, color: colors.onSurface }];
+  const [focusedField, setFocusedField] = useState<'name' | 'topic' | 'search' | null>(null);
+  const fieldStyle = (key: 'name' | 'topic' | 'search') => [
+    styles.input,
+    {
+      backgroundColor: colors.surfaceContainerLowest,
+      borderColor: focusedField === key ? colors.primary : colors.outline,
+      color: colors.onSurface,
+    },
+  ];
   return (
     <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: colors.surface }]}>
       <WorkspaceHeader
@@ -471,31 +480,41 @@ function WorkspaceMessages() {
           visible
           onClose={close}
           title={form === 'channel' ? '新建频道' : '新建私聊'}
-          surfaceColor={colors.surfaceContainer}
+          surfaceColor={colors.surface}
           keyboardAvoiding
+          headerBorder
           rightAction={
             form === 'channel' ? (
               <Pressable
                 testID="create-channel-submit"
                 accessibilityRole="button"
                 disabled={creating || !name.trim() || !client}
-                style={styles.barButton}
-                onPress={() =>
-                  client &&
-                  void openCreated(() =>
-                    client.createChannel({
-                      name: name.trim(),
-                      topic: topic.trim() || undefined,
-                      userId: currentUserId,
-                      visibility, ttlSeconds: channelType === 'temporary' ? duration : undefined,
-                    }),
-                  )
-                }
+                style={({ pressed }) => [
+                  styles.submitPill,
+                  {
+                    backgroundColor: colors.primary,
+                    opacity: creating || !name.trim() || !client ? 0.35 : pressed ? 0.8 : 1,
+                  },
+                ]}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => {});
+                  if (client) {
+                    void openCreated(() =>
+                      client.createChannel({
+                        name: name.trim(),
+                        topic: topic.trim() || undefined,
+                        userId: currentUserId,
+                        visibility, ttlSeconds: channelType === 'temporary' ? duration : undefined,
+                      }),
+                    );
+                  }
+                }}
               >
                 <Text
                   style={{
-                    color: colors.onSurface,
-                    opacity: creating || !name.trim() || !client ? 0.4 : 1,
+                    color: colors.onPrimary,
+                    fontSize: 14,
+                    fontWeight: '600',
                   }}
                 >
                   创建
@@ -513,20 +532,32 @@ function WorkspaceMessages() {
                       autoFocus
                       value={name}
                       onChangeText={setName}
+                      onFocus={() => setFocusedField('name')}
+                      onBlur={() => setFocusedField(null)}
                       placeholder="频道名称"
                       placeholderTextColor={colors.onSurfaceVariant}
-                      style={field}
+                      style={fieldStyle('name')}
                     />
                     <Text style={[styles.fieldLabel, { color: colors.onSurface }]}>说明（选填）</Text>
                     <TextInput
                       value={topic}
                       onChangeText={setTopic}
+                      onFocus={() => setFocusedField('topic')}
+                      onBlur={() => setFocusedField(null)}
                       placeholder="频道用途"
                       placeholderTextColor={colors.onSurfaceVariant}
                       multiline
-                      style={[field, { minHeight: 78, textAlignVertical: 'top' }]}
+                      style={[fieldStyle('topic'), { minHeight: 78, textAlignVertical: 'top' }]}
                     />
-                    <View style={[styles.defaults, { backgroundColor: colors.surfaceContainerHigh }]}>
+                    <View
+                      style={[
+                        styles.defaults,
+                        {
+                          backgroundColor: colors.surfaceContainerLowest,
+                          borderColor: colors.outline,
+                        },
+                      ]}
+                    >
                       <CreationChoice id="create-channel-type" label="频道类型" value={channelType} disabled={creating}
                         options={[{ value: 'ongoing', label: '常规' }, { value: 'temporary', label: '临时' }]} select={setChannelType} />
                       {channelType === 'temporary' && <CreationChoice id="create-channel-ttl" label="有效期" value={duration}
@@ -542,24 +573,32 @@ function WorkspaceMessages() {
                       testID="dm-recipient-search"
                       value={query}
                       onChangeText={setQuery}
+                      onFocus={() => setFocusedField('search')}
+                      onBlur={() => setFocusedField(null)}
                       placeholder="搜索联系人"
                       placeholderTextColor={colors.onSurfaceVariant}
-                      style={field}
+                      style={[fieldStyle('search'), { marginTop: 12, marginBottom: 8 }]}
                     />
                     {people.map((p) => (
                       <Pressable
                         key={p.role + p.id}
                         disabled={creating}
                         accessibilityRole="button"
-                        onPress={() => openDirect(p)}
-                        style={styles.recipient}
+                        onPress={() => {
+                          void Haptics.selectionAsync().catch(() => {});
+                          openDirect(p);
+                        }}
+                        style={({ pressed }) => [
+                          styles.recipient,
+                          pressed && { backgroundColor: colors.surfaceContainerHigh },
+                        ]}
                       >
                         <BuzzAvatar name={p.name} uri={p.avatarUrl} size={36} isAgent={p.role === 'agent'} />
                         <Text style={{ color: colors.onSurface, fontSize: 16 }}>{p.name}</Text>
                       </Pressable>
                     ))}
                     {!people.length && (
-                      <Text style={{ color: colors.onSurfaceVariant }}>没有匹配的联系人</Text>
+                      <Text style={{ color: colors.onSurfaceVariant, paddingHorizontal: 4, paddingTop: 12 }}>没有匹配的联系人</Text>
                     )}
                   </>
                 )}
@@ -650,9 +689,34 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   barButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  submitPill: {
+    minHeight: 34,
+    paddingHorizontal: 14,
+    borderRadius: buzzRadii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   formBody: { paddingHorizontal: 18, paddingBottom: 28 },
-  input: { fontSize: 16, borderRadius: 13, paddingHorizontal: 14, paddingVertical: 12 },
+  input: {
+    fontSize: 16,
+    borderRadius: 13,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
   fieldLabel: { fontSize: 14, fontWeight: '600', marginTop: 14, marginBottom: 7 },
-  defaults: { borderRadius: 15, paddingHorizontal: 14, marginTop: 26 },
-  recipient: { minHeight: 55, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  defaults: {
+    borderRadius: 15,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    marginTop: 22,
+  },
+  recipient: {
+    minHeight: 54,
+    paddingHorizontal: 10,
+    borderRadius: buzzRadii.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
 });

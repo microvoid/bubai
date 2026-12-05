@@ -408,21 +408,38 @@ export default function TerminalScreen() {
         <ScrollView contentContainerStyle={{ padding: buzzGrid.gutter, paddingBottom: 20, gap: 10 }}>
           {siblingSessions.map((s) => {
             const st = (s.state || s.status || 'active').toLowerCase();
+            const isCurrent = s.sessionId === sessionId;
             return (
-              <TouchableOpacity
+              <Pressable
                 key={s.sessionId}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isCurrent }}
                 onPress={() => {
+                  void Haptics.selectionAsync().catch(() => {});
                   setSessionId(s.sessionId);
                   setShowHistory(false);
                   setSwitcherOpen(false);
                 }}
-                style={[
+                style={({ pressed }) => [
                   styles.switchRow,
-                  { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline },
+                  {
+                    backgroundColor: pressed
+                      ? colors.surfaceContainerHigh
+                      : isCurrent
+                        ? colors.surfaceContainerLowest
+                        : colors.surfaceContainerLow,
+                    borderColor: isCurrent ? colors.primary : colors.outline,
+                    borderWidth: isCurrent ? 1.5 : StyleSheet.hairlineWidth,
+                  },
                 ]}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
+                  <Text
+                    style={[
+                      buzzTypography.titleSmall,
+                      { color: isCurrent ? colors.primary : colors.onSurface },
+                    ]}
+                  >
                     {s.title || s.sessionId.slice(0, 8)}
                   </Text>
                   <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
@@ -430,7 +447,8 @@ export default function TerminalScreen() {
                   </Text>
                 </View>
                 <BuzzBadge label={displayLabel(st)} tone={st !== 'closed' ? 'success' : 'neutral'} />
-              </TouchableOpacity>
+                {isCurrent && <Ionicons name="checkmark-circle" size={20} color={colors.primary} />}
+              </Pressable>
             );
           })}
         </ScrollView>

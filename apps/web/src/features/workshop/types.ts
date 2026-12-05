@@ -102,6 +102,35 @@ export interface WorkshopDeliveryLog {
 export interface IssuedCredentials {
   signingSecret?: string;
   inboundWebhookPath?: string;
+  applyCommand?: string;
+}
+
+export type InstallationConnectionState = 'active' | 'pending' | 'offline' | 'degraded';
+
+export function resolveInstallationStatus(
+  installation: WorkshopInstallation,
+  agents: readonly { id: string; name: string; status?: string }[],
+): { state: InstallationConnectionState; label: string } {
+  if (installation.kind === 'bot-template') {
+    const normalizedName = installation.name.trim().toLowerCase();
+    const matched = agents.find(
+      (a) =>
+        (installation.botId && a.id === installation.botId) ||
+        a.name.trim().toLowerCase() === normalizedName,
+    );
+    if (matched) {
+      if (matched.status === 'online') {
+        return { state: 'active', label: 'Connected' };
+      }
+      return { state: 'offline', label: 'Offline' };
+    }
+    return { state: 'pending', label: 'Needs local CLI' };
+  }
+
+  if (installation.status === 'degraded') {
+    return { state: 'degraded', label: 'Degraded' };
+  }
+  return { state: 'active', label: installation.status || 'Active' };
 }
 
 export interface WorkshopTestResult {

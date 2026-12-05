@@ -120,7 +120,7 @@ Usage:
   bub community list [--server <url>] [--token <token>] [--json]
   bub community use <name|slug|id> [--server <url>] [--token <token>] [--json]
   bub workshop list [--server <url>] [--token <token>] [--json]
-  bub workshop apply <installationId> [--cli <driver>] [--cwd <dir>] [--json]
+  bub workshop apply <installationId> [--cli <driver>] [--cwd <dir>] [--no-activate] [--skip-preflight] [--json]
   bub config set [--server <url>] [--token <token>] [--llm-provider <provider> --llm-model <model> --llm-base-url <url> --llm-api-key <key>] [--json]
   bub start [--mode auto|botmux|direct|pi] [--cli ${supportedCliIds.join(',')}] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--turn-mode serial|parallel] [--concurrency <n>]
   bub bridge pi
@@ -906,6 +906,32 @@ async function main() {
       flags,
       serverUrl,
       token,
+      onActivateAgents: async (ids) => {
+        const connectionFlags: ParsedArgs['flags'] = {};
+        const args: string[] = [];
+        for (const key of ['server', 'token', 'bot-token', 'botmux', 'botmux-token', 'community', 'channel', 'auto-reply', 'concurrency', 'turn-timeout-ms']) {
+          const value = flags[key];
+          if (value === undefined) continue;
+          connectionFlags[key] = value;
+          args.push('--' + key);
+          if (typeof value === 'string') args.push(value);
+        }
+        let running = await daemonRequest();
+        if (!running) {
+          await startDaemon(() => prepareBridgeStart(connectionFlags, args, true), 'main', true);
+          running = await daemonRequest();
+        }
+        if (!running) throw new Error('The local bridge is no longer running.');
+        if (!running.supportsToolHydration) {
+          throw new Error('Restart the bridge with the updated bub CLI (bub stop && bub start) to apply the tool configuration.');
+        }
+        if (running.supportsActivation) {
+          await activateOnDaemon(ids);
+        } else {
+          const conn = resolveConnection(connectionFlags);
+          await activateLegacyAgents(running, ids, args, () => new BubaiClient({ baseUrl: conn.serverUrl, token: conn.token }).listAgents());
+        }
+      },
     });
     return;
   }

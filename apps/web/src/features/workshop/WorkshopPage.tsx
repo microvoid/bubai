@@ -11,13 +11,14 @@ import { IconButton } from '../../design-system/ui/IconButton';
 import type { Participant } from '../messages/types';
 import { ImportWorkshopDialog } from './ImportWorkshopDialog';
 import {
-  renderPluginIconText,
+  resolveInstallationStatus,
   type WorkshopInstallation,
   type WorkshopPluginKind,
   type WorkshopPluginManifest,
 } from './types';
 import { fetchWorkshopCatalog, fetchWorkshopInstallations } from './workshop-api';
 import { WorkshopConfigPanel } from './WorkshopConfigPanel';
+import { WorkshopPluginGlyph } from './WorkshopPluginGlyph';
 import styles from './WorkshopPage.module.css';
 
 type WorkshopTab = 'discover' | 'installed';
@@ -78,12 +79,14 @@ export function WorkshopPage({
     [catalog],
   );
 
-  const installedCountByPlugin = useMemo(() => {
-    const counts = new Map<string, number>();
+  const installationsByPlugin = useMemo(() => {
+    const map = new Map<string, WorkshopInstallation[]>();
     for (const inst of installations) {
-      counts.set(inst.pluginId, (counts.get(inst.pluginId) ?? 0) + 1);
+      const list = map.get(inst.pluginId);
+      if (list) list.push(inst);
+      else map.set(inst.pluginId, [inst]);
     }
-    return counts;
+    return map;
   }, [installations]);
 
   const normalizedQuery = query.trim().toLowerCase();
@@ -141,8 +144,13 @@ export function WorkshopPage({
   }, [pluginById, selectedInstallation, selectedPluginId]);
 
   const renderPluginCard = (plugin: WorkshopPluginManifest) => {
-    const installedCount = installedCountByPlugin.get(plugin.id) ?? 0;
-    const isSelected = !selectedInstallationId && selectedPluginId === plugin.id;
+    const pluginInsts = installationsByPlugin.get(plugin.id) ?? [];
+    const installedCount = pluginInsts.length;
+    const primaryInst = pluginInsts[0] ?? null;
+    const primaryStatus = primaryInst ? resolveInstallationStatus(primaryInst, agents) : null;
+    const isSelected =
+      (selectedInstallationId !== null && pluginInsts.some((i) => i.id === selectedInstallationId)) ||
+      (!selectedInstallationId && selectedPluginId === plugin.id);
     return (
       <button
         key={plugin.id}
@@ -151,17 +159,20 @@ export function WorkshopPage({
         data-selected={isSelected ? 'true' : undefined}
         data-workshop-plugin={plugin.id}
         onClick={() => {
+          if (plugin.kind === 'bot-template' && primaryInst) {
+            setSelectedPluginId(plugin.id);
+            setSelectedInstallationId((prev) => (prev === primaryInst.id ? null : primaryInst.id));
+            return;
+          }
           setSelectedInstallationId(null);
           setSelectedPluginId((prev) => (prev === plugin.id ? null : plugin.id));
         }}
       >
-        <span
-          className={styles.cardIcon}
-          style={plugin.icon?.background ? { background: plugin.icon.background } : undefined}
-          aria-hidden="true"
-        >
-          {renderPluginIconText(plugin.icon)}
-        </span>
+        <WorkshopPluginGlyph
+          pluginId={plugin.id}
+          kind={plugin.kind}
+          category={plugin.category}
+        />
         <div className={styles.cardBody}>
           <div className={styles.cardTitleRow}>
             <h3 className={styles.cardTitle}>{plugin.name}</h3>
@@ -173,11 +184,15 @@ export function WorkshopPage({
           <div className={styles.cardMetaRow}>
             <span className={styles.cardMetaLeft}>
               <span>{plugin.category ?? (plugin.kind === 'bot-template' ? 'cli' : 'remote')}</span>
-              <span>·</span>
+              <span className={styles.metaSep} aria-hidden="true">·</span>
               <span>v{plugin.version}</span>
             </span>
-            {installedCount > 0 && (
-              <span className={styles.statusDot}>Installed ({installedCount})</span>
+            {installedCount > 0 && primaryStatus && (
+              <span className={styles.statusDot} data-state={primaryStatus.state}>
+                {installedCount === 1 && plugin.kind === 'bot-template'
+                  ? primaryStatus.label
+                  : `Installed (${installedCount})`}
+              </span>
             )}
           </div>
         </div>
@@ -363,6 +378,7 @@ export function WorkshopPage({
                   {filteredInstallations.map((inst) => {
                     const plugin = pluginById.get(inst.pluginId);
                     const isSelected = selectedInstallationId === inst.id;
+                    const connStatus = resolveInstallationStatus(inst, agents);
                     return (
                       <button
                         key={inst.id}
@@ -375,17 +391,11 @@ export function WorkshopPage({
                           setSelectedInstallationId((prev) => (prev === inst.id ? null : inst.id));
                         }}
                       >
-                        <span
-                          className={styles.cardIcon}
-                          style={
-                            plugin?.icon?.background
-                              ? { background: plugin.icon.background }
-                              : undefined
-                          }
-                          aria-hidden="true"
-                        >
-                          {renderPluginIconText(plugin?.icon)}
-                        </span>
+                        <WorkshopPluginGlyph
+                          pluginId={inst.pluginId}
+                          kind={inst.kind}
+                          category={plugin?.category}
+                        />
                         <div className={styles.cardBody}>
                           <div className={styles.cardTitleRow}>
                             <h3 className={styles.cardTitle}>{inst.name}</h3>
@@ -399,14 +409,14 @@ export function WorkshopPage({
                           <div className={styles.cardMetaRow}>
                             <span className={styles.cardMetaLeft}>
                               <span>{inst.transportMode || inst.kind}</span>
-                              <span>·</span>
+                              <span className={styles.metaSep} aria-hidden="true">·</span>
                               <span>{inst.pluginId}</span>
                             </span>
                             <span
                               className={styles.statusDot}
-                              data-state={inst.status === 'active' ? 'active' : 'degraded'}
+                              data-state={connStatus.state}
                             >
-                              {inst.status}
+                              {connStatus.label}
                             </span>
                           </div>
                         </div>

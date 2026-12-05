@@ -109,7 +109,7 @@ export function ImportWorkshopDialog({
         </>
       }
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className={styles.dialogStack}>
         <div className={styles.field}>
           <label className={styles.fieldLabel} htmlFor="workshop-import-source-url">
             Source Repository URL (optional)

@@ -4,6 +4,7 @@ import {
   CheckIcon,
   CopyIcon,
   PlugIcon,
+  TerminalWindowIcon,
   TrashIcon,
   XIcon,
 } from '../../design-system/icons';
@@ -15,7 +16,7 @@ import { PanelHeader } from '../../design-system/ui/PanelHeader';
 import { writeClipboardText } from '../../shared/clipboard';
 import type { Participant } from '../messages/types';
 import {
-  renderPluginIconText,
+  resolveInstallationStatus,
   type IssuedCredentials,
   type WorkshopDeliveryLog,
   type WorkshopInstallation,
@@ -30,6 +31,7 @@ import {
   testWorkshopInstallation,
   updateWorkshopInstallation,
 } from './workshop-api';
+import { WorkshopPluginGlyph } from './WorkshopPluginGlyph';
 import styles from './WorkshopPage.module.css';
 
 function buildInitialValues(
@@ -270,6 +272,20 @@ export function WorkshopConfigPanel({
     ? `${serverHttp}/api/workshop/webhooks/${installation.id}`
     : null;
 
+  const connectionStatus = useMemo(
+    () => (installation ? resolveInstallationStatus(installation, agents) : null),
+    [installation, agents],
+  );
+
+  const preflightHints = useMemo(() => {
+    const raw = (plugin.spec as { preflight?: Array<{ label?: string; check?: { bin?: string; cmd?: string } }> } | undefined)
+      ?.preflight;
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map((item) => item.check?.bin || item.check?.cmd || item.label || '')
+      .filter(Boolean);
+  }, [plugin.spec]);
+
   return (
     <aside className={styles.drawer} aria-label={`${plugin.name} configuration`}>
       <PanelHeader
@@ -322,13 +338,11 @@ export function WorkshopConfigPanel({
         {(!installation || plugin.kind !== 'remote-bot' || drawerTab === 'setup') ? (
           <>
         <div className={styles.hero}>
-          <span
-            className={styles.cardIcon}
-            style={plugin.icon?.background ? { background: plugin.icon.background } : undefined}
-            aria-hidden="true"
-          >
-            {renderPluginIconText(plugin.icon)}
-          </span>
+          <WorkshopPluginGlyph
+            pluginId={plugin.id}
+            kind={plugin.kind}
+            category={plugin.category}
+          />
           <div className={styles.heroMeta}>
             <h3 className={styles.heroTitle}>{plugin.name}</h3>
             <p className={styles.heroSub}>{plugin.description || plugin.tagline}</p>
@@ -374,17 +388,44 @@ export function WorkshopConfigPanel({
         )}
 
         {installation && plugin.kind === 'bot-template' && (
-          <div className={styles.field}>
-            <span className={styles.fieldLabel}>Hydrate & Run Locally via CLI</span>
+          <div className={styles.cliSetupCard}>
+            <div className={styles.cliSetupHeader}>
+              <span className={styles.cliSetupTitle}>
+                <TerminalWindowIcon size={15} />
+                <span>
+                  {connectionStatus?.state === 'active'
+                    ? 'Connected on this machine'
+                    : 'Next: hydrate & connect via CLI'}
+                </span>
+              </span>
+              {connectionStatus && (
+                <span className={styles.statusDot} data-state={connectionStatus.state}>
+                  {connectionStatus.label}
+                </span>
+              )}
+            </div>
             <div className={styles.codeRow}>
               <span className={styles.codeText}>{`bub workshop apply ${installation.id}`}</span>
               <IconButton
                 aria-label="Copy CLI apply command"
-                title="Copy"
+                title={copiedKey === 'cli' ? 'Copied' : 'Copy command'}
                 icon={copiedKey === 'cli' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
                 onClick={() => copyText('cli', `bub workshop apply ${installation.id}`)}
               />
             </div>
+            <ol className={styles.cliSteps}>
+              <li>
+                Run the command above in your terminal to verify prerequisites, hydrate skills, and connect this agent automatically.
+              </li>
+              <li>
+                Mention <strong>@{installation.name}</strong> in any channel once connected.
+              </li>
+            </ol>
+            {preflightHints.length > 0 && (
+              <div className={styles.cliPrereq}>
+                Requires: {preflightHints.join(' · ')}
+              </div>
+            )}
           </div>
         )}
 
@@ -622,7 +663,7 @@ export function WorkshopConfigPanel({
             <div className={styles.healthCard}>
               <div className={styles.healthMeta}>
                 <span className={styles.fieldLabel}>Webhook Endpoint Health</span>
-                <span className={styles.fieldHint}>
+                <span className={styles.healthUrl} title={installation.endpointUrl || undefined}>
                   {installation.endpointUrl || 'No endpoint URL configured'}
                 </span>
               </div>
@@ -656,7 +697,7 @@ export function WorkshopConfigPanel({
             )}
 
             <div className={styles.section}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div className={styles.sectionHeaderRow}>
                 <h4 className={styles.sectionTitle}>Delivery Inspector</h4>
                 <Button variant="quiet" size="xs" onClick={() => void loadDeliveries()}>
                   Refresh
@@ -683,7 +724,7 @@ export function WorkshopConfigPanel({
                         attempt {log.attempt} · {new Date(log.createdAt).toLocaleTimeString()}
                       </div>
                       {log.error && (
-                        <div style={{ color: '#dc2626' }}>{log.error}</div>
+                        <div className={styles.deliveryError}>{log.error}</div>
                       )}
                     </div>
                   ))}

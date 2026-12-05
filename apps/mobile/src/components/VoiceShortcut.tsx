@@ -1,7 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { Alert, Pressable, Text } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import { buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
 import {
   RecordingPresets,
   useAudioRecorder,
@@ -120,17 +122,49 @@ export function useVoiceShortcut(diameter: number) {
     await close();
     router.push({ pathname: '/channel/[id]', params: { id: channel.id } });
   }
-  function row(label: string, action: () => void) {
+  function row(
+    label: string,
+    action: () => void,
+    options?: { icon?: React.ComponentProps<typeof Ionicons>['name']; index?: number; accent?: boolean },
+  ) {
     return (
       <Pressable
         key={label}
         accessible
         accessibilityRole="button"
         accessibilityLabel={label}
-        onPress={action}
-        style={{ paddingVertical: 14 }}
+        onPress={() => {
+          void Haptics.selectionAsync().catch(() => {});
+          action();
+        }}
+        style={({ pressed }) => [
+          {
+            minHeight: 50,
+            paddingHorizontal: 16,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            borderTopWidth: options?.index ? StyleSheet.hairlineWidth : 0,
+            borderTopColor: colors.outline,
+            backgroundColor: pressed ? colors.surfaceContainerHigh : 'transparent',
+          },
+        ]}
       >
-        <Text style={{ color: colors.onSurface, fontSize: 17 }}>{label}</Text>
+        {options?.icon && (
+          <Ionicons
+            name={options.icon}
+            size={19}
+            color={options.accent ? colors.primary : colors.onSurface}
+          />
+        )}
+        <Text
+          style={[
+            buzzTypography.titleSmall,
+            { color: options?.accent ? colors.primary : colors.onSurface },
+          ]}
+        >
+          {label}
+        </Text>
       </Pressable>
     );
   }
@@ -179,42 +213,77 @@ export function useVoiceShortcut(diameter: number) {
         onScroll={sheetScroll.onScroll}
         scrollEventThrottle={sheetScroll.scrollEventThrottle}
         style={{ flexGrow: 0, maxHeight: '100%' }}
-        contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 8, paddingBottom: 16 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 12 }}
       >
         <Text
           testID="voice-sheet-title"
           accessibilityRole="header"
           style={{
-            fontSize: 20,
+            fontSize: 17,
             fontWeight: '600',
             color: colors.onSurface,
-            marginBottom: 6,
+            paddingHorizontal: 4,
           }}
         >
           {agent?.name ?? '给智能体发语音'}
         </Text>
-        {!agent &&
-          (agents.length ? (
-            agents.map((person) => row(person.name, () => setAgent(person)))
-          ) : (
-            <Text style={{ color: colors.onSurfaceVariant }}>
-              当前社区暂无智能体
-            </Text>
-          ))}
-        {agent &&
-          row(
-            clip ? '发送语音' : recording ? '结束录音' : '开始录音',
-            () =>
-              void perform(
-                clip
-                  ? send
-                  : recording
-                    ? async () => setClip(await stop())
-                    : start,
-                clip ? '发送语音失败' : '录音操作失败',
-              ),
-          )}
-        {row('取消', () => void perform(close))}
+        <View
+          style={{
+            borderRadius: buzzRadii.card,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: colors.outline,
+            backgroundColor: colors.surfaceContainerLow,
+            overflow: 'hidden',
+          }}
+        >
+          {!agent &&
+            (agents.length ? (
+              agents.map((person, index) =>
+                row(person.name, () => setAgent(person), { icon: 'sparkles-outline', index }),
+              )
+            ) : (
+              <Text style={{ color: colors.onSurfaceVariant, padding: 16 }}>
+                当前社区暂无智能体
+              </Text>
+            ))}
+          {agent &&
+            row(
+              clip ? '发送语音' : recording ? '结束录音' : '开始录音',
+              () =>
+                void perform(
+                  clip
+                    ? send
+                    : recording
+                      ? async () => setClip(await stop())
+                      : start,
+                  clip ? '发送语音失败' : '录音操作失败',
+                ),
+              {
+                icon: clip ? 'send-outline' : recording ? 'stop-circle-outline' : 'mic-outline',
+                accent: true,
+              },
+            )}
+        </View>
+        <Pressable
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel="取消"
+          onPress={() => {
+            void Haptics.selectionAsync().catch(() => {});
+            void perform(close);
+          }}
+          style={({ pressed }) => ({
+            minHeight: 48,
+            borderRadius: buzzRadii.card,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: colors.outline,
+            backgroundColor: pressed ? colors.surfaceContainerHigh : colors.surfaceContainerLow,
+            alignItems: 'center',
+            justifyContent: 'center',
+          })}
+        >
+          <Text style={[buzzTypography.titleSmall, { color: colors.onSurfaceVariant }]}>取消</Text>
+        </Pressable>
       </ScrollView>
     </BuzzBottomSheet>
   );

@@ -513,21 +513,83 @@ export default function ActivityScreen() {
         onClose={() => setTarget(null)}
         backdropLabel="关闭提醒菜单"
         dragAnywhere={!chooseTime}
-        sheetStyle={{ paddingHorizontal: 16 }}
-        bottomPadding={8}
+        sheetStyle={{ paddingHorizontal: buzzGrid.gutter }}
+        bottomPadding={10}
       >
-        {target && (chooseTime ? <ReminderPicker target={target} close={() => setTarget(null)} /> : <>
-          {selected && <Pressable accessibilityRole="button" testID="activity-toggle-read" disabled={marking} style={styles.menuRow} onPress={() => void toggleRead()}>
-            <Ionicons name={selected.unreadCount > 0 ? 'mail-open-outline' : 'mail-outline'} size={21} color={colors.onSurface} />
-            <Text style={{ color: colors.onSurface }}>{selected.unreadCount > 0 ? '标为已读' : '标为未读'}</Text>
-          </Pressable>}
-          <Pressable accessibilityRole="button" testID="activity-remind" style={styles.menuRow} onPress={() => setChooseTime(true)}>
-            <Ionicons name="time-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>提醒我</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={styles.menuRow} onPress={() => { setTarget(null); openReminder(target); }}>
-            <Ionicons name="open-outline" size={21} color={colors.onSurface} /><Text style={{ color: colors.onSurface }}>打开会话</Text>
-          </Pressable>
-        </>)}
+        {target &&
+          (chooseTime ? (
+            <ReminderPicker target={target} close={() => setTarget(null)} />
+          ) : (
+            <View
+              style={[
+                styles.menuCard,
+                { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline },
+              ]}
+            >
+              {selected && (
+                <Pressable
+                  accessibilityRole="button"
+                  testID="activity-toggle-read"
+                  disabled={marking}
+                  style={({ pressed }) => [
+                    styles.menuRow,
+                    pressed && { backgroundColor: colors.surfaceContainerHigh },
+                  ]}
+                  onPress={() => {
+                    void Haptics.selectionAsync().catch(() => {});
+                    void toggleRead();
+                  }}
+                >
+                  <Ionicons
+                    name={selected.unreadCount > 0 ? 'mail-open-outline' : 'mail-outline'}
+                    size={19}
+                    color={colors.onSurface}
+                  />
+                  <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
+                    {selected.unreadCount > 0 ? '标为已读' : '标为未读'}
+                  </Text>
+                </Pressable>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                testID="activity-remind"
+                style={({ pressed }) => [
+                  styles.menuRow,
+                  selected && {
+                    borderTopWidth: StyleSheet.hairlineWidth,
+                    borderTopColor: colors.outline,
+                  },
+                  pressed && { backgroundColor: colors.surfaceContainerHigh },
+                ]}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => {});
+                  setChooseTime(true);
+                }}
+              >
+                <Ionicons name="time-outline" size={19} color={colors.onSurface} />
+                <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>提醒我</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.menuRow,
+                  {
+                    borderTopWidth: StyleSheet.hairlineWidth,
+                    borderTopColor: colors.outline,
+                  },
+                  pressed && { backgroundColor: colors.surfaceContainerHigh },
+                ]}
+                onPress={() => {
+                  void Haptics.selectionAsync().catch(() => {});
+                  setTarget(null);
+                  openReminder(target);
+                }}
+              >
+                <Ionicons name="open-outline" size={19} color={colors.onSurface} />
+                <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>打开会话</Text>
+              </Pressable>
+            </View>
+          ))}
       </BuzzBottomSheet>
     </SafeAreaView>
   );
@@ -562,7 +624,18 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   tabularText: { fontVariant: ['tabular-nums'] },
-  menuRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 14, borderRadius: buzzRadii.md },
+  menuCard: {
+    borderRadius: buzzRadii.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  menuRow: {
+    minHeight: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    gap: 12,
+  },
   activityRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',

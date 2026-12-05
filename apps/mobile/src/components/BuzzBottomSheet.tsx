@@ -1,3 +1,5 @@
+import { buzzRadii } from '@buzz-botmux/design-tokens';
+import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
@@ -113,7 +115,7 @@ export function BuzzBottomSheet({
   header,
   children,
 }: BuzzBottomSheetProps) {
-  const { colors } = useBuzzTheme();
+  const { colors, mode: themeMode } = useBuzzTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
@@ -301,6 +303,7 @@ export function BuzzBottomSheet({
       const dismissDistance = computeSheetDismissDistance(sheetHeightRef.current);
       const vyPerMs = velocityY / 1000;
       if (shouldDismissSheet(translationY, vyPerMs, dismissDistance)) {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
         if (reduceMotionRef.current) {
           finishClose(true);
           return;
@@ -498,7 +501,13 @@ export function BuzzBottomSheet({
             {showHandle && (
               <View
                 testID="sheet-drag-handle"
-                style={[styles.handle, { backgroundColor: colors.onSurface }]}
+                style={[
+                  styles.handle,
+                  {
+                    backgroundColor: colors.onSurface,
+                    opacity: themeMode === 'dark' ? 0.42 : 0.34,
+                  },
+                ]}
               />
             )}
             {header}
@@ -585,8 +594,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: buzzRadii.sheet,
+    borderTopRightRadius: buzzRadii.sheet,
     borderTopWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
@@ -598,11 +607,10 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   handle: {
-    width: 38,
+    width: 36,
     height: 4,
     borderRadius: 2,
     alignSelf: 'center',
     marginBottom: 4,
-    opacity: 0.28,
   },
 });

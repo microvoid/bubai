@@ -1,5 +1,6 @@
 import type { ProfileStatus } from '@buzz-botmux/chat-client';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -78,6 +79,7 @@ function StatusEditor({ initial, close, save }: {
   const [customTime, setCustomTime] = useState<number | null>(initialTime);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [focused, setFocused] = useState(false);
   const set = async (clear: boolean) => {
     if (busy) return;
     const expiresAt = duration === 'custom' ? customTime : Date.now() + Number(duration) * 3600000;
@@ -100,14 +102,29 @@ function StatusEditor({ initial, close, save }: {
       bottomPadding={8}
       header={
         <View style={styles.bar}>
-          <Pressable accessibilityRole="button" accessibilityLabel="关闭" onPress={close}>
-            <Ionicons name="close" size={24} color={colors.onSurface} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="关闭"
+            onPress={close}
+            style={({ pressed }) => [styles.barIconBtn, pressed && { opacity: 0.6 }]}
+          >
+            <Ionicons name="close" size={22} color={colors.onSurface} />
           </Pressable>
-          <Text accessibilityRole="header" style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600' }}>
+          <Text accessibilityRole="header" style={{ color: colors.onSurface, fontSize: 17, fontWeight: '600' }}>
             设置状态
           </Text>
-          <Pressable testID="profile-status-save" accessibilityRole="button" accessibilityLabel="保存状态" disabled={!canSave} onPress={() => void set(false)}>
-            <Ionicons name="checkmark" size={25} color={canSave ? colors.primary : colors.onSurfaceVariant} />
+          <Pressable
+            testID="profile-status-save"
+            accessibilityRole="button"
+            accessibilityLabel="保存状态"
+            disabled={!canSave}
+            onPress={() => {
+              void Haptics.selectionAsync().catch(() => {});
+              void set(false);
+            }}
+            style={({ pressed }) => [styles.barIconBtn, pressed && canSave && { opacity: 0.6 }]}
+          >
+            <Ionicons name="checkmark" size={23} color={canSave ? colors.primary : colors.onSurfaceVariant} />
           </Pressable>
         </View>
       }
@@ -117,23 +134,86 @@ function StatusEditor({ initial, close, save }: {
         onScroll={sheetScroll.onScroll}
         scrollEventThrottle={sheetScroll.scrollEventThrottle}
       >
-        <View style={[styles.fields, { backgroundColor: colors.surfaceContainerHigh }]}>
-          <TextInput testID="profile-status-emoji" accessibilityLabel="状态表情" placeholder="☺" value={emoji} onChangeText={setEmoji}
-            maxLength={64} style={{ color: colors.onSurface, fontSize: 24, minWidth: 48, textAlign: 'center' }} />
-          <TextInput testID="profile-status-text" accessibilityLabel="状态文字" placeholder="你现在在做什么？" placeholderTextColor={colors.onSurfaceVariant}
-            maxLength={280} value={text} onChangeText={setText} style={{ color: colors.onSurface, flex: 1, fontSize: 16 }} />
+        <View
+          style={[
+            styles.fields,
+            {
+              backgroundColor: colors.surfaceContainerLowest,
+              borderColor: focused ? colors.primary : colors.outline,
+            },
+          ]}
+        >
+          <TextInput
+            testID="profile-status-emoji"
+            accessibilityLabel="状态表情"
+            placeholder="☺"
+            value={emoji}
+            onChangeText={setEmoji}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            maxLength={64}
+            style={{ color: colors.onSurface, fontSize: 24, minWidth: 48, textAlign: 'center' }}
+          />
+          <TextInput
+            testID="profile-status-text"
+            accessibilityLabel="状态文字"
+            placeholder="你现在在做什么？"
+            placeholderTextColor={colors.onSurfaceVariant}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            maxLength={280}
+            value={text}
+            onChangeText={setText}
+            style={{ color: colors.onSurface, flex: 1, fontSize: 16 }}
+          />
         </View>
         <CreationChoice id="profile-status-duration" label="持续时间" options={durations} value={duration} select={setDuration} disabled={busy} />
         {duration === 'custom' && <LocalDateTimeField label="结束时间" initial={initialTime} onChange={setCustomTime} />}
-        <Text style={{ color: colors.onSurfaceVariant, marginVertical: 10 }}>常用状态</Text>
-        {presets.map(([glyph, label], index) => <Pressable key={label} testID={'profile-status-preset-' + index}
-          accessibilityRole="button" style={styles.row} onPress={() => { setEmoji(glyph); setText(label); }}>
-          <Text style={{ fontSize: 21 }}>{glyph}</Text><Text style={{ color: colors.onSurface, fontSize: 16 }}>{label}</Text>
-        </Pressable>)}
-        {initial && <Pressable testID="profile-status-clear" accessibilityRole="button" onPress={() => void set(true)} disabled={busy} style={styles.row}>
-          <Ionicons name="trash-outline" size={19} color={colors.error} /><Text style={{ color: colors.error }}>清除状态</Text>
-        </Pressable>}
-        {Boolean(error) && <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text>}
+        <Text style={{ color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600', marginTop: 14, marginBottom: 8 }}>常用状态</Text>
+        <View style={[styles.presetsCard, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outline }]}>
+          {presets.map(([glyph, label], index) => (
+            <Pressable
+              key={label}
+              testID={'profile-status-preset-' + index}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.row,
+                index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.outline },
+                pressed && { backgroundColor: colors.surfaceContainerHigh },
+              ]}
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => {});
+                setEmoji(glyph);
+                setText(label);
+              }}
+            >
+              <Text style={{ fontSize: 20 }}>{glyph}</Text>
+              <Text style={{ color: colors.onSurface, fontSize: 15 }}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {initial && (
+          <Pressable
+            testID="profile-status-clear"
+            accessibilityRole="button"
+            onPress={() => {
+              void Haptics.selectionAsync().catch(() => {});
+              void set(true);
+            }}
+            disabled={busy}
+            style={({ pressed }) => [
+              styles.clearRow,
+              {
+                backgroundColor: pressed ? colors.surfaceContainerHigh : colors.surfaceContainerLow,
+                borderColor: colors.outline,
+              },
+            ]}
+          >
+            <Ionicons name="trash-outline" size={18} color={colors.error} />
+            <Text style={{ color: colors.error, fontSize: 15, fontWeight: '500' }}>清除状态</Text>
+          </Pressable>
+        )}
+        {Boolean(error) && <Text accessibilityRole="alert" style={{ color: colors.error, marginTop: 8 }}>{error}</Text>}
       </ScrollView>
     </BuzzBottomSheet>
   );
@@ -141,8 +221,11 @@ function StatusEditor({ initial, close, save }: {
 
 const styles = StyleSheet.create({
   statusButton: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, flexDirection: 'row', alignItems: 'center', gap: 7 },
-  sheet: { maxHeight: '86%', borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 20 },
+  sheet: { maxHeight: '86%', paddingHorizontal: 16 },
   bar: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-  fields: { flexDirection: 'row', borderRadius: 14, minHeight: 52, paddingHorizontal: 10, gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 46, gap: 16, paddingHorizontal: 9 },
+  barIconBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  fields: { flexDirection: 'row', borderRadius: 14, borderWidth: 1, minHeight: 52, paddingHorizontal: 10, gap: 8 },
+  presetsCard: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: 14, paddingHorizontal: 14 },
+  clearRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: 48, gap: 8, marginTop: 12, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
 });

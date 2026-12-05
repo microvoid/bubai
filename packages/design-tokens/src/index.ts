@@ -165,7 +165,12 @@ export const buzzRadii = {
 } as const;
 
 export const buzzMessageLayout = {
-  avatar: 36, avatarGap: 12, insetX: 14, insetY: 10, widthFraction: 2 / 3,
+  avatar: 22,
+  avatarGap: 8,
+  insetX: 14,
+  insetY: 11,
+  widthFraction: 0.92,
+  ownWidthFraction: 0.82,
 } as const;
 
 export const buzzTypography = {

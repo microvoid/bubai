@@ -12,5 +12,12 @@ test('an unknown saved accent falls back to the neutral palette and explicit col
 test('message metrics match the Impeccable mobile typography and layout tokens', () => {
   expect(buzzTypography.message).toMatchObject({ fontSize: 16, lineHeight: 23, letterSpacing: 0 });
   expect(buzzTypography.timestamp).toEqual({ fontSize: 12.5, lineHeight: 16, fontVariant: ['tabular-nums'] });
-  expect(buzzMessageLayout).toEqual({ avatar: 36, avatarGap: 12, insetX: 14, insetY: 10, widthFraction: 2 / 3 });
+  expect(buzzMessageLayout).toEqual({
+    avatar: 22,
+    avatarGap: 8,
+    insetX: 14,
+    insetY: 11,
+    widthFraction: 0.92,
+    ownWidthFraction: 0.82,
+  });
 });

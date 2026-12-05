@@ -4,12 +4,13 @@ import { SwipeReply } from './SwipeReply';
 import { attachmentSource, openAttachment } from '../services/attachments';
 import {
   isMessageEdited,
+  parseFileLink,
   preprocessInlineTokens,
   splitMessageSegments,
 } from '../services/messageContent';
 import { useBubai } from '../store/BubaiProvider';
 import type { Channel, ChatMessage, MessageAttachment, Participant } from '@buzz-botmux/chat-client';
-import { buzzMessageLayout, buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
+import { buzzMessageLayout, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useMemo, useRef, useState } from 'react';
@@ -17,6 +18,7 @@ import {
   useWindowDimensions,
   Linking,
   Image,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -26,9 +28,20 @@ import {
 import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import { AgentProgressCard } from './AgentProgressCard';
-import Markdown, { type RenderRules } from 'react-native-markdown-display';
+import Markdown, { MarkdownIt, type RenderRules } from 'react-native-markdown-display';
 import { BuzzAvatar } from './BuzzAvatar';
-import { useToast } from './CopyFeedback';
+import { useCopyFeedback, useToast } from './CopyFeedback';
+
+const MONO_FONT = Platform.select({
+  ios: 'Menlo',
+  android: 'monospace',
+  default: 'monospace',
+});
+
+const messageMarkdownIt = MarkdownIt({ typographer: true, linkify: true });
+const defaultValidateLink = messageMarkdownIt.validateLink.bind(messageMarkdownIt);
+messageMarkdownIt.validateLink = (url: string) =>
+  /^file:\/\//i.test(url.trim()) || defaultValidateLink(url);
 
 function formatTime(ts: number): string {
   const d = new Date(ts);
@@ -112,9 +125,14 @@ function MessageThumbImage({
 function MessageContent({
   content,
   textColor,
+  mutedColor,
   codeBg,
+  codeBorderColor,
   tokenPillBg,
   tokenPillFg,
+  filePillBg,
+  filePillFg,
+  linkColor,
   onOpenChannel,
   onOpenAgentProfile,
   onLongPress,
@@ -122,9 +140,14 @@ function MessageContent({
 }: {
   content: string;
   textColor: string;
+  mutedColor: string;
   codeBg: string;
+  codeBorderColor: string;
   tokenPillBg: string;
   tokenPillFg: string;
+  filePillBg: string;
+  filePillFg: string;
+  linkColor: string;
   onOpenChannel?: (channelId: string) => void;
   onOpenAgentProfile?: (agentId: string) => void;
   onLongPress?: () => void;
@@ -132,6 +155,7 @@ function MessageContent({
 }) {
   const { participants, channels } = useBubai();
   const toast = useToast();
+  const copyFeedback = useCopyFeedback();
   const processed = useMemo(
     () => preprocessInlineTokens(content, { participants, channels }),
     [content, participants, channels],
@@ -139,6 +163,109 @@ function MessageContent({
 
   const rules = useMemo<RenderRules>(
     () => ({
+      fence: (node) => {
+        const raw = typeof node.content === 'string' ? node.content.replace(/\n$/, '') : '';
+        const lang = String((node as { sourceInfo?: string }).sourceInfo ?? '').trim().split(/\s+/)[0] || '';
+        return (
+          <View
+            key={node.key}
+            style={[
+              styles.codeBlockContainer,
+              { backgroundColor: codeBg, borderColor: codeBorderColor },
+            ]}
+          >
+            <View style={[styles.codeBlockHeader, { borderBottomColor: codeBorderColor }]}>
+              <Text style={[styles.codeBlockLang, { color: mutedColor }]}>
+                {lang || 'code'}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="复制代码块"
+                hitSlop={8}
+                onPress={() => copyFeedback(raw, '已复制代码')}
+                style={styles.codeBlockCopyBtn}
+              >
+                <Ionicons name="copy-outline" size={13} color={mutedColor} />
+                <Text style={[styles.codeBlockCopyLabel, { color: mutedColor }]}>复制</Text>
+              </Pressable>
+            </View>
+            <GestureScrollView
+              horizontal
+              nestedScrollEnabled
+              showsHorizontalScrollIndicator={false}
+              disallowInterruption
+              onTouchStart={() => onTableTouchChange?.(true)}
+              onTouchEnd={() => onTableTouchChange?.(false)}
+              onTouchCancel={() => onTableTouchChange?.(false)}
+              onScrollBeginDrag={() => onTableTouchChange?.(true)}
+              onScrollEndDrag={() => onTableTouchChange?.(false)}
+              onMomentumScrollEnd={() => onTableTouchChange?.(false)}
+              contentContainerStyle={styles.codeBlockScrollContent}
+            >
+              <Text selectable style={[styles.codeBlockText, { color: textColor }]}>
+                {raw}
+              </Text>
+            </GestureScrollView>
+          </View>
+        );
+      },
+      code_block: (node) => {
+        const raw = typeof node.content === 'string' ? node.content.replace(/\n$/, '') : '';
+        return (
+          <View
+            key={node.key}
+            style={[
+              styles.codeBlockContainer,
+              { backgroundColor: codeBg, borderColor: codeBorderColor },
+            ]}
+          >
+            <GestureScrollView
+              horizontal
+              nestedScrollEnabled
+              showsHorizontalScrollIndicator={false}
+              disallowInterruption
+              onTouchStart={() => onTableTouchChange?.(true)}
+              onTouchEnd={() => onTableTouchChange?.(false)}
+              onTouchCancel={() => onTableTouchChange?.(false)}
+              onScrollBeginDrag={() => onTableTouchChange?.(true)}
+              onScrollEndDrag={() => onTableTouchChange?.(false)}
+              onMomentumScrollEnd={() => onTableTouchChange?.(false)}
+              contentContainerStyle={styles.codeBlockScrollContent}
+            >
+              <Text selectable style={[styles.codeBlockText, { color: textColor }]}>
+                {raw}
+              </Text>
+            </GestureScrollView>
+          </View>
+        );
+      },
+      list_item: (node, children, parent, mdStyles, inheritedStyles = {}) => {
+        const isOrdered = parent.some((el) => el.type === 'ordered_list');
+        if (isOrdered) {
+          const orderedList = parent.find((el) => el.type === 'ordered_list');
+          const start = Number(orderedList?.attributes?.start) || 1;
+          const num = start + (node.index ?? 0);
+          return (
+            <View key={node.key} style={mdStyles._VIEW_SAFE_list_item}>
+              <Text style={[inheritedStyles, mdStyles.ordered_list_icon, { color: mutedColor }]}>
+                {num}.
+              </Text>
+              <View style={mdStyles._VIEW_SAFE_ordered_list_content}>{children}</View>
+            </View>
+          );
+        }
+        return (
+          <View key={node.key} style={mdStyles._VIEW_SAFE_list_item}>
+            <Text
+              accessible={false}
+              style={[inheritedStyles, mdStyles.bullet_list_icon, { color: mutedColor }]}
+            >
+              •
+            </Text>
+            <View style={mdStyles._VIEW_SAFE_bullet_list_content}>{children}</View>
+          </View>
+        );
+      },
       table: (node, children, _parent, mdStyles) => (
         <GestureScrollView
           key={node.key}
@@ -208,6 +335,25 @@ function MessageContent({
             </Text>
           );
         }
+        if (/^file:\/\//i.test(href)) {
+          const parsed = parseFileLink(href);
+          return (
+            <Text
+              key={node.key}
+              accessibilityRole="link"
+              accessibilityHint="点击复制文件路径"
+              onLongPress={onLongPress}
+              onPress={() => copyFeedback(parsed.copyPath, `已复制路径：${parsed.basename}`)}
+              style={[
+                styles.fileLinkPill,
+                { backgroundColor: filePillBg, color: filePillFg },
+              ]}
+            >
+              {' '}
+              {children}{' '}
+            </Text>
+          );
+        }
         return (
           <Text
             key={node.key}
@@ -224,42 +370,114 @@ function MessageContent({
         );
       },
     }),
-    [onLongPress, onOpenAgentProfile, onOpenChannel, onTableTouchChange, tokenPillBg, tokenPillFg],
+    [
+      codeBg,
+      codeBorderColor,
+      copyFeedback,
+      filePillBg,
+      filePillFg,
+      mutedColor,
+      onLongPress,
+      onOpenAgentProfile,
+      onOpenChannel,
+      onTableTouchChange,
+      textColor,
+      tokenPillBg,
+      tokenPillFg,
+    ],
+  );
+
+  const mdStyle = useMemo(
+    () => ({
+      body: {
+        ...buzzTypography.message,
+        fontSize: 15.5,
+        lineHeight: 23,
+        color: textColor,
+        gap: 8,
+      },
+      paragraph: { marginTop: 0, marginBottom: 0 },
+      heading1: { fontSize: 19, lineHeight: 25, fontWeight: '700' as const, letterSpacing: -0.3, marginTop: 4, marginBottom: 0 },
+      heading2: { fontSize: 17.5, lineHeight: 24, fontWeight: '700' as const, letterSpacing: -0.2, marginTop: 4, marginBottom: 0 },
+      heading3: { fontSize: 16, lineHeight: 22, fontWeight: '600' as const, letterSpacing: -0.1, marginTop: 2, marginBottom: 0 },
+      heading4: { ...buzzTypography.author, marginTop: 2, marginBottom: 0 },
+      heading5: { ...buzzTypography.author, marginTop: 2, marginBottom: 0 },
+      heading6: { ...buzzTypography.author, marginTop: 2, marginBottom: 0 },
+      strong: { fontWeight: '600' as const },
+      code_inline: {
+        color: textColor,
+        backgroundColor: codeBg,
+        borderRadius: 5,
+        borderWidth: 0,
+        padding: 0,
+        fontFamily: MONO_FONT,
+        fontSize: 13.5,
+        lineHeight: 20,
+      },
+      fence: {
+        color: textColor,
+        backgroundColor: codeBg,
+        padding: 10,
+        borderRadius: buzzRadii.sm,
+        borderWidth: 0,
+        fontFamily: MONO_FONT,
+        fontSize: 13,
+        lineHeight: 19,
+      },
+      code_block: {
+        color: textColor,
+        backgroundColor: codeBg,
+        padding: 10,
+        borderRadius: buzzRadii.sm,
+        borderWidth: 0,
+        fontFamily: MONO_FONT,
+        fontSize: 13,
+        lineHeight: 19,
+      },
+      blockquote: {
+        backgroundColor: codeBg,
+        borderLeftColor: mutedColor,
+        borderLeftWidth: 3,
+        borderRadius: 6,
+        marginLeft: 0,
+        paddingLeft: 12,
+        paddingRight: 10,
+        paddingVertical: 8,
+        gap: 6,
+      },
+      bullet_list: { marginVertical: 0, gap: 4 },
+      ordered_list: { marginVertical: 0, gap: 4 },
+      list_item: { marginVertical: 0 },
+      bullet_list_icon: { marginLeft: 2, marginRight: 8, fontSize: 15, lineHeight: 23, fontWeight: '700' as const },
+      ordered_list_icon: { marginLeft: 2, marginRight: 7, fontSize: 14, lineHeight: 23, fontWeight: '600' as const, fontVariant: ['tabular-nums'] as ('tabular-nums')[] },
+      link: { color: linkColor, textDecorationLine: 'underline' as const },
+      hr: { backgroundColor: codeBorderColor, height: StyleSheet.hairlineWidth, marginVertical: 4 },
+      table: {
+        alignSelf: 'flex-start' as const,
+        borderColor: codeBorderColor,
+        borderRadius: buzzRadii.xs,
+        borderWidth: StyleSheet.hairlineWidth,
+        overflow: 'hidden' as const,
+      },
+      thead: {
+        backgroundColor: codeBg,
+      },
+      tr: {
+        flexDirection: 'row' as const,
+        borderColor: codeBorderColor,
+        borderBottomWidth: StyleSheet.hairlineWidth,
+      },
+      th: { flex: 0, width: 112, paddingHorizontal: 10, paddingVertical: 6 },
+      td: { flex: 0, width: 112, paddingHorizontal: 10, paddingVertical: 6 },
+    }),
+    [codeBg, codeBorderColor, linkColor, mutedColor, textColor],
   );
 
   return (
     <Markdown
+      markdownit={messageMarkdownIt}
       rules={rules}
-      style={{
-        body: { ...buzzTypography.message, color: textColor },
-        paragraph: { marginTop: 0, marginBottom: 0 },
-        heading1: { fontSize: 20, lineHeight: 25, fontWeight: '600' },
-        heading2: { fontSize: 18, lineHeight: 24, fontWeight: '600' },
-        heading3: { fontSize: 17, lineHeight: 23, fontWeight: '600' },
-        heading4: buzzTypography.author,
-        heading5: buzzTypography.author,
-        heading6: buzzTypography.author,
-        code_inline: { color: textColor, backgroundColor: codeBg, borderRadius: buzzRadii.xs, borderWidth: 0 },
-        fence: { color: textColor, backgroundColor: codeBg, padding: 8, borderRadius: buzzRadii.xs, borderWidth: 0 },
-        blockquote: { backgroundColor: codeBg, borderLeftColor: textColor, borderLeftWidth: 2, paddingHorizontal: 8 },
-        bullet_list: { marginVertical: 3 },
-        ordered_list: { marginVertical: 3 },
-        link: { color: textColor, textDecorationLine: 'underline' },
-        hr: { backgroundColor: textColor, height: StyleSheet.hairlineWidth, opacity: 0.4 },
-        table: {
-          alignSelf: 'flex-start',
-          borderColor: textColor,
-          borderRadius: buzzRadii.xs,
-          borderWidth: StyleSheet.hairlineWidth,
-        },
-        tr: {
-          flexDirection: 'row',
-          borderColor: textColor,
-          borderBottomWidth: StyleSheet.hairlineWidth,
-        },
-        th: { flex: 0, width: 104, paddingHorizontal: 8, paddingVertical: 5 },
-        td: { flex: 0, width: 104, paddingHorizontal: 8, paddingVertical: 5 },
-      }}
+      style={mdStyle}
       onLinkPress={(url) => {
         if (/^https?:\/\//i.test(url)) {
           void Linking.openURL(url).catch((error) => toast(`打开失败：${error instanceof Error ? error.message : String(error)}`));
@@ -332,9 +550,36 @@ export function BuzzMessageBubble({
 
   const bubbleBg = isOwn ? accent.fill : colors.receivedBubble;
   const bubbleFg = isOwn ? accent.foreground : colors.onSurface;
-  const codeBg = isOwn ? 'rgba(0,0,0,0.16)' : colors.surfaceContainerHigh;
-  const tokenPillBg = isOwn ? 'rgba(255,255,255,0.22)' : `${colors.primary}22`;
-  const tokenPillFg = isOwn ? accent.foreground : colors.primary;
+  const isDarkOnLightOwn =
+    isOwn && (accent.foreground === '#000000' || accent.foreground === '#111113');
+  const bubbleMuted = isOwn
+    ? isDarkOnLightOwn
+      ? 'rgba(17, 17, 19, 0.58)'
+      : 'rgba(255, 255, 255, 0.68)'
+    : colors.onSurfaceVariant;
+  const codeBg = isOwn
+    ? isDarkOnLightOwn
+      ? 'rgba(17, 17, 19, 0.08)'
+      : 'rgba(255, 255, 255, 0.14)'
+    : colors.surfaceContainerHigh;
+  const codeBorderColor = isOwn
+    ? isDarkOnLightOwn
+      ? 'rgba(17, 17, 19, 0.12)'
+      : 'rgba(255, 255, 255, 0.18)'
+    : colors.outline;
+  const tokenPillBg = isOwn
+    ? isDarkOnLightOwn
+      ? 'rgba(17, 17, 19, 0.11)'
+      : 'rgba(255, 255, 255, 0.22)'
+    : colors.tertiaryContainer;
+  const tokenPillFg = isOwn ? accent.foreground : colors.onTertiaryContainer;
+  const filePillBg = isOwn
+    ? isDarkOnLightOwn
+      ? 'rgba(17, 17, 19, 0.09)'
+      : 'rgba(255, 255, 255, 0.18)'
+    : colors.surfaceContainerHighest;
+  const filePillFg = isOwn ? accent.foreground : colors.tertiary;
+  const linkColor = isOwn ? accent.foreground : colors.tertiary;
 
   const attachments = message.attachments ?? [];
   const imageAttachments = attachments.filter((a) => a.mimeType.startsWith('image/'));
@@ -437,41 +682,21 @@ export function BuzzMessageBubble({
           style={[
             styles.row,
             isOwn ? styles.rowOwn : styles.rowOther,
-            { marginTop: stackPrevious ? 2 : 10 },
+            { marginTop: stackPrevious ? 4 : 16 },
           ]}
         >
-          {/* Left Avatar Slot (received messages only, shown on last item of stack) */}
-          {!isOwn && !hideSender && (
-            <View style={styles.avatarSlot}>
-              {!stackNext ? (
-                <Pressable
-                  disabled={!isAgent || !onOpenAgentProfile}
-                  onPress={() => isAgent && onOpenAgentProfile?.(message.senderId)}
-                >
-                  <BuzzAvatar
-                    name={senderName}
-                    uri={sender?.avatarUrl}
-                    size={buzzMessageLayout.avatar}
-                    isAgent={isAgent}
-                    status={isAgent ? sender?.status : undefined}
-                  />
-                </Pressable>
-              ) : null}
-            </View>
-          )}
-
           <View
             style={[
               styles.column,
               {
-                maxWidth:
-                  width * buzzMessageLayout.widthFraction +
-                  (hideSender && !isOwn ? buzzMessageLayout.avatar + buzzMessageLayout.avatarGap : 0),
+                maxWidth: isOwn
+                  ? width * buzzMessageLayout.ownWidthFraction
+                  : width * buzzMessageLayout.widthFraction,
               },
               isOwn && styles.columnOwn,
             ]}
           >
-            {/* Byline */}
+            {/* Stacked Author Header (avatar + name + role + time on one compact line above content) */}
             {!stackPrevious && !isOwn && (
               <View style={styles.byline}>
                 {!hideSender && (
@@ -480,14 +705,24 @@ export function BuzzMessageBubble({
                     onPress={() => isAgent && onOpenAgentProfile?.(message.senderId)}
                     style={styles.authorRow}
                   >
-                    {isAgent && (
-                      <Ionicons name="hardware-chip-outline" size={12} color={colors.onSurfaceVariant} />
-                    )}
-                    <Text style={[buzzTypography.author, { color: colors.onSurfaceVariant }]}>
+                    <BuzzAvatar
+                      name={senderName}
+                      uri={sender?.avatarUrl}
+                      size={buzzMessageLayout.avatar}
+                      isAgent={isAgent}
+                      status={isAgent ? sender?.status : undefined}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.authorName, { color: colors.onSurface }]}
+                    >
                       {senderName}
                     </Text>
                     {isAgent && sender?.cliId && (
-                      <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
+                      <Text
+                        numberOfLines={1}
+                        style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}
+                      >
                         · {sender.cliId}
                       </Text>
                     )}
@@ -495,7 +730,7 @@ export function BuzzMessageBubble({
                 )}
                 <Text
                   accessibilityLabel={hideSender ? `${senderName}，${formatTime(message.createdAt)}` : undefined}
-                  style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}
+                  style={[styles.bylineTime, { color: colors.onSurfaceVariant }]}
                 >
                   {formatTime(message.createdAt)}
                 </Text>
@@ -525,7 +760,9 @@ export function BuzzMessageBubble({
                     styles.bubble,
                     {
                       backgroundColor: bubbleBg,
-                      borderRadius: buzzRadii.card,
+                      borderRadius: isOwn ? buzzRadii.card : 16,
+                      borderTopLeftRadius: !isOwn && !stackPrevious ? 6 : isOwn ? buzzRadii.card : 16,
+                      borderBottomRightRadius: isOwn && !stackNext ? 6 : isOwn ? buzzRadii.card : 16,
                       borderWidth: isOwn ? 0 : StyleSheet.hairlineWidth,
                       borderColor: isOwn ? 'transparent' : colors.outlineVariant,
                       opacity: pressed ? 0.88 : 1,
@@ -559,7 +796,7 @@ export function BuzzMessageBubble({
                         style={[
                           styles.terminalChip,
                           {
-                            backgroundColor: isOwn ? 'rgba(0,0,0,0.16)' : colors.surfaceContainerHigh,
+                            backgroundColor: codeBg,
                           },
                         ]}
                       >
@@ -622,9 +859,14 @@ export function BuzzMessageBubble({
                         <MessageContent
                           content={seg.text}
                           textColor={bubbleFg}
+                          mutedColor={bubbleMuted}
                           codeBg={codeBg}
+                          codeBorderColor={codeBorderColor}
                           tokenPillBg={tokenPillBg}
                           tokenPillFg={tokenPillFg}
+                          filePillBg={filePillBg}
+                          filePillFg={filePillFg}
+                          linkColor={linkColor}
                           onOpenChannel={onOpenChannel}
                           onOpenAgentProfile={onOpenAgentProfile}
                           onLongPress={showActions}
@@ -648,9 +890,7 @@ export function BuzzMessageBubble({
                             style={[
                               styles.terminalChip,
                               {
-                                backgroundColor: isOwn
-                                  ? 'rgba(0,0,0,0.16)'
-                                  : colors.surfaceContainerHigh,
+                                backgroundColor: codeBg,
                               },
                             ]}
                           >
@@ -683,9 +923,7 @@ export function BuzzMessageBubble({
                               style={[
                                 styles.terminalChip,
                                 {
-                                  backgroundColor: isOwn
-                                    ? 'rgba(0,0,0,0.16)'
-                                    : colors.surfaceContainerHigh,
+                                  backgroundColor: codeBg,
                                 },
                               ]}
                             >
@@ -930,9 +1168,9 @@ export function BuzzMessageBubble({
 
 const styles = StyleSheet.create({
   wrapper: {
-    paddingHorizontal: buzzGrid.xs,
+    paddingHorizontal: 14,
   },
-  dayDivider: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 20 },
+  dayDivider: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 18 },
   rule: { flex: 1, height: StyleSheet.hairlineWidth },
   unreadDivider: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 12 },
   unreadRule: { flex: 1, height: 1, opacity: 0.65 },
@@ -956,7 +1194,6 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: buzzMessageLayout.avatarGap,
   },
   rowOwn: {
     justifyContent: 'flex-end',
@@ -964,13 +1201,9 @@ const styles = StyleSheet.create({
   rowOther: {
     justifyContent: 'flex-start',
   },
-  avatarSlot: {
-    width: buzzMessageLayout.avatar,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-  },
   column: {
-    gap: 4,
+    gap: 5,
+    flexShrink: 1,
   },
   columnOwn: {
     alignItems: 'flex-end',
@@ -978,27 +1211,87 @@ const styles = StyleSheet.create({
   byline: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingLeft: 4,
+    gap: 8,
+    paddingLeft: 2,
+    marginBottom: 1,
   },
   authorRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: buzzMessageLayout.avatarGap,
+    flexShrink: 1,
+  },
+  authorName: {
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontWeight: '600',
+    letterSpacing: -0.1,
+    flexShrink: 1,
+  },
+  bylineTime: {
+    ...buzzTypography.micro,
+    opacity: 0.72,
   },
   pinnedRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingLeft: 4,
+    paddingLeft: 2,
   },
   bubble: {
     paddingHorizontal: buzzMessageLayout.insetX,
     paddingVertical: buzzMessageLayout.insetY,
-    gap: 6,
+    gap: 8,
+  },
+  codeBlockContainer: {
+    borderRadius: buzzRadii.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+    alignSelf: 'stretch',
+  },
+  codeBlockHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  codeBlockLang: {
+    fontFamily: MONO_FONT,
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+    textTransform: 'lowercase',
+  },
+  codeBlockCopyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  codeBlockCopyLabel: {
+    fontSize: 11.5,
+    lineHeight: 14,
+    fontWeight: '500',
+  },
+  codeBlockScrollContent: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  codeBlockText: {
+    fontFamily: MONO_FONT,
+    fontSize: 12.5,
+    lineHeight: 19,
+  },
+  fileLinkPill: {
+    fontFamily: MONO_FONT,
+    fontSize: 13,
+    fontWeight: '500',
+    borderRadius: 5,
+    overflow: 'hidden',
   },
   tableScroll: {
-    marginVertical: 4,
+    marginVertical: 2,
     maxWidth: '100%',
   },
   tableScrollContent: {
@@ -1016,8 +1309,8 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     paddingHorizontal: 9,
     paddingVertical: 5,
-    marginLeft: 10,
-    marginTop: 4,
+    borderRadius: buzzRadii.xs,
+    marginTop: 2,
   },
   ownTime: {
     ...buzzTypography.timestamp,

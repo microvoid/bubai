@@ -152,3 +152,38 @@ export function isMessageEdited(
 ): boolean {
   return Boolean(message.updatedAt && message.updatedAt > message.createdAt + 1000);
 }
+
+export interface ParsedFileLink {
+  /** Clean local path (including optional #L... anchor) suitable for copying. */
+  copyPath: string;
+  /** Short filename (plus optional #L... anchor) for compact display or toast feedback. */
+  basename: string;
+}
+
+/**
+ * Extracts a human-readable path and short basename from a `file://` URL
+ * emitted by agent replies (e.g. `file:///Users/me/repo/App.tsx#L10-L20`).
+ */
+export function parseFileLink(href: string): ParsedFileLink {
+  const withoutScheme = href.replace(/^file:\/\//i, '');
+  const hashIdx = withoutScheme.indexOf('#');
+  const rawPath = hashIdx >= 0 ? withoutScheme.slice(0, hashIdx) : withoutScheme;
+  const anchor = hashIdx >= 0 ? withoutScheme.slice(hashIdx) : '';
+
+  let decodedPath = rawPath;
+  try {
+    decodedPath = decodeURIComponent(rawPath);
+  } catch {
+    decodedPath = rawPath;
+  }
+
+  const trimmed = decodedPath.replace(/\/+$/, '');
+  const lastSlash = trimmed.lastIndexOf('/');
+  const filePart = lastSlash >= 0 ? trimmed.slice(lastSlash + 1) : trimmed;
+  const basename = (filePart || decodedPath || href) + anchor;
+
+  return {
+    copyPath: (decodedPath || href) + anchor,
+    basename,
+  };
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
   isMessageEdited,
+  parseFileLink,
   preprocessInlineTokens,
   splitMessageSegments,
 } from '../../apps/mobile/src/services/messageContent';
@@ -71,6 +72,30 @@ describe('Buzz mobile message content rendering', () => {
     expect(isMessageEdited({ createdAt: 1000 })).toBe(false);
     expect(isMessageEdited({ createdAt: 1000, updatedAt: 1500 })).toBe(false);
     expect(isMessageEdited({ createdAt: 1000, updatedAt: 2500 })).toBe(true);
+  });
+
+  it('parses file:// links into clean copyable paths and short basenames with line anchors', () => {
+    expect(
+      parseFileLink('file:///Users/bytedance/Projects/github/bubai/apps/mobile/src/App.tsx#L10-L24'),
+    ).toEqual({
+      copyPath: '/Users/bytedance/Projects/github/bubai/apps/mobile/src/App.tsx#L10-L24',
+      basename: 'App.tsx#L10-L24',
+    });
+    expect(parseFileLink('file:///tmp/my%20notes/spec.md')).toEqual({
+      copyPath: '/tmp/my notes/spec.md',
+      basename: 'spec.md',
+    });
+  });
+
+  it('preserves file:// Markdown links without turning #L anchors into channel pills', () => {
+    const ctx = {
+      participants: [{ id: 'u1', name: 'Alice', role: 'human' as const }],
+      channels: [{ id: 'ch-l', name: 'L21', kind: 'channel' as const }],
+    };
+    const input = 'See [message_content.dart](file:///Users/me/message_content.dart#L21) and #L21';
+    const output = preprocessInlineTokens(input, ctx);
+    expect(output).toContain('[message_content.dart](file:///Users/me/message_content.dart#L21)');
+    expect(output).toContain('[#L21](bubai-channel://ch-l)');
   });
 });
 

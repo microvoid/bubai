@@ -33,6 +33,43 @@ const kinds = {
 } as const;
 const senders = { all: '任何人', human: '人员', agent: '智能体' } as const;
 
+function cleanActivityExcerpt(raw?: string | null): string {
+  if (!raw) return '';
+  return raw
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, (_, alt: string) => (alt.trim() ? `[${alt.trim()}]` : '[图片]'))
+    .replace(/\[([^\]]+)\]\((?:https?|file|mailto|bubai-[a-z-]+):[^)]+\)/gi, '$1')
+    .replace(/```[^\n]*\n?/g, '')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/(\*\*|__|~~)(.*?)\1/g, '$2')
+    .replace(/(^|\s)\*([^*\n]+)\*(?=\s|$)/g, '$1$2')
+    .replace(/(^|\n)\s*#{1,6}\s+/g, '$1')
+    .replace(/(^|\n)\s*>\s?/g, '$1')
+    .replace(/(^|\n)\s*[-*+]\s+/g, '$1')
+    .replace(/\s*\n+\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function formatActivityTime(createdAt: string | number): string {
+  const date = new Date(createdAt);
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameDay) {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    date.getFullYear() === yesterday.getFullYear() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getDate() === yesterday.getDate();
+  if (isYesterday) return '昨天';
+  return `${date.getMonth() + 1}/${date.getDate()}`;
+}
+
 export default function ActivityScreen() {
   const router = useRouter();
   const { colors, mode } = useBuzzTheme();
@@ -93,7 +130,9 @@ export default function ActivityScreen() {
     }
   };
 
-  const items = (activity.data?.items ?? []).filter(
+  const allItems = activity.data?.items ?? [];
+  const totalUnreadCount = allItems.reduce((sum, item) => sum + (item.unreadCount > 0 ? 1 : 0), 0);
+  const items = allItems.filter(
     (item) =>
       (filter === 'all' || item.kind === filter) &&
       (sender === 'all' || item.message.senderRole === sender) &&
@@ -107,7 +146,7 @@ export default function ActivityScreen() {
     <SafeAreaView style={[styles.root, { backgroundColor: colors.surface }]}>
       <Stack.Screen options={{ headerShown: false }} />
       <View
-        style={[styles.topBar, { justifyContent: 'flex-start', gap: 10, minHeight: 52, paddingBottom: 0 }]}
+        style={[styles.topBar, { justifyContent: 'flex-start', gap: 12, minHeight: 54, paddingBottom: 2 }]}
       >
         <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerHigh}>
           <Pressable
@@ -123,13 +162,20 @@ export default function ActivityScreen() {
             <Ionicons name="close" size={22} color={colors.onSurface} />
           </Pressable>
         </NavigationGlass>
-        <Text accessibilityRole="header" style={{ color: colors.onSurface, fontSize: 22, fontWeight: '600' }}>
+        <Text accessibilityRole="header" style={[buzzTypography.title, { color: colors.onSurface, flex: 1 }]}>
           动态
         </Text>
       </View>
       <View style={styles.filters}>
         {(['kind', 'sender', 'unread'] as const).map((key) => {
-          const value = key === 'kind' ? kinds[filter] : key === 'sender' ? senders[sender] : '未读';
+          const value =
+            key === 'kind'
+              ? kinds[filter]
+              : key === 'sender'
+                ? senders[sender]
+                : totalUnreadCount > 0
+                  ? `未读 ${totalUnreadCount}`
+                  : '未读';
           const active = key === 'kind' ? filter !== 'all' : key === 'sender' ? sender !== 'all' : unread;
           return (
             <NavigationGlass
@@ -162,14 +208,20 @@ export default function ActivityScreen() {
                   },
                 ]}
               >
-                <Text style={[buzzTypography.filter, { color: active ? colors.onPrimary : colors.onSurface }]}>
+                <Text
+                  style={[
+                    buzzTypography.filter,
+                    styles.tabularText,
+                    { color: active ? colors.onPrimary : colors.onSurface },
+                  ]}
+                >
                   {value}
                 </Text>
                 {key !== 'unread' && (
                   <Ionicons
                     name="chevron-down"
                     size={12}
-                    color={active ? colors.onPrimary : colors.onSurface}
+                    color={active ? colors.onPrimary : colors.onSurfaceVariant}
                   />
                 )}
               </Pressable>
@@ -219,67 +271,123 @@ export default function ActivityScreen() {
         {filter !== 'reminders' && filter !== 'drafts' && activity.error && (
           <Text style={{ color: colors.error }}>{activity.error.message}</Text>
         )}
-        {items.map((item) => {
+        {items.map((item, idx) => {
           const person = participants.find(
             (p) => p.id === item.message.senderId && p.role === item.message.senderRole,
           );
+          const isUnread = item.unreadCount > 0;
+          const prevUnread = idx > 0 ? items[idx - 1].unreadCount > 0 : false;
+          const isMention = item.kind === 'mention';
+          const excerpt = cleanActivityExcerpt(item.excerpt);
           return (
-            <Pressable
-              key={item.id}
-              testID={'activity-row-' + item.messageId}
-              onLongPress={() => { setSelectedId(item.id); selectReminder(item, false); }}
-              accessibilityRole="button"
-              style={styles.activityRow}
-              onPress={() =>
-                router.push(
-                  item.threadId
-                    ? {
-                        pathname: '/thread/[channelId]/[rootId]',
-                        params: {
-                          channelId: item.channelId,
-                          rootId: item.threadId,
-                          messageId: item.messageId,
+            <React.Fragment key={item.id}>
+              {idx > 0 && !isUnread && !prevUnread && (
+                <View style={[styles.rowDivider, { backgroundColor: colors.outlineVariant }]} />
+              )}
+              <Pressable
+                testID={'activity-row-' + item.messageId}
+                onLongPress={() => { setSelectedId(item.id); selectReminder(item, false); }}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.activityRow,
+                  isUnread && [
+                    styles.unreadRow,
+                    {
+                      backgroundColor: pressed ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+                      borderColor: colors.outlineVariant,
+                    },
+                  ],
+                  !isUnread && pressed && { backgroundColor: colors.surfaceContainerLow },
+                ]}
+                onPress={() =>
+                  router.push(
+                    item.threadId
+                      ? {
+                          pathname: '/thread/[channelId]/[rootId]',
+                          params: {
+                            channelId: item.channelId,
+                            rootId: item.threadId,
+                            messageId: item.messageId,
+                          },
+                        }
+                      : {
+                          pathname: '/channel/[id]',
+                          params: { id: item.channelId, messageId: item.messageId },
                         },
-                      }
-                    : {
-                        pathname: '/channel/[id]',
-                        params: { id: item.channelId, messageId: item.messageId },
-                      },
-                )
-              }
-            >
-              <BuzzAvatar
-                name={item.senderName}
-                uri={person?.avatarUrl}
-                isAgent={item.message.senderRole === 'agent'}
-                size={40}
-              />
-              <View style={{ flex: 1, gap: 2 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                  <Text
-                    numberOfLines={1}
-                    style={{ color: colors.onSurface, fontWeight: '600', flexShrink: 1 }}
-                  >
-                    {item.senderName}
-                  </Text>
-                  <Text style={{ color: colors.onSurfaceVariant, fontSize: 12 }}>
-                    {new Date(item.createdAt).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </Text>
+                  )
+                }
+              >
+                <BuzzAvatar
+                  name={item.senderName}
+                  uri={person?.avatarUrl}
+                  isAgent={item.message.senderRole === 'agent'}
+                  size={40}
+                  backgroundColor={isUnread ? colors.surfaceContainerLow : colors.surfaceContainer}
+                />
+                <View style={styles.rowBody}>
+                  <View style={styles.rowHeader}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.senderName,
+                        {
+                          color: colors.onSurface,
+                          fontWeight: isUnread ? '600' : '500',
+                        },
+                      ]}
+                    >
+                      {item.senderName}
+                    </Text>
+                    <View style={styles.timeGroup}>
+                      <Text
+                        style={[
+                          buzzTypography.timestamp,
+                          {
+                            color: isUnread ? colors.onSurface : colors.onSurfaceVariant,
+                            fontWeight: isUnread ? '500' : '400',
+                          },
+                        ]}
+                      >
+                        {formatActivityTime(item.createdAt)}
+                      </Text>
+                      {isUnread && <View style={[styles.dot, { backgroundColor: colors.primary }]} />}
+                    </View>
+                  </View>
+                  <View style={styles.metaRow}>
+                    {isMention ? (
+                      <View style={[styles.mentionTag, { backgroundColor: colors.primaryContainer }]}>
+                        <Text style={[buzzTypography.micro, { color: colors.onPrimaryContainer }]}>
+                          @ 提到你
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
+                        {item.kind === 'dm' ? '私聊' : '话题回复'}
+                      </Text>
+                    )}
+                    {item.kind !== 'dm' && (
+                      <Text
+                        numberOfLines={1}
+                        style={[buzzTypography.caption, styles.channelMeta, { color: colors.onSurfaceVariant }]}
+                      >
+                        · #{item.channelName}
+                      </Text>
+                    )}
+                  </View>
+                  {!!excerpt && (
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.excerpt,
+                        { color: isUnread ? colors.onSurface : colors.onSurfaceVariant },
+                      ]}
+                    >
+                      {excerpt}
+                    </Text>
+                  )}
                 </View>
-                <Text numberOfLines={1} style={{ color: colors.onSurfaceVariant, fontSize: 12 }}>
-                  {item.kind === 'dm'
-                    ? '私聊'
-                    : (item.kind === 'thread' ? '话题回复' : '提到你') + ' · #' + item.channelName}
-                </Text>
-                <Text numberOfLines={2} style={{ color: colors.onSurface, fontSize: 15 }}>
-                  {item.excerpt}
-                </Text>
-              </View>
-              {item.unreadCount > 0 && <View style={[styles.dot, { backgroundColor: colors.primary }]} />}
-            </Pressable>
+              </Pressable>
+            </React.Fragment>
           );
         })}
         {filter !== 'reminders' && filter !== 'drafts' &&
@@ -288,9 +396,17 @@ export default function ActivityScreen() {
           !items.length &&
           !showAsks &&
           !showSessions && (
-            <Text style={{ color: colors.onSurfaceVariant, textAlign: 'center', paddingVertical: 48 }}>
-              暂无动态
-            </Text>
+            <View style={styles.emptyState}>
+              <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceContainerLow }]}>
+                <Ionicons name="notifications-off-outline" size={24} color={colors.onSurfaceVariant} />
+              </View>
+              <Text style={[buzzTypography.body, { color: colors.onSurface, fontWeight: '500' }]}>
+                暂无动态
+              </Text>
+              <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
+                {unread ? '所有消息都已读完' : '新的提及、话题回复与提醒会出现在这里'}
+              </Text>
+            </View>
           )}
         {showAsks && (
           <BuzzSectionGroup title={`待审批（${asks.length}）`}>
@@ -430,9 +546,10 @@ const styles = StyleSheet.create({
     paddingBottom: buzzGrid.twelve,
   },
   content: {
-    paddingHorizontal: buzzGrid.gutter,
+    paddingHorizontal: 14,
+    paddingTop: 2,
     paddingBottom: buzzGrid.md,
-    gap: 4,
+    gap: 6,
   },
   close: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   filters: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
@@ -444,9 +561,78 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
+  tabularText: { fontVariant: ['tabular-nums'] },
   menuRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 14, borderRadius: buzzRadii.md },
-  activityRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 10, paddingHorizontal: 10, borderRadius: buzzRadii.md },
-  dot: { width: 7, height: 7, borderRadius: 4, marginTop: 9 },
+  activityRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+  },
+  unreadRow: {
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 64,
+    marginRight: 12,
+  },
+  rowBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  rowHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  senderName: {
+    fontSize: 15,
+    lineHeight: 20,
+    flex: 1,
+  },
+  timeGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  mentionTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+  },
+  channelMeta: {
+    flexShrink: 1,
+  },
+  excerpt: {
+    fontSize: 14.5,
+    lineHeight: 20.5,
+  },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 56,
+    gap: 8,
+  },
+  emptyIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
   emptyRow: {
     flexDirection: 'row',
     alignItems: 'center',

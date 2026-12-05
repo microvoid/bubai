@@ -7,9 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing production deploy tag (deploy-v*) on main'
-        required: true
+        description: 'Optional deploy-v* tag on main (leave empty to deploy main HEAD)'
+        required: false
+        default: ''
         type: string
+      deploy:
+        description: 'Deploy built image to GCE bubai-app after pushing to GHCR'
+        required: false
+        default: true
+        type: boolean
 
 permissions: {}
 
@@ -17,52 +23,180 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: microvoid/bubai
+
 jobs:
-  deploy:
+  build:
     if: github.repository == 'microvoid/bubai' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ steps.vars.outputs.image_tag }}
+      image_ref: ${{ steps.vars.outputs.image_ref }}
+      release_tag: ${{ steps.vars.outputs.release_tag }}
+    steps:
+      - name: Resolve checkout ref
+        id: ref
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "checkout_ref=refs/tags/${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "release_tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            echo "checkout_ref=refs/tags/${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+            echo "release_tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "checkout_ref=refs/heads/main" >> "$GITHUB_OUTPUT"
+            echo "release_tag=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ steps.ref.outputs.checkout_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate release tag and compute image tags
+        id: vars
+        env:
+          RELEASE_TAG: ${{ steps.ref.outputs.release_tag }}
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            if [[ "$RELEASE_TAG" != deploy-v* ]]; then
+              echo "Error: expected a deploy-v* tag, got $RELEASE_TAG."
+              exit 1
+            fi
+            git merge-base --is-ancestor HEAD origin/main || {
+              echo "Error: tag $RELEASE_TAG must point to a commit on origin/main."
+              exit 1
+            }
+          fi
+
+          SHORT_SHA=$(git rev-parse --short=12 HEAD)
+          IMAGE_TAG="sha-${SHORT_SHA}"
+          IMAGE_REF="${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+          {
+            echo "short_sha=${SHORT_SHA}"
+            echo "image_tag=${IMAGE_TAG}"
+            echo "image_ref=${IMAGE_REF}"
+            echo "release_tag=${RELEASE_TAG}"
+          } >> "$GITHUB_OUTPUT"
+
+          TAGS="${IMAGE_REF}"$'\n'"${REGISTRY}/${IMAGE_NAME}:latest"
+          if [ -n "$RELEASE_TAG" ]; then
+            TAGS="${TAGS}"$'\n'"${REGISTRY}/${IMAGE_NAME}:${RELEASE_TAG}"
+          fi
+          {
+            echo "tags<<EOF"
+            echo "${TAGS}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "Resolved build target: ${RELEASE_TAG:-main} -> ${SHORT_SHA}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.vars.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/microvoid/bubai
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build
+    if: github.repository == 'microvoid/bubai' && (github.event_name != 'workflow_dispatch' || inputs.deploy == true)
     runs-on: ubuntu-latest
     environment: production
     permissions:
       contents: read
-    env:
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      packages: read
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Validate deploy tag
-        run: |
-          if [[ "$RELEASE_TAG" != deploy-v* ]]; then
-            echo "Error: expected a deploy-v* tag, got $RELEASE_TAG."
-            exit 1
-          fi
-          # The full checkout already fetched origin/main and its history.
-          git merge-base --is-ancestor HEAD origin/main || {
-            echo "Error: tag $RELEASE_TAG must point to a commit on origin/main."
-            exit 1
-          }
-          TAG_SHA=$(git rev-parse HEAD)
-          MAIN_SHA=$(git rev-parse origin/main)
-          if [ "$TAG_SHA" != "$MAIN_SHA" ]; then
-            echo "::warning::Tag $RELEASE_TAG ($TAG_SHA) is behind origin/main ($MAIN_SHA). Coolify webhook deploys origin/main HEAD unless Commit SHA is pinned."
-          fi
-          echo "Validated $RELEASE_TAG -> $TAG_SHA"
-
-      - name: Trigger Coolify production deployment
+      - name: Configure SSH
         env:
-          COOLIFY_DEPLOY_WEBHOOK: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK }}
-          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          GCE_SSH_KEY: ${{ secrets.GCE_SSH_KEY }}
+          GCE_SSH_KNOWN_HOSTS: ${{ secrets.GCE_SSH_KNOWN_HOSTS }}
         run: |
-          if [ -z "${COOLIFY_DEPLOY_WEBHOOK:-}" ] || [ -z "${COOLIFY_TOKEN:-}" ]; then
-            echo "Error: configure GitHub Actions secrets COOLIFY_DEPLOY_WEBHOOK and COOLIFY_TOKEN (in repository or 'production' environment)."
+          if [ -z "${GCE_SSH_KEY:-}" ] || [ -z "${GCE_SSH_KNOWN_HOSTS:-}" ]; then
+            echo "Error: configure GCE_SSH_KEY and GCE_SSH_KNOWN_HOSTS in the production environment."
             exit 1
           fi
-          RESPONSE=$(
-            printf 'header = "Authorization: Bearer %s"\n' "$COOLIFY_TOKEN" |
-              curl --silent --show-error --fail-with-body \
-                --request POST --config - "$COOLIFY_DEPLOY_WEBHOOK"
-          )
-          echo "Coolify deploy triggered for $RELEASE_TAG: $RESPONSE"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$GCE_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$GCE_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Deploy image to GCE bubai-app
+        env:
+          GCE_HOST: ${{ secrets.GCE_HOST }}
+          GCE_USER: ${{ secrets.GCE_USER }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
+          IMAGE_REF: ${{ needs.build.outputs.image_ref }}
+        run: |
+          if [ -z "${GCE_HOST:-}" ] || [ -z "${GCE_USER:-}" ]; then
+            echo "Error: configure GCE_HOST and GCE_USER in the production environment."
+            exit 1
+          fi
+          printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes "${GCE_USER}@${GCE_HOST}" \
+            "docker login ghcr.io -u '${GHCR_USER}' --password-stdin"
+          trap 'ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes "${GCE_USER}@${GCE_HOST}" "docker logout ghcr.io >/dev/null 2>&1 || true"' EXIT
+          ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes "${GCE_USER}@${GCE_HOST}" \
+            "IMAGE_TAG='${IMAGE_TAG}' IMAGE_REF='${IMAGE_REF}' bash -s" <<'EOF'
+          set -euo pipefail
+          cd /opt/bubai
+
+          echo "Pulling ${IMAGE_REF}..."
+          docker pull "${IMAGE_REF}"
+
+          if [ ! -f /opt/bubai/.env ]; then
+            echo "Error: /opt/bubai/.env is missing. Create /opt/bubai/.env before deploying."
+            exit 1
+          fi
+
+          export IMAGE_TAG
+          docker compose up -d --remove-orphans
+
+          echo "Waiting for bubai container to become healthy..."
+          CONTAINER_ID=$(docker compose ps -q bubai)
+          for i in $(seq 1 30); do
+            STATUS=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$CONTAINER_ID" 2>/dev/null || echo "unknown")
+            echo "  attempt ${i}/30: ${STATUS}"
+            if [ "$STATUS" = "healthy" ]; then
+              echo "Deployment succeeded with ${IMAGE_REF}"
+              docker image prune -f >/dev/null 2>&1 || true
+              exit 0
+            fi
+            if [ "$STATUS" = "unhealthy" ] || [ "$STATUS" = "exited" ]; then
+              echo "Container failed health check (${STATUS}). Recent logs:"
+              docker compose logs --tail=80 bubai
+              exit 1
+            fi
+            sleep 2
+          done
+
+          echo "Timed out waiting for healthy status. Recent logs:"
+          docker compose logs --tail=80 bubai
+          exit 1
+          EOF

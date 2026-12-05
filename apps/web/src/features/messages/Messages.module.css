@@ -5039,6 +5039,10 @@ html[data-keyboard-navigation]
   order: 0;
 }
 
+.message[data-viewer-message] :is(.messagePayload, .messageBubble) {
+  margin-inline-start: 0;
+}
+
 .message[data-viewer-message] :is(.messageAttachments, .imageList:not(.imageGrid)) {
   align-items: flex-start;
 }

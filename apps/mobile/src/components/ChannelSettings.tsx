@@ -26,6 +26,7 @@ import { ChannelSchedulesSheet } from './ChannelSchedulesSheet';
 import { BuzzAvatar } from './BuzzAvatar';
 import { ConversationBack } from './ConversationHeader';
 import { NavigationGlass } from './NavigationGlass';
+import { stripMarkdownPreview } from '../services/messageContent';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 type Panel = 'edit' | 'dmAdd' | 'members' | 'add' | 'groups' | 'replies' | 'pins' | 'schedules' | 'person';
@@ -80,13 +81,17 @@ function Action({
       onPress={onPress}
       style={({ pressed }) => [
         tile ? styles.tile : styles.row,
-        tile && { backgroundColor: colors.surface },
-        { opacity: disabled ? 0.45 : pressed ? 0.65 : 1 },
+        tile && {
+          backgroundColor: pressed ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+          borderColor: colors.outlineVariant,
+        },
+        !tile && pressed && { backgroundColor: colors.surfaceContainerLow },
+        { opacity: disabled ? 0.45 : 1 },
       ]}
     >
-      {avatar ?? (icon && <Ionicons name={icon} size={tile ? 22 : 20} color={color} />)}
+      {avatar ?? (icon && <Ionicons name={icon} size={tile ? 16 : 19} color={color} />)}
       <Text
-        numberOfLines={2}
+        numberOfLines={tile ? 1 : 2}
         style={[tile ? buzzTypography.label : buzzTypography.body, !tile && styles.flex, { color }]}
       >
         {label}
@@ -104,7 +109,8 @@ function Card({ children, secondary }: { children: React.ReactNode; secondary?: 
       style={[
         styles.card,
         {
-          backgroundColor: secondary ? colors.surfaceContainerHigh : colors.surface,
+          backgroundColor: secondary ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+          borderColor: colors.outlineVariant,
         },
       ]}
     >
@@ -115,7 +121,7 @@ function Card({ children, secondary }: { children: React.ReactNode; secondary?: 
               style={[
                 styles.separator,
                 {
-                  backgroundColor: secondary ? colors.outlineVariant : colors.outline,
+                  backgroundColor: colors.outlineVariant,
                 },
               ]}
             />
@@ -330,7 +336,7 @@ export function ChannelSettings({
       style={[
         styles.full,
         {
-          backgroundColor: colors.surfaceContainerHigh,
+          backgroundColor: colors.surface,
           paddingTop: insets.top,
         },
       ]}
@@ -342,26 +348,32 @@ export function ChannelSettings({
         importantForAccessibility={panel ? 'no-hide-descendants' : 'auto'}
       >
         <View style={styles.top}>
-          <ConversationBack label="关闭频道详情" surface={colors.surface} onPress={close} />
+          <ConversationBack label="关闭频道详情" onPress={close} />
         </View>
         <ScrollView
-          contentContainerStyle={[styles.detailContent, { paddingBottom: insets.bottom + 24 }]}
+          contentContainerStyle={[styles.detailContent, { paddingBottom: insets.bottom + 28 }]}
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.identity}>
             {peer ? (
-              <BuzzAvatar name={title} uri={peer.avatarUrl} isAgent={peer.role === 'agent'} size={80} />
+              <BuzzAvatar name={title} uri={peer.avatarUrl} isAgent={peer.role === 'agent'} size={56} />
             ) : (
-              <View style={[styles.hash, { backgroundColor: colors.surface }]}>
-                 {groupDm ? <Ionicons name="people" size={38} color={colors.onSurface} /> : <Text style={[styles.hashText, { color: colors.onSurface }]}>#</Text>}
+              <View style={[styles.hash, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outlineVariant }]}>
+                 {groupDm ? (
+                   <Ionicons name="people" size={26} color={colors.onSurface} />
+                 ) : channel.visibility === 'private' ? (
+                   <Ionicons name="lock-closed-outline" size={24} color={colors.onSurface} />
+                 ) : (
+                   <Text style={[styles.hashText, { color: colors.onSurface }]}>#</Text>
+                 )}
               </View>
             )}
-            <Text style={[styles.title, { color: colors.onSurface }]}>{title}</Text>
-            {!!description && (
-              <Text style={[buzzTypography.bodySmall, styles.centerText, { color: colors.onSurfaceVariant }]}>
-                {description}
+            <View style={styles.identityBody}>
+              <Text numberOfLines={1} style={[styles.title, { color: colors.onSurface }]}>{title}</Text>
+              <Text numberOfLines={2} style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
+                {description || (regular || groupDm ? `${members.length} 位成员` : '私聊会话')}
               </Text>
-            )}
+            </View>
           </View>
           <View style={styles.tiles}>
             <Action
@@ -937,42 +949,51 @@ export function ChannelSettings({
 const styles = StyleSheet.create({
   full: { flex: 1 },
   flex: { flex: 1 },
-  top: { minHeight: 64, justifyContent: 'center', paddingHorizontal: 8 },
-  detailContent: { gap: 24, paddingHorizontal: 20, paddingTop: 28 },
+  top: { minHeight: 54, justifyContent: 'center', paddingHorizontal: 14 },
+  detailContent: { gap: 18, paddingHorizontal: 16, paddingTop: 6 },
   section: { gap: 8 },
-  identity: { alignItems: 'center', gap: 6 },
-  title: { fontWeight: '600', fontSize: 24, marginTop: 4 },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 2 },
+  identityBody: { flex: 1, minWidth: 0, gap: 3 },
+  title: { fontWeight: '700', fontSize: 21, lineHeight: 26 },
   centerText: { textAlign: 'center' },
   hash: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 56,
+    height: 56,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  hashText: { fontSize: 34, fontWeight: '600' },
+  hashText: { fontSize: 26, fontWeight: '700' },
   tiles: { flexDirection: 'row', gap: 8 },
   tile: {
     flex: 1,
-    borderRadius: 20,
-    minHeight: 82,
+    flexDirection: 'row',
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    minHeight: 40,
+    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
   },
-  card: { borderRadius: 20, overflow: 'hidden' },
+  card: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 56,
-    paddingHorizontal: 16,
+    minHeight: 52,
+    paddingHorizontal: 14,
     paddingVertical: 10,
-    gap: 16,
+    gap: 12,
   },
   separator: {
     height: StyleSheet.hairlineWidth,
-    marginLeft: 52,
-    marginRight: 16,
+    marginLeft: 46,
+    marginRight: 14,
   },
   memberMenu: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   pin: { padding: 16, gap: 4 },

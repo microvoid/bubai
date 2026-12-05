@@ -24,6 +24,7 @@ import { BuzzAvatar } from '@/components/BuzzAvatar';
 import { BuzzBadge, BuzzSectionGroup } from '@/components/BuzzComponents';
 import { BuzzPageModal } from '@/components/BuzzPageModal';
 import { NavigationGlass } from '@/components/NavigationGlass';
+import { stripMarkdownPreview } from '@/services/messageContent';
 import { useToast } from '@/components/CopyFeedback';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -320,42 +321,53 @@ export default function AgentDetailScreen() {
         >
           {/* Hero */}
           <View style={styles.hero}>
-            <BuzzAvatar
-              name={agent.name}
-              uri={agent.avatarUrl || undefined}
-              size={84}
-              isAgent
-              status={agent.status}
-            />
-            <Text style={[buzzTypography.title, { color: colors.onSurface }]}>{agent.name}</Text>
-            <View style={styles.badgeRow}>
-              <BuzzBadge
-                label={agent.status === 'online' ? '在线' : '离线'}
-                tone={agent.status === 'online' ? 'success' : 'neutral'}
+            <View style={styles.heroTop}>
+              <BuzzAvatar
+                name={agent.name}
+                uri={agent.avatarUrl || undefined}
+                size={56}
+                isAgent
+                status={agent.status}
+                backgroundColor={colors.surfaceContainerLow}
               />
-              <BuzzBadge label={agent.cliId} />
-              {agent.archived && <BuzzBadge label="已归档" tone="warning" />}
+              <View style={styles.heroInfo}>
+                <View style={styles.badgeRow}>
+                  <Text numberOfLines={1} style={[buzzTypography.title, { color: colors.onSurface, flexShrink: 1 }]}>
+                    {agent.name}
+                  </Text>
+                  {agent.archived && <BuzzBadge label="已归档" tone="warning" />}
+                </View>
+                <View style={styles.badgeRow}>
+                  <BuzzBadge
+                    label={agent.status === 'online' ? '在线' : '离线'}
+                    tone={agent.status === 'online' ? 'success' : 'neutral'}
+                  />
+                  <BuzzBadge label={agent.cliId} />
+                </View>
+              </View>
             </View>
             {!!agent.description && (
-              <Text
-                style={[
-                  buzzTypography.bodySmall,
-                  { color: colors.onSurfaceVariant, textAlign: 'center' },
-                ]}
-              >
+              <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
                 {agent.description}
               </Text>
             )}
 
-            {/* Primary Action Tiles */}
+            {/* Primary Action Pills */}
             <View style={styles.actionTiles}>
               <Pressable
                 onPress={() => void handleOpenDm()}
                 disabled={busyKey === 'dm'}
-                style={[styles.tile, { backgroundColor: accent.fill }]}
+                style={({ pressed }) => [
+                  styles.tile,
+                  {
+                    backgroundColor: colors.primary,
+                    borderColor: colors.primary,
+                    opacity: busyKey === 'dm' ? 0.65 : pressed ? 0.85 : 1,
+                  },
+                ]}
               >
-                <Ionicons name="chatbubble-outline" size={20} color={accent.foreground} />
-                <Text style={[buzzTypography.caption, { color: accent.foreground }]}>发消息</Text>
+                <Ionicons name="chatbubble-outline" size={15} color={colors.onPrimary} />
+                <Text style={[buzzTypography.label, { color: colors.onPrimary }]}>发消息</Text>
               </Pressable>
 
               <Pressable
@@ -366,35 +378,33 @@ export default function AgentDetailScreen() {
                     `/terminal/${encodeURIComponent(primarySession.sessionId)}?agentId=${encodeURIComponent(agent.id)}`,
                   )
                 }
-                style={[
+                style={({ pressed }) => [
                   styles.tile,
                   {
-                    backgroundColor: colors.surfaceContainerLow,
-                    borderColor: colors.outline,
-                    borderWidth: StyleSheet.hairlineWidth,
+                    backgroundColor: pressed ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+                    borderColor: colors.outlineVariant,
                     opacity: primarySession ? 1 : 0.45,
                   },
                 ]}
               >
-                <Ionicons name="terminal-outline" size={20} color={colors.onSurface} />
-                <Text style={[buzzTypography.caption, { color: colors.onSurface }]}>终端</Text>
+                <Ionicons name="terminal-outline" size={15} color={colors.onSurface} />
+                <Text style={[buzzTypography.label, { color: colors.onSurface }]}>终端</Text>
               </Pressable>
 
               <Pressable
                 disabled={!primarySession || busyKey !== null}
                 onPress={() => primarySession && void handleSessionOp(primarySession.sessionId, 'restart')}
-                style={[
+                style={({ pressed }) => [
                   styles.tile,
                   {
-                    backgroundColor: colors.surfaceContainerLow,
-                    borderColor: colors.outline,
-                    borderWidth: StyleSheet.hairlineWidth,
+                    backgroundColor: pressed ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+                    borderColor: colors.outlineVariant,
                     opacity: primarySession ? 1 : 0.45,
                   },
                 ]}
               >
-                <Ionicons name="refresh-outline" size={20} color={colors.onSurface} />
-                <Text style={[buzzTypography.caption, { color: colors.onSurface }]}>重启</Text>
+                <Ionicons name="refresh-outline" size={15} color={colors.onSurface} />
+                <Text style={[buzzTypography.label, { color: colors.onSurface }]}>重启</Text>
               </Pressable>
 
               <Pressable
@@ -406,30 +416,29 @@ export default function AgentDetailScreen() {
                     primaryState === 'closed' ? 'resume' : 'close',
                   )
                 }
-                style={[
+                style={({ pressed }) => [
                   styles.tile,
                   {
-                    backgroundColor: colors.surfaceContainerLow,
-                    borderColor: colors.outline,
-                    borderWidth: StyleSheet.hairlineWidth,
+                    backgroundColor: pressed ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+                    borderColor: colors.outlineVariant,
                     opacity: primarySession ? 1 : 0.45,
                   },
                 ]}
               >
                 <Ionicons
                   name={primaryState === 'closed' ? 'play-outline' : 'stop-outline'}
-                  size={20}
+                  size={15}
                   color={colors.onSurface}
                 />
-                <Text style={[buzzTypography.caption, { color: colors.onSurface }]}>
+                <Text style={[buzzTypography.label, { color: colors.onSurface }]}>
                   {primaryState === 'closed' ? '继续' : '停止'}
                 </Text>
               </Pressable>
             </View>
           </View>
 
-          {/* Segmented Tab Bar */}
-          <View style={[styles.tabBar, { backgroundColor: colors.surfaceContainerLow }]}>
+          {/* Horizontal Pill Tab Bar */}
+          <View style={styles.tabBar}>
             {(
               [
                 { id: 'info', label: '信息' },
@@ -445,15 +454,26 @@ export default function AgentDetailScreen() {
                     void Haptics.selectionAsync();
                     setTab(item.id);
                   }}
-                  style={[
+                  style={({ pressed }) => [
                     styles.tabBtn,
-                    selected && { backgroundColor: colors.surface },
+                    {
+                      backgroundColor: selected
+                        ? colors.primary
+                        : pressed
+                          ? colors.surfaceContainerLow
+                          : colors.surfaceContainerLowest,
+                      borderColor: selected ? colors.primary : colors.outlineVariant,
+                    },
                   ]}
                 >
                   <Text
                     style={[
-                      buzzTypography.label,
-                      { color: selected ? colors.onSurface : colors.onSurfaceVariant },
+                      buzzTypography.caption,
+                      {
+                        color: selected ? colors.onPrimary : colors.onSurface,
+                        fontWeight: selected ? '600' : '500',
+                        fontVariant: ['tabular-nums'],
+                      },
                     ]}
                   >
                     {item.label}
@@ -476,22 +496,27 @@ export default function AgentDetailScreen() {
                         styles.row,
                         idx > 0 && {
                           borderTopWidth: StyleSheet.hairlineWidth,
-                          borderTopColor: colors.outline,
+                          borderTopColor: colors.outlineVariant,
                         },
                       ]}
                     >
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
-                          #{msg.channelName}
-                        </Text>
+                      <View style={{ flex: 1, gap: 3 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant, fontWeight: '600' }]}>
+                            #{msg.channelName}
+                          </Text>
+                          <Text style={[buzzTypography.timestamp, { color: colors.onSurfaceVariant }]}>
+                            {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </Text>
+                        </View>
                         <Text
                           style={[buzzTypography.bodySmall, { color: colors.onSurface }]}
                           numberOfLines={2}
                         >
-                          {msg.content}
+                          {stripMarkdownPreview(msg.content)}
                         </Text>
                       </View>
-                      <Ionicons name="chevron-forward" size={16} color={colors.onSurfaceVariant} />
+                      <Ionicons name="chevron-forward" size={16} color={colors.onSurfaceVariant} style={{ opacity: 0.45 }} />
                     </TouchableOpacity>
                   ))}
                 </BuzzSectionGroup>
@@ -949,9 +974,18 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   hero: {
+    gap: 12,
+    paddingBottom: 4,
+  },
+  heroTop: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingBottom: 6,
+    gap: 14,
+  },
+  heroInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 5,
   },
   badgeRow: {
     flexDirection: 'row',
@@ -961,28 +995,29 @@ const styles = StyleSheet.create({
   },
   actionTiles: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
-    width: '100%',
-    marginTop: 6,
+    marginTop: 2,
   },
   tile: {
-    flex: 1,
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: buzzRadii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 12,
-    borderRadius: 16,
+    gap: 6,
   },
   tabBar: {
     flexDirection: 'row',
-    padding: 4,
-    borderRadius: 14,
-    gap: 4,
+    gap: 8,
   },
   tabBtn: {
-    flex: 1,
-    height: 36,
-    borderRadius: 10,
+    minHeight: 34,
+    paddingHorizontal: 14,
+    borderRadius: buzzRadii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },

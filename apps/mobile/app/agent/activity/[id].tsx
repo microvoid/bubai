@@ -16,6 +16,7 @@ import {
   useCloseProfileScreen,
 } from '@/components/ProfileSurface';
 import { AgentProgressCard } from '@/components/AgentProgressCard';
+import { stripMarkdownPreview } from '@/services/messageContent';
 import { useBubai } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
@@ -26,6 +27,7 @@ export default function AgentActivity() {
   }>();
   const {
     client,
+    channels,
     participants,
     wsState,
     subscribeWsEvents,
@@ -120,44 +122,69 @@ export default function AgentActivity() {
             backgroundColor: colors.outlineVariant,
           }}
         />
-        {historyError && <Pressable accessibilityRole="button" onPress={() => setRetry(value => value + 1)}>
-          <Text style={{ color: colors.primary }}>活动记录加载失败，点击重试</Text>
-        </Pressable>}
+        {historyError && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setRetry((value) => value + 1)}
+            style={[styles.retryBanner, { backgroundColor: colors.errorContainer }]}
+          >
+            <Ionicons name="refresh-outline" size={15} color={colors.onErrorContainer} />
+            <Text style={[buzzTypography.caption, { color: colors.onErrorContainer }]}>
+              活动记录加载失败，点按重试
+            </Text>
+          </Pressable>
+        )}
         {messages.length ? (
-          messages.map((msg) => (
-            <View
-              key={msg.id}
-              style={[
-                styles.event,
-                { backgroundColor: colors.surfaceContainerLow },
-              ]}
-            >
-              <Text
+          messages.map((msg) => {
+            const chName = channels.find((c) => c.id === msg.channelId)?.name;
+            const preview =
+              stripMarkdownPreview(msg.content) ||
+              msg.attachments?.map((f) => f.name).join('、') ||
+              '消息';
+            return (
+              <View
+                key={msg.id}
                 style={[
-                  buzzTypography.caption,
-                  { color: colors.onSurfaceVariant },
+                  styles.event,
+                  {
+                    backgroundColor: colors.surfaceContainerLowest,
+                    borderColor: colors.outlineVariant,
+                  },
                 ]}
               >
-                {new Date(msg.createdAt).toLocaleTimeString()}
-              </Text>
-              {msg.card && (
-                <AgentProgressCard
-                  card={msg.card}
-                  textColor={colors.onSurface}
-                />
-              )}
-              {!!(msg.content || msg.attachments?.length) && (
-                <Text
-                  selectable
-                  style={[buzzTypography.body, { color: colors.onSurface }]}
-                >
-                  {msg.content ||
-                    msg.attachments?.map((f) => f.name).join('、') ||
-                    '消息'}
-                </Text>
-              )}
-            </View>
-          ))
+                <View style={styles.eventHeader}>
+                  <Text
+                    numberOfLines={1}
+                    style={[buzzTypography.caption, { color: colors.onSurfaceVariant, fontWeight: '600', flex: 1 }]}
+                  >
+                    {chName ? `#${chName}` : '实时动态'}
+                  </Text>
+                  <Text style={[buzzTypography.timestamp, { color: colors.onSurfaceVariant }]}>
+                    {new Date(msg.createdAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                    })}
+                  </Text>
+                </View>
+                {msg.card && (
+                  <AgentProgressCard
+                    card={msg.card}
+                    textColor={colors.onSurface}
+                  />
+                )}
+                {!!(msg.content || msg.attachments?.length) && (
+                  <Text
+                    selectable
+                    numberOfLines={4}
+                    style={[buzzTypography.bodySmall, { color: colors.onSurface }]}
+                  >
+                    {preview}
+                  </Text>
+                )}
+              </View>
+            );
+          })
         ) : (
           <View style={styles.empty}>
             {wsState !== 'closed' && (
@@ -184,15 +211,36 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 2,
   },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 40 },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    borderRadius: 12,
-    paddingHorizontal: 8,
+    borderRadius: 999,
+    paddingHorizontal: 9,
     paddingVertical: 3,
   },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  event: { borderRadius: 16, gap: 5, padding: 12, marginTop: 10 },
+  retryBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    marginTop: 10,
+  },
+  event: {
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 5,
+    padding: 12,
+    marginTop: 10,
+  },
+  eventHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
 });

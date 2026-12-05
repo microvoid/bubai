@@ -187,3 +187,26 @@ export function parseFileLink(href: string): ParsedFileLink {
     basename,
   };
 }
+
+/**
+ * Strips raw Markdown syntax from message excerpts for secondary lists and previews
+ * (activity feeds, agent recent messages, pinned message previews).
+ */
+export function stripMarkdownPreview(raw?: string | null): string {
+  if (!raw) return '';
+  return raw
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, (_, alt: string) =>
+      alt.trim() ? `[${alt.trim()}]` : '[图片]',
+    )
+    .replace(/\[([^\]]+)\]\((?:https?|file|mailto|bubai-[a-z-]+):[^)]+\)/gi, '$1')
+    .replace(/```[^\n]*\n?/g, '')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/(\*\*|__|~~)(.*?)\1/g, '$2')
+    .replace(/(^|\s)\*([^*\n]+)\*(?=\s|$)/g, '$1$2')
+    .replace(/(^|\n)\s*#{1,6}\s+/g, '$1')
+    .replace(/(^|\n)\s*>\s?/g, '$1')
+    .replace(/(^|\n)\s*[-*+]\s+/g, '$1')
+    .replace(/\s*\n+\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}

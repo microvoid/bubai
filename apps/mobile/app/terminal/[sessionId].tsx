@@ -383,13 +383,21 @@ export default function TerminalScreen() {
               style={({ pressed }) => [
                 styles.keyBtn,
                 {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.outline,
-                  opacity: pressed ? 0.7 : 1,
+                  backgroundColor: pressed ? colors.surfaceContainer : colors.surfaceContainerLowest,
+                  borderColor: colors.outlineVariant,
                 },
               ]}
             >
-              <Text style={[buzzTypography.label, { color: colors.onSurface }]}>
+              <Text
+                style={[
+                  buzzTypography.caption,
+                  {
+                    color: colors.onSurface,
+                    fontWeight: '600',
+                    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
+                  },
+                ]}
+              >
                 {spec.label}
               </Text>
             </Pressable>

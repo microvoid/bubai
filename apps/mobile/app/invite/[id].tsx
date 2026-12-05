@@ -168,12 +168,17 @@ export default function Invite() {
           <View
             style={[
               styles.host,
-              { backgroundColor: colors.surfaceContainerHigh },
+              {
+                backgroundColor: colors.surfaceContainerLowest,
+                borderColor: colors.outlineVariant,
+              },
             ]}
           >
+            <Ionicons name="globe-outline" size={16} color={colors.onSurfaceVariant} />
             <Text
               selectable
-              style={[buzzTypography.titleSmall, { color: colors.onSurface }]}
+              numberOfLines={1}
+              style={[styles.hostText, { color: colors.onSurface }]}
             >
               {host}
             </Text>
@@ -202,9 +207,13 @@ export default function Invite() {
         <Pressable
           accessibilityRole="button"
           disabled={!!pending}
-          style={[
+          style={({ pressed }) => [
             styles.button,
-            { backgroundColor: colors.surfaceContainerLow },
+            {
+              backgroundColor: pressed ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+              borderColor: colors.outlineVariant,
+              borderWidth: StyleSheet.hairlineWidth,
+            },
           ]}
           onPress={close}
         >
@@ -219,18 +228,18 @@ export default function Invite() {
           onPress={() =>
             authToken ? void decide(true) : router.push('/connect?resume=1')
           }
-          style={[
+          style={({ pressed }) => [
             styles.button,
             {
-              backgroundColor: colors.surfaceContainerLow,
-              opacity: authToken && actionDisabled ? 0.5 : 1,
+              backgroundColor: colors.primary,
+              opacity: authToken && actionDisabled ? 0.45 : pressed ? 0.85 : 1,
             },
           ]}
         >
           {authToken && (
-            <Ionicons name="checkmark" size={18} color={colors.onSurface} />
+            <Ionicons name="checkmark" size={18} color={colors.onPrimary} />
           )}
-          <Text style={[buzzTypography.label, { color: colors.onSurface }]}>
+          <Text style={[buzzTypography.label, { color: colors.onPrimary }]}>
             {authToken
               ? pending === 'accept'
                 ? '正在加入…'
@@ -266,9 +275,23 @@ export default function Invite() {
   );
 }
 const styles = StyleSheet.create({
-  header: { paddingTop: 24, paddingBottom: 22, alignItems: 'center' },
-  explanation: { marginTop: 10 },
-  host: { padding: 14, borderRadius: 20, marginVertical: 9 },
+  header: { paddingTop: 20, paddingBottom: 16, alignItems: 'center' },
+  explanation: { marginTop: 8 },
+  host: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginVertical: 10,
+  },
+  hostText: {
+    fontSize: 14,
+    fontWeight: '600',
+    flex: 1,
+  },
   actions: { flexDirection: 'row', gap: 12, marginTop: 24 },
   button: {
     flex: 1,

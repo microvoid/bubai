@@ -130,7 +130,6 @@ function MessageContent({
   codeBorderColor,
   tokenPillBg,
   tokenPillFg,
-  filePillBg,
   filePillFg,
   linkColor,
   onOpenChannel,
@@ -145,7 +144,6 @@ function MessageContent({
   codeBorderColor: string;
   tokenPillBg: string;
   tokenPillFg: string;
-  filePillBg: string;
   filePillFg: string;
   linkColor: string;
   onOpenChannel?: (channelId: string) => void;
@@ -346,11 +344,10 @@ function MessageContent({
               onPress={() => copyFeedback(parsed.copyPath, `已复制路径：${parsed.basename}`)}
               style={[
                 styles.fileLinkPill,
-                { backgroundColor: filePillBg, color: filePillFg },
+                { color: filePillFg },
               ]}
             >
-              {' '}
-              {children}{' '}
+              {children}
             </Text>
           );
         }
@@ -374,7 +371,6 @@ function MessageContent({
       codeBg,
       codeBorderColor,
       copyFeedback,
-      filePillBg,
       filePillFg,
       mutedColor,
       onLongPress,
@@ -435,14 +431,14 @@ function MessageContent({
         lineHeight: 19,
       },
       blockquote: {
-        backgroundColor: codeBg,
+        backgroundColor: 'transparent',
         borderLeftColor: mutedColor,
-        borderLeftWidth: 3,
-        borderRadius: 6,
+        borderLeftWidth: 2.5,
+        borderRadius: 0,
         marginLeft: 0,
         paddingLeft: 12,
-        paddingRight: 10,
-        paddingVertical: 8,
+        paddingRight: 4,
+        paddingVertical: 2,
         gap: 6,
       },
       bullet_list: { marginVertical: 0, gap: 4 },
@@ -573,11 +569,6 @@ export function BuzzMessageBubble({
       : 'rgba(255, 255, 255, 0.22)'
     : colors.tertiaryContainer;
   const tokenPillFg = isOwn ? accent.foreground : colors.onTertiaryContainer;
-  const filePillBg = isOwn
-    ? isDarkOnLightOwn
-      ? 'rgba(17, 17, 19, 0.09)'
-      : 'rgba(255, 255, 255, 0.18)'
-    : colors.surfaceContainerHighest;
   const filePillFg = isOwn ? accent.foreground : colors.tertiary;
   const linkColor = isOwn ? accent.foreground : colors.tertiary;
 
@@ -864,7 +855,6 @@ export function BuzzMessageBubble({
                           codeBorderColor={codeBorderColor}
                           tokenPillBg={tokenPillBg}
                           tokenPillFg={tokenPillFg}
-                          filePillBg={filePillBg}
                           filePillFg={filePillFg}
                           linkColor={linkColor}
                           onOpenChannel={onOpenChannel}
@@ -1285,10 +1275,9 @@ const styles = StyleSheet.create({
   },
   fileLinkPill: {
     fontFamily: MONO_FONT,
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '500',
-    borderRadius: 5,
-    overflow: 'hidden',
+    textDecorationLine: 'underline',
   },
   tableScroll: {
     marginVertical: 2,

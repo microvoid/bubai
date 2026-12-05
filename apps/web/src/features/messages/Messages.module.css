@@ -4982,3 +4982,334 @@ html[data-keyboard-navigation]
   .topicBack { display: inline-flex; align-items: center; min-height: 40px; gap: 4px; }
   .topicHeader span, .topicHeader button[aria-label="Close thread"] { display: none; }
 }
+
+/* ==========================================================================
+   BubAI Editorial Multi-Agent Stream (Impeccable Studio Precision · P0/P1/P2)
+   ========================================================================== */
+
+/* P0: Unified left-aligned editorial stream (no left/right IM bubble split) */
+.message {
+  --timeline-measure: 780px;
+  padding: 10px 0 6px;
+}
+
+.message[data-role="human"] {
+  padding-top: 14px;
+}
+
+.message[data-layout="continuation"],
+.message[data-stack-previous] {
+  padding-top: 2px;
+  padding-bottom: 3px;
+}
+
+.message[data-viewer-message] {
+  flex-direction: row;
+}
+
+.message[data-viewer-message] > .messageBody {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: 100%;
+  margin-inline-start: 0;
+  align-items: flex-start;
+  text-align: start;
+}
+
+.messageBody {
+  max-width: 100%;
+}
+
+.message[data-viewer-message] > .messageBody > .messageContent .byline,
+.message[data-viewer-message] > .messageBody > .delivery,
+.message[data-viewer-message] > .messageBody > .reactions,
+.message[data-viewer-message] > .messageBody > [data-thread-summary],
+.message[data-viewer-message] .messageActionsSlot,
+.message[data-viewer-message] .replyQuote {
+  justify-content: flex-start;
+  align-self: flex-start;
+  margin-inline-start: 0;
+}
+
+.message[data-viewer-message] .byline {
+  flex-direction: row;
+}
+
+.message[data-viewer-message] .bylineAvatar {
+  order: 0;
+}
+
+.message[data-viewer-message] :is(.messageAttachments, .imageList:not(.imageGrid)) {
+  align-items: flex-start;
+}
+
+/* P0: Semantic surface separation — Human prompt pill vs Borderless Agent prose */
+.message[data-role="human"] .messageBubble,
+.message[data-role="human"] .messageBubble[data-own] {
+  background: color-mix(in srgb, var(--text-standard) 4.6%, transparent);
+  color: var(--text-standard);
+  border: 0;
+  border-radius: 12px;
+  padding: 9px 14px;
+  box-shadow: none;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.message[data-role="human"] .messageBubble[data-own] .text :is(h1, h2, h3, h4, h5, h6, th, a) {
+  color: var(--text-standard);
+}
+
+.message[data-role="human"] .messageBubble[data-own] .text :is(code, pre, .codeBlock) {
+  background: color-mix(in srgb, var(--text-standard) 7%, transparent);
+  color: var(--text-standard);
+}
+
+.message[data-role="agent"] .messageBubble {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 2px 0;
+  box-shadow: none;
+  width: 100%;
+  max-width: 100%;
+}
+
+/* P0: Header row — Avatar + Name + Time on left, Action Toolbar on right */
+.messageHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  margin-bottom: 4px;
+}
+
+.messageHeader[data-continuation] {
+  position: relative;
+  margin-bottom: 0;
+  min-height: 0;
+}
+
+.messageHeader[data-continuation] .messageActionsSlot {
+  position: absolute;
+  top: -2px;
+  inset-inline-end: 0;
+  z-index: 4;
+}
+
+.byline {
+  gap: 8px;
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.messageActionsSlot {
+  margin-top: 0;
+  min-height: 0;
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+
+.byline time {
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  opacity: 0.72;
+}
+
+.author {
+  font-weight: 600;
+  font-size: 13.5px;
+  letter-spacing: -0.01em;
+}
+
+/* P0: Editorial Markdown & Studio Code Blocks */
+.messageBubble > .text {
+  font-size: 14.5px;
+  line-height: 1.66;
+  letter-spacing: -0.004em;
+}
+
+.messageBubble > .text p {
+  margin-block: 0.45em;
+}
+
+.messageBubble > .text p:first-child {
+  margin-block-start: 0;
+}
+
+.messageBubble > .text p:last-child {
+  margin-block-end: 0;
+}
+
+.messageBubble > .text :is(h1, h2, h3, h4) {
+  letter-spacing: -0.018em;
+  font-weight: 600;
+  margin-block: 1em 0.4em;
+  line-height: 1.35;
+}
+
+.messageBubble > .text h1 { font-size: 17px; }
+.messageBubble > .text h2 { font-size: 15.5px; }
+.messageBubble > .text h3 { font-size: 14.5px; }
+
+.messageBubble > .text :is(ul, ol) {
+  margin-block: 0.45em;
+  padding-inline-start: 1.35em;
+}
+
+.messageBubble > .text li {
+  margin-block: 0.22em;
+}
+
+.messageBubble > .text :not(pre) > code {
+  padding: 1.5px 5px;
+  border-radius: 5px;
+  border: 0;
+  background: color-mix(in srgb, var(--text-standard) 6.5%, transparent);
+  font-size: 0.88em;
+}
+
+.messageBubble > .text .codeBlock {
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--border-standard) 45%, transparent);
+  background: color-mix(in srgb, var(--text-standard) 3.8%, var(--surface-panel));
+  overflow: hidden;
+  margin-block: 0.65em;
+  padding: 0;
+}
+
+.messageBubble > .text .codeBlock pre {
+  border: 0 !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.messageBubble > .text blockquote {
+  margin-block: 0.55em;
+  padding: 2px 0 2px 12px;
+  border-inline-start: 2px solid color-mix(in srgb, var(--bub-accent, #2563eb) 55%, var(--border-standard));
+  color: var(--text-subtle);
+}
+
+.messageBubble > .text blockquote::before {
+  display: none;
+}
+
+/* P1: Multi-Image Gallery Grid (2, 3, 4+ images) */
+.imageGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0;
+  width: min(520px, 100%);
+}
+
+.imageGrid[data-image-count="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(640px, 100%);
+}
+
+.imageGrid .attachmentImage {
+  width: 100% !important;
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border-standard) 45%, transparent);
+}
+
+.imageGrid .attachmentImage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* P2: Calm DayDivider pill */
+.day {
+  margin: 18px auto 12px;
+  gap: 12px;
+}
+
+.day::before,
+.day::after {
+  opacity: 0.35;
+}
+
+.dayLabel {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-standard) 4%, transparent);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* P2: Frosted Floating Action Bar (3+1) */
+.messageActions {
+  background: color-mix(in srgb, var(--surface-panel) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid color-mix(in srgb, var(--border-standard) 55%, transparent);
+  border-radius: 9px;
+  padding: 2px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+}
+
+/* P2: Floating Studio Composer Island */
+.composer {
+  border: 1px solid color-mix(in srgb, var(--border-standard) 68%, transparent);
+  border-radius: 16px;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.05);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--bub-accent, #2563eb) 55%, var(--border-standard));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--bub-accent, #2563eb) 12%, transparent),
+    0 4px 16px rgba(15, 23, 42, 0.06);
+}
+
+.jumpToLatestSurface {
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+}
+
+/* P0: H5 Mobile full-width message layout (<= 650px) */
+@media (max-width: 650px) {
+  .message {
+    padding: 12px 14px 4px;
+    gap: 0;
+  }
+  .message[data-layout="continuation"],
+  .message[data-stack-previous] {
+    padding-top: 2px;
+    padding-bottom: 3px;
+  }
+  .byline {
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .bylineAvatar {
+    transform: scale(0.86);
+    transform-origin: left center;
+  }
+  .messageBubble > .text {
+    font-size: 14.5px;
+    line-height: 1.62;
+  }
+  .message[data-role="human"] .messageBubble,
+  .message[data-role="human"] .messageBubble[data-own] {
+    padding: 8px 12px;
+  }
+  .imageGrid,
+  .imageGrid[data-image-count="3"] {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .composer {
+    border-radius: 14px;
+  }
+}

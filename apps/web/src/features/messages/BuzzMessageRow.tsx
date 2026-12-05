@@ -340,13 +340,14 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
         data-stack-next={stackNext || undefined}
         data-viewer-message={isViewer && alignViewer ? '' : undefined}
         data-own={ownBubble || undefined}
+        data-role={isAgent ? 'agent' : 'human'}
       >
         <div className={styles.messageBody}>
           <div
             className={styles.messageContent}
             data-bubble={hasBubble || undefined}
           >
-            <div className={styles.messageHeader}>
+            <div className={styles.messageHeader} data-continuation={stackPrevious || undefined}>
               <div className={stackPrevious ? 'sr-only select-none' : styles.byline}>
                 {!stackPrevious && senderAvatar}
                 <span className={styles.authorWithStatus}>
@@ -410,6 +411,40 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                 })()}
                 {!stackPrevious && <MessageTimestamp createdAt={msg.createdAt} />}
               </div>
+              {!delivery && (
+                <MessageActionBar
+                  content={msg.content}
+                  canEdit={isViewer}
+                  pinned={Boolean(msg.pinned)}
+                  replyLabel={inThread ? 'Reply to message' : 'Reply in thread'}
+                  onReply={replyHandler}
+                  onTogglePin={onTogglePin ? () => onTogglePin(msg) : undefined}
+                  onOpenTerminal={
+                    terminalSessionId && onOpenTerminal
+                      ? () => onOpenTerminal(terminalSessionId)
+                      : undefined
+                  }
+                  onCopyLink={() => {
+                    const url = `${window.location.origin}${window.location.pathname}#channel=${encodeURIComponent(msg.channelId)}&message=${encodeURIComponent(msg.id)}`;
+                    void writeClipboardText(url).catch(() => undefined);
+                  }}
+                  onReact={(emoji) => onToggleReaction(msg.id, emoji)}
+                  onEdit={onStartEdit ? () => onStartEdit(msg) : undefined}
+                  onDelete={onDelete ? () => onDelete(msg.id) : undefined}
+                  onRetryAgentTurn={
+                    canRetryAgentTurn && onRetryAgentTurn
+                      ? () => {
+                          if (retryingAgentTurn) return;
+                          setRetryingAgentTurn(true);
+                          void Promise.resolve(onRetryAgentTurn(msg.id)).finally(() => {
+                            setRetryingAgentTurn(false);
+                          });
+                        }
+                      : undefined
+                  }
+                  retryingAgentTurn={retryingAgentTurn}
+                />
+              )}
             </div>
 
             {!delivery && msg.pinned && (
@@ -498,8 +533,9 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                   {imageAttachments.length > 0 && (
                     <div className={styles.imageGroup}>
                       <div
-                        className={`${styles.imageList} ${imageAttachments.length >= 4 ? styles.imageGrid : ''}`}
-                        data-image-grid={imageAttachments.length >= 4 || undefined}
+                        className={`${styles.imageList} ${imageAttachments.length >= 2 ? styles.imageGrid : ''}`}
+                        data-image-grid={imageAttachments.length >= 2 || undefined}
+                        data-image-count={imageAttachments.length >= 3 ? (imageAttachments.length === 3 ? '3' : '4+') : imageAttachments.length === 2 ? '2' : undefined}
                         role="group"
                         aria-label={`${imageAttachments.length} ${imageAttachments.length === 1 ? 'image' : 'images'}`}
                       >
@@ -510,7 +546,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                               key={att.id}
                               src={fullUrl}
                               alt={att.name}
-                              compact={imageAttachments.length >= 4}
+                              compact={imageAttachments.length >= 2}
                               onClick={() => onOpenMedia?.(attachments, att.id)}
                             />
                           );
@@ -656,41 +692,6 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
               currentUserId={currentUserId}
               participantMap={participantMap}
               onToggle={(emoji) => onToggleReaction(msg.id, emoji)}
-            />
-          )}
-
-          {!delivery && (
-            <MessageActionBar
-              content={msg.content}
-              canEdit={isViewer}
-              pinned={Boolean(msg.pinned)}
-              replyLabel={inThread ? 'Reply to message' : 'Reply in thread'}
-              onReply={replyHandler}
-              onTogglePin={onTogglePin ? () => onTogglePin(msg) : undefined}
-              onOpenTerminal={
-                terminalSessionId && onOpenTerminal
-                  ? () => onOpenTerminal(terminalSessionId)
-                  : undefined
-              }
-              onCopyLink={() => {
-                const url = `${window.location.origin}${window.location.pathname}#channel=${encodeURIComponent(msg.channelId)}&message=${encodeURIComponent(msg.id)}`;
-                void writeClipboardText(url).catch(() => undefined);
-              }}
-              onReact={(emoji) => onToggleReaction(msg.id, emoji)}
-              onEdit={onStartEdit ? () => onStartEdit(msg) : undefined}
-              onDelete={onDelete ? () => onDelete(msg.id) : undefined}
-              onRetryAgentTurn={
-                canRetryAgentTurn && onRetryAgentTurn
-                  ? () => {
-                      if (retryingAgentTurn) return;
-                      setRetryingAgentTurn(true);
-                      void Promise.resolve(onRetryAgentTurn(msg.id)).finally(() => {
-                        setRetryingAgentTurn(false);
-                      });
-                    }
-                  : undefined
-              }
-              retryingAgentTurn={retryingAgentTurn}
             />
           )}
 

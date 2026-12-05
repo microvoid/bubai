@@ -290,12 +290,33 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: desktop-assets-*
-          path: release-assets
-          merge-multiple: true
-      - name: Generate unified multi-platform latest.json
+          path: release-artifacts
+      - name: Stage release files and generate unified multi-platform latest.json
+        shell: bash
         run: |
+          mkdir release-assets
+          artifact_files="$RUNNER_TEMP/desktop-release-artifacts"
+          find release-artifacts -type f -print0 | LC_ALL=C sort -z > "$artifact_files"
+          if [[ ! -s "$artifact_files" ]]; then
+            echo 'No release artifacts were downloaded' >&2
+            exit 1
+          fi
+          while IFS= read -r -d '' artifact; do
+            asset_name=${artifact##*/}
+            if [[ "$asset_name" == 'latest.json' || -e "release-assets/$asset_name" ]]; then
+              printf 'Duplicate or reserved release asset name: %s\n' "$asset_name" >&2
+              exit 1
+            fi
+            mv -- "$artifact" "release-assets/$asset_name"
+          done < "$artifact_files"
           ls -lh release-assets
           node apps/desktop/scripts/release.mjs merge-manifest release-assets release-assets/latest.json
+          node <<'NODE'
+          const { platforms } = require('./release-assets/latest.json');
+          const required = ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64', 'linux-x86_64'];
+          const missing = required.filter(platform => !platforms[platform]);
+          if (missing.length) throw new Error(`Missing signed updater platforms: ${missing.join(', ')}`);
+          NODE
           cat release-assets/latest.json
       - name: Publish verified assets to GitHub Release
         run: |
@@ -312,7 +333,10 @@ jobs:
           NOTES
             gh release create "$RELEASE_TAG" --verify-tag --draft --title "BubAI Desktop $RELEASE_TAG" --notes-file "$RUNNER_TEMP/desktop-release-notes.md"
           fi
-          gh release upload "$RELEASE_TAG" --clobber release-assets/*
+          export LC_ALL=C
+          shopt -s dotglob
+          release_files=(release-assets/*)
+          gh release upload "$RELEASE_TAG" --clobber "${release_files[@]}"
           gh release edit "$RELEASE_TAG" --draft=false --latest=false
           if gh release view desktop-latest >/dev/null 2>&1; then
             gh release upload desktop-latest --clobber release-assets/latest.json

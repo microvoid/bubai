@@ -98,6 +98,7 @@ jobs:
     environment: production
     permissions:
       contents: read
+      packages: read
     steps:
       - name: Configure SSH
         env:
@@ -119,6 +120,8 @@ jobs:
         env:
           GCE_HOST: ${{ secrets.GCE_HOST }}
           GCE_USER: ${{ secrets.GCE_USER }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
           IMAGE_REF: ${{ needs.build.outputs.image_ref }}
         run: |
@@ -126,6 +129,9 @@ jobs:
             echo "Error: configure GCE_HOST and GCE_USER in the production environment."
             exit 1
           fi
+          printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes "${GCE_USER}@${GCE_HOST}" \
+            "docker login ghcr.io -u '${GHCR_USER}' --password-stdin"
+          trap 'ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes "${GCE_USER}@${GCE_HOST}" "docker logout ghcr.io >/dev/null 2>&1 || true"' EXIT
           ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes "${GCE_USER}@${GCE_HOST}" \
             "IMAGE_TAG='${IMAGE_TAG}' IMAGE_REF='${IMAGE_REF}' bash -s" <<'EOF'
           set -euo pipefail

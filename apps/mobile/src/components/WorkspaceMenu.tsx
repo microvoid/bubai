@@ -10,6 +10,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  View,
   useWindowDimensions,
 } from 'react-native';
 import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
@@ -41,7 +42,7 @@ export function WorkspaceMenu({
   close: () => void;
   title?: string;
 }) {
-  const { colors } = useBuzzTheme();
+  const { colors, mode } = useBuzzTheme();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
@@ -96,43 +97,94 @@ export function WorkspaceMenu({
 
   const renderRows = (inSheet: boolean) => {
     const ListScroll = inSheet ? GestureScrollView : ScrollView;
+    const rows = items.map((item, idx) => (
+      <Pressable
+        key={item.id ?? item.label}
+        testID={item.id}
+        accessibilityRole="button"
+        accessibilityLabel={item.label}
+        accessibilityHint={item.hint}
+        accessibilityState={{ disabled: !item.onPress, selected: item.selected }}
+        disabled={!item.onPress}
+        onPress={() => {
+          void Haptics.selectionAsync().catch(() => {});
+          item.onPress?.();
+        }}
+        style={({ pressed }) => [
+          inSheet ? styles.sheetRow : styles.row,
+          inSheet &&
+            idx > 0 && {
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: colors.outline,
+            },
+          {
+            opacity: !item.onPress ? 0.4 : 1,
+            backgroundColor: pressed
+              ? mode === 'dark'
+                ? colors.surfaceContainerHighest
+                : colors.surfaceContainerHigh
+              : 'transparent',
+          },
+        ]}
+      >
+        {item.icon && (
+          <Ionicons
+            name={item.icon}
+            size={19}
+            color={item.selected ? colors.primary : colors.onSurface}
+          />
+        )}
+        <Text
+          numberOfLines={2}
+          style={[
+            styles.label,
+            {
+              color: item.selected ? colors.primary : colors.onSurface,
+              fontWeight: item.selected ? '600' : '400',
+            },
+          ]}
+        >
+          {item.label}
+        </Text>
+        {item.selected && <Ionicons name="checkmark" size={18} color={colors.primary} />}
+      </Pressable>
+    ));
+
     return (
       <>
-        {title && <Text style={[styles.title, { color: colors.onSurfaceVariant }]}>{title}</Text>}
+        {title && (
+          <Text
+            style={[
+              styles.title,
+              inSheet && styles.sheetTitle,
+              { color: colors.onSurfaceVariant },
+            ]}
+          >
+            {title}
+          </Text>
+        )}
         <ListScroll
           bounces={false}
           keyboardShouldPersistTaps="handled"
           onScroll={inSheet ? sheetScroll.onScroll : undefined}
           scrollEventThrottle={inSheet ? sheetScroll.scrollEventThrottle : undefined}
+          contentContainerStyle={inSheet ? styles.sheetListContent : undefined}
         >
-          {items.map((item) => (
-            <Pressable
-              key={item.id ?? item.label}
-              testID={item.id}
-              accessibilityRole="button"
-              accessibilityLabel={item.label}
-              accessibilityHint={item.hint}
-              accessibilityState={{ disabled: !item.onPress, selected: item.selected }}
-              disabled={!item.onPress}
-              onPress={() => {
-                void Haptics.selectionAsync().catch(() => {});
-                item.onPress?.();
-              }}
-              style={({ pressed }) => [
-                styles.row,
+          {inSheet ? (
+            <View
+              style={[
+                styles.sheetCard,
                 {
-                  opacity: !item.onPress ? 0.4 : 1,
-                  backgroundColor: pressed ? colors.surfaceContainerHighest : 'transparent',
+                  backgroundColor: colors.surfaceContainerLow,
+                  borderColor: colors.outline,
                 },
               ]}
             >
-              {item.icon && <Ionicons name={item.icon} size={19} color={colors.onSurface} />}
-              <Text numberOfLines={2} style={[styles.label, { color: colors.onSurface }]}>
-                {item.label}
-              </Text>
-              {item.selected && <Ionicons name="checkmark" size={18} color={colors.onSurface} />}
-            </Pressable>
-          ))}
+              {rows}
+            </View>
+          ) : (
+            rows
+          )}
         </ListScroll>
       </>
     );
@@ -146,8 +198,7 @@ export function WorkspaceMenu({
         backdropLabel="关闭菜单"
         scrollOffsetRef={sheetScroll.scrollOffsetRef}
         scrollAtTop={sheetScroll.atTop}
-        surfaceColor={colors.surfaceContainerHigh}
-        bottomPadding={6}
+        bottomPadding={10}
       >
         {renderRows(true)}
       </BuzzBottomSheet>
@@ -156,6 +207,8 @@ export function WorkspaceMenu({
 
   const menuWidth = Math.min(width - 32, 240);
   const fromBottom = position === 'bottom';
+  const fromTopRight = position === 'top-right';
+  const fromTopLeft = position === 'top-left';
   const placement =
     typeof position === 'object'
       ? {
@@ -171,7 +224,7 @@ export function WorkspaceMenu({
                 : Math.max(8, insets.bottom),
             left: (width - menuWidth) / 2,
           }
-        : { top: insets.top + 4, ...(position === 'top-right' ? { right: 16 } : { left: 16 }) };
+        : { top: insets.top + 4, ...(fromTopRight ? { right: 16 } : { left: 16 }) };
 
   const scale = progress.interpolate({
     inputRange: [0, 1],
@@ -182,6 +235,13 @@ export function WorkspaceMenu({
     inputRange: [0, 1],
     outputRange: [travel, 0],
   });
+  const anchorShiftX = fromTopRight ? 10 : fromTopLeft ? -10 : 0;
+  const translateX = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [anchorShiftX, 0],
+  });
+  const popoverSurface =
+    mode === 'dark' ? colors.surfaceContainerHigh : colors.surfaceContainerLowest;
 
   return (
     <Modal
@@ -201,45 +261,86 @@ export function WorkspaceMenu({
       <Animated.View
         accessibilityViewIsModal
         style={[
-          styles.popup,
+          styles.popupShadow,
           placement,
           {
             width: menuWidth,
             maxHeight: height * 0.75,
-            backgroundColor: colors.surfaceContainerHigh,
-            borderColor: colors.outline,
+            shadowOpacity: mode === 'dark' ? 0.42 : 0.14,
             opacity: progress,
-            transform: [{ translateY }, { scale }],
+            transform: [{ translateX }, { translateY }, { scale }],
           },
         ]}
       >
-        {renderRows(false)}
+        <View
+          style={[
+            styles.popupSurface,
+            {
+              backgroundColor: popoverSurface,
+              borderColor: colors.outline,
+            },
+          ]}
+        >
+          {renderRows(false)}
+        </View>
       </Animated.View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  popup: {
+  popupShadow: {
     position: 'absolute',
-    borderRadius: 22,
+    borderRadius: 18,
+    shadowColor: '#000',
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 12,
+  },
+  popupSurface: {
+    borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
     paddingVertical: 6,
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
   },
-  title: { fontSize: 13, fontWeight: '600', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 6 },
-  row: {
-    minHeight: 48,
+  title: {
+    fontSize: 13,
+    fontWeight: '600',
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  sheetTitle: {
     paddingHorizontal: 20,
+    paddingTop: 2,
+    paddingBottom: 10,
+  },
+  sheetListContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 4,
+  },
+  sheetCard: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  row: {
+    minHeight: 46,
+    marginHorizontal: 6,
+    paddingHorizontal: 14,
     paddingVertical: 8,
+    borderRadius: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 14,
+  },
+  sheetRow: {
+    minHeight: 50,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
   },
   label: { flex: 1, fontSize: 15 },
 });

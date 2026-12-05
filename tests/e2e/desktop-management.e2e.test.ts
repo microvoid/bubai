@@ -53,10 +53,12 @@ describe('Desktop server and local Agent management', () => {
       await tab.clickElement('[data-profile-trigger]');
       await tab.clickElement('[data-profile-action="settings"]');
       await until('local Agent settings', () => tab.eval("Boolean(document.querySelector('[data-local-agents-panel]'))"));
+      await until('runtime detection ready', () => tab.eval("!document.querySelector('[data-local-agent-action=\"detect\"]').disabled"));
       await tab.clickElement('[data-local-agent-action="detect"]');
-      await until('CLI detection', () => tab.eval("document.querySelector('[data-local-agents-panel]').textContent.includes('/usr/local/bin/codex')"));
+      await until('CLI detection', () => tab.eval("document.querySelector('[data-local-agents-panel]').textContent.includes('/usr/local/bin/codex') && !document.querySelector('[data-local-agent-action=\"detect\"]').disabled"));
       await tab.clickElement('[data-local-agent-action="directory"]');
       await tab.clickElement('[data-local-agent-name]');
+      await tab.eval("document.querySelector('[data-local-agent-name]').select()");
       await tab.send('Input.insertText', { text: 'Workspace Codex' });
       await tab.clickElement('[data-local-agent-action="add"]');
       await until('Agent added', () => tab.eval("Boolean(document.querySelector('button[aria-label=\"移除 Workspace Codex\"]'))"));

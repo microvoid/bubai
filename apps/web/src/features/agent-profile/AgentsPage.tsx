@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   ChatCircleIcon,
+  CopyIcon,
   DotsThreeIcon,
   PlusIcon,
   RobotIcon,
@@ -26,6 +27,7 @@ import {
 } from '../../design-system/ui/Menu';
 import { PanelHeader } from '../../design-system/ui/PanelHeader';
 import { Tabs, type TabItem } from '../../design-system/ui/Tabs';
+import { writeClipboardText } from '../../shared/clipboard';
 import type { Participant } from '../messages/types';
 import { HarnessIcon } from './HarnessIcon';
 import styles from './AgentsPage.module.css';
@@ -33,6 +35,11 @@ import styles from './AgentsPage.module.css';
 type AgentsTab = 'yours' | 'archived';
 
 const AGENT_ORDER_STORAGE_KEY = 'bubai:agent-order';
+
+function shellArgument(value: string): string {
+  if (/^[a-z\d:/._-]+$/i.test(value)) return value;
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
 
 function readStoredOrder(): string[] {
   try {
@@ -78,6 +85,9 @@ export function AgentsPage({
   onSelect,
   onOpenDm,
   onOpenWorkshop,
+  onCreateLocalAgent,
+  serverUrl,
+  communityId,
 }: {
   agents: readonly Participant[];
   archived: readonly Participant[];
@@ -85,14 +95,45 @@ export function AgentsPage({
   onSelect: (id: string | null) => void;
   onOpenDm?: (agent: Participant) => void;
   onOpenWorkshop?: () => void;
+  onCreateLocalAgent?: () => void;
+  serverUrl?: string;
+  communityId?: string;
 }) {
   const [tab, setTab] = useState<AgentsTab>('yours');
-  const [setup, setSetup] = useState(false);
+  const [showCliSetup, setShowCliSetup] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('');
   const [order, setOrder] = useState<string[]>(() => readStoredOrder());
   const [focusedId, setFocusedId] = useState<string | null>(selected);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  const usesLoopbackServer = Boolean(serverUrl &&
+    /^https?:\/\/(?:localhost|127(?:\.\d+){3}|\[::1\])(?:[:/]|$)/i.test(serverUrl));
+  const loginCommand = [
+    'bub login',
+    ...(serverUrl ? [`--server ${shellArgument(serverUrl)}`] : []),
+    ...(communityId ? [`--community ${shellArgument(communityId)}`] : []),
+  ].join(' ');
+  const cliSteps = [
+    { id: 'install', title: 'Install BubAI CLI', command: 'npm install -g @bubx/cli' },
+    { id: 'login', title: 'Sign in to BubAI', command: loginCommand },
+    { id: 'add', title: 'Add your agent', command: 'bub agent add --cli codex' },
+  ];
+
+  const openCliSetup = () => {
+    setCopyStatus('');
+    setShowCliSetup(true);
+  };
+
+  const copyCommand = async (step: (typeof cliSteps)[number]) => {
+    try {
+      await writeClipboardText(step.command);
+      setCopyStatus(`Copied the ${step.id} command.`);
+    } catch {
+      setCopyStatus('Couldn’t copy automatically. Select and copy the command above.');
+    }
+  };
 
   useEffect(() => {
     if (selected) setFocusedId(selected);
@@ -386,14 +427,27 @@ export function AgentsPage({
               )}
             </div>
             {visibleAgents.length > 0 && (
-              <Button
-                size="sm"
-                variant="prominent"
-                onClick={() => setSetup(true)}
-              >
-                <PlusIcon size={15} aria-hidden="true" />
-                <span>New agent</span>
-              </Button>
+              <div className={styles.agentActions}>
+                {onCreateLocalAgent && (
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    data-agent-action="connect-remote"
+                    onClick={openCliSetup}
+                  >
+                    Connect from another machine
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="prominent"
+                  data-agent-action="new"
+                  onClick={onCreateLocalAgent ?? openCliSetup}
+                >
+                  <PlusIcon size={15} aria-hidden="true" />
+                  <span>New agent</span>
+                </Button>
+              </div>
             )}
           </div>
 
@@ -414,12 +468,38 @@ export function AgentsPage({
               >
                 {visibleAgents.map(renderRow)}
               </div>
+            ) : onCreateLocalAgent ? (
+              <div className={styles.emptyCard}>
+                <h2 className={styles.emptyTitle}>Add your first agent</h2>
+                <p className={styles.emptyHint}>
+                  Use Codex, Claude Code, or another supported tool to run an agent on this computer.
+                </p>
+                <div className={styles.agentActions}>
+                  <Button
+                    size="sm"
+                    variant="prominent"
+                    data-agent-action="new"
+                    onClick={onCreateLocalAgent}
+                  >
+                    <PlusIcon size={15} aria-hidden="true" />
+                    <span>New agent</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    data-agent-action="connect-remote"
+                    onClick={openCliSetup}
+                  >
+                    Connect from another machine
+                  </Button>
+                </div>
+              </div>
             ) : (
               <div className={styles.emptyCard}>
                 <Button
                   size="sm"
                   variant="prominent"
-                  onClick={() => setSetup(true)}
+                  onClick={openCliSetup}
                 >
                   <PlusIcon size={15} aria-hidden="true" />
                   <span>Connect your first agent</span>
@@ -435,16 +515,16 @@ export function AgentsPage({
       </div>
 
       <Dialog
-        open={setup}
-        onOpenChange={setSetup}
-        title="Connect a new agent"
-        description="Run BubAI CLI on the machine hosting your agent, or browse Workshop for official CLI templates & remote webhook bots."
+        open={showCliSetup}
+        onOpenChange={setShowCliSetup}
+        title={onCreateLocalAgent ? 'Connect from another machine' : 'Connect a new agent'}
+        description="On the computer that will run the agent, install Node.js 22 or later. This example also requires Codex to be installed and signed in."
         actions={
-          onOpenWorkshop ? (
+          !onCreateLocalAgent && onOpenWorkshop ? (
             <Button
               variant="primary"
               onClick={() => {
-                setSetup(false);
+                setShowCliSetup(false);
                 onOpenWorkshop();
               }}
             >
@@ -453,9 +533,41 @@ export function AgentsPage({
           ) : undefined
         }
       >
-        <pre className={styles.command}>
-          bub login{'\n'}bub agent add --cli codex
-        </pre>
+        <div className={styles.commandSetup}>
+          <p className={styles.commandHint}>Run each command in order in the agent’s working directory.</p>
+          <ol className={styles.commandSteps}>
+            {cliSteps.map((step) => (
+              <li key={step.id}>
+                <span className={styles.commandTitle}>{step.title}</span>
+                <div className={styles.commandRow}>
+                  <pre className={styles.command}><code>{step.command}</code></pre>
+                  <IconButton
+                    aria-label={`Copy ${step.id} command`}
+                    title={`Copy ${step.id} command`}
+                    size="compact"
+                    variant="subtle"
+                    data-connect-command={step.id}
+                    icon={<CopyIcon size={15} aria-hidden="true" />}
+                    onClick={() => void copyCommand(step)}
+                  />
+                </div>
+                {step.id === 'login' && (
+                  <p className={styles.commandHint}>
+                    {onCreateLocalAgent && usesLoopbackServer &&
+                      'Use an address the other computer can reach for this BubAI server. '}
+                    Complete sign-in before adding the agent.
+                    {!communityId && (
+                      <> If sign-in lists several workspaces, select yours with <code>bub community use &lt;workspace&gt;</code>.</>
+                    )}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ol>
+          <div className={copyStatus ? styles.commandHint : 'sr-only'} role="status">
+            {copyStatus}
+          </div>
+        </div>
       </Dialog>
     </main>
   );

@@ -1,346 +1,227 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import bubaiLogoUrl from '../../assets/bubai-logo.svg?no-inline';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '../../design-system/ui/Button';
+import { Checkbox } from '../../design-system/ui/Checkbox';
+import { Dialog } from '../../design-system/ui/Dialog';
 import { HarnessIcon } from '../agent-profile/HarnessIcon';
-import {
-  bridgeDiscoverCliBots,
-  bridgeImportCliBots,
-  type CliBotDiscoveryResult,
-} from '../../shared/desktop-bridge';
+import { syncDesktopBridgeSession } from '../auth/auth-client';
+import { bridgeDiscoverCliBots, bridgeImportCliBots, type CliBotDiscoveryResult } from '../../shared/desktop-bridge';
+import { LocalAgentForm } from './LocalAgentForm';
 import styles from './DesktopOnboardingWizard.module.css';
 
-type WizardStep = 'probing' | 'cli-bots' | 'empty';
+type WizardStep = 'probing' | 'welcome' | 'cli-bots' | 'create';
 
-function shortenHome(rawPath: string): string {
-  return rawPath.replace(/^\/Users\/[^/]+/, '~');
+function importableAgentIds(discovery: CliBotDiscoveryResult | null): string[] {
+  return discovery?.bots
+    .filter(bot => bot.matchesCurrentServer && !bot.alreadyInDesktop)
+    .map(bot => bot.id) ?? [];
 }
 
 export function DesktopOnboardingWizard({
-  manual = false,
-  onComplete,
+  mode,
+  userId,
+  channels,
+  onClose,
 }: {
-  manual?: boolean;
-  onComplete: () => void;
+  mode: 'onboarding' | 'new-agent';
+  userId: string;
+  channels: readonly { id: string; name: string }[];
+  onClose: (agentAdded: boolean) => void;
 }) {
-  const [step, setStep] = useState<WizardStep>('probing');
-  const [cliDiscovery, setCliDiscovery] = useState<CliBotDiscoveryResult | null>(null);
-  const [selectedCliBotIds, setSelectedCliBotIds] = useState<Set<string>>(new Set());
-  const [takeoverCliDaemon, setTakeoverCliDaemon] = useState(true);
+  const onboarding = mode === 'onboarding';
+  const [step, setStep] = useState<WizardStep>(onboarding ? 'probing' : 'create');
+  const [discovery, setDiscovery] = useState<CliBotDiscoveryResult | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [takeover, setTakeover] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showBottomFade, setShowBottomFade] = useState(false);
-
-  const listRef = useRef<HTMLUListElement | null>(null);
-  const onCompleteRef = useRef(onComplete);
-  onCompleteRef.current = onComplete;
+  const [imported, setImported] = useState(false);
+  const importableIds = useMemo(() => importableAgentIds(discovery), [discovery]);
 
   useEffect(() => {
+    if (step !== 'probing') return;
     let active = true;
-    async function probe() {
-      const cliRes = await bridgeDiscoverCliBots().catch(() => null);
+    // Agent matching needs the native profile, even if starting its bridge failed.
+    void syncDesktopBridgeSession(userId).catch(() => {}).then(bridgeDiscoverCliBots).then(result => {
       if (!active) return;
-      setCliDiscovery(cliRes);
+      const ids = importableAgentIds(result);
+      setDiscovery(result);
+      setSelectedIds(new Set(ids));
+      setStep(ids.length ? 'cli-bots' : 'welcome');
+    }).catch(() => {
+      if (!active) return;
+      setError('无法读取本机已有的 Agent 配置。你可以重试或继续创建。');
+      setStep('welcome');
+    });
+    return () => { active = false; };
+  }, [step, userId]);
 
-      const bots = cliRes?.bots ?? [];
-      if (bots.length === 0) {
-        if (manual) {
-          setStep('empty');
-        } else {
-          onCompleteRef.current();
-        }
-        return;
-      }
-
-      const importable = bots.filter((b) => b.matchesCurrentServer && !b.alreadyInDesktop);
-      setSelectedCliBotIds(new Set(importable.map((b) => b.id)));
-      setStep('cli-bots');
-    }
-    void probe();
-    return () => {
-      active = false;
-    };
-  }, [manual]);
-
-  const importableIds = useMemo(
-    () =>
-      (cliDiscovery?.bots ?? [])
-        .filter((b) => b.matchesCurrentServer && !b.alreadyInDesktop)
-        .map((b) => b.id),
-    [cliDiscovery],
-  );
-
-  const allSelected = importableIds.length > 0 && selectedCliBotIds.size === importableIds.length;
-
-  const updateScrollFade = useCallback(() => {
-    const el = listRef.current;
-    if (!el) return;
-    const hasMore = el.scrollHeight - el.scrollTop - el.clientHeight > 6;
-    setShowBottomFade(hasMore);
-  }, []);
+  const toggleAll = useCallback(() => {
+    setSelectedIds(previous => previous.size === importableIds.length ? new Set() : new Set(importableIds));
+  }, [importableIds]);
 
   useEffect(() => {
-    if (step !== 'cli-bots') return;
-    updateScrollFade();
-    const raf = requestAnimationFrame(updateScrollFade);
-    return () => cancelAnimationFrame(raf);
-  }, [step, cliDiscovery, updateScrollFade]);
+    if (step !== 'cli-bots' || busy) return;
+    const handleKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+        event.preventDefault();
+        toggleAll();
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [step, busy, toggleAll]);
 
-  const toggleSelectAll = useCallback(() => {
-    if (busy || importableIds.length === 0) return;
-    setSelectedCliBotIds(allSelected ? new Set() : new Set(importableIds));
-  }, [allSelected, busy, importableIds]);
-
-  const handleConfirm = useCallback(async () => {
+  const retry = () => {
     setError(null);
-    if (selectedCliBotIds.size === 0) {
-      onComplete();
-      return;
-    }
+    setStep('probing');
+  };
+
+  const close = useCallback(() => onClose(imported), [imported, onClose]);
+  const advance = () => {
+    setError(null);
+    setStep('create');
+  };
+
+  const select = (id: string, checked: boolean) => {
+    setSelectedIds(previous => {
+      const next = new Set(previous);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  async function importAgents() {
+    setError(null);
     setBusy(true);
     try {
-      await bridgeImportCliBots({
-        botIds: Array.from(selectedCliBotIds),
-        takeover: takeoverCliDaemon,
-      });
-      onComplete();
+      const result = await bridgeImportCliBots({ botIds: [...selectedIds], takeover });
+      if (!result?.importedCount) throw new Error('没有导入 Agent，请重试。');
+      setImported(true);
+      advance();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '导入本地 Agent 失败，请重试');
+      setError(cause instanceof Error ? cause.message : '导入本机 Agent 失败，请重试。');
     } finally {
       setBusy(false);
     }
-  }, [onComplete, selectedCliBotIds, takeoverCliDaemon]);
+  }
 
-  useEffect(() => {
-    if (step !== 'cli-bots' && step !== 'empty') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (busy) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onComplete();
-        return;
-      }
-      if (step === 'cli-bots' && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
-        event.preventDefault();
-        toggleSelectAll();
-        return;
-      }
-      if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
-        const tag = (event.target as HTMLElement | null)?.tagName;
-        if (tag === 'BUTTON' || tag === 'INPUT') return;
-        event.preventDefault();
-        if (step === 'cli-bots') {
-          void handleConfirm();
-        } else {
-          onComplete();
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [busy, handleConfirm, onComplete, step, toggleSelectAll]);
+  const title = step === 'create' ? '创建本地 Agent'
+    : step === 'cli-bots' ? '导入本机的 Agent' : '设置你的本地 Agent';
+  const description = step === 'create'
+    ? '选择一个已安装的运行时和工作目录，由 BubAI 桌面端负责启动 Agent。'
+    : step === 'cli-bots'
+      ? '把已有的 Agent 导入桌面端，继续使用原来的工作目录和运行参数。'
+      : '在这台电脑上运行 Agent，再从工作区和它对话。桌面端已内置 BubAI Bridge。';
 
   return (
-    <div
-      className={styles.backdrop}
-      data-desktop-onboarding=""
-      data-onboarding-step={step}
-      role="dialog"
-      aria-modal="true"
-      aria-label="导入本机已有 Agent"
-    >
-      {step === 'probing' && (
-        <section className={`${styles.card} ${styles.centeredCard}`}>
-          <img
-            src={bubaiLogoUrl}
-            alt="BubAI"
-            className={styles.logoLarge}
-            draggable={false}
-          />
-          <div style={{ display: 'grid', gap: 6 }}>
-            <h1 className={styles.title}>正在检查本地配置</h1>
-            <p className={styles.subtitle}>自动探测本机已有的 Agent 配置</p>
-          </div>
-        </section>
-      )}
-
-      {step === 'empty' && (
-        <section className={`${styles.card} ${styles.centeredCard}`}>
-          <img
-            src={bubaiLogoUrl}
-            alt="BubAI"
-            className={styles.logoLarge}
-            draggable={false}
-          />
-          <div style={{ display: 'grid', gap: 6 }}>
-            <h1 className={styles.title}>未发现本地 Agent 配置</h1>
-            <p className={styles.subtitle}>
-              暂未在 <code className={styles.monoPath}>{shortenHome(cliDiscovery?.configPath ?? '~/.bubai/config.json')}</code> 检测到可导入的 Agent，之后可随时在「设置 → 本地 Agent」中新增。
-            </p>
-          </div>
-          <Button size="sm" variant="primary" data-onboarding-finish="" onClick={() => onComplete()}>
-            进入工作台
+    <Dialog
+      open
+      onOpenChange={open => { if (!open) close(); }}
+      title={title}
+      description={description}
+      dismissOnOutsideClick={false}
+      preventClose={busy}
+      closeLabel={onboarding ? '跳过引导' : '关闭'}
+      actions={step === 'cli-bots' ? (
+        <>
+          <Button variant="quiet" data-onboarding-skip-import="" disabled={busy} onClick={advance}>
+            跳过导入
           </Button>
-        </section>
-      )}
-
-      {step === 'cli-bots' && cliDiscovery && (
-        <section className={styles.card}>
-          <header className={styles.cardHeader}>
-            <div className={styles.headerTitleRow}>
-              <img src={bubaiLogoUrl} alt="BubAI" className={styles.logo} draggable={false} />
-              <h1 className={styles.title}>导入本机已有 Agent</h1>
+          <Button variant="primary" data-onboarding-next="cli-bots" loading={busy}
+            disabled={busy || !selectedIds.size} onClick={() => void importAgents()}>
+            导入并继续
+          </Button>
+        </>
+      ) : step === 'probing' || step === 'welcome' ? (
+        <>
+          <Button variant="quiet" data-onboarding-skip="" onClick={close}>稍后设置</Button>
+          <Button variant="primary" data-onboarding-next="welcome" onClick={advance}>下一步</Button>
+        </>
+      ) : undefined}
+    >
+      <div
+        className={styles.flow}
+        data-desktop-agent-setup={mode}
+        data-desktop-onboarding={onboarding ? '' : undefined}
+        data-onboarding-step={step}
+      >
+        {onboarding && (
+          <p className="text-caption text-subtle" role="status">
+            第 {step === 'create' ? '2' : '1'} 步，共 2 步
+          </p>
+        )}
+        {step === 'probing' && <p className="text-body" role="status">正在查找本机可导入的 Agent…</p>}
+        {step === 'welcome' && !error && (
+          <p className="text-body">
+            本机没有可导入到当前服务器的 Agent。下一步可以用 Codex、Claude Code 等已安装的运行时创建一个。
+          </p>
+        )}
+        {error && <p className="text-body text-danger" role="alert">{error}</p>}
+        {step === 'welcome' && error && (
+          <Button variant="outline" size="sm" onClick={retry}>重新检查</Button>
+        )}
+        {step === 'cli-bots' && discovery && (
+          <>
+            <div className={styles.importToolbar}>
+              <span className="text-caption text-subtle">已选 {selectedIds.size} / {importableIds.length}</span>
+              <Button variant="quiet" size="xs" data-onboarding-select-all="" disabled={busy} onClick={toggleAll}>
+                {selectedIds.size === importableIds.length ? '取消全选' : '全选'}
+              </Button>
             </div>
-            <p className={styles.subtitle}>
-              检测到 {cliDiscovery.bots.length} 个本地配置，导入后可在菜单栏后台保持在线，原 CLI 配置不受影响。
-            </p>
-          </header>
-
-          {error && (
-            <div role="alert" className={styles.errorBox}>
-              {error}
-            </div>
-          )}
-
-          <div className={styles.toolbar}>
-            <span className={styles.selectionCount}>
-              已选 {selectedCliBotIds.size} / {importableIds.length}
-            </span>
-            {importableIds.length > 0 && (
-              <button
-                type="button"
-                className={styles.selectAllBtn}
-                disabled={busy}
-                data-onboarding-select-all=""
-                onClick={toggleSelectAll}
-              >
-                {allSelected ? '取消全选' : '全选'}
-              </button>
-            )}
-          </div>
-
-          <div className={styles.listWrap}>
-            <ul
-              ref={listRef}
-              className={styles.groupList}
-              aria-label="已探测到的本地 Agent"
-              onScroll={updateScrollFade}
-            >
-              {cliDiscovery.bots.map((bot) => {
-                const disabled = !bot.matchesCurrentServer || bot.alreadyInDesktop || busy;
-                const checked = selectedCliBotIds.has(bot.id);
-                const toggle = () => {
-                  if (disabled) return;
-                  setSelectedCliBotIds((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(bot.id)) next.delete(bot.id);
-                    else next.add(bot.id);
-                    return next;
-                  });
-                };
+            <ul className={styles.importList} aria-label="本机已有的 Agent">
+              {discovery.bots.map(bot => {
+                const unavailable = bot.alreadyInDesktop || !bot.matchesCurrentServer;
                 return (
-                  <li
-                    key={bot.id}
-                    className={`${styles.listRow} ${!bot.matchesCurrentServer || bot.alreadyInDesktop ? styles.listRowMuted : ''}`}
-                  >
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={checked}
-                      aria-label={`选择 ${bot.name}`}
-                      disabled={disabled}
+                  <li key={bot.id} className={styles.importRow}>
+                    <Checkbox
+                      checked={selectedIds.has(bot.id)}
+                      onCheckedChange={checked => select(bot.id, checked)}
+                      disabled={busy || unavailable}
                       data-onboarding-cli-bot={bot.id}
-                      className={styles.rowMain}
-                      onClick={toggle}
-                    >
-                      <div className={styles.iconTile}>
-                        <HarnessIcon cliId={bot.cli} size={17} />
-                      </div>
-                      <div className={styles.rowText}>
-                        <span className={styles.rowTitle}>{bot.name}</span>
-                        <span className={styles.rowSubline}>
-                          <span className={styles.cliLabel}>{bot.cli}</span>
-                          {bot.cwd && (
-                            <>
-                              <span className={styles.sepDot}>·</span>
-                              <span className={styles.monoPath}>{shortenHome(bot.cwd)}</span>
-                            </>
-                          )}
+                      label={
+                        <span className={styles.agent}>
+                          <HarnessIcon cliId={bot.cli} size={18} />
+                          <span className={styles.agentDetails}>
+                            <span className="text-label">{bot.name}</span>
+                            <span className="text-caption text-subtle">
+                              {bot.cli}{bot.cwd ? ` · ${bot.cwd.replace(/^\/Users\/[^/]+/, '~')}` : ''}
+                            </span>
+                            {unavailable && (
+                              <span className="text-caption text-subtle">
+                                {bot.alreadyInDesktop ? '已导入' : '其他服务器'}
+                              </span>
+                            )}
+                          </span>
                         </span>
-                      </div>
-                      {bot.alreadyInDesktop ? (
-                        <span className={styles.statusPill}>已导入</span>
-                      ) : !bot.matchesCurrentServer ? (
-                        <span className={`${styles.statusPill} ${styles.statusPillWarn}`}>其他服务器</span>
-                      ) : cliDiscovery.cliDaemonRunning ? (
-                        <span className={styles.statusOnline}>
-                          <span className={styles.dot} />
-                          运行中
-                        </span>
-                      ) : null}
-                      <span
-                        aria-hidden="true"
-                        className={`${styles.checkCircle} ${checked ? styles.checkCircleChecked : ''}`}
-                      >
-                        ✓
-                      </span>
-                    </button>
+                      }
+                    />
                   </li>
                 );
               })}
             </ul>
-            {showBottomFade && <div className={styles.listFadeBottom} aria-hidden="true" />}
-          </div>
-
-          <footer className={styles.cardFooter}>
-            <label className={styles.takeoverRow}>
-              <input
-                type="checkbox"
-                className={styles.takeoverInput}
-                checked={takeoverCliDaemon}
+            {discovery.cliDaemonRunning && (
+              <Checkbox
+                checked={takeover}
                 disabled={busy}
-                onChange={(e) => setTakeoverCliDaemon(e.target.checked)}
+                onCheckedChange={setTakeover}
+                label="停止原终端的 BubAI 进程，改由桌面端托管"
               />
-              <span
-                aria-hidden="true"
-                className={`${styles.takeoverBox} ${takeoverCliDaemon ? styles.takeoverBoxChecked : ''}`}
-              >
-                ✓
-              </span>
-              <span>同步接管原终端进程（推荐，原配置不受影响）</span>
-            </label>
-
-            <div className={styles.footerBar}>
-              <span className={styles.shortcutHint}>Esc 跳过 · ⌘A 全选</span>
-              <div className={styles.footerActions}>
-                <Button
-                  size="sm"
-                  variant="quiet"
-                  disabled={busy}
-                  data-onboarding-skip=""
-                  onClick={() => onComplete()}
-                >
-                  稍后再说
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  loading={busy}
-                  data-onboarding-next="cli-bots"
-                  onClick={() => void handleConfirm()}
-                >
-                  <span className={styles.primaryLabel}>
-                    {busy
-                      ? '正在导入并启动…'
-                      : selectedCliBotIds.size > 0
-                        ? `导入 ${selectedCliBotIds.size} 个 Agent`
-                        : '进入工作台'}
-                  </span>
-                </Button>
-              </div>
-            </div>
-          </footer>
-        </section>
-      )}
-    </div>
+            )}
+          </>
+        )}
+        {step === 'create' && (
+          <>
+            {imported && <p className="text-body" role="status">已导入本机 Agent。你也可以再创建一个。</p>}
+            <LocalAgentForm
+              channels={channels}
+              onBusyChange={setBusy}
+              onCreated={() => onClose(true)}
+              cancelAction={{ label: onboarding ? (imported ? '完成设置' : '稍后设置') : '取消', onClick: close }}
+            />
+          </>
+        )}
+      </div>
+    </Dialog>
   );
 }

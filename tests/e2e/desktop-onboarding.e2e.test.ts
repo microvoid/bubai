@@ -2,11 +2,21 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, it } from 'bun:test';
+import { onboardingStorageKey } from '../../apps/web/src/features/desktop/cli-runtime-options';
 import { channelApi, openBrowser, until } from './channel-history-fixture';
 import { installDesktopBridge } from './desktop-browser-fixture';
 
 describe('Desktop first-launch onboarding wizard', () => {
-  const api = channelApi(true);
+  const api = channelApi(true, (request, headers) => {
+    if (new URL(request.url).pathname !== '/api/bootstrap') return;
+    return Response.json({
+      channels: [{ id: 'general', name: 'general', kind: 'channel' }],
+      participants: [{ id: 'u-owner', name: 'Reader', role: 'human' }],
+      sessions: [], asks: [],
+    }, { headers });
+  });
+  const completionKey = JSON.stringify(onboardingStorageKey(api.origin, api.viewerId));
+  const completionValue = `localStorage.getItem(${completionKey})`;
   let browser: Awaited<ReturnType<typeof openBrowser>>;
 
   beforeAll(async () => {
@@ -26,11 +36,12 @@ describe('Desktop first-launch onboarding wizard', () => {
     const outDir = process.env.BUBAI_ONBOARDING_SCREENSHOT_DIR;
     if (!outDir) return;
     fs.mkdirSync(outDir, { recursive: true });
+    await Bun.sleep(300); // Capture after the dialog transition settles.
     const res = await tab.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(outDir, fileName), Buffer.from(res.data, 'base64'));
   }
 
-  it('imports discovered BubCLI bots and enters workspace directly in a single step', async () => {
+  it('imports eligible BubCLI bots before continuing to local Agent setup', async () => {
     const { tab, close } = await browser.newTab();
     try {
       await tab.send('Emulation.setDeviceMetricsOverride', {
@@ -42,6 +53,7 @@ describe('Desktop first-launch onboarding wizard', () => {
       await installDesktopBridge(tab, 'desktop-onboarding-token', { skipOnboarding: false });
       await tab.send('Page.addScriptToEvaluateOnNewDocument', {
         source: `
+          localStorage.removeItem(${completionKey});
           const baseInvoke = window.__TAURI_INTERNALS__.invoke;
           window.onboardingCalls = [];
           window.__TAURI_INTERNALS__.invoke = async (command, args) => {
@@ -139,10 +151,13 @@ describe('Desktop first-launch onboarding wizard', () => {
       );
       await saveScreenshot(tab, 'desktop-onboarding-step1-cli-bots.png');
 
+      await tab.clickElement('[data-onboarding-select-all]');
+      await until('import disabled after deselecting all', () => tab.eval("document.querySelector('[data-onboarding-next=\"cli-bots\"]')?.disabled"));
+      await tab.clickElement('[data-onboarding-select-all]');
       await tab.clickElement('[data-onboarding-next="cli-bots"]');
 
-      await until('onboarding closed after import', () =>
-        tab.eval("!document.querySelector('[data-desktop-onboarding]')"),
+      await until('local setup after import', () =>
+        tab.eval("Boolean(document.querySelector('[data-desktop-onboarding][data-onboarding-step=\"create\"] [data-local-agent-form]'))"),
       );
 
       const importCall = await tab.eval<{ botIds: string[]; takeover: boolean }>(
@@ -157,19 +172,21 @@ describe('Desktop first-launch onboarding wizard', () => {
         'cli-codex-sol',
       ]);
       assert.equal(importCall.takeover, true);
-      assert.equal(
-        await tab.eval("Object.keys(localStorage).some(k => k.startsWith('bubai:desktop_onboarding_done:') && localStorage.getItem(k) === '1')"),
-        true,
-      );
+      assert.equal(await tab.eval(completionValue), null);
+      await tab.clickElement('[data-local-agent-action="cancel"]');
+      await until('onboarding completed by skipping creation', () => tab.eval(`${completionValue} === '2'`));
     } finally {
       await close();
     }
   }, 45000);
 
-  it('auto-completes immediately when no BubCLI bots exist on first launch', async () => {
+  it('shows setup with no existing configuration even after legacy auto-completion', async () => {
     const { tab, close } = await browser.newTab();
     try {
       await installDesktopBridge(tab, 'desktop-onboarding-token', { skipOnboarding: false });
+      const { identifier } = await tab.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
+        source: `localStorage.setItem(${completionKey}, '1');`,
+      });
       await tab.send('Page.addScriptToEvaluateOnNewDocument', {
         source: `
           const baseInvoke = window.__TAURI_INTERNALS__.invoke;
@@ -177,6 +194,8 @@ describe('Desktop first-launch onboarding wizard', () => {
             if (command === 'bridge_discover_cli_bots') {
               return { configPath: '~/.bubai/config.json', cliDaemonRunning: false, bots: [] };
             }
+            if (command === 'bridge_list_agents') return [];
+            if (command === 'bridge_detect_clis') return [{ id: 'codex-app', name: 'Codex', installed: true, supported: true }];
             if (command === 'app_notification_permission') return 'granted';
             if (command === 'app_get_shortcut') return 'CommandOrControl+Shift+B';
             if (command === 'updater_check') return { available: false, enabled: false };
@@ -188,13 +207,122 @@ describe('Desktop first-launch onboarding wizard', () => {
       await tab.send('Page.navigate', { url: browser.url + '#channel=general' });
 
       await until(
-        'onboarding auto-completed',
-        () => tab.eval("Object.keys(localStorage).some(k => k.startsWith('bubai:desktop_onboarding_done:') && localStorage.getItem(k) === '1')"),
+        'visible welcome step',
+        () => tab.eval("Boolean(document.querySelector('[data-desktop-onboarding][data-onboarding-step=\"welcome\"]'))"),
         30000,
       );
+      await tab.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+      await saveScreenshot(tab, 'desktop-onboarding-welcome.png');
+      await tab.clickElement('[data-onboarding-next="welcome"]');
+      await until('detected local tool in setup', () => tab.eval("document.querySelector('[data-desktop-onboarding] [data-local-agent-name]')?.value === 'Local Codex'"));
+      await saveScreenshot(tab, 'desktop-onboarding-create.png');
+      assert.equal(await tab.eval(completionValue), '1');
+      await tab.clickElement('[data-local-agent-action="cancel"]');
+      await until('explicit onboarding completion', () => tab.eval(`${completionValue} === '2'`));
+
+      const navigationTime = await tab.eval<number>('performance.timeOrigin');
+      await tab.send('Page.reload');
+      await until('workspace on the next launch', () =>
+        tab.eval(`performance.timeOrigin !== ${navigationTime} && Boolean(document.querySelector('[data-app="agents"]'))`),
+      );
+      await tab.clickElement('[data-app="agents"]');
+      await until('Agents page accessible without reopening setup', () => tab.eval("Boolean(document.querySelector('main[aria-label=\"Agents\"] [data-agent-action=\"new\"]'))"));
       assert.equal(await tab.eval("Boolean(document.querySelector('[data-desktop-onboarding]'))"), false);
     } finally {
       await close();
     }
-  }, 30000);
+  }, 45000);
+
+  it('preserves the legacy completion when a local Agent already exists', async () => {
+    const { tab, close } = await browser.newTab();
+    try {
+      await installDesktopBridge(tab, 'desktop-onboarding-token', { skipOnboarding: false });
+      await tab.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `
+          localStorage.setItem(${completionKey}, '1');
+          const baseInvoke = window.__TAURI_INTERNALS__.invoke;
+          window.checkedLocalAgents = false;
+          window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+            if (command === 'bridge_list_agents') {
+              window.checkedLocalAgents = true;
+              return [{ id: 'desktop-codex', name: 'Local Codex', cli: 'codex-app', cwd: '/tmp/desktop-workspace' }];
+            }
+            if (command === 'updater_check') return { available: false, enabled: false };
+            return baseInvoke(command, args);
+          };
+        `,
+      });
+      await tab.send('Page.navigate', { url: browser.url });
+      await until('existing local Agent verified', () => tab.eval('window.checkedLocalAgents'), 30000);
+      await until('legacy completion migrated', () => tab.eval(`${completionValue} === '2'`));
+      await tab.clickElement('[data-app="agents"]');
+      await until('Agents page accessible without a setup wizard', () => tab.eval("Boolean(document.querySelector('main[aria-label=\"Agents\"]'))"));
+      assert.equal(await tab.eval("Boolean(document.querySelector('[data-desktop-onboarding]'))"), false);
+    } finally {
+      await close();
+    }
+  }, 45000);
+
+  it('creates a local Agent from the desktop empty state and keeps remote setup available', async () => {
+    const { tab, close } = await browser.newTab();
+    try {
+      await installDesktopBridge(tab, 'desktop-onboarding-token');
+      await tab.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `
+          const baseInvoke = window.__TAURI_INTERNALS__.invoke;
+          window.onboardingCalls = [];
+          window.runtimeInstalled = false;
+          window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+            window.onboardingCalls.push({ command, args });
+            if (command === 'bridge_detect_clis') return [{ id: 'codex-app', name: 'Codex', installed: window.runtimeInstalled, supported: true }];
+            if (command === 'app_pick_directory') return '/tmp/desktop-workspace';
+            if (command === 'bridge_add_agent') return { id: 'desktop-codex', ...args.req };
+            if (command === 'updater_check') return { available: false, enabled: false };
+            return baseInvoke(command, args);
+          };
+        `,
+      });
+      await tab.send('Page.navigate', { url: browser.url + '#page=agents' });
+      await until('desktop empty state', () => tab.eval("Boolean(document.querySelector('main[aria-label=\"Agents\"] [data-agent-action=\"new\"]'))"), 30000);
+      assert.equal(await tab.eval("document.querySelector('main[aria-label=\"Agents\"]').textContent.includes('Use BubAI CLI')"), false);
+      await saveScreenshot(tab, 'desktop-agents-empty.png');
+
+      await tab.clickElement('[data-agent-action="new"]');
+      await until('runtime guidance without an installed tool', () => tab.eval("document.querySelector('[data-desktop-agent-setup=\"new-agent\"]')?.textContent.includes('未检测到可用的本机运行时')"));
+      assert.equal(await tab.eval("Boolean(document.querySelector('[data-local-agent-action=\"add\"]:enabled'))"), false);
+      await saveScreenshot(tab, 'desktop-agent-missing-runtime.png');
+      await tab.eval('window.runtimeInstalled = true');
+      await tab.clickElement('[data-local-agent-action="detect"]');
+      await until('native Agent creation form', () => tab.eval("document.querySelector('[data-desktop-agent-setup=\"new-agent\"] [data-local-agent-name]')?.value === 'Local Codex'"));
+      await tab.clickElement('[data-local-agent-action="directory"]');
+      await tab.clickElement('[data-local-agent-action="add"]');
+      await until('native Agent form closed after creation', () => tab.eval("!document.querySelector('[data-desktop-agent-setup=\"new-agent\"]')"));
+      assert.deepEqual(await tab.eval("window.onboardingCalls.find(call => call.command === 'bridge_add_agent')?.args?.req"), {
+        name: 'Local Codex', cli: 'codex-app', cwd: '/tmp/desktop-workspace', permission: 'workspace-write',
+      });
+      await until('workspace live connection', () => api.connected);
+      api.push('presence.updated', { participants: [
+        { id: 'u-owner', name: 'Reader', role: 'human' },
+        { id: 'desktop-codex', name: 'Local Codex', role: 'agent', cliId: 'codex-app', status: 'online' },
+      ] });
+      await until('created Agent visible in the workspace', () => tab.eval("Boolean(document.querySelector('[data-agent=\"desktop-codex\"]'))"));
+
+      await tab.clickElement('[data-agent-action="connect-remote"]');
+      const commands = await until('commands in remote Agent setup', () => tab.eval<string>("Array.from(document.querySelectorAll('[role=\"dialog\"] pre code'), code => code.textContent).join('\\n')"));
+      assert.ok(commands.includes('npm install -g @bubx/cli'));
+      const loginCommand = `bub login --server ${api.origin} --community ${api.orgId}`;
+      assert.ok(commands.includes(loginCommand));
+      assert.ok(commands.includes('bub agent add --cli codex'));
+      await saveScreenshot(tab, 'desktop-agent-connect-remote.png');
+
+      await tab.eval(`void Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async command => { window.copiedCommand = command; } },
+      })`);
+      await tab.clickElement('[data-connect-command="login"]');
+      assert.equal(await until('login command copied', () => tab.eval<string>('window.copiedCommand')), loginCommand);
+    } finally {
+      await close();
+    }
+  }, 45000);
 });

@@ -4,6 +4,11 @@
 }
 .section > summary { cursor: pointer; overflow-wrap: anywhere; }
 .form { display: grid; gap: var(--space-3); margin-block-start: var(--space-4); }
+.formActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.advanced > summary { cursor: pointer; }
+.advanced[open] > summary { margin-block-end: var(--space-3); }
+.advanced[open] > :not(summary) + :not(summary) { margin-block-start: var(--space-3); }
+.runtimeNotice { display: grid; gap: var(--space-1); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .list { display: grid; gap: var(--space-3); padding: 0; margin-block: var(--space-3); list-style: none; }
 .item { padding-block: var(--space-2); border-block-end: 1px solid var(--border-subtle); overflow-wrap: anywhere; }

@@ -101,6 +101,13 @@
   gap: var(--space-3);
 }
 
+.agentActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .onlineCount {
   font-size: 0.75rem;
   color: var(--text-subtle);
@@ -209,9 +216,56 @@
   line-height: 1.5;
 }
 
-.command {
+.emptyTitle {
   margin: 0;
-  padding: var(--space-3);
+  color: var(--text-standard);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.emptyCard .agentActions {
+  justify-content: center;
+}
+
+.commandSetup {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.commandHint {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.commandSteps {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+  font-size: 0.8125rem;
+  list-style: decimal;
+}
+
+.commandSteps li + li {
+  margin-top: var(--space-3);
+}
+
+.commandTitle {
+  font-weight: 600;
+}
+
+.commandRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-1);
+}
+
+.command {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2);
   border-radius: var(--radius-control);
   background: var(--surface-inset);
   font-family: var(--font-mono, ui-monospace, monospace);
@@ -219,5 +273,5 @@
   line-height: 1.5;
   color: var(--text-standard);
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }

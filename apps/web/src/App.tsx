@@ -71,12 +71,12 @@ import { readView, writeView } from './shared/view-state';
 import workspaceStyles from './Workspace.module.css';
 import messageStyles from './features/messages/Messages.module.css';
 import { appearance, useAppearance } from './shared/theme/service';
-import { apiFetch, AUTH_SERVER_HTTP, buildAuthenticatedWsUrl, desktopAuthFetch, notifyUnauthorized } from './features/auth/auth-client';
-import { appNotify, appSetBadge, appTakePendingRoute, appUpdateTray, isTauriDesktop, onDesktopEvent } from './shared/desktop-bridge';
+import { apiFetch, AUTH_SERVER_HTTP, buildAuthenticatedWsUrl, desktopAuthFetch, notifyUnauthorized, syncDesktopBridgeSession } from './features/auth/auth-client';
+import { appNotify, appSetBadge, appTakePendingRoute, appUpdateTray, bridgeListAgents, isTauriDesktop, onDesktopEvent } from './shared/desktop-bridge';
 import { AlertHistory, approvalAlerts, messageAlert } from './features/desktop/notifications';
 import { DesktopUpdate } from './features/desktop/DesktopUpdate';
 import { DesktopOnboardingWizard } from './features/desktop/DesktopOnboardingWizard';
-import { isDesktopOnboardingDone, markDesktopOnboardingDone, resetDesktopOnboardingDone } from './features/desktop/cli-runtime-options';
+import { markDesktopOnboardingDone, readDesktopOnboardingStatus } from './features/desktop/cli-runtime-options';
 import { useBubaiAuth } from './features/auth/AuthGate';
 import { ProfileButton } from './features/auth/ProfileButton';
 import {
@@ -659,8 +659,7 @@ function Workspace() {
   desktopNotificationsRef.current = desktopNotifications;
   const desktopAlertHistory = useRef(new AlertHistory());
   const [showSettings, setShowSettings] = useState(false);
-  const [showDesktopOnboarding, setShowDesktopOnboarding] = useState(false);
-  const [desktopOnboardingManual, setDesktopOnboardingManual] = useState(false);
+  const [desktopAgentSetup, setDesktopAgentSetup] = useState<'onboarding' | 'new-agent' | null>(null);
   const desktopOnboardingCheckedRef = useRef<string | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const lastTypingSentRef = useRef(0);
@@ -718,13 +717,34 @@ function Workspace() {
   const outgoing = useSyncExternalStore(outbox.subscribe, outbox.snapshot);
   const [sidebarReady, setSidebarReady] = useState(false);
   useEffect(() => {
-    if (!isTauriDesktop() || !auth.user?.id || !sidebarReady) return;
-    const scope = `${SERVER_HTTP}::${auth.user.id}`;
+    const userId = auth.user?.id;
+    if (!isTauriDesktop() || !userId || !sidebarReady) return;
+    const scope = `${SERVER_HTTP}::${userId}`;
     if (desktopOnboardingCheckedRef.current === scope) return;
-    desktopOnboardingCheckedRef.current = scope;
-    if (!isDesktopOnboardingDone(SERVER_HTTP, auth.user.id)) {
-      setShowDesktopOnboarding(true);
+    const status = readDesktopOnboardingStatus(SERVER_HTTP, userId);
+    let active = true;
+    const openOnboarding = () => {
+      if (!active) return;
+      desktopOnboardingCheckedRef.current = scope;
+      setDesktopAgentSetup(current => current ?? 'onboarding');
+    };
+    if (status === 'done') {
+      desktopOnboardingCheckedRef.current = scope;
+    } else if (status === 'legacy') {
+      // The old import-only wizard also wrote this marker when there was nothing to import.
+      void syncDesktopBridgeSession(userId).catch(() => {}).then(bridgeListAgents).then(localAgents => {
+        if (!active) return;
+        if (localAgents.length) {
+          desktopOnboardingCheckedRef.current = scope;
+          markDesktopOnboardingDone(SERVER_HTTP, userId);
+        } else {
+          openOnboarding();
+        }
+      }).catch(openOnboarding);
+    } else {
+      openOnboarding();
     }
+    return () => { active = false; };
   }, [auth.user?.id, sidebarReady]);
   const [workspaceError, setWorkspaceError] = useState('');
   const [startupAttempt, setStartupAttempt] = useState(0);
@@ -3494,7 +3514,17 @@ function Workspace() {
               onClick={() => { setMobileNavOpen(false); navButton.current?.focus(); }} />}
             <div className={workspaceStyles.conversationLayout} inert={drawerOpen && page !== 'agents' && page !== 'workshop'}>
               {page === 'agents' ? (
-                <AgentsPage agents={activeAgents} archived={archivedAgents} selected={selectedAgentProfileId} onSelect={handleSelectAgentFromPage} onOpenDm={(agent) => void handleOpenDm(agent)} onOpenWorkshop={() => openPage('workshop')} />
+                <AgentsPage
+                  agents={activeAgents}
+                  archived={archivedAgents}
+                  selected={selectedAgentProfileId}
+                  onSelect={handleSelectAgentFromPage}
+                  onOpenDm={(agent) => void handleOpenDm(agent)}
+                  onOpenWorkshop={() => openPage('workshop')}
+                  onCreateLocalAgent={isTauriDesktop() ? () => setDesktopAgentSetup('new-agent') : undefined}
+                  serverUrl={SERVER_HTTP}
+                  communityId={auth.activeOrganizationId ?? undefined}
+                />
               ) : page === 'workshop' ? (
                 <WorkshopPage serverHttp={SERVER_HTTP} agents={activeAgents} />
               ) : showActivityPanel ? (
@@ -4092,20 +4122,35 @@ function Workspace() {
         channels={channels.filter(channel => channel.kind === 'channel' && !channel.archived)}
         localAgentsAvailable={Boolean(auth.user?.id)}
         onReplayOnboarding={auth.user?.id ? () => {
-          resetDesktopOnboardingDone(SERVER_HTTP, auth.user!.id);
           setShowSettings(false);
-          setDesktopOnboardingManual(true);
-          setShowDesktopOnboarding(true);
+          setDesktopAgentSetup('onboarding');
         } : undefined}
       />
-      {showDesktopOnboarding && auth.user?.id && (
+      {desktopAgentSetup && auth.user?.id && (
         <DesktopOnboardingWizard
-          manual={desktopOnboardingManual}
-          onComplete={() => {
-            markDesktopOnboardingDone(SERVER_HTTP, auth.user!.id);
-            setShowDesktopOnboarding(false);
-            setDesktopOnboardingManual(false);
+          key={desktopAgentSetup}
+          mode={desktopAgentSetup}
+          userId={auth.user.id}
+          channels={channels.filter(channel => channel.kind === 'channel' && !channel.archived)}
+          onClose={agentAdded => {
+            if (desktopAgentSetup === 'onboarding' || agentAdded) {
+              markDesktopOnboardingDone(SERVER_HTTP, auth.user!.id);
+            }
+            setDesktopAgentSetup(null);
+            if (agentAdded) openPage('agents');
           }}
+        />
+      )}
+      {desktopAgentSetup === 'new-agent' && !auth.user?.id && (
+        <Dialog
+          open
+          onOpenChange={open => { if (!open) setDesktopAgentSetup(null); }}
+          title="登录后创建本地 Agent"
+          description="本地 Agent 需要绑定 BubAI 账号。请在启用登录的服务器中登录后再创建。"
+          actions={<Button variant="primary" onClick={() => {
+            setDesktopAgentSetup(null);
+            setShowSettings(true);
+          }}>打开设置</Button>}
         />
       )}
       <DesktopUpdate banner />

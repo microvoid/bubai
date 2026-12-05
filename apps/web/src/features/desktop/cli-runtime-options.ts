@@ -65,28 +65,23 @@ export function onboardingStorageKey(serverUrl: string, userId: string): string 
   return `bubai:desktop_onboarding_done:${serverUrl.trim().replace(/\/+$/, '')}:${userId}`;
 }
 
-export function isDesktopOnboardingDone(serverUrl: string, userId: string): boolean {
+export function readDesktopOnboardingStatus(serverUrl: string, userId: string): 'pending' | 'legacy' | 'done' {
   if (typeof window !== 'undefined' && (window as { __BUBAI_SKIP_DESKTOP_ONBOARDING__?: boolean }).__BUBAI_SKIP_DESKTOP_ONBOARDING__) {
-    return true;
+    return 'done';
   }
   try {
-    return localStorage.getItem(onboardingStorageKey(serverUrl, userId)) === '1';
+    const value = localStorage.getItem(onboardingStorageKey(serverUrl, userId));
+    if (value === '2') return 'done';
+    if (value === '1') return 'legacy';
   } catch {
-    return false;
+    // Storage may be unavailable.
   }
+  return 'pending';
 }
 
 export function markDesktopOnboardingDone(serverUrl: string, userId: string): void {
   try {
-    localStorage.setItem(onboardingStorageKey(serverUrl, userId), '1');
-  } catch {
-    // ignore storage errors
-  }
-}
-
-export function resetDesktopOnboardingDone(serverUrl: string, userId: string): void {
-  try {
-    localStorage.removeItem(onboardingStorageKey(serverUrl, userId));
+    localStorage.setItem(onboardingStorageKey(serverUrl, userId), '2');
   } catch {
     // ignore storage errors
   }

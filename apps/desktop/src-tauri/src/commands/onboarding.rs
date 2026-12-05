@@ -244,6 +244,8 @@ fn import_cli_bots_into_profile(
 
 pub fn is_excluded_project_path(path: &Path) -> bool {
     let raw = path.to_string_lossy();
+    #[cfg(windows)]
+    let raw = raw.replace('\\', "/");
     let lower = raw.to_lowercase();
     if raw.starts_with("/tmp/")
         || raw == "/tmp"
@@ -506,6 +508,10 @@ mod tests {
         assert!(is_excluded_project_path(Path::new(
             "/Users/me/Documents/Codex/2026-08-01/dia"
         )));
+        #[cfg(windows)]
+        assert!(is_excluded_project_path(Path::new(
+            r"C:\Users\me\Documents\Codex\2026-08-01\dia"
+        )));
         assert!(!is_excluded_project_path(Path::new(
             "/Users/me/Projects/github/bubai"
         )));
@@ -586,19 +592,23 @@ mod tests {
         std::fs::create_dir_all(fake_home.join(".codex")).unwrap();
         std::fs::create_dir_all(fake_home.join(".claude/projects/proj-a")).unwrap();
 
+        let toml_path = |path: &Path| {
+            path.to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/")
+        };
         std::fs::write(
             fake_home.join(".codex/config.toml"),
             format!(
                 "[projects.\"{}\"]\ntrust_level = \"trusted\"\n[projects.\"{}\"]\n[projects.\"{}\"]\n",
-                repo_a.display(),
-                repo_non_git.display(),
-                ephemeral.display()
+                toml_path(&repo_a),
+                toml_path(&repo_non_git),
+                toml_path(&ephemeral)
             ),
         )
         .unwrap();
         std::fs::write(
             fake_home.join(".claude/projects/proj-a/session.jsonl"),
-            format!("{{\"cwd\":\"{}\"}}\n", repo_a.display()),
+            format!("{}\n", json!({ "cwd": repo_a })),
         )
         .unwrap();
 

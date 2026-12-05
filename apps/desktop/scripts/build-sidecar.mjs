@@ -18,6 +18,7 @@ const outDir = path.join(desktopDir, 'src-tauri/binaries');
 const universal = process.argv.includes('--universal');
 const platform = process.platform;
 const hostArch = os.arch() === 'arm64' ? 'aarch64' : 'x86_64';
+const windowsBun = platform === 'win32' ? process.env.BUBAI_BUN_COMPILE_EXECUTABLE_PATH : undefined;
 
 if (universal && platform !== 'darwin') {
   throw new Error('--universal sidecar builds are only supported on macOS.');
@@ -59,11 +60,10 @@ fs.mkdirSync(outDir, { recursive: true });
 for (const { bunTarget, tauriTriple, ext } of targets) {
   const outfile = path.join(outDir, `bub-${tauriTriple}${ext}`);
   console.log(`[build-sidecar] Compiling ${cliEntry} -> ${outfile} (${bunTarget})`);
-  execFileSync(
-    'bun',
-    ['build', cliEntry, '--compile', '--minify', `--target=${bunTarget}`, `--outfile=${outfile}`],
-    { cwd: repoRoot, stdio: 'inherit' },
-  );
+  const args = ['build', cliEntry, '--compile', '--minify', `--target=${bunTarget}`, `--outfile=${outfile}`];
+  // Windows CI installs the baseline runtime directly, avoiding Bun's cross-target cache extraction.
+  if (windowsBun) args.push(`--compile-executable-path=${windowsBun}`);
+  execFileSync('bun', args, { cwd: repoRoot, stdio: 'inherit' });
   if (platform !== 'win32') fs.chmodSync(outfile, 0o755);
 }
 

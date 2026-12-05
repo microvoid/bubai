@@ -5043,7 +5043,24 @@ html[data-keyboard-navigation]
   margin-inline-start: 0;
 }
 
-.message[data-viewer-message] :is(.messageAttachments, .imageList:not(.imageGrid)) {
+.message[data-viewer-message] .messagePayload > .edited {
+  text-align: start;
+}
+
+.message[data-viewer-message] > .messageBody > [data-message-activity] {
+  align-self: flex-start;
+}
+
+.message[data-viewer-message] > .messageBody > .delivery,
+.message[data-viewer-message] > .messageBody > .messageContent .sentFromThread {
+  padding-inline: 0;
+  text-align: start;
+}
+
+.message[data-viewer-message]
+  > .messageBody
+  > .messageContent
+  :is(.messageAttachments, .imageList:not(.imageGrid)) {
   align-items: flex-start;
 }
 

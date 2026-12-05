@@ -12,11 +12,13 @@ import {
   type DetectedCli,
   type LocalAgentConfig,
 } from '../../shared/desktop-bridge';
+import { ensureDesktopBridgeSession } from '../auth/auth-client';
 import { AgentRuntimeFields } from './AgentRuntimeFields';
 import { defaultBotNameForCli, defaultRuntimeDraft, getCliRuntimeCapabilities } from './cli-runtime-options';
 import styles from './DesktopSettings.module.css';
 
 export function LocalAgentForm({
+  userId,
   channels = [],
   onCreated,
   onBusyChange,
@@ -24,6 +26,7 @@ export function LocalAgentForm({
   disabled = false,
   showRuntimeDetails = false,
 }: {
+  userId?: string;
   channels?: readonly { id: string; name: string }[];
   onCreated?: (agent: LocalAgentConfig) => void;
   onBusyChange?: (busy: boolean) => void;
@@ -91,6 +94,7 @@ export function LocalAgentForm({
     setError(null);
     let agent: LocalAgentConfig | null = null;
     try {
+      await ensureDesktopBridgeSession(userId);
       const caps = getCliRuntimeCapabilities(selectedCli.id);
       agent = await bridgeAddAgent({
         name: name.trim(),

@@ -56,7 +56,7 @@ export interface AddLocalAgentRequest {
   cwd: string;
   channel?: string;
   autoReply?: boolean;
-  permission?: 'workspace-write' | 'read-only';
+  permission?: 'workspace-write' | 'read-only' | 'full-access';
   model?: string;
   reasoningEffort?: string;
   serviceTier?: string;

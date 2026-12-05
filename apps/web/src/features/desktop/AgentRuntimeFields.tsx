@@ -81,7 +81,8 @@ export function AgentRuntimeFields({
         onValueChange={(next) =>
           onChange({
             ...value,
-            permission: next === 'read-only' ? 'read-only' : 'workspace-write',
+            permission:
+              next === 'read-only' || next === 'full-access' ? next : 'workspace-write',
           })
         }
         disabled={disabled}
@@ -90,6 +91,7 @@ export function AgentRuntimeFields({
             label: '',
             options: [
               { value: 'workspace-write', label: 'workspace-write' },
+              { value: 'full-access', label: 'full-access' },
               { value: 'read-only', label: 'read-only' },
             ],
           },

@@ -4,8 +4,10 @@ export interface CliRuntimeCapabilities {
   serviceTiers: readonly string[];
 }
 
+export type CliPermissionMode = 'workspace-write' | 'read-only' | 'full-access';
+
 export interface CliRuntimeDraft {
-  permission: 'workspace-write' | 'read-only';
+  permission: CliPermissionMode;
   model: string;
   reasoningEffort: string;
   serviceTier: string;

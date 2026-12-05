@@ -147,12 +147,17 @@ pub async fn auth_save_token(
         *auth.0.lock().map_err(|e| e.to_string())? = None;
     }
     let mut active = auth.0.lock().map_err(|e| e.to_string())?;
-    let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &server_url).map_err(|e| e.to_string())?;
-    entry.set_password(&token).map_err(|e| e.to_string())?;
+    let keychain_result = keyring::Entry::new(KEYCHAIN_SERVICE, &server_url)
+        .and_then(|entry| entry.set_password(&token));
     // Before the session identity is available only Keychain may be updated.
     if let Some(profile) = next_profile {
         sync_cli_config(&profile, Some(&token))?;
         *active = Some(profile);
+        if let Err(err) = keychain_result {
+            eprintln!("[DesktopAuth] Keychain write failed (using private profile config): {err}");
+        }
+    } else if let Err(err) = keychain_result {
+        return Err(err.to_string());
     }
     Ok(true)
 }

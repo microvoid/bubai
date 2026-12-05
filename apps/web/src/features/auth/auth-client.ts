@@ -103,17 +103,50 @@ export async function hydrateDesktopBearerToken(serverUrl = AUTH_SERVER_HTTP): P
   return getDesktopBearerToken(server);
 }
 
+let lastSyncedUserId: string | null = null;
+
+async function resolveDesktopBridgeToken(): Promise<string | null> {
+  await credentialWrite.catch(() => {});
+  let token = getDesktopBearerToken() ?? await hydrateDesktopBearerToken();
+  if (token) return token;
+  try {
+    await desktopAuthFetch(`${AUTH_SERVER_HTTP}/api/auth/get-session`, { credentials: 'include' });
+    await credentialWrite.catch(() => {});
+    token = getDesktopBearerToken();
+  } catch {
+    // Ignore transient session fetch errors; caller handles missing token.
+  }
+  return token;
+}
+
 export function syncDesktopBridgeSession(userId: string | null): Promise<void> {
+  lastSyncedUserId = userId;
   if (!isTauriDesktop()) return Promise.resolve();
   return desktopSession.setSession(userId ? `${AUTH_SERVER_HTTP}:${userId}` : null, async () => {
-    await credentialWrite;
-    const token = getDesktopBearerToken();
-    if (!token) throw new Error('本地 Agent 需要登录凭据，请重新登录');
+    const token = await resolveDesktopBridgeToken();
+    if (!token) throw new Error('本地 Agent 需要登录凭据，请重新登录后重试');
     // Re-select the server's isolated native config even when restored from Keychain.
-    if (!await authSaveToken(AUTH_SERVER_HTTP, token, userId ?? undefined)) throw new Error('同步本地登录凭据失败');
+    if (!await authSaveToken(AUTH_SERVER_HTTP, token, userId ?? undefined)) throw new Error('同步本地登录凭据失败，请重试');
     const status = await bridgeStart();
     if (!status || status.state === 'error') throw new Error(status?.lastError || '本地 Bridge 启动失败');
   });
+}
+
+export async function ensureDesktopBridgeSession(userId?: string | null): Promise<void> {
+  if (!isTauriDesktop()) return;
+  let resolvedUserId = userId ?? lastSyncedUserId;
+  if (!resolvedUserId) {
+    try {
+      const session = await authClient.getSession();
+      resolvedUserId = session.data?.user?.id ?? null;
+    } catch {
+      // Ignore; handled below
+    }
+  }
+  if (!resolvedUserId) {
+    throw new Error('请先登录 BubAI 账号，再创建本地 Agent');
+  }
+  await syncDesktopBridgeSession(resolvedUserId);
 }
 
 export async function setConfiguredServerUrl(nextUrl: string): Promise<void> {

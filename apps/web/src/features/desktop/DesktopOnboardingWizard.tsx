@@ -214,6 +214,7 @@ export function DesktopOnboardingWizard({
           <>
             {imported && <p className="text-body" role="status">已导入本机 Agent。你也可以再创建一个。</p>}
             <LocalAgentForm
+              userId={userId}
               channels={channels}
               onBusyChange={setBusy}
               onCreated={() => onClose(true)}

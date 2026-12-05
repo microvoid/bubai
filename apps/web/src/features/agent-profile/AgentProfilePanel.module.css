@@ -36,8 +36,8 @@
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-1) 0 var(--space-2);
+  gap: var(--space-2);
+  padding: 0 0 var(--space-1);
 }
 
 .heroTopRow {
@@ -50,8 +50,8 @@
 .heroAvatarBtn {
   position: relative;
   flex-shrink: 0;
-  width: 3.25rem;
-  height: 3.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
   padding: 0;
   border: 0;
   border-radius: 26%;
@@ -61,7 +61,12 @@
 }
 
 .heroAvatarBtn:hover {
-  transform: scale(1.04);
+  transform: scale(1.03);
+}
+
+.heroAvatarBtn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 .heroAvatarBtn > [class~='buzz-avatar-status'] {
@@ -73,8 +78,8 @@
   position: absolute;
   right: -2px;
   bottom: -2px;
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border-radius: 999px;
   background: var(--text-subtle);
   border: 2px solid var(--surface-panel);
@@ -89,7 +94,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .identityName {
@@ -100,12 +105,14 @@
 
 .identityHeading {
   margin: 0;
-  font-size: 1.125rem;
+  font-size: 1rem;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   line-height: 1.25;
   color: var(--text-standard);
-  word-break: break-word;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nameEditor {
@@ -124,52 +131,52 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
   color: var(--text-subtle);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
+  line-height: 1.3;
 }
 
-.metaSep {
-  opacity: 0.45;
+.metaStatusLabel {
+  font-weight: 500;
+  color: var(--text-subtle);
 }
 
-.heroPathBtn {
+.metaStatusLabel[data-online='true'] {
+  color: var(--text-secondary, var(--text-standard));
+}
+
+.metaHarness {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 100%;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  color: var(--text-subtle);
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.6875rem;
-  cursor: pointer;
-  text-align: left;
 }
 
-.heroPathBtn:hover {
-  color: var(--text-standard);
+.metaSep {
+  opacity: 0.4;
 }
 
-.heroPathText {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 18rem;
+.heroInlineActions {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .heroActionsRow {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.toastRow {
+  display: flex;
+  align-items: center;
 }
 
 .toastInline {
   font-size: 0.75rem;
   color: var(--text-subtle);
-  margin-left: auto;
 }
 
 /* ── Work / Tabs Area ────────────────────────────────────────────── */

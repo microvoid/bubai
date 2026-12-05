@@ -61,24 +61,51 @@
   min-width: 0;
 }
 
-/* Clickable iOS-style settings row */
+/* Clickable full-bleed settings row inside SettingsGroup */
 .navRowBtn {
-  width: 100%;
+  width: calc(100% + 2 * var(--settings-group-inset, var(--space-4)));
+  margin-inline: calc(0px - var(--settings-group-inset, var(--space-4)));
+  padding-inline: var(--settings-group-inset, var(--space-4));
+  box-sizing: border-box;
   appearance: none;
   border: 0;
+  border-radius: 0;
   background: transparent;
-  padding: 0;
-  margin: 0;
+  padding-block: 0;
+  margin-block: 0;
   text-align: left;
   color: inherit;
   font: inherit;
   cursor: pointer;
   display: block;
-  transition: background-color 120ms ease;
+  transition: background-color 140ms ease;
+}
+
+.navRowBtn:first-child {
+  border-start-start-radius: calc(var(--radius-container) - 1px);
+  border-start-end-radius: calc(var(--radius-container) - 1px);
+}
+
+.navRowBtn:last-child {
+  border-end-start-radius: calc(var(--radius-container) - 1px);
+  border-end-end-radius: calc(var(--radius-container) - 1px);
 }
 
 .navRowBtn:hover {
-  background: var(--interaction-hover, rgba(128, 128, 128, 0.06));
+  background: var(--interaction-hover, rgba(128, 128, 128, 0.07));
+}
+
+.navRowBtn:active {
+  background: var(--interaction-pressed, rgba(128, 128, 128, 0.12));
+}
+
+.navRowBtn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+.navRowBtn:hover .rowTrailing {
+  color: var(--text-standard);
 }
 
 .rowTrailing {

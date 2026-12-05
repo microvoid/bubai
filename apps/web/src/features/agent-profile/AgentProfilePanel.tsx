@@ -983,7 +983,7 @@ export function AgentProfilePanel({
                       src={agent.avatarUrl || undefined}
                       alt={agent.name}
                       fallback={agent.name}
-                      fallbackSurface="panel"
+                      fallbackSurface="subtle"
                       size="fill"
                       shape="squircle"
                     />
@@ -1031,38 +1031,64 @@ export function AgentProfilePanel({
                     </div>
 
                     {!editingName && (
-                      <>
-                        <div className={styles.heroMetaRow}>
-                          <span>{agent.status === 'online' ? 'Online' : 'Offline'}</span>
-                          <span className={styles.metaSep}>·</span>
+                      <div className={styles.heroMetaRow}>
+                        <span
+                          className={styles.metaStatusLabel}
+                          data-online={agent.status === 'online'}
+                        >
+                          {agent.status === 'online' ? 'Online' : 'Offline'}
+                        </span>
+                        <span className={styles.metaSep} aria-hidden="true">
+                          ·
+                        </span>
+                        <span className={styles.metaHarness}>
                           <HarnessIcon cliId={agent.cliId} size={13} />
                           <span>{agent.cliId}</span>
-                          {agent.archived && <Badge tone="neutral">Archived</Badge>}
-                        </div>
-
-                        {agent.workingDir && (
-                          <button
-                            type="button"
-                            className={styles.heroPathBtn}
-                            title={`Copy path: ${agent.workingDir}`}
-                            onClick={() =>
-                              handleCopyText(agent.workingDir!, 'path')
-                            }
-                          >
-                            <FolderSimpleIcon size={12} />
-                            <span className={styles.heroPathText}>
-                              {agent.workingDir}
-                            </span>
-                            <CopyIcon size={11} />
-                          </button>
-                        )}
-                      </>
+                        </span>
+                        {agent.archived && <Badge tone="neutral">Archived</Badge>}
+                      </div>
                     )}
                   </div>
+
+                  {!editingName && (
+                    <div className={styles.heroInlineActions}>
+                      {primarySession && (
+                        <Button
+                          size="xs"
+                          shape="icon"
+                          variant="subtle"
+                          aria-label="Open terminal"
+                          title={`Open terminal for ${
+                            primarySession.channelName
+                              ? `#${primarySession.channelName}`
+                              : primarySession.title || primarySession.sessionId
+                          }`}
+                          onClick={() =>
+                            onOpenTerminal(primarySession.sessionId, {
+                              agentId: agent.id,
+                              channelId: primarySession.channelId,
+                            })
+                          }
+                        >
+                          <TerminalWindowIcon size={14} aria-hidden="true" />
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        shape="icon"
+                        variant="subtle"
+                        aria-label={`Message ${agent.name}`}
+                        title="Message"
+                        onClick={() => onOpenDm(agent.id)}
+                      >
+                        <ChatCircleIcon size={16} aria-hidden="true" />
+                      </Button>
+                    </div>
+                  )}
                 </div>
 
-                <div className={styles.heroActionsRow}>
-                  {editingName ? (
+                {editingName && (
+                  <div className={styles.heroActionsRow}>
                     <div className={styles.nameActions}>
                       <Button
                         size="sm"
@@ -1082,48 +1108,20 @@ export function AgentProfilePanel({
                         Save
                       </Button>
                     </div>
-                  ) : (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="prominent"
-                        onClick={() => onOpenDm(agent.id)}
-                      >
-                        <ChatCircleIcon size={15} aria-hidden="true" />
-                        <span>Message</span>
-                      </Button>
-                      {primarySession && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          title={`Open terminal for ${
-                            primarySession.channelName
-                              ? `#${primarySession.channelName}`
-                              : primarySession.title || primarySession.sessionId
-                          }`}
-                          onClick={() =>
-                            onOpenTerminal(primarySession.sessionId, {
-                              agentId: agent.id,
-                              channelId: primarySession.channelId,
-                            })
-                          }
-                        >
-                          <TerminalWindowIcon size={15} aria-hidden="true" />
-                          <span>Terminal</span>
-                        </Button>
-                      )}
-                      {copyToast && (
-                        <span className={styles.toastInline} role="status">
-                          <CheckIcon
-                            size={12}
-                            style={{ verticalAlign: '-2px', marginRight: 3 }}
-                          />
-                          {copyToast}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </div>
+                  </div>
+                )}
+
+                {!editingName && copyToast && (
+                  <div className={styles.toastRow}>
+                    <span className={styles.toastInline} role="status">
+                      <CheckIcon
+                        size={12}
+                        style={{ verticalAlign: '-2px', marginRight: 3 }}
+                      />
+                      {copyToast}
+                    </span>
+                  </div>
+                )}
 
                 {editingName && nameError && (
                   <p

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { saveCliConfig } from './config';
@@ -97,6 +97,70 @@ test('desktop protocol provisions real gateway agents in isolated state and pres
     expect(await command('status')).toBeNull();
   } finally {
     if (daemon && daemon.exitCode === null) { daemon.kill('SIGTERM'); await daemon.exited; }
+    server.stop(true);
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 30000);
+
+test('desktop start/restart/stop delegates to detached CLI daemon and writes bridge.log', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bub-desktop-daemon-'));
+  const server = Bun.serve({
+    hostname: '127.0.0.1', port: 0,
+    fetch(request, server) {
+      if (new URL(request.url).pathname === '/ws/bot') {
+        if (server.upgrade(request)) return;
+      }
+      return Response.json({});
+    },
+    websocket: { message() {} },
+  });
+  saveCliConfig({ serverUrl: server.url.origin, token: 'private-test-token' }, directory);
+  const env = { ...process.env, BUBAI_CONFIG_DIR: directory };
+  const cli = process.env.BUBAI_TEST_SIDECAR
+    ? [process.env.BUBAI_TEST_SIDECAR] : [process.execPath, resolve(import.meta.dir, 'index.ts')];
+  async function command(...args: string[]) {
+    const proc = Bun.spawn([...cli, '_desktop', ...args], { env, stdout: 'pipe', stderr: 'pipe' });
+    const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    expect(code, stderr).toBe(0);
+    return JSON.parse(stdout);
+  }
+  try {
+    expect(await command('status')).toBeNull();
+    const started = await command('start');
+    expect(started).toMatchObject({ state: 'online', online: 0 });
+    expect(typeof started.pid).toBe('number');
+    expect(existsSync(join(directory, 'bridge.log'))).toBe(true);
+
+    // Calling start again reuses the running CLI daemon without respawning.
+    const reused = await command('start');
+    expect(reused.pid).toBe(started.pid);
+    expect(typeof reused.version).toBe('string');
+
+    // Calling start with a newer CLI version automatically upgrades the running daemon.
+    const upgradedProc = Bun.spawn([...cli, '_desktop', 'start'], {
+      env: { ...env, BUBAI_TEST_CLI_VERSION: '99.99.99-test' },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [upOut, upErr, upCode] = await Promise.all([
+      new Response(upgradedProc.stdout).text(),
+      new Response(upgradedProc.stderr).text(),
+      upgradedProc.exited,
+    ]);
+    expect(upCode, upErr).toBe(0);
+    const upgraded = JSON.parse(upOut);
+    expect(upgraded.version).toBe('99.99.99-test');
+    expect(upgraded.pid).not.toBe(started.pid);
+
+    // Calling restart replaces the detached daemon with a fresh PID.
+    const restarted = await command('restart');
+    expect(restarted).toMatchObject({ state: 'online', online: 0 });
+    expect(restarted.pid).not.toBe(upgraded.pid);
+
+    expect(await command('stop')).toEqual({ stopped: true });
+    expect(await command('status')).toBeNull();
+  } finally {
+    await command('stop').catch(() => {});
     server.stop(true);
     rmSync(directory, { recursive: true, force: true });
   }

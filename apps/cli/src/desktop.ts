@@ -1,7 +1,7 @@
 import { dirname, isAbsolute } from 'node:path';
 import { getConfigPath, loadCliConfig, saveCliConfig, type DirectCliAgentConfig } from './config';
 import { configureAgents } from './direct-config';
-import { activateOnDaemon, daemonRequest, runDaemon, stopDaemonAndWait } from './daemon';
+import { activateOnDaemon, currentCliVersion, daemonEntryForRestart, daemonRequest, restartDaemon, runDaemon, startDaemon, stopDaemonAndWait } from './daemon';
 import { desktopBotmuxCommand } from './desktop-botmux';
 import { withAgentAddLock } from './agent-add-lock';
 
@@ -19,13 +19,46 @@ function localAgent(agent: DirectCliAgentConfig, binding?: DesktopBinding) {
   };
 }
 
-/** Private JSON protocol. The native supervisor owns process launch/restart. */
+function desktopDaemonArgs(config: ReturnType<typeof loadCliConfig>): string[] {
+  const args = ['--runtime', 'direct', '--include-desktop-botmux'];
+  const selected = (config.localAgents ?? []).map(agent => agent.externalId);
+  if (selected.length > 0) {
+    args.push('--selected-agents', selected.join(','));
+  } else {
+    args.push('--selected-agents');
+  }
+  return args;
+}
+
+/** Private JSON protocol. Delegates lifecycle to the standard detached CLI daemon. */
 export async function desktopCommand(command: string | undefined, args: string[], flags: Flags) {
   if (!process.env.BUBAI_CONFIG_DIR || !isAbsolute(process.env.BUBAI_CONFIG_DIR))
     throw new Error('Desktop commands require an absolute BUBAI_CONFIG_DIR');
   if (command?.startsWith('botmux-')) return desktopBotmuxCommand(command, args, flags);
   if (command === 'status') return daemonRequest();
   if (command === 'stop') return { stopped: Boolean(await stopDaemonAndWait('main')) };
+  if (command === 'start') {
+    const config = loadCliConfig();
+    if (!config.serverUrl || !config.token) throw new Error('Sign in before starting the desktop bridge');
+    const desiredArgs = desktopDaemonArgs(config);
+    const running = await daemonRequest();
+    if (running && running.version !== currentCliVersion()) {
+      if ((running.activeTurns ?? 0) > 0 && running.supportsDrain) {
+        await restartDaemon({ execPath: process.execPath, entry: daemonEntryForRestart(), args: desiredArgs });
+        return daemonRequest();
+      }
+      await stopDaemonAndWait('main');
+    }
+    await startDaemon(async () => desiredArgs, 'main', true);
+    return daemonRequest();
+  }
+  if (command === 'restart') {
+    const config = loadCliConfig();
+    if (!config.serverUrl || !config.token) throw new Error('Sign in before starting the desktop bridge');
+    await stopDaemonAndWait('main');
+    await startDaemon(async () => desktopDaemonArgs(config), 'main', true);
+    return daemonRequest();
+  }
   if (command === 'list') {
     const config = loadCliConfig();
     return (config.localAgents ?? []).map(agent => localAgent(agent, config.desktopBindings?.[agent.externalId]));

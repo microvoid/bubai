@@ -5,7 +5,7 @@ import { configurePiAgent, detectedProfiles } from './pi-profiles';
 import { BubaiClient } from '@buzz-botmux/chat-client';
 import { version } from '../package.json';
 import { getConfigPath, loadCliConfig, saveCliConfig, resolvePiModel } from './config';
-import { activateOnDaemon, daemonRequest, drainDaemon, postViaDaemon, restartDaemon, runDaemon, scheduleViaDaemon, startDaemon } from './daemon';
+import { activateOnDaemon, daemonEntryForRestart, daemonRequest, drainDaemon, postViaDaemon, restartDaemon, runDaemon, scheduleViaDaemon, startDaemon } from './daemon';
 import { activateLegacyAgents, combinedBridgeStatus, stopBridges } from './legacy-activation';
 import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, configureHydratedAgent, selectRuntime, type RuntimeMode } from './direct-config';
@@ -31,7 +31,7 @@ interface ParsedArgs {
   flags: Record<string, string | boolean>;
 }
 
-const BOOLEAN_FLAGS = new Set(['json', 'version', 'help', 'auto-reply', 'issue-key', 'include-pi', 'stdin', 'top-level', 'silent']);
+const BOOLEAN_FLAGS = new Set(['json', 'version', 'help', 'auto-reply', 'issue-key', 'include-pi', 'include-desktop-botmux', 'stdin', 'top-level', 'silent']);
 
 function parseArgs(argv: string[]): ParsedArgs {
   const positionals: string[] = [];
@@ -463,7 +463,7 @@ async function main() {
       return;
     }
     if (!force && running.supportsDrain) {
-      const res = await restartDaemon({ entry: process.argv[1]!, args: startArgs, timeoutMs });
+      const res = await restartDaemon({ execPath: process.execPath, entry: daemonEntryForRestart(), args: startArgs, timeoutMs });
       if (flags.json) {
         console.log(
           JSON.stringify(
@@ -966,13 +966,23 @@ async function main() {
     const concurrency = Number(flags.concurrency ?? 3);
     if (!Number.isSafeInteger(concurrency) || concurrency < 1 || (timeout !== undefined && (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2147483647)))
       throw new Error('Expected positive integer concurrency and turn timeout');
-    const runtimeOptions = { ...options, turnTimeoutMs: timeout, includePi: Boolean(flags['include-pi']) };
+    const runtimeOptions = {
+      ...options,
+      turnTimeoutMs: timeout,
+      includePi: Boolean(flags['include-pi']),
+      includeDesktopBotmux: Boolean(flags['include-desktop-botmux']) || Boolean(loadCliConfig().desktopBotmuxAgents?.length),
+    };
     if (cmd === '_bridge-daemon') {
       const mode = getStringFlag(flags, 'runtime') as RuntimeMode | undefined;
       if (!mode || !['botmux', 'hybrid', 'pi', 'direct'].includes(mode)) throw new Error('Missing or invalid daemon runtime');
       const owner = getStringFlag(flags, 'companion-owner');
       if (owner) return runDaemon(runtimeOptions, mode, concurrency, [], 'companion', Number(owner));
-      const selected = getStringFlag(flags, 'selected-agents')?.split(',');
+      const selectedFlag = flags['selected-agents'];
+      const selected = typeof selectedFlag === 'string'
+        ? selectedFlag.split(',').filter(Boolean)
+        : selectedFlag === true
+          ? []
+          : undefined;
       return runDaemon(runtimeOptions, mode, concurrency, selected);
     }
     const selection = await selectRuntime({ ...flags, mode: sub }, botmuxEndpoint);

@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { version as pkgVersion } from '../package.json';
 import { getConfigPath, loadCliConfig } from './config';
 import { startRuntime } from './runtime';
 import type { RuntimeMode } from './direct-config';
@@ -13,7 +14,11 @@ import { type BotmuxBridgeOptions } from '@bubx/bot-adapters/runtimes/botmux';
 import { findStdinAliasPath, loadOrCreatePostSecret, verifyPostToken } from '@bubx/bot-adapters/runtimes/cli';
 import type { MessageAttachment } from '@buzz-botmux/chat-client';
 
-export type Status = { supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; supportsDrain?: boolean; draining?: boolean; restartScheduled?: boolean; activeTurns?: number; legacyOwnerPid?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
+export type Status = { version?: string; supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; supportsDrain?: boolean; draining?: boolean; restartScheduled?: boolean; activeTurns?: number; legacyOwnerPid?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
+
+export function currentCliVersion(): string {
+  return process.env.BUBAI_TEST_CLI_VERSION || pkgVersion;
+}
 
 export type DaemonScope = 'main' | 'companion';
 
@@ -28,6 +33,20 @@ function socketPath(namespace: DaemonScope = 'main') {
     throw new Error(`Unsafe bridge runtime directory: ${dir}`);
   }
   return path.join(dir, namespace === 'companion' ? 'companion.sock' : 'bridge.sock');
+}
+
+function isCompiledBinary() {
+  return import.meta.url.startsWith('file:///$bunfs/') || import.meta.url.startsWith('/$bunfs/');
+}
+
+function daemonSpawnArgs(entry: string | undefined, daemonArgs: string[]) {
+  if (isCompiledBinary()) return ['_bridge-daemon', ...daemonArgs];
+  const resolvedEntry = entry || process.argv[1]!;
+  return [resolvedEntry, '_bridge-daemon', ...daemonArgs];
+}
+
+export function daemonEntryForRestart(): string {
+  return isCompiledBinary() ? '' : (process.argv[1] ?? '');
 }
 
 const activationTimeoutMs = 60_000;
@@ -149,7 +168,7 @@ export function drainDaemon(timeoutMs?: number, scope: DaemonScope = 'main') {
 }
 
 export function restartDaemon(
-  payload: { entry: string; args: string[]; timeoutMs?: number },
+  payload: { execPath?: string; entry: string; args: string[]; timeoutMs?: number },
   scope: DaemonScope = 'main',
 ) {
   return sendDaemonCommand('restart ' + JSON.stringify(payload), scope, 5000);
@@ -182,6 +201,7 @@ export async function runDaemon(
   let restartScheduled = false;
   function status(): Status {
     return {
+      version: currentCliVersion(),
       supportsActivation: true,
       supportsDirectPresets: true,
       supportsToolHydration: true,
@@ -396,20 +416,21 @@ export async function runDaemon(
         return;
       }
       if (command.startsWith('restart ')) {
-        let parsed: { entry?: string; args?: string[]; timeoutMs?: number } = {};
+        let parsed: { execPath?: string; entry?: string; args?: string[]; timeoutMs?: number } = {};
         try {
           parsed = JSON.parse(command.slice('restart '.length)) as typeof parsed;
         } catch {
           client.end(JSON.stringify({ error: 'Invalid restart payload' }));
           return;
         }
-        const entry = typeof parsed.entry === 'string' && parsed.entry ? parsed.entry : process.argv[1]!;
+        const execPath = typeof parsed.execPath === 'string' && parsed.execPath ? parsed.execPath : process.execPath;
+        const entry = typeof parsed.entry === 'string' ? parsed.entry : (isCompiledBinary() ? '' : (process.argv[1] ?? ''));
         const args = Array.isArray(parsed.args) ? parsed.args.filter((a): a is string => typeof a === 'string') : [];
         const timeoutMs = typeof parsed.timeoutMs === 'number' && parsed.timeoutMs >= 0 ? parsed.timeoutMs : undefined;
         draining = true;
         restartScheduled = true;
         client.end(JSON.stringify(status()));
-        void gracefulShutdown({ timeoutMs, respawn: { entry, args } });
+        void gracefulShutdown({ timeoutMs, respawn: { execPath, entry, args } });
         return;
       }
       if (command === 'stop') {
@@ -426,7 +447,7 @@ export async function runDaemon(
   let configWatcher: fs.FSWatcher | undefined;
   let configReloadTimer: NodeJS.Timeout | undefined;
   let closing = false;
-  async function finalizeShutdown(respawn?: { entry: string; args: string[] }) {
+  async function finalizeShutdown(respawn?: { execPath?: string; entry: string; args: string[] }) {
     clearInterval(ownerWatch);
     clearTimeout(configReloadTimer);
     configWatcher?.close();
@@ -445,7 +466,7 @@ export async function runDaemon(
       const log = path.join(dir, scope === 'companion' ? 'bridge-companion.log' : 'bridge.log');
       const fd = fs.openSync(log, 'a', 0o600);
       try {
-        const nextChild = spawn(process.execPath, [respawn.entry, '_bridge-daemon', ...respawn.args], {
+        const nextChild = spawn(respawn.execPath || process.execPath, daemonSpawnArgs(respawn.entry, respawn.args), {
           detached: true,
           stdio: ['ignore', fd, fd],
         });
@@ -462,7 +483,7 @@ export async function runDaemon(
     await bridge?.stopAndReportInterrupted().catch(() => bridge?.stop());
     await finalizeShutdown();
   }
-  async function gracefulShutdown(opts: { timeoutMs?: number; respawn?: { entry: string; args: string[] } }) {
+  async function gracefulShutdown(opts: { timeoutMs?: number; respawn?: { execPath?: string; entry: string; args: string[] } }) {
     if (closing) return;
     closing = true;
     draining = true;
@@ -591,7 +612,7 @@ export async function startDaemon(prepareArgs: () => Promise<string[]>, scope: D
   const fd = fs.openSync(log, 'a', 0o600);
   const child = (() => {
     try {
-      return spawn(process.execPath, [process.argv[1]!, '_bridge-daemon', ...args], {
+      return spawn(process.execPath, daemonSpawnArgs(undefined, args), {
         detached: true, stdio: ['ignore', fd, fd, 'ipc'],
       });
     } finally { fs.closeSync(fd); }

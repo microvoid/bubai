@@ -123,7 +123,8 @@ export async function startRuntime(
     if (hasDefaultBotmux) instances.push(await startBotmuxBridge(options));
     if (desktopBotmux.length) await addDesktopBotmux(desktopBotmux);
     if (mode === 'hybrid' || (mode === 'direct' && selectedAgents?.length !== 0)) {
-      await addDirect(configuredAgents(selectedAgents));
+      const directAgents = configuredAgents(selectedAgents);
+      if (directAgents.length > 0) await addDirect(directAgents);
     }
     return {
       get agentIds() { return instances.flatMap(instance => instance.agentIds); },

@@ -446,8 +446,49 @@ export async function runDaemon(
   let ownerWatch: NodeJS.Timeout | undefined;
   let configWatcher: fs.FSWatcher | undefined;
   let configReloadTimer: NodeJS.Timeout | undefined;
+  let keepaliveTimer: NodeJS.Timeout | undefined;
+  let disconnectedSince: number | null = null;
+  let lastWatchdogReconnectAt = 0;
   let closing = false;
+  const logDaemonEvent = (event: string, extra?: Record<string, unknown>) => {
+    try {
+      console.error(JSON.stringify({
+        ts: new Date().toISOString(),
+        event,
+        pid: process.pid,
+        ...extra,
+      }));
+    } catch {
+      /* ignore logging failures */
+    }
+  };
+  const onUncaughtException = (err: unknown) => {
+    logDaemonEvent('bridge.uncaught_exception', {
+      error: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : undefined,
+    });
+  };
+  const onUnhandledRejection = (reason: unknown) => {
+    logDaemonEvent('bridge.unhandled_rejection', {
+      error: reason instanceof Error ? reason.message : String(reason),
+      stack: reason instanceof Error ? reason.stack : undefined,
+    });
+  };
+  const onSighup = () => {
+    logDaemonEvent('bridge.sighup_ignored');
+  };
+  const onExit = (code: number) => {
+    logDaemonEvent('bridge.exit', { code, closing, online: online.size });
+  };
+  const cleanupProcessHooks = () => {
+    clearInterval(keepaliveTimer);
+    process.off('uncaughtException', onUncaughtException);
+    process.off('unhandledRejection', onUnhandledRejection);
+    process.off('SIGHUP', onSighup);
+    process.off('exit', onExit);
+  };
   async function finalizeShutdown(respawn?: { execPath?: string; entry: string; args: string[] }) {
+    cleanupProcessHooks();
     clearInterval(ownerWatch);
     clearTimeout(configReloadTimer);
     configWatcher?.close();
@@ -501,8 +542,23 @@ export async function runDaemon(
     server.once('error', reject);
     server.listen(socket, resolve);
   });
-  process.once('SIGTERM', () => { void shutdown(); });
-  process.once('SIGINT', () => { void shutdown(); });
+  server.on('error', (err) => {
+    logDaemonEvent('bridge.ipc_error', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
+  process.on('uncaughtException', onUncaughtException);
+  process.on('unhandledRejection', onUnhandledRejection);
+  process.on('SIGHUP', onSighup);
+  process.on('exit', onExit);
+  process.once('SIGTERM', () => {
+    logDaemonEvent('bridge.signal', { signal: 'SIGTERM' });
+    void shutdown();
+  });
+  process.once('SIGINT', () => {
+    logDaemonEvent('bridge.signal', { signal: 'SIGINT' });
+    void shutdown();
+  });
   try {
     if (scope === 'companion') {
       const isOwnerRunning = async () => (await daemonRequest())?.pid === legacyOwnerPid;
@@ -518,9 +574,38 @@ export async function runDaemon(
     bridge = await startRuntime({
       ...options,
       postSocketPath: socket,
-      onReady: info => info.agentIds.forEach(id => online.add(id)),
-      onDisconnect: ids => ids.forEach(id => online.delete(id)),
+      onReady: info => {
+        info.agentIds.forEach(id => online.add(id));
+        disconnectedSince = null;
+      },
+      onDisconnect: ids => {
+        ids.forEach(id => online.delete(id));
+        if (online.size === 0 && disconnectedSince === null) {
+          disconnectedSince = Date.now();
+        }
+      },
     }, mode, concurrency, selectedAgents);
+
+    // Keep the event loop ref'd while reconnecting and force a fresh reconnect
+    // if all agents remain offline for 60s (e.g. after a server restart / 502).
+    const RECONNECT_WATCHDOG_MS = 60_000;
+    keepaliveTimer = setInterval(() => {
+      if (closing || draining || !bridge) return;
+      const expectedAgents = bridge.directIds.length + bridge.piIds.length;
+      if (expectedAgents === 0) return;
+      if (online.size > 0) {
+        disconnectedSince = null;
+        return;
+      }
+      const now = Date.now();
+      disconnectedSince ??= now;
+      const offlineMs = now - disconnectedSince;
+      if (offlineMs >= RECONNECT_WATCHDOG_MS && now - lastWatchdogReconnectAt >= RECONNECT_WATCHDOG_MS) {
+        lastWatchdogReconnectAt = now;
+        logDaemonEvent('bridge.reconnect_watchdog', { offlineMs, expectedAgents });
+        bridge.reconnectAll();
+      }
+    }, 30_000);
 
     // Hot-reload Direct agent config changes (model, reasoningEffort, name, etc.) for subsequent turns.
     const configPath = path.resolve(getConfigPath());
@@ -570,6 +655,7 @@ export async function runDaemon(
       }
     }
   } catch (err) {
+    cleanupProcessHooks();
     clearInterval(ownerWatch);
     clearTimeout(configReloadTimer);
     configWatcher?.close();

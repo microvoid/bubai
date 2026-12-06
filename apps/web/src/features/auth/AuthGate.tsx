@@ -54,8 +54,12 @@ function parseDeviceRouteFromLocation(): { active: boolean; userCode: string } {
 export function AuthGate({ children }: { children: ReactNode }) {
   useAppearance();
   const [instanceInfo, setInstanceInfo] = useState<InstanceAuthInfo | null>(null);
-  const { data: sessionData, isPending: sessionPending, refetch: refetchSession } =
-    authClient.useSession();
+  const {
+    data: sessionData,
+    isPending: sessionPending,
+    error: sessionError,
+    refetch: refetchSession,
+  } = authClient.useSession();
   const [hasResolvedSession, setHasResolvedSession] = useState(false);
   const [organizations, setOrganizations] = useState<AuthOrgSummary[]>([]);
   const [loadedOrgsForUserId, setLoadedOrgsForUserId] = useState<string | null>(null);
@@ -124,9 +128,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (sessionPending || !isTauriDesktop()) return;
+    // Do not tear down the local bridge on transient server restarts / 502 / network errors.
+    if (!signingOut && !sessionExpired && !user?.id && sessionError) return;
     void syncDesktopBridgeSession(!signingOut && !sessionExpired ? user?.id ?? null : null)
       .catch(error => console.warn('[DesktopBridge] session startup failed:', error));
-  }, [user?.id, sessionPending, signingOut, sessionExpired]);
+  }, [user?.id, sessionPending, sessionError, signingOut, sessionExpired]);
 
   const refreshOrganizations = useCallback(async () => {
     if (!user) {

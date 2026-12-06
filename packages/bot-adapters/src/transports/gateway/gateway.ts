@@ -9,7 +9,7 @@ import {
   type BotTurnRequestedEvent,
 } from '@buzz-botmux/chat-client';
 import { progressSnapshotEquals, type AgentProgressSnapshot } from '../../core/progress/index.js';
-import type { PendingTurn, TurnJournal } from './turn-journal.js';
+import type { PendingTurn, TurnCompletion, TurnJournal } from './turn-journal.js';
 import type { GatewayOptions, LocalAgentDescriptor, LocalRuntimeProvider } from './provider.js';
 
 function isBotCredential(token?: string): boolean {
@@ -372,7 +372,7 @@ export async function startRuntimeBridge(
           journal.save(turn);
         }
       }
-      if (!deliveredInLimiter) {
+      if (!deliveredInLimiter && turn.stage === 'deliver') {
         await deliverTurn(turn, sdk);
       }
     })()
@@ -551,6 +551,10 @@ export async function startRuntimeBridge(
       const refresh = refreshers.get(agent.id);
       if (!refresh) throw new Error('Unknown gateway agent: ' + agent.id);
       await refresh(agent);
+    },
+    reconnectAll() {
+      if (draining || controller.signal.aborted) return;
+      for (const gw of gateways) gw.reconnectNow();
     },
     async drain(timeoutMs = 300_000): Promise<{ drained: boolean; remaining: number }> {
       draining = true;

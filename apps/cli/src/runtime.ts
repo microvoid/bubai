@@ -18,6 +18,7 @@ export async function startRuntime(
     activeTurnCount?: () => number;
     drain?: (timeoutMs?: number) => Promise<{ drained: boolean; remaining: number }>;
     stopAndReportInterrupted?: (reason?: string) => Promise<void>;
+    reconnectAll?: () => void;
   };
   const instances: Instance[] = [];
   const localAgents = new Map<string, { id: string; kind: 'direct' | 'pi' | 'botmux' }>();
@@ -151,6 +152,10 @@ export async function startRuntime(
       },
       activeTurnCount() {
         return instances.reduce((sum, inst) => sum + (inst.activeTurnCount?.() ?? 0), 0);
+      },
+      reconnectAll() {
+        if (stopped) return;
+        for (const inst of instances) inst.reconnectAll?.();
       },
       async drain(timeoutMs = 300_000) {
         const results = await Promise.all(

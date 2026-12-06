@@ -66,10 +66,12 @@ describe('Desktop native workflow integration', () => {
       await tab.eval("emitDesktopEvent('notification:clicked', '#channel=other&message=other-3')");
       await until('native route target loaded', () => api.messageLookups.includes('other-3'));
       assert.equal(await tab.eval('location.hash'), '#channel=other&message=other-3');
-      await until('update prompt', () => tab.eval("Boolean(document.querySelector('[data-desktop-update]'))"));
-      await tab.eval("[...document.querySelectorAll('[data-desktop-update] button')].find(button => button.textContent.includes('Update and restart')).click()");
-      await until('failed update is visible and retryable', () => tab.eval("document.querySelector('[data-desktop-update]').textContent.includes('could not be installed') || document.querySelector('[data-desktop-update]').textContent.includes('Fixture download failure')"));
-      assert.equal(await tab.eval("document.querySelector('[data-desktop-update] button').disabled"), false);
+      await until('update pill in top bar', () => tab.eval("Boolean(document.querySelector('[data-desktop-update-trigger]'))"));
+      await tab.clickElement('[data-desktop-update-trigger]');
+      await until('update popover opened', () => tab.eval("Boolean(document.querySelector('[data-desktop-update-popover] [data-desktop-update-install]'))"));
+      await tab.clickElement('[data-desktop-update-popover] [data-desktop-update-install]');
+      await until('failed update is visible and retryable', () => tab.eval("document.querySelector('[data-desktop-update-popover]')?.textContent?.includes('could not be installed') || document.querySelector('[data-desktop-update-popover]')?.textContent?.includes('Fixture download failure')"));
+      assert.equal(await tab.eval("document.querySelector('[data-desktop-update-popover] [data-desktop-update-install]').disabled"), false);
       assert.equal(await tab.eval("desktopCalls.filter(call => call.command === 'app_notify').length"), 2);
     } finally { await close(); }
   }, 45000);

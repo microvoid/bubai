@@ -3431,6 +3431,7 @@ function Workspace() {
           </div>
         </nav>
         <div className={workspaceStyles.titleBarActions}>
+          <DesktopUpdate banner />
           <BuzzPageSearch
             compact
             serverHttp={SERVER_HTTP}
@@ -4161,8 +4162,6 @@ function Workspace() {
           }}>打开设置</Button>}
         />
       )}
-      <DesktopUpdate banner />
-
       {activeChannel?.kind === 'dm' && addingDmId === activeChannel.id && <DmMembersDialog key={activeChannel.id}
         participants={participants} dmKey={activeChannel.dmKey ?? ''} close={() => setAddingDmId('')}
         submit={async (participantKeys, history) => {

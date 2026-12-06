@@ -180,7 +180,7 @@ export function LocalAgentForm({
           <div className={styles.actions} style={{ marginBlockStart: 6 }}>
             <Button
               type="button"
-              variant="outline"
+              variant="subtle"
               size="sm"
               disabled={locked}
               loading={detecting}
@@ -244,7 +244,7 @@ export function LocalAgentForm({
               </span>
               <Button
                 type="button"
-                variant="outline"
+                variant="subtle"
                 size="xs"
                 disabled={locked}
                 data-local-agent-action="directory"

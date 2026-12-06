@@ -68,7 +68,7 @@ export function DesktopPreferences() {
                 />
               </Field>
             </div>
-            <Button type="submit" variant="outline" size="sm" loading={busy}>
+            <Button type="submit" variant="subtle" size="sm" loading={busy}>
               保存快捷键
             </Button>
           </div>

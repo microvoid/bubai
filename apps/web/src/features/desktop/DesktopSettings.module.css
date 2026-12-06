@@ -38,7 +38,16 @@
 .section {
   display: flex;
   flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sectionDivided {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-3);
+  padding-block-start: var(--space-5);
+  border-block-start: 1px solid var(--border-subtle);
   min-width: 0;
 }
 
@@ -74,7 +83,15 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Bridge Status Bar */
+/* Borderless Tonal Status Block (Zero wireframe outline) */
+.statusGroup {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-panel, 12px);
+  background: color-mix(in srgb, var(--affordance-subtle) 72%, transparent);
+  overflow: hidden;
+}
+
 .statusBar {
   display: flex;
   flex-wrap: wrap;
@@ -82,9 +99,17 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: 12px 14px;
-  border: 1px solid var(--border-standard);
   border-radius: var(--radius-panel, 12px);
-  background: color-mix(in srgb, var(--affordance-subtle) 50%, transparent);
+  background: color-mix(in srgb, var(--affordance-subtle) 72%, transparent);
+}
+
+.statusGroup > .statusBar {
+  border-radius: 0;
+  background: transparent;
+}
+
+.statusGroup > .statusBar + .statusBar {
+  border-block-start: 1px solid var(--border-subtle);
 }
 
 .statusInfo {
@@ -102,7 +127,8 @@
   background: var(--text-subtle);
 }
 
-.statusDot[data-state="running"] {
+.statusDot[data-state="running"],
+.statusDot[data-state="external_cli"] {
   background: #10b981;
   box-shadow: 0 0 0 3px color-mix(in srgb, #10b981 18%, transparent);
 }
@@ -141,15 +167,12 @@
   gap: var(--space-2);
 }
 
-/* Unified Grouped List (Single Layer, Hairline Dividers) */
+/* Flat Borderless List (Hairline row dividers only, zero outer box) */
 .cardList {
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--border-standard);
-  border-radius: var(--radius-panel, 12px);
-  background: var(--surface-panel);
-  overflow: hidden;
+  border-block-start: 1px solid var(--border-subtle);
 }
 
 .agentRow {
@@ -157,13 +180,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 11px 14px;
+  padding: 11px 4px;
   border-block-end: 1px solid var(--border-subtle);
   min-width: 0;
-}
-
-.agentRow:last-child {
-  border-block-end: 0;
+  transition: background-color 120ms ease;
 }
 
 .agentIdentity {
@@ -245,18 +265,15 @@
 }
 
 .emptyRow {
-  padding: 20px 14px;
-  text-align: center;
+  padding: 18px 4px;
   font-size: 13px;
   color: var(--text-subtle);
+  border-block-end: 1px solid var(--border-subtle);
 }
 
-/* Form Layout */
+/* Open Surface Form (Zero outer box) */
 .formCard {
-  padding: 14px;
-  border: 1px solid var(--border-standard);
-  border-radius: var(--radius-panel, 12px);
-  background: var(--surface-panel);
+  padding: 0;
 }
 
 .form {
@@ -349,11 +366,10 @@
   color: var(--text-subtle);
 }
 
-/* Collapsible Disclosures (Advanced, Runtimes, Bridge Logs) */
+/* Borderless Tonal Disclosures (Advanced, Runtimes, Bridge Logs) */
 .advanced {
-  border: 1px solid var(--border-standard);
   border-radius: var(--radius-panel, 12px);
-  background: color-mix(in srgb, var(--affordance-subtle) 45%, transparent);
+  background: color-mix(in srgb, var(--affordance-subtle) 60%, transparent);
   overflow: hidden;
 }
 
@@ -362,7 +378,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 10px 12px;
+  padding: 9px 12px;
   cursor: pointer;
   list-style: none;
   user-select: none;
@@ -409,24 +425,12 @@
 .advancedBody {
   display: grid;
   gap: var(--space-3);
-  padding: 12px 14px 14px;
-  border-block-start: 1px solid var(--border-standard);
-  background: var(--surface-panel);
+  padding: 10px 12px 14px;
+  border-block-start: 1px solid var(--border-subtle);
 }
 
 .runtimeBody {
-  border-block-start: 1px solid var(--border-standard);
-  background: var(--surface-panel);
-}
-
-.runtimeHeaderBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: 8px 12px;
-  border-block-end: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--affordance-subtle) 30%, transparent);
+  border-block-start: 1px solid var(--border-subtle);
 }
 
 .runtimeList {
@@ -452,9 +456,8 @@
 .errorBanner {
   margin: 0;
   padding: 9px 12px;
-  border: 1px solid color-mix(in srgb, var(--text-danger) 28%, transparent);
   border-radius: var(--radius-control, 10px);
-  background: color-mix(in srgb, var(--text-danger) 7%, transparent);
+  background: color-mix(in srgb, var(--text-danger) 9%, transparent);
   color: var(--text-danger);
   font-size: 12.5px;
   line-height: 1.45;
@@ -463,9 +466,8 @@
 .noticeBanner {
   margin: 0;
   padding: 9px 12px;
-  border: 1px solid var(--border-standard);
   border-radius: var(--radius-control, 10px);
-  background: color-mix(in srgb, var(--affordance-subtle) 55%, transparent);
+  background: color-mix(in srgb, var(--affordance-subtle) 75%, transparent);
   color: var(--text-subtle);
   font-size: 12.5px;
   line-height: 1.45;
@@ -476,17 +478,15 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
-  padding-block-start: var(--space-3);
-  border-block-start: 1px solid var(--border-standard);
+  padding-block-start: var(--space-2);
 }
 
 .runtimeNotice {
   display: grid;
   gap: var(--space-1);
   padding: 12px 14px;
-  border: 1px solid var(--border-standard);
   border-radius: var(--radius-panel, 12px);
-  background: color-mix(in srgb, var(--affordance-subtle) 55%, transparent);
+  background: color-mix(in srgb, var(--affordance-subtle) 70%, transparent);
 }
 
 .logs {
@@ -500,6 +500,5 @@
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--text-subtle);
-  background: var(--surface-panel);
-  border-block-start: 1px solid var(--border-standard);
+  border-block-start: 1px solid var(--border-subtle);
 }

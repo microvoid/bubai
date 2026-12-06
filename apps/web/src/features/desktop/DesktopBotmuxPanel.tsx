@@ -117,7 +117,7 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
               </Field>
             </div>
             <Button
-              variant="outline"
+              variant="subtle"
               size="sm"
               loading={busy === 'discover'}
               disabled={!!busy}

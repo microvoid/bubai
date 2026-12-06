@@ -50,7 +50,7 @@ export function ServerSettings({ collapsible = true }: { collapsible?: boolean }
       <div className={styles.formActions}>
         <Button
           type="submit"
-          variant={collapsible ? 'outline' : 'primary'}
+          variant={collapsible ? 'subtle' : 'primary'}
           size="sm"
           loading={busy}
           disabled={value.trim() === AUTH_SERVER_HTTP}

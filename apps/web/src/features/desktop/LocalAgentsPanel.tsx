@@ -123,91 +123,92 @@ export function LocalAgentsPanel({
         )}
       </div>
 
-      {/* Bridge Status Bar */}
-      <div className={styles.statusBar}>
-        <div className={styles.statusInfo} role="status">
-          <span className={styles.statusDot} data-state={status?.state ?? 'stopped'} aria-hidden="true" />
-          <div className={styles.statusText}>
-            <span className={styles.statusTitle}>
-              Bridge · {status ? stateLabels[status.state] : '正在连接…'}
-            </span>
-            <span className={styles.statusMeta}>
-              {status?.state === 'running'
-                ? `${status.onlineAgents} 个在线 Agent${status.pid ? ` · PID ${status.pid}` : ''} · 与 BubCLI 共用后台进程`
-                : '启动后将作为独立 CLI 后台进程运行（退出桌面端不断开）'}
-            </span>
+      {/* Bridge & CLI Status */}
+      <div className={styles.statusGroup}>
+        <div className={styles.statusBar}>
+          <div className={styles.statusInfo} role="status">
+            <span className={styles.statusDot} data-state={status?.state ?? 'stopped'} aria-hidden="true" />
+            <div className={styles.statusText}>
+              <span className={styles.statusTitle}>
+                Bridge · {status ? stateLabels[status.state] : '正在连接…'}
+              </span>
+              <span className={styles.statusMeta}>
+                {status?.state === 'running'
+                  ? `${status.onlineAgents} 个在线 Agent${status.pid ? ` · PID ${status.pid}` : ''} · 与 BubCLI 共用后台进程`
+                  : '启动后将作为独立 CLI 后台进程运行（退出桌面端不断开）'}
+              </span>
+            </div>
+          </div>
+
+          <div className={styles.actions}>
+            {status?.state === 'running' || status?.state === 'starting' ? (
+              <>
+                <Button
+                  variant="subtle"
+                  size="sm"
+                  loading={busy === 'restart'}
+                  disabled={locked}
+                  onClick={() => void run('restart', bridgeRestart)}
+                >
+                  重启
+                </Button>
+                <Button
+                  variant="subtle"
+                  size="sm"
+                  loading={busy === 'stop'}
+                  disabled={locked}
+                  onClick={() => void run('stop', bridgeStop)}
+                >
+                  停止
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                loading={busy === 'start'}
+                disabled={locked}
+                onClick={() => void run('start', bridgeStart)}
+              >
+                启动 Bridge
+              </Button>
+            )}
           </div>
         </div>
 
-        <div className={styles.actions}>
-          {status?.state === 'running' || status?.state === 'starting' ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                loading={busy === 'restart'}
-                disabled={locked}
-                onClick={() => void run('restart', bridgeRestart)}
-              >
-                重启
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                loading={busy === 'stop'}
-                disabled={locked}
-                onClick={() => void run('stop', bridgeStop)}
-              >
-                停止
-              </Button>
-            </>
-          ) : (
-            <Button
-              variant="primary"
-              size="sm"
-              loading={busy === 'start'}
-              disabled={locked}
-              onClick={() => void run('start', bridgeStart)}
-            >
-              启动 Bridge
-            </Button>
-          )}
-        </div>
+        {cliStatus && (
+          <div className={styles.statusBar}>
+            <div className={styles.statusInfo}>
+              <div className={styles.statusText}>
+                <span className={styles.statusTitle}>终端命令 · bub CLI</span>
+                <span className={styles.statusMeta}>
+                  {cliStatus.installed && cliStatus.path
+                    ? `已同步到 ${formatDisplayPath(cliStatus.path)}${cliStatus.upToDate ? '' : '（待更新）'}`
+                    : cliStatus.conflictPath
+                      ? `检测到已有 ${formatDisplayPath(cliStatus.conflictPath)}，未自动覆盖`
+                      : '未同步到系统 PATH'}
+                </span>
+              </div>
+            </div>
+            {(!cliStatus.installed || !cliStatus.upToDate) && cliStatus.sidecarPath && (
+              <div className={styles.actions}>
+                <Button
+                  variant="subtle"
+                  size="sm"
+                  loading={busy === 'cli-install'}
+                  disabled={locked}
+                  onClick={() => void run('cli-install', cliInstallToPath)}
+                >
+                  {cliStatus.installed ? '更新链接' : '安装到 PATH'}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {status?.lastError && <p role="alert" className={styles.errorBanner}>{status.lastError}</p>}
       {error && <p role="alert" className={styles.errorBanner}>{error}</p>}
-
-      {/* Bundled CLI PATH Sync */}
-      {cliStatus && (
-        <div className={styles.statusBar}>
-          <div className={styles.statusInfo}>
-            <div className={styles.statusText}>
-              <span className={styles.statusTitle}>终端命令 · bub CLI</span>
-              <span className={styles.statusMeta}>
-                {cliStatus.installed && cliStatus.path
-                  ? `已同步到 ${formatDisplayPath(cliStatus.path)}${cliStatus.upToDate ? '' : '（待更新）'}`
-                  : cliStatus.conflictPath
-                    ? `检测到已有 ${formatDisplayPath(cliStatus.conflictPath)}，未自动覆盖`
-                    : '未同步到系统 PATH'}
-              </span>
-            </div>
-          </div>
-          {(!cliStatus.installed || !cliStatus.upToDate) && cliStatus.sidecarPath && (
-            <div className={styles.actions}>
-              <Button
-                variant="outline"
-                size="sm"
-                loading={busy === 'cli-install'}
-                disabled={locked}
-                onClick={() => void run('cli-install', cliInstallToPath)}
-              >
-                {cliStatus.installed ? '更新链接' : '安装到 PATH'}
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Configured Local Agents List */}
       <div className={styles.section}>
@@ -267,7 +268,7 @@ export function LocalAgentsPanel({
       </div>
 
       {/* Add Local Agent Form */}
-      <div className={styles.section}>
+      <div className={styles.sectionDivided}>
         <div className={styles.groupHeader}>
           <h3 className={styles.groupTitle}>添加本地 Agent</h3>
         </div>

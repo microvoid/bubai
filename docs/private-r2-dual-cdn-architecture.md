@@ -63,6 +63,8 @@ pathname = "/" + objectKey.split("/").map(encodeURIComponent).join("/")
 t        = alignedUnixSec.toString(16)            // 小写十六进制 Unix 秒级时间戳（签发时间）
 sign     = md5(CDN_SIGN_KEY + pathname + t)       // 32 位小写十六进制 MD5
 ```
+> **密钥长度注意**：腾讯云 CDN Type D 主密钥要求 **6~32 位字母数字**，建议使用 `openssl rand -hex 16` 生成 32 位密钥；`ORIGIN_SECRET` 则可用 `openssl rand -hex 32` 生成 64 位。
+> **Cloudflare for SaaS 路由注意**：在回退源所在 Zone 的 **Workers Routes** 中需添加 `<cdn-domain>/*` 指向该 Worker。
 
 ### 3.3 时间窗口对齐（Cache-Friendly Bucketing）
 为避免每次请求生成不同的 `t` 导致浏览器本地缓存失效，签发时间戳按固定时间桶向下取整：

@@ -36,9 +36,9 @@ cd apps/cf-cdn-worker
 # Run local unit tests (zero dependencies, Node >= 22)
 pnpm test
 
-# Generate two 32-byte random hex secrets:
-#   openssl rand -hex 32   -> CDN_SIGN_KEY
-#   openssl rand -hex 32   -> ORIGIN_SECRET
+# Generate two random hex secrets:
+#   openssl rand -hex 16   -> CDN_SIGN_KEY   (32 chars — Tencent Cloud CDN Type D max length is 32)
+#   openssl rand -hex 32   -> ORIGIN_SECRET  (64 chars — custom origin pull header)
 
 npx wrangler secret put CDN_SIGN_KEY
 npx wrangler secret put ORIGIN_SECRET
@@ -67,6 +67,7 @@ Workflow: [`.github/workflows/deploy-cf-cdn-worker.yml`](../../.github/workflows
 ### 1. Cloudflare
 - **R2 (`cyber-express`)**: Do **not** connect a public Custom Domain or enable `r2.dev`. Keep the bucket completely private.
 - **Worker (`bubai-cf-cdn-worker`)**: Add Custom Domain `r2-cdn.microvoid.io`.
+- **Workers Routes (`microvoid.io` → Workers Routes)**: Add route `cdn.marktion.cn/*` → `bubai-cf-cdn-worker` (required for Cloudflare for SaaS Worker-as-origin routing).
 - **Cloudflare for SaaS (`microvoid.io` → SSL/TLS → Custom Hostnames)**:
   - Fallback Origin: `r2-cdn.microvoid.io`
   - Custom Hostname: `cdn.marktion.cn` (TXT validation)

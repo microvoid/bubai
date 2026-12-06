@@ -71,6 +71,9 @@ export interface UploadedAttachment {
   mimeType: string;
   size: number;
   url: string;
+  width?: number;
+  height?: number;
+  durationMs?: number;
 }
 
 export interface ReplyContextTarget {

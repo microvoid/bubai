@@ -34,8 +34,12 @@ export class UploadAccessPolicy {
     return profileImage === assetPath || profileImage === `${publicBase}${assetPath}`;
   }
 
-  async hasRasterSignature(filename: string, mime: string): Promise<boolean> {
-    const prefix = await this.storage.get(filename, 'bytes=0-15');
+  async hasRasterSignature(
+    filename: string,
+    mime: string,
+    objectKey?: string | null,
+  ): Promise<boolean> {
+    const prefix = await this.storage.get(filename, 'bytes=0-15', objectKey);
     if (prefix?.status !== 206 || !prefix.stream) return false;
     const chunks: Buffer[] = [];
     for await (const chunk of prefix.stream) {

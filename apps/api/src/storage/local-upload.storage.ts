@@ -5,7 +5,12 @@ import { Injectable } from '@nestjs/common';
 import mime from 'mime-types';
 import { AppConfigService } from '../config/app-config.service.js';
 import { RangeParserService } from './range-parser.service.js';
-import type { StorageReadResult, UploadStorage } from './upload-storage.interface.js';
+import type {
+  StoragePutOptions,
+  StoragePutResult,
+  StorageReadResult,
+  UploadStorage,
+} from './upload-storage.interface.js';
 
 @Injectable()
 export class LocalUploadStorage implements UploadStorage {
@@ -22,13 +27,25 @@ export class LocalUploadStorage implements UploadStorage {
     fs.mkdirSync(this.uploadsDir, { recursive: true });
   }
 
-  async put(storedName: string, bytes: Uint8Array | Buffer): Promise<{ url: string }> {
+  async put(
+    storedName: string,
+    bytes: Uint8Array | Buffer,
+    _mimeType?: string,
+    _options?: boolean | StoragePutOptions,
+  ): Promise<StoragePutResult> {
     const fullPath = path.join(this.uploadsDir, storedName);
     await fsp.writeFile(fullPath, bytes);
-    return { url: `/api/uploads/${encodeURIComponent(storedName)}` };
+    return {
+      url: `/api/uploads/${encodeURIComponent(storedName)}`,
+      objectKey: storedName,
+    };
   }
 
-  async get(storedName: string, range?: string): Promise<StorageReadResult | null> {
+  async get(
+    storedName: string,
+    range?: string,
+    _objectKey?: string | null,
+  ): Promise<StorageReadResult | null> {
     const fullPath = path.join(this.uploadsDir, storedName);
     let stat: fs.Stats;
     try {

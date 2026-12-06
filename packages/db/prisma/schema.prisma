@@ -502,6 +502,15 @@ model ActivityReadMark {
 
 model Upload {
   storedName        String   @id @map("stored_name")
+  objectKey         String?  @map("object_key")
+  originalName      String?  @map("original_name")
+  size              Int?
+  channelId         String?  @map("channel_id") @db.Uuid
+  scope             String?
+  sha256            String?
+  width             Int?
+  height            Int?
+  durationMs        Int?     @map("duration_ms")
   privateChannelId  String?  @map("private_channel_id") @db.Uuid
   pendingAttachment Json?    @map("pending_attachment")
   organizationId    String?  @map("organization_id")
@@ -512,6 +521,8 @@ model Upload {
   uploadedByUser User? @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
 
   @@index([organizationId], map: "uploads_org_idx")
+  @@index([channelId], map: "uploads_channel_idx")
+  @@index([sha256], map: "uploads_sha256_idx")
   @@map("uploads")
 }
 

@@ -20,12 +20,37 @@ export type UploadModel = runtime.Types.Result.DefaultSelection<Prisma.$UploadPa
 
 export type AggregateUpload = {
   _count: UploadCountAggregateOutputType | null
+  _avg: UploadAvgAggregateOutputType | null
+  _sum: UploadSumAggregateOutputType | null
   _min: UploadMinAggregateOutputType | null
   _max: UploadMaxAggregateOutputType | null
 }
 
+export type UploadAvgAggregateOutputType = {
+  size: number | null
+  width: number | null
+  height: number | null
+  durationMs: number | null
+}
+
+export type UploadSumAggregateOutputType = {
+  size: number | null
+  width: number | null
+  height: number | null
+  durationMs: number | null
+}
+
 export type UploadMinAggregateOutputType = {
   storedName: string | null
+  objectKey: string | null
+  originalName: string | null
+  size: number | null
+  channelId: string | null
+  scope: string | null
+  sha256: string | null
+  width: number | null
+  height: number | null
+  durationMs: number | null
   privateChannelId: string | null
   organizationId: string | null
   uploadedByUserId: string | null
@@ -35,6 +60,15 @@ export type UploadMinAggregateOutputType = {
 
 export type UploadMaxAggregateOutputType = {
   storedName: string | null
+  objectKey: string | null
+  originalName: string | null
+  size: number | null
+  channelId: string | null
+  scope: string | null
+  sha256: string | null
+  width: number | null
+  height: number | null
+  durationMs: number | null
   privateChannelId: string | null
   organizationId: string | null
   uploadedByUserId: string | null
@@ -44,6 +78,15 @@ export type UploadMaxAggregateOutputType = {
 
 export type UploadCountAggregateOutputType = {
   storedName: number
+  objectKey: number
+  originalName: number
+  size: number
+  channelId: number
+  scope: number
+  sha256: number
+  width: number
+  height: number
+  durationMs: number
   privateChannelId: number
   pendingAttachment: number
   organizationId: number
@@ -54,8 +97,31 @@ export type UploadCountAggregateOutputType = {
 }
 
 
+export type UploadAvgAggregateInputType = {
+  size?: true
+  width?: true
+  height?: true
+  durationMs?: true
+}
+
+export type UploadSumAggregateInputType = {
+  size?: true
+  width?: true
+  height?: true
+  durationMs?: true
+}
+
 export type UploadMinAggregateInputType = {
   storedName?: true
+  objectKey?: true
+  originalName?: true
+  size?: true
+  channelId?: true
+  scope?: true
+  sha256?: true
+  width?: true
+  height?: true
+  durationMs?: true
   privateChannelId?: true
   organizationId?: true
   uploadedByUserId?: true
@@ -65,6 +131,15 @@ export type UploadMinAggregateInputType = {
 
 export type UploadMaxAggregateInputType = {
   storedName?: true
+  objectKey?: true
+  originalName?: true
+  size?: true
+  channelId?: true
+  scope?: true
+  sha256?: true
+  width?: true
+  height?: true
+  durationMs?: true
   privateChannelId?: true
   organizationId?: true
   uploadedByUserId?: true
@@ -74,6 +149,15 @@ export type UploadMaxAggregateInputType = {
 
 export type UploadCountAggregateInputType = {
   storedName?: true
+  objectKey?: true
+  originalName?: true
+  size?: true
+  channelId?: true
+  scope?: true
+  sha256?: true
+  width?: true
+  height?: true
+  durationMs?: true
   privateChannelId?: true
   pendingAttachment?: true
   organizationId?: true
@@ -121,6 +205,18 @@ export type UploadAggregateArgs<ExtArgs extends runtime.Types.Extensions.Interna
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
    * 
+   * Select which fields to average
+  **/
+  _avg?: UploadAvgAggregateInputType
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+   * 
+   * Select which fields to sum
+  **/
+  _sum?: UploadSumAggregateInputType
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+   * 
    * Select which fields to find the minimum value
   **/
   _min?: UploadMinAggregateInputType
@@ -151,12 +247,23 @@ export type UploadGroupByArgs<ExtArgs extends runtime.Types.Extensions.InternalA
   take?: number
   skip?: number
   _count?: UploadCountAggregateInputType | true
+  _avg?: UploadAvgAggregateInputType
+  _sum?: UploadSumAggregateInputType
   _min?: UploadMinAggregateInputType
   _max?: UploadMaxAggregateInputType
 }
 
 export type UploadGroupByOutputType = {
   storedName: string
+  objectKey: string | null
+  originalName: string | null
+  size: number | null
+  channelId: string | null
+  scope: string | null
+  sha256: string | null
+  width: number | null
+  height: number | null
+  durationMs: number | null
   privateChannelId: string | null
   pendingAttachment: runtime.JsonValue | null
   organizationId: string | null
@@ -164,6 +271,8 @@ export type UploadGroupByOutputType = {
   mimeType: string
   createdAt: Date
   _count: UploadCountAggregateOutputType | null
+  _avg: UploadAvgAggregateOutputType | null
+  _sum: UploadSumAggregateOutputType | null
   _min: UploadMinAggregateOutputType | null
   _max: UploadMaxAggregateOutputType | null
 }
@@ -188,6 +297,15 @@ export type UploadWhereInput = {
   OR?: Prisma.UploadWhereInput[]
   NOT?: Prisma.UploadWhereInput | Prisma.UploadWhereInput[]
   storedName?: Prisma.StringFilter<"Upload"> | string
+  objectKey?: Prisma.StringNullableFilter<"Upload"> | string | null
+  originalName?: Prisma.StringNullableFilter<"Upload"> | string | null
+  size?: Prisma.IntNullableFilter<"Upload"> | number | null
+  channelId?: Prisma.UuidNullableFilter<"Upload"> | string | null
+  scope?: Prisma.StringNullableFilter<"Upload"> | string | null
+  sha256?: Prisma.StringNullableFilter<"Upload"> | string | null
+  width?: Prisma.IntNullableFilter<"Upload"> | number | null
+  height?: Prisma.IntNullableFilter<"Upload"> | number | null
+  durationMs?: Prisma.IntNullableFilter<"Upload"> | number | null
   privateChannelId?: Prisma.UuidNullableFilter<"Upload"> | string | null
   pendingAttachment?: Prisma.JsonNullableFilter<"Upload">
   organizationId?: Prisma.StringNullableFilter<"Upload"> | string | null
@@ -199,6 +317,15 @@ export type UploadWhereInput = {
 
 export type UploadOrderByWithRelationInput = {
   storedName?: Prisma.SortOrder
+  objectKey?: Prisma.SortOrderInput | Prisma.SortOrder
+  originalName?: Prisma.SortOrderInput | Prisma.SortOrder
+  size?: Prisma.SortOrderInput | Prisma.SortOrder
+  channelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  scope?: Prisma.SortOrderInput | Prisma.SortOrder
+  sha256?: Prisma.SortOrderInput | Prisma.SortOrder
+  width?: Prisma.SortOrderInput | Prisma.SortOrder
+  height?: Prisma.SortOrderInput | Prisma.SortOrder
+  durationMs?: Prisma.SortOrderInput | Prisma.SortOrder
   privateChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   pendingAttachment?: Prisma.SortOrderInput | Prisma.SortOrder
   organizationId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -213,6 +340,15 @@ export type UploadWhereUniqueInput = Prisma.AtLeast<{
   AND?: Prisma.UploadWhereInput | Prisma.UploadWhereInput[]
   OR?: Prisma.UploadWhereInput[]
   NOT?: Prisma.UploadWhereInput | Prisma.UploadWhereInput[]
+  objectKey?: Prisma.StringNullableFilter<"Upload"> | string | null
+  originalName?: Prisma.StringNullableFilter<"Upload"> | string | null
+  size?: Prisma.IntNullableFilter<"Upload"> | number | null
+  channelId?: Prisma.UuidNullableFilter<"Upload"> | string | null
+  scope?: Prisma.StringNullableFilter<"Upload"> | string | null
+  sha256?: Prisma.StringNullableFilter<"Upload"> | string | null
+  width?: Prisma.IntNullableFilter<"Upload"> | number | null
+  height?: Prisma.IntNullableFilter<"Upload"> | number | null
+  durationMs?: Prisma.IntNullableFilter<"Upload"> | number | null
   privateChannelId?: Prisma.UuidNullableFilter<"Upload"> | string | null
   pendingAttachment?: Prisma.JsonNullableFilter<"Upload">
   organizationId?: Prisma.StringNullableFilter<"Upload"> | string | null
@@ -224,6 +360,15 @@ export type UploadWhereUniqueInput = Prisma.AtLeast<{
 
 export type UploadOrderByWithAggregationInput = {
   storedName?: Prisma.SortOrder
+  objectKey?: Prisma.SortOrderInput | Prisma.SortOrder
+  originalName?: Prisma.SortOrderInput | Prisma.SortOrder
+  size?: Prisma.SortOrderInput | Prisma.SortOrder
+  channelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  scope?: Prisma.SortOrderInput | Prisma.SortOrder
+  sha256?: Prisma.SortOrderInput | Prisma.SortOrder
+  width?: Prisma.SortOrderInput | Prisma.SortOrder
+  height?: Prisma.SortOrderInput | Prisma.SortOrder
+  durationMs?: Prisma.SortOrderInput | Prisma.SortOrder
   privateChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   pendingAttachment?: Prisma.SortOrderInput | Prisma.SortOrder
   organizationId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -231,8 +376,10 @@ export type UploadOrderByWithAggregationInput = {
   mimeType?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.UploadCountOrderByAggregateInput
+  _avg?: Prisma.UploadAvgOrderByAggregateInput
   _max?: Prisma.UploadMaxOrderByAggregateInput
   _min?: Prisma.UploadMinOrderByAggregateInput
+  _sum?: Prisma.UploadSumOrderByAggregateInput
 }
 
 export type UploadScalarWhereWithAggregatesInput = {
@@ -240,6 +387,15 @@ export type UploadScalarWhereWithAggregatesInput = {
   OR?: Prisma.UploadScalarWhereWithAggregatesInput[]
   NOT?: Prisma.UploadScalarWhereWithAggregatesInput | Prisma.UploadScalarWhereWithAggregatesInput[]
   storedName?: Prisma.StringWithAggregatesFilter<"Upload"> | string
+  objectKey?: Prisma.StringNullableWithAggregatesFilter<"Upload"> | string | null
+  originalName?: Prisma.StringNullableWithAggregatesFilter<"Upload"> | string | null
+  size?: Prisma.IntNullableWithAggregatesFilter<"Upload"> | number | null
+  channelId?: Prisma.UuidNullableWithAggregatesFilter<"Upload"> | string | null
+  scope?: Prisma.StringNullableWithAggregatesFilter<"Upload"> | string | null
+  sha256?: Prisma.StringNullableWithAggregatesFilter<"Upload"> | string | null
+  width?: Prisma.IntNullableWithAggregatesFilter<"Upload"> | number | null
+  height?: Prisma.IntNullableWithAggregatesFilter<"Upload"> | number | null
+  durationMs?: Prisma.IntNullableWithAggregatesFilter<"Upload"> | number | null
   privateChannelId?: Prisma.UuidNullableWithAggregatesFilter<"Upload"> | string | null
   pendingAttachment?: Prisma.JsonNullableWithAggregatesFilter<"Upload">
   organizationId?: Prisma.StringNullableWithAggregatesFilter<"Upload"> | string | null
@@ -250,6 +406,15 @@ export type UploadScalarWhereWithAggregatesInput = {
 
 export type UploadCreateInput = {
   storedName: string
+  objectKey?: string | null
+  originalName?: string | null
+  size?: number | null
+  channelId?: string | null
+  scope?: string | null
+  sha256?: string | null
+  width?: number | null
+  height?: number | null
+  durationMs?: number | null
   privateChannelId?: string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: string | null
@@ -260,6 +425,15 @@ export type UploadCreateInput = {
 
 export type UploadUncheckedCreateInput = {
   storedName: string
+  objectKey?: string | null
+  originalName?: string | null
+  size?: number | null
+  channelId?: string | null
+  scope?: string | null
+  sha256?: string | null
+  width?: number | null
+  height?: number | null
+  durationMs?: number | null
   privateChannelId?: string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: string | null
@@ -270,6 +444,15 @@ export type UploadUncheckedCreateInput = {
 
 export type UploadUpdateInput = {
   storedName?: Prisma.StringFieldUpdateOperationsInput | string
+  objectKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  size?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sha256?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  width?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   privateChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -280,6 +463,15 @@ export type UploadUpdateInput = {
 
 export type UploadUncheckedUpdateInput = {
   storedName?: Prisma.StringFieldUpdateOperationsInput | string
+  objectKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  size?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sha256?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  width?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   privateChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -290,6 +482,15 @@ export type UploadUncheckedUpdateInput = {
 
 export type UploadCreateManyInput = {
   storedName: string
+  objectKey?: string | null
+  originalName?: string | null
+  size?: number | null
+  channelId?: string | null
+  scope?: string | null
+  sha256?: string | null
+  width?: number | null
+  height?: number | null
+  durationMs?: number | null
   privateChannelId?: string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: string | null
@@ -300,6 +501,15 @@ export type UploadCreateManyInput = {
 
 export type UploadUpdateManyMutationInput = {
   storedName?: Prisma.StringFieldUpdateOperationsInput | string
+  objectKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  size?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sha256?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  width?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   privateChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -309,6 +519,15 @@ export type UploadUpdateManyMutationInput = {
 
 export type UploadUncheckedUpdateManyInput = {
   storedName?: Prisma.StringFieldUpdateOperationsInput | string
+  objectKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  size?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sha256?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  width?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   privateChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -329,6 +548,15 @@ export type UploadOrderByRelationAggregateInput = {
 
 export type UploadCountOrderByAggregateInput = {
   storedName?: Prisma.SortOrder
+  objectKey?: Prisma.SortOrder
+  originalName?: Prisma.SortOrder
+  size?: Prisma.SortOrder
+  channelId?: Prisma.SortOrder
+  scope?: Prisma.SortOrder
+  sha256?: Prisma.SortOrder
+  width?: Prisma.SortOrder
+  height?: Prisma.SortOrder
+  durationMs?: Prisma.SortOrder
   privateChannelId?: Prisma.SortOrder
   pendingAttachment?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
@@ -337,8 +565,24 @@ export type UploadCountOrderByAggregateInput = {
   createdAt?: Prisma.SortOrder
 }
 
+export type UploadAvgOrderByAggregateInput = {
+  size?: Prisma.SortOrder
+  width?: Prisma.SortOrder
+  height?: Prisma.SortOrder
+  durationMs?: Prisma.SortOrder
+}
+
 export type UploadMaxOrderByAggregateInput = {
   storedName?: Prisma.SortOrder
+  objectKey?: Prisma.SortOrder
+  originalName?: Prisma.SortOrder
+  size?: Prisma.SortOrder
+  channelId?: Prisma.SortOrder
+  scope?: Prisma.SortOrder
+  sha256?: Prisma.SortOrder
+  width?: Prisma.SortOrder
+  height?: Prisma.SortOrder
+  durationMs?: Prisma.SortOrder
   privateChannelId?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   uploadedByUserId?: Prisma.SortOrder
@@ -348,11 +592,27 @@ export type UploadMaxOrderByAggregateInput = {
 
 export type UploadMinOrderByAggregateInput = {
   storedName?: Prisma.SortOrder
+  objectKey?: Prisma.SortOrder
+  originalName?: Prisma.SortOrder
+  size?: Prisma.SortOrder
+  channelId?: Prisma.SortOrder
+  scope?: Prisma.SortOrder
+  sha256?: Prisma.SortOrder
+  width?: Prisma.SortOrder
+  height?: Prisma.SortOrder
+  durationMs?: Prisma.SortOrder
   privateChannelId?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   uploadedByUserId?: Prisma.SortOrder
   mimeType?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+}
+
+export type UploadSumOrderByAggregateInput = {
+  size?: Prisma.SortOrder
+  width?: Prisma.SortOrder
+  height?: Prisma.SortOrder
+  durationMs?: Prisma.SortOrder
 }
 
 export type UploadCreateNestedManyWithoutUploadedByUserInput = {
@@ -399,6 +659,15 @@ export type UploadUncheckedUpdateManyWithoutUploadedByUserNestedInput = {
 
 export type UploadCreateWithoutUploadedByUserInput = {
   storedName: string
+  objectKey?: string | null
+  originalName?: string | null
+  size?: number | null
+  channelId?: string | null
+  scope?: string | null
+  sha256?: string | null
+  width?: number | null
+  height?: number | null
+  durationMs?: number | null
   privateChannelId?: string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: string | null
@@ -408,6 +677,15 @@ export type UploadCreateWithoutUploadedByUserInput = {
 
 export type UploadUncheckedCreateWithoutUploadedByUserInput = {
   storedName: string
+  objectKey?: string | null
+  originalName?: string | null
+  size?: number | null
+  channelId?: string | null
+  scope?: string | null
+  sha256?: string | null
+  width?: number | null
+  height?: number | null
+  durationMs?: number | null
   privateChannelId?: string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: string | null
@@ -446,6 +724,15 @@ export type UploadScalarWhereInput = {
   OR?: Prisma.UploadScalarWhereInput[]
   NOT?: Prisma.UploadScalarWhereInput | Prisma.UploadScalarWhereInput[]
   storedName?: Prisma.StringFilter<"Upload"> | string
+  objectKey?: Prisma.StringNullableFilter<"Upload"> | string | null
+  originalName?: Prisma.StringNullableFilter<"Upload"> | string | null
+  size?: Prisma.IntNullableFilter<"Upload"> | number | null
+  channelId?: Prisma.UuidNullableFilter<"Upload"> | string | null
+  scope?: Prisma.StringNullableFilter<"Upload"> | string | null
+  sha256?: Prisma.StringNullableFilter<"Upload"> | string | null
+  width?: Prisma.IntNullableFilter<"Upload"> | number | null
+  height?: Prisma.IntNullableFilter<"Upload"> | number | null
+  durationMs?: Prisma.IntNullableFilter<"Upload"> | number | null
   privateChannelId?: Prisma.UuidNullableFilter<"Upload"> | string | null
   pendingAttachment?: Prisma.JsonNullableFilter<"Upload">
   organizationId?: Prisma.StringNullableFilter<"Upload"> | string | null
@@ -456,6 +743,15 @@ export type UploadScalarWhereInput = {
 
 export type UploadCreateManyUploadedByUserInput = {
   storedName: string
+  objectKey?: string | null
+  originalName?: string | null
+  size?: number | null
+  channelId?: string | null
+  scope?: string | null
+  sha256?: string | null
+  width?: number | null
+  height?: number | null
+  durationMs?: number | null
   privateChannelId?: string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: string | null
@@ -465,6 +761,15 @@ export type UploadCreateManyUploadedByUserInput = {
 
 export type UploadUpdateWithoutUploadedByUserInput = {
   storedName?: Prisma.StringFieldUpdateOperationsInput | string
+  objectKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  size?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sha256?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  width?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   privateChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -474,6 +779,15 @@ export type UploadUpdateWithoutUploadedByUserInput = {
 
 export type UploadUncheckedUpdateWithoutUploadedByUserInput = {
   storedName?: Prisma.StringFieldUpdateOperationsInput | string
+  objectKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  size?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sha256?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  width?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   privateChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -483,6 +797,15 @@ export type UploadUncheckedUpdateWithoutUploadedByUserInput = {
 
 export type UploadUncheckedUpdateManyWithoutUploadedByUserInput = {
   storedName?: Prisma.StringFieldUpdateOperationsInput | string
+  objectKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  size?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sha256?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  width?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  durationMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   privateChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   pendingAttachment?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -494,6 +817,15 @@ export type UploadUncheckedUpdateManyWithoutUploadedByUserInput = {
 
 export type UploadSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   storedName?: boolean
+  objectKey?: boolean
+  originalName?: boolean
+  size?: boolean
+  channelId?: boolean
+  scope?: boolean
+  sha256?: boolean
+  width?: boolean
+  height?: boolean
+  durationMs?: boolean
   privateChannelId?: boolean
   pendingAttachment?: boolean
   organizationId?: boolean
@@ -505,6 +837,15 @@ export type UploadSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs =
 
 export type UploadSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   storedName?: boolean
+  objectKey?: boolean
+  originalName?: boolean
+  size?: boolean
+  channelId?: boolean
+  scope?: boolean
+  sha256?: boolean
+  width?: boolean
+  height?: boolean
+  durationMs?: boolean
   privateChannelId?: boolean
   pendingAttachment?: boolean
   organizationId?: boolean
@@ -516,6 +857,15 @@ export type UploadSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extens
 
 export type UploadSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   storedName?: boolean
+  objectKey?: boolean
+  originalName?: boolean
+  size?: boolean
+  channelId?: boolean
+  scope?: boolean
+  sha256?: boolean
+  width?: boolean
+  height?: boolean
+  durationMs?: boolean
   privateChannelId?: boolean
   pendingAttachment?: boolean
   organizationId?: boolean
@@ -527,6 +877,15 @@ export type UploadSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extens
 
 export type UploadSelectScalar = {
   storedName?: boolean
+  objectKey?: boolean
+  originalName?: boolean
+  size?: boolean
+  channelId?: boolean
+  scope?: boolean
+  sha256?: boolean
+  width?: boolean
+  height?: boolean
+  durationMs?: boolean
   privateChannelId?: boolean
   pendingAttachment?: boolean
   organizationId?: boolean
@@ -535,7 +894,7 @@ export type UploadSelectScalar = {
   createdAt?: boolean
 }
 
-export type UploadOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"storedName" | "privateChannelId" | "pendingAttachment" | "organizationId" | "uploadedByUserId" | "mimeType" | "createdAt", ExtArgs["result"]["upload"]>
+export type UploadOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"storedName" | "objectKey" | "originalName" | "size" | "channelId" | "scope" | "sha256" | "width" | "height" | "durationMs" | "privateChannelId" | "pendingAttachment" | "organizationId" | "uploadedByUserId" | "mimeType" | "createdAt", ExtArgs["result"]["upload"]>
 export type UploadInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   uploadedByUser?: boolean | Prisma.Upload$uploadedByUserArgs<ExtArgs>
 }
@@ -553,6 +912,15 @@ export type $UploadPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     storedName: string
+    objectKey: string | null
+    originalName: string | null
+    size: number | null
+    channelId: string | null
+    scope: string | null
+    sha256: string | null
+    width: number | null
+    height: number | null
+    durationMs: number | null
     privateChannelId: string | null
     pendingAttachment: runtime.JsonValue | null
     organizationId: string | null
@@ -984,6 +1352,15 @@ export interface Prisma__UploadClient<T, Null = never, ExtArgs extends runtime.T
  */
 export interface UploadFieldRefs {
   readonly storedName: Prisma.FieldRef<"Upload", 'String'>
+  readonly objectKey: Prisma.FieldRef<"Upload", 'String'>
+  readonly originalName: Prisma.FieldRef<"Upload", 'String'>
+  readonly size: Prisma.FieldRef<"Upload", 'Int'>
+  readonly channelId: Prisma.FieldRef<"Upload", 'String'>
+  readonly scope: Prisma.FieldRef<"Upload", 'String'>
+  readonly sha256: Prisma.FieldRef<"Upload", 'String'>
+  readonly width: Prisma.FieldRef<"Upload", 'Int'>
+  readonly height: Prisma.FieldRef<"Upload", 'Int'>
+  readonly durationMs: Prisma.FieldRef<"Upload", 'Int'>
   readonly privateChannelId: Prisma.FieldRef<"Upload", 'String'>
   readonly pendingAttachment: Prisma.FieldRef<"Upload", 'Json'>
   readonly organizationId: Prisma.FieldRef<"Upload", 'String'>

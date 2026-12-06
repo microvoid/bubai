@@ -48,6 +48,7 @@ export function ProfileSettingsDialog({
     setError(null);
     try {
       const form = new FormData();
+      form.append('scope', 'avatar');
       form.append('file', file);
       const res = await apiFetch(`${AUTH_SERVER_HTTP}/api/uploads`, {
         method: 'POST',

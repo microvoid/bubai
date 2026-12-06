@@ -1,0 +1,16 @@
+name = "bubai-r2-cdn"
+main = "src/worker.js"
+compatibility_date = "2025-05-01"
+
+[vars]
+CDN_SIGN_TTL_SEC = "1800"
+ALLOWED_PREFIX = "uploads/"
+
+[[r2_buckets]]
+binding = "R2_BUCKET"
+bucket_name = "cyber-express"
+
+# Bind custom origin domain (instead of exposing R2 directly):
+# [[routes]]
+# pattern = "r2-cdn.microvoid.io"
+# custom_domain = true

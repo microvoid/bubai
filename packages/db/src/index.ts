@@ -385,6 +385,15 @@ CREATE TABLE IF NOT EXISTS uploads (
 -- Keep the file bound even if its message or its channel is later removed.
 ALTER TABLE uploads ADD COLUMN IF NOT EXISTS private_channel_id uuid;
 ALTER TABLE uploads ADD COLUMN IF NOT EXISTS pending_attachment jsonb;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS object_key text;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS original_name text;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS size integer;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS channel_id uuid;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS scope text;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS sha256 text;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS width integer;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS height integer;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS duration_ms integer;
 CREATE INDEX IF NOT EXISTS uploads_pending_solo_idx ON uploads (private_channel_id) WHERE pending_attachment IS NOT NULL;
 CREATE OR REPLACE FUNCTION bind_private_attachments() RETURNS trigger AS $bind$
 BEGIN
@@ -413,6 +422,8 @@ BEGIN
   END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS uploads_org_idx ON uploads (organization_id);
+CREATE INDEX IF NOT EXISTS uploads_channel_idx ON uploads (channel_id);
+CREATE INDEX IF NOT EXISTS uploads_sha256_idx ON uploads (sha256);
 
 CREATE TABLE IF NOT EXISTS agent_schedules (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

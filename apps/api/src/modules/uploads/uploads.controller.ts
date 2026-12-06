@@ -65,6 +65,7 @@ export class UploadsController {
       authOrgId,
       turnChannelId,
       formChannelId: typeof body?.channelId === 'string' ? body.channelId : undefined,
+      scope: body?.scope === 'avatar' ? 'avatar' : 'chat',
     });
   }
 

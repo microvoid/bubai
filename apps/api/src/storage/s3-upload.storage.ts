@@ -7,8 +7,14 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import type { S3Config } from '../config/app-config.service.js';
+import { CdnUrlSignerService } from './cdn-url-signer.service.js';
 import { RangeParserService } from './range-parser.service.js';
-import type { StorageReadResult, UploadStorage } from './upload-storage.interface.js';
+import type {
+  StoragePutOptions,
+  StoragePutResult,
+  StorageReadResult,
+  UploadStorage,
+} from './upload-storage.interface.js';
 
 @Injectable()
 export class S3UploadStorage implements UploadStorage {
@@ -20,6 +26,7 @@ export class S3UploadStorage implements UploadStorage {
   constructor(
     cfg: S3Config,
     private readonly rangeParser: RangeParserService,
+    private readonly cdnSigner: CdnUrlSignerService = new CdnUrlSignerService(),
   ) {
     this.cfg = cfg;
     this.detail = `${cfg.bucket}${cfg.endpoint ? ` @ ${cfg.endpoint}` : ''} (${cfg.region})`;
@@ -40,26 +47,50 @@ export class S3UploadStorage implements UploadStorage {
     storedName: string,
     bytes: Uint8Array | Buffer,
     mimeType: string,
-    publicChannel?: boolean,
-  ): Promise<{ url: string }> {
-    const key = this.keyFor(publicChannel ? storedName : `private/${storedName}`);
+    options?: boolean | StoragePutOptions,
+  ): Promise<StoragePutResult> {
+    const publicAccess = typeof options === 'boolean' ? options : Boolean(options?.publicAccess);
+    const customPath =
+      typeof options === 'object' && options?.objectPath
+        ? options.objectPath.replace(/^\/+|\/+$/g, '')
+        : '';
+    const relativePath = customPath || (publicAccess ? storedName : `private/${storedName}`);
+    const key = this.keyFor(relativePath);
     await this.client.send(
       new PutObjectCommand({
         Bucket: this.cfg.bucket,
         Key: key,
         Body: bytes,
         ContentType: mimeType || 'application/octet-stream',
+        CacheControl: 'public, max-age=31536000, immutable',
       }),
     );
-    const url =
-      publicChannel && this.cfg.publicUrl
-        ? `${this.cfg.publicUrl}/${key.split('/').map(encodeURIComponent).join('/')}`
-        : `/api/uploads/${encodeURIComponent(storedName)}`;
-    return { url };
+    // Always persist the authenticated app route so messages never embed static CDN links.
+    // Authorized reads redirect (302) to short-lived signed CDN URLs when CDN signing is configured.
+    const url = `/api/uploads/${encodeURIComponent(storedName)}`;
+    return { url, objectKey: key };
   }
 
-  async get(storedName: string, range?: string): Promise<StorageReadResult | null> {
-    const found = await this.findKeyAndHead(storedName);
+  getSignedReadUrl(objectKey: string, nowMs?: number): string | null {
+    const normalizedKey = objectKey?.trim().replace(/^\/+/, '');
+    if (!normalizedKey || !this.cfg.publicUrl || !this.cfg.cdnSignKey) {
+      return null;
+    }
+    return this.cdnSigner.signUrl({
+      baseUrl: this.cfg.publicUrl,
+      objectKey: normalizedKey,
+      signKey: this.cfg.cdnSignKey,
+      ttlSec: this.cfg.cdnSignTtlSec,
+      nowMs,
+    });
+  }
+
+  async get(
+    storedName: string,
+    range?: string,
+    objectKey?: string | null,
+  ): Promise<StorageReadResult | null> {
+    const found = await this.findKeyAndHead(storedName, objectKey);
     if (!found) return null;
 
     const resolved = this.rangeParser.resolve(found.size, found.contentType, range);
@@ -92,9 +123,16 @@ export class S3UploadStorage implements UploadStorage {
 
   private async findKeyAndHead(
     storedName: string,
+    objectKey?: string | null,
   ): Promise<{ key: string; size: number; contentType: string } | null> {
-    for (const candidate of [`private/${storedName}`, storedName]) {
-      const key = this.keyFor(candidate);
+    const candidates: string[] = [];
+    const normalizedKey = objectKey?.trim().replace(/^\/+/, '');
+    if (normalizedKey) candidates.push(normalizedKey);
+    for (const legacy of [this.keyFor(`private/${storedName}`), this.keyFor(storedName)]) {
+      if (!candidates.includes(legacy)) candidates.push(legacy);
+    }
+
+    for (const key of candidates) {
       try {
         const head = await this.client.send(
           new HeadObjectCommand({ Bucket: this.cfg.bucket, Key: key }),

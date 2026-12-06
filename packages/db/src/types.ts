@@ -60,6 +60,9 @@ export interface MessageAttachment {
   mimeType: string;
   size: number;
   url: string;
+  width?: number;
+  height?: number;
+  durationMs?: number;
 }
 
 // The bridge may deliver an accepted turn after its gateway connection has gone away.

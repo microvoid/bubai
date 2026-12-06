@@ -8,6 +8,9 @@ export const UploadAttachmentResponseSchema = z.object({
     mimeType: z.string(),
     size: z.number(),
     url: z.string(),
+    width: z.number().int().positive().optional(),
+    height: z.number().int().positive().optional(),
+    durationMs: z.number().int().positive().optional(),
   }),
 });
 

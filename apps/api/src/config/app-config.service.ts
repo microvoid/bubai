@@ -10,6 +10,8 @@ export interface S3Config {
   endpoint?: string;
   region: string;
   publicUrl: string;
+  cdnSignKey?: string;
+  cdnSignTtlSec?: number;
   prefix: string;
 }
 
@@ -205,6 +207,8 @@ export class AppConfigService {
       endpoint: this.env.S3_ENDPOINT?.trim() || undefined,
       region: this.env.S3_REGION?.trim() || 'auto',
       publicUrl: this.env.S3_PUBLIC_URL?.trim().replace(/\/+$/, '') || '',
+      cdnSignKey: this.env.S3_CDN_SIGN_KEY?.trim() || undefined,
+      cdnSignTtlSec: this.env.S3_CDN_SIGN_TTL_SEC ?? 1800,
       prefix: (this.env.S3_PREFIX ?? 'uploads').trim().replace(/^\/+|\/+$/g, ''),
     };
   }

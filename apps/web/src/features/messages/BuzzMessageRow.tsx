@@ -59,17 +59,25 @@ function BuzzAttachmentImage({
   src,
   alt,
   compact,
+  intrinsicWidth,
+  intrinsicHeight,
   onClick,
 }: {
   src: string;
   alt: string;
   compact: boolean;
+  intrinsicWidth?: number;
+  intrinsicHeight?: number;
   onClick: () => void;
 }) {
   const imgRef = useRef<HTMLImageElement>(null);
   const image = useUploadImage(src, imgRef);
-  const [dimensions, setDimensions] = useState<{ width: number; height: number } | undefined>(() =>
-    imageDimensionCache.get(src),
+  const intrinsic =
+    intrinsicWidth && intrinsicHeight && intrinsicWidth > 0 && intrinsicHeight > 0
+      ? { width: intrinsicWidth, height: intrinsicHeight }
+      : undefined;
+  const [dimensions, setDimensions] = useState<{ width: number; height: number } | undefined>(
+    () => imageDimensionCache.get(src) ?? intrinsic,
   );
   const [ready, setReady] = useState(() => imageDimensionCache.has(src));
 
@@ -90,10 +98,14 @@ function BuzzAttachmentImage({
       setReady(true);
       return;
     }
-    setDimensions(undefined);
+    setDimensions(
+      intrinsicWidth && intrinsicHeight && intrinsicWidth > 0 && intrinsicHeight > 0
+        ? { width: intrinsicWidth, height: intrinsicHeight }
+        : undefined,
+    );
     setReady(false);
     syncFromImage(imgRef.current);
-  }, [src]);
+  }, [src, intrinsicWidth, intrinsicHeight]);
 
   let style: CSSProperties | undefined;
   if (compact) {
@@ -547,6 +559,8 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                               src={fullUrl}
                               alt={att.name}
                               compact={imageAttachments.length >= 2}
+                              intrinsicWidth={att.width}
+                              intrinsicHeight={att.height}
                               onClick={() => onOpenMedia?.(attachments, att.id)}
                             />
                           );
@@ -566,6 +580,13 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                         <video
                           className={styles.mediaVideo}
                           src={fullUrl}
+                          width={att.width}
+                          height={att.height}
+                          style={
+                            att.width && att.height
+                              ? { aspectRatio: `${att.width} / ${att.height}` }
+                              : undefined
+                          }
                           controls
                           playsInline
                           preload="metadata"

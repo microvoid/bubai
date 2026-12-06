@@ -7,6 +7,9 @@ const attachmentSchema = z.object({
   mimeType: z.string(),
   size: z.number().int().nonnegative(),
   url: z.string(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  durationMs: z.number().int().positive().optional(),
 });
 
 const BotPostMessageSchema = z.object({

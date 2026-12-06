@@ -51,6 +51,8 @@ export const EnvSchema = z.object({
   S3_ENDPOINT: z.string().optional(),
   S3_REGION: z.string().optional(),
   S3_PUBLIC_URL: z.string().optional(),
+  S3_CDN_SIGN_KEY: z.string().optional(),
+  S3_CDN_SIGN_TTL_SEC: z.coerce.number().int().positive().optional(),
   S3_PREFIX: z.string().optional(),
   BUBAI_OPENAPI_ENABLED: z.string().optional(),
   BUBAI_ASYNC_PUSH: z.string().optional(),

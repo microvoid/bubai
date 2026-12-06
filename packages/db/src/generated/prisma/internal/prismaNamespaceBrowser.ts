@@ -496,6 +496,15 @@ export type ActivityReadMarkScalarFieldEnum = (typeof ActivityReadMarkScalarFiel
 
 export const UploadScalarFieldEnum = {
   storedName: 'storedName',
+  objectKey: 'objectKey',
+  originalName: 'originalName',
+  size: 'size',
+  channelId: 'channelId',
+  scope: 'scope',
+  sha256: 'sha256',
+  width: 'width',
+  height: 'height',
+  durationMs: 'durationMs',
   privateChannelId: 'privateChannelId',
   pendingAttachment: 'pendingAttachment',
   organizationId: 'organizationId',

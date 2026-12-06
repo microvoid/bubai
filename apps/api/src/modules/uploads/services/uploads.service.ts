@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
   BadRequestException,
@@ -13,6 +13,8 @@ import { PRISMA_CLIENT, UPLOAD_STORAGE } from '../../../common/constants/injecti
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
+import { MediaProbeService } from '../../../storage/media-probe.service.js';
+import { UploadPathService, type UploadScope } from '../../../storage/upload-path.service.js';
 import type { StorageReadResult, UploadStorage } from '../../../storage/upload-storage.interface.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 import { UploadAccessPolicy } from '../policies/upload-access.policy.js';
@@ -29,6 +31,8 @@ export class UploadsService {
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     @Inject(UPLOAD_STORAGE) private readonly storage: UploadStorage,
+    private readonly uploadPath: UploadPathService,
+    private readonly mediaProbe: MediaProbeService,
     private readonly config: AppConfigService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
     private readonly channelAccess: ChannelAccessPolicy,
@@ -42,6 +46,7 @@ export class UploadsService {
     authOrgId: string | null;
     turnChannelId: string | null;
     formChannelId?: string;
+    scope?: UploadScope;
   }) {
     const { file } = params;
     if (!file) {
@@ -50,6 +55,7 @@ export class UploadsService {
 
     const channelId = params.turnChannelId ?? params.formChannelId;
     let privateChannelId: string | null = null;
+    let channelOrgId: string | null = params.authOrgId;
 
     if (channelId) {
       if (!UUID_REGEX.test(channelId)) throw new BadRequestException('Invalid channel');
@@ -68,31 +74,66 @@ export class UploadsService {
       if (channel.kind === 'dm' || channel.visibility === 'private') {
         privateChannelId = channel.id;
       }
+      channelOrgId = channel.organizationId ?? params.authOrgId;
     }
 
     const id = randomUUID();
     const safeName = file.originalname.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_').slice(0, 120);
     const storedName = `${id}-${safeName}`;
     const mimeType = file.mimetype || 'application/octet-stream';
-    const fileInfo = { id, name: file.originalname, mimeType, size: file.size };
+    const sha256 = createHash('sha256').update(file.buffer).digest('hex');
+    const dims = this.mediaProbe.probe(file.buffer, mimeType);
+    const fileInfo = {
+      id,
+      name: file.originalname,
+      mimeType,
+      size: file.size,
+      ...(dims.width ? { width: dims.width } : {}),
+      ...(dims.height ? { height: dims.height } : {}),
+      ...(dims.durationMs ? { durationMs: dims.durationMs } : {}),
+    };
+
+    const isPublicAvatar =
+      params.scope === 'avatar' &&
+      !channelId &&
+      Boolean(params.authUserId) &&
+      mimeType.startsWith('image/');
+    const resolvedScope: UploadScope = isPublicAvatar ? 'avatar' : 'chat';
+    const publicAccess = isPublicAvatar || Boolean(channelId && !privateChannelId);
+    const objectPath = this.uploadPath.buildObjectPath({
+      scope: resolvedScope,
+      publicAccess,
+      storedName,
+      organizationId: channelOrgId,
+      channelId,
+      userId: params.authUserId,
+    });
+
+    const { url, objectKey } = await this.storage.put(storedName, file.buffer, mimeType, {
+      publicAccess,
+      objectPath,
+    });
 
     await this.prisma.upload.create({
       data: {
         storedName,
+        objectKey,
+        originalName: file.originalname,
+        size: file.size,
+        channelId: channelId ?? null,
+        scope: resolvedScope,
+        sha256,
+        width: dims.width ?? null,
+        height: dims.height ?? null,
+        durationMs: dims.durationMs ?? null,
         mimeType,
         privateChannelId,
-        organizationId: params.authOrgId,
+        organizationId: channelOrgId,
         uploadedByUserId: params.authUserId,
         pendingAttachment: Prisma.DbNull as unknown as Prisma.InputJsonValue,
       },
     });
 
-    const { url } = await this.storage.put(
-      storedName,
-      file.buffer,
-      mimeType,
-      Boolean(channelId && !privateChannelId),
-    );
     return { attachment: { ...fileInfo, url } };
   }
 
@@ -152,14 +193,28 @@ export class UploadsService {
           meta.uploadedByUserId,
           filename,
         )) ||
-        !(await this.uploadAccess.hasRasterSignature(filename, imageType))
+        !(await this.uploadAccess.hasRasterSignature(filename, imageType, meta.objectKey))
       ) {
         throw new ForbiddenException('Forbidden');
       }
       sharedAvatarType = imageType;
     }
 
-    const result = await this.storage.get(filename, params.rangeHeader);
+    if (meta?.objectKey && this.storage.getSignedReadUrl) {
+      const signedUrl = this.storage.getSignedReadUrl(meta.objectKey);
+      if (signedUrl) {
+        return {
+          status: 302,
+          headers: {
+            Location: signedUrl,
+            'Cache-Control': 'private, no-store',
+            Vary: 'Cookie, Authorization',
+          },
+        };
+      }
+    }
+
+    const result = await this.storage.get(filename, params.rangeHeader, meta?.objectKey);
     if (!result) {
       throw new NotFoundException('File not found');
     }

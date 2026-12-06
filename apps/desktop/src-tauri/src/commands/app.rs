@@ -198,14 +198,14 @@ pub async fn updater_install(
             let _ = handle.emit("updater:progress", serde_json::json!({ "chunkLength": chunk_length, "contentLength": content_length }));
         }, || {}).await.map_err(|e| e.to_string())?;
         let operation = _supervisor.lock_operation().await;
-        let was_owned = matches!(
-            _supervisor.status().await.state,
+        let shell_env = _app.state::<crate::shell_env::ShellEnvCache>();
+        let was_running = matches!(
+            _supervisor.refresh_status(&_app, &shell_env).await.state,
             BridgeState::Running | BridgeState::Starting
         );
         _supervisor.stop_locked(&_app).await;
         if let Err(error) = update.install(bytes) {
-            if was_owned {
-                let shell_env = _app.state::<crate::shell_env::ShellEnvCache>();
+            if was_running {
                 let _ = _supervisor.start_locked(&_app, &shell_env).await;
             }
             return Err(error.to_string());

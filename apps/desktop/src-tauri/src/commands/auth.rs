@@ -315,6 +315,7 @@ pub async fn auth_save_token(
     if let Some(profile) = next_profile {
         sync_cli_config(&profile, Some(token))?;
         *active = Some(profile);
+        supervisor.ensure_poller(&app);
     }
     Ok(true)
 }

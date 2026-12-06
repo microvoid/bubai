@@ -1,26 +1,25 @@
 use crate::commands::auth::{BridgeProfile, DesktopAuthState};
 use crate::shell_env::ShellEnvCache;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_shell::{
-    process::{CommandChild, CommandEvent},
-    ShellExt,
-};
+use tauri_plugin_shell::ShellExt;
 use tokio::sync::Mutex;
 
 const MAX_LOG_LINES: usize = 2000;
-const MAX_RESTARTS: u32 = 5;
+const MAX_LOG_TAIL_BYTES: u64 = 256 * 1024;
+const STATUS_POLL_INTERVAL: Duration = Duration::from_secs(5);
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BridgeState {
     Stopped,
     Starting,
     Running,
-    ExternalCli,
     Error,
 }
 
@@ -38,15 +37,12 @@ pub struct BridgeStatus {
 
 struct Inner {
     state: BridgeState,
-    child: Option<CommandChild>,
     pid: Option<u32>,
     profile: Option<BridgeProfile>,
-    env: HashMap<String, String>,
     last_error: Option<String>,
     restart_count: u32,
     online_agents: u32,
-    logs: VecDeque<String>,
-    generation: u64,
+    poller_started: bool,
 }
 
 #[derive(Clone)]
@@ -54,8 +50,6 @@ pub struct BridgeSupervisor {
     inner: Arc<Mutex<Inner>>,
     operation: Arc<Mutex<()>>,
 }
-
-type Events = tauri::async_runtime::Receiver<CommandEvent>;
 
 /// Tauri bundles `externalBin: ["binaries/bub"]` flat next to the main executable
 /// (`Contents/MacOS/bub` on macOS). Rust's `app.shell().sidecar(...)` joins the
@@ -94,17 +88,84 @@ pub async fn cli_json(
     env: &HashMap<String, String>,
     args: &[String],
 ) -> Result<serde_json::Value, String> {
-    // Helpers do not own long-lived workers, so timeout cancellation may kill
-    // their entire group. The daemon must leave IPC cleanup workers alive.
-    let command = sidecar_command(app, profile, env, args)?.set_process_group(true);
+    // Do not set a dedicated process group for `_desktop start` / `_desktop restart`
+    // because those spawn the detached CLI daemon; timeout cancellation should not
+    // signal the detached daemon.
+    let mut command = sidecar_command(app, profile, env, args)?;
+    let is_lifecycle = args.first().map(String::as_str) == Some("_desktop")
+        && matches!(
+            args.get(1).map(String::as_str),
+            Some("start" | "restart" | "stop")
+        );
+    if !is_lifecycle {
+        command = command.set_process_group(true);
+    }
     let output = tokio::time::timeout(Duration::from_secs(75), command.output())
         .await
         .map_err(|_| "Local CLI timed out".to_string())?
         .map_err(|e| e.to_string())?;
     if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        return Err(if !stderr.is_empty() {
+            stderr
+        } else if !stdout.is_empty() {
+            stdout
+        } else {
+            format!("Local CLI exited with status {:?}", output.status.code())
+        });
     }
     serde_json::from_slice(&output.stdout).map_err(|e| format!("Invalid local CLI response: {e}"))
+}
+
+fn read_recent_logs(config_dir: &Path, max_lines: usize) -> Vec<String> {
+    let log_path = config_dir.join("bridge.log");
+    let Ok(mut file) = std::fs::File::open(&log_path) else {
+        return Vec::new();
+    };
+    let Ok(meta) = file.metadata() else {
+        return Vec::new();
+    };
+    let file_len = meta.len();
+    let skip_first_partial = if file_len > MAX_LOG_TAIL_BYTES {
+        let _ = file.seek(SeekFrom::Start(file_len - MAX_LOG_TAIL_BYTES));
+        true
+    } else {
+        false
+    };
+    let mut buf = Vec::new();
+    if file.read_to_end(&mut buf).is_err() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let mut lines: Vec<String> = text
+        .lines()
+        .skip(usize::from(skip_first_partial))
+        .map(ToString::to_string)
+        .collect();
+    if lines.len() > max_lines {
+        let drain_count = lines.len() - max_lines;
+        lines.drain(..drain_count);
+    }
+    lines
+}
+
+fn apply_daemon_status(guard: &mut Inner, profile: &BridgeProfile, status: &serde_json::Value) {
+    guard.profile = Some(profile.clone());
+    if status.is_object() {
+        guard.state = if status["state"] == "online" {
+            BridgeState::Running
+        } else {
+            BridgeState::Starting
+        };
+        guard.pid = status["pid"].as_u64().map(|pid| pid as u32);
+        guard.online_agents = status["online"].as_u64().unwrap_or(0) as u32;
+        guard.last_error = None;
+    } else {
+        guard.state = BridgeState::Stopped;
+        guard.pid = None;
+        guard.online_agents = 0;
+    }
 }
 
 impl BridgeSupervisor {
@@ -112,15 +173,12 @@ impl BridgeSupervisor {
         Self {
             inner: Arc::new(Mutex::new(Inner {
                 state: BridgeState::Stopped,
-                child: None,
                 pid: None,
                 profile: None,
-                env: HashMap::new(),
                 last_error: None,
                 restart_count: 0,
                 online_agents: 0,
-                logs: VecDeque::new(),
-                generation: 0,
+                poller_started: false,
             })),
             operation: Arc::new(Mutex::new(())),
         }
@@ -128,6 +186,57 @@ impl BridgeSupervisor {
 
     pub async fn status(&self) -> BridgeStatus {
         Self::snapshot(&*self.inner.lock().await)
+    }
+
+    pub async fn refresh_status(
+        &self,
+        app: &AppHandle,
+        shell_env: &ShellEnvCache,
+    ) -> BridgeStatus {
+        let profile = match app.state::<DesktopAuthState>().profile() {
+            Ok(profile) => profile,
+            Err(_) => return self.status().await,
+        };
+        let env = shell_env.get().await;
+        self.ensure_poller(app);
+        if let Ok(raw) = cli_json(app, &profile, &env, &["_desktop".into(), "status".into()]).await
+        {
+            let (changed, snapshot) = {
+                let mut guard = self.inner.lock().await;
+                let prev = (guard.state.clone(), guard.pid, guard.online_agents);
+                apply_daemon_status(&mut guard, &profile, &raw);
+                let next = (guard.state.clone(), guard.pid, guard.online_agents);
+                (prev != next, Self::snapshot(&guard))
+            };
+            if changed {
+                let _ = app.emit("bridge:status", &snapshot);
+            }
+            return snapshot;
+        }
+        self.status().await
+    }
+
+    pub(crate) fn ensure_poller(&self, app: &AppHandle) {
+        let supervisor = self.clone();
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            {
+                let mut guard = supervisor.inner.lock().await;
+                if guard.poller_started {
+                    return;
+                }
+                guard.poller_started = true;
+            }
+            let mut interval = tokio::time::interval(STATUS_POLL_INTERVAL);
+            interval.tick().await;
+            loop {
+                interval.tick().await;
+                if let Ok(_guard) = supervisor.operation.try_lock() {
+                    let shell_env = handle.state::<ShellEnvCache>().inner().clone();
+                    let _ = supervisor.refresh_status(&handle, &shell_env).await;
+                }
+            }
+        });
     }
 
     pub async fn start(
@@ -150,140 +259,36 @@ impl BridgeSupervisor {
         shell_env: &ShellEnvCache,
     ) -> Result<BridgeStatus, String> {
         let profile = app.state::<DesktopAuthState>().profile()?;
+        let env = shell_env.get().await;
         {
             let mut guard = self.inner.lock().await;
-            let same_profile = guard.profile.as_ref().is_some_and(|p| {
-                p.config_dir == profile.config_dir && p.server_url == profile.server_url
-            });
-            if guard.child.is_some() {
-                if !same_profile {
-                    return Err(
-                        "Stop the current desktop bridge before switching servers or accounts"
-                            .into(),
-                    );
-                }
-                return Ok(Self::snapshot(&guard));
-            }
-            if !same_profile {
-                guard.logs.clear();
-                guard.last_error = None;
-                guard.online_agents = 0;
-            }
-        }
-        let env = shell_env.get().await;
-        let existing = cli_json(app, &profile, &env, &["_desktop".into(), "status".into()]).await?;
-        if existing.is_object() {
-            let mut guard = self.inner.lock().await;
-            guard.state = BridgeState::ExternalCli;
-            guard.pid = existing["pid"].as_u64().map(|pid| pid as u32);
-            guard.online_agents = existing["online"].as_u64().unwrap_or(0) as u32;
-            guard.profile = Some(profile);
-            guard.env = env;
-            let state = Self::snapshot(&guard);
-            let _ = app.emit("bridge:status", &state);
-            return Ok(state);
-        }
-        let generation = {
-            let mut guard = self.inner.lock().await;
-            guard.generation += 1;
-            guard.restart_count = 0;
             guard.profile = Some(profile.clone());
-            guard.env = env.clone();
-            guard.generation
-        };
-        let events = self.spawn_owned(app, &profile, &env, generation).await?;
-        let supervisor = self.clone();
-        let handle = app.clone();
-        tauri::async_runtime::spawn(async move {
-            supervisor
-                .monitor(handle, profile, env, generation, events)
-                .await;
-        });
-        Ok(self.status().await)
-    }
-
-    async fn spawn_owned(
-        &self,
-        app: &AppHandle,
-        profile: &BridgeProfile,
-        env: &HashMap<String, String>,
-        generation: u64,
-    ) -> Result<Events, String> {
-        let mut guard = self.inner.lock().await;
-        if guard.generation != generation {
-            return Err("Bridge start was cancelled".into());
+            guard.state = BridgeState::Starting;
+            guard.last_error = None;
+            let _ = app.emit("bridge:status", Self::snapshot(&guard));
         }
-        let (events, child) =
-            sidecar_command(app, profile, env, &["_desktop".into(), "run".into()])?
-                .spawn()
-                .map_err(|e| e.to_string())?;
-        guard.pid = Some(child.pid());
-        guard.child = Some(child);
-        guard.state = BridgeState::Starting;
-        guard.last_error = None;
-        Self::push_log(&mut guard, "[supervisor] Starting desktop bridge".into());
-        let _ = app.emit("bridge:status", Self::snapshot(&guard));
-        Ok(events)
-    }
-
-    async fn monitor(
-        &self,
-        app: AppHandle,
-        profile: BridgeProfile,
-        env: HashMap<String, String>,
-        generation: u64,
-        mut events: Events,
-    ) {
-        let mut interval = tokio::time::interval(Duration::from_secs(3));
-        loop {
-            tokio::select! {
-                _ = interval.tick() => {
-                    if self.inner.lock().await.generation != generation { return; }
-                    let result = cli_json(&app, &profile, &env, &["_desktop".into(), "status".into()]).await;
+        match cli_json(app, &profile, &env, &["_desktop".into(), "start".into()]).await {
+            Ok(status) => {
+                let snapshot = {
                     let mut guard = self.inner.lock().await;
-                    if guard.generation != generation { return; }
-                    if let Ok(status) = result {
-                        if status.is_object() {
-                            guard.state = if status["state"] == "online" { BridgeState::Running } else { BridgeState::Starting };
-                            guard.online_agents = status["online"].as_u64().unwrap_or(0) as u32;
-                            let _ = app.emit("bridge:status", Self::snapshot(&guard));
-                        }
-                    }
-                }
-                event = events.recv() => {
+                    apply_daemon_status(&mut guard, &profile, &status);
+                    Self::snapshot(&guard)
+                };
+                self.ensure_poller(app);
+                let _ = app.emit("bridge:status", &snapshot);
+                Ok(snapshot)
+            }
+            Err(error) => {
+                let snapshot = {
                     let mut guard = self.inner.lock().await;
-                    if guard.generation != generation { return; }
-                    match event {
-                        Some(CommandEvent::Stdout(line) | CommandEvent::Stderr(line)) => {
-                            let text = String::from_utf8_lossy(&line).trim_end().to_string();
-                            if !text.is_empty() { Self::push_log(&mut guard, text.clone()); let _ = app.emit("bridge:log", text); }
-                            continue;
-                        }
-                        Some(CommandEvent::Error(error)) => { guard.last_error = Some(error); continue; }
-                        Some(CommandEvent::Terminated(_)) | None => {
-                            guard.child = None;
-                            guard.pid = None;
-                            guard.online_agents = 0;
-                            guard.state = BridgeState::Error;
-                            guard.restart_count += 1;
-                            guard.last_error = Some("Desktop bridge exited unexpectedly".into());
-                            let _ = app.emit("bridge:status", Self::snapshot(&guard));
-                            if guard.restart_count > MAX_RESTARTS { return; }
-                            let retry = guard.restart_count;
-                            drop(guard);
-                            tokio::time::sleep(Duration::from_secs(1 << (retry - 1))).await;
-                            match self.spawn_owned(&app, &profile, &env, generation).await {
-                                Ok(next) => events = next,
-                                Err(error) => {
-                                    let mut guard = self.inner.lock().await;
-                                    if guard.generation == generation { guard.last_error = Some(error); let _ = app.emit("bridge:status", Self::snapshot(&guard)); }
-                                    return;
-                                }
-                            }
-                        }
-                        _ => continue,
-                    }
-                }
+                    guard.state = BridgeState::Error;
+                    guard.pid = None;
+                    guard.online_agents = 0;
+                    guard.last_error = Some(error.clone());
+                    Self::snapshot(&guard)
+                };
+                let _ = app.emit("bridge:status", &snapshot);
+                Err(error)
             }
         }
     }
@@ -294,30 +299,29 @@ impl BridgeSupervisor {
     }
 
     pub(crate) async fn stop_locked(&self, app: &AppHandle) {
-        let owned = {
+        let profile = app
+            .state::<DesktopAuthState>()
+            .profile()
+            .ok()
+            .or_else(|| self.inner.try_lock().ok().and_then(|g| g.profile.clone()));
+        if let Some(profile) = profile {
+            let env = app.state::<ShellEnvCache>().get().await;
+            let stop_args = ["_desktop".into(), "stop".into()];
+            let _ = tokio::time::timeout(
+                Duration::from_secs(15),
+                cli_json(app, &profile, &env, &stop_args),
+            )
+            .await;
+        }
+        let snapshot = {
             let mut guard = self.inner.lock().await;
-            guard.generation += 1;
-            let owned = guard
-                .child
-                .take()
-                .map(|child| (child, guard.profile.clone(), guard.env.clone()));
             guard.pid = None;
             guard.online_agents = 0;
             guard.state = BridgeState::Stopped;
-            owned
+            guard.last_error = None;
+            Self::snapshot(&guard)
         };
-        if let Some((child, Some(profile), env)) = owned {
-            // Only an owned process may be stopped implicitly; external runtimes require takeover.
-            let stop_args = ["_desktop".into(), "stop".into()];
-            let stop = cli_json(app, &profile, &env, &stop_args);
-            if !matches!(
-                tokio::time::timeout(Duration::from_secs(12), stop).await,
-                Ok(Ok(_))
-            ) {
-                let _ = child.kill();
-            }
-        }
-        let _ = app.emit("bridge:status", self.status().await);
+        let _ = app.emit("bridge:status", &snapshot);
     }
 
     pub async fn restart(
@@ -334,32 +338,48 @@ impl BridgeSupervisor {
         app: &AppHandle,
         shell_env: &ShellEnvCache,
     ) -> Result<BridgeStatus, String> {
-        self.stop_locked(app).await;
-        self.start_locked(app, shell_env).await
-    }
-
-    pub async fn takeover(
-        &self,
-        app: &AppHandle,
-        shell_env: &ShellEnvCache,
-    ) -> Result<BridgeStatus, String> {
-        let _operation = self.lock_operation().await;
-        // Explicit takeover stops the external CLI-started daemon on the shared profile and re-spawns it under Desktop ownership.
         let profile = app.state::<DesktopAuthState>().profile()?;
         let env = shell_env.get().await;
-        self.stop_locked(app).await;
-        cli_json(app, &profile, &env, &["_desktop".into(), "stop".into()]).await?;
-        self.start_locked(app, shell_env).await
-    }
-
-    fn push_log(guard: &mut Inner, line: String) {
-        if guard.logs.len() >= MAX_LOG_LINES {
-            guard.logs.pop_front();
+        {
+            let mut guard = self.inner.lock().await;
+            guard.profile = Some(profile.clone());
+            guard.state = BridgeState::Starting;
+            guard.restart_count += 1;
+            guard.last_error = None;
+            let _ = app.emit("bridge:status", Self::snapshot(&guard));
         }
-        guard.logs.push_back(line);
+        match cli_json(app, &profile, &env, &["_desktop".into(), "restart".into()]).await {
+            Ok(status) => {
+                let snapshot = {
+                    let mut guard = self.inner.lock().await;
+                    apply_daemon_status(&mut guard, &profile, &status);
+                    Self::snapshot(&guard)
+                };
+                self.ensure_poller(app);
+                let _ = app.emit("bridge:status", &snapshot);
+                Ok(snapshot)
+            }
+            Err(error) => {
+                let snapshot = {
+                    let mut guard = self.inner.lock().await;
+                    guard.state = BridgeState::Error;
+                    guard.pid = None;
+                    guard.online_agents = 0;
+                    guard.last_error = Some(error.clone());
+                    Self::snapshot(&guard)
+                };
+                let _ = app.emit("bridge:status", &snapshot);
+                Err(error)
+            }
+        }
     }
 
     fn snapshot(guard: &Inner) -> BridgeStatus {
+        let logs = guard
+            .profile
+            .as_ref()
+            .map(|p| read_recent_logs(&p.config_dir, MAX_LOG_LINES))
+            .unwrap_or_default();
         BridgeStatus {
             state: guard.state.clone(),
             pid: guard.pid,
@@ -367,7 +387,7 @@ impl BridgeSupervisor {
             last_error: guard.last_error.clone(),
             restart_count: guard.restart_count,
             online_agents: guard.online_agents,
-            logs: guard.logs.iter().cloned().collect(),
+            logs,
         }
     }
 }
@@ -457,5 +477,23 @@ mod tests {
         assert_eq!(BUB_SIDECAR_NAME, "bub");
         assert!(!BUB_SIDECAR_NAME.contains('/'));
         assert!(!BUB_SIDECAR_NAME.contains('\\'));
+    }
+
+    #[test]
+    fn read_recent_logs_returns_tail_lines() {
+        let dir = std::env::temp_dir().join(format!(
+            "bubai-bridge-log-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let content = (1..=10)
+            .map(|i| format!("line-{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(dir.join("bridge.log"), content).unwrap();
+        let tail = read_recent_logs(&dir, 3);
+        assert_eq!(tail, vec!["line-8", "line-9", "line-10"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -125,7 +125,6 @@ pub fn install_tray(app: &AppHandle) -> Result<()> {
                 BridgeState::Stopped => "已停止",
                 BridgeState::Starting => "连接中",
                 BridgeState::Running => "运行中",
-                BridgeState::ExternalCli => "与 BubCLI 共享运行",
                 BridgeState::Error => "连接失败",
             };
             let _ = handle

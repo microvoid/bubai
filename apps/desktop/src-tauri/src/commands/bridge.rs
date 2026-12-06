@@ -48,9 +48,11 @@ pub struct AddLocalAgentRequest {
 
 #[tauri::command]
 pub async fn bridge_get_status(
+    app: AppHandle,
     supervisor: State<'_, BridgeSupervisor>,
+    shell_env: State<'_, ShellEnvCache>,
 ) -> Result<BridgeStatus, String> {
-    Ok(supervisor.status().await)
+    Ok(supervisor.refresh_status(&app, &shell_env).await)
 }
 
 #[tauri::command]
@@ -78,15 +80,6 @@ pub async fn bridge_restart(
     shell_env: State<'_, ShellEnvCache>,
 ) -> Result<BridgeStatus, String> {
     supervisor.restart(&app, &shell_env).await
-}
-
-#[tauri::command]
-pub async fn bridge_takeover(
-    app: AppHandle,
-    supervisor: State<'_, BridgeSupervisor>,
-    shell_env: State<'_, ShellEnvCache>,
-) -> Result<BridgeStatus, String> {
-    supervisor.takeover(&app, &shell_env).await
 }
 
 #[tauri::command]
@@ -191,19 +184,6 @@ pub async fn bridge_add_agent(
     let _state = supervisor.start_locked(&app, &shell_env).await?;
     let profile = app.state::<DesktopAuthState>().profile()?;
     let env = shell_env.get().await;
-    // Wait for the local socket; remote registration is handled by the add command.
-    for attempt in 0..30 {
-        if cli_json(&app, &profile, &env, &["_desktop".into(), "status".into()])
-            .await?
-            .is_object()
-        {
-            break;
-        }
-        if attempt == 29 {
-            return Err("Desktop bridge did not become ready".into());
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
     let mut args = vec![
         "_desktop".into(),
         "add".into(),
@@ -232,22 +212,20 @@ pub async fn bridge_add_agent(
     if let Some(tier) = req.service_tier.filter(|s| !s.trim().is_empty()) {
         args.extend(["--service-tier".into(), tier.trim().into()]);
     }
-    serde_json::from_value(cli_json(&app, &profile, &env, &args).await?).map_err(|e| e.to_string())
+    let added =
+        serde_json::from_value(cli_json(&app, &profile, &env, &args).await?).map_err(|e| e.to_string())?;
+    let _ = supervisor.refresh_status(&app, &shell_env).await;
+    Ok(added)
 }
 
 async fn restart_bridge_after_change(
     app: &AppHandle,
     supervisor: &BridgeSupervisor,
     shell_env: &ShellEnvCache,
-    profile: &crate::commands::auth::BridgeProfile,
-    env: &std::collections::HashMap<String, String>,
     state: &BridgeState,
     require_running: bool,
 ) -> Result<(), String> {
-    if matches!(state, BridgeState::ExternalCli) {
-        let _ = cli_json(app, profile, env, &["_desktop".into(), "stop".into()]).await;
-        supervisor.start_locked(app, shell_env).await?;
-    } else if require_running || matches!(state, BridgeState::Running | BridgeState::Starting) {
+    if require_running || matches!(state, BridgeState::Running | BridgeState::Starting) {
         supervisor.restart_locked(app, shell_env).await?;
     }
     Ok(())
@@ -261,7 +239,7 @@ pub async fn bridge_remove_agent(
     id: String,
 ) -> Result<bool, String> {
     let _operation = supervisor.lock_operation().await;
-    let status = supervisor.status().await;
+    let status = supervisor.refresh_status(&app, &shell_env).await;
     let profile = app.state::<DesktopAuthState>().profile()?;
     let env = shell_env.get().await;
     let removed = cli_json(
@@ -278,8 +256,6 @@ pub async fn bridge_remove_agent(
             &app,
             &supervisor,
             &shell_env,
-            &profile,
-            &env,
             &status.state,
             false,
         )
@@ -348,8 +324,6 @@ pub async fn bridge_connect_botmux(
         &app,
         &supervisor,
         &shell_env,
-        &profile,
-        &env,
         &state.state,
         true,
     )
@@ -373,7 +347,7 @@ pub async fn bridge_remove_botmux(
     id: String,
 ) -> Result<bool, String> {
     let _lease = supervisor.lock_operation().await;
-    let status = supervisor.status().await;
+    let status = supervisor.refresh_status(&app, &shell_env).await;
     let profile = app.state::<DesktopAuthState>().profile()?;
     let env = shell_env.get().await;
     let removed = cli_json(
@@ -390,8 +364,6 @@ pub async fn bridge_remove_botmux(
             &app,
             &supervisor,
             &shell_env,
-            &profile,
-            &env,
             &status.state,
             false,
         )

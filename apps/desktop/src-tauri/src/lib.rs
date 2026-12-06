@@ -1,4 +1,5 @@
 mod bridge_supervisor;
+mod cli_install;
 mod commands;
 mod menu;
 mod navigation;
@@ -96,6 +97,11 @@ pub fn run() {
                 shell_cache.warm().await;
             });
 
+            // Sync bundled `bub` CLI into a writable PATH directory (e.g. /opt/homebrew/bin or ~/.local/bin)
+            tauri::async_runtime::spawn_blocking(|| {
+                let _ = cli_install::auto_sync_cli_symlink();
+            });
+
             // The initial open-url event may precede creation of the WebView.
             if let Some(urls) = app.deep_link().get_current()? {
                 for url in urls {
@@ -140,7 +146,6 @@ pub fn run() {
             commands::bridge::bridge_start,
             commands::bridge::bridge_stop,
             commands::bridge::bridge_restart,
-            commands::bridge::bridge_takeover,
             commands::bridge::bridge_detect_clis,
             commands::bridge::bridge_list_cli_models,
             commands::bridge::bridge_list_agents,
@@ -162,16 +167,13 @@ pub fn run() {
             commands::app::app_pick_directory,
             commands::app::updater_check,
             commands::app::updater_install,
+            cli_install::cli_install_status,
+            cli_install::cli_install_to_path,
         ])
         .build(context)
         .expect("error while building BubAI Desktop")
-        .run(|app_handle, event| {
-            if let tauri::RunEvent::ExitRequested { .. } = event {
-                let supervisor = app_handle.state::<BridgeSupervisor>().inner().clone();
-                let handle = app_handle.clone();
-                tauri::async_runtime::block_on(async move {
-                    supervisor.stop(&handle).await;
-                });
-            }
+        .run(|_app_handle, _event| {
+            // The local bridge runs as a detached CLI daemon (shared with `bub` CLI),
+            // so quitting Desktop intentionally leaves active agents online.
         });
 }

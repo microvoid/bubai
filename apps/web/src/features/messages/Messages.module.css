@@ -753,6 +753,7 @@ html[data-keyboard-navigation] .authorLink:focus-visible {
   padding: var(--space-1);
 }
 .imageGroup {
+  width: 100%;
   min-width: 0;
   margin-top: var(--space-2);
 }

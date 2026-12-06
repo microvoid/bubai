@@ -1,8 +1,12 @@
 import { expect, test } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { TurnLimiter } from '@bubx/agent/process';
 import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
 import { buildDirectTurnPrompt, directInstructions, directTurnBindingKey } from './provider.js';
 import { isBusyCliSession } from './execute.js';
+import { openSessions } from './sessions.js';
 
 function makeTurnEvent(overrides: Partial<BotTurnRequestedEvent> = {}): BotTurnRequestedEvent {
   return {
@@ -155,4 +159,81 @@ test('turnMode parallel gives top-level main channel turns distinct keys and mat
 
   await Promise.all([runTurn(keyA), runTurn(keyB)]);
   expect(maxActive).toBe(2);
+});
+
+test('TurnLimiter invokes onQueued and onStart with waitedMs when capacity is full', async () => {
+  const limiter = new TurnLimiter(1);
+  const gate = Promise.withResolvers<void>();
+  const queuedPositions: number[] = [];
+  const startWaits: number[] = [];
+
+  const first = limiter.run('k1', AbortSignal.timeout(2000), async () => {
+    await gate.promise;
+  });
+  const second = limiter.run(
+    'k2',
+    AbortSignal.timeout(2000),
+    async () => {},
+    {
+      onQueued(position) {
+        queuedPositions.push(position);
+      },
+      onStart(waitedMs) {
+        startWaits.push(waitedMs);
+      },
+    },
+  );
+
+  await Bun.sleep(30);
+  expect(queuedPositions).toEqual([1]);
+  gate.resolve();
+  await Promise.all([first, second]);
+  expect(startWaits.length).toBe(1);
+  expect(startWaits[0]!).toBeGreaterThanOrEqual(20);
+});
+
+test('buildDirectTurnPrompt slices history incrementally on resume using lastSeenMessageId and strips ids', () => {
+  const event: BotTurnRequestedEvent = {
+    ...makeTurnEvent({
+      turnId: 'turn-2',
+      replyTarget: { channelId: 'ch-1', messageId: 'turn-2' },
+    }),
+    history: [
+      { id: 'm0', sender: '用户A', role: 'human', content: '更早的旧消息' },
+      { id: 'm1', sender: '用户A', role: 'human', content: '@agenta 测试 1' },
+      { id: 'm1-reply', sender: 'agenta', role: 'agent', content: '测试 1 完成' },
+      { id: 'm2', sender: '用户A', role: 'human', content: '@agentb 测试 3' },
+      { sender: 'agentb', role: 'agent', content: '[正在处理「@agentb 测试 3」，尚未完成]' },
+    ],
+  };
+
+  const freshPrompt = buildDirectTurnPrompt(event, 'codex', false, undefined, false, 'm1');
+  expect(freshPrompt).toContain('更早的旧消息');
+  expect(freshPrompt).toContain('@agenta 测试 1');
+  expect(freshPrompt).toContain('[正在处理「@agentb 测试 3」，尚未完成]');
+  expect(freshPrompt).not.toContain('"id":"m1"');
+
+  const resumedPrompt = buildDirectTurnPrompt(event, 'codex', true, undefined, false, 'm1');
+  expect(resumedPrompt).not.toContain('更早的旧消息');
+  expect(resumedPrompt).not.toContain('@agenta 测试 1');
+  expect(resumedPrompt).toContain('测试 1 完成');
+  expect(resumedPrompt).toContain('@agentb 测试 3');
+  expect(resumedPrompt).toContain('[正在处理「@agentb 测试 3」，尚未完成]');
+});
+
+test('openSessions persists and reads lastMessageId alongside session and revision', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-sessions-'));
+  try {
+    const sessions = openSessions(dir);
+    sessions.set('key-1', 'sess-1', 'rev-1', 'msg-1');
+    expect(sessions.get('key-1', 'rev-1')).toBe('sess-1');
+    expect(sessions.getEntry('key-1', 'rev-1')).toEqual({
+      session: 'sess-1',
+      revision: 'rev-1',
+      lastMessageId: 'msg-1',
+    });
+    expect(sessions.getEntry('key-1', 'rev-2')).toBeUndefined();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -13,6 +13,7 @@ export type PendingTurn = {
   agentId: string;
   bindingKey: string;
   deadline?: number;
+  timeoutMs?: number;
   createdAt?: number;
 } & (
   | { stage: 'dispatch'; request: TriggerRequest }
@@ -31,6 +32,7 @@ function isPendingTurn(value: unknown): value is PendingTurn {
   const turn = value as PendingTurn;
   if (typeof turn.messageId !== 'string' || typeof turn.agentId !== 'string' ||
       typeof turn.bindingKey !== 'string' || (turn.deadline !== undefined && !Number.isFinite(turn.deadline)) ||
+      (turn.timeoutMs !== undefined && !Number.isFinite(turn.timeoutMs)) ||
       (turn.createdAt !== undefined && !Number.isFinite(turn.createdAt))) return false;
   switch (turn.stage) {
     case 'pi':

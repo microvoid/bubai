@@ -1021,6 +1021,16 @@ export class BubaiClient {
     });
   }
 
+  getBotTurnHistory(
+    messageId: string,
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean; history: BotTurnRequestedEvent['history'] }> {
+    return this.requestJson(`/api/bot/messages/${encodeURIComponent(messageId)}/history`, {
+      method: 'GET',
+      signal,
+    });
+  }
+
   sendBotProgress(
     messageId: string,
     progress: AgentProgressSnapshot,

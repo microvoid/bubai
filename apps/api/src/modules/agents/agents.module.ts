@@ -75,6 +75,7 @@ import { TurnStateService } from './services/turn-state.service.js';
     TurnStateService,
     AgentScheduleSettlementService,
     TurnSettlementService,
+    TurnContextBuilderService,
     TurnDispatchService,
     TurnRetryService,
     AgentSeedService,

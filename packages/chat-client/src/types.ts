@@ -105,6 +105,9 @@ export interface MessageAttachment {
   mimeType: string;
   size: number;
   url: string;
+  width?: number;
+  height?: number;
+  durationMs?: number;
 }
 
 export type AgentProgressStepKind =
@@ -460,6 +463,7 @@ export interface BotTurnRequestedEvent {
   };
   systemPrompt?: string;
   history: Array<{
+    id?: string;
     sender: string;
     role: 'human' | 'agent';
     content: string;

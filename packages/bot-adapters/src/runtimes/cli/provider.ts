@@ -74,6 +74,7 @@ export function buildDirectTurnPrompt(
   resume: boolean,
   inputs?: string[],
   canProactivePost = false,
+  lastSeenMessageId?: string,
 ) {
   const { content, attachments, senderName } = event.triggerMessage;
   const message = [
@@ -92,11 +93,24 @@ export function buildDirectTurnPrompt(
     threadId ? `话题: ${threadId}` : '',
   ].filter(Boolean);
 
-  const historyBlock = event.history.length
+  let effectiveHistory = event.history;
+  if (resume && lastSeenMessageId) {
+    const cursorIdx = event.history.findIndex((item) => item.id === lastSeenMessageId);
+    if (cursorIdx >= 0) {
+      effectiveHistory = event.history.slice(cursorIdx + 1);
+    }
+  }
+  const serializedHistory = effectiveHistory.map(({ sender, role, content: itemContent }) => ({
+    sender,
+    role,
+    content: itemContent,
+  }));
+
+  const historyBlock = serializedHistory.length
     ? [
         '会话历史仅供理解上下文，请根据下面的最新消息回复。',
         '如果最新消息只是在呼叫你，同一人紧接在前面有尚未得到回复的提问，请接着回答。',
-        `[近期会话历史]\n${JSON.stringify(event.history)}`,
+        `[近期会话历史]\n${JSON.stringify(serializedHistory)}`,
       ].join('\n')
     : '';
 
@@ -155,7 +169,7 @@ export async function startDirectBridge(
           messageId: event.replyTarget.messageId,
           agentId: event.botId,
           bindingKey: directTurnBindingKey(scope, event, agent?.turnMode ?? 'serial'),
-          deadline: effectiveTimeout === undefined ? undefined : Date.now() + effectiveTimeout,
+          timeoutMs: effectiveTimeout,
         };
       },
       limiterFor(turn, event) {
@@ -176,7 +190,13 @@ export async function startDirectBridge(
           agent.cliId, agent.executable, agent.workingDir, agent.permissionMode, agent.runtime, instructions,
           ...(agent.hydration ? [agent.hydration] : []),
         ])).digest('hex');
-        const session = sessions.get(bindingKey, revision, !agent.runtime && !agent.agent && !agent.hydration && !instructions);
+        const sessionEntry = sessions.getEntry(
+          bindingKey,
+          revision,
+          !agent.runtime && !agent.agent && !agent.hydration && !instructions,
+        );
+        const session = sessionEntry?.session;
+        const lastSeenMessageId = sessionEntry?.lastMessageId;
         const turnThreadId = event.replyTarget.threadId || event.threadId;
         const hasPostIpc = Boolean(options.postSocketPath && postSecret);
         const turnEnv: Record<string, string> = {
@@ -200,10 +220,17 @@ export async function startDirectBridge(
               }
             : {}),
         };
-        const invoke = (id?: string) =>
+        const invoke = (id?: string, seenMessageId?: string) =>
           executeCli(
             agent,
-            buildDirectTurnPrompt({ ...event, systemPrompt: instructions }, agent.cliId, Boolean(id), files?.inputs, hasPostIpc),
+            buildDirectTurnPrompt(
+              { ...event, systemPrompt: instructions },
+              agent.cliId,
+              Boolean(id),
+              files?.inputs,
+              hasPostIpc,
+              seenMessageId,
+            ),
             id,
             signal,
             progress,
@@ -215,12 +242,14 @@ export async function startDirectBridge(
               onActivity: ctx.activity,
             },
           );
-        const reply = await invoke(session).catch((err) => {
+        const reply = await invoke(session, lastSeenMessageId).catch((err) => {
           if (!session || (!isMissingCliSession(agent, err) && !isBusyCliSession(agent, err))) throw err;
           sessions.set(bindingKey);
           return invoke();
         });
-        if (reply.sessionId) sessions.set(bindingKey, reply.sessionId, revision);
+        if (reply.sessionId) {
+          sessions.set(bindingKey, reply.sessionId, revision, event.triggerMessage.id);
+        }
         if (files) {
           const outputs = await readdir(files.output, { withFileTypes: true });
           if (outputs.length > 16) throw new Error('Too many output artifacts');

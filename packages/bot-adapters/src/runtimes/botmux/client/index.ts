@@ -30,6 +30,7 @@ export interface BuzzTurnContext {
     placeholderMessageId?: string;
   };
   messages: Array<{
+    id?: string;
     sender: string;
     role: 'human' | 'agent';
     content: string;

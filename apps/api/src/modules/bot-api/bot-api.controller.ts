@@ -64,6 +64,16 @@ export class BotApiController {
     return result.body;
   }
 
+  @Get('messages/:messageId/history')
+  @ApiOperation({ operationId: 'bot_messages_history', summary: 'Fetch latest turn history snapshot for a queued turn' })
+  @ApiOkResponse({ description: 'Latest turn history messages' })
+  getTurnHistory(
+    @BotAuth() botAuth: BotAuthResult,
+    @Param('messageId') messageId: string,
+  ) {
+    return this.botTurnUpdates.getTurnHistory(botAuth, messageId);
+  }
+
   @Post('messages/:messageId/progress')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ operationId: 'bot_messages_progress', summary: 'Push live tool progress for a running turn' })

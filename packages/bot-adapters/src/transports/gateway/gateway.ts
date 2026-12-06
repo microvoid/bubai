@@ -214,13 +214,13 @@ export async function startRuntimeBridge(
       if (!loaded) return;
       let { turn } = loaded;
       activeTurnMeta.set(messageId, { sdk, agentId: turn.agentId });
+      let deliveredInLimiter = false;
       if (turn.stage !== 'deliver') {
         let lastProgress: AgentProgressSnapshot | undefined;
         let lastBeatAt = Date.now();
         const event = loaded.event;
-        const baseTurnSignal = turnAbortSignal(signal, turn.stage === 'dispatch' || turn.stage === 'poll' ? undefined : turn.deadline);
+        const local = Boolean(event && (turn.stage === 'direct' || turn.stage === 'pi'));
         const idleController = new AbortController();
-        const turnSignal = AbortSignal.any([baseTurnSignal, idleController.signal]);
         const idleTimeoutMs = options.turnIdleTimeoutMs ?? DEFAULT_TURN_IDLE_TIMEOUT_MS;
         const idleGuard = createIdleStallGuard(idleTimeoutMs, (elapsedMs) => {
           const mins = Math.max(1, Math.round(elapsedMs / 60_000));
@@ -228,77 +228,153 @@ export async function startRuntimeBridge(
             new DOMException(`Turn timed out: no agent activity for ${mins}m`, 'TimeoutError'),
           );
         });
-        const execute = (files?: TurnFiles) => {
+        const initialDeadline =
+          turn.stage === 'dispatch' || turn.stage === 'poll' || local ? undefined : turn.deadline;
+        let activeTurnSignal = AbortSignal.any([
+          turnAbortSignal(signal, initialDeadline),
+          idleController.signal,
+        ]);
+        const reportProgress = async (snapshot: AgentProgressSnapshot, progressSignal: AbortSignal) => {
+          if (signal.aborted || progressSnapshotEquals(lastProgress, snapshot)) return;
+          try {
+            await sdk.sendBotProgress(
+              messageId,
+              snapshot,
+              AbortSignal.any([progressSignal, AbortSignal.timeout(5000)]),
+            );
+            lastProgress = snapshot;
+            lastBeatAt = Date.now();
+          } catch {
+            /* Retry on the next snapshot. */
+          }
+        };
+        const execute = (
+          files?: TurnFiles,
+          execSignal: AbortSignal = activeTurnSignal,
+          effectiveEvent: BotTurnRequestedEvent | undefined = loaded.event,
+        ) => {
           idleGuard.start();
           return provider.executeTurn({
-            files, sdk, signal: turnSignal,
+            files, sdk, signal: execSignal,
             initial: turn,
-            event: loaded.event,
+            event: effectiveEvent,
             activity() {
               idleGuard.touch();
             },
             async progress(snapshot) {
               idleGuard.touch();
-              if (signal.aborted || progressSnapshotEquals(lastProgress, snapshot)) return;
-              try {
-                await sdk.sendBotProgress(messageId, snapshot, AbortSignal.any([turnSignal, AbortSignal.timeout(5000)]));
-                lastProgress = snapshot;
-                lastBeatAt = Date.now();
-              } catch {
-                /* Retry on the next snapshot. */
-              }
+              await reportProgress(snapshot, execSignal);
             },
           });
         };
         const heartbeatIntervalMs = options.turnHeartbeatIntervalMs ?? 60_000;
-        const stopHeartbeat = startTurnHeartbeat(heartbeatIntervalMs, turnSignal, async () => {
+        const stopHeartbeat = startTurnHeartbeat(heartbeatIntervalMs, signal, async () => {
+          if (activeTurnSignal.aborted) return;
           if (!idleGuard.checkHeartbeatAllowed()) return;
           if (Date.now() - lastBeatAt < heartbeatIntervalMs * 0.8) return;
           await sdk.sendBotTurnHeartbeat(
             messageId,
-            AbortSignal.any([turnSignal, AbortSignal.timeout(5000)]),
+            AbortSignal.any([activeTurnSignal, AbortSignal.timeout(5000)]),
           );
           lastBeatAt = Date.now();
         });
-        const runLocal = () => withTurnFiles(event!, sdk, turnSignal, async files => {
-          const result = await execute(files);
-          if (result.status === 'completed' && files.artifacts.length) {
-            result.attachments = await uploadArtifacts(files, sdk, messageId, turnSignal);
+        let wasQueued = false;
+        const settleError = (err: unknown): TurnCompletion => {
+          const status =
+            activeTurnSignal.reason?.name === 'TimeoutError'
+              ? ('timeout' as const)
+              : ('failed' as const);
+          const content = formatErrorWithCause(err);
+          if (!signal.aborted) {
+            console.error(
+              JSON.stringify({
+                ts: new Date().toISOString(),
+                event: 'bridge.turn_failed',
+                agentId: turn.agentId,
+                messageId,
+                status,
+                error: content,
+              }),
+            );
+          }
+          return { status, content };
+        };
+        const runLocal = async (): Promise<TurnCompletion> => {
+          const effectiveDeadline =
+            turn.timeoutMs !== undefined ? Date.now() + turn.timeoutMs : turn.deadline;
+          const execSignal = AbortSignal.any([
+            turnAbortSignal(signal, effectiveDeadline),
+            idleController.signal,
+          ]);
+          activeTurnSignal = execSignal;
+          let effectiveEvent = event!;
+          if (wasQueued && typeof sdk.getBotTurnHistory === 'function') {
+            try {
+              const refreshed = await sdk.getBotTurnHistory(
+                messageId,
+                AbortSignal.any([execSignal, AbortSignal.timeout(3000)]),
+              );
+              if (refreshed?.ok && Array.isArray(refreshed.history)) {
+                effectiveEvent = { ...effectiveEvent, history: refreshed.history };
+              }
+            } catch {
+              /* Fall back to the original history snapshot if refresh fails. */
+            }
+          }
+          const result = await withTurnFiles(effectiveEvent, sdk, execSignal, async (files) => {
+            const out = await execute(files, execSignal, effectiveEvent);
+            if (out.status === 'completed' && files.artifacts.length) {
+              out.attachments = await uploadArtifacts(files, sdk, messageId, execSignal);
+            }
+            return out;
+          }).catch(settleError);
+          if (!signal.aborted) {
+            stopHeartbeat();
+            turn = { ...turn, stage: 'deliver', completion: result };
+            journal.save(turn);
+            await deliverTurn(turn, sdk);
+            deliveredInLimiter = true;
           }
           return result;
-        });
+        };
         const key = turn.bindingKey;
-        const local = event && (turn.stage === 'direct' || turn.stage === 'pi');
         const limiter = provider.limiterFor?.(turn, event) ?? options.limiter;
         // Preserve arrival order even when an earlier turn has a slow attachment download.
         let completion;
         try {
-          const pending = local ? limiter!.run(key, turnSignal, runLocal) : execute();
-          completion = await pending.catch((err: unknown) => {
-            const status = turnSignal.reason?.name === 'TimeoutError' ? 'timeout' as const : 'failed' as const;
-            const content = formatErrorWithCause(err);
-            if (!signal.aborted) {
-              console.error(
-                JSON.stringify({
-                  ts: new Date().toISOString(),
-                  event: 'bridge.turn_failed',
-                  agentId: turn.agentId,
-                  messageId,
-                  status,
-                  error: content,
-                }),
-              );
-            }
-            return { status, content };
-          });
+          const pending = local
+            ? limiter!.run(key, signal, runLocal, {
+                onQueued(position) {
+                  wasQueued = true;
+                  const activeLabel =
+                    position > 1
+                      ? `排队中（前方 ${position - 1} 个任务）`
+                      : '排队中，等待前序任务完成…';
+                  void reportProgress(
+                    {
+                      activeLabel,
+                      toolCount: 0,
+                      steps: [{ id: 'queued', kind: 'task', label: activeLabel, status: 'running' }],
+                      updatedAt: Date.now(),
+                    },
+                    signal,
+                  );
+                },
+              })
+            : execute();
+          completion = await pending.catch(settleError);
         } finally {
           stopHeartbeat();
         }
         signal.throwIfAborted();
-        turn = { ...turn, stage: 'deliver', completion };
-        journal.save(turn);
+        if (!deliveredInLimiter) {
+          turn = { ...turn, stage: 'deliver', completion };
+          journal.save(turn);
+        }
       }
-      await deliverTurn(turn, sdk);
+      if (!deliveredInLimiter) {
+        await deliverTurn(turn, sdk);
+      }
     })()
       .catch((error) => {
         if (!signal.aborted) console.error('Bridge could not settle message', messageId, error);

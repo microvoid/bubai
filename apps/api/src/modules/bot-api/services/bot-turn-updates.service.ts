@@ -24,8 +24,10 @@ import {
 } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
+import { AgentDispatcherService } from '../../agents/adapters/agent-dispatcher.service.js';
 import { AgentMentionPolicy } from '../../agents/policies/agent-mention.policy.js';
 import { AgentScheduleSettlementService } from '../../agents/services/agent-schedule-settlement.service.js';
+import { TurnContextBuilderService } from '../../agents/services/turn-context-builder.service.js';
 import { TurnReactionsService } from '../../agents/services/turn-reactions.service.js';
 import {
   TurnSettlementService,
@@ -57,7 +59,48 @@ export class BotTurnUpdatesService {
     private readonly turnState: TurnStateService,
     private readonly turnSettlement: TurnSettlementService,
     private readonly scheduleSettlement: AgentScheduleSettlementService,
+    private readonly contextBuilder: TurnContextBuilderService,
+    private readonly dispatcher: AgentDispatcherService,
   ) {}
+
+  async getTurnHistory(botAuth: BotAuthResult, messageId: string) {
+    const trimmedId = messageId?.trim();
+    if (!trimmedId) throw new BadRequestException('messageId is required');
+
+    const activeTurn = await this.turnState.findAsyncTurn(trimmedId);
+    let target: { botId: string; channelId: string; threadId?: string | null; excludeMessageId?: string; excludeTurnId: string };
+    if (activeTurn) {
+      target = {
+        botId: activeTurn.botId,
+        channelId: activeTurn.channelId,
+        threadId: activeTurn.threadId,
+        excludeMessageId: activeTurn.triggerMessageId,
+        excludeTurnId: activeTurn.turnId,
+      };
+    } else {
+      const row = (await this.prisma.message.findFirst({ where: { id: trimmedId, deletedAt: null } })) as unknown as MessageRow | null;
+      if (!row) throw new NotFoundException('Message not found');
+      if (!row.senderAgentId) throw new ForbiddenException('Forbidden: bots cannot inspect human messages');
+      target = {
+        botId: row.senderAgentId,
+        channelId: row.channelId,
+        threadId: row.threadId,
+        excludeMessageId: row.agentRequestId ?? undefined,
+        excludeTurnId: row.id,
+      };
+    }
+    if (
+      botAuth.method === 'bot-key' &&
+      (target.botId !== botAuth.botUserId || !(await this.channelAccess.isBotChannelMember(target.channelId, target.botId)))
+    ) {
+      throw new ForbiddenException('Forbidden: message belongs to another agent');
+    }
+    const history = await this.contextBuilder.buildHistoryForTurn({
+      ...target,
+      knownAgents: await this.dispatcher.listAgents(),
+    });
+    return { ok: true, history };
+  }
 
   async pushProgress(botAuth: BotAuthResult, messageId: string, body: Record<string, unknown> | null) {
     const trimmedId = messageId?.trim();

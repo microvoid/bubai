@@ -370,12 +370,37 @@ async function runGlobalpingProbe(env: DashboardWorkerEnv): Promise<{ inserted: 
         type: 'http',
         target: domain,
         locations: [
-          { country: 'HK', limit: 1 },
-          { country: 'SG', limit: 1 },
-          { country: 'JP', limit: 1 },
-          { country: 'US', state: 'CA', limit: 1 },
-          { country: 'DE', limit: 1 },
+          // China Mainland (4)
+          { country: 'CN', city: 'Beijing', limit: 1 },
+          { country: 'CN', city: 'Shanghai', limit: 1 },
+          { country: 'CN', city: 'Guangzhou', limit: 1 },
           { country: 'CN', limit: 1 },
+          // Asia-Pacific (7)
+          { country: 'HK', limit: 1 },
+          { country: 'TW', limit: 1 },
+          { country: 'JP', limit: 1 },
+          { country: 'KR', limit: 1 },
+          { country: 'SG', limit: 1 },
+          { country: 'IN', limit: 1 },
+          { country: 'AU', limit: 1 },
+          // North America (5)
+          { country: 'US', state: 'CA', limit: 1 },
+          { country: 'US', state: 'WA', limit: 1 },
+          { country: 'US', state: 'TX', limit: 1 },
+          { country: 'US', state: 'NY', limit: 1 },
+          { country: 'CA', limit: 1 },
+          // Europe (6)
+          { country: 'GB', limit: 1 },
+          { country: 'DE', limit: 1 },
+          { country: 'FR', limit: 1 },
+          { country: 'NL', limit: 1 },
+          { country: 'SE', limit: 1 },
+          { country: 'ES', limit: 1 },
+          // South America, Middle East & Africa (4)
+          { country: 'BR', limit: 1 },
+          { country: 'CL', limit: 1 },
+          { country: 'AE', limit: 1 },
+          { country: 'ZA', limit: 1 },
         ],
         measurementOptions: {
           protocol: 'HTTPS',
@@ -388,7 +413,7 @@ async function runGlobalpingProbe(env: DashboardWorkerEnv): Promise<{ inserted: 
     const { id } = (await createRes.json()) as { id: string };
 
     let results: Array<{
-      probe?: { country?: string; city?: string; network?: string };
+      probe?: { country?: string; state?: string; city?: string; network?: string };
       result?: {
         status?: string;
         statusCode?: number;
@@ -406,7 +431,7 @@ async function runGlobalpingProbe(env: DashboardWorkerEnv): Promise<{ inserted: 
       const s = String(val).trim();
       return s ? s.slice(0, 64) : null;
     };
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 12; i++) {
       await new Promise((r) => setTimeout(r, 1200));
       const poll = await fetch(`https://api.globalping.io/v1/measurements/${encodeURIComponent(id)}`);
       if (!poll.ok) continue;
@@ -425,8 +450,20 @@ async function runGlobalpingProbe(env: DashboardWorkerEnv): Promise<{ inserted: 
       const r = item.result;
       if (!r || r.status !== 'finished') continue;
       const cc = (item.probe?.country || 'XX').toUpperCase();
-      const region =
-        cc === 'CN' ? 'CN-East' : cc === 'US' || cc === 'CA' ? 'US-West' : ['DE', 'GB', 'FR', 'NL'].includes(cc) ? 'EU-Central' : cc;
+      const cityLower = (item.probe?.city || '').toLowerCase();
+      const st = (item.probe?.state || '').toUpperCase();
+      let region = cc;
+      if (cc === 'CN') {
+        if (/beijing|tianjin|shenyang|dalian|harbin/.test(cityLower)) region = 'CN-North';
+        else if (/guangzhou|shenzhen|foshan|dongguan|xiamen/.test(cityLower)) region = 'CN-South';
+        else if (/chengdu|chongqing|xi.?an|kunming/.test(cityLower)) region = 'CN-West';
+        else if (/wuhan|changsha|zhengzhou/.test(cityLower)) region = 'CN-Central';
+        else region = 'CN-East';
+      } else if (cc === 'US') {
+        if (['CA', 'WA', 'OR', 'NV', 'AZ', 'UT'].includes(st)) region = 'US-West';
+        else if (['TX', 'IL', 'CO', 'MN', 'MO', 'KS', 'OH'].includes(st)) region = 'US-Central';
+        else region = 'US-East';
+      }
       const row: ProbeRow = {
         id: `gp-${id}-${crypto.randomUUID().slice(0, 8)}`,
         provider: 'globalping',
@@ -919,7 +956,11 @@ export default {
       const groupStats = new Map<string, { ttfb: number; total: number; count: number }>();
       for (const s of filtered) {
         if (s.status_code < 200 || s.status_code >= 400) continue;
-        const g = s.region.startsWith('CN') ? '中国内地' : ['HK', 'SG', 'JP'].includes(s.region) ? '亚太' : '欧美';
+        const g = s.region.startsWith('CN')
+          ? '中国内地'
+          : ['HK', 'TW', 'JP', 'KR', 'SG', 'IN', 'AU', 'NZ'].includes(s.region)
+            ? '亚太'
+            : '欧美';
         const cur = groupStats.get(g) ?? { ttfb: 0, total: 0, count: 0 };
         cur.ttfb += s.ttfb_ms;
         cur.total += s.total_ms;

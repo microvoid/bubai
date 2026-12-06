@@ -1333,28 +1333,62 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       { key: 'CN-North', label: '北京', lon: 116.4, lat: 39.9, isChina: true },
       { key: 'CN-East', label: '上海', lon: 121.5, lat: 31.2, isChina: true },
       { key: 'CN-South', label: '广州', lon: 113.3, lat: 23.1, isChina: true },
+      { key: 'CN-West', label: '成都', lon: 104.1, lat: 30.7, isChina: true },
       { key: 'HK', label: '香港', lon: 114.2, lat: 22.3, isChina: false },
-      { key: 'SG', label: '新加坡', lon: 103.8, lat: 1.35, isChina: false },
+      { key: 'TW', label: '台北', lon: 121.5, lat: 25.0, isChina: false },
       { key: 'JP', label: '东京', lon: 139.7, lat: 35.7, isChina: false },
+      { key: 'KR', label: '首尔', lon: 127.0, lat: 37.6, isChina: false },
+      { key: 'SG', label: '新加坡', lon: 103.8, lat: 1.35, isChina: false },
+      { key: 'IN', label: '孟买', lon: 72.9, lat: 19.1, isChina: false },
+      { key: 'AU', label: '悉尼', lon: 151.2, lat: -33.9, isChina: false },
       { key: 'US-West', label: '美西', lon: -118.2, lat: 34.0, isChina: false },
-      { key: 'EU-Central', label: '法兰克福', lon: 8.7, lat: 50.1, isChina: false },
+      { key: 'US-Central', label: '达拉斯', lon: -96.8, lat: 32.8, isChina: false },
+      { key: 'US-East', label: '纽约', lon: -74.0, lat: 40.7, isChina: false },
+      { key: 'CA', label: '多伦多', lon: -79.4, lat: 43.7, isChina: false },
+      { key: 'GB', label: '伦敦', lon: -0.1, lat: 51.5, isChina: false },
+      { key: 'DE', label: '法兰克福', lon: 8.7, lat: 50.1, isChina: false },
+      { key: 'FR', label: '巴黎', lon: 2.3, lat: 48.9, isChina: false },
+      { key: 'NL', label: '阿姆斯特丹', lon: 4.9, lat: 52.4, isChina: false },
+      { key: 'SE', label: '斯德哥尔摩', lon: 18.1, lat: 59.3, isChina: false },
+      { key: 'ES', label: '马德里', lon: -3.7, lat: 40.4, isChina: false },
+      { key: 'BR', label: '圣保罗', lon: -46.6, lat: -23.5, isChina: false },
+      { key: 'CL', label: '圣地亚哥', lon: -70.6, lat: -33.4, isChina: false },
+      { key: 'AE', label: '迪拜', lon: 55.3, lat: 25.2, isChina: false },
+      { key: 'ZA', label: '约翰内斯堡', lon: 28.0, lat: -26.2, isChina: false },
     ];
     const CITY_COORDS = {
       'beijing': [116.4, 39.9], 'shanghai': [121.5, 31.2], 'guangzhou': [113.3, 23.1],
-      'shenzhen': [114.1, 22.5], 'chengdu': [104.1, 30.7], 'wuhan': [114.3, 30.6],
-      'hangzhou': [120.2, 30.3], 'hong kong': [114.2, 22.3], 'singapore': [103.8, 1.35],
+      'shenzhen': [114.1, 22.5], 'chengdu': [104.1, 30.7], 'chongqing': [106.5, 29.6],
+      'wuhan': [114.3, 30.6], 'hangzhou': [120.2, 30.3], 'nanjing': [118.8, 32.1],
+      'hong kong': [114.2, 22.3], 'taipei': [121.5, 25.0], 'singapore': [103.8, 1.35],
       'tokyo': [139.7, 35.7], 'osaka': [135.5, 34.7], 'seoul': [127.0, 37.6],
+      'mumbai': [72.9, 19.1], 'bengaluru': [77.6, 13.0], 'new delhi': [77.2, 28.6],
+      'sydney': [151.2, -33.9], 'melbourne': [144.9, -37.8], 'auckland': [174.8, -36.8],
       'los angeles': [-118.2, 34.0], 'san jose': [-121.9, 37.3], 'san francisco': [-122.4, 37.8],
-      'seattle': [-122.3, 47.6], 'new york': [-74.0, 40.7], 'ashburn': [-77.5, 39.0],
-      'frankfurt': [8.7, 50.1], 'london': [-0.1, 51.5], 'amsterdam': [4.9, 52.4],
-      'paris': [2.3, 48.9], 'sydney': [151.2, -33.9],
+      'fremont': [-121.9, 37.5], 'seattle': [-122.3, 47.6], 'dallas': [-96.8, 32.8],
+      'houston': [-95.4, 29.8], 'chicago': [-87.6, 41.9], 'new york': [-74.0, 40.7],
+      'newark': [-74.2, 40.7], 'ashburn': [-77.5, 39.0], 'miami': [-80.2, 25.8],
+      'toronto': [-79.4, 43.7], 'montreal': [-73.6, 45.5], 'vancouver': [-123.1, 49.3],
+      'frankfurt': [8.7, 50.1], 'falkenstein': [12.4, 50.5], 'munich': [11.6, 48.1],
+      'london': [-0.1, 51.5], 'manchester': [-2.2, 53.5], 'amsterdam': [4.9, 52.4],
+      'paris': [2.3, 48.9], 'marseille': [5.4, 43.3], 'stockholm': [18.1, 59.3],
+      'madrid': [-3.7, 40.4], 'barcelona': [2.2, 41.4], 'zurich': [8.5, 47.4],
+      'warsaw': [21.0, 52.2], 'milan': [9.2, 45.5], 'dublin': [-6.3, 53.3],
+      'sao paulo': [-46.6, -23.5], 'são paulo': [-46.6, -23.5], 'rio de janeiro': [-43.2, -22.9],
+      'santiago': [-70.6, -33.4], 'buenos aires': [-58.4, -34.6], 'bogota': [-74.1, 4.7],
+      'dubai': [55.3, 25.2], 'fujairah': [56.3, 25.1], 'riyadh': [46.7, 24.7],
+      'johannesburg': [28.0, -26.2], 'cape town': [18.4, -33.9],
     };
     const REGION_COORDS = {
       'CN-North': [116.4, 39.9], 'CN-East': [121.5, 31.2], 'CN-South': [113.3, 23.1],
       'CN-West': [104.1, 30.7], 'CN-Central': [114.3, 30.6],
-      'HK': [114.2, 22.3], 'SG': [103.8, 1.35], 'JP': [139.7, 35.7],
-      'US-West': [-118.2, 34.0], 'US-East': [-77.5, 39.0], 'EU-Central': [8.7, 50.1],
-      'DE': [8.7, 50.1], 'GB': [-0.1, 51.5], 'US': [-118.2, 34.0], 'CN': [121.5, 31.2],
+      'HK': [114.2, 22.3], 'TW': [121.5, 25.0], 'SG': [103.8, 1.35],
+      'JP': [139.7, 35.7], 'KR': [127.0, 37.6], 'IN': [72.9, 19.1], 'AU': [151.2, -33.9],
+      'US-West': [-118.2, 34.0], 'US-Central': [-96.8, 32.8], 'US-East': [-74.0, 40.7],
+      'CA': [-79.4, 43.7], 'EU-Central': [8.7, 50.1],
+      'DE': [8.7, 50.1], 'GB': [-0.1, 51.5], 'FR': [2.3, 48.9], 'NL': [4.9, 52.4],
+      'SE': [18.1, 59.3], 'ES': [-3.7, 40.4], 'BR': [-46.6, -23.5], 'CL': [-70.6, -33.4],
+      'AE': [55.3, 25.2], 'ZA': [28.0, -26.2], 'US': [-118.2, 34.0], 'CN': [121.5, 31.2],
     };
 
     function projectLonLat(lon, lat) {
@@ -1445,19 +1479,44 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         return '<path class="map-arc" d="M' + p.x.toFixed(1) + ',' + p.y.toFixed(1) + ' Q' + mx.toFixed(1) + ',' + my.toFixed(1) + ' ' + tx.toFixed(1) + ',' + ty.toFixed(1) + '" stroke="' + stroke + '"/>';
       }).join('');
 
+      const placedLabels = [];
+      function canPlaceLabel(lx, ly, w) {
+        const h = 13;
+        for (const b of placedLabels) {
+          if (lx < b.x + b.w + 4 && lx + w + 4 > b.x && ly - h < b.y && ly > b.y - h) return false;
+        }
+        placedLabels.push({ x: lx, y: ly, w });
+        return true;
+      }
+
+      // Render active pins first for label priority, then ghost pins
+      const orderedIndices = [
+        ...allPins.map((p, i) => ({ p, i })).filter((x) => x.p.hasSample),
+        ...allPins.map((p, i) => ({ p, i })).filter((x) => !x.p.hasSample),
+      ];
+      const showLabelSet = new Set();
+      for (const { p, i } of orderedIndices) {
+        const text = p.hasSample ? (p.label + ' ' + p.ms + 'ms') : p.label;
+        const estW = Math.max(28, text.length * 6.5);
+        const lx = p.x + 8;
+        const ly = p.y + 3;
+        if (lx + estW < 992 && canPlaceLabel(lx, ly, estW)) {
+          showLabelSet.add(i);
+        }
+      }
+
       const pinsSvg = allPins.map((p, i) => {
-        const dx = p.region === 'HK' ? -28 : p.region === 'CN-South' ? -30 : 9;
-        const dy = p.region === 'HK' ? 12 : 3;
+        const showLbl = showLabelSet.has(i);
         if (!p.hasSample) {
           return '<g class="map-node" data-pin="' + i + '">' +
             '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="3.2" fill="' + p.color + '" opacity="0.45"/>' +
-            '<text class="map-node-label" x="' + (p.x + dx).toFixed(1) + '" y="' + (p.y + dy).toFixed(1) + '" opacity="0.6">' + esc(p.label) + '</text>' +
+            (showLbl ? '<text class="map-node-label" x="' + (p.x + 8).toFixed(1) + '" y="' + (p.y + 3).toFixed(1) + '" opacity="0.55">' + esc(p.label) + '</text>' : '') +
           '</g>';
         }
         return '<g class="map-node" data-pin="' + i + '">' +
           '<circle class="map-node-pulse" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="6" fill="' + p.color + '"/>' +
-          '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="5" fill="' + p.color + '" stroke="var(--surface)" stroke-width="1.6"/>' +
-          '<text class="map-node-label" x="' + (p.x + dx).toFixed(1) + '" y="' + (p.y + dy).toFixed(1) + '">' + esc(p.label) + ' ' + p.ms + 'ms</text>' +
+          '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="4.6" fill="' + p.color + '" stroke="var(--surface)" stroke-width="1.5"/>' +
+          (showLbl ? '<text class="map-node-label" x="' + (p.x + 8).toFixed(1) + '" y="' + (p.y + 3).toFixed(1) + '">' + esc(p.label) + ' ' + p.ms + 'ms</text>' : '') +
         '</g>';
       }).join('');
 

@@ -16,27 +16,29 @@ Because BubAI always persists `/api/uploads/<objectKey>` in messages (never stat
 
 ---
 
-## Bucket & CDN Path Zones
+## Bucket & CDN Domain / Path Zones
 
-The same private R2 bucket and CDN domain (`cdn.marktion.cn`) serve two top-level zones:
+The same private R2 bucket (`cyber-express`) is served via **two subdomains** so Tencent Cloud standard CDN can enforce Type D signing on the entire authenticated domain without needing path-based rules:
 
-| Zone Prefix | Auth Mode | Examples |
-| --- | --- | --- |
-| `public/` (`PUBLIC_PREFIXES`) | **Unsigned (public static assets)** | `public/web/...`, `public/releases/...`, `public/assets/...` |
-| `organization/`, `user/` (`SIGNED_PREFIXES`) | **Signed (Type D hex or `X-Origin-Secret`)** | `organization/{orgId}/uploads/channel/{channelId}/{yyyy}/{mm}/{storedName}`<br>`organization/{orgId}/uploads/misc/{yyyy}/{mm}/{storedName}`<br>`user/{userId}/uploads/avatar/{storedName}` |
+| Subdomain | Tencent CDN Auth | R2 Prefix (`S3_PREFIX=bubai`) | Examples |
+| --- | --- | --- | --- |
+| **`files.marktion.cn`** | **Type D (all files)** | `bubai/organization/`, `bubai/user/` (`SIGNED_PREFIXES`) | `bubai/organization/{orgId}/uploads/channel/{channelId}/{yyyy}/{mm}/{storedName}`<br>`bubai/organization/{orgId}/uploads/misc/{yyyy}/{mm}/{storedName}`<br>`bubai/user/{userId}/uploads/avatar/{storedName}` |
+| **`cdn.marktion.cn`** | **None (public)** | `bubai/public/` (`PUBLIC_PREFIXES`) | `bubai/public/web/...`, `bubai/public/releases/...`, `bubai/public/assets/...` |
 
-Any path outside `PUBLIC_PREFIXES` and `SIGNED_PREFIXES` (or containing `..`) is rejected with `403`. Grouping org uploads under `organization/{orgId}/` makes per-org storage accounting and deletion a single prefix operation.
+Any path outside `PUBLIC_PREFIXES` and `SIGNED_PREFIXES` (or containing `..`) is rejected with `403`. Grouping org uploads under `bubai/organization/{orgId}/` makes per-org storage accounting and deletion a single prefix operation.
 
 ## Architecture
 
-1. **Authenticated uploads (`organization/*`, `user/*`)**: BubAI persists `/api/uploads/<objectKey>` (mirroring the R2 key 1:1). `GET /api/uploads/<objectKey>` verifies workspace/channel permissions, then returns `302 Found` to:
+1. **Authenticated uploads (`files.marktion.cn`)**: BubAI persists `/api/uploads/<objectKey>` (mirroring the R2 key 1:1). `GET /api/uploads/<objectKey>` verifies workspace/channel permissions, then returns `302 Found` to:
    ```
-   https://cdn.marktion.cn/organization/<orgId>/uploads/channel/<channelId>/<yyyy>/<mm>/<storedName>?sign=<md5>&t=<hexUnixSec>
+   https://files.marktion.cn/bubai/organization/<orgId>/uploads/channel/<channelId>/<yyyy>/<mm>/<storedName>?sign=<md5>&t=<hexUnixSec>
    ```
    using Tencent Cloud CDN **Type D (hex)** signing: `sign = md5(CDN_SIGN_KEY + pathname + t)`.
-2. **Public static assets (`public/*`)**: Requested directly from `https://cdn.marktion.cn/public/...` without signature (e.g. Web build assets).
-3. **Overseas (Cloudflare)**: `cdn.marktion.cn` (via Cloudflare for SaaS) routes to this Worker, which serves `public/*` directly and verifies `sign` + `t` for `organization/*` and `user/*`, then reads from Edge Cache / private `R2_BUCKET` binding.
-4. **Mainland China (Tencent Cloud CDN)**: Tencent CDN enforces Type D `sign` + `t` on `/organization/` and `/user/` (or excludes `/public/`), caches by clean path (ignoring `sign`/`t`), and pulls origin from `r2-cdn.microvoid.io` with custom origin header `X-Origin-Secret`.
+2. **Public static assets (`cdn.marktion.cn`)**: Requested directly from `https://cdn.marktion.cn/bubai/public/...` without signature (e.g. Web build assets).
+3. **Overseas (Cloudflare)**: `files.marktion.cn` and `cdn.marktion.cn` (via Cloudflare for SaaS) route to this Worker, which serves `bubai/public/*` directly and verifies `sign` + `t` for `bubai/organization/*` and `bubai/user/*`, then reads from Edge Cache / private `R2_BUCKET` binding.
+4. **Mainland China (Tencent Cloud CDN)**:
+   - `files.marktion.cn`: enforces Type D `sign` + `t` on **all files**, caches by clean path (Type D automatically strips `sign`/`t`), and pulls origin from `r2-cdn.microvoid.io` with custom origin header `X-Origin-Secret`.
+   - `cdn.marktion.cn`: no hotlink protection, pulls origin from `r2-cdn.microvoid.io` for `bubai/public/*`.
 
 ---
 
@@ -54,7 +56,7 @@ pnpm test
 
 npx wrangler secret put CDN_SIGN_KEY
 npx wrangler secret put ORIGIN_SECRET
-pnpm deploy
+pnpm run deploy
 ```
 
 ### CI / Tag Deployment (GitHub Actions)
@@ -78,28 +80,36 @@ Workflow: [`.github/workflows/deploy-cf-cdn-worker.yml`](../../.github/workflows
 
 ### 1. Cloudflare
 - **R2 (`cyber-express`)**: Do **not** connect a public Custom Domain or enable `r2.dev`. Keep the bucket completely private.
-- **Worker (`bubai-cf-cdn-worker`)**: Add Custom Domain `r2-cdn.microvoid.io`.
-- **Workers Routes (`microvoid.io` → Workers Routes)**: Add route `cdn.marktion.cn/*` → `bubai-cf-cdn-worker` (required for Cloudflare for SaaS Worker-as-origin routing).
+- **DNS (`microvoid.io`)**: Proxied `AAAA` record `r2-cdn` → `100::` (originless placeholder for Worker-as-origin).
+- **Workers Routes (`microvoid.io` → Workers Routes)**:
+  - `r2-cdn.microvoid.io/*` → `bubai-cf-cdn-worker`
+  - `files.marktion.cn/*` → `bubai-cf-cdn-worker`
+  - `cdn.marktion.cn/*` → `bubai-cf-cdn-worker` (when enabling public static assets)
 - **Cloudflare for SaaS (`microvoid.io` → SSL/TLS → Custom Hostnames)**:
   - Fallback Origin: `r2-cdn.microvoid.io`
-  - Custom Hostname: `cdn.marktion.cn` (TXT validation)
+  - Custom Hostname: `files.marktion.cn` (TXT validation), and later `cdn.marktion.cn` (TXT validation)
 
-### 2. Tencent Cloud CDN (`cdn.marktion.cn`, Mainland China only)
-- **Origin**: HTTPS `r2-cdn.microvoid.io` (Origin Host / SNI: `r2-cdn.microvoid.io`).
-- **Origin Pull Custom Header**: `X-Origin-Secret: <ORIGIN_SECRET>`.
-- **Timestamp Hotlink Protection (时间戳防盗链)**:
-  - Scope: **Directories `/organization/` and `/user/`** (or **Exclude `/public/`** so Web static assets remain unsigned)
-  - Mode: **Type D**
-  - Sign parameter: `sign`, Timestamp parameter: `t`
-  - Timestamp format: **Hex (十六进制)**, issued-time mode
-  - Primary key: `<CDN_SIGN_KEY>`
-  - Expiration / TTL: `1800` seconds
-- **Cache Key**: Ignore query parameters (`sign`, `t`) so edge cache hits per canonical path.
-- **CORS Response Header**: Ensure `Access-Control-Allow-Origin: *` (and `Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges, ETag`) is passed through or configured on Tencent CDN so Tauri desktop `fetch` requests following the `302` redirect succeed.
+### 2. Tencent Cloud CDN (Mainland China only)
+- **`files.marktion.cn`** (authenticated uploads):
+  - **Origin**: HTTPS `r2-cdn.microvoid.io` (Origin Host / SNI: `r2-cdn.microvoid.io`).
+  - **Origin Pull Custom Header**: `X-Origin-Secret: <ORIGIN_SECRET>`.
+  - **Timestamp Hotlink Protection (时间戳防盗链)**:
+    - Scope: **All files (所有文件)**
+    - Mode: **Type D**
+    - Sign parameter: `sign`, Timestamp parameter: `t`
+    - Timestamp format: **Hex (十六进制)**, issued-time mode
+    - Primary key: `<CDN_SIGN_KEY>` (max 32 chars)
+    - Expiration / TTL: `1800` seconds
+  - **Cache Key**: Ignore query parameters (`sign`, `t`) so edge cache hits per canonical path.
+  - **CORS Response Header**: Ensure `Access-Control-Allow-Origin: *` and `Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges, ETag`.
+- **`cdn.marktion.cn`** (public static assets, e.g. Web build under `bubai/public/`):
+  - **Origin**: HTTPS `r2-cdn.microvoid.io` (Origin Host / SNI: `r2-cdn.microvoid.io`).
+  - **Timestamp Hotlink Protection**: **Off** (unsigned public access).
 
 ### 3. BubAI `.env`
 ```env
-S3_PUBLIC_URL=https://cdn.marktion.cn
+S3_PREFIX=bubai
+S3_PUBLIC_URL=https://files.marktion.cn
 S3_CDN_SIGN_KEY=<CDN_SIGN_KEY>
 S3_CDN_SIGN_TTL_SEC=1800
 ```

@@ -5,8 +5,8 @@ keep_vars = true
 
 [vars]
 CDN_SIGN_TTL_SEC = "1800"
-PUBLIC_PREFIXES = "public/"
-SIGNED_PREFIXES = "organization/,user/"
+PUBLIC_PREFIXES = "bubai/public/"
+SIGNED_PREFIXES = "bubai/organization/,bubai/user/"
 
 [[r2_buckets]]
 binding = "R2_BUCKET"

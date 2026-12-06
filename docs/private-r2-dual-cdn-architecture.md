@@ -113,10 +113,10 @@ alignedUnixSec = floor(nowSec / bucketSec) * bucketSec
    * Cloudflare Worker 已内置该头；**腾讯云 CDN 控制台需确认透传或手动配置该响应头**。
 4. **视频/音频 HTTP `Range` 支持**：
    * Worker 需检测 `Range` 请求头，跳过整文件 Edge Cache 直接向 R2 发起 Range 读取并返回 `206 Partial Content` + `Content-Range`。
-5. **双区路径分区与安全**：
-   * 同一私有 R2 桶与 CDN 域名下按顶层前缀清晰划分为两个区域（数据库持久化的 `/api/uploads/<objectKey>` 与 S3 Object Key 一一对应）：
-     - `public/`（`PUBLIC_PREFIXES`，免鉴权）：Web 静态资源（`public/web/...`）、公开素材/安装包等；Worker 与腾讯云 CDN 均不验签直接加速，并优先透传 R2 对象自身的 `Cache-Control`。
-     - `organization/`、`user/`（`SIGNED_PREFIXES`，强制鉴权）：业务上传附件按组织/用户归档（`organization/{orgId}/uploads/channel/{channelId}/{yyyy}/{mm}/{storedName}`、`organization/{orgId}/uploads/misc/{yyyy}/{mm}/{storedName}`、`user/{userId}/uploads/avatar/{storedName}`），方便按 `organization/{orgId}/` 一键统计容量或清理整租户数据；Worker 与腾讯云 CDN（对 `/organization/`、`/user/` 开启或排除 `/public/` 开启 Type D 防盗链）均强制验签。
+5. **双域名 + 双区路径分区与安全**：
+   * 同一私有 R2 桶（统一前缀 `S3_PREFIX=bubai`）通过两个子域名隔离鉴权边界（数据库持久化的 `/api/uploads/<objectKey>` 与 S3 Object Key 一一对应）：
+     - **`files.marktion.cn`**（强鉴权域，腾讯云标准 CDN 全站开启 Type D 防盗链）：对应 `bubai/organization/`、`bubai/user/`（`SIGNED_PREFIXES`），即 `bubai/organization/{orgId}/uploads/channel/{channelId}/{yyyy}/{mm}/{storedName}`、`bubai/organization/{orgId}/uploads/misc/{yyyy}/{mm}/{storedName}`、`bubai/user/{userId}/uploads/avatar/{storedName}`，方便按 `bubai/organization/{orgId}/` 一键统计容量或清理整租户数据。
+     - **`cdn.marktion.cn`**（免鉴权域，腾讯云标准 CDN 不开防盗链）：对应 `bubai/public/`（`PUBLIC_PREFIXES`），用于 Web 静态资源（`bubai/public/web/...`）、公开素材/安装包等，优先透传 R2 对象自身的 `Cache-Control`。
    * Worker 拒绝任何不在 `PUBLIC_PREFIXES` 与 `SIGNED_PREFIXES` 下的路径以及包含 `..` 的路径，即使持有 `ORIGIN_SECRET` 也无法越权读取桶内其他前缀。
 6. **对象不可变缓存**：
    * 上传文件名包含随机 UUID，对象内容不可变，CDN 边缘可安全设置 `Cache-Control: public, max-age=31536000, immutable` 和 `X-Content-Type-Options: nosniff`。

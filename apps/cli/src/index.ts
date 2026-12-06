@@ -963,7 +963,7 @@ async function main() {
       pollMs,
     };
     const timeout = flags['turn-timeout-ms'] === undefined ? undefined : Number(flags['turn-timeout-ms']);
-    const concurrency = Number(flags.concurrency ?? 3);
+    const concurrency = Number(flags.concurrency ?? 10);
     if (!Number.isSafeInteger(concurrency) || concurrency < 1 || (timeout !== undefined && (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2147483647)))
       throw new Error('Expected positive integer concurrency and turn timeout');
     const runtimeOptions = {

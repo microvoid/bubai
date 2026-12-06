@@ -132,7 +132,7 @@ export function buildDirectTurnPrompt(
 export async function startDirectBridge(
   options: DirectBridgeOptions,
   agents: DirectCliAgentConfig[],
-  concurrency = 3,
+  concurrency = 10,
   timeoutMs?: number,
 ) {
   const scope = normalizeServerUrl(options.serverUrl);
@@ -144,12 +144,12 @@ export async function startDirectBridge(
   const agentLimiters = new Map<string, { concurrency: number; limiter: TurnLimiter }>();
   const limiterForAgent = (agentId: string) => {
     const agent = configs.get(agentId);
-    const limit = agent?.concurrency;
-    if (!limit) return undefined;
-    const cached = agentLimiters.get(agent.externalId);
+    const limit = agent?.concurrency ?? concurrency;
+    const key = agent?.externalId ?? agentId;
+    const cached = agentLimiters.get(key);
     if (cached && cached.concurrency === limit) return cached.limiter;
     const limiter = new TurnLimiter(limit);
-    agentLimiters.set(agent.externalId, { concurrency: limit, limiter });
+    agentLimiters.set(key, { concurrency: limit, limiter });
     return limiter;
   };
   const bridge = await startRuntimeBridge(

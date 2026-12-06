@@ -13,7 +13,7 @@ export async function startRuntime(
   concurrency?: number,
   selectedAgents?: string[],
 ) {
-  const localOptions = { ...options, limiter: new TurnLimiter(concurrency ?? 3) };
+  const localOptions = { ...options, limiter: new TurnLimiter(concurrency ?? 10) };
   type Instance = Awaited<ReturnType<typeof startBotmuxBridge>> & {
     activeTurnCount?: () => number;
     drain?: (timeoutMs?: number) => Promise<{ drained: boolean; remaining: number }>;

@@ -86,7 +86,7 @@ export function createPiProvider(
   };
 }
 
-export function startPiBridge(options: GatewayOptions, concurrency = 3, timeoutMs?: number, agents = piAgents()) {
+export function startPiBridge(options: GatewayOptions, concurrency = 10, timeoutMs?: number, agents = piAgents()) {
   const scope = normalizeServerUrl(options.serverUrl);
   const provider = createPiProvider(scope, agents, resolvePiModel(), timeoutMs);
   return startRuntimeBridge(

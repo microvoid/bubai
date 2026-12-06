@@ -48,7 +48,7 @@ export function createBubAgentRunner(
 ) {
   const model = modelFor(config);
   const sessions = new PiHistory();
-  const limiter = options.concurrency === 'host' ? undefined : new TurnLimiter(options.concurrency ?? 3);
+  const limiter = options.concurrency === 'host' ? undefined : new TurnLimiter(options.concurrency ?? 10);
   const shutdown = new AbortController();
   const defaultProfile = resolveProfile({
     profile: 'default',

@@ -69,6 +69,7 @@ describe('Desktop server and local Agent management', () => {
       await tab.clickElement('button[aria-label="移除 Workspace Codex"]');
       await until('Agent removed', () => tab.eval("!document.querySelector('button[aria-label=\"移除 Workspace Codex\"]')"));
       assert.equal(await tab.eval("window.desktopCalls.find(call => call.command === 'bridge_remove_agent').args.id"), 'codex-real-external-id');
+      await tab.clickElement('[data-settings-tab="botmux"]');
       await tab.clickElement('[data-desktop-botmux-action="discover"]');
       await until('Botmux existing agents listed', () => tab.eval("Boolean(document.querySelector('[data-desktop-botmux-action=\"connect\"]'))"));
       await tab.clickElement('[data-desktop-botmux-action="connect"]');

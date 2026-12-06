@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { CaretDownIcon, FolderOpenIcon } from '../../design-system/icons';
+import { ArrowClockwiseIcon, CaretDownIcon, CpuIcon, FolderOpenIcon } from '../../design-system/icons';
 import { Button } from '../../design-system/ui/Button';
 import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
@@ -63,15 +63,20 @@ export function LocalAgentForm({
 
   useEffect(() => {
     let active = true;
-    void bridgeDetectClis().then(result => {
-      if (!active) return;
-      setClis(result);
-    }).catch(cause => {
-      if (active) setDetectionError(cause instanceof Error ? cause.message : '无法检测本机运行时');
-    }).finally(() => {
-      if (active) setDetecting(false);
-    });
-    return () => { active = false; };
+    void bridgeDetectClis()
+      .then(result => {
+        if (!active) return;
+        setClis(result);
+      })
+      .catch(cause => {
+        if (active) setDetectionError(cause instanceof Error ? cause.message : '无法检测本机运行时');
+      })
+      .finally(() => {
+        if (active) setDetecting(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [detectionAttempt]);
 
   useEffect(() => {
@@ -85,14 +90,19 @@ export function LocalAgentForm({
     let active = true;
     setCliModels([]);
     setLoadingModels(true);
-    void bridgeListCliModels(id).then(models => {
-      if (active) setCliModels(models);
-    }).catch(() => {
-      if (active) setCliModels([]);
-    }).finally(() => {
-      if (active) setLoadingModels(false);
-    });
-    return () => { active = false; };
+    void bridgeListCliModels(id)
+      .then(models => {
+        if (active) setCliModels(models);
+      })
+      .catch(() => {
+        if (active) setCliModels([]);
+      })
+      .finally(() => {
+        if (active) setLoadingModels(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [selectedCli?.id]);
 
   function detectAgain() {
@@ -152,35 +162,38 @@ export function LocalAgentForm({
     runtime.permission,
     runtime.serviceTier || null,
     selectedChannelName ? `#${selectedChannelName}` : null,
-  ].filter(Boolean).join(' · ');
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <form className={styles.form} onSubmit={event => void add(event)} aria-label="创建本地 Agent" data-local-agent-form="">
-      {detecting && (
-        <LoadingRegion pending label="正在检测本机运行时…">{null}</LoadingRegion>
-      )}
+      {detecting && <LoadingRegion pending label="正在检测本机运行时…">{null}</LoadingRegion>}
       {detectionError && <p role="alert" className={styles.errorBanner}>无法检测本机运行时。{detectionError}</p>}
+
       {!detecting && !selectedCli && !detectionError && (
         <div className={styles.runtimeNotice}>
           <strong className="text-body">未检测到可用的本机运行时</strong>
-          <p className="text-body-sm text-subtle">BubAI 桌面端已内置连接组件。请在这台电脑安装并配置一个受支持的运行时，例如 Codex CLI、Claude Code 或 Antigravity，然后重新检测。</p>
+          <p className="text-body-sm text-subtle" style={{ margin: 0 }}>
+            请在这台电脑安装并配置一个受支持的运行时（如 Codex CLI、Claude Code 或 Antigravity），然后重新检测。
+          </p>
+          <div className={styles.actions} style={{ marginBlockStart: 6 }}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={locked}
+              loading={detecting}
+              data-local-agent-action="detect"
+              onClick={detectAgain}
+            >
+              <ArrowClockwiseIcon size={14} aria-hidden="true" />
+              重新检测本机运行时
+            </Button>
+          </div>
         </div>
       )}
-      {(showRuntimeDetails || (!detecting && (!selectedCli || detectionError))) && (
-        <div className={styles.actions}>
-          <Button variant="outline" size="sm" disabled={locked} loading={detecting}
-            data-local-agent-action="detect" onClick={detectAgain}>重新检测本机运行时</Button>
-        </div>
-      )}
-      {showRuntimeDetails && clis.length > 0 && (
-        <ul className={styles.list} aria-label="本机运行时">
-          {clis.map(item => <li key={item.id} className={styles.item}>
-            <strong>{item.name}</strong> · {item.installed ? item.version || '已安装' : '未安装'}
-            {item.supported === false && <p className="text-body-sm text-subtle">{item.reason || '暂不支持桌面托管'}</p>}
-            {item.path && <p className="text-body-sm text-subtle">{item.path}</p>}
-          </li>)}
-        </ul>
-      )}
+
       {selectedCli && !detectionError && (
         <>
           <div className={styles.fieldGrid}>
@@ -282,7 +295,74 @@ export function LocalAgentForm({
           </details>
         </>
       )}
+
+      {showRuntimeDetails && (clis.length > 0 || detectionError) && (
+        <details className={styles.advanced}>
+          <summary className={styles.advancedSummary}>
+            <span className={styles.advancedTitle}>
+              <CaretDownIcon size={14} className={styles.advancedChevron} aria-hidden="true" />
+              <CpuIcon size={14} aria-hidden="true" />
+              <span>本机运行时环境</span>
+              <span className={styles.countBadge}>
+                {detecting ? '…' : `${availableClis.length}/${clis.length}`}
+              </span>
+            </span>
+            <Button
+              type="button"
+              variant="quiet"
+              size="xs"
+              disabled={locked}
+              loading={detecting}
+              data-local-agent-action="detect"
+              onClick={event => {
+                event.preventDefault();
+                event.stopPropagation();
+                detectAgain();
+              }}
+            >
+              <ArrowClockwiseIcon size={13} aria-hidden="true" />
+              重新检测
+            </Button>
+          </summary>
+          <div className={styles.runtimeBody}>
+            {clis.length > 0 && (
+              <ul className={styles.runtimeList} aria-label="本机运行时">
+                {clis.map(item => (
+                  <li key={item.id} className={styles.runtimeRow}>
+                    <div className={styles.agentIdentity}>
+                      <div className={styles.agentIconWell} aria-hidden="true">
+                        <HarnessIcon cliId={item.id} size={16} />
+                      </div>
+                      <div className={styles.agentMain}>
+                        <div className={styles.agentTitleRow}>
+                          <span className={styles.agentName}>{item.name}</span>
+                          {item.installed && item.version && (
+                            <span className={styles.tag}>{item.version}</span>
+                          )}
+                        </div>
+                        {item.supported === false && (
+                          <p className={styles.agentPath}>{item.reason || '暂不支持桌面托管'}</p>
+                        )}
+                        {item.path && (
+                          <p className={styles.agentPath} title={item.path}>
+                            {formatDisplayPath(item.path)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <span className={`${styles.tag} ${item.installed ? styles.tagOk : ''}`}>
+                      {item.installed ? '已安装' : '未安装'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </details>
+      )}
+
       {error && <p role="alert" className={styles.errorBanner}>{error}</p>}
+
       {(cancelAction || selectedCli) && (
         <div className={styles.formActions}>
           {cancelAction && (

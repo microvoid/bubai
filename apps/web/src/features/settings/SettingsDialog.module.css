@@ -1,0 +1,113 @@
+.navList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.navDivider {
+  height: 1px;
+  background: var(--border-standard);
+  margin: var(--space-2) var(--space-2);
+}
+
+.navButton {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-control, 10px);
+  background: transparent;
+  color: var(--text-subtle);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: var(--type-weight-medium, 500);
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.navButton:hover {
+  background: var(--affordance-subtle);
+  color: var(--text-standard);
+}
+
+.navButton[aria-current="page"] {
+  background: var(--affordance-subtle-hover, var(--affordance-subtle));
+  color: var(--text-standard);
+  font-weight: var(--type-weight-semibold, 600);
+}
+
+.navButton:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+.navIcon {
+  flex: none;
+  color: currentColor;
+  opacity: 0.82;
+}
+
+.navButton[aria-current="page"] .navIcon {
+  opacity: 1;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.paneHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.paneTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: var(--type-weight-semibold, 600);
+  letter-spacing: -0.015em;
+  color: var(--text-standard);
+}
+
+.paneDescription {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-subtle);
+  line-height: 1.45;
+}
+
+.authNotice {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border-standard);
+  border-radius: var(--radius-panel, 12px);
+  background: color-mix(in srgb, var(--affordance-subtle) 55%, transparent);
+  color: var(--text-subtle);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@container (max-width: 36rem) {
+  .navList {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .navDivider {
+    display: none;
+  }
+
+  .navButton {
+    width: auto;
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+}

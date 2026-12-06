@@ -15,7 +15,7 @@ declare global {
   }
 }
 
-export type BridgeState = 'stopped' | 'starting' | 'running' | 'external_cli' | 'error';
+export type BridgeState = 'stopped' | 'starting' | 'running' | 'error';
 
 export interface BridgeStatus {
   state: BridgeState;
@@ -185,6 +185,23 @@ export async function authClearToken(serverUrl: string): Promise<boolean> {
   return Boolean(res);
 }
 
+export interface CliInstallStatus {
+  installed: boolean;
+  upToDate: boolean;
+  path?: string | null;
+  target?: string | null;
+  sidecarPath?: string | null;
+  conflictPath?: string | null;
+}
+
+export async function cliInstallStatus(): Promise<CliInstallStatus | null> {
+  return tauriInvoke<CliInstallStatus>('cli_install_status');
+}
+
+export async function cliInstallToPath(): Promise<CliInstallStatus | null> {
+  return requiredInvoke<CliInstallStatus>('cli_install_to_path');
+}
+
 export async function bridgeGetStatus(): Promise<BridgeStatus | null> {
   return requiredInvoke<BridgeStatus>('bridge_get_status');
 }
@@ -199,10 +216,6 @@ export async function bridgeStop(): Promise<BridgeStatus | null> {
 
 export async function bridgeRestart(): Promise<BridgeStatus | null> {
   return requiredInvoke<BridgeStatus>('bridge_restart');
-}
-
-export async function bridgeTakeover(): Promise<BridgeStatus | null> {
-  return requiredInvoke<BridgeStatus>('bridge_takeover');
 }
 
 export async function bridgeDetectClis(): Promise<DetectedCli[]> {
@@ -354,7 +367,7 @@ export async function desktopFetch(
 export type DesktopEventCleanup = (() => void) & { ready: Promise<void> };
 
 export function onDesktopEvent<T = unknown>(
-  event: 'bridge:status' | 'bridge:log' | 'deeplink:navigate' | 'notification:clicked' | 'updater:progress',
+  event: 'bridge:status' | 'deeplink:navigate' | 'notification:clicked' | 'updater:progress',
   handler: (payload: T) => void,
 ): DesktopEventCleanup {
   const internals = typeof window !== 'undefined' ? window.__TAURI_INTERNALS__ : undefined;

@@ -78,7 +78,7 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
     maxWidth: 400, padding: 16, borderRadius: 12,
     background: 'var(--bg-primary)', border: '1px solid var(--border-subtle)',
     boxShadow: '0 10px 30px rgba(0, 0, 0, 0.14)',
-  } : { marginBlockStart: 16 }}>
+  } : undefined}>
     {update?.available && <p style={{ marginBlockStart: 0, marginBlockEnd: 10 }}>BubAI {update.version} is ready. Restarting briefly disconnects local agents.</p>}
     {update?.available && update.notes && !banner && <details><summary>Release notes</summary><p style={{ whiteSpace: 'pre-wrap' }}>{update.notes}</p></details>}
     <div style={{ display: 'flex', gap: 8 }}>

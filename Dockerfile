@@ -34,6 +34,10 @@ ENV VITE_SERVER_URL=${VITE_SERVER_URL}
 ENV VITE_CDN_BASE=${VITE_CDN_BASE}
 RUN cd apps/web && ./node_modules/.bin/vite build
 
+# Export stage for CI so the exact dist/ baked into the image is uploaded to R2 CDN
+FROM scratch AS web-dist
+COPY --from=builder /app/apps/web/dist /
+
 # Runtime image (pure Node.js 22 LTS)
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app

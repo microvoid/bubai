@@ -117,33 +117,6 @@ jobs:
             echo "Web CDN secrets not configured; falling back to container-served web assets."
           fi
 
-      - name: Setup Node.js for Web CDN asset upload
-        if: steps.cdn.outputs.enabled == 'true'
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Setup pnpm for Web CDN asset upload
-        if: steps.cdn.outputs.enabled == 'true'
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11.13.0
-
-      - name: Build and upload Web static assets to R2 CDN
-        if: steps.cdn.outputs.enabled == 'true'
-        env:
-          VITE_CDN_BASE: ${{ steps.cdn.outputs.vite_cdn_base }}
-          S3_BUCKET: ${{ secrets.S3_BUCKET }}
-          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
-          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
-          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
-          S3_REGION: ${{ secrets.S3_REGION || 'auto' }}
-          S3_PREFIX: ${{ vars.S3_PREFIX || 'bubai' }}
-        run: |
-          pnpm install --filter @buzz-botmux/web... --filter @bubai/api --frozen-lockfile
-          pnpm --filter @buzz-botmux/web run build
-          node scripts/upload-web-cdn.mjs
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -159,6 +132,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
+          target: runner
           platforms: linux/amd64
           push: true
           tags: ${{ steps.vars.outputs.tags }}
@@ -169,6 +143,69 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Export exact Web dist from Docker builder
+        if: steps.cdn.outputs.enabled == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: web-dist
+          platforms: linux/amd64
+          push: false
+          outputs: type=local,dest=apps/web/dist
+          build-args: |
+            VITE_CDN_BASE=${{ steps.cdn.outputs.vite_cdn_base }}
+          cache-from: type=gha
+
+      - name: Setup Node.js for Web CDN asset upload
+        if: steps.cdn.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup pnpm for Web CDN asset upload
+        if: steps.cdn.outputs.enabled == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.13.0
+
+      - name: Upload exported Web static assets to R2 CDN
+        if: steps.cdn.outputs.enabled == 'true'
+        env:
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_REGION: ${{ secrets.S3_REGION || 'auto' }}
+          S3_PREFIX: ${{ vars.S3_PREFIX || 'bubai' }}
+        run: |
+          pnpm install --filter @bubai/api --frozen-lockfile
+          node scripts/upload-web-cdn.mjs
+          # Verify the exact entry JS/CSS referenced by the container's index.html are reachable on CDN
+          node -e '
+            const fs = require("node:fs");
+            const html = fs.readFileSync("apps/web/dist/index.html", "utf8");
+            const urls = [...html.matchAll(/(?:src|href)="(https?:\/\/[^"]+)"/g)].map(m => m[1]);
+            if (!urls.length) throw new Error("No CDN asset URLs found in apps/web/dist/index.html");
+            console.log(urls.join("\n"));
+          ' | while read -r url; do
+            echo "Verifying CDN asset: $url"
+            ok=0
+            for i in 1 2 3 4 5; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://bubai.app' "$url")
+              if [ "$code" = "200" ]; then
+                ok=1
+                break
+              fi
+              echo "  attempt $i got HTTP $code, retrying..."
+              sleep 3
+            done
+            if [ "$ok" != "1" ]; then
+              echo "ERROR: CDN asset not reachable: $url" >&2
+              exit 1
+            fi
+          done
 
   deploy:
     needs: build

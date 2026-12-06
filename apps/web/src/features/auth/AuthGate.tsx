@@ -51,6 +51,18 @@ function parseDeviceRouteFromLocation(): { active: boolean; userCode: string } {
   return { active: true, userCode: code.trim().toUpperCase() };
 }
 
+export function isTransientSessionError(error: unknown): boolean {
+  if (!error) return false;
+  if (typeof error === 'object') {
+    const status = (error as { status?: unknown }).status;
+    if (typeof status === 'number') {
+      if (status === 401 || status === 403) return false;
+      return status === 0 || status === 408 || status === 429 || status >= 500;
+    }
+  }
+  return true;
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   useAppearance();
   const [instanceInfo, setInstanceInfo] = useState<InstanceAuthInfo | null>(null);
@@ -61,6 +73,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
     refetch: refetchSession,
   } = authClient.useSession();
   const [hasResolvedSession, setHasResolvedSession] = useState(false);
+  const [lastKnownSession, setLastKnownSession] = useState<{
+    user: AuthUserSummary;
+    orgId: string | null;
+  } | null>(null);
   const [organizations, setOrganizations] = useState<AuthOrgSummary[]>([]);
   const [loadedOrgsForUserId, setLoadedOrgsForUserId] = useState<string | null>(null);
   const [orgRevision, setOrgRevision] = useState(0);
@@ -104,23 +120,66 @@ export function AuthGate({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const user: AuthUserSummary | null = sessionData?.user
-    ? {
-        id: sessionData.user.id,
-        name: sessionData.user.name,
-        email: sessionData.user.email,
-        image: sessionData.user.image ?? null,
-      }
-    : null;
+  const liveUser: AuthUserSummary | null = useMemo(
+    () =>
+      sessionData?.user
+        ? {
+            id: sessionData.user.id,
+            name: sessionData.user.name,
+            email: sessionData.user.email,
+            image: sessionData.user.image ?? null,
+          }
+        : null,
+    [
+      sessionData?.user?.id,
+      sessionData?.user?.name,
+      sessionData?.user?.email,
+      sessionData?.user?.image,
+    ],
+  );
+  const liveOrgId =
+    (sessionData?.session as { activeOrganizationId?: string | null } | undefined)
+      ?.activeOrganizationId ?? null;
+
+  const transientSessionError = isTransientSessionError(sessionError);
+  const preserveSessionOnOutage = Boolean(
+    !signingOut && !liveUser && transientSessionError && lastKnownSession,
+  );
+  const user: AuthUserSummary | null = liveUser ?? (preserveSessionOnOutage ? lastKnownSession!.user : null);
+
+  useEffect(() => {
+    if (liveUser) {
+      setLastKnownSession((prev) =>
+        prev &&
+        prev.user.id === liveUser.id &&
+        prev.user.name === liveUser.name &&
+        prev.user.email === liveUser.email &&
+        prev.user.image === liveUser.image &&
+        prev.orgId === liveOrgId
+          ? prev
+          : { user: liveUser, orgId: liveOrgId },
+      );
+    } else if (!sessionPending && !transientSessionError) {
+      setLastKnownSession(null);
+    }
+  }, [liveUser, liveOrgId, sessionPending, transientSessionError]);
+
+  // Auto-retry session fetch during transient server restarts (502/503/network errors)
+  // so Web recovers seamlessly without forcing a re-login.
+  useEffect(() => {
+    if (!transientSessionError || liveUser || signingOut) return;
+    const timer = window.setTimeout(() => {
+      void refetchSession();
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [transientSessionError, liveUser, signingOut, sessionError, refetchSession]);
 
   const userIdRef = useRef(user?.id);
   userIdRef.current = user?.id;
   const viewerOrganizations = useMemo(() =>
     user && user.id === loadedOrgsForUserId ? organizations : [], [user?.id, loadedOrgsForUserId, organizations]);
 
-  const sessionOrgId =
-    (sessionData?.session as { activeOrganizationId?: string | null } | undefined)
-      ?.activeOrganizationId ?? null;
+  const sessionOrgId = liveUser ? liveOrgId : (preserveSessionOnOutage ? lastKnownSession!.orgId : null);
   const sessionExpired = Boolean(expiredScope && expiredScope.userId === user?.id);
   // A renewed session starts without a workspace. Keep the old composer mounted
   // behind the lock screen until the workspace and channel are reauthorized.
@@ -144,6 +203,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
     try {
       const res = await authClient.organization.list();
       if (userIdRef.current !== targetUserId) return;
+      if (res.error) {
+        if (loadedOrgsForUserId !== targetUserId) {
+          setOrganizations([]);
+          setLoadedOrgsForUserId(targetUserId);
+        }
+        return;
+      }
       const list = Array.isArray(res.data) ? (res.data as AuthOrgSummary[]) : [];
       // Auto-activate first organization if user has orgs but none is active yet
       if (list.length > 0 && !activeOrgId) {
@@ -154,7 +220,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       setOrganizations(list);
       setLoadedOrgsForUserId(targetUserId);
     } catch {
-      if (userIdRef.current === targetUserId) {
+      if (userIdRef.current === targetUserId && loadedOrgsForUserId !== targetUserId) {
         setOrganizations([]);
         setLoadedOrgsForUserId(targetUserId);
       }
@@ -198,6 +264,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     setExpiredScope(null);
+    setLastKnownSession(null);
     setAuthFormMode('otp');
     setSigningOut(true);
     try {
@@ -300,6 +367,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
           <div className={styles.progress}>
             <img className={styles.brandIcon} src={bubaiLogoUrl} alt="BubAI" />
             <p className="text-body text-subtle">正在恢复会话…</p>
+          </div>
+        </div>
+      </AuthContext.Provider>
+    );
+  }
+
+  if (!user && transientSessionError && !signingOut) {
+    return (
+      <AuthContext.Provider value={contextValue}>
+        <div className={`${styles.landing} ${styles.step}`} data-auth-screen="reconnecting">
+          <div className={styles.progress}>
+            <img className={styles.brandIcon} src={bubaiLogoUrl} alt="BubAI" />
+            <p className="text-body text-subtle">服务正在重启，正在自动重连…</p>
           </div>
         </div>
       </AuthContext.Provider>

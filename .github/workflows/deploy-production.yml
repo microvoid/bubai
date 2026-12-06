@@ -262,27 +262,70 @@ jobs:
           fi
 
           export IMAGE_TAG
-          docker compose up -d --remove-orphans
 
-          echo "Waiting for bubai container to become healthy..."
-          CONTAINER_ID=$(docker compose ps -q bubai)
+          # Ensure Caddy is up without recreating running bubai containers
+          docker compose up -d --no-recreate caddy
+
+          OLD_CONTAINERS=$(docker compose ps -q bubai || true)
+          OLD_COUNT=$(printf '%s\n' "$OLD_CONTAINERS" | sed '/^$/d' | wc -l | tr -d ' ')
+
+          if [ "$OLD_COUNT" -eq 0 ]; then
+            echo "No existing bubai container; starting fresh instance..."
+            docker compose up -d --no-deps --scale bubai=1 bubai
+            NEW_CONTAINER=$(docker compose ps -q bubai | head -n 1)
+          else
+            TARGET_SCALE=$((OLD_COUNT + 1))
+            echo "Zero-downtime rolling deploy: scaling bubai ${OLD_COUNT} -> ${TARGET_SCALE}..."
+            docker compose up -d --no-deps --scale "bubai=${TARGET_SCALE}" --no-recreate bubai
+            ALL_CONTAINERS=$(docker compose ps -q bubai)
+            NEW_CONTAINER=""
+            for cid in $ALL_CONTAINERS; do
+              if ! printf '%s\n' "$OLD_CONTAINERS" | grep -qx "$cid"; then
+                NEW_CONTAINER="$cid"
+                break
+              fi
+            done
+            if [ -z "$NEW_CONTAINER" ]; then
+              echo "Error: failed to identify newly created bubai container."
+              exit 1
+            fi
+          fi
+
+          echo "Waiting for new bubai container ${NEW_CONTAINER} to become healthy..."
+          HEALTHY=false
           for i in $(seq 1 30); do
-            STATUS=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$CONTAINER_ID" 2>/dev/null || echo "unknown")
+            STATUS=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$NEW_CONTAINER" 2>/dev/null || echo "unknown")
             echo "  attempt ${i}/30: ${STATUS}"
             if [ "$STATUS" = "healthy" ]; then
-              echo "Deployment succeeded with ${IMAGE_REF}"
-              docker image prune -f >/dev/null 2>&1 || true
-              exit 0
+              HEALTHY=true
+              break
             fi
             if [ "$STATUS" = "unhealthy" ] || [ "$STATUS" = "exited" ]; then
-              echo "Container failed health check (${STATUS}). Recent logs:"
-              docker compose logs --tail=80 bubai
-              exit 1
+              echo "New container failed health check (${STATUS}). Recent logs:"
+              docker logs --tail=80 "$NEW_CONTAINER" || true
+              break
             fi
             sleep 2
           done
 
-          echo "Timed out waiting for healthy status. Recent logs:"
-          docker compose logs --tail=80 bubai
-          exit 1
+          if [ "$HEALTHY" != "true" ]; then
+            echo "Rolling back: removing failed new container ${NEW_CONTAINER} (old container remains online)."
+            docker stop "$NEW_CONTAINER" >/dev/null 2>&1 || true
+            docker rm "$NEW_CONTAINER" >/dev/null 2>&1 || true
+            exit 1
+          fi
+
+          if [ -n "$OLD_CONTAINERS" ]; then
+            echo "New container healthy; waiting 4s for Caddy dynamic upstream discovery..."
+            sleep 4
+            for old_cid in $OLD_CONTAINERS; do
+              echo "Draining and removing old container ${old_cid}..."
+              docker stop --time 15 "$old_cid" >/dev/null 2>&1 || true
+              docker rm "$old_cid" >/dev/null 2>&1 || true
+            done
+            docker compose up -d --no-deps --scale bubai=1 --no-recreate bubai >/dev/null 2>&1 || true
+          fi
+
+          echo "Zero-downtime deployment succeeded with ${IMAGE_REF}"
+          docker image prune -f >/dev/null 2>&1 || true
           EOF

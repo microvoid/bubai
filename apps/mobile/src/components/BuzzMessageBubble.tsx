@@ -1,5 +1,5 @@
 import type { LocalMessage } from '../store/localTimeline';
-import { VoiceMessage } from './VoiceMessage';
+import { VoiceMessage, formatMediaDuration } from './VoiceMessage';
 import { SwipeReply } from './SwipeReply';
 import { attachmentSource, openAttachment } from '../services/attachments';
 import {
@@ -82,6 +82,39 @@ export function conversationPair(channel: Channel | undefined): ReadonlySet<stri
     return;
   }
   return roster;
+}
+
+function resolveSingleImageThumbSize(
+  imgWidth?: number,
+  imgHeight?: number,
+  maxWidth = 224,
+  maxHeight = 260,
+): { width: number; height: number } {
+  const safeMaxWidth = Math.max(120, Math.floor(maxWidth));
+  if (!imgWidth || !imgHeight || imgWidth <= 0 || imgHeight <= 0) {
+    return { width: Math.min(204, safeMaxWidth), height: 156 };
+  }
+  const ratio = imgWidth / imgHeight;
+  let w: number;
+  let h: number;
+  if (ratio >= 1) {
+    w = safeMaxWidth;
+    h = Math.round(w / ratio);
+    if (h > maxHeight) {
+      h = maxHeight;
+      w = Math.round(h * ratio);
+    }
+    if (h < 96) h = 96;
+  } else {
+    h = maxHeight;
+    w = Math.round(h * ratio);
+    if (w > safeMaxWidth) {
+      w = safeMaxWidth;
+      h = Math.round(w / ratio);
+    }
+    if (w < 112) w = 112;
+  }
+  return { width: Math.min(w, safeMaxWidth), height: Math.min(h, maxHeight) };
 }
 
 function MessageThumbImage({
@@ -636,8 +669,11 @@ export function BuzzMessageBubble({
   };
 
   const isTimestampHiddenByStack = isOwn ? stackNext : stackPrevious;
-  const thumbWidth = imageAttachments.length > 1 ? 132 : 204;
-  const thumbHeight = imageAttachments.length > 1 ? 112 : 156;
+  const columnMaxWidth = isOwn
+    ? width * buzzMessageLayout.ownWidthFraction
+    : width * buzzMessageLayout.widthFraction;
+  const multiThumbWidth = 132;
+  const multiThumbHeight = 112;
 
   return (
     <SwipeReply
@@ -680,9 +716,7 @@ export function BuzzMessageBubble({
             style={[
               styles.column,
               {
-                maxWidth: isOwn
-                  ? width * buzzMessageLayout.ownWidthFraction
-                  : width * buzzMessageLayout.widthFraction,
+                maxWidth: columnMaxWidth,
               },
               isOwn && styles.columnOwn,
             ]}
@@ -775,7 +809,10 @@ export function BuzzMessageBubble({
                     {audioAttachments.map((attachment) => (
                       <VoiceMessage
                         key={attachment.id}
+                        attachmentId={attachment.id}
+                        name={attachment.name}
                         url={attachment.url}
+                        durationMs={attachment.durationMs}
                         server={serverBaseUrl}
                         token={authToken}
                         color={bubbleFg}
@@ -868,7 +905,10 @@ export function BuzzMessageBubble({
                           audioAttachments.map((attachment) => (
                             <VoiceMessage
                               key={attachment.id}
+                              attachmentId={attachment.id}
+                              name={attachment.name}
                               url={attachment.url}
+                              durationMs={attachment.durationMs}
                               server={serverBaseUrl}
                               token={authToken}
                               color={bubbleFg}
@@ -901,7 +941,10 @@ export function BuzzMessageBubble({
                           {audioAttachments.map((attachment) => (
                             <VoiceMessage
                               key={attachment.id}
+                              attachmentId={attachment.id}
+                              name={attachment.name}
                               url={attachment.url}
+                              durationMs={attachment.durationMs}
                               server={serverBaseUrl}
                               token={authToken}
                               color={bubbleFg}
@@ -977,25 +1020,31 @@ export function BuzzMessageBubble({
             {/* Image Attachments */}
             {imageAttachments.length > 0 && (
               <View style={styles.imageGrid}>
-                {imageAttachments.map((att, idx) => (
-                  <Pressable
-                    key={att.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={att.name}
-                    onLongPress={standaloneAttachment ? showActions : undefined}
-                    delayLongPress={260}
-                    onPress={() => openGalleryAt(inlineImageSegments.length + idx, att)}
-                    style={[styles.imageWrap, { borderColor: colors.outline }]}
-                  >
-                    <MessageThumbImage
-                      source={attachmentSource(serverBaseUrl, att.url, authToken)}
-                      width={thumbWidth}
-                      height={thumbHeight}
-                      placeholderBg={colors.surfaceContainerHigh}
-                      iconColor={colors.onSurfaceVariant}
-                    />
-                  </Pressable>
-                ))}
+                {imageAttachments.map((att, idx) => {
+                  const thumbSize =
+                    imageAttachments.length > 1
+                      ? { width: multiThumbWidth, height: multiThumbHeight }
+                      : resolveSingleImageThumbSize(att.width, att.height, Math.min(224, columnMaxWidth));
+                  return (
+                    <Pressable
+                      key={att.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={att.name}
+                      onLongPress={standaloneAttachment ? showActions : undefined}
+                      delayLongPress={260}
+                      onPress={() => openGalleryAt(inlineImageSegments.length + idx, att)}
+                      style={[styles.imageWrap, { borderColor: colors.outline }]}
+                    >
+                      <MessageThumbImage
+                        source={attachmentSource(serverBaseUrl, att.url, authToken)}
+                        width={thumbSize.width}
+                        height={thumbSize.height}
+                        placeholderBg={colors.surfaceContainerHigh}
+                        iconColor={colors.onSurfaceVariant}
+                      />
+                    </Pressable>
+                  );
+                })}
               </View>
             )}
 
@@ -1032,6 +1081,11 @@ export function BuzzMessageBubble({
                   >
                     {att.name}
                   </Text>
+                  {typeof att.durationMs === 'number' && att.durationMs > 0 && (
+                    <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
+                      {formatMediaDuration(att.durationMs / 1000)}
+                    </Text>
+                  )}
                 </View>
               </Pressable>
             ))}

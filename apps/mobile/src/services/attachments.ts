@@ -3,14 +3,114 @@ import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Linking } from 'react-native';
 
-export function attachmentSource(serverUrl: string, path: string, token: string | null) {
-  const url = new URL(path, serverUrl + '/');
-  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('无效的附件链接');
-  const privateUpload = url.href.startsWith(serverUrl.replace(/\/+$/, '') + '/api/uploads/');
-  return {
-    uri: url.href,
-    headers: privateUpload && token ? { Authorization: 'Bearer ' + token } : undefined,
-  };
+export interface ResolvedMediaSource {
+  uri: string;
+  headers?: Record<string, string>;
+}
+
+const inFlightDownloads = new Map<string, Promise<string>>();
+
+/**
+ * Resolve a server-relative or absolute upload URL against `serverUrl`
+ * (preserving any reverse-proxy path prefix) and attach Bearer auth only for
+ * private `/api/uploads/...` paths on the selected server.
+ */
+export function resolveUploadSource(
+  raw: string | null | undefined,
+  serverUrl: string | null | undefined,
+  token: string | null,
+): ResolvedMediaSource | undefined {
+  if (!raw) return undefined;
+  try {
+    const base = serverUrl?.replace(/\/+$/, '');
+    const url =
+      raw.startsWith('/api/uploads/') && base
+        ? new URL(base + raw)
+        : new URL(raw, base ? base + '/' : undefined);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+      return undefined;
+    }
+    const privateUpload = Boolean(base && url.href.startsWith(base + '/api/uploads/'));
+    return {
+      uri: url.href,
+      headers: privateUpload && token ? { Authorization: 'Bearer ' + token } : undefined,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export function attachmentSource(
+  serverUrl: string,
+  path: string,
+  token: string | null,
+): ResolvedMediaSource {
+  const resolved = resolveUploadSource(path, serverUrl, token);
+  if (!resolved) throw new Error('无效的附件链接');
+  return resolved;
+}
+
+function extractSafeExtension(name?: string, url?: string): string {
+  const candidate = name || (url ? url.split('?')[0].split('/').pop() : '') || '';
+  const match = candidate.match(/(\.[A-Za-z0-9]{1,12})$/);
+  return match ? match[1].toLowerCase() : '';
+}
+
+function sanitizeCacheKey(key: string): string {
+  return key.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120) || 'attachment';
+}
+
+/**
+ * Download an attachment to `FileSystem.cacheDirectory` keyed by `attachment.id`
+ * and reuse the cached file on subsequent plays/opens. Avoids cross-origin 302
+ * signed-URL redirect issues and expired-signature 403s in native media players.
+ */
+export async function resolveCachedAttachmentUri(
+  serverUrl: string,
+  attachment: Pick<MessageAttachment, 'id' | 'url'> & { name?: string },
+  token: string | null,
+): Promise<string> {
+  const { uri, headers } = attachmentSource(serverUrl, attachment.url, token);
+  const cacheRoot = FileSystem.cacheDirectory;
+  if (!cacheRoot) return uri;
+
+  const cacheDir = cacheRoot + 'bubai-media/';
+  const filename = sanitizeCacheKey(attachment.id) + extractSafeExtension(attachment.name, attachment.url);
+  const target = cacheDir + filename;
+
+  const existing = await FileSystem.getInfoAsync(target);
+  if (existing.exists && !existing.isDirectory && (existing.size ?? 0) > 0) {
+    return target;
+  }
+
+  const inflight = inFlightDownloads.get(target);
+  if (inflight) return inflight;
+
+  const downloadPromise = (async () => {
+    await FileSystem.makeDirectoryAsync(cacheDir, { intermediates: true });
+    const tmp = `${target}.${Date.now()}-${Math.random().toString(36).slice(2, 8)}.tmp`;
+    try {
+      const result = await FileSystem.downloadAsync(
+        uri,
+        tmp,
+        headers ? { headers } : undefined,
+      );
+      if (result.status !== 200) {
+        throw new Error('下载失败 (HTTP ' + result.status + ')');
+      }
+      await FileSystem.deleteAsync(target, { idempotent: true });
+      await FileSystem.moveAsync({ from: tmp, to: target });
+      return target;
+    } catch (error) {
+      await FileSystem.deleteAsync(tmp, { idempotent: true }).catch(() => {});
+      throw error;
+    } finally {
+      inFlightDownloads.delete(target);
+    }
+  })();
+
+  inFlightDownloads.set(target, downloadPromise);
+  return downloadPromise;
 }
 
 export async function openAttachment(
@@ -20,13 +120,6 @@ export async function openAttachment(
 ) {
   const { uri, headers } = attachmentSource(serverUrl, attachment.url, token);
   if (!headers) return Linking.openURL(uri);
-  const filename = attachment.name.replace(/[^\p{L}\p{N}._-]/gu, '_');
-  const local = FileSystem.cacheDirectory + globalThis.expo.uuidv4() + '-' + filename;
-  try {
-    const result = await FileSystem.downloadAsync(uri, local, { headers });
-    if (result.status !== 200) throw new Error('下载失败 (HTTP ' + result.status + ')');
-    await Sharing.shareAsync(local, { mimeType: attachment.mimeType });
-  } finally {
-    await FileSystem.deleteAsync(local, { idempotent: true });
-  }
+  const local = await resolveCachedAttachmentUri(serverUrl, attachment, token);
+  await Sharing.shareAsync(local, { mimeType: attachment.mimeType });
 }

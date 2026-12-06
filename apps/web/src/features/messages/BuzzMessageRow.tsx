@@ -13,7 +13,7 @@ import {
 import { BuzzMessageMarkdown } from './BuzzMessageMarkdown';
 import { isMarkdownAttachment, MarkdownAttachmentDialog } from './MarkdownAttachmentDialog';
 import { AgentProgressCard } from './AgentProgressCard';
-import { resolveAttachmentSource, useUploadImage } from './upload-image';
+import { resolveAttachmentSource, UploadAudio, UploadVideo, useUploadImage } from './upload-image';
 import { writeClipboardText } from '../../shared/clipboard';
 import { FileTypeIcon } from './FileTypeIcon';
 import { MessageActionBar } from './MessageActionBar';
@@ -577,7 +577,8 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                         className={`${styles.mediaPreview} ${inThread ? styles.mediaPreviewThread : ''}`}
                         data-video-preview=""
                       >
-                        <video
+                        <UploadVideo
+                          lazy
                           className={styles.mediaVideo}
                           src={fullUrl}
                           width={att.width}
@@ -612,7 +613,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                     const fullUrl = resolveAttachmentSource(att.url, serverHttp);
                     return (
                       <div key={att.id} className={styles.audioAttachment}>
-                        <audio src={fullUrl} controls style={{ flex: 1, minWidth: 0 }} />
+                        <UploadAudio lazy src={fullUrl} controls />
                         <IconButton
                           nativeButton={false}
                           role="link"

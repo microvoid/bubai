@@ -19,7 +19,7 @@ import styles from './Messages.module.css';
 import type { UploadedAttachment } from './ProseMirrorComposer';
 import { MIN_ZOOM, useImageViewport } from './use-image-viewport';
 import { useModalBoundary } from './useModalBoundary';
-import { resolveAttachmentSource, useUploadImage } from './upload-image';
+import { resolveAttachmentSource, UploadAudio, UploadVideo, useUploadImage } from './upload-image';
 
 const ZOOM_STEP = 0.25;
 const ZOOM_PRESETS = [0.5, 1, 1.5, 2];
@@ -107,7 +107,7 @@ export function BuzzMediaViewer({
               position: 'relative',
             }}
           >
-            <video
+            <UploadVideo
               className={styles.mediaViewerVideo}
               src={source}
               controls
@@ -125,7 +125,7 @@ export function BuzzMediaViewer({
               padding: 'var(--space-6)',
             }}
           >
-            <audio src={source} controls autoPlay style={{ width: 'min(32rem, 100%)' }} />
+            <UploadAudio src={source} controls autoPlay style={{ width: 'min(32rem, 100%)' }} />
           </div>
         ) : (
           <BuzzImageStage

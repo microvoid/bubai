@@ -1645,7 +1645,10 @@ html[data-keyboard-navigation] .fileAttachment:focus-visible {
   margin-top: 0;
 }
 .audioAttachment {
-  flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: nowrap;
   position: relative;
   width: 24rem;
   max-width: 100%;
@@ -1660,11 +1663,10 @@ html[data-keyboard-navigation] .fileAttachment:focus-visible {
   flex-basis: 100%;
 }
 .audioAttachment audio {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
 }
 .audioAttachment .audioSeek[type="range"] {
   --media-range-background: linear-gradient(

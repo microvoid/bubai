@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type RefObject } from 'react';
 import { AUTH_SERVER_HTTP, desktopAuthFetch } from '../auth/auth-client';
 import { isTauriDesktop } from '../../shared/desktop-bridge';
 
@@ -17,11 +17,11 @@ function desktopUploadUrl(src: string | undefined): string | undefined {
       return url.href;
     }
   } catch {
-    // Let the image element handle ordinary or malformed sources.
+    // Let the media element handle ordinary or malformed sources.
   }
 }
 
-export function useUploadImage(src: string | undefined, lazyTarget?: RefObject<HTMLImageElement | null>) {
+export function useUploadMedia(src: string | undefined, lazyTarget?: RefObject<HTMLElement | null>) {
   const url = desktopUploadUrl(src);
   const [loaded, setLoaded] = useState<{ url: string; objectUrl?: string }>();
 
@@ -33,7 +33,7 @@ export function useUploadImage(src: string | undefined, lazyTarget?: RefObject<H
     async function load(uploadUrl: string) {
       try {
         const response = await desktopAuthFetch(uploadUrl, { signal: controller.signal });
-        if (!response.ok) throw new Error(`Image request failed (${response.status})`);
+        if (!response.ok) throw new Error(`Media request failed (${response.status})`);
         const bytes = await response.blob();
         if (controller.signal.aborted) return;
         objectUrl = URL.createObjectURL(bytes);
@@ -42,8 +42,8 @@ export function useUploadImage(src: string | undefined, lazyTarget?: RefObject<H
         if (!controller.signal.aborted) setLoaded({ url: uploadUrl });
       }
     }
-    // A blob URL is assigned only after fetching, so the img's native
-    // loading="lazy" cannot defer the authenticated request itself.
+    // A blob URL is assigned only after fetching, so native lazy loading
+    // cannot defer the authenticated request itself.
     let observer: IntersectionObserver | undefined;
     if (lazyTarget?.current && typeof IntersectionObserver !== 'undefined') {
       observer = new IntersectionObserver(entries => {
@@ -67,7 +67,21 @@ export function useUploadImage(src: string | undefined, lazyTarget?: RefObject<H
   return { src: current?.objectUrl, failed: !!current && !current.objectUrl };
 }
 
+export const useUploadImage = useUploadMedia;
+
 export function UploadImage({ src, ...props }: ComponentProps<'img'>) {
-  const image = useUploadImage(typeof src === 'string' ? src : undefined);
+  const image = useUploadMedia(typeof src === 'string' ? src : undefined);
   return <img {...props} src={typeof src === 'string' ? image.src : src} />;
+}
+
+export function UploadVideo({ src, lazy = false, ...props }: ComponentProps<'video'> & { lazy?: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const media = useUploadMedia(typeof src === 'string' ? src : undefined, lazy ? ref : undefined);
+  return <video {...props} ref={ref} src={typeof src === 'string' ? media.src : src} />;
+}
+
+export function UploadAudio({ src, lazy = false, ...props }: ComponentProps<'audio'> & { lazy?: boolean }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const media = useUploadMedia(typeof src === 'string' ? src : undefined, lazy ? ref : undefined);
+  return <audio {...props} ref={ref} src={typeof src === 'string' ? media.src : src} />;
 }

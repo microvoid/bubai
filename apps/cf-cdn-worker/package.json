@@ -10,6 +10,7 @@
     "lint": "node --check src/worker.js",
     "test": "node --test test/worker.test.mjs",
     "worker:dev": "npx -y wrangler dev",
-    "deploy": "npx -y wrangler deploy"
+    "deploy": "npx -y wrangler deploy",
+    "deploy:public": "npx -y wrangler deploy --config wrangler.public.toml"
   }
 }

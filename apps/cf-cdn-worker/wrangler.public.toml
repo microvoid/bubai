@@ -1,0 +1,17 @@
+name = "bubai-cf-public-worker"
+main = "src/worker.js"
+compatibility_date = "2025-05-01"
+workers_dev = true
+
+# A separate deployment is the security boundary for the unsigned CDN.
+# Never add signed prefixes or signing/origin secrets to this Worker.
+[vars]
+PUBLIC_PREFIXES = "bubai/public/"
+SIGNED_PREFIXES = ""
+
+[[r2_buckets]]
+binding = "R2_BUCKET"
+bucket_name = "cyber-express"
+
+# Route r2-public.microvoid.io/* and cdn.marktion.cn/* to this Worker.
+# The authenticated files.marktion.cn domain uses wrangler.toml instead.

@@ -188,3 +188,50 @@ test('worker serves PUBLIC_PREFIXES without signature and preserves object Cache
   );
   assert.equal(publicTraversal.status, 403);
 });
+
+test('public-only deployment rejects private paths before cache or R2, even with valid credentials', async (t) => {
+  const env = {
+    ...makeEnv(),
+    PUBLIC_PREFIXES: 'bubai/public/',
+    SIGNED_PREFIXES: '',
+  };
+  let cacheReads = 0;
+  let objectReads = 0;
+  const savedCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  Object.defineProperty(globalThis, 'caches', {
+    configurable: true,
+    value: {
+      default: {
+        async match() {
+          cacheReads++;
+          return new Response('cached object');
+        },
+      },
+    },
+  });
+  t.after(() => {
+    if (savedCaches) Object.defineProperty(globalThis, 'caches', savedCaches);
+    else delete globalThis.caches;
+  });
+  env.R2_BUCKET = {
+    async get() { objectReads++; throw new Error('Private object must not be read'); },
+    async head() { objectReads++; throw new Error('Private object must not be read'); },
+  };
+
+  for (const key of [`bubai/${SIGNED_KEY}`, `bubai/${AVATAR_KEY}`]) {
+    for (const method of ['GET', 'HEAD']) {
+      for (const headers of [{}, { 'X-Origin-Secret': ORIGIN_SECRET }]) {
+        const response = await worker.fetch(new Request(makeSignedUrl(key), { method, headers }), env);
+        assert.equal(response.status, 403);
+      }
+    }
+  }
+  assert.equal(cacheReads, 0, 'Private paths must be rejected before a cached object can be returned');
+  assert.equal(objectReads, 0);
+
+  const publicResponse = await worker.fetch(
+    new Request(`https://cdn.marktion.cn/bubai/${PUBLIC_KEY}`), env,
+  );
+  assert.equal(publicResponse.status, 200);
+  assert.equal(cacheReads, 1, 'Unsigned public objects remain cacheable');
+});

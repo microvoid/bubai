@@ -18,14 +18,21 @@ Because BubAI always persists `/api/uploads/<objectKey>` in messages (never stat
 
 ## Bucket & CDN Domain / Path Zones
 
-The same private R2 bucket (`cyber-express`) is served via **two subdomains** so Tencent Cloud standard CDN can enforce Type D signing on the entire authenticated domain without needing path-based rules:
+The same private R2 bucket (`cyber-express`) is served via **two subdomains and two Worker deployments**. Tencent Cloud standard CDN enforces Type D signing on the entire authenticated domain; the public Worker only recognizes public object paths:
 
 | Subdomain | Tencent CDN Auth | R2 Prefix (`S3_PREFIX=bubai`) | Examples |
 | --- | --- | --- | --- |
 | **`files.marktion.cn`** | **Type D (all files)** | `bubai/organization/`, `bubai/user/` (`SIGNED_PREFIXES`) | `bubai/organization/{orgId}/uploads/channel/{channelId}/{yyyy}/{mm}/{storedName}`<br>`bubai/organization/{orgId}/uploads/misc/{yyyy}/{mm}/{storedName}`<br>`bubai/user/{userId}/uploads/avatar/{storedName}` |
 | **`cdn.marktion.cn`** | **None (public)** | `bubai/public/` (`PUBLIC_PREFIXES`) | `bubai/public/web/...`, `bubai/public/releases/...`, `bubai/public/assets/...` |
 
-Any path outside `PUBLIC_PREFIXES` and `SIGNED_PREFIXES` (or containing `..`) is rejected with `403`. Grouping org uploads under `bubai/organization/{orgId}/` makes per-org storage accounting and deletion a single prefix operation.
+| Deployment | Config | Origin hostname | Allowed paths |
+| --- | --- | --- | --- |
+| `bubai-cf-cdn-worker` | `wrangler.toml` | `r2-cdn.microvoid.io` | Public prefixes, or signed prefixes after authentication |
+| `bubai-cf-public-worker` | `wrangler.public.toml` | `r2-public.microvoid.io` | **Only `bubai/public/`** (`SIGNED_PREFIXES=""`) |
+
+Any path outside a deployment's allowed prefixes (or containing `..`) is rejected with `403` before accessing cache or R2. The public deployment has **no signing or origin secrets** and rejects private paths even if a valid signed URL is copied to the public hostname. Never point the unsigned Tencent CDN at the authenticated origin: a valid signature could otherwise populate its public cache with a private attachment.
+
+Grouping org uploads under `bubai/organization/{orgId}/` makes per-org storage accounting and deletion a single prefix operation.
 
 ## Architecture
 
@@ -35,10 +42,10 @@ Any path outside `PUBLIC_PREFIXES` and `SIGNED_PREFIXES` (or containing `..`) is
    ```
    using Tencent Cloud CDN **Type D (hex)** signing: `sign = md5(CDN_SIGN_KEY + pathname + t)`.
 2. **Public static assets (`cdn.marktion.cn`)**: Requested directly from `https://cdn.marktion.cn/bubai/public/...` without signature (e.g. Web build assets).
-3. **Overseas (Cloudflare)**: `files.marktion.cn` and `cdn.marktion.cn` (via Cloudflare for SaaS) route to this Worker, which serves `bubai/public/*` directly and verifies `sign` + `t` for `bubai/organization/*` and `bubai/user/*`, then reads from Edge Cache / private `R2_BUCKET` binding.
+3. **Overseas (Cloudflare)**: `files.marktion.cn` routes to `bubai-cf-cdn-worker` and verifies `sign` + `t` for private uploads. `cdn.marktion.cn` routes to `bubai-cf-public-worker`, which only serves `bubai/public/*`. Both use Edge Cache / a private `R2_BUCKET` binding.
 4. **Mainland China (Tencent Cloud CDN)**:
    - `files.marktion.cn`: enforces Type D `sign` + `t` on **all files**, caches by clean path (Type D automatically strips `sign`/`t`), and pulls origin from `r2-cdn.microvoid.io` with custom origin header `X-Origin-Secret`.
-   - `cdn.marktion.cn`: no hotlink protection, pulls origin from `r2-cdn.microvoid.io` for `bubai/public/*`.
+   - `cdn.marktion.cn`: no hotlink protection, pulls origin from **`r2-public.microvoid.io`**, whose public Worker rejects every path outside `bubai/public/*`.
 
 ---
 
@@ -57,11 +64,16 @@ pnpm test
 npx wrangler secret put CDN_SIGN_KEY
 npx wrangler secret put ORIGIN_SECRET
 pnpm run deploy
+
+# Separate public-only deployment; do not copy secrets to this Worker.
+pnpm run deploy:public
 ```
 
 ### CI / Tag Deployment (GitHub Actions)
 
 Workflow: [`.github/workflows/deploy-cf-cdn-worker.yml`](../../.github/workflows/deploy-cf-cdn-worker.yml)
+
+The workflow deploys both configurations. Optional secret synchronization targets only the authenticated Worker.
 
 1. Configure GitHub Repository Secrets:
    - `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit)
@@ -80,14 +92,16 @@ Workflow: [`.github/workflows/deploy-cf-cdn-worker.yml`](../../.github/workflows
 
 ### 1. Cloudflare
 - **R2 (`cyber-express`)**: Do **not** connect a public Custom Domain or enable `r2.dev`. Keep the bucket completely private.
-- **DNS (`microvoid.io`)**: Proxied `AAAA` record `r2-cdn` → `100::` (originless placeholder for Worker-as-origin).
+- **Authenticated origin**: `r2-cdn.microvoid.io` is already a Worker Custom Domain on `bubai-cf-cdn-worker`; its managed DNS and SaaS Fallback Origin have been verified active. Keep this binding.
+- **Public origin DNS (`microvoid.io`)**: Proxied `AAAA` record `r2-public` → `100::` (originless placeholder for Worker-as-origin).
 - **Workers Routes (`microvoid.io` → Workers Routes)**:
-  - `r2-cdn.microvoid.io/*` → `bubai-cf-cdn-worker`
   - `files.marktion.cn/*` → `bubai-cf-cdn-worker`
-  - `cdn.marktion.cn/*` → `bubai-cf-cdn-worker` (when enabling public static assets)
+  - `r2-public.microvoid.io/*` → `bubai-cf-public-worker`
+  - `cdn.marktion.cn/*` → `bubai-cf-public-worker`
+- **Alternative for a new authenticated origin**: A proxied `AAAA r2-cdn → 100::` plus route `r2-cdn.microvoid.io/*` → `bubai-cf-cdn-worker` can replace a Custom Domain. Do not add or replace this over the existing managed binding.
 - **Cloudflare for SaaS (`microvoid.io` → SSL/TLS → Custom Hostnames)**:
   - Fallback Origin: `r2-cdn.microvoid.io`
-  - Custom Hostname: `files.marktion.cn` (TXT validation), and later `cdn.marktion.cn` (TXT validation)
+  - Custom Hostnames: `files.marktion.cn` and `cdn.marktion.cn` (TXT validation); the explicit hostname routes above select the correct Worker.
 
 ### 2. Tencent Cloud CDN (Mainland China only)
 - **`files.marktion.cn`** (authenticated uploads):
@@ -103,8 +117,11 @@ Workflow: [`.github/workflows/deploy-cf-cdn-worker.yml`](../../.github/workflows
   - **Cache Key**: Ignore query parameters (`sign`, `t`) so edge cache hits per canonical path.
   - **CORS Response Header**: Ensure `Access-Control-Allow-Origin: *` and `Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges, ETag`.
 - **`cdn.marktion.cn`** (public static assets, e.g. Web build under `bubai/public/`):
-  - **Origin**: HTTPS `r2-cdn.microvoid.io` (Origin Host / SNI: `r2-cdn.microvoid.io`).
+  - **Origin**: HTTPS **`r2-public.microvoid.io`** (Origin Host / SNI: `r2-public.microvoid.io`).
+  - **Origin Pull Secret**: None. Do not set `X-Origin-Secret`.
   - **Timestamp Hotlink Protection**: **Off** (unsigned public access).
+  - **CORS Response Header**: Same as the authenticated domain.
+  - **Acceptance**: Private paths must return `403` even with valid `sign`/`t` or `X-Origin-Secret`, before and after a cache hit. Public paths remain unsigned.
 
 ### 3. BubAI `.env`
 ```env

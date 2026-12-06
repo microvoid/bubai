@@ -23,6 +23,8 @@
 
 ## 2. 总体架构与请求链路
 
+下面是私有附件链路。公开静态资源单独通过 `cdn.marktion.cn` → `r2-public.microvoid.io` → `bubai-cf-public-worker`，公开 Worker 只接受 `bubai/public/`，不配置签名或回源密钥。
+
 ```mermaid
 flowchart LR
     Client["Client (Web / Desktop / Mobile / Bot)"]
@@ -117,7 +119,12 @@ alignedUnixSec = floor(nowSec / bucketSec) * bucketSec
    * 同一私有 R2 桶（统一前缀 `S3_PREFIX=bubai`）通过两个子域名隔离鉴权边界（数据库持久化的 `/api/uploads/<objectKey>` 与 S3 Object Key 一一对应）：
      - **`files.marktion.cn`**（强鉴权域，腾讯云标准 CDN 全站开启 Type D 防盗链）：对应 `bubai/organization/`、`bubai/user/`（`SIGNED_PREFIXES`），即 `bubai/organization/{orgId}/uploads/channel/{channelId}/{yyyy}/{mm}/{storedName}`、`bubai/organization/{orgId}/uploads/misc/{yyyy}/{mm}/{storedName}`、`bubai/user/{userId}/uploads/avatar/{storedName}`，方便按 `bubai/organization/{orgId}/` 一键统计容量或清理整租户数据。
      - **`cdn.marktion.cn`**（免鉴权域，腾讯云标准 CDN 不开防盗链）：对应 `bubai/public/`（`PUBLIC_PREFIXES`），用于 Web 静态资源（`bubai/public/web/...`）、公开素材/安装包等，优先透传 R2 对象自身的 `Cache-Control`。
-   * Worker 拒绝任何不在 `PUBLIC_PREFIXES` 与 `SIGNED_PREFIXES` 下的路径以及包含 `..` 的路径，即使持有 `ORIGIN_SECRET` 也无法越权读取桶内其他前缀。
+   * 使用同一份 Worker 源码的两套部署：`wrangler.toml` 部署 `bubai-cf-cdn-worker`，承接 Custom Domain `r2-cdn.microvoid.io` 与路由 `files.marktion.cn/*`；`wrangler.public.toml` 部署 `bubai-cf-public-worker`，承接 `r2-public.microvoid.io/*` 与 `cdn.marktion.cn/*`。
+   * 公开 Worker 设置 `PUBLIC_PREFIXES=bubai/public/`、`SIGNED_PREFIXES=""`，不设置 `CDN_SIGN_KEY` 或 `ORIGIN_SECRET`。即使请求携带有效签名或回源密钥，私有路径仍在读取缓存或 R2 前返回 `403`。
+   * 腾讯公开 CDN 的源站、回源 HOST 和 SNI 均使用 `r2-public.microvoid.io`，不能与私有 CDN 共用 `r2-cdn.microvoid.io`：否则有效签名可能把附件写入无需验签的公开边缘缓存，后续访问绕过源站鉴权。
+   * `r2-cdn.microvoid.io` 当前已绑定私有 Worker Custom Domain，其托管 DNS 和 SaaS Fallback Origin 已在控制台验证有效，保留此配置。公开回源 `r2-public.microvoid.io` 配橙云 `AAAA → 100::` 与对应 Worker Route。Cloudflare for SaaS 使用 `r2-cdn.microvoid.io` 作为 Fallback Origin，由精确的 `files.marktion.cn/*` 与 `cdn.marktion.cn/*` 路由选择不同 Worker。
+   * 新建私有回源时，也可选橙云 `AAAA r2-cdn → 100::` 加 `r2-cdn.microvoid.io/*` 路由作为替代方案；不要覆盖当前已生效的 Worker Custom Domain 托管记录。
+   * 每套 Worker 都拒绝允许前缀之外及包含 `..` 的路径，即使持有 `ORIGIN_SECRET` 也无法越权读取桶内其他前缀。
 6. **对象不可变缓存**：
    * 上传文件名包含随机 UUID，对象内容不可变，CDN 边缘可安全设置 `Cache-Control: public, max-age=31536000, immutable` 和 `X-Content-Type-Options: nosniff`。
 
@@ -142,13 +149,15 @@ signed-r2-cdn/
 
 抽离时的解耦边界：
 * **应用后端**仅依赖 `signer` 包提供的 `signUrl({ baseUrl, objectKey, signKey, ttlSec })`，不感知底层是腾讯云还是 Cloudflare。
-* **Cloudflare Worker**仅依赖 `R2_BUCKET` 绑定与 5 个环境变量（`CDN_SIGN_KEY`、`ORIGIN_SECRET`、`CDN_SIGN_TTL_SEC`、`PUBLIC_PREFIXES`、`SIGNED_PREFIXES`），零外部 npm 依赖，可一键部署到任意 Cloudflare 账号。
+* **Cloudflare Worker**的私有附件部署依赖 `R2_BUCKET` 绑定与 5 个环境变量（`CDN_SIGN_KEY`、`ORIGIN_SECRET`、`CDN_SIGN_TTL_SEC`、`PUBLIC_PREFIXES`、`SIGNED_PREFIXES`），零外部 npm 依赖，可一键部署到任意 Cloudflare 账号。公开部署复用源码，只配置 R2 绑定和两个前缀变量，`SIGNED_PREFIXES` 必须显式为空。
 
 ---
 
 ## 7. 上线验收清单
 
-* [ ] **未签名直访拦截**：`curl -I https://<cdn-domain>/organization/...` 与 `https://<origin-domain>/organization/...` 均返回 `403`。
+* [ ] **未签名直访拦截**：`files.marktion.cn/bubai/organization/...` 与 `r2-cdn.microvoid.io/bubai/organization/...` 均返回 `403`。
+* [ ] **公开域隔离**：`cdn.marktion.cn` 与 `r2-public.microvoid.io` 对 `/bubai/organization/...`、`/bubai/user/...` 始终返回 `403`，包括带有效签名、带回源密钥及预置缓存的情形。
+* [ ] **公开资源直访**：`cdn.marktion.cn/bubai/public/...` 无需签名，存在的对象返回 `200`；仅 `404` 不代表文件内容分发验收通过。
 * [ ] **篡改 / 过期拦截**：修改签名任意字符或使用超过 `TTL` 的链接，境内/境外均返回 `403`。
 * [ ] **应用鉴权隔离**：未登录或无权用户请求 `/api/uploads/:id` 返回 `401`/`403`，不触发 `302`。
 * [ ] **加速与缓存命中**：合法用户请求 `/api/uploads/:id` 返回 `302`（`Cache-Control: private, no-store`），二次请求 CDN 命中边缘缓存（`X-Cache-Lookup: Cache Hit` / `CF-Cache-Status: HIT`）。
@@ -163,4 +172,5 @@ signed-r2-cdn/
 * S3 / R2 存储与签名入口：[apps/api/src/storage/s3-upload.storage.ts](../apps/api/src/storage/s3-upload.storage.ts)
 * 鉴权后 `302` 跳转：[apps/api/src/modules/uploads/services/uploads.service.ts](../apps/api/src/modules/uploads/services/uploads.service.ts)
 * Cloudflare Worker 边缘网关：[apps/cf-cdn-worker/src/worker.js](../apps/cf-cdn-worker/src/worker.js)
+* 私有部署配置：[wrangler.toml](../apps/cf-cdn-worker/wrangler.toml)；公开部署配置：[wrangler.public.toml](../apps/cf-cdn-worker/wrangler.public.toml)
 * 交叉验证测试：[apps/api/src/storage/storage.spec.ts](../apps/api/src/storage/storage.spec.ts)、[apps/cf-cdn-worker/test/worker.test.mjs](../apps/cf-cdn-worker/test/worker.test.mjs)

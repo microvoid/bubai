@@ -68,7 +68,7 @@ export async function desktopCommand(command: string | undefined, args: string[]
     if (!config.serverUrl || !config.token) throw new Error('Sign in before starting the desktop bridge');
     // An empty daemon still serves its socket, ready for the first GUI addition.
     await runDaemon({ stateDir: dirname(getConfigPath()), serverUrl: config.serverUrl, token: config.token, botmuxEndpoint: 'http://127.0.0.1:7891', includeDesktopBotmux: true },
-      'direct', 3, (config.localAgents ?? []).map(agent => agent.externalId));
+      'direct', 10, (config.localAgents ?? []).map(agent => agent.externalId));
     return undefined;
   }
   if (command === 'add') return withAgentAddLock(async () => {

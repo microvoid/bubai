@@ -13,7 +13,9 @@
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "openapi:export": "prisma generate && nest build && node dist/openapi/export-openapi.js"
+    "openapi:export": "prisma generate && nest build && node dist/openapi/export-openapi.js",
+    "worker:dev": "npx -y wrangler@4 dev",
+    "deploy:worker": "npx -y wrangler@4 deploy --keep-vars"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",

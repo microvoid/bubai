@@ -4,7 +4,6 @@ export type UploadScope = 'chat' | 'avatar';
 
 export interface BuildUploadObjectPathParams {
   scope: UploadScope;
-  publicAccess: boolean;
   storedName: string;
   organizationId?: string | null;
   channelId?: string | null;
@@ -14,6 +13,20 @@ export interface BuildUploadObjectPathParams {
 
 @Injectable()
 export class UploadPathService {
+  static encodeObjectKeyPath(objectKey: string): string {
+    return objectKey
+      .trim()
+      .replace(/^\/+|\/+$/g, '')
+      .split('/')
+      .filter(Boolean)
+      .map((segment) => encodeURIComponent(segment))
+      .join('/');
+  }
+
+  static toAppUploadUrl(objectKey: string): string {
+    return `/api/uploads/${UploadPathService.encodeObjectKeyPath(objectKey)}`;
+  }
+
   sanitizeSegment(value: string | null | undefined, fallback: string): string {
     const cleaned = (value ?? '')
       .trim()
@@ -24,31 +37,29 @@ export class UploadPathService {
   }
 
   /**
-   * Builds the canonical object path (relative to S3_PREFIX) for an uploaded file.
+   * Builds the canonical object path (relative to optional S3_PREFIX) for an uploaded file.
    *
    * Layout:
-   * - Public channel chat:  `public/project/{orgId}/chat/{channelId}/{yyyy}/{mm}/{storedName}`
-   * - Private/DM chat:      `private/project/{orgId}/chat/{channelId}/{yyyy}/{mm}/{storedName}`
-   * - Public user avatar:   `public/user/{userId}/avatar/{storedName}`
-   * - Unscoped fallback:    `private/misc/{yyyy}/{mm}/{storedName}`
+   * - Channel / DM chat: `organization/{orgId}/uploads/channel/{channelId}/{yyyy}/{mm}/{storedName}`
+   * - Org unscoped misc: `organization/{orgId}/uploads/misc/{yyyy}/{mm}/{storedName}`
+   * - User avatar:       `user/{userId}/uploads/avatar/{storedName}`
    */
   buildObjectPath(params: BuildUploadObjectPathParams): string {
-    const tier = params.publicAccess ? 'public' : 'private';
     if (params.scope === 'avatar') {
       const userSeg = this.sanitizeSegment(params.userId, 'anonymous');
-      return `${tier}/user/${userSeg}/avatar/${params.storedName}`;
+      return `user/${userSeg}/uploads/avatar/${params.storedName}`;
     }
 
+    const orgSeg = this.sanitizeSegment(params.organizationId, 'default');
     const date = params.now ?? new Date();
     const year = String(date.getUTCFullYear());
     const month = String(date.getUTCMonth() + 1).padStart(2, '0');
 
     if (params.channelId) {
-      const orgSeg = this.sanitizeSegment(params.organizationId, 'default');
       const channelSeg = this.sanitizeSegment(params.channelId, 'unknown');
-      return `${tier}/project/${orgSeg}/chat/${channelSeg}/${year}/${month}/${params.storedName}`;
+      return `organization/${orgSeg}/uploads/channel/${channelSeg}/${year}/${month}/${params.storedName}`;
     }
 
-    return `${tier}/misc/${year}/${month}/${params.storedName}`;
+    return `organization/${orgSeg}/uploads/misc/${year}/${month}/${params.storedName}`;
   }
 }

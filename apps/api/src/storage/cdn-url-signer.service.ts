@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { UploadPathService } from './upload-path.service.js';
 
 export const DEFAULT_CDN_SIGN_TTL_SEC = 1800;
 const MAX_TIME_BUCKET_SEC = 300;
@@ -33,9 +34,8 @@ export interface VerifyCdnSignatureParams {
 @Injectable()
 export class CdnUrlSignerService {
   encodeObjectKeyPath(objectKey: string): string {
-    const normalized = objectKey.trim().replace(/^\/+/, '');
-    if (!normalized) return '/';
-    return `/${normalized.split('/').map(encodeURIComponent).join('/')}`;
+    const encoded = UploadPathService.encodeObjectKeyPath(objectKey);
+    return encoded ? `/${encoded}` : '/';
   }
 
   signUrl(params: SignCdnUrlParams): string {

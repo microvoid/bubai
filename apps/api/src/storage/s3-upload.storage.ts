@@ -9,6 +9,7 @@ import {
 import type { S3Config } from '../config/app-config.service.js';
 import { CdnUrlSignerService } from './cdn-url-signer.service.js';
 import { RangeParserService } from './range-parser.service.js';
+import { UploadPathService } from './upload-path.service.js';
 import type {
   StoragePutOptions,
   StoragePutResult,
@@ -47,14 +48,10 @@ export class S3UploadStorage implements UploadStorage {
     storedName: string,
     bytes: Uint8Array | Buffer,
     mimeType: string,
-    options?: boolean | StoragePutOptions,
+    options?: StoragePutOptions,
   ): Promise<StoragePutResult> {
-    const publicAccess = typeof options === 'boolean' ? options : Boolean(options?.publicAccess);
-    const customPath =
-      typeof options === 'object' && options?.objectPath
-        ? options.objectPath.replace(/^\/+|\/+$/g, '')
-        : '';
-    const relativePath = customPath || (publicAccess ? storedName : `private/${storedName}`);
+    const customPath = options?.objectPath?.replace(/^\/+|\/+$/g, '') || '';
+    const relativePath = customPath || storedName;
     const key = this.keyFor(relativePath);
     await this.client.send(
       new PutObjectCommand({
@@ -65,9 +62,9 @@ export class S3UploadStorage implements UploadStorage {
         CacheControl: 'public, max-age=31536000, immutable',
       }),
     );
-    // Always persist the authenticated app route so messages never embed static CDN links.
+    // Always persist the authenticated app route mirroring the canonical S3 object key.
     // Authorized reads redirect (302) to short-lived signed CDN URLs when CDN signing is configured.
-    const url = `/api/uploads/${encodeURIComponent(storedName)}`;
+    const url = UploadPathService.toAppUploadUrl(key);
     return { url, objectKey: key };
   }
 
@@ -128,9 +125,8 @@ export class S3UploadStorage implements UploadStorage {
     const candidates: string[] = [];
     const normalizedKey = objectKey?.trim().replace(/^\/+/, '');
     if (normalizedKey) candidates.push(normalizedKey);
-    for (const legacy of [this.keyFor(`private/${storedName}`), this.keyFor(storedName)]) {
-      if (!candidates.includes(legacy)) candidates.push(legacy);
-    }
+    const fallbackKey = this.keyFor(storedName);
+    if (!candidates.includes(fallbackKey)) candidates.push(fallbackKey);
 
     for (const key of candidates) {
       try {

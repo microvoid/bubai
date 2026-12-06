@@ -156,14 +156,14 @@ describe('RangeParserService & LocalUploadStorage', () => {
           publicUrl: 'https://cdn.example.test',
           cdnSignKey: 'test-cdn-secret-key',
           cdnSignTtlSec: 1800,
-          prefix: 'uploads',
+          prefix: '',
         },
         rangeParser,
       );
 
-      const putRes = await storage.put('clip.mp4', Buffer.from('0123456789abcdef'), 'video/mp4', false);
+      const putRes = await storage.put('clip.mp4', Buffer.from('0123456789abcdef'), 'video/mp4');
       expect(putRes.url).toBe('/api/uploads/clip.mp4');
-      expect(putRes.objectKey).toBe('uploads/private/clip.mp4');
+      expect(putRes.objectKey).toBe('clip.mp4');
       expect(lastPutHeaders['x-amz-checksum-crc32']).toBeUndefined();
       expect(lastPutHeaders['cache-control']).toBe('public, max-age=31536000, immutable');
 
@@ -181,51 +181,47 @@ describe('RangeParserService & LocalUploadStorage', () => {
 
       expect(await storage.get('missing.mp4')).toBeNull();
 
-      // Structured public path -> still persists /api/uploads/* (never embeds static CDN URL)
-      const publicPath = uploadPath.buildObjectPath({
+      // Structured channel upload path -> persisted /api/uploads/<objectKey> mirrors S3 key 1:1
+      const channelPath = uploadPath.buildObjectPath({
         scope: 'chat',
-        publicAccess: true,
         storedName: 'id1-photo.png',
         organizationId: 'org-1',
         channelId: 'ch-1',
         now: new Date('2026-12-06T00:00:00Z'),
       });
-      const publicPut = await storage.put('id1-photo.png', Buffer.from('pngbytes'), 'image/png', {
-        publicAccess: true,
-        objectPath: publicPath,
+      const channelPut = await storage.put('id1-photo.png', Buffer.from('pngbytes'), 'image/png', {
+        objectPath: channelPath,
       });
-      expect(publicPut.objectKey).toBe('uploads/public/project/org-1/chat/ch-1/2026/12/id1-photo.png');
-      expect(publicPut.url).toBe('/api/uploads/id1-photo.png');
+      expect(channelPut.objectKey).toBe('organization/org-1/uploads/channel/ch-1/2026/12/id1-photo.png');
+      expect(channelPut.url).toBe('/api/uploads/organization/org-1/uploads/channel/ch-1/2026/12/id1-photo.png');
       expect(lastPutHeaders['cache-control']).toBe('public, max-age=31536000, immutable');
 
-      const signedPublicUrl = storage.getSignedReadUrl(publicPut.objectKey, Date.UTC(2026, 11, 6, 0, 1, 0));
-      expect(signedPublicUrl).toMatch(
-        /^https:\/\/cdn\.example\.test\/uploads\/public\/project\/org-1\/chat\/ch-1\/2026\/12\/id1-photo\.png\?sign=[0-9a-f]{32}&t=[0-9a-f]+$/,
+      const signedChannelUrl = storage.getSignedReadUrl(channelPut.objectKey, Date.UTC(2026, 11, 6, 0, 1, 0));
+      expect(signedChannelUrl).toMatch(
+        /^https:\/\/cdn\.example\.test\/organization\/org-1\/uploads\/channel\/ch-1\/2026\/12\/id1-photo\.png\?sign=[0-9a-f]{32}&t=[0-9a-f]+$/,
       );
 
-      const byKey = await storage.get('id1-photo.png', undefined, publicPut.objectKey);
+      const byKey = await storage.get('id1-photo.png', undefined, channelPut.objectKey);
       expect(byKey?.status).toBe(200);
       expect(await streamToText(byKey!.stream!)).toBe('pngbytes');
 
-      // Structured private path -> stays on /api/uploads proxy and also supports signed CDN redirect
-      const privatePath = uploadPath.buildObjectPath({
+      // DM / private channel uses the exact same organization/{orgId}/uploads/channel path
+      const dmPath = uploadPath.buildObjectPath({
         scope: 'chat',
-        publicAccess: false,
         storedName: 'id2-secret.txt',
         organizationId: 'org-1',
         channelId: 'dm-1',
         now: new Date('2026-12-06T00:00:00Z'),
       });
-      const privatePut = await storage.put('id2-secret.txt', Buffer.from('secret'), 'text/plain', {
-        publicAccess: false,
-        objectPath: privatePath,
+      const dmPut = await storage.put('id2-secret.txt', Buffer.from('secret'), 'text/plain', {
+        objectPath: dmPath,
       });
-      expect(privatePut.objectKey).toBe('uploads/private/project/org-1/chat/dm-1/2026/12/id2-secret.txt');
-      expect(privatePut.url).toBe('/api/uploads/id2-secret.txt');
+      expect(dmPut.objectKey).toBe('organization/org-1/uploads/channel/dm-1/2026/12/id2-secret.txt');
+      expect(dmPut.url).toBe('/api/uploads/organization/org-1/uploads/channel/dm-1/2026/12/id2-secret.txt');
       expect(lastPutHeaders['cache-control']).toBe('public, max-age=31536000, immutable');
 
-      const signedPrivateUrl = storage.getSignedReadUrl(privatePut.objectKey, Date.UTC(2026, 11, 6, 0, 1, 0));
-      expect(signedPrivateUrl).toContain('/uploads/private/project/org-1/chat/dm-1/2026/12/id2-secret.txt?sign=');
+      const signedDmUrl = storage.getSignedReadUrl(dmPut.objectKey, Date.UTC(2026, 11, 6, 0, 1, 0));
+      expect(signedDmUrl).toContain('/organization/org-1/uploads/channel/dm-1/2026/12/id2-secret.txt?sign=');
 
       // Without cdnSignKey, getSignedReadUrl safely returns null (falls back to authenticated proxy)
       const unsignedStorage = new S3UploadStorage(
@@ -236,62 +232,59 @@ describe('RangeParserService & LocalUploadStorage', () => {
           endpoint: `http://127.0.0.1:${port}`,
           region: 'auto',
           publicUrl: 'https://cdn.example.test',
-          prefix: 'uploads',
+          prefix: '',
         },
         rangeParser,
       );
-      expect(unsignedStorage.getSignedReadUrl(privatePut.objectKey)).toBeNull();
+      expect(unsignedStorage.getSignedReadUrl(dmPut.objectKey)).toBeNull();
 
-      const privateRead = await storage.get('id2-secret.txt', undefined, privatePut.objectKey);
-      expect(privateRead?.status).toBe(200);
-      expect(await streamToText(privateRead!.stream!)).toBe('secret');
+      const dmRead = await storage.get('id2-secret.txt', undefined, dmPut.objectKey);
+      expect(dmRead?.status).toBe(200);
+      expect(await streamToText(dmRead!.stream!)).toBe('secret');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 
-  it('builds canonical upload object paths for chat, avatar, and misc scopes', () => {
+  it('builds canonical upload object paths for organization channel, misc, and user avatar scopes', () => {
     const fixedDate = new Date('2026-12-06T03:00:00Z');
     expect(
       uploadPath.buildObjectPath({
         scope: 'chat',
-        publicAccess: true,
         storedName: 'u1-a.png',
         organizationId: 'org_abc',
         channelId: 'chan-1',
         now: fixedDate,
       }),
-    ).toBe('public/project/org_abc/chat/chan-1/2026/12/u1-a.png');
+    ).toBe('organization/org_abc/uploads/channel/chan-1/2026/12/u1-a.png');
 
     expect(
       uploadPath.buildObjectPath({
         scope: 'chat',
-        publicAccess: false,
         storedName: 'u2-b.pdf',
         organizationId: null,
-        channelId: 'chan-2',
+        channelId: 'dm-2',
         now: fixedDate,
       }),
-    ).toBe('private/project/default/chat/chan-2/2026/12/u2-b.pdf');
+    ).toBe('organization/default/uploads/channel/dm-2/2026/12/u2-b.pdf');
 
     expect(
       uploadPath.buildObjectPath({
         scope: 'avatar',
-        publicAccess: true,
         storedName: 'u3-avatar.webp',
         userId: 'user/123',
         now: fixedDate,
       }),
-    ).toBe('public/user/user_123/avatar/u3-avatar.webp');
+    ).toBe('user/user_123/uploads/avatar/u3-avatar.webp');
 
     expect(
       uploadPath.buildObjectPath({
         scope: 'chat',
-        publicAccess: false,
         storedName: 'u4-misc.bin',
+        organizationId: 'org_abc',
         now: fixedDate,
       }),
-    ).toBe('private/misc/2026/12/u4-misc.bin');
+    ).toBe('organization/org_abc/uploads/misc/2026/12/u4-misc.bin');
   });
 
   it('probes intrinsic dimensions for PNG, GIF, JPEG, WebP, SVG, and MP4 (including duration)', () => {
@@ -373,7 +366,7 @@ describe('RangeParserService & LocalUploadStorage', () => {
     const signKey = 'super-secret-cdn-key';
     const originSecret = 'super-secret-origin-key';
     const nowMs = Date.now();
-    const objectKey = 'uploads/private/project/org-1/chat/dm-1/2026/12/id-中文 photo.png';
+    const objectKey = 'organization/org-1/uploads/channel/dm-1/2026/12/id-中文 photo.png';
 
     const signedA = signer.signUrl({
       baseUrl: 'https://cdn.marktion.cn/',
@@ -417,7 +410,7 @@ describe('RangeParserService & LocalUploadStorage', () => {
     // Reject tampered path
     expect(
       signer.verifySignature({
-        pathname: '/uploads/private/other.png',
+        pathname: '/organization/org-1/uploads/channel/other.png',
         sign: parsed.searchParams.get('sign'),
         t: parsed.searchParams.get('t'),
         signKey,
@@ -446,7 +439,8 @@ describe('RangeParserService & LocalUploadStorage', () => {
       CDN_SIGN_KEY: signKey,
       ORIGIN_SECRET: originSecret,
       CDN_SIGN_TTL_SEC: '1800',
-      ALLOWED_PREFIX: 'uploads/',
+      PUBLIC_PREFIXES: 'public/',
+      SIGNED_PREFIXES: 'organization/,user/',
       R2_BUCKET: {
         async get(key: string, opts?: { range?: Headers }) {
           if (key !== objectKey) return null;

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { ChatPrismaClient } from '@buzz-botmux/db';
 import { PRISMA_CLIENT, UPLOAD_STORAGE } from '../../../common/constants/injection-tokens.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
+import { UploadPathService } from '../../../storage/upload-path.service.js';
 import type { UploadStorage } from '../../../storage/upload-storage.interface.js';
 
 @Injectable()
@@ -17,6 +18,7 @@ export class UploadAccessPolicy {
     viewerId: string,
     ownerId: string,
     filename: string,
+    objectKey?: string | null,
   ): Promise<boolean> {
     const peers = await this.prisma.member.findMany({
       where: {
@@ -29,9 +31,14 @@ export class UploadAccessPolicy {
     });
     if (!peers.some((p) => p.user.id === viewerId)) return false;
     const profileImage = peers.find((p) => p.user.id === ownerId)?.user.image;
-    const assetPath = `/api/uploads/${encodeURIComponent(filename)}`;
+    const candidates = [
+      ...(objectKey ? [UploadPathService.toAppUploadUrl(objectKey)] : []),
+      `/api/uploads/${encodeURIComponent(filename)}`,
+    ];
     const publicBase = this.config.betterAuthBaseUrl;
-    return profileImage === assetPath || profileImage === `${publicBase}${assetPath}`;
+    return candidates.some(
+      (assetPath) => profileImage === assetPath || profileImage === `${publicBase}${assetPath}`,
+    );
   }
 
   async hasRasterSignature(

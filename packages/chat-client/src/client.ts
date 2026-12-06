@@ -510,11 +510,29 @@ export class BubaiClient {
 
   async downloadTurnAttachment(turnId: string, sourceId: string, attachment: MessageAttachment, signal: AbortSignal) {
     const stored = attachment.id + '-' + attachment.name.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_').slice(0, 120);
-    const response = await this.fetchImpl(this.baseUrl + '/api/uploads/' + encodeURIComponent(stored), {
+    const relativeUrl = attachment.url?.startsWith('/api/uploads/')
+      ? attachment.url
+      : '/api/uploads/' + encodeURIComponent(stored);
+    const initial = await this.fetchImpl(this.baseUrl + relativeUrl, {
       headers: { 'X-Bubai-Turn': turnId, 'X-Bubai-Source': sourceId,
         ...(this.token ? { Authorization: 'Bearer ' + this.token } : {}) },
-      signal, redirect: 'error',
+      signal, redirect: 'manual',
     });
+    let response = initial;
+    if (initial.status >= 300 && initial.status < 400) {
+      const location = initial.headers.get('location');
+      if (!location) {
+        throw Object.assign(new Error('Attachment download redirect missing Location'), {
+          status: initial.status,
+        });
+      }
+      const target = new URL(location, this.baseUrl);
+      if (target.protocol !== 'https:' && target.protocol !== 'http:') {
+        throw new Error('Attachment download redirect uses unsupported protocol');
+      }
+      // Follow signed CDN redirect without leaking BubAI auth or turn headers.
+      response = await this.fetchImpl(target.toString(), { signal, redirect: 'error' });
+    }
     if (!response.ok || !response.body) {
       throw Object.assign(new Error('Attachment download failed: HTTP ' + response.status), {
         status: response.status,

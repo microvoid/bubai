@@ -70,7 +70,7 @@ export class UploadsController {
     });
   }
 
-  @Get(':filename')
+  @Get('*path')
   @ApiOperation({
     operationId: 'uploads_get',
     summary: 'Download an uploaded file (streams with HTTP Range, or 302 redirects to a short-lived signed CDN URL)',
@@ -78,7 +78,7 @@ export class UploadsController {
   @ApiOkResponse({ description: 'Binary file stream (200 or 206 Partial Content)' })
   @ApiFoundResponse({ description: '302 Redirect to a short-lived signed CDN URL when CDN signing is configured' })
   async download(
-    @Param('filename') rawFilename: string,
+    @Param('path') rawPath: string | string[],
     @CurrentUser({ allowFallback: false }) authUserId: string | null,
     @CurrentUser() viewerUserId: string,
     @CurrentOrg() authOrgId: string | null,
@@ -86,6 +86,7 @@ export class UploadsController {
     @Headers('range') rangeHeader: string | undefined,
     @Res() res: Response,
   ) {
+    const rawFilename = Array.isArray(rawPath) ? rawPath.join('/') : rawPath;
     const result = await this.service.readFile({
       rawFilename,
       authUserId,

@@ -90,7 +90,10 @@ export class AppConfigService {
   get email(): EmailConfig {
     return {
       accountId: this.env.CLOUDFLARE_ACCOUNT_ID?.trim() || '',
-      apiToken: this.env.CLOUDFLARE_EMAIL_API_TOKEN?.trim() || '',
+      apiToken:
+        this.env.CLOUDFLARE_EMAIL_API_TOKEN !== undefined
+          ? this.env.CLOUDFLARE_EMAIL_API_TOKEN.trim()
+          : this.env.CLOUDFLARE_API_TOKEN?.trim() || '',
       from: this.env.EMAIL_FROM?.trim() || '',
     };
   }
@@ -209,7 +212,7 @@ export class AppConfigService {
       publicUrl: this.env.S3_PUBLIC_URL?.trim().replace(/\/+$/, '') || '',
       cdnSignKey: this.env.S3_CDN_SIGN_KEY?.trim() || undefined,
       cdnSignTtlSec: this.env.S3_CDN_SIGN_TTL_SEC ?? 1800,
-      prefix: (this.env.S3_PREFIX ?? 'uploads').trim().replace(/^\/+|\/+$/g, ''),
+      prefix: (this.env.S3_PREFIX ?? '').trim().replace(/^\/+|\/+$/g, ''),
     };
   }
 

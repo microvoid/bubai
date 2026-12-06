@@ -5,6 +5,7 @@ import { Injectable } from '@nestjs/common';
 import mime from 'mime-types';
 import { AppConfigService } from '../config/app-config.service.js';
 import { RangeParserService } from './range-parser.service.js';
+import { UploadPathService } from './upload-path.service.js';
 import type {
   StoragePutOptions,
   StoragePutResult,
@@ -31,13 +32,14 @@ export class LocalUploadStorage implements UploadStorage {
     storedName: string,
     bytes: Uint8Array | Buffer,
     _mimeType?: string,
-    _options?: boolean | StoragePutOptions,
+    options?: StoragePutOptions,
   ): Promise<StoragePutResult> {
     const fullPath = path.join(this.uploadsDir, storedName);
     await fsp.writeFile(fullPath, bytes);
+    const objectKey = options?.objectPath?.replace(/^\/+|\/+$/g, '') || storedName;
     return {
-      url: `/api/uploads/${encodeURIComponent(storedName)}`,
-      objectKey: storedName,
+      url: UploadPathService.toAppUploadUrl(objectKey),
+      objectKey,
     };
   }
 

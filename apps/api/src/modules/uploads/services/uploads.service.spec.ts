@@ -57,11 +57,11 @@ function createService(overrides: {
 
 describe('UploadsService signed CDN redirect', () => {
   it('returns 302 to signed CDN URL after authorization succeeds', async () => {
-    const signedUrl = 'https://cdn.marktion.cn/uploads/private/dm-1/file.png?sign=abc&t=6933a100';
+    const signedUrl = 'https://cdn.marktion.cn/organization/org-1/uploads/channel/dm-1/2026/12/file.png?sign=abc&t=6933a100';
     const { service, storage } = createService({
       meta: {
         storedName: 'file.png',
-        objectKey: 'uploads/private/dm-1/file.png',
+        objectKey: 'organization/org-1/uploads/channel/dm-1/2026/12/file.png',
         privateChannelId: 'ch-dm-1',
         organizationId: 'org-1',
       },
@@ -89,7 +89,7 @@ describe('UploadsService signed CDN redirect', () => {
     const { service, storage } = createService({
       meta: {
         storedName: 'secret.png',
-        objectKey: 'uploads/private/dm-1/secret.png',
+        objectKey: 'organization/org-1/uploads/channel/dm-1/2026/12/secret.png',
         privateChannelId: 'ch-dm-1',
         organizationId: 'org-1',
       },
@@ -116,7 +116,7 @@ describe('UploadsService signed CDN redirect', () => {
     const { service, storage } = createService({
       meta: {
         storedName: 'file.png',
-        objectKey: 'uploads/public/file.png',
+        objectKey: 'organization/org-1/uploads/channel/ch-1/2026/12/file.png',
         organizationId: 'org-1',
       },
       signedUrl: null,

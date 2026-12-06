@@ -12,19 +12,31 @@ This Worker is **optional** and **not required** for self-hosted BubAI deploymen
 | **2. Self-hosted + S3 / MinIO / R2 (no CDN)** | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Authenticated streaming directly from S3/R2 (supports HTTP `Range` 206). |
 | **3. Production + Signed CDN (this Worker)** | Above + `S3_PUBLIC_URL` + `S3_CDN_SIGN_KEY` | Authenticated `302` redirect to a short-lived Type D signed CDN URL. |
 
-Because BubAI always persists `/api/uploads/<storedName>` in messages (never static public CDN links), you can enable, switch, or disable CDN at any time without migrating historical messages.
+Because BubAI always persists `/api/uploads/<objectKey>` in messages (never static public CDN links), you can enable, switch, or disable CDN at any time without migrating historical messages.
 
 ---
 
+## Bucket & CDN Path Zones
+
+The same private R2 bucket and CDN domain (`cdn.marktion.cn`) serve two top-level zones:
+
+| Zone Prefix | Auth Mode | Examples |
+| --- | --- | --- |
+| `public/` (`PUBLIC_PREFIXES`) | **Unsigned (public static assets)** | `public/web/...`, `public/releases/...`, `public/assets/...` |
+| `organization/`, `user/` (`SIGNED_PREFIXES`) | **Signed (Type D hex or `X-Origin-Secret`)** | `organization/{orgId}/uploads/channel/{channelId}/{yyyy}/{mm}/{storedName}`<br>`organization/{orgId}/uploads/misc/{yyyy}/{mm}/{storedName}`<br>`user/{userId}/uploads/avatar/{storedName}` |
+
+Any path outside `PUBLIC_PREFIXES` and `SIGNED_PREFIXES` (or containing `..`) is rejected with `403`. Grouping org uploads under `organization/{orgId}/` makes per-org storage accounting and deletion a single prefix operation.
+
 ## Architecture
 
-1. `GET /api/uploads/<storedName>` verifies workspace/channel permissions in BubAI, then returns `302 Found` to:
+1. **Authenticated uploads (`organization/*`, `user/*`)**: BubAI persists `/api/uploads/<objectKey>` (mirroring the R2 key 1:1). `GET /api/uploads/<objectKey>` verifies workspace/channel permissions, then returns `302 Found` to:
    ```
-   https://cdn.marktion.cn/<objectKey>?sign=<md5>&t=<hexUnixSec>
+   https://cdn.marktion.cn/organization/<orgId>/uploads/channel/<channelId>/<yyyy>/<mm>/<storedName>?sign=<md5>&t=<hexUnixSec>
    ```
    using Tencent Cloud CDN **Type D (hex)** signing: `sign = md5(CDN_SIGN_KEY + pathname + t)`.
-2. **Overseas (Cloudflare)**: `cdn.marktion.cn` (via Cloudflare for SaaS) routes to this Worker, which verifies `sign` + `t`, checks Cloudflare Edge Cache by clean path, and reads from the private `R2_BUCKET` binding.
-3. **Mainland China (Tencent Cloud CDN)**: Tencent CDN verifies Type D `sign` + `t` at the edge, caches by clean path (ignoring `sign`/`t`), and pulls origin from `r2-cdn.microvoid.io` with custom origin header `X-Origin-Secret`.
+2. **Public static assets (`public/*`)**: Requested directly from `https://cdn.marktion.cn/public/...` without signature (e.g. Web build assets).
+3. **Overseas (Cloudflare)**: `cdn.marktion.cn` (via Cloudflare for SaaS) routes to this Worker, which serves `public/*` directly and verifies `sign` + `t` for `organization/*` and `user/*`, then reads from Edge Cache / private `R2_BUCKET` binding.
+4. **Mainland China (Tencent Cloud CDN)**: Tencent CDN enforces Type D `sign` + `t` on `/organization/` and `/user/` (or excludes `/public/`), caches by clean path (ignoring `sign`/`t`), and pulls origin from `r2-cdn.microvoid.io` with custom origin header `X-Origin-Secret`.
 
 ---
 
@@ -76,6 +88,7 @@ Workflow: [`.github/workflows/deploy-cf-cdn-worker.yml`](../../.github/workflows
 - **Origin**: HTTPS `r2-cdn.microvoid.io` (Origin Host / SNI: `r2-cdn.microvoid.io`).
 - **Origin Pull Custom Header**: `X-Origin-Secret: <ORIGIN_SECRET>`.
 - **Timestamp Hotlink Protection (时间戳防盗链)**:
+  - Scope: **Directories `/organization/` and `/user/`** (or **Exclude `/public/`** so Web static assets remain unsigned)
   - Mode: **Type D**
   - Sign parameter: `sign`, Timestamp parameter: `t`
   - Timestamp format: **Hex (十六进制)**, issued-time mode

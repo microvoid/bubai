@@ -4,10 +4,13 @@ import worker, { md5Hex, verifyTypeDSignature } from '../src/worker.js';
 
 const SIGN_KEY = 'unit-test-sign-key';
 const ORIGIN_SECRET = 'unit-test-origin-secret';
-const KEY = 'uploads/private/project/org-1/chat/dm-1/2026/12/sample-文件.png';
+const SIGNED_KEY = 'organization/org-1/uploads/channel/dm-1/2026/12/sample-文件.png';
+const AVATAR_KEY = 'user/u-1/uploads/avatar/sample-avatar.webp';
+const PUBLIC_KEY = 'public/web/assets/app.abc123.js';
 const PAYLOAD = new Uint8Array(Buffer.from('0123456789abcdef'));
+const PUBLIC_PAYLOAD = new Uint8Array(Buffer.from('console.log("ok");'));
 
-function makeSignedUrl(key = KEY, nowSec = Math.floor(Date.now() / 1000), signKey = SIGN_KEY) {
+function makeSignedUrl(key = SIGNED_KEY, nowSec = Math.floor(Date.now() / 1000), signKey = SIGN_KEY) {
   const pathname = `/${key.split('/').map(encodeURIComponent).join('/')}`;
   const t = nowSec.toString(16);
   const sign = md5Hex(`${signKey}${pathname}${t}`);
@@ -19,10 +22,32 @@ function makeEnv() {
     CDN_SIGN_KEY: SIGN_KEY,
     ORIGIN_SECRET,
     CDN_SIGN_TTL_SEC: '1800',
-    ALLOWED_PREFIX: 'uploads/',
+    PUBLIC_PREFIXES: 'public/',
+    SIGNED_PREFIXES: 'organization/,user/',
     R2_BUCKET: {
       async get(key, opts) {
-        if (key !== KEY) return null;
+        if (key === PUBLIC_KEY) {
+          return {
+            body: PUBLIC_PAYLOAD,
+            size: PUBLIC_PAYLOAD.length,
+            httpEtag: '"etag-public"',
+            writeHttpMetadata(h) {
+              h.set('Content-Type', 'application/javascript');
+              h.set('Cache-Control', 'public, max-age=3600');
+            },
+          };
+        }
+        if (key === AVATAR_KEY) {
+          return {
+            body: PAYLOAD,
+            size: PAYLOAD.length,
+            httpEtag: '"etag-avatar"',
+            writeHttpMetadata(h) {
+              h.set('Content-Type', 'image/webp');
+            },
+          };
+        }
+        if (key !== SIGNED_KEY) return null;
         if (opts?.range?.get('Range') === 'bytes=4-7') {
           return {
             body: PAYLOAD.subarray(4, 8),
@@ -44,7 +69,16 @@ function makeEnv() {
         };
       },
       async head(key) {
-        if (key !== KEY) return null;
+        if (key === PUBLIC_KEY) {
+          return {
+            size: PUBLIC_PAYLOAD.length,
+            httpEtag: '"etag-public"',
+            writeHttpMetadata(h) {
+              h.set('Content-Type', 'application/javascript');
+            },
+          };
+        }
+        if (key !== SIGNED_KEY) return null;
         return {
           size: PAYLOAD.length,
           httpEtag: '"etag-abc"',
@@ -64,7 +98,7 @@ test('md5Hex matches RFC 1321 test vectors', () => {
 
 test('verifyTypeDSignature accepts valid signatures and rejects expired/tampered ones', () => {
   const nowSec = 1796500000;
-  const valid = new URL(makeSignedUrl(KEY, nowSec));
+  const valid = new URL(makeSignedUrl(SIGNED_KEY, nowSec));
   assert.equal(verifyTypeDSignature(valid, SIGN_KEY, 1800, nowSec + 100), true);
   assert.equal(verifyTypeDSignature(valid, SIGN_KEY, 1800, nowSec + 1801), false);
   assert.equal(verifyTypeDSignature(valid, 'wrong-key', 1800, nowSec + 100), false);
@@ -106,6 +140,13 @@ test('worker serves signed GET, HEAD, 206 Range, OPTIONS, and trusted origin pul
   );
   assert.equal(originRes.status, 200);
   assert.equal(await originRes.text(), '0123456789abcdef');
+
+  // user/{userId}/uploads/avatar/* also requires signature
+  const unsignedAvatar = `https://cdn.marktion.cn/${AVATAR_KEY}`;
+  assert.equal((await worker.fetch(new Request(unsignedAvatar), env)).status, 403);
+  const signedAvatarRes = await worker.fetch(new Request(makeSignedUrl(AVATAR_KEY)), env);
+  assert.equal(signedAvatarRes.status, 200);
+  assert.equal(signedAvatarRes.headers.get('Content-Type'), 'image/webp');
 });
 
 test('worker blocks disallowed prefixes and path traversal even with valid origin secret', async () => {
@@ -119,10 +160,31 @@ test('worker blocks disallowed prefixes and path traversal even with valid origi
   assert.equal(badPrefix.status, 403);
 
   const traversal = await worker.fetch(
-    new Request('https://r2-cdn.microvoid.io/uploads/..%2Fsecrets/db.sql', {
+    new Request('https://r2-cdn.microvoid.io/organization/..%2Fsecrets/db.sql', {
       headers: { 'X-Origin-Secret': ORIGIN_SECRET },
     }),
     env,
   );
   assert.equal(traversal.status, 403);
+});
+
+test('worker serves PUBLIC_PREFIXES without signature and preserves object Cache-Control', async () => {
+  const env = makeEnv();
+  const publicUrl = `https://cdn.marktion.cn/${PUBLIC_KEY}`;
+
+  const getRes = await worker.fetch(new Request(publicUrl), env);
+  assert.equal(getRes.status, 200);
+  assert.equal(getRes.headers.get('Content-Type'), 'application/javascript');
+  assert.equal(getRes.headers.get('Cache-Control'), 'public, max-age=3600');
+  assert.equal(await getRes.text(), 'console.log("ok");');
+
+  const headRes = await worker.fetch(new Request(publicUrl, { method: 'HEAD' }), env);
+  assert.equal(headRes.status, 200);
+  assert.equal(headRes.headers.get('Cache-Control'), 'public, max-age=31536000, immutable');
+
+  const publicTraversal = await worker.fetch(
+    new Request('https://cdn.marktion.cn/public/..%2Forganization/org-1/uploads/channel/dm-1/2026/12/sample.png'),
+    env,
+  );
+  assert.equal(publicTraversal.status, 403);
 });

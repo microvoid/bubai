@@ -7,11 +7,9 @@ export interface StorageReadResult {
 }
 
 export interface StoragePutOptions {
-  /** Whether the upload originates from a non-private channel or avatar (used for storage path grouping only; all reads still require app authorization). */
-  publicAccess?: boolean;
   /**
-   * Canonical object path relative to S3_PREFIX (without leading/trailing slashes),
-   * e.g. `public/project/{orgId}/chat/{channelId}/{yyyy}/{mm}/{storedName}`.
+   * Canonical object path relative to optional S3_PREFIX (without leading/trailing slashes),
+   * e.g. `organization/{orgId}/uploads/channel/{channelId}/{yyyy}/{mm}/{storedName}`.
    */
   objectPath?: string;
 }
@@ -28,7 +26,7 @@ export interface UploadStorage {
     storedName: string,
     bytes: Uint8Array | Buffer,
     mimeType: string,
-    options?: boolean | StoragePutOptions,
+    options?: StoragePutOptions,
   ): Promise<StoragePutResult>;
   get(
     storedName: string,

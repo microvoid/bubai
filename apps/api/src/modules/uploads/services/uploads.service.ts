@@ -93,16 +93,14 @@ export class UploadsService {
       ...(dims.durationMs ? { durationMs: dims.durationMs } : {}),
     };
 
-    const isPublicAvatar =
+    const isAvatar =
       params.scope === 'avatar' &&
       !channelId &&
       Boolean(params.authUserId) &&
       mimeType.startsWith('image/');
-    const resolvedScope: UploadScope = isPublicAvatar ? 'avatar' : 'chat';
-    const publicAccess = isPublicAvatar || Boolean(channelId && !privateChannelId);
+    const resolvedScope: UploadScope = isAvatar ? 'avatar' : 'chat';
     const objectPath = this.uploadPath.buildObjectPath({
       scope: resolvedScope,
-      publicAccess,
       storedName,
       organizationId: channelOrgId,
       channelId,
@@ -110,7 +108,6 @@ export class UploadsService {
     });
 
     const { url, objectKey } = await this.storage.put(storedName, file.buffer, mimeType, {
-      publicAccess,
       objectPath,
     });
 
@@ -192,6 +189,7 @@ export class UploadsService {
           params.authUserId,
           meta.uploadedByUserId,
           filename,
+          meta.objectKey,
         )) ||
         !(await this.uploadAccess.hasRasterSignature(filename, imageType, meta.objectKey))
       ) {

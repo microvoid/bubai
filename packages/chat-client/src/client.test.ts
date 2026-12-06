@@ -329,3 +329,46 @@ describe('BubaiClient bot gateway', () => {
     }
   });
 });
+
+describe('BubaiClient.downloadTurnAttachment', () => {
+  test('follows 302 signed CDN redirect without leaking auth or turn headers', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calls.push({ url, init });
+      if (calls.length === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: 'https://cdn.marktion.cn/organization/org-1/uploads/channel/ch-1/2026/12/att-1-doc.pdf?sign=abc&t=6933a100',
+          },
+        });
+      }
+      return new Response('pdf-bytes', { status: 200 });
+    }) as typeof fetch;
+
+    const client = new BubaiClient({ baseUrl: 'https://api.example.com', token: 'bot_secret', fetchImpl });
+    const stream = await client.downloadTurnAttachment(
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222',
+      {
+        id: 'att-1',
+        name: 'doc.pdf',
+        mimeType: 'application/pdf',
+        size: 9,
+        url: '/api/uploads/organization/org-1/uploads/channel/ch-1/2026/12/att-1-doc.pdf',
+      },
+      new AbortController().signal,
+    );
+
+    const text = await new Response(stream).text();
+    expect(text).toBe('pdf-bytes');
+    expect(calls).toHaveLength(2);
+    expect(calls[0].url).toBe('https://api.example.com/api/uploads/organization/org-1/uploads/channel/ch-1/2026/12/att-1-doc.pdf');
+    expect(calls[0].init?.redirect).toBe('manual');
+    expect((calls[0].init?.headers as Record<string, string>)['Authorization']).toBe('Bearer bot_secret');
+    expect(calls[1].url).toBe('https://cdn.marktion.cn/organization/org-1/uploads/channel/ch-1/2026/12/att-1-doc.pdf?sign=abc&t=6933a100');
+    expect(calls[1].init?.redirect).toBe('error');
+    expect(calls[1].init?.headers).toBeUndefined();
+  });
+});

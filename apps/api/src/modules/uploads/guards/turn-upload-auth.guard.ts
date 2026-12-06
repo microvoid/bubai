@@ -1,3 +1,4 @@
+import path from 'node:path';
 import {
   BadRequestException,
   CanActivate,
@@ -72,10 +73,15 @@ export class TurnUploadAuthGuard implements CanActivate {
         throw new BadRequestException('Invalid source');
       }
       const source = await this.findMessage(sourceId);
-      const rawFilename = req.params?.filename;
-      const filename = decodeURIComponent(
-        Array.isArray(rawFilename) ? rawFilename[0] || '' : rawFilename || '',
-      );
+      const rawParam = req.params?.path ?? req.params?.filename;
+      const rawPath = Array.isArray(rawParam) ? rawParam.join('/') : rawParam || '';
+      let decodedPath = rawPath;
+      try {
+        decodedPath = decodeURIComponent(rawPath);
+      } catch {
+        decodedPath = rawPath;
+      }
+      const filename = path.basename(decodedPath);
       const upload = await this.prisma.upload.findUnique({
         where: { storedName: filename },
       });

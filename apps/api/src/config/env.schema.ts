@@ -12,6 +12,7 @@ export const EnvSchema = z.object({
   BETTER_AUTH_SECRET: z.string().optional(),
   BETTER_AUTH_TRUSTED_ORIGINS: z.string().optional(),
   CLOUDFLARE_ACCOUNT_ID: z.string().optional(),
+  CLOUDFLARE_API_TOKEN: z.string().optional(),
   CLOUDFLARE_EMAIL_API_TOKEN: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
   DATABASE_URL: z.string().optional(),

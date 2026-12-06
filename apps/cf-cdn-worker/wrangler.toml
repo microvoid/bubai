@@ -5,7 +5,8 @@ keep_vars = true
 
 [vars]
 CDN_SIGN_TTL_SEC = "1800"
-ALLOWED_PREFIX = "uploads/"
+PUBLIC_PREFIXES = "public/"
+SIGNED_PREFIXES = "organization/,user/"
 
 [[r2_buckets]]
 binding = "R2_BUCKET"

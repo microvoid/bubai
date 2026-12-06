@@ -1,21 +1,24 @@
 /**
- * Cloudflare Worker: Signed CDN Edge Gateway for Private R2 Bucket
+ * Cloudflare Worker: Unified CDN Edge Gateway for Private R2 Bucket
  *
- * Optional component for production CDN acceleration. Self-hosted BubAI deployments
- * do not need this Worker — when `S3_CDN_SIGN_KEY` is unset, BubAI streams uploads
- * directly from local disk or S3/R2 behind `/api/uploads/*`.
+ * Serves two top-level zones from the same private R2 bucket:
+ * - PUBLIC_PREFIXES (default "public/"): Unsigned public static assets (e.g. `public/web/...`).
+ * - SIGNED_PREFIXES (default "organization/,user/"): Authenticated uploads requiring Tencent Cloud CDN
+ *   Type D signature (`?sign=<md5>&t=<hexUnixSec>`) or trusted origin pull header (`X-Origin-Secret`).
+ *   Examples:
+ *     - `organization/{orgId}/uploads/channel/{channelId}/{yyyy}/{mm}/{storedName}`
+ *     - `organization/{orgId}/uploads/misc/{yyyy}/{mm}/{storedName}`
+ *     - `user/{userId}/uploads/avatar/{storedName}`
  *
- * Authentication modes (either suffices):
- * 1. Origin pull from Tencent Cloud CDN: `X-Origin-Secret` header matches `env.ORIGIN_SECRET`.
- * 2. Direct signed access (Tencent Cloud CDN Type D hex format):
- *      `?sign=<md5(CDN_SIGN_KEY + url.pathname + t)>&t=<hexUnixSec>`
+ * Any path outside PUBLIC_PREFIXES and SIGNED_PREFIXES (or containing `..`) is rejected with 403.
  *
  * Bindings / Env:
  * - R2_BUCKET: R2Bucket binding (e.g. cyber-express)
  * - CDN_SIGN_KEY: secret, shared with BubAI (`S3_CDN_SIGN_KEY`) and Tencent Cloud CDN Type D
  * - ORIGIN_SECRET: secret, shared with Tencent Cloud CDN custom origin header `X-Origin-Secret`
  * - CDN_SIGN_TTL_SEC: optional string, default "1800"
- * - ALLOWED_PREFIX: optional string, default "uploads/"
+ * - PUBLIC_PREFIXES: optional comma-separated prefixes, default "public/"
+ * - SIGNED_PREFIXES: optional comma-separated prefixes, default "organization/,user/"
  */
 
 const DEFAULT_TTL_SEC = 1800;
@@ -144,12 +147,22 @@ function buildObjectHeaders(object, extra = {}) {
     headers.set('ETag', object.httpEtag);
   }
   headers.set('Accept-Ranges', 'bytes');
-  headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  if (!headers.has('Cache-Control')) {
+    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  }
   headers.set('X-Content-Type-Options', 'nosniff');
   for (const [k, v] of Object.entries(extra)) {
     headers.set(k, v);
   }
   return headers;
+}
+
+function parsePrefixes(raw, fallback) {
+  const value = typeof raw === 'string' ? raw : fallback;
+  return value
+    .split(',')
+    .map((p) => p.trim().replace(/^\/+/, ''))
+    .filter(Boolean);
 }
 
 export default {
@@ -162,22 +175,6 @@ export default {
     }
 
     const url = new URL(request.url);
-    const ttlSec = Math.max(
-      60,
-      Number.parseInt(env.CDN_SIGN_TTL_SEC || String(DEFAULT_TTL_SEC), 10) || DEFAULT_TTL_SEC,
-    );
-    const nowSec = Math.floor(Date.now() / 1000);
-
-    const originSecret = request.headers.get('X-Origin-Secret');
-    const isTrustedOriginPull = Boolean(
-      env.ORIGIN_SECRET && originSecret && constantTimeEqual(originSecret, env.ORIGIN_SECRET),
-    );
-    const isValidSigned =
-      isTrustedOriginPull || verifyTypeDSignature(url, env.CDN_SIGN_KEY, ttlSec, nowSec);
-
-    if (!isValidSigned) {
-      return new Response('Forbidden', { status: 403, headers: CORS_HEADERS });
-    }
 
     let key;
     try {
@@ -186,9 +183,32 @@ export default {
       return new Response('Bad Request', { status: 400, headers: CORS_HEADERS });
     }
 
-    const allowedPrefix = env.ALLOWED_PREFIX ?? 'uploads/';
-    if (!key || key.includes('..') || (allowedPrefix && !key.startsWith(allowedPrefix))) {
+    const publicPrefixes = parsePrefixes(env.PUBLIC_PREFIXES, 'public/');
+    const signedPrefixes = parsePrefixes(env.SIGNED_PREFIXES, 'organization/,user/');
+    const isPublic = publicPrefixes.some((prefix) => key.startsWith(prefix));
+    const isSigned = signedPrefixes.some((prefix) => key.startsWith(prefix));
+
+    if (!key || key.includes('..') || (!isPublic && !isSigned)) {
       return new Response('Forbidden', { status: 403, headers: CORS_HEADERS });
+    }
+
+    if (!isPublic) {
+      const ttlSec = Math.max(
+        60,
+        Number.parseInt(env.CDN_SIGN_TTL_SEC || String(DEFAULT_TTL_SEC), 10) || DEFAULT_TTL_SEC,
+      );
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      const originSecret = request.headers.get('X-Origin-Secret');
+      const isTrustedOriginPull = Boolean(
+        env.ORIGIN_SECRET && originSecret && constantTimeEqual(originSecret, env.ORIGIN_SECRET),
+      );
+      const isValidSigned =
+        isTrustedOriginPull || verifyTypeDSignature(url, env.CDN_SIGN_KEY, ttlSec, nowSec);
+
+      if (!isValidSigned) {
+        return new Response('Forbidden', { status: 403, headers: CORS_HEADERS });
+      }
     }
 
     const hasRange = request.headers.has('Range');

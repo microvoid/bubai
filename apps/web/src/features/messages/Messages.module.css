@@ -5096,6 +5096,169 @@ html[data-keyboard-navigation]
   color: var(--text-standard);
 }
 
+/* Override legacy Buzz indigo/blue own-bubble hover/open-thread/highlight fills
+   so left-aligned editorial human prompts keep crisp neutral contrast. */
+.message[data-role="human"]:is([data-actions-revealed], [data-thread-open]):not(.messageHighlight)
+  > .messageBody
+  > .messageContent
+  .messageBubble:not([data-emoji-only], [data-diff-only]):not(
+    :has(> .text > table:only-child),
+    :has(> .text > table:first-child + .edited:last-child)
+  ),
+.message[data-role="human"][data-own]:is([data-actions-revealed], [data-thread-open]):not(
+    .messageHighlight
+  )
+  > .messageBody
+  > .messageContent
+  .messageBubble:not([data-emoji-only], [data-diff-only]):not(
+    :has(> .text > table:only-child),
+    :has(> .text > table:first-child + .edited:last-child)
+  ) {
+  background: color-mix(in srgb, var(--text-standard) 7%, transparent);
+  box-shadow: inset 0 0 0 1px var(--border-prominent);
+}
+
+.messageHighlight
+  > .messageBody
+  > .messageContent
+  .messageBubble[data-own]::after {
+  background: color-mix(in srgb, var(--text-standard) 10%, transparent);
+}
+
+/* Unified left-aligned thread preview list & reply summary bar */
+.message[data-viewer-message] > .messageBody > .threadPreviews,
+.message > .messageBody > .threadPreviews {
+  align-self: stretch;
+  margin: 8px 0 0 2px;
+  padding: 2px 0 2px 12px;
+  border-inline-start: 2px solid var(--border-standard);
+  border-inline-end: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.message[data-thread-open] > .messageBody > .threadPreviews {
+  border-inline-start-color: var(--border-standard);
+}
+
+.threadPreviews > li > button {
+  min-height: 26px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.threadPreviewSender {
+  font-weight: 500;
+  color: var(--text-standard);
+}
+
+.threadPreviewText {
+  color: var(--text-subtle);
+}
+
+.messageBody [data-reply-connector] {
+  margin-inline-start: 0;
+  max-width: 100%;
+}
+
+.messageBody [data-reply-connector]::before {
+  display: none;
+}
+
+.messageBody [data-thread-summary] {
+  margin-inline-start: -6px;
+  margin-top: 4px;
+  min-height: 26px;
+  padding: 3px 8px 3px 6px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.messageBody > .threadPreviews + [data-thread-summary] {
+  margin-inline-start: 8px;
+}
+
+.messageBody [data-thread-summary] > [class~="buzz-button-label"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.messageBody [data-thread-summary]:hover {
+  background: color-mix(in srgb, var(--text-standard) 5.5%, transparent);
+  color: var(--text-standard);
+}
+
+.message[data-thread-open] > .messageBody > [data-thread-summary] {
+  background: color-mix(in srgb, var(--text-standard) 6%, transparent);
+  color: var(--text-standard);
+}
+
+.threadSummaryIcon {
+  color: var(--text-subtle);
+  flex-shrink: 0;
+}
+
+.messageBody [data-thread-summary]:hover .threadSummaryIcon,
+.message[data-thread-open] > .messageBody > [data-thread-summary] .threadSummaryIcon {
+  color: var(--text-standard);
+}
+
+.threadSummaryCount {
+  color: var(--text-standard);
+  font-weight: 500;
+}
+
+.threadSummaryChevron {
+  color: var(--text-subtle);
+  opacity: 0.7;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.messageBody [data-thread-summary]:hover .threadSummaryChevron {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+.threadSummaryRunning {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: 4px;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.threadSummaryRunning::before {
+  content: "·";
+  color: var(--text-subtle);
+  opacity: 0.6;
+}
+
+.threadSummaryDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--text-success, #16a34a);
+  flex-shrink: 0;
+  animation: threadPreviewPulseAnim 1.4s ease-in-out infinite;
+}
+
+.threadSummaryUnread {
+  margin-inline-start: 2px;
+  font-weight: 600;
+  color: var(--accent-standard, #e5484d);
+}
+
 .message[data-role="agent"] .messageBubble {
   background: transparent;
   border: 0;

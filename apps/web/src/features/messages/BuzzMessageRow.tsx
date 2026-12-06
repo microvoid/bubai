@@ -6,9 +6,11 @@ import { Input } from '../../design-system/ui/Input';
 import {
   ArrowsClockwiseIcon,
   ArrowsOutIcon,
+  CaretRightIcon,
   DownloadIcon,
   PinIcon,
   RobotIcon,
+  ThreadIcon,
 } from '../../design-system/icons/index';
 import { BuzzMessageMarkdown } from './BuzzMessageMarkdown';
 import { isMarkdownAttachment, MarkdownAttachmentDialog } from './MarkdownAttachmentDialog';
@@ -744,25 +746,22 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                   }}
                 />
               )}
-              <span>
+              <ThreadIcon size={13} className={styles.threadSummaryIcon} aria-hidden="true" />
+              <span className={styles.threadSummaryCount}>
                 {msg.replyCount} {msg.replyCount === 1 ? 'reply' : 'replies'}
               </span>
               {hasRunningReply && (
                 <span className={styles.threadSummaryRunning} data-thread-running-badge="true">
-                  ✦ 运行中
+                  <span className={styles.threadSummaryDot} aria-hidden="true" />
+                  运行中
                 </span>
               )}
               {(msg.unreadReplyCount ?? 0) > 0 && (
-                <span
-                  style={{
-                    marginLeft: 6,
-                    fontWeight: 600,
-                    color: 'var(--accent-standard, #e5484d)',
-                  }}
-                >
+                <span className={styles.threadSummaryUnread}>
                   · {msg.unreadReplyCount} new
                 </span>
               )}
+              <CaretRightIcon size={12} className={styles.threadSummaryChevron} aria-hidden="true" />
             </Button>
           )}
         </div>

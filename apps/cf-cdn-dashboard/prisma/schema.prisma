@@ -1,0 +1,56 @@
+generator client {
+  provider   = "prisma-client"
+  output     = "../src/generated/prisma"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model ProbeSample {
+  id          String  @id
+  provider    String
+  targetHost  String  @map("target_host")
+  region      String
+  city        String
+  isp         String
+  statusCode  Int     @map("status_code")
+  dnsMs       Int?    @map("dns_ms")
+  tcpMs       Int?    @map("tcp_ms")
+  tlsMs       Int?    @map("tls_ms")
+  ttfbMs      Int     @map("ttfb_ms")
+  totalMs     Int     @map("total_ms")
+  cacheStatus String? @map("cache_status")
+  resolvedIp  String? @map("resolved_ip")
+  checkedAt   Int     @map("checked_at")
+
+  @@index([checkedAt], map: "idx_probe_checked_at")
+  @@index([region, checkedAt], map: "idx_probe_region")
+  @@map("probe_samples")
+}
+
+model TencentCdnHourly {
+  hourTs       Int    @id @map("hour_ts")
+  domain       String
+  fluxBytes    Int    @map("flux_bytes")
+  requests     Int
+  hitFluxBytes Int    @map("hit_flux_bytes")
+  bandwidthBps Int    @map("bandwidth_bps")
+  updatedAt    Int    @map("updated_at")
+
+  @@index([domain, hourTs], map: "idx_tencent_cdn_domain_hour")
+  @@map("tencent_cdn_hourly")
+}
+
+model HealthEvent {
+  id          String @id
+  kind        String
+  severity    String
+  summary     String
+  payloadJson String @map("payload_json")
+  createdAt   Int    @map("created_at")
+
+  @@index([kind, createdAt], map: "idx_health_kind_created")
+  @@map("health_events")
+}

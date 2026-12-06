@@ -5,12 +5,15 @@
   "type": "module",
   "description": "Optional Cloudflare Worker edge gateway for private R2 signed CDN delivery (not required for self-hosted deployments).",
   "scripts": {
-    "build": "node --check src/worker.js",
-    "typecheck": "node --check src/worker.js",
-    "lint": "node --check src/worker.js",
-    "test": "node --test test/worker.test.mjs",
-    "worker:dev": "npx -y wrangler dev",
-    "deploy": "npx -y wrangler deploy",
-    "deploy:public": "npx -y wrangler deploy --config wrangler.public.toml"
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "tsc -p tsconfig.json && node --test test/worker.test.mjs",
+    "worker:dev": "tsc -p tsconfig.json && npx -y wrangler dev",
+    "deploy": "tsc -p tsconfig.json && npx -y wrangler deploy",
+    "deploy:public": "tsc -p tsconfig.json && npx -y wrangler deploy --config wrangler.public.toml"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
   }
 }

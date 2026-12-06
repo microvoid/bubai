@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import worker, { md5Hex, verifyTypeDSignature } from '../src/worker.js';
+import worker, { md5Hex, verifyTypeDSignature } from '../dist/worker.js';
 
 const SIGN_KEY = 'unit-test-sign-key';
 const ORIGIN_SECRET = 'unit-test-origin-secret';
@@ -234,4 +234,42 @@ test('public-only deployment rejects private paths before cache or R2, even with
   );
   assert.equal(publicResponse.status, 200);
   assert.equal(cacheReads, 1, 'Unsigned public objects remain cacheable');
+});
+
+test('worker serves /__probe with Type D signature or X-Probe-Token, supports Range 206, and writes Analytics Engine metrics', async () => {
+  const points = [];
+  const env = {
+    ...makeEnv(),
+    PROBE_TOKEN: 'probe-secret-123',
+    CDN_ANALYTICS: {
+      writeDataPoint(pt) {
+        points.push(pt);
+      },
+    },
+  };
+
+  const denied = await worker.fetch(new Request('https://cdn.marktion.cn/__probe'), env);
+  assert.equal(denied.status, 403);
+  assert.equal(points[0].blobs[0], 'probe');
+  assert.equal(points[0].blobs[5], 'missing_sign');
+
+  const okToken = await worker.fetch(
+    new Request('https://cdn.marktion.cn/__probe', {
+      headers: { 'X-Probe-Token': 'probe-secret-123' },
+    }),
+    env,
+  );
+  assert.equal(okToken.status, 200);
+  assert.equal(okToken.headers.get('Content-Length'), '10240');
+  assert.equal((await okToken.arrayBuffer()).byteLength, 10240);
+
+  const rangeRes = await worker.fetch(
+    new Request('https://cdn.marktion.cn/__probe', {
+      headers: { 'X-Probe-Token': 'probe-secret-123', Range: 'bytes=0-255' },
+    }),
+    env,
+  );
+  assert.equal(rangeRes.status, 206);
+  assert.equal(rangeRes.headers.get('Content-Range'), 'bytes 0-255/10240');
+  assert.equal((await rangeRes.arrayBuffer()).byteLength, 256);
 });

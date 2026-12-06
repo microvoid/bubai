@@ -171,6 +171,6 @@ signed-r2-cdn/
 * 签名服务：[apps/api/src/storage/cdn-url-signer.service.ts](../apps/api/src/storage/cdn-url-signer.service.ts)
 * S3 / R2 存储与签名入口：[apps/api/src/storage/s3-upload.storage.ts](../apps/api/src/storage/s3-upload.storage.ts)
 * 鉴权后 `302` 跳转：[apps/api/src/modules/uploads/services/uploads.service.ts](../apps/api/src/modules/uploads/services/uploads.service.ts)
-* Cloudflare Worker 边缘网关：[apps/cf-cdn-worker/src/worker.js](../apps/cf-cdn-worker/src/worker.js)
+* Cloudflare Worker 边缘网关：[apps/cf-cdn-worker/src/worker.ts](../apps/cf-cdn-worker/src/worker.ts)（构建产物 `dist/worker.js`）
 * 私有部署配置：[wrangler.toml](../apps/cf-cdn-worker/wrangler.toml)；公开部署配置：[wrangler.public.toml](../apps/cf-cdn-worker/wrangler.public.toml)
 * 交叉验证测试：[apps/api/src/storage/storage.spec.ts](../apps/api/src/storage/storage.spec.ts)、[apps/cf-cdn-worker/test/worker.test.mjs](../apps/cf-cdn-worker/test/worker.test.mjs)

@@ -21,6 +21,10 @@ pnpm-debug.log*
 .env.local
 .env.*.local
 .data
+apps/cf-cdn-dashboard/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 references/
 tests/e2e/artifacts/
 

@@ -72,10 +72,11 @@ jobs:
           node-version: '24'
           package-manager-cache: false
 
-      - name: Test and syntax-check Worker
+      - name: Build, typecheck, and test Worker
         working-directory: apps/cf-cdn-worker
         run: |
-          node --check src/worker.js
+          npx --yes -p typescript@5.8.2 tsc -p tsconfig.json
+          node --check dist/worker.js
           node --test test/worker.test.mjs
 
       - name: Deploy authenticated and public Workers to Cloudflare

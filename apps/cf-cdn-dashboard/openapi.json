@@ -1,0 +1,696 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/api/healthz": {
+      "get": {
+        "operationId": "health_check",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Health & integration status",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/overview": {
+      "get": {
+        "operationId": "dashboard_overview",
+        "parameters": [
+          {
+            "name": "range",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Merged China (Tencent CDN) + Overseas (CF Analytics Engine) overview metrics",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/probes": {
+      "get": {
+        "operationId": "dashboard_probes",
+        "parameters": [
+          {
+            "name": "range",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "cn",
+                "overseas"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbesResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Global & China ISP latency probe samples",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/verify": {
+      "post": {
+        "operationId": "dashboard_verify",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Run 6-point CDN signing, Range 206, and CORS verification",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/probe-now": {
+      "post": {
+        "operationId": "dashboard_probe_now",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriggerActionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Trigger an immediate Globalping + Tencent CAT synthetic probe",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/sync-tencent": {
+      "post": {
+        "operationId": "dashboard_sync_tencent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriggerActionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Sync recent Tencent Cloud CDN hourly traffic metrics",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "BubAI CF CDN Dashboard API",
+    "description": "Self-hosted Dual-CDN Observability, Global Probing & Protocol Verification API (NestJS + Prisma/D1 + OpenAPI)",
+    "version": "0.1.0",
+    "contact": {}
+  },
+  "tags": [
+    {
+      "name": "Dashboard",
+      "description": ""
+    }
+  ],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http",
+        "description": "DASHBOARD_TOKEN"
+      }
+    },
+    "schemas": {
+      "HealthResponseDto": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "backend": {
+            "type": "string",
+            "enum": [
+              "d1",
+              "sqlite"
+            ]
+          },
+          "domain": {
+            "type": "string"
+          },
+          "integrations": {
+            "type": "object",
+            "properties": {
+              "cfAnalytics": {
+                "type": "boolean"
+              },
+              "tencentCdn": {
+                "type": "boolean"
+              },
+              "tencentCat": {
+                "type": "boolean"
+              },
+              "cdnSigning": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "cfAnalytics",
+              "tencentCdn",
+              "tencentCat",
+              "cdnSigning"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "backend",
+          "domain",
+          "integrations"
+        ]
+      },
+      "OverviewResponseDto": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": [
+              "24h",
+              "7d",
+              "30d"
+            ]
+          },
+          "domain": {
+            "type": "string"
+          },
+          "originDomain": {
+            "type": "string",
+            "nullable": true
+          },
+          "integrations": {
+            "type": "object",
+            "properties": {
+              "cfAnalytics": {
+                "type": "boolean"
+              },
+              "tencentCdn": {
+                "type": "boolean"
+              },
+              "tencentCat": {
+                "type": "boolean"
+              },
+              "cdnSigning": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "cfAnalytics",
+              "tencentCdn",
+              "tencentCat",
+              "cdnSigning"
+            ]
+          },
+          "kpis": {
+            "type": "object",
+            "properties": {
+              "totalFluxBytes": {
+                "type": "number"
+              },
+              "cnFluxBytes": {
+                "type": "number"
+              },
+              "overseasFluxBytes": {
+                "type": "number"
+              },
+              "overallHitRate": {
+                "type": "number"
+              },
+              "cnHitRate": {
+                "type": "number"
+              },
+              "overseasHitRate": {
+                "type": "number"
+              },
+              "deniedTotal": {
+                "type": "number"
+              },
+              "deniedRate": {
+                "type": "number"
+              },
+              "estimatedMonthlyCostCny": {
+                "type": "number"
+              },
+              "monthlyCnFluxLimitGb": {
+                "type": "number"
+              },
+              "originPullRate": {
+                "type": "number"
+              },
+              "avgOriginLatencyMs": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "totalFluxBytes",
+              "cnFluxBytes",
+              "overseasFluxBytes",
+              "overallHitRate",
+              "cnHitRate",
+              "overseasHitRate",
+              "deniedTotal",
+              "deniedRate",
+              "estimatedMonthlyCostCny",
+              "monthlyCnFluxLimitGb",
+              "originPullRate",
+              "avgOriginLatencyMs"
+            ]
+          },
+          "deniedByReason": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "hourly": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "hourTs": {
+                  "type": "number"
+                },
+                "cnBytes": {
+                  "type": "number"
+                },
+                "cfBytes": {
+                  "type": "number"
+                },
+                "originPullBytes": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "hourTs",
+                "cnBytes",
+                "cfBytes",
+                "originPullBytes"
+              ]
+            }
+          },
+          "topPaths": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pathBucket": {
+                  "type": "string"
+                },
+                "requests": {
+                  "type": "number"
+                },
+                "bytes": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "pathBucket",
+                "requests",
+                "bytes"
+              ]
+            }
+          },
+          "lastVerify": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "targetDomain": {
+                "type": "string"
+              },
+              "checkedAt": {
+                "type": "number"
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "ok",
+                    "statusCode",
+                    "detail"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "ok",
+              "targetDomain",
+              "checkedAt",
+              "checks"
+            ],
+            "nullable": true
+          },
+          "lastProbeAt": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "range",
+          "domain",
+          "originDomain",
+          "integrations",
+          "kpis",
+          "deniedByReason",
+          "hourly",
+          "topPaths",
+          "lastVerify",
+          "lastProbeAt"
+        ]
+      },
+      "ProbesResponseDto": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": [
+              "24h",
+              "7d"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "cn",
+              "overseas"
+            ]
+          },
+          "latestByNode": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "region": {
+                  "type": "string"
+                },
+                "city": {
+                  "type": "string"
+                },
+                "isp": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "isChina": {
+                  "type": "boolean"
+                },
+                "statusCode": {
+                  "type": "number"
+                },
+                "ttfbMs": {
+                  "type": "number"
+                },
+                "totalMs": {
+                  "type": "number"
+                },
+                "dnsMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "tlsMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "cacheStatus": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "resolvedIp": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "routingLabel": {
+                  "type": "string"
+                },
+                "grade": {
+                  "type": "string",
+                  "enum": [
+                    "good",
+                    "fair",
+                    "poor",
+                    "down"
+                  ]
+                },
+                "checkedAt": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "region",
+                "city",
+                "isp",
+                "provider",
+                "isChina",
+                "statusCode",
+                "ttfbMs",
+                "totalMs",
+                "dnsMs",
+                "tlsMs",
+                "cacheStatus",
+                "resolvedIp",
+                "routingLabel",
+                "grade",
+                "checkedAt"
+              ]
+            }
+          },
+          "regionAverages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "group": {
+                  "type": "string"
+                },
+                "avgTtfbMs": {
+                  "type": "number"
+                },
+                "avgTotalMs": {
+                  "type": "number"
+                },
+                "sampleCount": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "group",
+                "avgTtfbMs",
+                "avgTotalMs",
+                "sampleCount"
+              ]
+            }
+          }
+        },
+        "required": [
+          "range",
+          "scope",
+          "latestByNode",
+          "regionAverages"
+        ]
+      },
+      "VerifyResponseDto": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "targetDomain": {
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "number"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "statusCode": {
+                  "type": "integer",
+                  "nullable": true
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "ok",
+                "statusCode",
+                "detail"
+              ]
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "targetDomain",
+          "checkedAt",
+          "checks"
+        ]
+      },
+      "TriggerActionResponseDto": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "inserted": {
+            "type": "number"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "inserted",
+          "detail"
+        ]
+      }
+    }
+  }
+}

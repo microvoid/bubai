@@ -23,6 +23,7 @@ export interface DashboardWorkerEnv {
   CDN_SIGN_KEY?: string;
   CDN_SIGN_TTL_SEC?: string;
   CDN_PROBE_PATH?: string;
+  PROBE_COOLDOWN_SEC?: string;
   PROBE_TOKEN?: string;
   CF_ACCOUNT_ID?: string;
   CF_API_TOKEN?: string;
@@ -30,9 +31,11 @@ export interface DashboardWorkerEnv {
   TENCENT_SECRET_ID?: string;
   TENCENT_SECRET_KEY?: string;
   TENCENT_CDN_DOMAIN?: string;
+  TENCENT_CDN_DOMAINS?: string;
   TENCENT_CAT_TASK_IDS?: string;
   MONTHLY_CN_FLUX_LIMIT_GB?: string;
   CN_UNIT_PRICE_CNY_PER_GB?: string;
+  ALERT_WEBHOOK_URL?: string;
 }
 
 interface ProbeRow {
@@ -157,12 +160,15 @@ async function queryCfAnalytics(env: DashboardWorkerEnv, hours: number) {
   };
 
   try {
-    const [rows, denies] = await Promise.all([
+    const [rows, denies, pathRows] = await Promise.all([
       runSql<{ hour_ts: number; source: string; cache_status: string; bytes: number; reqs: number; avg_lat: number }>(
         `SELECT intDiv(toUInt32(timestamp), 3600) * 3600 AS hour_ts, blob2 AS source, blob3 AS cache_status, sum(double2) AS bytes, sum(double4) AS reqs, avg(double3) AS avg_lat FROM ${dataset} WHERE timestamp >= NOW() - INTERVAL '${safeHours}' HOUR GROUP BY hour_ts, source, cache_status ORDER BY hour_ts ASC`,
       ),
       runSql<{ reason: string; reqs: number }>(
         `SELECT blob6 AS reason, sum(double4) AS reqs FROM ${dataset} WHERE timestamp >= NOW() - INTERVAL '${safeHours}' HOUR AND double1 = 403 GROUP BY reason`,
+      ),
+      runSql<{ bucket: string; reqs: number; bytes: number }>(
+        `SELECT blob7 AS bucket, sum(double4) AS reqs, sum(double2) AS bytes FROM ${dataset} WHERE timestamp >= NOW() - INTERVAL '${safeHours}' HOUR AND double1 >= 200 AND double1 < 300 GROUP BY bucket ORDER BY bytes DESC LIMIT 8`,
       ),
     ]);
 
@@ -197,6 +203,11 @@ async function queryCfAnalytics(env: DashboardWorkerEnv, hours: number) {
       empty.deniedTotal += c;
     }
     empty.hourly = [...hMap.values()].sort((a, b) => a.hourTs - b.hourTs);
+    empty.topPaths = pathRows.map((p) => ({
+      pathBucket: p.bucket || 'unknown',
+      requests: Number(p.reqs || 0),
+      bytes: Number(p.bytes || 0),
+    }));
   } catch {
     // Non-fatal
   }
@@ -382,10 +393,19 @@ async function runGlobalpingProbe(env: DashboardWorkerEnv): Promise<{ inserted: 
         status?: string;
         statusCode?: number;
         resolvedAddress?: string;
-        headers?: Record<string, string>;
+        headers?: Record<string, string | string[]>;
         timings?: { dns?: number; tcp?: number; tls?: number; firstByte?: number; total?: number };
       };
     }> = [];
+    const normalizeHeader = (val: unknown): string | null => {
+      if (val === undefined || val === null) return null;
+      if (Array.isArray(val)) {
+        const first = val.map((v) => String(v).trim()).find(Boolean);
+        return first ? first.slice(0, 64) : null;
+      }
+      const s = String(val).trim();
+      return s ? s.slice(0, 64) : null;
+    };
     for (let i = 0; i < 8; i++) {
       await new Promise((r) => setTimeout(r, 1200));
       const poll = await fetch(`https://api.globalping.io/v1/measurements/${encodeURIComponent(id)}`);
@@ -420,8 +440,11 @@ async function runGlobalpingProbe(env: DashboardWorkerEnv): Promise<{ inserted: 
         tls_ms: r.timings?.tls !== undefined ? Math.round(r.timings.tls) : null,
         ttfb_ms: Math.max(0, Math.round(r.timings?.firstByte ?? r.timings?.total ?? 0)),
         total_ms: Math.max(0, Math.round(r.timings?.total ?? 0)),
-        cache_status: r.headers?.['x-cache-lookup'] || r.headers?.['cf-cache-status'] || null,
-        resolved_ip: r.resolvedAddress ?? null,
+        cache_status:
+          normalizeHeader(r.headers?.['x-cache-lookup']) ||
+          normalizeHeader(r.headers?.['cf-cache-status']) ||
+          normalizeHeader(r.headers?.['x-worker-cache']),
+        resolved_ip: typeof r.resolvedAddress === 'string' ? r.resolvedAddress : null,
         checked_at: checkedAt,
       };
       if (env.CDN_DB) {
@@ -458,17 +481,178 @@ async function runGlobalpingProbe(env: DashboardWorkerEnv): Promise<{ inserted: 
   }
 }
 
+function getTencentDomains(env: DashboardWorkerEnv): string[] {
+  const raw = env.TENCENT_CDN_DOMAINS?.trim() || env.TENCENT_CDN_DOMAIN?.trim() || getDomain(env);
+  const domains = raw
+    .split(',')
+    .map((d) =>
+      d
+        .trim()
+        .replace(/^https?:\/\//i, '')
+        .replace(/\/+$/, ''),
+    )
+    .filter(Boolean);
+  return domains.length > 0 ? domains : [getDomain(env)];
+}
+
+function formatBeijingHour(d: Date): string {
+  const bj = new Date(d.getTime() + 8 * 3600 * 1000);
+  return `${bj.getUTCFullYear()}-${String(bj.getUTCMonth() + 1).padStart(2, '0')}-${String(bj.getUTCDate()).padStart(2, '0')} ${String(bj.getUTCHours()).padStart(2, '0')}:00:00`;
+}
+
+function mapProvinceToRegion(area: string): string {
+  if (/北京|天津|河北|山西|内蒙古|辽宁|吉林|黑龙江/.test(area)) return 'CN-North';
+  if (/上海|江苏|浙江|安徽|福建|江西|山东/.test(area)) return 'CN-East';
+  if (/广东|广西|海南|香港|澳门/.test(area)) return 'CN-South';
+  if (/四川|重庆|云南|贵州|西藏|陕西|甘肃|青海|宁夏|新疆/.test(area)) return 'CN-West';
+  return 'CN-Central';
+}
+
+async function syncTencentCat(env: DashboardWorkerEnv): Promise<{ inserted: number; configured: boolean; error?: string }> {
+  const secretId = env.TENCENT_SECRET_ID?.trim();
+  const secretKey = env.TENCENT_SECRET_KEY?.trim();
+  const taskIds = (env.TENCENT_CAT_TASK_IDS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!secretId || !secretKey || taskIds.length === 0) {
+    return { inserted: 0, configured: false };
+  }
+
+  const endMs = Date.now();
+  const startMs = endMs - 30 * 60 * 1000;
+  const targetHost = getTencentDomains(env).join(',');
+  let inserted = 0;
+  let lastError: string | undefined;
+
+  if (env.CDN_DB) await ensureSchema(env.CDN_DB);
+
+  for (const taskId of taskIds) {
+    try {
+      const res = await callTencentTc3Api<{
+        DataSet?: Array<{
+          ProbeTime?: number;
+          City?: string;
+          District?: string;
+          Operator?: string;
+          ErrorCode?: number;
+          HttpCode?: number;
+          DnsTime?: number;
+          TcpTime?: number;
+          SslTime?: number;
+          FirstByteTime?: number;
+          TotalTime?: number;
+          TargetIp?: string;
+        }>;
+      }>({
+        service: 'cat',
+        host: 'cat.tencentcloudapi.com',
+        action: 'DescribeDetailedSingleTaskData',
+        version: '2021-08-26',
+        region: 'ap-guangzhou',
+        secretId,
+        secretKey,
+        payload: {
+          BeginTime: startMs,
+          EndTime: endMs,
+          TaskID: taskId,
+          Limit: 30,
+          Offset: 0,
+        },
+      });
+
+      for (const r of res.DataSet ?? []) {
+        const checkedAt = r.ProbeTime ? r.ProbeTime * 1000 : Date.now();
+        const city = r.City || r.District || '中国节点';
+        const isp = r.Operator || '未知运营商';
+        const region = mapProvinceToRegion(r.District || city);
+        const dedupeKey = createHash('md5')
+          .update(`${taskId}:${checkedAt}:${city}:${isp}`)
+          .digest('hex')
+          .slice(0, 16);
+        const row: ProbeRow = {
+          id: `cat-${dedupeKey}`,
+          provider: 'tencent-cat',
+          target_host: targetHost,
+          region,
+          city,
+          isp,
+          status_code: r.HttpCode ?? (r.ErrorCode === 0 ? 200 : 0),
+          dns_ms: r.DnsTime !== undefined ? Math.round(r.DnsTime) : null,
+          tcp_ms: r.TcpTime !== undefined ? Math.round(r.TcpTime) : null,
+          tls_ms: r.SslTime !== undefined ? Math.round(r.SslTime) : null,
+          ttfb_ms: Math.max(0, Math.round(r.FirstByteTime ?? r.TotalTime ?? 0)),
+          total_ms: Math.max(0, Math.round(r.TotalTime ?? 0)),
+          cache_status: 'TC-EDGE',
+          resolved_ip: r.TargetIp ?? null,
+          checked_at: checkedAt,
+        };
+        if (env.CDN_DB) {
+          await env.CDN_DB.prepare(
+            `INSERT OR IGNORE INTO probe_samples (id, provider, target_host, region, city, isp, status_code, dns_ms, tcp_ms, tls_ms, ttfb_ms, total_ms, cache_status, resolved_ip, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+            .bind(
+              row.id,
+              row.provider,
+              row.target_host,
+              row.region,
+              row.city,
+              row.isp,
+              row.status_code,
+              row.dns_ms,
+              row.tcp_ms,
+              row.tls_ms,
+              row.ttfb_ms,
+              row.total_ms,
+              row.cache_status,
+              row.resolved_ip,
+              row.checked_at,
+            )
+            .run();
+        } else if (!memProbes.some((p) => p.id === row.id)) {
+          memProbes.unshift(row);
+          if (memProbes.length > 200) memProbes.length = 200;
+        }
+        inserted++;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  return { inserted, configured: true, ...(lastError ? { error: lastError } : {}) };
+}
+
+async function sendAlertWebhook(env: DashboardWorkerEnv, title: string, detail: string): Promise<void> {
+  const url = env.ALERT_WEBHOOK_URL?.trim();
+  if (!url) return;
+  try {
+    const text = `[BubAI CDN Alert] ${title}\n${detail}`;
+    await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        msg_type: 'text',
+        content: { text },
+        text,
+        title,
+        detail,
+        timestamp: Date.now(),
+      }),
+    });
+  } catch {
+    // Non-fatal alert failure
+  }
+}
+
 async function syncTencentCdn(env: DashboardWorkerEnv): Promise<{ synced: number; configured: boolean }> {
   const secretId = env.TENCENT_SECRET_ID?.trim();
   const secretKey = env.TENCENT_SECRET_KEY?.trim();
   if (!secretId || !secretKey) return { synced: 0, configured: false };
-  const domain = (env.TENCENT_CDN_DOMAIN?.trim() || getDomain(env))
-    .replace(/^https?:\/\//i, '')
-    .replace(/\/+$/, '');
+  const domains = getTencentDomains(env);
+  const domainLabel = domains.join(',');
   const end = new Date();
   const start = new Date(end.getTime() - 24 * 3600 * 1000);
-  const fmt = (d: Date) =>
-    `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')} ${String(d.getUTCHours()).padStart(2, '0')}:00:00`;
 
   const byHour = new Map<number, TcHourlyRow>();
   const nowSec = Math.floor(Date.now() / 1000);
@@ -484,33 +668,35 @@ async function syncTencentCdn(env: DashboardWorkerEnv): Promise<{ synced: number
         secretId,
         secretKey,
         payload: {
-          StartTime: fmt(start),
-          EndTime: fmt(end),
+          StartTime: formatBeijingHour(start),
+          EndTime: formatBeijingHour(end),
           Metric: metric,
-          Domains: [domain],
+          Domains: domains,
           Interval: 'hour',
           Area: 'mainland',
         },
       });
-      for (const pt of res.Data?.[0]?.CdnData?.[0]?.DetailData ?? []) {
-        if (!pt.Time) continue;
-        const ts = Math.floor(new Date(pt.Time.replace(' ', 'T') + '+08:00').getTime() / 1000);
-        if (!Number.isFinite(ts)) continue;
-        const row = byHour.get(ts) ?? {
-          hour_ts: ts,
-          domain,
-          flux_bytes: 0,
-          requests: 0,
-          hit_flux_bytes: 0,
-          bandwidth_bps: 0,
-          updated_at: nowSec,
-        };
-        const val = Math.max(0, Math.round(Number(pt.Value ?? 0)));
-        if (metric === 'flux') row.flux_bytes = val;
-        else if (metric === 'request') row.requests = val;
-        else if (metric === 'fluxCache') row.hit_flux_bytes = val;
-        else row.bandwidth_bps = val;
-        byHour.set(ts, row);
+      for (const domainEntry of res.Data ?? []) {
+        for (const pt of domainEntry.CdnData?.[0]?.DetailData ?? []) {
+          if (!pt.Time) continue;
+          const ts = Math.floor(new Date(pt.Time.replace(' ', 'T') + '+08:00').getTime() / 1000);
+          if (!Number.isFinite(ts)) continue;
+          const row = byHour.get(ts) ?? {
+            hour_ts: ts,
+            domain: domainLabel,
+            flux_bytes: 0,
+            requests: 0,
+            hit_flux_bytes: 0,
+            bandwidth_bps: 0,
+            updated_at: nowSec,
+          };
+          const val = Math.max(0, Math.round(Number(pt.Value ?? 0)));
+          if (metric === 'flux') row.flux_bytes += val;
+          else if (metric === 'request') row.requests += val;
+          else if (metric === 'fluxCache') row.hit_flux_bytes += val;
+          else row.bandwidth_bps += val;
+          byHour.set(ts, row);
+        }
       }
     } catch {
       // ignore individual metric error
@@ -643,6 +829,7 @@ export default {
       return jsonResponse({
         range,
         domain,
+        domains: getTencentDomains(env),
         originDomain: env.CDN_ORIGIN_DOMAIN?.trim() || null,
         integrations: {
           cfAnalytics: cf.configured,
@@ -703,10 +890,12 @@ export default {
         const routingLabel =
           s.provider === 'tencent-cat'
             ? '腾讯云边缘'
-            : s.cache_status
-              ? `CF Edge (${s.cache_status})`
-              : isChina
-                ? '境内节点'
+            : isChina
+              ? s.cache_status
+                ? `腾讯云边缘 (${s.cache_status})`
+                : '腾讯云边缘'
+              : s.cache_status
+                ? `CF Edge (${s.cache_status})`
                 : 'CF Edge';
         return {
           region: s.region,
@@ -756,11 +945,47 @@ export default {
     }
 
     if (request.method === 'POST' && url.pathname === '/api/probe-now') {
-      const gp = await runGlobalpingProbe(env);
+      const cooldownSec = Math.max(
+        30,
+        Number.parseInt(env.PROBE_COOLDOWN_SEC || '300', 10) || 300,
+      );
+      let lastProbeAt = memProbes
+        .filter((s) => s.provider === 'globalping')
+        .reduce((max, s) => Math.max(max, s.checked_at), 0);
+      if (env.CDN_DB) {
+        await ensureSchema(env.CDN_DB);
+        const row = await env.CDN_DB.prepare(
+          `SELECT checked_at FROM probe_samples WHERE provider = 'globalping' ORDER BY checked_at DESC LIMIT 1`,
+        ).first<{ checked_at: number }>();
+        if (row?.checked_at && row.checked_at > lastProbeAt) {
+          lastProbeAt = row.checked_at;
+        }
+      }
+      const elapsedSec = Math.floor((Date.now() - lastProbeAt) / 1000);
+      if (lastProbeAt > 0 && elapsedSec < cooldownSec) {
+        const retryAfterSec = cooldownSec - elapsedSec;
+        return jsonResponse(
+          {
+            ok: false,
+            inserted: 0,
+            retryAfterSec,
+            detail: `拨测冷却中（每 ${Math.round(cooldownSec / 60)} 分钟最多一次），请 ${retryAfterSec} 秒后再试`,
+          },
+          429,
+        );
+      }
+
+      const [gp, cat] = await Promise.all([runGlobalpingProbe(env), syncTencentCat(env)]);
+      const inserted = gp.inserted + cat.inserted;
+      const parts: string[] = [];
+      parts.push(gp.error ? `Globalping: ${gp.error}` : `Globalping ${gp.inserted} 节点`);
+      if (cat.configured) {
+        parts.push(cat.error ? `腾讯云 CAT: ${cat.error}` : `腾讯云 CAT ${cat.inserted} 条`);
+      }
       return jsonResponse({
-        ok: gp.inserted > 0 && !gp.error,
-        inserted: gp.inserted,
-        detail: gp.error ? `Globalping: ${gp.error}` : `已采集 Globalping ${gp.inserted} 个节点`,
+        ok: inserted > 0 && !gp.error && !cat.error,
+        inserted,
+        detail: `已采集 ${parts.join(' + ')}`,
       });
     }
 
@@ -779,6 +1004,37 @@ export default {
   },
 
   async scheduled(_event: unknown, env: DashboardWorkerEnv): Promise<void> {
-    await Promise.all([runGlobalpingProbe(env), syncTencentCdn(env)]);
+    const [, , , verifyRes] = await Promise.all([
+      runGlobalpingProbe(env),
+      syncTencentCat(env),
+      syncTencentCdn(env),
+      runVerify(env),
+    ]);
+
+    if (env.ALERT_WEBHOOK_URL?.trim()) {
+      if (!verifyRes.ok) {
+        const failed = verifyRes.checks
+          .filter((c) => !c.ok)
+          .map((c) => `${c.label}: ${c.detail}`)
+          .join('; ');
+        await sendAlertWebhook(env, `协议/安全体检异常 (${verifyRes.targetDomain})`, failed);
+      }
+
+      const limitGb = Number(env.MONTHLY_CN_FLUX_LIMIT_GB || '100') || 100;
+      const monthStartSec = Math.floor(
+        Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1) / 1000,
+      );
+      const monthTcRows: TcHourlyRow[] = env.CDN_DB
+        ? (await env.CDN_DB.prepare(`SELECT * FROM tencent_cdn_hourly WHERE hour_ts >= ?`).bind(monthStartSec).all<TcHourlyRow>()).results
+        : [...memTcHourly.values()].filter((r) => r.hour_ts >= monthStartSec);
+      const monthCnGb = monthTcRows.reduce((acc, r) => acc + Number(r.flux_bytes || 0), 0) / 1024 ** 3;
+      if (monthCnGb >= limitGb) {
+        await sendAlertWebhook(
+          env,
+          `国内 CDN 月度流量超阈值`,
+          `当月已消耗 ${monthCnGb.toFixed(2)} GB，超过阈值 ${limitGb} GB`,
+        );
+      }
+    }
   },
 };

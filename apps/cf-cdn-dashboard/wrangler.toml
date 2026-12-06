@@ -8,17 +8,19 @@ keep_vars = true
 [vars]
 CDN_PUBLIC_DOMAIN = "files.marktion.cn"
 CDN_ORIGIN_DOMAIN = "r2-cdn.microvoid.io"
+TENCENT_CDN_DOMAINS = "files.marktion.cn,cdn.marktion.cn"
 CDN_SIGN_TTL_SEC = "1800"
 CDN_PROBE_PATH = "/__probe"
 CF_ANALYTICS_DATASET = "bubai_cdn_metrics"
 MONTHLY_CN_FLUX_LIMIT_GB = "100"
 CN_UNIT_PRICE_CNY_PER_GB = "0.21"
+PROBE_COOLDOWN_SEC = "300"
 
 [triggers]
-crons = ["*/15 * * * *"]
+crons = ["0 * * * *"]
 
-# Optional: bind a Cloudflare D1 database to persist probe & Tencent CDN history across isolates.
-# [[d1_databases]]
-# binding = "CDN_DB"
-# database_name = "bubai-cdn-dashboard-db"
-# database_id = "<your-d1-database-id>"
+# Cloudflare D1 database to persist probe & Tencent CDN history across isolates.
+[[d1_databases]]
+binding = "CDN_DB"
+database_name = "bubai-cdn-dashboard-db"
+database_id = "04fd9418-f9e9-42cf-9307-10cd9224821f"

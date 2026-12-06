@@ -8,7 +8,7 @@ export const EnvSchema = z.object({
   CDN_ORIGIN_DOMAIN: z.string().optional(),
   CDN_SIGN_KEY: z.string().optional(),
   CDN_SIGN_TTL_SEC: z.coerce.number().int().min(60).default(1800),
-  CDN_PROBE_PATH: z.string().default('/__probe'),
+  CDN_PROBE_PATH: z.string().default('/__probe.js'),
   PROBE_TOKEN: z.string().optional(),
 
   SQLITE_PATH: z.string().default('./data/cdn-dashboard.sqlite'),

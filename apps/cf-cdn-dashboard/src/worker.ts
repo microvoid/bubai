@@ -116,7 +116,7 @@ function getDomain(env: DashboardWorkerEnv): string {
 }
 
 function getProbePath(env: DashboardWorkerEnv): string {
-  const raw = env.CDN_PROBE_PATH?.trim() || '/__probe';
+  const raw = env.CDN_PROBE_PATH?.trim() || '/__probe.js';
   return raw.startsWith('/') ? raw : `/${raw}`;
 }
 

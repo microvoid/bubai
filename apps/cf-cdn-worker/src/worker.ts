@@ -74,7 +74,7 @@ export default {
     );
     const source: 'tc-origin' | 'cf-direct' = isTrustedOriginPull ? 'tc-origin' : 'cf-direct';
 
-    if (url.pathname === '/__probe') {
+    if (url.pathname === '/__probe' || url.pathname === '/__probe.js') {
       return handleProbeRequest({
         request,
         url,

@@ -272,4 +272,25 @@ test('worker serves /__probe with Type D signature or X-Probe-Token, supports Ra
   assert.equal(rangeRes.status, 206);
   assert.equal(rangeRes.headers.get('Content-Range'), 'bytes 0-255/10240');
   assert.equal((await rangeRes.arrayBuffer()).byteLength, 256);
+
+  const publicProbeRes = await worker.fetch(
+    new Request('https://cdn.marktion.cn/__probe'),
+    { ...env, CDN_SIGN_KEY: undefined, PUBLIC_PROBE: 'true' },
+  );
+  assert.equal(publicProbeRes.status, 200);
+  assert.equal(publicProbeRes.headers.get('Content-Length'), '10240');
+  assert.equal(publicProbeRes.headers.get('Cache-Control'), 'public, max-age=86400');
+
+  const jsProbeRes = await worker.fetch(
+    new Request('https://cdn.marktion.cn/__probe.js', {
+      headers: { 'X-Probe-Token': 'probe-secret-123' },
+    }),
+    env,
+  );
+  assert.equal(jsProbeRes.status, 200);
+  assert.equal(jsProbeRes.headers.get('Content-Type'), 'application/javascript; charset=utf-8');
+  assert.equal(jsProbeRes.headers.get('Cache-Control'), 'public, max-age=86400');
+  assert.equal(jsProbeRes.headers.get('ETag'), '"bubai-probe-js-v1"');
+  assert.equal(jsProbeRes.headers.get('Content-Length'), '10240');
+  assert.equal((await jsProbeRes.text()).startsWith('/* bubai cdn static probe */'), true);
 });

@@ -3,9 +3,25 @@ import { classifyTypeDSignature, constantTimeEqual, DEFAULT_TTL_SEC } from './cr
 import type { ExecutionContextLike, WorkerEnv, WorkerRequest } from './types.js';
 
 const PROBE_BYTES_LEN = 10240;
+const PROBE_CACHE_CONTROL = 'public, max-age=86400';
 let cachedProbePayload: Uint8Array<ArrayBuffer> | null = null;
+let cachedJsProbePayload: Uint8Array<ArrayBuffer> | null = null;
 
-function getProbePayload(): Uint8Array<ArrayBuffer> {
+function getProbePayload(isJs: boolean): Uint8Array<ArrayBuffer> {
+  if (isJs) {
+    if (!cachedJsProbePayload) {
+      const header = '/* bubai cdn static probe */\nexport const probe = "ok";\n/* ';
+      const footer = ' */\n';
+      const padLen = Math.max(0, PROBE_BYTES_LEN - header.length - footer.length);
+      const text = `${header}${'a'.repeat(padLen)}${footer}`;
+      const encoded = new TextEncoder().encode(text);
+      const buf = new ArrayBuffer(encoded.byteLength);
+      const view = new Uint8Array(buf);
+      view.set(encoded);
+      cachedJsProbePayload = view;
+    }
+    return cachedJsProbePayload;
+  }
   if (!cachedProbePayload) {
     cachedProbePayload = new Uint8Array(new ArrayBuffer(PROBE_BYTES_LEN));
     for (let i = 0; i < PROBE_BYTES_LEN; i++) {
@@ -35,9 +51,10 @@ export function handleProbeRequest(params: {
   const hasProbeToken = Boolean(
     env.PROBE_TOKEN && probeToken && constantTimeEqual(probeToken, env.PROBE_TOKEN),
   );
+  const isPublicProbe = env.PUBLIC_PROBE === 'true';
   const sig = classifyTypeDSignature(url, env.CDN_SIGN_KEY, ttlSec, nowSec);
 
-  if (!isTrustedOriginPull && !hasProbeToken && !sig.ok) {
+  if (!isPublicProbe && !isTrustedOriginPull && !hasProbeToken && !sig.ok) {
     writeMetric(env, ctx, request, {
       zone: 'probe',
       source,
@@ -51,7 +68,10 @@ export function handleProbeRequest(params: {
     return new Response('Forbidden', { status: 403, headers: corsHeaders });
   }
 
-  const payload = getProbePayload();
+  const isJs = url.pathname.endsWith('.js');
+  const contentType = isJs ? 'application/javascript; charset=utf-8' : 'application/octet-stream';
+  const etag = isJs ? '"bubai-probe-js-v1"' : '"bubai-probe-bin-v1"';
+  const payload = getProbePayload(isJs);
   const rangeHeader = request.headers.get('Range');
   const colo = String(request.cf?.colo || 'LOCAL');
 
@@ -64,11 +84,12 @@ export function handleProbeRequest(params: {
         const slice = payload.subarray(start, end + 1);
         const headers = new Headers({
           ...corsHeaders,
-          'Content-Type': 'application/octet-stream',
+          'Content-Type': contentType,
+          ETag: etag,
           'Accept-Ranges': 'bytes',
           'Content-Range': `bytes ${start}-${end}/${payload.length}`,
           'Content-Length': String(slice.length),
-          'Cache-Control': 'public, max-age=60',
+          'Cache-Control': PROBE_CACHE_CONTROL,
           'X-Worker-Colo': colo,
           'X-Worker-Cache': 'RANGE',
         });
@@ -88,10 +109,11 @@ export function handleProbeRequest(params: {
 
   const headers = new Headers({
     ...corsHeaders,
-    'Content-Type': 'application/octet-stream',
+    'Content-Type': contentType,
+    ETag: etag,
     'Accept-Ranges': 'bytes',
     'Content-Length': String(payload.length),
-    'Cache-Control': 'public, max-age=60',
+    'Cache-Control': PROBE_CACHE_CONTROL,
     'X-Worker-Colo': colo,
     'X-Worker-Cache': 'PROBE',
   });

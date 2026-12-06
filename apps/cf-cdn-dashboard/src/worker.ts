@@ -370,36 +370,61 @@ async function runGlobalpingProbe(env: DashboardWorkerEnv): Promise<{ inserted: 
         type: 'http',
         target: domain,
         locations: [
-          // China Mainland (4)
+          // China Mainland (5)
           { country: 'CN', city: 'Beijing', limit: 1 },
           { country: 'CN', city: 'Shanghai', limit: 1 },
           { country: 'CN', city: 'Guangzhou', limit: 1 },
+          { country: 'CN', city: 'Chengdu', limit: 1 },
           { country: 'CN', limit: 1 },
-          // Asia-Pacific (7)
+          // Asia-Pacific & Oceania (14)
           { country: 'HK', limit: 1 },
           { country: 'TW', limit: 1 },
           { country: 'JP', limit: 1 },
           { country: 'KR', limit: 1 },
           { country: 'SG', limit: 1 },
+          { country: 'MY', limit: 1 },
+          { country: 'TH', limit: 1 },
+          { country: 'VN', limit: 1 },
+          { country: 'ID', limit: 1 },
+          { country: 'PH', limit: 1 },
           { country: 'IN', limit: 1 },
+          { country: 'BD', limit: 1 },
           { country: 'AU', limit: 1 },
-          // North America (5)
+          { country: 'NZ', limit: 1 },
+          // North America (7)
           { country: 'US', state: 'CA', limit: 1 },
           { country: 'US', state: 'WA', limit: 1 },
           { country: 'US', state: 'TX', limit: 1 },
+          { country: 'US', state: 'IL', limit: 1 },
           { country: 'US', state: 'NY', limit: 1 },
           { country: 'CA', limit: 1 },
-          // Europe (6)
+          { country: 'MX', limit: 1 },
+          // South America (5)
+          { country: 'BR', limit: 1 },
+          { country: 'CL', limit: 1 },
+          { country: 'AR', limit: 1 },
+          { country: 'CO', limit: 1 },
+          { country: 'PE', limit: 1 },
+          // Europe & Eurasia (13)
           { country: 'GB', limit: 1 },
+          { country: 'IE', limit: 1 },
           { country: 'DE', limit: 1 },
           { country: 'FR', limit: 1 },
           { country: 'NL', limit: 1 },
-          { country: 'SE', limit: 1 },
           { country: 'ES', limit: 1 },
-          // South America, Middle East & Africa (4)
-          { country: 'BR', limit: 1 },
-          { country: 'CL', limit: 1 },
+          { country: 'IT', limit: 1 },
+          { country: 'CH', limit: 1 },
+          { country: 'PL', limit: 1 },
+          { country: 'SE', limit: 1 },
+          { country: 'FI', limit: 1 },
+          { country: 'TR', limit: 1 },
+          { country: 'RU', limit: 1 },
+          // Middle East & Africa (6)
           { country: 'AE', limit: 1 },
+          { country: 'IL', limit: 1 },
+          { country: 'SA', limit: 1 },
+          { country: 'EG', limit: 1 },
+          { country: 'KE', limit: 1 },
           { country: 'ZA', limit: 1 },
         ],
         measurementOptions: {
@@ -958,7 +983,7 @@ export default {
         if (s.status_code < 200 || s.status_code >= 400) continue;
         const g = s.region.startsWith('CN')
           ? '中国内地'
-          : ['HK', 'TW', 'JP', 'KR', 'SG', 'IN', 'AU', 'NZ'].includes(s.region)
+          : ['HK', 'TW', 'JP', 'KR', 'SG', 'MY', 'TH', 'VN', 'ID', 'PH', 'IN', 'BD', 'AU', 'NZ'].includes(s.region)
             ? '亚太'
             : '欧美';
         const cur = groupStats.get(g) ?? { ttfb: 0, total: 0, count: 0 };

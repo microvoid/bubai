@@ -27,9 +27,11 @@ COPY scripts ./scripts
 
 RUN pnpm --filter @bubai/api... run build
 
-# Build web frontend (defaults to window.location.origin in production)
+# Build web frontend (defaults to window.location.origin and local '/' assets)
 ARG VITE_SERVER_URL=""
+ARG VITE_CDN_BASE=""
 ENV VITE_SERVER_URL=${VITE_SERVER_URL}
+ENV VITE_CDN_BASE=${VITE_CDN_BASE}
 RUN cd apps/web && ./node_modules/.bin/vite build
 
 # Runtime image (pure Node.js 22 LTS)

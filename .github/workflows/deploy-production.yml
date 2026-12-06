@@ -97,6 +97,53 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Resolved build target: ${RELEASE_TAG:-main} -> ${SHORT_SHA}"
 
+      - name: Determine Web CDN configuration
+        id: cdn
+        env:
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          WEB_CDN_BASE: ${{ vars.WEB_CDN_BASE }}
+        run: |
+          if [ -n "${S3_BUCKET:-}" ] && [ -n "${S3_ACCESS_KEY_ID:-}" ] && [ -n "${S3_SECRET_ACCESS_KEY:-}" ]; then
+            CDN_BASE="${WEB_CDN_BASE:-https://cdn.marktion.cn/bubai/public/web/}"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "vite_cdn_base=${CDN_BASE}" >> "$GITHUB_OUTPUT"
+            echo "Web CDN enabled: ${CDN_BASE}"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "vite_cdn_base=" >> "$GITHUB_OUTPUT"
+            echo "Web CDN secrets not configured; falling back to container-served web assets."
+          fi
+
+      - name: Setup Node.js for Web CDN asset upload
+        if: steps.cdn.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup pnpm for Web CDN asset upload
+        if: steps.cdn.outputs.enabled == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.13.0
+
+      - name: Build and upload Web static assets to R2 CDN
+        if: steps.cdn.outputs.enabled == 'true'
+        env:
+          VITE_CDN_BASE: ${{ steps.cdn.outputs.vite_cdn_base }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_REGION: ${{ secrets.S3_REGION || 'auto' }}
+          S3_PREFIX: ${{ vars.S3_PREFIX || 'bubai' }}
+        run: |
+          pnpm install --filter @buzz-botmux/web... --filter @bubai/api --frozen-lockfile
+          pnpm --filter @buzz-botmux/web run build
+          node scripts/upload-web-cdn.mjs
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -115,6 +162,8 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ${{ steps.vars.outputs.tags }}
+          build-args: |
+            VITE_CDN_BASE=${{ steps.cdn.outputs.vite_cdn_base }}
           labels: |
             org.opencontainers.image.source=https://github.com/microvoid/bubai
             org.opencontainers.image.revision=${{ github.sha }}

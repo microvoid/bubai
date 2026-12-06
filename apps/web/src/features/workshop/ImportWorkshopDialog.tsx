@@ -15,7 +15,7 @@ const SAMPLE_MANIFEST = JSON.stringify(
     tagline: 'Custom stateless webhook bot deployed on my VPS or Worker.',
     category: 'remote',
     author: { name: 'Community' },
-    icon: { type: 'emoji', value: '🚀', background: '#1e293b' },
+    icon: { type: 'emoji', value: '🚀', background: '#1e293b', glyph: 'webhook', tone: 'blue' },
     source: { type: 'custom' },
     permissions: ['bot:provision', 'network:outbound'],
     configSchema: {
@@ -27,15 +27,22 @@ const SAMPLE_MANIFEST = JSON.stringify(
           title: 'Webhook Endpoint URL',
           format: 'uri',
           'x-placeholder': 'https://my-bot.example.com/bub/webhook',
+          'x-group': 'basic',
         },
         apiKey: {
           type: 'string',
           title: 'Upstream API Key',
           'x-secret': true,
+          'x-group': 'advanced',
         },
       },
     },
     secretFields: ['apiKey'],
+    onboarding: {
+      examples: [
+        { label: 'Ping my remote bot', prompt: 'Hello! Can you summarize today’s updates?' },
+      ],
+    },
     spec: {
       transport: 'webhook',
       provider: 'custom',

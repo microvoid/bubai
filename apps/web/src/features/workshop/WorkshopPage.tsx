@@ -9,12 +9,15 @@ import { Button } from '../../design-system/ui/Button';
 import { EmptyState } from '../../design-system/ui/EmptyState';
 import { IconButton } from '../../design-system/ui/IconButton';
 import type { Participant } from '../messages/types';
-import { ImportWorkshopDialog } from './ImportWorkshopDialog';
 import {
-  resolveInstallationStatus,
-  type WorkshopInstallation,
-  type WorkshopPluginKind,
-  type WorkshopPluginManifest,
+  getWorkshopKindAdapter,
+  listWorkshopKindAdapters,
+  type WorkshopResolvedStatus,
+} from './adapters';
+import { ImportWorkshopDialog } from './ImportWorkshopDialog';
+import type {
+  WorkshopInstallation,
+  WorkshopPluginManifest,
 } from './types';
 import { fetchWorkshopCatalog, fetchWorkshopInstallations } from './workshop-api';
 import { WorkshopConfigPanel } from './WorkshopConfigPanel';
@@ -22,14 +25,29 @@ import { WorkshopPluginGlyph } from './WorkshopPluginGlyph';
 import styles from './WorkshopPage.module.css';
 
 type WorkshopTab = 'discover' | 'installed';
-type KindFilter = 'all' | WorkshopPluginKind;
+type KindFilter = 'all' | string;
+
+function statusPriority(state: WorkshopResolvedStatus['state']): number {
+  switch (state) {
+    case 'degraded':
+      return 3;
+    case 'pending':
+      return 2;
+    case 'offline':
+      return 1;
+    case 'active':
+      return 0;
+  }
+}
 
 export function WorkshopPage({
   serverHttp,
   agents,
+  onTryAgent,
 }: {
   serverHttp: string;
   agents: readonly Participant[];
+  onTryAgent?: (agent: Participant, draftPrompt?: string) => void;
 }) {
   const [tab, setTab] = useState<WorkshopTab>('discover');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
@@ -41,6 +59,17 @@ export function WorkshopPage({
   const [selectedPluginId, setSelectedPluginId] = useState<string | null>(null);
   const [selectedInstallationId, setSelectedInstallationId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+
+  const registeredAdapters = useMemo(() => listWorkshopKindAdapters(), []);
+
+  const reloadInstallations = useCallback(async () => {
+    try {
+      const insts = await fetchWorkshopInstallations(serverHttp);
+      setInstallations(insts);
+    } catch {
+      // Keep current optimistic state if transient refresh fails
+    }
+  }, [serverHttp]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -89,6 +118,29 @@ export function WorkshopPage({
     return map;
   }, [installations]);
 
+  const resolvedStatusByInstId = useMemo(() => {
+    const map = new Map<string, WorkshopResolvedStatus>();
+    for (const inst of installations) {
+      const plugin = pluginById.get(inst.pluginId);
+      const adapter = getWorkshopKindAdapter(plugin?.kind ?? inst.kind);
+      map.set(inst.id, adapter.resolveStatus(inst, plugin, agents));
+    }
+    return map;
+  }, [installations, pluginById, agents]);
+
+  const attentionItems = useMemo(() => {
+    return installations
+      .map((inst) => ({
+        inst,
+        status: resolvedStatusByInstId.get(inst.id),
+      }))
+      .filter(
+        (item): item is { inst: WorkshopInstallation; status: WorkshopResolvedStatus } =>
+          Boolean(item.status && (item.status.state === 'pending' || item.status.state === 'degraded')),
+      )
+      .sort((a, b) => statusPriority(b.status.state) - statusPriority(a.status.state));
+  }, [installations, resolvedStatusByInstId]);
+
   const normalizedQuery = query.trim().toLowerCase();
 
   const filteredCatalog = useMemo(() => {
@@ -118,15 +170,22 @@ export function WorkshopPage({
     });
   }, [installations, kindFilter, normalizedQuery, pluginById]);
 
-  const cliTemplates = useMemo(
-    () => filteredCatalog.filter((p) => p.kind === 'bot-template'),
-    [filteredCatalog],
-  );
-
-  const remoteBots = useMemo(
-    () => filteredCatalog.filter((p) => p.kind === 'remote-bot'),
-    [filteredCatalog],
-  );
+  // Dynamically group catalog plugins by adapter registry (no hardcoded kind lists)
+  const catalogSections = useMemo(() => {
+    const grouped = new Map<string, WorkshopPluginManifest[]>();
+    for (const plugin of filteredCatalog) {
+      const adapter = getWorkshopKindAdapter(plugin.kind);
+      const bucket = grouped.get(adapter.kind);
+      if (bucket) bucket.push(plugin);
+      else grouped.set(adapter.kind, [plugin]);
+    }
+    return Array.from(grouped.entries())
+      .map(([kind, plugins]) => ({
+        adapter: getWorkshopKindAdapter(kind),
+        plugins,
+      }))
+      .sort((a, b) => a.adapter.order - b.adapter.order);
+  }, [filteredCatalog]);
 
   const selectedInstallation = useMemo(
     () => installations.find((i) => i.id === selectedInstallationId) ?? null,
@@ -143,14 +202,26 @@ export function WorkshopPage({
     return null;
   }, [pluginById, selectedInstallation, selectedPluginId]);
 
+  const selectedPluginInstallations = useMemo(
+    () => (selectedPlugin ? (installationsByPlugin.get(selectedPlugin.id) ?? []) : []),
+    [selectedPlugin, installationsByPlugin],
+  );
+
   const renderPluginCard = (plugin: WorkshopPluginManifest) => {
     const pluginInsts = installationsByPlugin.get(plugin.id) ?? [];
-    const installedCount = pluginInsts.length;
-    const primaryInst = pluginInsts[0] ?? null;
-    const primaryStatus = primaryInst ? resolveInstallationStatus(primaryInst, agents) : null;
+    const primaryInst =
+      pluginInsts.length > 0
+        ? [...pluginInsts].sort((a, b) => {
+            const sa = resolvedStatusByInstId.get(a.id)?.state ?? 'active';
+            const sb = resolvedStatusByInstId.get(b.id)?.state ?? 'active';
+            return statusPriority(sb) - statusPriority(sa);
+          })[0]
+        : null;
+    const primaryStatus = primaryInst ? resolvedStatusByInstId.get(primaryInst.id) ?? null : null;
     const isSelected =
       (selectedInstallationId !== null && pluginInsts.some((i) => i.id === selectedInstallationId)) ||
       (!selectedInstallationId && selectedPluginId === plugin.id);
+
     return (
       <button
         key={plugin.id}
@@ -159,7 +230,7 @@ export function WorkshopPage({
         data-selected={isSelected ? 'true' : undefined}
         data-workshop-plugin={plugin.id}
         onClick={() => {
-          if (plugin.kind === 'bot-template' && primaryInst) {
+          if (primaryInst) {
             setSelectedPluginId(plugin.id);
             setSelectedInstallationId((prev) => (prev === primaryInst.id ? null : primaryInst.id));
             return;
@@ -169,7 +240,7 @@ export function WorkshopPage({
         }}
       >
         <WorkshopPluginGlyph
-          pluginId={plugin.id}
+          icon={plugin.icon}
           kind={plugin.kind}
           category={plugin.category}
         />
@@ -183,15 +254,15 @@ export function WorkshopPage({
           <p className={styles.cardTagline}>{plugin.tagline}</p>
           <div className={styles.cardMetaRow}>
             <span className={styles.cardMetaLeft}>
-              <span>{plugin.category ?? (plugin.kind === 'bot-template' ? 'cli' : 'remote')}</span>
+              <span>{plugin.category ?? getWorkshopKindAdapter(plugin.kind).kindLabel}</span>
               <span className={styles.metaSep} aria-hidden="true">·</span>
               <span>v{plugin.version}</span>
             </span>
-            {installedCount > 0 && primaryStatus && (
+            {primaryStatus && (
               <span className={styles.statusDot} data-state={primaryStatus.state}>
-                {installedCount === 1 && plugin.kind === 'bot-template'
-                  ? primaryStatus.label
-                  : `Installed (${installedCount})`}
+                {pluginInsts.length > 1
+                  ? `${primaryStatus.label} (${pluginInsts.length})`
+                  : primaryStatus.label}
               </span>
             )}
           </div>
@@ -199,6 +270,8 @@ export function WorkshopPage({
       </button>
     );
   };
+
+  const firstAttention = attentionItems[0] ?? null;
 
   return (
     <div className={styles.shell}>
@@ -233,21 +306,23 @@ export function WorkshopPage({
                 </div>
 
                 <div className={styles.segmented} role="group" aria-label="Filter by plugin type">
-                  {(
-                    [
-                      ['all', 'All'],
-                      ['bot-template', 'CLI Templates'],
-                      ['remote-bot', 'Remote & Bridges'],
-                    ] as const
-                  ).map(([value, label]) => (
+                  <button
+                    type="button"
+                    className={styles.segmentBtn}
+                    data-active={kindFilter === 'all' ? 'true' : undefined}
+                    onClick={() => setKindFilter('all')}
+                  >
+                    All
+                  </button>
+                  {registeredAdapters.map((adapter) => (
                     <button
-                      key={value}
+                      key={adapter.kind}
                       type="button"
                       className={styles.segmentBtn}
-                      data-active={kindFilter === value ? 'true' : undefined}
-                      onClick={() => setKindFilter(value)}
+                      data-active={kindFilter === adapter.kind ? 'true' : undefined}
+                      onClick={() => setKindFilter(adapter.kind)}
                     >
-                      {label}
+                      {adapter.filterLabel}
                     </button>
                   ))}
                 </div>
@@ -276,6 +351,39 @@ export function WorkshopPage({
               </div>
             </div>
 
+            {firstAttention && !loading && (
+              <button
+                type="button"
+                className={styles.actionStrip}
+                onClick={() => {
+                  setSelectedPluginId(firstAttention.inst.pluginId);
+                  setSelectedInstallationId(firstAttention.inst.id);
+                }}
+              >
+                <span className={styles.actionStripMain}>
+                  <span
+                    className={styles.statusDot}
+                    data-state={firstAttention.status.state}
+                  >
+                    {attentionItems.length > 1
+                      ? `${attentionItems.length} need attention`
+                      : firstAttention.status.label}
+                  </span>
+                  <span className={styles.metaSep} aria-hidden="true">·</span>
+                  <span className={styles.actionStripName}>{firstAttention.inst.name}</span>
+                  {firstAttention.status.detail && (
+                    <span className={styles.actionStripDetail}>
+                      {firstAttention.status.detail}
+                    </span>
+                  )}
+                </span>
+                <span className={styles.actionStripCta}>
+                  <span>Finish setup</span>
+                  <ArrowRightIcon size={14} />
+                </span>
+              </button>
+            )}
+
             {error && (
               <div className={styles.statusBanner} data-tone="error">
                 {error}
@@ -291,65 +399,41 @@ export function WorkshopPage({
                 />
               </div>
             ) : tab === 'discover' ? (
-              <>
-                <div className={styles.intro}>
-                  <h2 className={styles.introTitle}>Extend your BubAI workspace</h2>
-                  <p className={styles.introSub}>
-                    Hydrate local CLI tool agents or connect stateless remote bots &amp; IM bridges via signed HTTPS webhooks.
-                  </p>
+              catalogSections.length === 0 ? (
+                <div className={styles.emptyWrap}>
+                  <EmptyState
+                    icon={<SparklesIcon size={24} />}
+                    title="No matching plugins"
+                    description="Clear your search filter or import a custom declarative workshop.json manifest."
+                    action={
+                      query ? (
+                        <Button onClick={() => setQuery('')}>Clear search</Button>
+                      ) : undefined
+                    }
+                  />
                 </div>
-
-                {filteredCatalog.length === 0 ? (
-                  <div className={styles.emptyWrap}>
-                    <EmptyState
-                      icon={<SparklesIcon size={24} />}
-                      title="No matching plugins"
-                      description="Clear your search filter or import a custom declarative workshop.json manifest."
-                      action={
-                        query ? (
-                          <Button onClick={() => setQuery('')}>Clear search</Button>
-                        ) : undefined
-                      }
-                    />
-                  </div>
-                ) : (
-                  <>
-                    {cliTemplates.length > 0 && (
-                      <section className={styles.group} aria-label="CLI Bot Templates">
-                        <div className={styles.groupHeader}>
-                          <div className={styles.groupTitleWrap}>
-                            <h3 className={styles.groupTitle}>CLI Bot Templates</h3>
-                            <span className={styles.groupSub}>
-                              Local CLI tools hydrated via Driver × Spec
-                            </span>
-                          </div>
-                          <span className={styles.groupCount}>{cliTemplates.length}</span>
+              ) : (
+                <>
+                  {catalogSections.map(({ adapter, plugins }) => (
+                    <section
+                      key={adapter.kind}
+                      className={styles.group}
+                      aria-label={adapter.sectionTitle}
+                    >
+                      <div className={styles.groupHeader}>
+                        <div className={styles.groupTitleWrap}>
+                          <h3 className={styles.groupTitle}>{adapter.sectionTitle}</h3>
+                          <span className={styles.groupSub}>{adapter.sectionSubtitle}</span>
                         </div>
-                        <div className={styles.grid}>
-                          {cliTemplates.map(renderPluginCard)}
-                        </div>
-                      </section>
-                    )}
-
-                    {remoteBots.length > 0 && (
-                      <section className={styles.group} aria-label="Remote Bots and IM Bridges">
-                        <div className={styles.groupHeader}>
-                          <div className={styles.groupTitleWrap}>
-                            <h3 className={styles.groupTitle}>Remote Bots &amp; IM Bridges</h3>
-                            <span className={styles.groupSub}>
-                              Stateless HTTPS webhooks for Workers, VPS, Feishu, Slack &amp; Telegram
-                            </span>
-                          </div>
-                          <span className={styles.groupCount}>{remoteBots.length}</span>
-                        </div>
-                        <div className={styles.grid}>
-                          {remoteBots.map(renderPluginCard)}
-                        </div>
-                      </section>
-                    )}
-                  </>
-                )}
-              </>
+                        <span className={styles.groupCount}>{plugins.length}</span>
+                      </div>
+                      <div className={styles.grid}>
+                        {plugins.map(renderPluginCard)}
+                      </div>
+                    </section>
+                  ))}
+                </>
+              )
             ) : filteredInstallations.length === 0 ? (
               <div className={styles.emptyWrap}>
                 <EmptyState
@@ -369,7 +453,7 @@ export function WorkshopPage({
                   <div className={styles.groupTitleWrap}>
                     <h3 className={styles.groupTitle}>Installed in Workspace</h3>
                     <span className={styles.groupSub}>
-                      Click any installation to edit credentials, test connectivity, or inspect deliveries
+                      Inspect status, activate, edit credentials, or run diagnostics
                     </span>
                   </div>
                   <span className={styles.groupCount}>{filteredInstallations.length}</span>
@@ -378,7 +462,9 @@ export function WorkshopPage({
                   {filteredInstallations.map((inst) => {
                     const plugin = pluginById.get(inst.pluginId);
                     const isSelected = selectedInstallationId === inst.id;
-                    const connStatus = resolveInstallationStatus(inst, agents);
+                    const connStatus =
+                      resolvedStatusByInstId.get(inst.id) ??
+                      getWorkshopKindAdapter(plugin?.kind ?? inst.kind).resolveStatus(inst, plugin, agents);
                     return (
                       <button
                         key={inst.id}
@@ -392,7 +478,7 @@ export function WorkshopPage({
                         }}
                       >
                         <WorkshopPluginGlyph
-                          pluginId={inst.pluginId}
+                          icon={plugin?.icon}
                           kind={inst.kind}
                           category={plugin?.category}
                         />
@@ -404,7 +490,7 @@ export function WorkshopPage({
                             </span>
                           </div>
                           <p className={styles.cardTagline}>
-                            {inst.endpointUrl || plugin?.tagline || inst.pluginId}
+                            {connStatus.detail || inst.endpointUrl || plugin?.tagline || inst.pluginId}
                           </p>
                           <div className={styles.cardMetaRow}>
                             <span className={styles.cardMetaLeft}>
@@ -435,7 +521,11 @@ export function WorkshopPage({
           serverHttp={serverHttp}
           plugin={selectedPlugin}
           installation={selectedInstallation}
+          pluginInstallations={selectedPluginInstallations}
           agents={agents}
+          onTryAgent={onTryAgent}
+          onSelectInstallation={(id) => setSelectedInstallationId(id)}
+          onInstallAnother={() => setSelectedInstallationId(null)}
           onClose={() => {
             setSelectedPluginId(null);
             setSelectedInstallationId(null);
@@ -456,7 +546,7 @@ export function WorkshopPage({
             } else {
               setSelectedInstallationId(null);
             }
-            void loadAll();
+            void reloadInstallations();
           }}
         />
       )}

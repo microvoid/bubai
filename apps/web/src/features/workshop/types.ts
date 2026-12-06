@@ -1,59 +1,15 @@
-export type WorkshopPluginKind = 'bot-template' | 'remote-bot';
-
-export interface WorkshopSchemaProperty {
-  type?: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
-  title?: string;
-  description?: string;
-  default?: unknown;
-  enum?: unknown[];
-  format?: string;
-  'x-secret'?: boolean;
-  'x-widget'?: string;
-  'x-placeholder'?: string;
-}
-
-export interface WorkshopConfigSchema {
-  type?: 'object';
-  required?: string[];
-  properties?: Record<string, WorkshopSchemaProperty>;
-}
-
-export interface WorkshopPluginIcon {
-  type: 'emoji' | 'url' | 'harness';
-  value: string;
-  background?: string;
-}
-
-export interface WorkshopPluginManifest {
-  id: string;
-  version: string;
-  kind: WorkshopPluginKind;
-  name: string;
-  tagline: string;
-  description?: string;
-  category?: 'creative' | 'remote' | 'im-bridge' | 'coding' | 'custom';
-  author: {
-    name: string;
-    url?: string;
-  };
-  icon?: WorkshopPluginIcon;
-  permissions?: string[];
-  source: {
-    type: 'builtin' | 'git' | 'registry' | 'local' | 'custom';
-    repository?: string;
-    path?: string;
-    ref?: string;
-  };
-  configSchema: WorkshopConfigSchema;
-  secretFields?: string[];
-  spec?: Record<string, unknown>;
-}
-
-export function renderPluginIconText(icon?: WorkshopPluginIcon): string {
-  if (!icon) return '🧩';
-  if (icon.type === 'emoji') return icon.value;
-  return '🧩';
-}
+export type {
+  WorkshopConfigSchema,
+  WorkshopGlyphName,
+  WorkshopGlyphTone,
+  WorkshopOnboardingExample,
+  WorkshopPluginIcon,
+  WorkshopPluginKind,
+  WorkshopPluginManifest,
+  WorkshopPluginOnboarding,
+  WorkshopPreflightCheck,
+  WorkshopSchemaProperty,
+} from '@bubx/bot-adapters/workshop';
 
 export interface MaskedSecretSummary {
   key: string;
@@ -67,7 +23,7 @@ export interface WorkshopInstallation {
   id: string;
   pluginId: string;
   version: string;
-  kind: WorkshopPluginKind | string;
+  kind: string;
   name: string;
   enabled: boolean;
   config: Record<string, unknown>;
@@ -78,6 +34,7 @@ export interface WorkshopInstallation {
   consecutiveFailures: number;
   lastError: string | null;
   lastTestedAt: string | null;
+  deliveryCount?: number;
   createdAt: string;
   updatedAt: string;
   secrets: MaskedSecretSummary[];
@@ -107,32 +64,6 @@ export interface IssuedCredentials {
 
 export type InstallationConnectionState = 'active' | 'pending' | 'offline' | 'degraded';
 
-export function resolveInstallationStatus(
-  installation: WorkshopInstallation,
-  agents: readonly { id: string; name: string; status?: string }[],
-): { state: InstallationConnectionState; label: string } {
-  if (installation.kind === 'bot-template') {
-    const normalizedName = installation.name.trim().toLowerCase();
-    const matched = agents.find(
-      (a) =>
-        (installation.botId && a.id === installation.botId) ||
-        a.name.trim().toLowerCase() === normalizedName,
-    );
-    if (matched) {
-      if (matched.status === 'online') {
-        return { state: 'active', label: 'Connected' };
-      }
-      return { state: 'offline', label: 'Offline' };
-    }
-    return { state: 'pending', label: 'Needs local CLI' };
-  }
-
-  if (installation.status === 'degraded') {
-    return { state: 'degraded', label: 'Degraded' };
-  }
-  return { state: 'active', label: installation.status || 'Active' };
-}
-
 export interface WorkshopTestResult {
   ok: boolean;
   kind: string;
@@ -148,7 +79,8 @@ export interface WorkshopTestResult {
   cliChecks?: Array<{
     binary: string;
     required?: boolean;
-    installHint?: string;
+    available: boolean;
+    hint?: string;
   }>;
   message?: string;
 }

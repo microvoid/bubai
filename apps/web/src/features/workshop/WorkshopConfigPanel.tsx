@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowClockwiseIcon,
-  CheckIcon,
-  CopyIcon,
-  PlugIcon,
-  TerminalWindowIcon,
+  ArrowUpRightIcon,
+  PlusIcon,
   TrashIcon,
   XIcon,
 } from '../../design-system/icons';
@@ -15,13 +13,14 @@ import { Input } from '../../design-system/ui/Input';
 import { PanelHeader } from '../../design-system/ui/PanelHeader';
 import { writeClipboardText } from '../../shared/clipboard';
 import type { Participant } from '../messages/types';
-import {
-  resolveInstallationStatus,
-  type IssuedCredentials,
-  type WorkshopDeliveryLog,
-  type WorkshopInstallation,
-  type WorkshopPluginManifest,
-  type WorkshopTestResult,
+import { getWorkshopKindAdapter, type WorkshopAdapterContext } from './adapters';
+import type {
+  IssuedCredentials,
+  WorkshopDeliveryLog,
+  WorkshopInstallation,
+  WorkshopPluginManifest,
+  WorkshopSchemaProperty,
+  WorkshopTestResult,
 } from './types';
 import {
   createWorkshopInstallation,
@@ -33,6 +32,8 @@ import {
 } from './workshop-api';
 import { WorkshopPluginGlyph } from './WorkshopPluginGlyph';
 import styles from './WorkshopPage.module.css';
+
+type InspectorTab = 'overview' | 'config' | 'diagnostics';
 
 function buildInitialValues(
   plugin: WorkshopPluginManifest,
@@ -58,8 +59,13 @@ function buildInitialValues(
       config[key] = '';
     }
   }
+  const defaultDisplayName =
+    typeof config.displayName === 'string' && config.displayName.trim()
+      ? config.displayName
+      : plugin.name;
+
   return {
-    name: installation?.name ?? plugin.name,
+    name: installation?.name ?? defaultDisplayName,
     config,
     secrets: {},
     botId: installation?.botId ?? '',
@@ -73,22 +79,33 @@ export function WorkshopConfigPanel({
   serverHttp,
   plugin,
   installation,
+  pluginInstallations = [],
   agents,
+  onTryAgent,
+  onSelectInstallation,
+  onInstallAnother,
   onClose,
   onChanged,
 }: {
   serverHttp: string;
   plugin: WorkshopPluginManifest;
   installation: WorkshopInstallation | null;
+  pluginInstallations?: readonly WorkshopInstallation[];
   agents: readonly Participant[];
+  onTryAgent?: (agent: Participant, draftPrompt?: string) => void;
+  onSelectInstallation?: (installationId: string) => void;
+  onInstallAnother?: () => void;
   onClose: () => void;
   onChanged: (nextInstallation: WorkshopInstallation | null) => void;
 }) {
+  const adapter = useMemo(() => getWorkshopKindAdapter(plugin.kind), [plugin.kind]);
   const initial = useMemo(
     () => buildInitialValues(plugin, installation),
     [plugin, installation],
   );
-  const [drawerTab, setDrawerTab] = useState<'setup' | 'diagnostics'>('setup');
+
+  const [drawerTab, setDrawerTab] = useState<InspectorTab>('overview');
+  const [wizardStep, setWizardStep] = useState<1 | 2>(1);
   const [name, setName] = useState(initial.name);
   const [config, setConfig] = useState<Record<string, unknown>>(initial.config);
   const [secrets, setSecrets] = useState<Record<string, string>>(initial.secrets);
@@ -123,6 +140,8 @@ export function WorkshopConfigPanel({
     prevTargetRef.current = { pluginId: plugin.id, installationId: nextInstId };
     if (isJustCreated) {
       justCreatedIdRef.current = null;
+      setWizardStep(2);
+      setDrawerTab('overview');
     }
 
     setName(initial.name);
@@ -132,7 +151,8 @@ export function WorkshopConfigPanel({
     setEndpointUrl(initial.endpointUrl);
 
     if (!isSameTarget && !isJustCreated) {
-      setDrawerTab('setup');
+      setDrawerTab('overview');
+      setWizardStep(1);
       setError(null);
       setFeedback(null);
       setTestResult(null);
@@ -157,14 +177,55 @@ export function WorkshopConfigPanel({
     void loadDeliveries();
   }, [loadDeliveries]);
 
-  const copyText = (key: string, value: string) => {
+  const copyText = useCallback((key: string, value: string) => {
     void writeClipboardText(value);
     setCopiedKey(key);
     window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
-  };
+  }, []);
 
-  const schemaProps = Object.entries(plugin.configSchema?.properties ?? {});
-  const requiredSet = new Set(plugin.configSchema?.required ?? []);
+  const schemaProps = useMemo(
+    () => Object.entries(plugin.configSchema?.properties ?? {}),
+    [plugin.configSchema],
+  );
+  const schemaPropKeys = useMemo(() => schemaProps.map(([k]) => k), [schemaProps]);
+  const hasDisplayNameProp = schemaPropKeys.includes('displayName');
+  const displayNameSchemaProp = plugin.configSchema?.properties?.displayName;
+
+  const requiredSet = useMemo(
+    () => new Set(plugin.configSchema?.required ?? []),
+    [plugin.configSchema],
+  );
+
+  // Deduplicate displayName: it is bound directly to the single top Name input
+  const { basicProps, advancedProps } = useMemo(() => {
+    const basic: Array<[string, WorkshopSchemaProperty]> = [];
+    const advanced: Array<[string, WorkshopSchemaProperty]> = [];
+    for (const entry of schemaProps) {
+      if (entry[0] === 'displayName') continue;
+      if (entry[1]['x-group'] === 'advanced') {
+        advanced.push(entry);
+      } else {
+        basic.push(entry);
+      }
+    }
+    return { basicProps: basic, advancedProps: advanced };
+  }, [schemaProps]);
+
+  const resolvedStatus = useMemo(
+    () =>
+      installation
+        ? adapter.resolveStatus(installation, plugin, agents, { deliveries })
+        : null,
+    [adapter, installation, plugin, agents, deliveries],
+  );
+
+  useEffect(() => {
+    if (wizardStep === 2 && installation && resolvedStatus?.state === 'active') {
+      setWizardStep(1);
+      setDrawerTab('overview');
+      setFeedback('Connected and ready to use.');
+    }
+  }, [wizardStep, installation, resolvedStatus?.state]);
 
   const handleSave = async () => {
     setError(null);
@@ -175,40 +236,39 @@ export function WorkshopConfigPanel({
       for (const [k, v] of Object.entries(secrets)) {
         if (v.trim()) cleanedSecrets[k] = v.trim();
       }
+      const trimmedName = name.trim() || plugin.name;
       const nextConfig = { ...config };
-      if (endpointUrl.trim() && 'endpointUrl' in (plugin.configSchema?.properties ?? {})) {
+      if (hasDisplayNameProp) {
+        nextConfig.displayName = trimmedName;
+      }
+      if (endpointUrl.trim() && schemaPropKeys.includes('endpointUrl')) {
         nextConfig.endpointUrl = endpointUrl.trim();
       }
 
       if (installation) {
         const res = await updateWorkshopInstallation(serverHttp, installation.id, {
-          name: name.trim() || plugin.name,
+          name: trimmedName,
           config: nextConfig,
           secrets: Object.keys(cleanedSecrets).length > 0 ? cleanedSecrets : undefined,
           endpointUrl: endpointUrl.trim() || null,
         });
         setSecrets({});
-        setFeedback('Installation updated.');
+        setFeedback('Changes saved.');
         onChanged(res.installation);
       } else {
         const res = await createWorkshopInstallation(serverHttp, {
           pluginId: plugin.id,
-          name: name.trim() || plugin.name,
+          name: trimmedName,
           config: nextConfig,
           secrets: Object.keys(cleanedSecrets).length > 0 ? cleanedSecrets : undefined,
           botId: botId || undefined,
           endpointUrl: endpointUrl.trim() || undefined,
-          transportMode:
-            plugin.kind === 'bot-template'
-              ? 'cli'
-              : (plugin.spec?.transport as string | undefined) === 'gateway_ws'
-                ? 'gateway_ws'
-                : 'webhook',
+          transportMode: adapter.resolveTransportMode(plugin),
         });
         setSecrets({});
         justCreatedIdRef.current = res.installation.id;
         setIssuedCredentials(res.issuedCredentials ?? null);
-        setFeedback('Installed successfully.');
+        setWizardStep(2);
         onChanged(res.installation);
       }
     } catch (err) {
@@ -218,23 +278,20 @@ export function WorkshopConfigPanel({
     }
   };
 
-  const handleTest = async () => {
+  const handleTest = useCallback(async () => {
     if (!installation) return;
     setError(null);
     setTesting(true);
     try {
       const res = await testWorkshopInstallation(serverHttp, installation.id);
       setTestResult(res);
-      if (plugin.kind === 'remote-bot') {
-        setDrawerTab('diagnostics');
-      }
       await loadDeliveries();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Connectivity test failed');
     } finally {
       setTesting(false);
     }
-  };
+  }, [installation, serverHttp, loadDeliveries]);
 
   const handleRotateSecret = async () => {
     if (!installation) return;
@@ -247,6 +304,7 @@ export function WorkshopConfigPanel({
         signingSecret: res.signingSecret,
       }));
       setFeedback('Signing secret rotated. Copy and update your remote worker now.');
+      setDrawerTab('overview');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to rotate secret');
     } finally {
@@ -268,50 +326,281 @@ export function WorkshopConfigPanel({
     }
   };
 
-  const inboundWebhookUrl = installation
-    ? `${serverHttp}/api/workshop/webhooks/${installation.id}`
-    : null;
+  const adapterCtx: WorkshopAdapterContext | null =
+    installation && resolvedStatus
+      ? {
+          serverHttp,
+          plugin,
+          installation,
+          agents,
+          status: resolvedStatus,
+          issuedCredentials,
+          testResult,
+          testing,
+          deliveries,
+          copiedKey,
+          copyText,
+          onTest: () => void handleTest(),
+          onRefreshDeliveries: () => void loadDeliveries(),
+          onTryAgent,
+        }
+      : null;
 
-  const connectionStatus = useMemo(
-    () => (installation ? resolveInstallationStatus(installation, agents) : null),
-    [installation, agents],
+  const primaryAction = adapterCtx ? adapter.getPrimaryAction(adapterCtx) : null;
+  const diagnosticsCount = installation
+    ? adapter.getDiagnosticsCount?.({ deliveries, plugin }) ?? null
+    : null;
+  const examples = plugin.onboarding?.examples ?? [];
+
+  const renderSchemaField = ([key, prop]: [string, WorkshopSchemaProperty]) => {
+    const label = prop.title || key;
+    const isRequired = requiredSet.has(key);
+    const maskedSecret = installation?.secrets.find((s) => s.key === key);
+    const isSecretField = Boolean(
+      prop['x-secret'] ||
+        prop.format === 'password' ||
+        plugin.secretFields?.includes(key),
+    );
+
+    if (isSecretField) {
+      return (
+        <div className={styles.field} key={key}>
+          <label className={styles.fieldLabel} htmlFor={`ws-secret-${key}`}>
+            <span>
+              {label}
+              {isRequired ? ' *' : ''}
+            </span>
+            {maskedSecret && (
+              <span className={styles.fieldHint}>Saved: {maskedSecret.maskedValue}</span>
+            )}
+          </label>
+          <Input
+            id={`ws-secret-${key}`}
+            type="password"
+            value={secrets[key] ?? ''}
+            onChange={(e) =>
+              setSecrets((prev) => ({ ...prev, [key]: e.target.value }))
+            }
+            placeholder={
+              maskedSecret
+                ? 'Leave blank to keep existing secret'
+                : prop['x-placeholder'] || 'Enter secret…'
+            }
+          />
+          {prop.description && <span className={styles.fieldHint}>{prop.description}</span>}
+        </div>
+      );
+    }
+
+    if (prop['x-widget'] === 'bot-picker') {
+      return (
+        <div className={styles.field} key={key}>
+          <label className={styles.fieldLabel} htmlFor={`ws-field-${key}`}>
+            {label}
+          </label>
+          <select
+            id={`ws-field-${key}`}
+            className={styles.select}
+            value={String(config[key] ?? botId ?? '')}
+            onChange={(e) => {
+              setConfig((prev) => ({ ...prev, [key]: e.target.value }));
+              setBotId(e.target.value);
+            }}
+          >
+            <option value="">Select an agent…</option>
+            {agents.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          {prop.description && <span className={styles.fieldHint}>{prop.description}</span>}
+        </div>
+      );
+    }
+
+    if (prop.type === 'boolean') {
+      const checked = Boolean(config[key]);
+      return (
+        <label className={styles.checkboxRow} key={key}>
+          <span>
+            <span className={styles.fieldLabel}>{label}</span>
+            {prop.description && (
+              <span className={styles.fieldHint}>{prop.description}</span>
+            )}
+          </span>
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={(e) =>
+              setConfig((prev) => ({ ...prev, [key]: e.target.checked }))
+            }
+          />
+        </label>
+      );
+    }
+
+    if (Array.isArray(prop.enum) && prop.enum.length > 0) {
+      return (
+        <div className={styles.field} key={key}>
+          <label className={styles.fieldLabel} htmlFor={`ws-field-${key}`}>
+            {label}
+          </label>
+          <select
+            id={`ws-field-${key}`}
+            className={styles.select}
+            value={String(config[key] ?? '')}
+            onChange={(e) =>
+              setConfig((prev) => ({ ...prev, [key]: e.target.value }))
+            }
+          >
+            {prop.enum.map((opt) => (
+              <option key={String(opt)} value={String(opt)}>
+                {String(opt)}
+              </option>
+            ))}
+          </select>
+          {prop.description && <span className={styles.fieldHint}>{prop.description}</span>}
+        </div>
+      );
+    }
+
+    const value = key === 'endpointUrl' ? endpointUrl : String(config[key] ?? '');
+
+    return (
+      <div className={styles.field} key={key}>
+        <label className={styles.fieldLabel} htmlFor={`ws-field-${key}`}>
+          {label}
+          {isRequired ? ' *' : ''}
+        </label>
+        <Input
+          id={`ws-field-${key}`}
+          value={value}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (key === 'endpointUrl') setEndpointUrl(v);
+            setConfig((prev) => ({ ...prev, [key]: v }));
+          }}
+          placeholder={prop['x-placeholder'] || prop.placeholder || prop.description || ''}
+        />
+        {prop.description && <span className={styles.fieldHint}>{prop.description}</span>}
+      </div>
+    );
+  };
+
+  const renderConfigFields = (collapseAdvanced: boolean) => (
+    <div className={styles.section}>
+      <div className={styles.field}>
+        <label className={styles.fieldLabel} htmlFor="ws-field-name">
+          {displayNameSchemaProp?.title || 'Display Name'}
+          {hasDisplayNameProp && requiredSet.has('displayName') ? ' *' : ''}
+        </label>
+        <Input
+          id="ws-field-name"
+          value={name}
+          onChange={(e) => {
+            const v = e.target.value;
+            setName(v);
+            if (hasDisplayNameProp) {
+              setConfig((prev) => ({ ...prev, displayName: v }));
+            }
+          }}
+          placeholder={plugin.name}
+        />
+      </div>
+
+      {adapter.requiresEndpointField?.(plugin, schemaPropKeys) && (
+        <div className={styles.field}>
+          <label className={styles.fieldLabel} htmlFor="ws-field-endpoint">
+            Webhook Endpoint URL
+          </label>
+          <Input
+            id="ws-field-endpoint"
+            value={endpointUrl}
+            onChange={(e) => setEndpointUrl(e.target.value)}
+            placeholder="https://my-worker.workers.dev/bub/webhook"
+          />
+        </div>
+      )}
+
+      {basicProps.map(renderSchemaField)}
+
+      {advancedProps.length > 0 &&
+        (collapseAdvanced ? (
+          <details className={styles.advancedDisclosure}>
+            <summary className={styles.advancedSummary}>
+              Advanced settings ({advancedProps.length})
+            </summary>
+            <div className={styles.advancedBody}>
+              {advancedProps.map(renderSchemaField)}
+            </div>
+          </details>
+        ) : (
+          advancedProps.map(renderSchemaField)
+        ))}
+    </div>
   );
 
-  const preflightHints = useMemo(() => {
-    const raw = (plugin.spec as { preflight?: Array<{ label?: string; check?: { bin?: string; cmd?: string } }> } | undefined)
-      ?.preflight;
-    if (!Array.isArray(raw)) return [];
-    return raw
-      .map((item) => item.check?.bin || item.check?.cmd || item.label || '')
-      .filter(Boolean);
-  }, [plugin.spec]);
+  const isInstallWizardStep1 = !installation;
+  const isInstallWizardStep2 = Boolean(installation && wizardStep === 2);
+
+  const panelTitle = isInstallWizardStep1
+    ? `Install · ${plugin.name}`
+    : isInstallWizardStep2
+      ? `Activate · ${installation!.name}`
+      : installation!.name;
 
   return (
-    <aside className={styles.drawer} aria-label={`${plugin.name} configuration`}>
+    <aside className={styles.drawer} aria-label={`${plugin.name} inspector`}>
       <PanelHeader
-        title={installation ? installation.name : `Install ${plugin.name}`}
+        title={panelTitle}
         actions={
-          <IconButton
-            aria-label="Close panel"
-            title="Close"
-            icon={<XIcon size={16} />}
-            onClick={onClose}
-          />
+          <div className={styles.drawerHeaderActions}>
+            {(isInstallWizardStep1 || isInstallWizardStep2) && (
+              <span className={styles.wizardStepBadge}>
+                {isInstallWizardStep1 ? '1 / 2' : '2 / 2'}
+              </span>
+            )}
+            {installation && !isInstallWizardStep2 && onInstallAnother && (
+              <IconButton
+                aria-label="Add another instance"
+                title="Add another instance"
+                icon={<PlusIcon size={15} />}
+                onClick={onInstallAnother}
+              />
+            )}
+            <IconButton
+              aria-label="Close panel"
+              title="Close"
+              icon={<XIcon size={16} />}
+              onClick={onClose}
+            />
+          </div>
         }
       />
 
-      {installation && plugin.kind === 'remote-bot' && (
+      {installation && !isInstallWizardStep2 && (
         <div className={styles.drawerTabs}>
           <div className={styles.segmented} role="tablist" aria-label="Installation inspector">
             <button
               type="button"
               role="tab"
-              aria-selected={drawerTab === 'setup'}
+              aria-selected={drawerTab === 'overview'}
               className={styles.segmentBtn}
-              data-active={drawerTab === 'setup' ? 'true' : undefined}
-              onClick={() => setDrawerTab('setup')}
+              data-active={drawerTab === 'overview' ? 'true' : undefined}
+              onClick={() => setDrawerTab('overview')}
             >
-              Setup
+              Overview
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === 'config'}
+              className={styles.segmentBtn}
+              data-active={drawerTab === 'config' ? 'true' : undefined}
+              onClick={() => setDrawerTab('config')}
+            >
+              Config
             </button>
             <button
               type="button"
@@ -322,415 +611,240 @@ export function WorkshopConfigPanel({
               onClick={() => setDrawerTab('diagnostics')}
             >
               <span>Diagnostics</span>
-              <span className={styles.segmentCount}>{deliveries.length}</span>
+              {diagnosticsCount !== null && (
+                <span className={styles.segmentCount}>{diagnosticsCount}</span>
+              )}
             </button>
           </div>
-          <span
-            className={styles.statusDot}
-            data-state={installation.status === 'active' ? 'active' : 'degraded'}
+        </div>
+      )}
+
+      {installation && !isInstallWizardStep2 && pluginInstallations.length > 1 && onSelectInstallation && (
+        <div className={styles.instanceBar}>
+          <label className={styles.fieldHint} htmlFor="ws-instance-switcher">
+            Instance ({pluginInstallations.length})
+          </label>
+          <select
+            id="ws-instance-switcher"
+            className={styles.instanceSelect}
+            value={installation.id}
+            onChange={(e) => onSelectInstallation(e.target.value)}
           >
-            {installation.status}
-          </span>
+            {pluginInstallations.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
         </div>
       )}
 
       <div className={styles.drawerBody}>
-        {(!installation || plugin.kind !== 'remote-bot' || drawerTab === 'setup') ? (
+        {/* Mode A: Uninstalled — Step 1 Config Wizard */}
+        {isInstallWizardStep1 && (
           <>
-        <div className={styles.hero}>
-          <WorkshopPluginGlyph
-            pluginId={plugin.id}
-            kind={plugin.kind}
-            category={plugin.category}
-          />
-          <div className={styles.heroMeta}>
-            <h3 className={styles.heroTitle}>{plugin.name}</h3>
-            <p className={styles.heroSub}>{plugin.description || plugin.tagline}</p>
-            <div className={styles.heroBadges}>
-              <Badge tone="neutral">
-                {plugin.kind === 'bot-template' ? 'CLI Template' : 'Remote Bot'}
-              </Badge>
-              <Badge tone="neutral">v{plugin.version}</Badge>
-            </div>
-          </div>
-        </div>
-
-        {issuedCredentials?.signingSecret && (
-          <div className={styles.credentialBox}>
-            <span className={styles.credentialTitle}>
-              One-time Signing Secret (save now — never shown again)
-            </span>
-            <div className={styles.codeRow}>
-              <span className={styles.codeText}>{issuedCredentials.signingSecret}</span>
-              <IconButton
-                aria-label="Copy signing secret"
-                title="Copy"
-                icon={copiedKey === 'secret' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-                onClick={() => copyText('secret', issuedCredentials.signingSecret ?? '')}
+            <div className={styles.hero}>
+              <WorkshopPluginGlyph
+                icon={plugin.icon}
+                kind={plugin.kind}
+                category={plugin.category}
               />
-            </div>
-          </div>
-        )}
-
-        {inboundWebhookUrl && plugin.kind === 'remote-bot' && (
-          <div className={styles.field}>
-            <span className={styles.fieldLabel}>Inbound Webhook URL (for external IM / Worker)</span>
-            <div className={styles.codeRow}>
-              <span className={styles.codeText}>{inboundWebhookUrl}</span>
-              <IconButton
-                aria-label="Copy inbound webhook URL"
-                title="Copy"
-                icon={copiedKey === 'inbound' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-                onClick={() => copyText('inbound', inboundWebhookUrl)}
-              />
-            </div>
-          </div>
-        )}
-
-        {installation && plugin.kind === 'bot-template' && (
-          <div className={styles.cliSetupCard}>
-            <div className={styles.cliSetupHeader}>
-              <span className={styles.cliSetupTitle}>
-                <TerminalWindowIcon size={15} />
-                <span>
-                  {connectionStatus?.state === 'active'
-                    ? 'Connected on this machine'
-                    : 'Next: hydrate & connect via CLI'}
-                </span>
-              </span>
-              {connectionStatus && (
-                <span className={styles.statusDot} data-state={connectionStatus.state}>
-                  {connectionStatus.label}
-                </span>
-              )}
-            </div>
-            <div className={styles.codeRow}>
-              <span className={styles.codeText}>{`bub workshop apply ${installation.id}`}</span>
-              <IconButton
-                aria-label="Copy CLI apply command"
-                title={copiedKey === 'cli' ? 'Copied' : 'Copy command'}
-                icon={copiedKey === 'cli' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-                onClick={() => copyText('cli', `bub workshop apply ${installation.id}`)}
-              />
-            </div>
-            <ol className={styles.cliSteps}>
-              <li>
-                Run the command above in your terminal to verify prerequisites, hydrate skills, and connect this agent automatically.
-              </li>
-              <li>
-                Mention <strong>@{installation.name}</strong> in any channel once connected.
-              </li>
-            </ol>
-            {preflightHints.length > 0 && (
-              <div className={styles.cliPrereq}>
-                Requires: {preflightHints.join(' · ')}
+              <div className={styles.heroMeta}>
+                <h3 className={styles.heroTitle}>{plugin.name}</h3>
+                <p className={styles.heroSub}>{plugin.description || plugin.tagline}</p>
+                <div className={styles.heroBadges}>
+                  <Badge tone="neutral">{adapter.kindLabel}</Badge>
+                  <Badge tone="neutral">v{plugin.version}</Badge>
+                </div>
               </div>
-            )}
-          </div>
-        )}
+            </div>
 
-        <div className={styles.section}>
-          <h4 className={styles.sectionTitle}>Configuration</h4>
-          <div className={styles.field}>
-            <label className={styles.fieldLabel} htmlFor="ws-field-name">
-              Display Name
-            </label>
-            <Input
-              id="ws-field-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={plugin.name}
-            />
-          </div>
+            {renderConfigFields(true)}
 
-          {plugin.kind === 'remote-bot' &&
-            plugin.id !== 'bub.feishu-bridge' &&
-            !schemaProps.some(([key]) => key === 'endpointUrl') && (
-              <div className={styles.field}>
-                <label className={styles.fieldLabel} htmlFor="ws-field-endpoint">
-                  Webhook Endpoint URL
-                </label>
-                <Input
-                  id="ws-field-endpoint"
-                  value={endpointUrl}
-                  onChange={(e) => setEndpointUrl(e.target.value)}
-                  placeholder="https://my-worker.workers.dev/bub/webhook"
-                />
+            {error && (
+              <div className={styles.statusBanner} data-tone="error">
+                {error}
               </div>
             )}
 
-          {schemaProps.map(([key, prop]) => {
-            const label = prop.title || key;
-            const isRequired = requiredSet.has(key);
-            const maskedSecret = installation?.secrets.find((s) => s.key === key);
-            const isSecretField = Boolean(
-              prop['x-secret'] ||
-                prop.format === 'password' ||
-                plugin.secretFields?.includes(key),
-            );
-
-            if (isSecretField) {
-              return (
-                <div className={styles.field} key={key}>
-                  <label className={styles.fieldLabel} htmlFor={`ws-secret-${key}`}>
-                    <span>
-                      {label}
-                      {isRequired ? ' *' : ''}
-                    </span>
-                    {maskedSecret && (
-                      <span className={styles.fieldHint}>Saved: {maskedSecret.maskedValue}</span>
-                    )}
-                  </label>
-                  <Input
-                    id={`ws-secret-${key}`}
-                    type="password"
-                    value={secrets[key] ?? ''}
-                    onChange={(e) =>
-                      setSecrets((prev) => ({ ...prev, [key]: e.target.value }))
-                    }
-                    placeholder={
-                      maskedSecret
-                        ? 'Leave blank to keep existing secret'
-                        : prop['x-placeholder'] || 'Enter secret…'
-                    }
-                  />
-                  {prop.description && <span className={styles.fieldHint}>{prop.description}</span>}
-                </div>
-              );
-            }
-
-            if (prop['x-widget'] === 'bot-picker') {
-              return (
-                <div className={styles.field} key={key}>
-                  <label className={styles.fieldLabel} htmlFor={`ws-field-${key}`}>
-                    {label}
-                  </label>
-                  <select
-                    id={`ws-field-${key}`}
-                    className={styles.select}
-                    value={String(config[key] ?? botId ?? '')}
-                    onChange={(e) => {
-                      setConfig((prev) => ({ ...prev, [key]: e.target.value }));
-                      setBotId(e.target.value);
-                    }}
-                  >
-                    <option value="">Select an agent…</option>
-                    {agents.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                  {prop.description && <span className={styles.fieldHint}>{prop.description}</span>}
-                </div>
-              );
-            }
-
-            if (prop.type === 'boolean') {
-              const checked = Boolean(config[key]);
-              return (
-                <label className={styles.checkboxRow} key={key}>
-                  <span>
-                    <span className={styles.fieldLabel}>{label}</span>
-                    {prop.description && (
-                      <span className={styles.fieldHint}>{prop.description}</span>
-                    )}
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(e) =>
-                      setConfig((prev) => ({ ...prev, [key]: e.target.checked }))
-                    }
-                  />
-                </label>
-              );
-            }
-
-            if (Array.isArray(prop.enum) && prop.enum.length > 0) {
-              return (
-                <div className={styles.field} key={key}>
-                  <label className={styles.fieldLabel} htmlFor={`ws-field-${key}`}>
-                    {label}
-                  </label>
-                  <select
-                    id={`ws-field-${key}`}
-                    className={styles.select}
-                    value={String(config[key] ?? '')}
-                    onChange={(e) =>
-                      setConfig((prev) => ({ ...prev, [key]: e.target.value }))
-                    }
-                  >
-                    {prop.enum.map((opt) => (
-                      <option key={String(opt)} value={String(opt)}>
-                        {String(opt)}
-                      </option>
-                    ))}
-                  </select>
-                  {prop.description && <span className={styles.fieldHint}>{prop.description}</span>}
-                </div>
-              );
-            }
-
-            const value =
-              key === 'endpointUrl'
-                ? endpointUrl
-                : String(config[key] ?? '');
-
-            return (
-              <div className={styles.field} key={key}>
-                <label className={styles.fieldLabel} htmlFor={`ws-field-${key}`}>
-                  {label}
-                  {isRequired ? ' *' : ''}
-                </label>
-                <Input
-                  id={`ws-field-${key}`}
-                  value={value}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (key === 'endpointUrl') setEndpointUrl(v);
-                    setConfig((prev) => ({ ...prev, [key]: v }));
-                  }}
-                  placeholder={prop['x-placeholder'] || prop.description || ''}
-                />
-                {prop.description && <span className={styles.fieldHint}>{prop.description}</span>}
-              </div>
-            );
-          })}
-        </div>
-
-        {error && (
-          <div className={styles.statusBanner} data-tone="error">
-            {error}
-          </div>
-        )}
-        {feedback && (
-          <div className={styles.statusBanner} data-tone="success">
-            {feedback}
-          </div>
-        )}
-
-        <div className={styles.actionsRow}>
-          <Button variant="primary" disabled={saving} onClick={() => void handleSave()}>
-            {saving ? 'Saving…' : installation ? 'Save changes' : 'Install'}
-          </Button>
-          {installation && (
-            <Button
-              disabled={testing}
-              onClick={() => void handleTest()}
-            >
-              <PlugIcon size={14} />
-              {testing
-                ? 'Testing…'
-                : plugin.kind === 'remote-bot'
-                  ? 'Send Test Ping'
-                  : 'Preflight Check'}
-            </Button>
-          )}
-          {installation && plugin.kind === 'remote-bot' && (
-            <Button
-              variant="quiet"
-              disabled={rotating}
-              onClick={() => void handleRotateSecret()}
-            >
-              <ArrowClockwiseIcon size={14} />
-              {rotating ? 'Rotating…' : 'Rotate Secret'}
-            </Button>
-          )}
-          {installation && (
-            <Button
-              variant="quiet"
-              disabled={deleting}
-              onClick={() => void handleDelete()}
-            >
-              <TrashIcon size={14} />
-              {deleting ? 'Removing…' : 'Uninstall'}
-            </Button>
-          )}
-        </div>
-
-        {testResult && plugin.kind !== 'remote-bot' && (
-          <div
-            className={styles.statusBanner}
-            data-tone={testResult.ok ? 'success' : 'error'}
-          >
-            {testResult.message || (testResult.ok ? 'Preflight check passed.' : 'Preflight failed.')}
-          </div>
-        )}
-          </>
-        ) : (
-          <>
-            <div className={styles.healthCard}>
-              <div className={styles.healthMeta}>
-                <span className={styles.fieldLabel}>Webhook Endpoint Health</span>
-                <span className={styles.healthUrl} title={installation.endpointUrl || undefined}>
-                  {installation.endpointUrl || 'No endpoint URL configured'}
-                </span>
-              </div>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={testing}
-                onClick={() => void handleTest()}
-              >
-                <PlugIcon size={14} />
-                {testing ? 'Testing…' : 'Send Test Ping'}
+            <div className={styles.actionsRow}>
+              <Button variant="primary" disabled={saving} onClick={() => void handleSave()}>
+                {saving ? 'Creating…' : 'Save & continue →'}
               </Button>
             </div>
+          </>
+        )}
 
-            {testResult && (
-              <div
-                className={styles.statusBanner}
-                data-tone={testResult.ok ? 'success' : 'error'}
-              >
-                {testResult.delivery ? (
-                  <>
-                    <strong>{testResult.ok ? 'Ping succeeded' : 'Ping failed'}</strong>
-                    {' · '}
-                    HTTP {testResult.delivery.httpStatus ?? 'N/A'} ({testResult.delivery.latencyMs}ms)
-                    {testResult.delivery.error ? ` — ${testResult.delivery.error}` : ''}
-                  </>
-                ) : (
-                  testResult.message || (testResult.ok ? 'Check passed.' : 'Check failed.')
-                )}
+        {/* Mode B: Just Created — Step 2 Activation Wizard */}
+        {isInstallWizardStep2 && adapterCtx && resolvedStatus && (
+          <>
+            <div className={styles.overviewStatusRow}>
+              <span className={styles.statusDot} data-state={resolvedStatus.state}>
+                {resolvedStatus.label}
+              </span>
+              <span className={styles.segmentCount}>v{plugin.version}</span>
+            </div>
+
+            {adapter.renderActivation(adapterCtx)}
+
+            {error && (
+              <div className={styles.statusBanner} data-tone="error">
+                {error}
               </div>
             )}
 
-            <div className={styles.section}>
-              <div className={styles.sectionHeaderRow}>
-                <h4 className={styles.sectionTitle}>Delivery Inspector</h4>
-                <Button variant="quiet" size="xs" onClick={() => void loadDeliveries()}>
-                  Refresh
-                </Button>
-              </div>
-              {deliveries.length === 0 ? (
-                <span className={styles.fieldHint}>
-                  No webhook deliveries yet. Click &ldquo;Send Test Ping&rdquo; to verify your endpoint.
-                </span>
-              ) : (
-                <div className={styles.deliveryList}>
-                  {deliveries.slice(0, 10).map((log) => (
-                    <div className={styles.deliveryRow} key={log.id}>
-                      <div className={styles.deliveryRowTop}>
-                        <span className={styles.deliveryEvent}>
-                          {log.direction === 'inbound' ? '↓' : '↑'} {log.eventType}
-                        </span>
-                        <Badge tone={log.ok ? 'success' : 'neutral'}>
-                          {log.httpStatus ?? (log.ok ? 'OK' : 'ERR')}
-                        </Badge>
-                      </div>
-                      <div className={styles.deliveryMeta}>
-                        {log.latencyMs != null ? `${log.latencyMs}ms · ` : ''}
-                        attempt {log.attempt} · {new Date(log.createdAt).toLocaleTimeString()}
-                      </div>
-                      {log.error && (
-                        <div className={styles.deliveryError}>{log.error}</div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
+            <div className={styles.actionsRow}>
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  setWizardStep(1);
+                  setDrawerTab('overview');
+                }}
+              >
+                Finish later
+              </Button>
             </div>
+          </>
+        )}
+
+        {/* Mode C: Installed — 3-Tab Inspector */}
+        {installation && !isInstallWizardStep2 && adapterCtx && resolvedStatus && (
+          <>
+            {drawerTab === 'overview' && (
+              <>
+                <div className={styles.hero}>
+                  <WorkshopPluginGlyph
+                    icon={plugin.icon}
+                    kind={plugin.kind}
+                    category={plugin.category}
+                  />
+                  <div className={styles.heroMeta}>
+                    <h3 className={styles.heroTitle}>{installation.name}</h3>
+                    <p className={styles.heroSub}>{plugin.tagline}</p>
+                  </div>
+                </div>
+
+                <div className={styles.overviewStatusRow}>
+                  <span className={styles.statusDot} data-state={resolvedStatus.state}>
+                    {resolvedStatus.label}
+                  </span>
+                  {resolvedStatus.detail && (
+                    <span className={styles.overviewDetail}>{resolvedStatus.detail}</span>
+                  )}
+                  <span className={styles.segmentCount}>v{plugin.version}</span>
+                </div>
+
+                {(resolvedStatus.state !== 'active' || issuedCredentials?.signingSecret) &&
+                  adapter.renderActivation(adapterCtx)}
+
+                {resolvedStatus.state === 'active' && primaryAction && (
+                  <div className={styles.actionsRow}>
+                    <Button
+                      variant="primary"
+                      disabled={primaryAction.disabled}
+                      onClick={primaryAction.onClick}
+                    >
+                      {primaryAction.icon}
+                      {primaryAction.label}
+                    </Button>
+                  </div>
+                )}
+
+                {examples.length > 0 && (
+                  <div className={styles.section}>
+                    <h4 className={styles.sectionTitle}>Try saying</h4>
+                    <div className={styles.exampleList}>
+                      {examples.map((ex, idx) => {
+                        const canTry =
+                          resolvedStatus.state === 'active' &&
+                          Boolean(resolvedStatus.matchedAgent) &&
+                          Boolean(onTryAgent);
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            className={styles.exampleRow}
+                            disabled={!canTry}
+                            title={canTry ? ex.prompt : 'Connect this plugin first to try'}
+                            onClick={() => {
+                              if (resolvedStatus.matchedAgent && onTryAgent) {
+                                onTryAgent(resolvedStatus.matchedAgent, ex.prompt);
+                              }
+                            }}
+                          >
+                            <span className={styles.exampleLabel}>{ex.label}</span>
+                            <ArrowUpRightIcon size={14} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {error && (
+                  <div className={styles.statusBanner} data-tone="error">
+                    {error}
+                  </div>
+                )}
+                {feedback && (
+                  <div className={styles.statusBanner} data-tone="success">
+                    {feedback}
+                  </div>
+                )}
+              </>
+            )}
+
+            {drawerTab === 'config' && (
+              <>
+                {renderConfigFields(false)}
+
+                {error && (
+                  <div className={styles.statusBanner} data-tone="error">
+                    {error}
+                  </div>
+                )}
+                {feedback && (
+                  <div className={styles.statusBanner} data-tone="success">
+                    {feedback}
+                  </div>
+                )}
+
+                <div className={styles.actionsRow}>
+                  <Button variant="primary" disabled={saving} onClick={() => void handleSave()}>
+                    {saving ? 'Saving…' : 'Save changes'}
+                  </Button>
+                  {adapter.supportsSecretRotation && (
+                    <Button
+                      variant="quiet"
+                      disabled={rotating}
+                      onClick={() => void handleRotateSecret()}
+                    >
+                      <ArrowClockwiseIcon size={14} />
+                      {rotating ? 'Rotating…' : 'Rotate secret'}
+                    </Button>
+                  )}
+                  <Button
+                    variant="quiet"
+                    disabled={deleting}
+                    onClick={() => void handleDelete()}
+                  >
+                    <TrashIcon size={14} />
+                    {deleting ? 'Removing…' : 'Uninstall'}
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {drawerTab === 'diagnostics' && (
+              <>
+                {adapter.renderDiagnostics(adapterCtx)}
+                {error && (
+                  <div className={styles.statusBanner} data-tone="error">
+                    {error}
+                  </div>
+                )}
+              </>
+            )}
           </>
         )}
       </div>

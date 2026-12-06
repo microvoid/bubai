@@ -53,6 +53,7 @@ import {
 import type { ReactionGroup } from './features/messages/MessageReactions';
 import {
   ProseMirrorComposer,
+  seedSavedComposerDraft,
   type ProseMirrorComposerHandle,
   type UploadedAttachment,
 } from './features/messages/ProseMirrorComposer';
@@ -3138,7 +3139,7 @@ function Workspace() {
     }
   };
 
-  const handleOpenDm = async (target: Participant) => {
+  const handleOpenDm = async (target: Participant, draftPrompt?: string) => {
     const res = await apiFetch(`${SERVER_HTTP}/api/dms`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -3151,6 +3152,9 @@ function Workspace() {
     });
     if (res.ok) {
       const data = (await res.json()) as { channel: Channel };
+      if (draftPrompt) {
+        seedSavedComposerDraft(JSON.stringify([currentUserId, data.channel.id]), draftPrompt);
+      }
       setChannels((prev) =>
         prev.some((c) => c.id === data.channel.id) ? prev : [...prev, data.channel],
       );
@@ -3526,7 +3530,11 @@ function Workspace() {
                   communityId={auth.activeOrganizationId ?? undefined}
                 />
               ) : page === 'workshop' ? (
-                <WorkshopPage serverHttp={SERVER_HTTP} agents={activeAgents} />
+                <WorkshopPage
+                  serverHttp={SERVER_HTTP}
+                  agents={activeAgents}
+                  onTryAgent={(agent, draftPrompt) => void handleOpenDm(agent, draftPrompt)}
+                />
               ) : showActivityPanel ? (
                 <main className={workspaceStyles.conversation}>
                   <ActivityPanel items={activityFeed.items} totalUnread={unreadActivity.totalUnread} loading={activityFeed.loading} failed={activityFeed.failed}

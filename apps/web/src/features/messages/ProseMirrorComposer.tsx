@@ -555,6 +555,22 @@ function clearSavedDraft(scope: string): void {
   }
 }
 
+export function seedSavedComposerDraft(scope: string, text: string): void {
+  const trimmed = text.trim();
+  if (!scope || !trimmed) return;
+  const existing = readSavedDraft(scope);
+  if (
+    (existing.doc && serializeDoc(existing.doc).trim().length > 0) ||
+    existing.attachments.length > 0
+  ) {
+    return;
+  }
+  const doc = composerSchema.node('doc', null, [
+    composerSchema.node('paragraph', null, [composerSchema.text(trimmed)]),
+  ]);
+  writeSavedDraft(scope, doc, []);
+}
+
 export interface ProseMirrorComposerHandle {
   insertMention: (candidate: Pick<MentionCandidate, 'id' | 'name'>) => void;
 }

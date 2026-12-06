@@ -87,6 +87,10 @@ export class WorkshopService {
   private async formatInstallation(
     row: NonNullable<Awaited<ReturnType<ChatPrismaClient['workshopInstallation']['findUnique']>>>,
   ) {
+    const [secrets, deliveryCount] = await Promise.all([
+      this.vault.listMaskedSecrets(row.id),
+      this.prisma.workshopDeliveryLog.count({ where: { installationId: row.id } }),
+    ]);
     return {
       id: row.id,
       pluginId: row.pluginId,
@@ -102,9 +106,10 @@ export class WorkshopService {
       consecutiveFailures: row.consecutiveFailures,
       lastError: row.lastError,
       lastTestedAt: row.lastTestedAt,
+      deliveryCount,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      secrets: await this.vault.listMaskedSecrets(row.id),
+      secrets,
     };
   }
 

@@ -10,52 +10,75 @@ import {
   VideoCameraIcon,
   WebhooksLogoIcon,
 } from '../../design-system/icons';
-import type { WorkshopPluginKind, WorkshopPluginManifest } from './types';
+import type {
+  WorkshopGlyphName,
+  WorkshopGlyphTone,
+  WorkshopPluginIcon,
+  WorkshopPluginKind,
+  WorkshopPluginManifest,
+} from './types';
 import styles from './WorkshopPage.module.css';
 
-type GlyphTone = 'purple' | 'blue' | 'amber' | 'green' | 'neutral';
+const GLYPH_MAP: Record<WorkshopGlyphName, typeof SparklesIcon> = {
+  palette: PaletteIcon,
+  video: VideoCameraIcon,
+  cloud: CloudIcon,
+  monitor: MonitorIcon,
+  chats: ChatsCircleIcon,
+  slack: SlackLogoIcon,
+  send: SendIcon,
+  terminal: TerminalWindowIcon,
+  webhook: WebhooksLogoIcon,
+  sparkles: SparklesIcon,
+};
 
 function resolveGlyph(
-  pluginId: string,
+  icon?: WorkshopPluginIcon,
   kind?: WorkshopPluginKind | string,
   category?: WorkshopPluginManifest['category'],
-): { icon: typeof SparklesIcon; tone: GlyphTone } {
-  switch (pluginId) {
-    case 'bub.dreamina-cli':
-      return { icon: PaletteIcon, tone: 'purple' };
-    case 'bub.libtv-cli':
-      return { icon: VideoCameraIcon, tone: 'amber' };
-    case 'bub.remote-cf-worker':
-      return { icon: CloudIcon, tone: 'amber' };
-    case 'bub.remote-vps':
-      return { icon: MonitorIcon, tone: 'neutral' };
-    case 'bub.feishu-bridge':
-      return { icon: ChatsCircleIcon, tone: 'blue' };
-    case 'bub.slack-bridge':
-      return { icon: SlackLogoIcon, tone: 'purple' };
-    case 'bub.telegram-bridge':
-      return { icon: SendIcon, tone: 'blue' };
-    default:
-      if (kind === 'bot-template') return { icon: TerminalWindowIcon, tone: 'green' };
-      if (category === 'im-bridge') return { icon: ChatsCircleIcon, tone: 'blue' };
-      if (category === 'creative') return { icon: PaletteIcon, tone: 'purple' };
-      if (kind === 'remote-bot') return { icon: WebhooksLogoIcon, tone: 'neutral' };
-      return { icon: SparklesIcon, tone: 'neutral' };
+): { icon: typeof SparklesIcon; tone: WorkshopGlyphTone } {
+  if (icon?.glyph && icon.glyph in GLYPH_MAP) {
+    return {
+      icon: GLYPH_MAP[icon.glyph],
+      tone: icon.tone ?? 'neutral',
+    };
   }
+  if (kind === 'bot-template') return { icon: TerminalWindowIcon, tone: 'green' };
+  if (category === 'im-bridge') return { icon: ChatsCircleIcon, tone: 'blue' };
+  if (category === 'creative') return { icon: PaletteIcon, tone: 'purple' };
+  if (kind === 'remote-bot') return { icon: WebhooksLogoIcon, tone: 'neutral' };
+  return { icon: SparklesIcon, tone: 'neutral' };
 }
 
 export function WorkshopPluginGlyph({
-  pluginId,
+  icon,
   kind,
   category,
   size = 'md',
 }: {
-  pluginId: string;
+  icon?: WorkshopPluginIcon;
   kind?: WorkshopPluginKind | string;
   category?: WorkshopPluginManifest['category'];
   size?: 'sm' | 'md';
 }) {
-  const { icon: Icon, tone } = resolveGlyph(pluginId, kind, category);
+  if (icon?.type === 'url' && icon.value) {
+    return (
+      <span
+        className={styles.cardIcon}
+        data-tone={icon.tone ?? 'neutral'}
+        data-size={size}
+        aria-hidden="true"
+      >
+        <img
+          src={icon.value}
+          alt=""
+          className={styles.cardIconImg}
+        />
+      </span>
+    );
+  }
+
+  const { icon: Icon, tone } = resolveGlyph(icon, kind, category);
   return (
     <span
       className={styles.cardIcon}

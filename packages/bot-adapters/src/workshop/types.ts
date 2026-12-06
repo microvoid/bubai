@@ -9,10 +9,47 @@ export type WorkshopPermission =
   | 'network:outbound'
   | 'local:exec';
 
+export type WorkshopGlyphName =
+  | 'palette'
+  | 'video'
+  | 'cloud'
+  | 'monitor'
+  | 'chats'
+  | 'slack'
+  | 'send'
+  | 'terminal'
+  | 'webhook'
+  | 'sparkles';
+
+export type WorkshopGlyphTone = 'purple' | 'blue' | 'amber' | 'green' | 'neutral';
+
 export interface WorkshopPluginIcon {
   type: 'emoji' | 'url' | 'harness';
   value: string;
   background?: string;
+  glyph?: WorkshopGlyphName;
+  tone?: WorkshopGlyphTone;
+}
+
+export interface WorkshopSchemaProperty {
+  type?: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
+  title?: string;
+  description?: string;
+  default?: unknown;
+  enum?: unknown[];
+  format?: string;
+  placeholder?: string;
+  'x-secret'?: boolean;
+  'x-widget'?: string;
+  'x-placeholder'?: string;
+  'x-group'?: 'basic' | 'advanced';
+}
+
+export interface WorkshopConfigSchema {
+  type?: 'object';
+  required?: string[];
+  properties?: Record<string, WorkshopSchemaProperty>;
+  [key: string]: unknown;
 }
 
 export interface WorkshopPreflightCheck {
@@ -22,6 +59,15 @@ export interface WorkshopPreflightCheck {
     | { type: 'binary'; bin: string; installHint: string }
     | { type: 'command'; cmd: string; expectExitCode?: number; fixHint: string }
     | { type: 'env'; name: string; required?: boolean; hint: string };
+}
+
+export interface WorkshopOnboardingExample {
+  label: string;
+  prompt: string;
+}
+
+export interface WorkshopPluginOnboarding {
+  examples?: WorkshopOnboardingExample[];
 }
 
 export interface WorkshopPluginManifest {
@@ -44,8 +90,9 @@ export interface WorkshopPluginManifest {
     ref?: string;
   };
   permissions: WorkshopPermission[];
-  configSchema: Record<string, unknown>;
+  configSchema: WorkshopConfigSchema;
   secretFields?: string[];
+  onboarding?: WorkshopPluginOnboarding;
   spec: Record<string, unknown>;
 }
 
@@ -78,8 +125,8 @@ export function validateWorkshopManifest(input: unknown): {
   const tagline = typeof obj.tagline === 'string' ? obj.tagline.trim() : '';
   const configSchema =
     obj.configSchema && typeof obj.configSchema === 'object'
-      ? (obj.configSchema as Record<string, unknown>)
-      : { type: 'object', properties: {} };
+      ? (obj.configSchema as WorkshopConfigSchema)
+      : { type: 'object' as const, properties: {} };
   const spec =
     obj.spec && typeof obj.spec === 'object'
       ? (obj.spec as Record<string, unknown>)
@@ -98,6 +145,21 @@ export function validateWorkshopManifest(input: unknown): {
   const secretFields = Array.isArray(obj.secretFields)
     ? obj.secretFields.filter((f): f is string => typeof f === 'string')
     : undefined;
+  let onboarding: WorkshopPluginOnboarding | undefined;
+  if (obj.onboarding && typeof obj.onboarding === 'object') {
+    const onboardingObj = obj.onboarding as Record<string, unknown>;
+    const rawExamples = Array.isArray(onboardingObj.examples) ? onboardingObj.examples : [];
+    const examples = rawExamples
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => ({
+        label: typeof item.label === 'string' ? item.label.trim() : '',
+        prompt: typeof item.prompt === 'string' ? item.prompt.trim() : '',
+      }))
+      .filter((item) => item.label.length > 0 && item.prompt.length > 0);
+    if (examples.length > 0) {
+      onboarding = { examples };
+    }
+  }
 
   const manifest: WorkshopPluginManifest = {
     id,
@@ -137,6 +199,7 @@ export function validateWorkshopManifest(input: unknown): {
     permissions,
     configSchema,
     secretFields,
+    ...(onboarding ? { onboarding } : {}),
     spec,
   };
 

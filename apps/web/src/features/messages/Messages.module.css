@@ -38,6 +38,7 @@
 
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: none;
   overflow-anchor: none;
@@ -1326,7 +1327,8 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
   position: relative;
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   /* Narrower than the channel feed's panel inset; aligns with the composer. */
   padding: 0 var(--space-4);
   /* The original starts space-4 below the header, less its .message padding. */
@@ -2649,8 +2651,11 @@ html[data-keyboard-navigation] .replyBranchCollapse:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--space-1h);
+  min-width: 0;
   width: fit-content;
   max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
   margin-block-end: var(--space-1);
   padding: var(--space-1) var(--space-2);
   border: 0;
@@ -3552,6 +3557,8 @@ button.bylineAvatar {
 }
 .messageContent {
   position: relative;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
 }
 .messageAttachments {

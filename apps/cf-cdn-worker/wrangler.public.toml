@@ -13,5 +13,9 @@ SIGNED_PREFIXES = ""
 binding = "R2_BUCKET"
 bucket_name = "cyber-express"
 
+[[analytics_engine_datasets]]
+binding = "CDN_ANALYTICS"
+dataset = "bubai_cdn_metrics"
+
 # Route r2-public.microvoid.io/* and cdn.marktion.cn/* to this Worker.
 # The authenticated files.marktion.cn domain uses wrangler.toml instead.

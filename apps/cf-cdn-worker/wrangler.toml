@@ -13,10 +13,10 @@ binding = "R2_BUCKET"
 # Replace with your own R2 bucket name when self-hosting with Cloudflare R2.
 bucket_name = "cyber-express"
 
-# Optional Workers Analytics Engine dataset for apps/cf-cdn-dashboard
-# [[analytics_engine_datasets]]
-# binding = "CDN_ANALYTICS"
-# dataset = "bubai_cdn_metrics"
+# Workers Analytics Engine dataset for apps/cf-cdn-dashboard
+[[analytics_engine_datasets]]
+binding = "CDN_ANALYTICS"
+dataset = "bubai_cdn_metrics"
 
 # Bind custom origin domain in Cloudflare Dashboard or uncomment below:
 # [[routes]]

@@ -960,6 +960,8 @@ export default {
                 ? `CF Edge (${s.cache_status})`
                 : 'CF Edge';
         return {
+          id: s.id,
+          targetHost: s.target_host,
           region: s.region,
           city: s.city,
           isp: s.isp,
@@ -969,6 +971,7 @@ export default {
           ttfbMs: s.ttfb_ms,
           totalMs: s.total_ms,
           dnsMs: s.dns_ms,
+          tcpMs: s.tcp_ms,
           tlsMs: s.tls_ms,
           cacheStatus: s.cache_status,
           resolvedIp: s.resolved_ip,

@@ -890,6 +890,80 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     tr:last-child td { border-bottom: 0; }
 
+    tr.probe-row { cursor: pointer; transition: background 120ms ease; }
+    tr.probe-row:hover { background: var(--hover); }
+    tr.probe-row.selected { background: var(--accent-soft); }
+
+    .node-inspector {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface-subtle);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .inspector-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .inspector-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--fg);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .inspector-sub {
+      font-size: 11px;
+      color: var(--fg-2);
+      margin-top: 2px;
+    }
+
+    .inspector-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 16px;
+      font-size: 12px;
+    }
+
+    .inspector-kv {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px dashed var(--border);
+      padding-bottom: 4px;
+    }
+
+    .inspector-k { color: var(--fg-3); }
+    .inspector-v { color: var(--fg); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .waterfall {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .wf-row {
+      display: grid;
+      grid-template-columns: 52px 1fr 56px;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+    }
+
+    .wf-label { color: var(--fg-2); }
+    .wf-track { height: 7px; border-radius: 999px; background: var(--border); overflow: hidden; }
+    .wf-bar { height: 100%; border-radius: 999px; }
+    .wf-val { text-align: right; color: var(--fg); }
+
     .td-sub {
       display: block;
       font-size: 11px;
@@ -1151,12 +1225,117 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     const state = {
       range: '24h',
       probeScope: 'all',
+      selectedProbeKey: null,
       drawerSection: null,
       overview: null,
       probes: null,
       health: null,
       busyAction: false,
     };
+
+    function probeKey(n) {
+      return [n.region || '', n.city || '', n.isp || ''].join('|');
+    }
+
+    async function copyText(text, successMsg) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(successMsg || '已复制到剪贴板');
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(successMsg || '已复制到剪贴板');
+      }
+    }
+
+    const BT = String.fromCharCode(96);
+    const FENCE = BT + BT + BT;
+
+    function buildSingleNodeAiPrompt(n) {
+      const target = n.targetHost || state.overview?.domain || '${safeDomain}';
+      const expectedRoute = n.isChina ? '中国内地 → 腾讯云 CDN（回源 r2-cdn.microvoid.io）' : '海外 → Cloudflare for SaaS（r2-cdn.microvoid.io Worker 直连 R2）';
+      const payload = {
+        targetHost: target,
+        region: n.region,
+        city: n.city,
+        isp: n.isp,
+        isChina: n.isChina,
+        provider: n.provider,
+        statusCode: n.statusCode,
+        grade: n.grade,
+        routingLabel: n.routingLabel,
+        resolvedIp: n.resolvedIp || null,
+        serverHeader: n.serverHeader || null,
+        cacheStatus: n.cacheStatus || null,
+        timingsMs: {
+          dns: n.dnsMs ?? null,
+          tcp: n.tcpMs ?? null,
+          tls: n.tlsMs ?? null,
+          ttfb: n.ttfbMs,
+          total: n.totalMs,
+        },
+        checkedAt: n.checkedAt ? new Date(n.checkedAt).toISOString() : null,
+      };
+      return [
+        '请帮我排查这个 CDN 拨测节点的异常/延迟问题：',
+        '',
+        '- 目标域名：' + BT + target + BT,
+        '- 预期分流：' + expectedRoute,
+        '- 节点位置：' + n.city + ' (' + n.region + ') · ' + n.isp,
+        '- 实测结果：HTTP ' + BT + n.statusCode + BT + ' · TTFB ' + BT + n.ttfbMs + ' ms' + BT + ' · 总耗时 ' + BT + n.totalMs + ' ms' + BT + ' · 解析 IP ' + BT + (n.resolvedIp || '—') + BT,
+        '- 命中与缓存：' + n.routingLabel + (n.serverHeader ? (' · Server: ' + BT + n.serverHeader + BT) : '') + (n.cacheStatus ? (' · Cache: ' + BT + n.cacheStatus + BT) : ''),
+        '- 耗时拆解：DNS ' + BT + (n.dnsMs ?? '—') + 'ms' + BT + ' / TCP ' + BT + (n.tcpMs ?? '—') + 'ms' + BT + ' / TLS ' + BT + (n.tlsMs ?? '—') + 'ms' + BT + ' / TTFB ' + BT + n.ttfbMs + 'ms' + BT,
+        '',
+        FENCE + 'json',
+        JSON.stringify(payload, null, 2),
+        FENCE,
+        '',
+        '请分析：1) 分流是否命中预期节点；2) 延迟瓶颈在 DNS/TCP/TLS 还是回源 TTFB；3) 给出具体优化或排查命令。',
+      ].join('\\n');
+    }
+
+    function buildAnomalousNodesAiPrompt(allNodes) {
+      const target = state.overview?.domain || '${safeDomain}';
+      const abnormal = allNodes.filter((n) => n.grade === 'down' || n.grade === 'poor' || n.statusCode < 200 || n.statusCode >= 400);
+      const list = abnormal.length ? abnormal : allNodes.slice().sort((a, b) => (b.ttfbMs || 0) - (a.ttfbMs || 0)).slice(0, 8);
+      const header = abnormal.length
+        ? '以下是 ' + BT + target + BT + ' 最新全球拨测中的 ' + abnormal.length + ' 个异常/高延迟节点（共 ' + allNodes.length + ' 个节点）：'
+        : '当前无明显异常节点，以下是 ' + BT + target + BT + ' 最新拨测中延迟最高的 ' + list.length + ' 个节点（共 ' + allNodes.length + ' 个节点）：';
+      return [
+        '请帮我分析以下 CDN 全球拨测结果并给出排查/优化建议：',
+        '',
+        header,
+        '',
+        FENCE + 'json',
+        JSON.stringify({
+          targetHost: target,
+          regionAverages: state.probes?.regionAverages || [],
+          nodes: list.map((n) => ({
+            region: n.region,
+            city: n.city,
+            isp: n.isp,
+            isChina: n.isChina,
+            statusCode: n.statusCode,
+            grade: n.grade,
+            resolvedIp: n.resolvedIp || null,
+            serverHeader: n.serverHeader || null,
+            cacheStatus: n.cacheStatus || null,
+            dnsMs: n.dnsMs ?? null,
+            tcpMs: n.tcpMs ?? null,
+            tlsMs: n.tlsMs ?? null,
+            ttfbMs: n.ttfbMs,
+            totalMs: n.totalMs,
+          })),
+        }, null, 2),
+        FENCE,
+      ].join('\\n');
+    }
 
     const $ = (id) => document.getElementById(id);
 
@@ -1434,6 +1613,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         const color = !ok ? 'var(--err-dot)' : ms <= 80 ? 'var(--ok-dot)' : ms <= 200 ? 'var(--warn-dot)' : 'var(--err-dot)';
         return {
           idx,
+          probeKey: probeKey(n),
           x,
           y,
           label: n.city || n.region,
@@ -1552,6 +1732,17 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         tip.style.opacity = '1';
       };
       svg.onmouseleave = () => { tip.style.opacity = '0'; };
+      svg.onclick = (e) => {
+        const g = e.target.closest('.map-node');
+        if (!g) return;
+        const p = allPins[Number(g.dataset.pin)];
+        if (p && p.hasSample && p.probeKey) {
+          e.stopPropagation();
+          state.selectedProbeKey = p.probeKey;
+          state.probeScope = 'all';
+          openDrawer('speed');
+        }
+      };
 
       const groups = ['中国内地', '亚太', '欧美'];
       const avgMap = new Map((pr.regionAverages || []).map((g) => [g.group, g]));
@@ -1683,26 +1874,87 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           finally { state.busyAction = false; renderDrawer(); }
         };
       } else if (sec === 'speed') {
-        $('drawerTitle').textContent = '全球节点延迟与分流';
-        actionSlot.innerHTML = '<button type="button" class="btn btn-primary" id="btnProbeNow"' + (state.busyAction ? ' disabled' : '') + '>立即拨测</button>';
+        $('drawerTitle').textContent = '全球节点延迟与诊断';
         const allNodes = state.probes?.latestByNode || [];
-        const nodes = allNodes.filter((n) => state.probeScope === 'cn' ? n.isChina : state.probeScope === 'overseas' ? !n.isChina : true);
+        const abnormalCount = allNodes.filter((n) => n.grade === 'down' || n.grade === 'poor' || n.statusCode < 200 || n.statusCode >= 400).length;
+        actionSlot.innerHTML =
+          '<div style="display:flex;gap:8px;align-items:center">' +
+            '<button type="button" class="btn" id="btnCopyAbnormalAi"' + (!allNodes.length ? ' disabled' : '') + '>导出异常给 AI</button>' +
+            '<button type="button" class="btn btn-primary" id="btnProbeNow"' + (state.busyAction ? ' disabled' : '') + '>立即拨测</button>' +
+          '</div>';
+
+        const nodes = allNodes.filter((n) => {
+          if (state.probeScope === 'cn') return n.isChina;
+          if (state.probeScope === 'overseas') return !n.isChina;
+          if (state.probeScope === 'abnormal') return n.grade === 'down' || n.grade === 'poor' || n.statusCode < 200 || n.statusCode >= 400;
+          return true;
+        });
+
+        let selected = allNodes.find((n) => probeKey(n) === state.selectedProbeKey) || null;
+        if (!selected && nodes.length) {
+          selected = nodes.find((n) => n.grade === 'down' || n.grade === 'poor') || nodes[0];
+        }
+
+        let inspectorHtml = '';
+        if (selected) {
+          const sDot = selected.grade === 'good' ? 'ok' : selected.grade === 'fair' ? 'warn' : 'err';
+          const wfMax = Math.max(1, selected.totalMs || selected.ttfbMs || 1);
+          const wfItems = [
+            ['DNS', selected.dnsMs, 'var(--accent-2)'],
+            ['TCP', selected.tcpMs, '#6366f1'],
+            ['TLS', selected.tlsMs, '#8b5cf6'],
+            ['TTFB', selected.ttfbMs, selected.grade === 'good' ? 'var(--ok-dot)' : selected.grade === 'fair' ? 'var(--warn-dot)' : 'var(--err-dot)'],
+            ['总耗时', selected.totalMs, 'var(--accent)'],
+          ];
+          inspectorHtml =
+            '<div class="node-inspector">' +
+              '<div class="inspector-head">' +
+                '<div>' +
+                  '<div class="inspector-title"><span class="dot ' + sDot + '"></span>' + esc(selected.city) + ' <span class="mono" style="font-size:12px;color:var(--fg-2)">(' + esc(selected.region) + ')</span></div>' +
+                  '<div class="inspector-sub">' + esc(selected.isp) + ' · ' + esc(selected.routingLabel) + ' · 实测于 ' + fmtRel(selected.checkedAt) + '</div>' +
+                '</div>' +
+                '<button type="button" class="btn btn-primary" id="btnCopyNodeAi">复制给 AI 排查</button>' +
+              '</div>' +
+              '<div class="waterfall">' +
+                wfItems.map(([lbl, val, col]) => {
+                  const pct = val != null ? Math.max(3, Math.min(100, (Number(val) / wfMax) * 100)) : 0;
+                  return '<div class="wf-row">' +
+                    '<span class="wf-label">' + lbl + '</span>' +
+                    '<div class="wf-track"><div class="wf-bar" style="width:' + pct.toFixed(1) + '%;background:' + col + '"></div></div>' +
+                    '<span class="wf-val mono">' + (val != null ? (val + ' ms') : '—') + '</span>' +
+                  '</div>';
+                }).join('') +
+              '</div>' +
+              '<div class="inspector-grid mono">' +
+                '<div class="inspector-kv"><span class="inspector-k">HTTP 状态</span><span class="inspector-v">' + esc(selected.statusCode) + '</span></div>' +
+                '<div class="inspector-kv"><span class="inspector-k">解析 IP</span><span class="inspector-v">' + esc(selected.resolvedIp || '—') + '</span></div>' +
+                '<div class="inspector-kv"><span class="inspector-k">Server</span><span class="inspector-v">' + esc(selected.serverHeader || '—') + '</span></div>' +
+                '<div class="inspector-kv"><span class="inspector-k">Cache</span><span class="inspector-v">' + esc(selected.cacheStatus || '—') + '</span></div>' +
+                '<div class="inspector-kv"><span class="inspector-k">目标域名</span><span class="inspector-v">' + esc(selected.targetHost || state.overview?.domain || '${safeDomain}') + '</span></div>' +
+                '<div class="inspector-kv"><span class="inspector-k">采集源</span><span class="inspector-v">' + esc(selected.provider) + '</span></div>' +
+              '</div>' +
+            '</div>';
+        }
 
         body.innerHTML =
-          '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px">' +
+          inspectorHtml +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
             '<div class="segmented" role="group" aria-label="节点范围">' +
               '<button type="button" class="seg-btn scope-btn" data-scope="all" aria-pressed="' + (state.probeScope === 'all') + '">全部 (' + allNodes.length + ')</button>' +
+              '<button type="button" class="seg-btn scope-btn" data-scope="abnormal" aria-pressed="' + (state.probeScope === 'abnormal') + '">异常/慢 (' + abnormalCount + ')</button>' +
               '<button type="button" class="seg-btn scope-btn" data-scope="cn" aria-pressed="' + (state.probeScope === 'cn') + '">中国内地</button>' +
               '<button type="button" class="seg-btn scope-btn" data-scope="overseas" aria-pressed="' + (state.probeScope === 'overseas') + '">海外</button>' +
             '</div>' +
-            '<span class="drawer-block-sub">按最新一次实测排序</span>' +
+            '<span class="drawer-block-sub">点击任意行查看耗时瀑布与 AI 诊断</span>' +
           '</div>' +
           '<div class="table-wrap">' +
             (nodes.length
               ? '<table><thead><tr><th>节点 / 运营商</th><th>分流路由</th><th class="r">TTFB</th><th class="r">总耗时</th><th class="r">解析 IP</th></tr></thead><tbody>' +
                 nodes.map((n) => {
+                  const key = probeKey(n);
+                  const isSel = selected && probeKey(selected) === key;
                   const dotCls = n.grade === 'good' ? 'ok' : n.grade === 'fair' ? 'warn' : 'err';
-                  return '<tr>' +
+                  return '<tr class="probe-row' + (isSel ? ' selected' : '') + '" data-probe-key="' + esc(key) + '">' +
                     '<td><div style="display:flex;align-items:center;gap:7px"><span class="dot ' + dotCls + '"></span><span>' + esc(n.city) + '</span></div><span class="td-sub">' + esc(n.isp) + '</span></td>' +
                     '<td>' + esc(n.routingLabel) + '<span class="td-sub mono">' + esc(n.provider) + ' · ' + n.statusCode + '</span></td>' +
                     '<td class="r mono" style="font-weight:600">' + n.ttfbMs + ' ms</td>' +
@@ -1711,12 +1963,29 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
                   '</tr>';
                 }).join('') +
                 '</tbody></table>'
-              : '<div class="empty-state">当前筛选范围暂无节点样本，点击右上角「立即拨测」采集。</div>') +
+              : '<div class="empty-state">当前筛选范围暂无节点样本。</div>') +
           '</div>';
 
         body.querySelectorAll('.scope-btn').forEach((btn) => {
           btn.onclick = () => { state.probeScope = btn.dataset.scope; renderDrawer(); };
         });
+
+        body.querySelectorAll('tr.probe-row').forEach((tr) => {
+          tr.onclick = () => {
+            state.selectedProbeKey = tr.dataset.probeKey;
+            renderDrawer();
+          };
+        });
+
+        const btnCopyNode = $('btnCopyNodeAi');
+        if (btnCopyNode && selected) {
+          btnCopyNode.onclick = () => { void copyText(buildSingleNodeAiPrompt(selected), '已复制节点诊断上下文，可直接粘贴给 AI 排查'); };
+        }
+
+        const btnCopyAbn = $('btnCopyAbnormalAi');
+        if (btnCopyAbn) {
+          btnCopyAbn.onclick = () => { void copyText(buildAnomalousNodesAiPrompt(allNodes), '已复制异常节点诊断报告，可直接粘贴给 AI'); };
+        }
 
         $('btnProbeNow').onclick = async () => {
           state.busyAction = true; renderDrawer();

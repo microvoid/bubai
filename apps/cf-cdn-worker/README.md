@@ -45,6 +45,21 @@ npx wrangler secret put ORIGIN_SECRET
 pnpm deploy
 ```
 
+### CI / Tag Deployment (GitHub Actions)
+
+Workflow: [`.github/workflows/deploy-cf-cdn-worker.yml`](../../.github/workflows/deploy-cf-cdn-worker.yml)
+
+1. Configure GitHub Repository Secrets:
+   - `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit)
+   - `CLOUDFLARE_ACCOUNT_ID`
+   - Optional (only needed when running `workflow_dispatch` with `sync_secrets=true`): `CF_CDN_SIGN_KEY`, `CF_CDN_ORIGIN_SECRET`
+2. Push a tag on `main` matching `cf-cdn-worker-v*`:
+   ```bash
+   git tag cf-cdn-worker-v0.1.0
+   git push origin cf-cdn-worker-v0.1.0
+   ```
+   Or trigger manually via **Actions → Deploy Cloudflare CDN Worker → Run workflow**.
+
 ---
 
 ## Console Configuration

@@ -1,0 +1,107 @@
+name: Deploy Cloudflare CDN Worker
+
+on:
+  push:
+    tags:
+      - 'cf-cdn-worker-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional cf-cdn-worker-v* tag on main (leave empty to deploy main HEAD)'
+        required: false
+        default: ''
+        type: string
+      sync_secrets:
+        description: 'Sync CDN_SIGN_KEY and ORIGIN_SECRET from GitHub Secrets to Cloudflare Worker'
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: deploy-cf-cdn-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'microvoid/bubai' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Resolve checkout ref
+        id: ref
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "checkout_ref=refs/tags/${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "release_tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            echo "checkout_ref=refs/tags/${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+            echo "release_tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "checkout_ref=refs/heads/main" >> "$GITHUB_OUTPUT"
+            echo "release_tag=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ steps.ref.outputs.checkout_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate release tag
+        env:
+          RELEASE_TAG: ${{ steps.ref.outputs.release_tag }}
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            if [[ "$RELEASE_TAG" != cf-cdn-worker-v* ]]; then
+              echo "Error: expected a cf-cdn-worker-v* tag, got $RELEASE_TAG."
+              exit 1
+            fi
+            git merge-base --is-ancestor HEAD origin/main || {
+              echo "Error: tag $RELEASE_TAG must point to a commit on origin/main."
+              exit 1
+            }
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Test and syntax-check Worker
+        working-directory: apps/cf-cdn-worker
+        run: |
+          node --check src/worker.js
+          node --test test/worker.test.mjs
+
+      - name: Deploy Worker to Cloudflare
+        working-directory: apps/cf-cdn-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "Error: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets must be configured."
+            exit 1
+          fi
+          npx --yes wrangler@4 deploy --keep-vars
+
+      - name: Optionally sync Worker secrets
+        if: github.event_name == 'workflow_dispatch' && inputs.sync_secrets == true
+        working-directory: apps/cf-cdn-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CDN_SIGN_KEY: ${{ secrets.CF_CDN_SIGN_KEY }}
+          ORIGIN_SECRET: ${{ secrets.CF_CDN_ORIGIN_SECRET }}
+        run: |
+          if [ -n "$CDN_SIGN_KEY" ]; then
+            printf '%s' "$CDN_SIGN_KEY" | npx --yes wrangler@4 secret put CDN_SIGN_KEY
+          fi
+          if [ -n "$ORIGIN_SECRET" ]; then
+            printf '%s' "$ORIGIN_SECRET" | npx --yes wrangler@4 secret put ORIGIN_SECRET
+          fi

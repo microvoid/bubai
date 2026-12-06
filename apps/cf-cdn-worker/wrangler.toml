@@ -1,6 +1,7 @@
 name = "bubai-cf-cdn-worker"
 main = "src/worker.js"
 compatibility_date = "2025-05-01"
+keep_vars = true
 
 [vars]
 CDN_SIGN_TTL_SEC = "1800"

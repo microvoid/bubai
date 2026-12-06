@@ -1,0 +1,15 @@
+{
+  "name": "@bubai/cf-cdn-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional Cloudflare Worker edge gateway for private R2 signed CDN delivery (not required for self-hosted deployments).",
+  "scripts": {
+    "build": "node --check src/worker.js",
+    "typecheck": "node --check src/worker.js",
+    "lint": "node --check src/worker.js",
+    "test": "node --test test/worker.test.mjs",
+    "worker:dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy"
+  }
+}

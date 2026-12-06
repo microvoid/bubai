@@ -1,4 +1,4 @@
-name = "bubai-r2-cdn"
+name = "bubai-cf-cdn-worker"
 main = "src/worker.js"
 compatibility_date = "2025-05-01"
 
@@ -8,9 +8,10 @@ ALLOWED_PREFIX = "uploads/"
 
 [[r2_buckets]]
 binding = "R2_BUCKET"
+# Replace with your own R2 bucket name when self-hosting with Cloudflare R2.
 bucket_name = "cyber-express"
 
-# Bind custom origin domain (instead of exposing R2 directly):
+# Bind custom origin domain in Cloudflare Dashboard or uncomment below:
 # [[routes]]
 # pattern = "r2-cdn.microvoid.io"
 # custom_domain = true

@@ -436,7 +436,7 @@ describe('RangeParserService & LocalUploadStorage', () => {
     expect(signedB).toBeTruthy();
 
     // Cross-check with the actual Cloudflare Worker implementation
-    const workerUrl = pathToFileURL(path.resolve(process.cwd(), '../../infra/r2-cdn-worker/src/worker.js')).href;
+    const workerUrl = pathToFileURL(path.resolve(process.cwd(), '../../apps/cf-cdn-worker/src/worker.js')).href;
     const workerMod = (await import(workerUrl)) as {
       default: { fetch: (req: Request, env: unknown) => Promise<Response> };
     };

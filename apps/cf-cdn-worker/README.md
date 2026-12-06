@@ -1,0 +1,76 @@
+# `@bubai/cf-cdn-worker` (Optional R2 Signed CDN Origin Gateway)
+
+Edge Worker for keeping a Cloudflare R2 bucket **100% private** while accelerating both domestic (Tencent Cloud CDN) and overseas (Cloudflare) traffic with short-lived signed URLs.
+
+## Self-Hosted Compatibility (Completely Optional)
+
+This Worker is **optional** and **not required** for self-hosted BubAI deployments:
+
+| Deployment Mode | Required Env Vars | How `/api/uploads/:name` Works |
+| --- | --- | --- |
+| **1. Minimal self-hosted (local disk)** | *(none)* | Authenticated streaming directly from local `UPLOAD_DIR`. |
+| **2. Self-hosted + S3 / MinIO / R2 (no CDN)** | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Authenticated streaming directly from S3/R2 (supports HTTP `Range` 206). |
+| **3. Production + Signed CDN (this Worker)** | Above + `S3_PUBLIC_URL` + `S3_CDN_SIGN_KEY` | Authenticated `302` redirect to a short-lived Type D signed CDN URL. |
+
+Because BubAI always persists `/api/uploads/<storedName>` in messages (never static public CDN links), you can enable, switch, or disable CDN at any time without migrating historical messages.
+
+---
+
+## Architecture
+
+1. `GET /api/uploads/<storedName>` verifies workspace/channel permissions in BubAI, then returns `302 Found` to:
+   ```
+   https://cdn.marktion.cn/<objectKey>?sign=<md5>&t=<hexUnixSec>
+   ```
+   using Tencent Cloud CDN **Type D (hex)** signing: `sign = md5(CDN_SIGN_KEY + pathname + t)`.
+2. **Overseas (Cloudflare)**: `cdn.marktion.cn` (via Cloudflare for SaaS) routes to this Worker, which verifies `sign` + `t`, checks Cloudflare Edge Cache by clean path, and reads from the private `R2_BUCKET` binding.
+3. **Mainland China (Tencent Cloud CDN)**: Tencent CDN verifies Type D `sign` + `t` at the edge, caches by clean path (ignoring `sign`/`t`), and pulls origin from `r2-cdn.microvoid.io` with custom origin header `X-Origin-Secret`.
+
+---
+
+## Deploy
+
+```bash
+cd apps/cf-cdn-worker
+
+# Run local unit tests (zero dependencies, Node >= 22)
+pnpm test
+
+# Generate two 32-byte random hex secrets:
+#   openssl rand -hex 32   -> CDN_SIGN_KEY
+#   openssl rand -hex 32   -> ORIGIN_SECRET
+
+npx wrangler secret put CDN_SIGN_KEY
+npx wrangler secret put ORIGIN_SECRET
+pnpm deploy
+```
+
+---
+
+## Console Configuration
+
+### 1. Cloudflare
+- **R2 (`cyber-express`)**: Do **not** connect a public Custom Domain or enable `r2.dev`. Keep the bucket completely private.
+- **Worker (`bubai-cf-cdn-worker`)**: Add Custom Domain `r2-cdn.microvoid.io`.
+- **Cloudflare for SaaS (`microvoid.io` → SSL/TLS → Custom Hostnames)**:
+  - Fallback Origin: `r2-cdn.microvoid.io`
+  - Custom Hostname: `cdn.marktion.cn` (TXT validation)
+
+### 2. Tencent Cloud CDN (`cdn.marktion.cn`, Mainland China only)
+- **Origin**: HTTPS `r2-cdn.microvoid.io` (Origin Host / SNI: `r2-cdn.microvoid.io`).
+- **Origin Pull Custom Header**: `X-Origin-Secret: <ORIGIN_SECRET>`.
+- **Timestamp Hotlink Protection (时间戳防盗链)**:
+  - Mode: **Type D**
+  - Sign parameter: `sign`, Timestamp parameter: `t`
+  - Timestamp format: **Hex (十六进制)**, issued-time mode
+  - Primary key: `<CDN_SIGN_KEY>`
+  - Expiration / TTL: `1800` seconds
+- **Cache Key**: Ignore query parameters (`sign`, `t`) so edge cache hits per canonical path.
+- **CORS Response Header**: Ensure `Access-Control-Allow-Origin: *` (and `Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges, ETag`) is passed through or configured on Tencent CDN so Tauri desktop `fetch` requests following the `302` redirect succeed.
+
+### 3. BubAI `.env`
+```env
+S3_PUBLIC_URL=https://cdn.marktion.cn
+S3_CDN_SIGN_KEY=<CDN_SIGN_KEY>
+S3_CDN_SIGN_TTL_SEC=1800
+```

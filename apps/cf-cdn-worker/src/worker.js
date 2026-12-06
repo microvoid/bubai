@@ -1,6 +1,10 @@
 /**
  * Cloudflare Worker: Signed CDN Edge Gateway for Private R2 Bucket
  *
+ * Optional component for production CDN acceleration. Self-hosted BubAI deployments
+ * do not need this Worker — when `S3_CDN_SIGN_KEY` is unset, BubAI streams uploads
+ * directly from local disk or S3/R2 behind `/api/uploads/*`.
+ *
  * Authentication modes (either suffices):
  * 1. Origin pull from Tencent Cloud CDN: `X-Origin-Secret` header matches `env.ORIGIN_SECRET`.
  * 2. Direct signed access (Tencent Cloud CDN Type D hex format):
@@ -8,7 +12,7 @@
  *
  * Bindings / Env:
  * - R2_BUCKET: R2Bucket binding (e.g. cyber-express)
- * - CDN_SIGN_KEY: secret, shared with BubAI (S3_CDN_SIGN_KEY) and Tencent Cloud CDN Type D
+ * - CDN_SIGN_KEY: secret, shared with BubAI (`S3_CDN_SIGN_KEY`) and Tencent Cloud CDN Type D
  * - ORIGIN_SECRET: secret, shared with Tencent Cloud CDN custom origin header `X-Origin-Secret`
  * - CDN_SIGN_TTL_SEC: optional string, default "1800"
  * - ALLOWED_PREFIX: optional string, default "uploads/"
@@ -158,12 +162,18 @@ export default {
     }
 
     const url = new URL(request.url);
-    const ttlSec = Math.max(60, Number.parseInt(env.CDN_SIGN_TTL_SEC || String(DEFAULT_TTL_SEC), 10) || DEFAULT_TTL_SEC);
+    const ttlSec = Math.max(
+      60,
+      Number.parseInt(env.CDN_SIGN_TTL_SEC || String(DEFAULT_TTL_SEC), 10) || DEFAULT_TTL_SEC,
+    );
     const nowSec = Math.floor(Date.now() / 1000);
 
     const originSecret = request.headers.get('X-Origin-Secret');
-    const isTrustedOriginPull = Boolean(env.ORIGIN_SECRET && originSecret && constantTimeEqual(originSecret, env.ORIGIN_SECRET));
-    const isValidSigned = isTrustedOriginPull || verifyTypeDSignature(url, env.CDN_SIGN_KEY, ttlSec, nowSec);
+    const isTrustedOriginPull = Boolean(
+      env.ORIGIN_SECRET && originSecret && constantTimeEqual(originSecret, env.ORIGIN_SECRET),
+    );
+    const isValidSigned =
+      isTrustedOriginPull || verifyTypeDSignature(url, env.CDN_SIGN_KEY, ttlSec, nowSec);
 
     if (!isValidSigned) {
       return new Response('Forbidden', { status: 403, headers: CORS_HEADERS });

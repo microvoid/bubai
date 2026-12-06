@@ -17,6 +17,7 @@ import {
   ApiBearerAuth,
   ApiConsumes,
   ApiCreatedResponse,
+  ApiFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -70,8 +71,12 @@ export class UploadsController {
   }
 
   @Get(':filename')
-  @ApiOperation({ operationId: 'uploads_get', summary: 'Download an uploaded file (supports HTTP Range)' })
+  @ApiOperation({
+    operationId: 'uploads_get',
+    summary: 'Download an uploaded file (streams with HTTP Range, or 302 redirects to a short-lived signed CDN URL)',
+  })
   @ApiOkResponse({ description: 'Binary file stream (200 or 206 Partial Content)' })
+  @ApiFoundResponse({ description: '302 Redirect to a short-lived signed CDN URL when CDN signing is configured' })
   async download(
     @Param('filename') rawFilename: string,
     @CurrentUser({ allowFallback: false }) authUserId: string | null,

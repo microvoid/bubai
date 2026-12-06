@@ -7,7 +7,7 @@ export interface StorageReadResult {
 }
 
 export interface StoragePutOptions {
-  /** Whether the object is explicitly public and eligible for direct CDN URLs. */
+  /** Whether the upload originates from a non-private channel or avatar (used for storage path grouping only; all reads still require app authorization). */
   publicAccess?: boolean;
   /**
    * Canonical object path relative to S3_PREFIX (without leading/trailing slashes),

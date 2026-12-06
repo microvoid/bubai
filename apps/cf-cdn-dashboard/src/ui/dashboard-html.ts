@@ -1,87 +1,105 @@
+import { CHINA_TERRITORY_PATH, WORLD_LAND_PATH } from './world-map-data.js';
+
 export function renderDashboardHtml(params: { domain: string; requiresToken: boolean }): string {
   const safeDomain = params.domain.replace(/[<>&"']/g, '');
   const requiresTokenLiteral = params.requiresToken ? 'true' : 'false';
+  const worldPathLiteral = JSON.stringify(WORLD_LAND_PATH);
+  const chinaPathLiteral = JSON.stringify(CHINA_TERRITORY_PATH);
 
   return `<!doctype html>
 <html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>BubAI Edge CDN · ${safeDomain}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root,
     [data-theme="dark"] {
       color-scheme: dark;
-      --bg: #0a0b0d;
-      --rail: #0f1115;
-      --surface: #14171d;
-      --surface-2: #1a1e26;
-      --hover: #202530;
-      --border: rgba(255, 255, 255, 0.075);
-      --border-strong: rgba(255, 255, 255, 0.14);
-      --fg: #f4f5f7;
-      --fg-2: #9ba3b0;
-      --fg-3: #636b78;
+      --bg: #090b0f;
+      --rail: #0e1117;
+      --surface: #12161f;
+      --surface-2: #171c27;
+      --hover: #1d2331;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --fg: #f3f5f8;
+      --fg-2: #9aa3b2;
+      --fg-3: #646e7f;
       --brand: #d7f037;
-      --brand-fg: #0b0c0e;
+      --brand-fg: #090b0f;
       --brand-soft: rgba(215, 240, 55, 0.12);
       --cn: #38bdf8;
-      --cn-soft: rgba(56, 189, 248, 0.14);
+      --cn-soft: rgba(56, 189, 248, 0.16);
       --cf: #34d399;
-      --cf-soft: rgba(52, 211, 153, 0.14);
+      --cf-soft: rgba(52, 211, 153, 0.16);
       --origin: #fbbf24;
-      --origin-soft: rgba(251, 191, 36, 0.14);
+      --origin-soft: rgba(251, 191, 36, 0.16);
       --err: #fb7185;
-      --err-soft: rgba(251, 113, 133, 0.14);
+      --err-soft: rgba(251, 113, 133, 0.16);
       --ok: #34d399;
-      --ok-soft: rgba(52, 211, 153, 0.14);
-      --map-land: rgba(255, 255, 255, 0.08);
-      --map-grid: rgba(255, 255, 255, 0.035);
-      --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--brand);
+      --ok-soft: rgba(52, 211, 153, 0.16);
+
+      /* High-contrast geographic map palette (Dark Observatory) */
+      --map-ocean: #0b101b;
+      --map-ocean-2: #0f1726;
+      --map-grid: rgba(148, 163, 184, 0.07);
+      --map-land: #1c2536;
+      --map-land-stroke: rgba(148, 163, 184, 0.24);
+      --map-cn-fill: rgba(56, 189, 248, 0.20);
+      --map-cn-stroke: rgba(56, 189, 248, 0.60);
+      --map-label-bg: rgba(9, 11, 15, 0.84);
+      --map-label-fg: #e2e8f0;
+
       --radius: 12px;
       --radius-sm: 8px;
-      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif;
-      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
     }
 
     [data-theme="light"] {
       color-scheme: light;
-      --bg: #f7f6f2;
-      --rail: #f0eee8;
+      --bg: #f6f7f9;
+      --rail: #ffffff;
       --surface: #ffffff;
-      --surface-2: #f4f3ee;
-      --hover: #eae8e1;
-      --border: rgba(15, 23, 42, 0.085);
-      --border-strong: rgba(15, 23, 42, 0.16);
-      --fg: #111318;
-      --fg-2: #4b5563;
-      --fg-3: #6b7280;
-      --brand: #111318;
+      --surface-2: #f1f3f7;
+      --hover: #eaedf3;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.17);
+      --fg: #0f172a;
+      --fg-2: #475569;
+      --fg-3: #64748b;
+      --brand: #0f172a;
       --brand-fg: #ffffff;
-      --brand-soft: rgba(17, 19, 24, 0.08);
+      --brand-soft: rgba(15, 23, 42, 0.08);
       --cn: #0284c7;
-      --cn-soft: rgba(2, 132, 199, 0.11);
+      --cn-soft: rgba(2, 132, 199, 0.12);
       --cf: #059669;
-      --cf-soft: rgba(5, 150, 105, 0.11);
+      --cf-soft: rgba(5, 150, 105, 0.12);
       --origin: #d97706;
-      --origin-soft: rgba(217, 119, 6, 0.12);
+      --origin-soft: rgba(217, 119, 6, 0.13);
       --err: #e11d48;
-      --err-soft: rgba(225, 29, 72, 0.11);
+      --err-soft: rgba(225, 29, 72, 0.12);
       --ok: #059669;
-      --ok-soft: rgba(5, 150, 105, 0.11);
-      --map-land: rgba(15, 23, 42, 0.09);
-      --map-grid: rgba(15, 23, 42, 0.045);
-      --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--cn);
+      --ok-soft: rgba(5, 150, 105, 0.12);
+
+      /* High-contrast geographic map palette (Light Cartographic) */
+      --map-ocean: #eef3f8;
+      --map-ocean-2: #e6eef6;
+      --map-grid: rgba(15, 23, 42, 0.06);
+      --map-land: #ffffff;
+      --map-land-stroke: rgba(100, 116, 139, 0.42);
+      --map-cn-fill: rgba(2, 132, 199, 0.16);
+      --map-cn-stroke: rgba(2, 132, 199, 0.65);
+      --map-label-bg: rgba(255, 255, 255, 0.92);
+      --map-label-fg: #0f172a;
     }
 
     * { box-sizing: border-box; }
     ::selection { background: var(--brand-soft); color: var(--fg); }
 
     html, body {
-      height: 100%;
+      min-height: 100%;
       margin: 0;
       background: var(--bg);
       color: var(--fg);
@@ -89,6 +107,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       font-size: 13.5px;
       line-height: 1.48;
       -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
     }
 
     .num { font-variant-numeric: tabular-nums; }
@@ -98,16 +117,72 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       height: 15px;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.65;
+      stroke-width: 1.7;
       stroke-linecap: round;
       stroke-linejoin: round;
       flex: none;
     }
 
-    /* App Workspace Shell: Fixed Left Rail + Scrollable Focused Canvas */
+    /* Mobile Header (hidden on desktop) */
+    .mobile-header {
+      display: none;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--rail);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px 8px;
+    }
+    .mobile-bar-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .mobile-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .mobile-bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: none;
+    }
+    .mobile-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      margin-top: 10px;
+      padding: 3px;
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+    .mobile-tab {
+      border: 0;
+      background: transparent;
+      color: var(--fg-2);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 6px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .mobile-tab[aria-current="page"] {
+      background: var(--surface);
+      color: var(--fg);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Desktop Workspace Shell */
     .workspace {
       display: grid;
-      grid-template-columns: 236px minmax(0, 1fr);
+      grid-template-columns: 232px minmax(0, 1fr);
       min-height: 100vh;
     }
 
@@ -117,11 +192,11 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       height: 100vh;
       background: var(--rail);
       border-right: 1px solid var(--border);
-      padding: 18px 14px;
+      padding: 16px 12px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 16px;
+      gap: 14px;
       overflow-y: auto;
     }
 
@@ -148,7 +223,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     }
 
     .brand-name { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; }
-    .brand-domain { font-family: var(--font-mono); font-size: 11px; color: var(--fg-3); margin-top: 1px; }
+    .brand-domain { font-family: var(--font-mono); font-size: 11px; color: var(--fg-3); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     .nav-list {
       margin-top: 12px;
@@ -177,9 +252,10 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     .nav-btn:hover { background: var(--hover); color: var(--fg); }
     .nav-btn[aria-current="page"] {
-      background: var(--surface);
+      background: var(--surface-2);
       color: var(--fg);
       border-color: var(--border-strong);
+      font-weight: 600;
     }
 
     .nav-btn-left { display: flex; align-items: center; gap: 9px; }
@@ -193,7 +269,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     }
 
     .rail-section {
-      margin-top: 18px;
+      margin-top: 16px;
       padding-top: 14px;
       border-top: 1px solid var(--border);
     }
@@ -203,7 +279,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       gap: 8px;
       padding: 10px;
       border-radius: var(--radius-sm);
-      background: var(--surface);
+      background: var(--surface-2);
       border: 1px solid var(--border);
       font-size: 12px;
     }
@@ -221,6 +297,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       border-radius: 50%;
       display: inline-block;
       margin-right: 6px;
+      flex: none;
     }
     .dot-ok { background: var(--ok); }
     .dot-warn { background: var(--origin); }
@@ -248,57 +325,44 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       font: inherit;
       font-size: 11.5px;
       font-weight: 500;
-      padding: 5px 6px;
+      padding: 6px 4px;
       border-radius: 6px;
       cursor: pointer;
     }
     .mode-switch button[aria-pressed="true"] {
-      background: var(--surface-2);
+      background: var(--surface);
       color: var(--fg);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
     }
 
-    .rail-links {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 2px;
-      font-size: 11.5px;
-      color: var(--fg-3);
-    }
-    .rail-links a { color: var(--fg-2); text-decoration: none; }
-    .rail-links a:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
-
-    /* Main Content Area */
-    .main {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
+    /* Main Canvas */
+    .canvas {
+      padding: 20px 26px 44px;
+      max-width: 1280px;
+      width: 100%;
+      margin: 0 auto;
     }
 
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 20;
+    .canvas-head {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 14px 28px;
-      background: color-mix(in srgb, var(--bg) 88%, transparent);
-      backdrop-filter: blur(12px);
+      padding-bottom: 16px;
       border-bottom: 1px solid var(--border);
     }
 
-    .topbar-left {
+    .canvas-title-wrap {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
+      flex-wrap: wrap;
     }
-
-    h1 {
+    .canvas-title {
       margin: 0;
-      font-size: 17px;
+      font-size: 19px;
       font-weight: 600;
       letter-spacing: -0.025em;
     }
@@ -314,81 +378,94 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       background: var(--ok-soft);
       color: var(--ok);
     }
-    .live-pill[data-mode="demo"] { background: var(--origin-soft); color: var(--origin); }
+    .live-pill[data-mode="demo"] {
+      background: var(--origin-soft);
+      color: var(--origin);
+    }
 
-    .topbar-actions {
+    .toolbar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 8px;
     }
 
-    .segmented {
+    .seg {
       display: inline-flex;
       padding: 2px;
       border-radius: var(--radius-sm);
       background: var(--surface);
       border: 1px solid var(--border);
     }
-    .segmented button {
+    .seg button {
       border: 0;
       background: transparent;
-      color: var(--fg-3);
+      color: var(--fg-2);
       font: inherit;
       font-size: 12px;
       font-weight: 500;
       padding: 5px 10px;
       border-radius: 6px;
       cursor: pointer;
+      white-space: nowrap;
     }
-    .segmented button[aria-pressed="true"] {
+    .seg button[aria-pressed="true"] {
       background: var(--surface-2);
       color: var(--fg);
+      font-weight: 600;
     }
 
     .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      height: 32px;
-      padding: 0 12px;
+      height: 31px;
+      padding: 0 11px;
       border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
+      border: 1px solid var(--border-strong);
       background: var(--surface);
       color: var(--fg);
       font: inherit;
       font-size: 12.5px;
       font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
       cursor: pointer;
-      transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
       white-space: nowrap;
+      transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
     }
-    .btn:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
-    .btn:disabled { opacity: 0.48; cursor: not-allowed; }
-    .btn-icon { width: 32px; padding: 0; }
-    .btn-brand {
+    .btn:hover:not(:disabled) { background: var(--hover); }
+    .btn:disabled { opacity: 0.48; cursor: wait; }
+    .btn-primary {
       background: var(--brand);
-      border-color: var(--brand);
       color: var(--brand-fg);
+      border-color: var(--brand);
       font-weight: 600;
     }
-    .btn-brand:hover:not(:disabled) { filter: brightness(0.94); }
+    .btn-primary:hover:not(:disabled) { opacity: 0.9; background: var(--brand); }
+    .btn-sm { height: 27px; padding: 0 9px; font-size: 11.5px; }
 
-    button:focus-visible, input:focus-visible { outline: none; box-shadow: var(--focus); }
-
-    .content {
-      padding: 22px 28px 48px;
-      display: grid;
-      gap: 18px;
-      max-width: 1360px;
-      width: 100%;
-    }
-
-    .banner {
-      padding: 10px 14px;
+    /* Banners */
+    .notice {
+      margin-top: 12px;
+      padding: 9px 12px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12.5px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .notice[data-show="true"] { display: flex; }
+    .notice[data-tone="ok"] { border-color: var(--ok); color: var(--ok); }
+    .notice[data-tone="err"] { border-color: var(--err); color: var(--err); }
+
+    .onboarding-bar {
+      margin-top: 14px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
       background: var(--surface);
       display: flex;
       flex-wrap: wrap;
@@ -396,289 +473,367 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       justify-content: space-between;
       gap: 10px;
       font-size: 12.5px;
+      color: var(--fg-2);
     }
-    .banner[data-tone="ok"] { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
-    .banner[data-tone="err"] { border-color: var(--err); background: var(--err-soft); color: var(--err); }
-    .banner[data-tone="info"] { border-color: var(--border-strong); background: var(--surface-2); color: var(--fg-2); }
-    .banner[hidden] { display: none; }
+    .onboarding-bar[hidden] { display: none; }
 
-    .view[hidden] { display: none; }
-
-    /* OVERVIEW VIEW: Asymmetric Observatory Bento */
-    .overview-hero {
-      display: grid;
-      grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-      gap: 16px;
+    .token-bar {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--origin);
+      background: var(--origin-soft);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .token-bar[hidden] { display: none; }
+    .token-bar input {
+      flex: 1 1 200px;
+      height: 31px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--fg);
+      font: inherit;
     }
 
+    /* Views */
+    .view { display: none; margin-top: 16px; }
+    .view[data-active="true"] { display: block; }
+
+    /* Surface Panels */
     .panel {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 18px 20px;
-      min-width: 0;
+      overflow: hidden;
     }
-
     .panel-head {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      margin-bottom: 14px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
     }
+    .panel-title { font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
+    .panel-sub { font-size: 12px; color: var(--fg-3); }
+    .panel-body { padding: 16px; }
 
-    h2 {
-      margin: 0;
-      font-size: 14px;
-      font-weight: 600;
-      letter-spacing: -0.015em;
-    }
-
-    .sub { font-size: 12px; color: var(--fg-3); }
-
-    /* Interactive Edge Map */
-    .map-stage {
-      position: relative;
-      height: 276px;
-      border-radius: 10px;
-      background: var(--bg);
+    /* Unified Flat 4-KPI Strip (Zero nested cards!) */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      background: var(--surface);
       border: 1px solid var(--border);
+      border-radius: var(--radius);
       overflow: hidden;
+      margin-bottom: 16px;
     }
-    .map-svg { width: 100%; height: 100%; display: block; }
-    .map-node { cursor: pointer; }
-    .map-node:hover .node-core { r: 6.5; }
-
-    .map-overlay-legend {
-      position: absolute;
-      left: 12px;
-      bottom: 12px;
+    .kpi-cell {
+      padding: 15px 16px;
+      border-right: 1px solid var(--border);
       display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      padding: 6px 10px;
-      border-radius: 8px;
-      background: color-mix(in srgb, var(--surface) 88%, transparent);
-      border: 1px solid var(--border);
-      font-size: 11px;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+    .kpi-cell:last-child { border-right: 0; }
+    .kpi-label {
+      font-size: 12px;
+      color: var(--fg-3);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .kpi-val {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+    .bar-track {
+      height: 4px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      overflow: hidden;
+      display: flex;
+      margin-top: 2px;
+    }
+    .bar-track span { height: 100%; display: block; transition: width 260ms ease; }
+    .kpi-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
       color: var(--fg-2);
     }
 
-    .map-readout {
-      position: absolute;
-      right: 12px;
-      top: 12px;
-      padding: 8px 11px;
-      border-radius: 8px;
-      background: color-mix(in srgb, var(--surface) 92%, transparent);
-      border: 1px solid var(--border-strong);
-      font-size: 11.5px;
-      min-width: 170px;
-    }
-
-    /* Right Telemetry Stack */
-    .telemetry-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-    }
-
-    .stat-tile {
-      padding: 14px 15px;
-      border-radius: 10px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .stat-label { font-size: 11.5px; color: var(--fg-2); font-weight: 500; }
-    .stat-num { font-size: 24px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; }
-    .stat-foot { font-size: 11px; color: var(--fg-3); display: flex; justify-content: space-between; gap: 6px; }
-
-    .bar-track {
-      height: 4px;
-      border-radius: 2px;
-      background: var(--surface-2);
-      overflow: hidden;
-      display: flex;
-    }
-    .bar-track > span { height: 100%; transition: width 220ms ease; }
-
-    /* Traffic Chart */
-    .chart-shell {
+    /* Real Geographic Map Widget */
+    .map-stage {
       position: relative;
-      height: 220px;
+      background: radial-gradient(ellipse at 55% 40%, var(--map-ocean-2) 0%, var(--map-ocean) 100%);
       width: 100%;
+      aspect-ratio: 1000 / 480;
+      min-height: 240px;
+      max-height: 460px;
+      overflow: hidden;
+      user-select: none;
     }
+    .map-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .map-arc {
+      fill: none;
+      stroke-dasharray: 4 5;
+      animation: arcFlow 24s linear infinite;
+    }
+    @keyframes arcFlow {
+      from { stroke-dashoffset: 180; }
+      to { stroke-dashoffset: 0; }
+    }
+    .map-pulse {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: nodePulse 2.8s ease-out infinite;
+    }
+    @keyframes nodePulse {
+      0% { transform: scale(0.8); opacity: 0.55; }
+      70% { transform: scale(2.1); opacity: 0; }
+      100% { transform: scale(2.1); opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .map-arc, .map-pulse { animation: none; }
+    }
+
+    .map-node { cursor: pointer; }
+    .map-node .node-core { transition: r 140ms ease, stroke-width 140ms ease; }
+    .map-node:hover .node-core,
+    .map-node[data-selected="true"] .node-core {
+      r: 6.2;
+      stroke-width: 2.2;
+    }
+
+    /* Clean Non-Overlapping Map Footer Strip */
+    .map-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 16px;
+      padding: 11px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12px;
+    }
+    .map-legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      color: var(--fg-2);
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .map-readout {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+      color: var(--fg);
+      font-size: 12.5px;
+    }
+
+    /* Overview Grid */
+    .overview-stack {
+      display: grid;
+      gap: 16px;
+    }
+
+    /* Chart */
+    .chart-wrap { position: relative; width: 100%; height: 210px; }
     .chart-svg { width: 100%; height: 100%; display: block; }
     .chart-tip {
       position: absolute;
-      display: none;
       pointer-events: none;
-      padding: 8px 11px;
+      display: none;
+      z-index: 10;
+      min-width: 168px;
+      padding: 8px 10px;
       border-radius: 8px;
       background: var(--surface-2);
       border: 1px solid var(--border-strong);
       font-size: 11.5px;
-      min-width: 162px;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
-      z-index: 10;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
     }
 
-    /* PROBES VIEW: Master-Detail Split with Timing Waterfall */
-    .master-detail {
+    /* View 2: Global Probes (Map OR Table + Waterfall Inspector) */
+    .split-grid {
       display: grid;
-      grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+      grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.95fr);
       gap: 16px;
       align-items: start;
     }
 
-    .table-wrap { overflow-x: auto; margin: 0 -20px; padding: 0 20px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
     th {
       text-align: left;
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+      font-size: 11.5px;
+      font-weight: 500;
       color: var(--fg-3);
-      padding: 8px 10px;
+      padding: 9px 14px;
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
     }
     td {
-      padding: 11px 10px;
+      padding: 10px 14px;
       border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
       white-space: nowrap;
-      vertical-align: middle;
     }
-    tbody tr { cursor: pointer; transition: background 120ms ease; }
-    tbody tr:hover td { background: var(--hover); }
-    tbody tr[data-selected="true"] td { background: var(--surface-2); }
+    tbody tr { cursor: pointer; transition: background 110ms ease; }
+    tbody tr:hover { background: var(--hover); }
+    tbody tr[data-selected="true"] { background: var(--brand-soft); }
     tbody tr:last-child td { border-bottom: 0; }
 
     .pill {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 2px 8px;
+      padding: 2px 7px;
       border-radius: 999px;
-      font-size: 11.5px;
-      font-weight: 500;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
     }
+    .pill-cn { background: var(--cn-soft); color: var(--cn); }
+    .pill-cf { background: var(--cf-soft); color: var(--cf); }
     .pill-good { background: var(--ok-soft); color: var(--ok); }
     .pill-fair { background: var(--origin-soft); color: var(--origin); }
     .pill-poor, .pill-down { background: var(--err-soft); color: var(--err); }
-    .pill-cn { background: var(--cn-soft); color: var(--cn); }
-    .pill-cf { background: var(--cf-soft); color: var(--cf); }
-    .pill-muted { background: var(--surface-2); color: var(--fg-2); }
 
     /* Waterfall Inspector */
-    .waterfall { display: grid; gap: 12px; }
+    .waterfall { display: grid; gap: 11px; }
     .wf-row { display: grid; gap: 5px; }
-    .wf-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--fg-2); }
-    .wf-head strong { color: var(--fg); }
+    .wf-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--fg-2);
+    }
+    .wf-head strong { color: var(--fg); font-family: var(--font-mono); font-size: 11.5px; }
     .wf-track {
       position: relative;
-      height: 10px;
-      border-radius: 5px;
-      background: var(--bg);
-      border: 1px solid var(--border);
+      height: 8px;
+      border-radius: 4px;
+      background: var(--surface-2);
       overflow: hidden;
     }
-    .wf-seg {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      border-radius: 4px;
-    }
+    .wf-seg { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
 
     .detail-kv {
-      margin-top: 14px;
+      margin-top: 16px;
       padding-top: 12px;
       border-top: 1px solid var(--border);
       display: grid;
       gap: 8px;
       font-size: 12px;
     }
-    .detail-kv-row { display: flex; justify-content: space-between; gap: 12px; color: var(--fg-2); }
+    .detail-kv-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      color: var(--fg-2);
+    }
     .detail-kv-row strong { color: var(--fg); font-weight: 500; }
 
-    /* SECURITY & VERIFY VIEW */
-    .verify-list { display: grid; gap: 10px; }
+    /* View 3: Security & Verify */
+    .verify-list { display: grid; gap: 8px; }
     .verify-row {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 13px 15px;
-      border-radius: 10px;
-      background: var(--bg);
+      gap: 10px;
+      padding: 11px 13px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
       border: 1px solid var(--border);
     }
-    .verify-row-left { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+    .verify-row-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .verify-row[data-ok="true"] .v-ic { color: var(--ok); }
     .verify-row[data-ok="false"] .v-ic { color: var(--err); }
-    .verify-row-right { display: flex; align-items: center; gap: 8px; flex: none; }
+    .verify-row-right { display: flex; align-items: center; gap: 8px; }
 
     .empty-box {
-      min-height: 160px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
+      padding: 30px 16px;
       text-align: center;
       color: var(--fg-3);
       font-size: 12.5px;
-      padding: 20px;
-    }
-
-    .token-form { display: flex; align-items: center; gap: 8px; width: 100%; }
-    .token-form input {
-      flex: 1;
-      max-width: 280px;
-      height: 32px;
-      padding: 0 10px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border-strong);
-      background: var(--bg);
-      color: var(--fg);
-      font: inherit;
+      display: grid;
+      gap: 10px;
+      justify-items: center;
     }
 
     @media (max-width: 1080px) {
-      .workspace { grid-template-columns: 1fr; }
-      .rail {
-        position: static;
-        height: auto;
-        border-right: 0;
-        border-bottom: 1px solid var(--border);
-        padding: 12px 16px;
-      }
-      .rail-section { display: none; }
-      .nav-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .kbd { display: none; }
-      .overview-hero, .master-detail { grid-template-columns: 1fr; }
+      .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-cell:nth-child(2) { border-right: 0; }
+      .kpi-cell:nth-child(1), .kpi-cell:nth-child(2) { border-bottom: 1px solid var(--border); }
+      .split-grid { grid-template-columns: 1fr; }
     }
 
-    @media (max-width: 640px) {
-      .topbar, .content { padding-left: 14px; padding-right: 14px; }
-      .telemetry-grid { grid-template-columns: 1fr; }
-      .map-readout { position: static; margin: 10px; }
-      .map-stage { height: auto; }
-      .map-svg { height: 220px; }
+    @media (max-width: 860px) {
+      .mobile-header { display: block; }
+      .workspace { grid-template-columns: 1fr; min-height: auto; }
+      .rail { display: none; }
+      .canvas { padding: 14px 14px 36px; }
+      .canvas-title { font-size: 17px; }
+      .kpi-val { font-size: 20px; }
+      .panel-head { padding: 11px 13px; }
+      .panel-body { padding: 13px; }
+      .map-stage { min-height: 215px; }
     }
   </style>
 </head>
 <body>
+  <!-- Mobile Sticky Header & Segmented Navigation -->
+  <header class="mobile-header">
+    <div class="mobile-bar-top">
+      <div class="mobile-brand">
+        <div class="brand-badge">B</div>
+        <div style="min-width:0">
+          <div class="brand-name">BubAI Edge CDN</div>
+          <div class="brand-domain">${safeDomain}</div>
+        </div>
+      </div>
+      <div class="mobile-bar-actions">
+        <button type="button" class="btn btn-sm" id="mobileDemoBtn">演示预览</button>
+        <button type="button" class="btn btn-sm" id="mobileThemeBtn" aria-label="切换主题">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+        </button>
+      </div>
+    </div>
+    <nav class="mobile-tabs" aria-label="移动端视图导航">
+      <button type="button" class="mobile-tab" data-view="overview" aria-current="page">总览拓扑</button>
+      <button type="button" class="mobile-tab" data-view="probes">全球拨测</button>
+      <button type="button" class="mobile-tab" data-view="security">安全体检</button>
+    </nav>
+  </header>
+
   <div class="workspace">
-    <!-- Left Navigation Rail -->
-    <aside class="rail">
+    <!-- Desktop Fixed Left Rail -->
+    <aside class="rail" aria-label="主导航">
       <div>
         <div class="rail-brand">
           <div class="brand-badge">B</div>
@@ -688,25 +843,25 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           </div>
         </div>
 
-        <nav class="nav-list" aria-label="主导航">
+        <nav class="nav-list">
           <button type="button" class="nav-btn" data-view="overview" aria-current="page">
             <span class="nav-btn-left">
-              <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-              <span>总览拓扑</span>
+              <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+              总览拓扑
             </span>
             <span class="kbd">1</span>
           </button>
           <button type="button" class="nav-btn" data-view="probes">
             <span class="nav-btn-left">
-              <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
-              <span>全球拨测</span>
+              <svg class="icon" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+              全球拨测
             </span>
             <span class="kbd">2</span>
           </button>
           <button type="button" class="nav-btn" data-view="security">
             <span class="nav-btn-left">
-              <svg class="icon" viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
-              <span>安全与体检</span>
+              <svg class="icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              安全与体检
             </span>
             <span class="kbd">3</span>
           </button>
@@ -714,364 +869,431 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
         <div class="rail-section">
           <div class="rail-status">
-            <div class="status-row"><span><span class="dot dot-ok" id="dotCf"></span>CF Edge Worker</span><span class="mono" id="stCf">在线</span></div>
-            <div class="status-row"><span><span class="dot dot-muted" id="dotTc"></span>腾讯云 CDN</span><span class="mono" id="stTc">待接入</span></div>
-            <div class="status-row"><span><span class="dot dot-muted" id="dotCat"></span>腾讯云 CAT</span><span class="mono" id="stCat">未配置</span></div>
-            <div class="status-row"><span><span class="dot dot-muted" id="dotSign"></span>Type D 验签</span><span class="mono" id="stSign">未配置</span></div>
+            <div class="status-row"><span><span class="dot" id="dotCf"></span>CF Analytics</span><span class="mono" id="stCf">--</span></div>
+            <div class="status-row"><span><span class="dot" id="dotTc"></span>腾讯云 CDN</span><span class="mono" id="stTc">--</span></div>
+            <div class="status-row"><span><span class="dot" id="dotCat"></span>腾讯云 CAT</span><span class="mono" id="stCat">--</span></div>
+            <div class="status-row"><span><span class="dot" id="dotSign"></span>Type D 验签</span><span class="mono" id="stSign">--</span></div>
           </div>
         </div>
       </div>
 
       <div class="rail-footer">
-        <div class="mode-switch" role="group" aria-label="数据源切换">
+        <div class="mode-switch" role="group" aria-label="数据源模式">
           <button type="button" id="modeLiveBtn" aria-pressed="true">真实线上</button>
           <button type="button" id="modeDemoBtn" aria-pressed="false">演示预览</button>
         </div>
-        <div class="rail-links">
-          <a href="/api/docs" target="_blank" rel="noreferrer">OpenAPI Docs</a>
-          <a href="/api/healthz" target="_blank" rel="noreferrer">healthz</a>
-          <button type="button" class="btn btn-icon" id="themeBtn" style="height:26px;width:26px" aria-label="切换深浅主题" title="切换深浅主题">
-            <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
-          </button>
-        </div>
+        <button type="button" class="btn" id="themeBtn" style="width:100%">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+          切换深浅主题
+        </button>
       </div>
     </aside>
 
-    <!-- Main Focused Canvas -->
-    <div class="main">
-      <header class="topbar">
-        <div class="topbar-left">
-          <h1 id="viewTitle">总览拓扑</h1>
-          <span class="live-pill num" id="livePill" data-mode="live">
+    <!-- Right Focused Canvas -->
+    <main class="canvas">
+      <header class="canvas-head">
+        <div class="canvas-title-wrap">
+          <h1 class="canvas-title" id="viewHeading">总览拓扑</h1>
+          <span class="live-pill" id="livePill" data-mode="live">
             <span class="dot dot-ok" style="margin:0"></span>
             <span id="livePillText">实时遥测</span>
           </span>
         </div>
 
-        <div class="topbar-actions">
-          <div class="segmented" role="group" aria-label="统计周期">
-            <button type="button" data-range="24h" aria-pressed="true">24h</button>
-            <button type="button" data-range="7d" aria-pressed="false">7d</button>
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="时间范围">
+            <button type="button" data-range="24h" aria-pressed="false">24h</button>
+            <button type="button" data-range="7d" aria-pressed="true">7d</button>
             <button type="button" data-range="30d" aria-pressed="false">30d</button>
           </div>
           <button type="button" class="btn" id="probeBtn">
             <svg class="icon" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
             立即拨测
           </button>
-          <button type="button" class="btn btn-brand" id="verifyBtn">
+          <button type="button" class="btn btn-primary" id="verifyBtn">
             <svg class="icon" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>
-            一键体检 Verify
+            一键体检
           </button>
         </div>
       </header>
 
-      <main class="content">
-        <div class="banner" id="tokenBanner" hidden>
-          <form class="token-form" id="tokenForm">
-            <span>请输入 DASHBOARD_TOKEN 解锁面板：</span>
-            <input type="password" id="tokenInput" placeholder="输入访问令牌" autocomplete="off" />
-            <button type="submit" class="btn btn-brand">解锁</button>
-          </form>
+      <div class="notice" id="noticeBar" data-show="false" role="status"></div>
+
+      <div class="onboarding-bar" id="emptyLiveHint" hidden>
+        <span>当前 Worker 尚未绑定线上统计密钥（D1 / 腾讯云 / CF Analytics），已展示空态。</span>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn btn-sm" id="hintProbeBtn">执行一次实时拨测</button>
+          <button type="button" class="btn btn-sm btn-primary" id="hintDemoBtn">开启演示预览</button>
+        </div>
+      </div>
+
+      <form class="token-bar" id="tokenBanner" hidden>
+        <span style="font-size:12.5px;font-weight:600">需要访问令牌</span>
+        <input type="password" id="tokenInput" placeholder="输入 DASHBOARD_TOKEN 解锁" autocomplete="off" />
+        <button type="submit" class="btn btn-primary">解锁</button>
+      </form>
+
+      <!-- VIEW 1: OVERVIEW & REAL GEO MAP -->
+      <section class="view" id="view-overview" data-active="true">
+        <!-- Unified 4-KPI Strip (Zero nested cards) -->
+        <div class="kpi-strip num">
+          <div class="kpi-cell">
+            <div class="kpi-label"><span>周期总流量</span><span class="mono" style="color:var(--fg-3)">EDGE</span></div>
+            <div class="kpi-val" id="kpiTotalFlux">0 B</div>
+            <div class="bar-track"><span id="barCn" style="background:var(--cn);width:0%"></span><span id="barCf" style="background:var(--cf);width:0%"></span></div>
+            <div class="kpi-meta"><span id="txtCn">境内 0 B</span><span id="txtCf">境外 0 B</span></div>
+          </div>
+          <div class="kpi-cell">
+            <div class="kpi-label"><span>综合缓存命中率</span><span class="mono" style="color:var(--fg-3)">HIT</span></div>
+            <div class="kpi-val" id="kpiHitRate">0.0%</div>
+            <div class="bar-track"><span id="barHit" style="background:var(--ok);width:0%"></span></div>
+            <div class="kpi-meta"><span id="txtHitCn">境内 0%</span><span id="txtHitCf">境外 0%</span></div>
+          </div>
+          <div class="kpi-cell">
+            <div class="kpi-label"><span>403 盗链拦截</span><span class="mono" style="color:var(--fg-3)">WAF</span></div>
+            <div class="kpi-val" id="kpiDenied">0</div>
+            <div class="bar-track"><span id="barDeny" style="background:var(--err);width:0%"></span></div>
+            <div class="kpi-meta"><span id="txtDenyRate">占比 0.00%</span><span id="txtOriginRate">回源 0%</span></div>
+          </div>
+          <div class="kpi-cell">
+            <div class="kpi-label"><span>本月预估费用</span><span class="mono" style="color:var(--fg-3)">CNY</span></div>
+            <div class="kpi-val" id="kpiCost">¥0.00</div>
+            <div class="bar-track"><span id="barQuota" style="background:var(--origin);width:0%"></span></div>
+            <div class="kpi-meta"><span>R2 $0 · CF $0</span><span id="txtQuota">警戒 100 GB</span></div>
+          </div>
         </div>
 
-        <div class="banner" id="noticeBanner" hidden></div>
-
-        <!-- VIEW 1: OVERVIEW -->
-        <section class="view" id="view-overview">
-          <div class="overview-hero">
-            <div class="panel">
-              <div class="panel-head">
-                <h2>双 CDN 全球分流与边缘节点</h2>
-                <span class="sub num" id="mapMeta">点击任意节点查看实时延迟</span>
-              </div>
-              <div class="map-stage">
-                <svg class="map-svg" id="edgeMapSvg" viewBox="0 0 760 300" role="img" aria-label="全球双 CDN 边缘节点分布图"></svg>
-                <div class="map-readout num" id="mapReadout">
-                  <div style="font-weight:600">Private R2 源站</div>
-                  <div class="mono" style="color:var(--fg-3);margin-top:2px" id="mapReadoutSub">r2-cdn.microvoid.io · $0 Egress</div>
-                </div>
-                <div class="map-overlay-legend">
-                  <span><span class="dot" style="background:var(--cn)"></span>中国内地 · 腾讯云 CDN</span>
-                  <span><span class="dot" style="background:var(--cf)"></span>海外 · Cloudflare Edge</span>
-                  <span><span class="dot" style="background:var(--brand)"></span>Private R2</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="panel" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px">
-              <div class="panel-head" style="margin-bottom:0">
-                <h2>核心遥测</h2>
-                <button type="button" class="btn" id="syncTcBtn" style="height:26px;font-size:11.5px;padding:0 9px">同步腾讯云</button>
-              </div>
-              <div class="telemetry-grid num">
-                <div class="stat-tile">
-                  <div class="stat-label">周期总流量</div>
-                  <div class="stat-num" id="kpiTotalFlux">—</div>
-                  <div>
-                    <div class="bar-track"><span id="barCn" style="background:var(--cn);width:0%"></span><span id="barCf" style="background:var(--cf);width:0%"></span></div>
-                    <div class="stat-foot" style="margin-top:5px"><span id="txtCn">境内 —</span><span id="txtCf">境外 —</span></div>
-                  </div>
-                </div>
-                <div class="stat-tile">
-                  <div class="stat-label">综合缓存命中率</div>
-                  <div class="stat-num" id="kpiHitRate">—</div>
-                  <div>
-                    <div class="bar-track"><span id="barHit" style="background:var(--ok);width:0%"></span></div>
-                    <div class="stat-foot" style="margin-top:5px"><span id="txtHitCn">境内 —</span><span id="txtHitCf">境外 —</span></div>
-                  </div>
-                </div>
-                <div class="stat-tile">
-                  <div class="stat-label">403 盗链拦截</div>
-                  <div class="stat-num" id="kpiDenied">—</div>
-                  <div>
-                    <div class="bar-track"><span id="barDeny" style="background:var(--err);width:0%"></span></div>
-                    <div class="stat-foot" style="margin-top:5px"><span id="txtDenyRate">占比 —</span><span id="txtOriginRate">回源 —</span></div>
-                  </div>
-                </div>
-                <div class="stat-tile">
-                  <div class="stat-label">本月预估费用</div>
-                  <div class="stat-num" id="kpiCost">—</div>
-                  <div>
-                    <div class="bar-track"><span id="barQuota" style="background:var(--origin);width:0%"></span></div>
-                    <div class="stat-foot" style="margin-top:5px"><span>R2 $0</span><span id="txtQuota">警戒 100GB</span></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="panel" style="margin-top:16px">
+        <div class="overview-stack">
+          <!-- Real Geographic Dual-CDN Map -->
+          <div class="panel">
             <div class="panel-head">
-              <h2>境内外合并流量趋势</h2>
-              <div style="display:flex;gap:14px;font-size:12px;color:var(--fg-2)">
-                <span><span class="dot" style="background:var(--cn)"></span>腾讯云边缘</span>
-                <span><span class="dot" style="background:var(--cf)"></span>CF 边缘</span>
-                <span><span class="dot" style="background:var(--origin)"></span>回源 MISS</span>
+              <div>
+                <div class="panel-title">全球双 CDN 边缘拓扑与实时速度</div>
+                <div class="panel-sub">Natural Earth 真实地理投影 · 点击节点查看分流与耗时</div>
+              </div>
+              <div class="seg" role="group" aria-label="地图视野">
+                <button type="button" data-map-zoom="global" aria-pressed="true">全球视野</button>
+                <button type="button" data-map-zoom="apac" aria-pressed="false">亚太 · 中国</button>
               </div>
             </div>
-            <div class="chart-shell" id="trafficChart"></div>
+            <div class="map-stage">
+              <svg class="map-svg" id="overviewMapSvg" viewBox="0 0 1000 480" preserveAspectRatio="xMidYMid meet"></svg>
+            </div>
+            <div class="map-footer">
+              <div class="map-legend">
+                <span class="legend-item"><span class="dot" style="background:var(--cn);margin:0"></span>中国内地 · 腾讯云 CDN</span>
+                <span class="legend-item"><span class="dot" style="background:var(--cf);margin:0"></span>海外 · Cloudflare Edge</span>
+                <span class="legend-item"><span class="dot" style="background:var(--brand);margin:0"></span>Private R2 源站</span>
+              </div>
+              <div class="map-readout" id="overviewMapReadout">
+                <span class="mono" style="color:var(--fg-2)">点击地图节点查看实测 TTFB</span>
+              </div>
+            </div>
           </div>
-        </section>
 
-        <!-- VIEW 2: GLOBAL PROBES (Master-Detail + Waterfall) -->
-        <section class="view" id="view-probes" hidden>
-          <div class="master-detail">
-            <div class="panel">
-              <div class="panel-head">
-                <h2>全球与国内分运营商节点</h2>
-                <div class="segmented" role="group" aria-label="拨测区域筛选">
+          <!-- Traffic Trend Chart -->
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">境内外边缘流量与回源趋势</div>
+                <div class="panel-sub">悬停柱体查看腾讯云边缘、CF 边缘与 R2 回源 MISS 明细</div>
+              </div>
+              <button type="button" class="btn btn-sm" id="syncTcBtn">同步腾讯云</button>
+            </div>
+            <div class="panel-body">
+              <div class="chart-wrap" id="trafficChart"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: GLOBAL PROBES (MAP VIEW <-> LIST VIEW + WATERFALL) -->
+      <section class="view" id="view-probes" data-active="false">
+        <div class="split-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <div class="seg" role="group" aria-label="拨测视图切换">
+                <button type="button" data-probe-display="map" aria-pressed="true">地图视角</button>
+                <button type="button" data-probe-display="list" aria-pressed="false">列表视角</button>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+                <div class="seg" role="group" aria-label="区域筛选">
                   <button type="button" data-scope="all" aria-pressed="true">全部</button>
-                  <button type="button" data-scope="cn" aria-pressed="false">仅国内</button>
-                  <button type="button" data-scope="overseas" aria-pressed="false">仅海外</button>
+                  <button type="button" data-scope="cn" aria-pressed="false">国内</button>
+                  <button type="button" data-scope="overseas" aria-pressed="false">海外</button>
+                </div>
+                <div class="seg" id="probeMapZoomSeg" role="group" aria-label="拨测地图视野">
+                  <button type="button" data-map-zoom="global" aria-pressed="true">全球</button>
+                  <button type="button" data-map-zoom="apac" aria-pressed="false">亚太</button>
                 </div>
               </div>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>节点</th>
-                      <th>运营商 / 探针</th>
-                      <th>分流校验</th>
-                      <th>TTFB</th>
-                      <th>总耗时</th>
-                      <th>等级</th>
-                    </tr>
-                  </thead>
-                  <tbody id="probeTbody"></tbody>
-                </table>
+            </div>
+
+            <!-- Map Mode -->
+            <div id="probeMapContainer">
+              <div class="map-stage">
+                <svg class="map-svg" id="probeMapSvg" viewBox="0 0 1000 480" preserveAspectRatio="xMidYMid meet"></svg>
+              </div>
+              <div class="map-footer">
+                <div class="map-legend">
+                  <span class="legend-item"><span class="dot" style="background:var(--ok);margin:0"></span>&lt; 50ms 优</span>
+                  <span class="legend-item"><span class="dot" style="background:var(--origin);margin:0"></span>50–150ms 良</span>
+                  <span class="legend-item"><span class="dot" style="background:var(--err);margin:0"></span>&gt; 150ms 慢</span>
+                </div>
+                <span class="mono" style="color:var(--fg-3)">点击节点同步右侧耗时瀑布</span>
               </div>
             </div>
 
-            <div class="panel" id="waterfallPanel">
-              <div class="panel-head">
-                <h2>请求耗时瀑布图</h2>
-                <span class="mono" style="color:var(--fg-3)" id="wfTarget">选择左侧节点</span>
-              </div>
-              <div id="waterfallBody" class="empty-box">点击左侧任意拨测节点，查看 DNS → TCP → TLS → TTFB → 传输分段耗时与分流解析 IP。</div>
+            <!-- List Mode -->
+            <div id="probeListContainer" class="table-wrap" hidden>
+              <table>
+                <thead>
+                  <tr>
+                    <th>节点</th>
+                    <th>运营商 / 来源</th>
+                    <th>分流校验</th>
+                    <th>TTFB</th>
+                    <th>总耗时</th>
+                    <th>等级</th>
+                  </tr>
+                </thead>
+                <tbody id="probeTbody"></tbody>
+              </table>
             </div>
           </div>
-        </section>
 
-        <!-- VIEW 3: SECURITY & PROTOCOL VERIFY -->
-        <section class="view" id="view-security" hidden>
-          <div class="master-detail">
-            <div class="panel">
-              <div class="panel-head">
-                <h2>6 项协议与安全体检 (Type D + Range + CORS)</h2>
-                <span class="sub num" id="verifyTime">尚未运行</span>
+          <!-- Right Timing Waterfall Inspector -->
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">HTTP 请求耗时瀑布</div>
+                <div class="panel-sub" id="wfTarget">选择地图或列表节点</div>
               </div>
+            </div>
+            <div class="panel-body" id="waterfallBody">
+              <div class="empty-box">点击任意拨测节点，查看 DNS → TCP → TLS → TTFB → 传输分段耗时。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: SECURITY & PROTOCOL VERIFY -->
+      <section class="view" id="view-security" data-active="false">
+        <div class="split-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">协议验收体检（6 项）</div>
+                <div class="panel-sub" id="verifyTime">尚未运行</div>
+              </div>
+            </div>
+            <div class="panel-body">
               <div class="verify-list" id="verifyList">
-                <div class="empty-box">点击右上角「一键体检 Verify」实时验证未签名拦截、篡改/过期拦截、Range 206 与 CORS 响应头。</div>
+                <div class="empty-box">点击右上角「一键体检」，实时校验未签名/篡改/过期拦截、200 放行、Range 206 与 CORS 头。</div>
               </div>
-            </div>
-
-            <div class="panel">
-              <div class="panel-head">
-                <h2>403 防盗链构成与回源健康</h2>
-              </div>
-              <div class="waterfall num" id="secBreakdown"></div>
             </div>
           </div>
-        </section>
-      </main>
-    </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">403 拦截构成与回源健康</div>
+                <div class="panel-sub">来源：CF Workers Analytics Engine</div>
+              </div>
+            </div>
+            <div class="panel-body" id="secBreakdown">
+              <div class="empty-box">暂无 403 拦截记录</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
   </div>
 
   <script>
+    const DOMAIN = ${JSON.stringify(safeDomain)};
     const REQUIRES_TOKEN = ${requiresTokenLiteral};
-    const DOMAIN = '${safeDomain}';
+    const WORLD_LAND_PATH = ${worldPathLiteral};
+    const CHINA_TERRITORY_PATH = ${chinaPathLiteral};
+
+    const MAP_VIEWS = {
+      global: '0 0 1000 480',
+      apac: '615 86 340 250',
+    };
+
+    // Exact geographic coordinates (lon, lat) + non-overlapping label placement
+    const NODE_GEO = {
+      'CN-North':   { lon: 116.4,  lat: 39.9,  city: '北京',   isChina: true,  dx: -8, dy: -8, anchor: 'end' },
+      'CN-East':    { lon: 121.5,  lat: 31.2,  city: '上海',   isChina: true,  dx: 9,  dy: 3,  anchor: 'start' },
+      'CN-South':   { lon: 113.3,  lat: 23.1,  city: '广州',   isChina: true,  dx: -9, dy: 2,  anchor: 'end' },
+      'HK':         { lon: 114.2,  lat: 21.8,  city: '香港',   isChina: false, dx: 9,  dy: 11, anchor: 'start' },
+      'JP':         { lon: 139.7,  lat: 35.7,  city: '东京',   isChina: false, dx: 9,  dy: 3,  anchor: 'start' },
+      'SG':         { lon: 103.8,  lat: 1.35,  city: '新加坡', isChina: false, dx: 9,  dy: 4,  anchor: 'start' },
+      'US-West':    { lon: -118.2, lat: 34.0,  city: '美西',   isChina: false, dx: -9, dy: 4,  anchor: 'end' },
+      'US-East':    { lon: -77.5,  lat: 39.0,  city: '美东',   isChina: false, dx: 9,  dy: 3,  anchor: 'start' },
+      'EU-Central': { lon: 8.7,    lat: 50.1,  city: '法兰克福', isChina: false, dx: 9, dy: -6, anchor: 'start' },
+      'R2':         { lon: -97.5,  lat: 38.5,  city: 'Private R2', isOrigin: true, dx: 10, dy: -8, anchor: 'start' },
+    };
+
+    function projectLonLat(lon, lat) {
+      const x = ((lon + 180) / 360) * 1000;
+      const clamped = Math.max(-56, Math.min(82, lat));
+      const y = ((82 - clamped) / 138) * 480;
+      return [x, y];
+    }
+
     const state = {
       view: 'overview',
-      range: '24h',
+      range: '7d',
       scope: 'all',
+      mapZoom: 'global',
+      probeDisplay: 'map',
       demo: false,
-      selectedNodeKey: '',
+      selectedNodeKey: null,
       lastProbes: [],
+      lastOriginDomain: 'r2-cdn.microvoid.io',
       token: localStorage.getItem('cdn_dash_token') || '',
       theme: localStorage.getItem('cdn_dash_theme') || 'dark',
     };
     document.documentElement.dataset.theme = state.theme;
 
     const $ = (id) => document.getElementById(id);
-
-    const MAP_COORDS = {
-      'US-West': [132, 128],
-      'EU-Central': [392, 98],
-      'CN-North': [572, 114],
-      'CN-East': [588, 138],
-      'CN-South': [574, 158],
-      'HK': [582, 165],
-      'JP': [638, 128],
-      'SG': [560, 204],
-      'R2': [236, 134],
+    const fmtBytes = (b) => {
+      if (!b) return '0 B';
+      const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+      const i = Math.min(u.length - 1, Math.floor(Math.log(Math.max(1, b)) / Math.log(1024)));
+      return (b / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1) + ' ' + u[i];
+    };
+    const fmtRelative = (ts) => {
+      if (!ts) return '暂无';
+      const diff = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+      if (diff < 60) return diff + '秒前';
+      if (diff < 3600) return Math.floor(diff / 60) + '分钟前';
+      return Math.floor(diff / 3600) + '小时前';
     };
 
-    function fmtBytes(bytes) {
-      if (!bytes || bytes <= 0) return '0 B';
-      const u = ['B', 'KB', 'MB', 'GB', 'TB'];
-      let i = 0, v = bytes;
-      while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
-      return v.toFixed(v >= 100 || i === 0 ? 0 : 2) + ' ' + u[i];
+    function showNotice(msg, tone) {
+      const el = $('noticeBar');
+      if (!msg) { el.dataset.show = 'false'; return; }
+      el.textContent = msg;
+      el.dataset.tone = tone || '';
+      el.dataset.show = 'true';
     }
 
-    function fmtRelative(ms) {
-      if (!ms) return '暂无';
-      const d = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-      if (d < 60) return d + 's 前';
-      if (d < 3600) return Math.floor(d / 60) + ' 分钟前';
-      if (d < 86400) return Math.floor(d / 3600) + ' 小时前';
-      return new Date(ms).toLocaleString();
-    }
-
-    function showNotice(msg, tone = 'ok') {
-      const el = $('noticeBanner');
-      el.hidden = !msg;
-      el.dataset.tone = tone;
-      el.innerHTML = msg || '';
-    }
-
-    function switchView(next) {
-      state.view = next;
+    function switchView(view) {
+      state.view = view;
       const titles = { overview: '总览拓扑', probes: '全球拨测', security: '安全与体检' };
-      $('viewTitle').textContent = titles[next] || '总览拓扑';
-      document.querySelectorAll('.nav-btn').forEach((b) => {
-        b.setAttribute('aria-current', b.dataset.view === next ? 'page' : 'false');
+      $('viewHeading').textContent = titles[view] || '总览拓扑';
+      document.querySelectorAll('.view').forEach((s) => {
+        s.dataset.active = String(s.id === 'view-' + view);
       });
-      document.querySelectorAll('.view').forEach((v) => {
-        v.hidden = v.id !== 'view-' + next;
+      document.querySelectorAll('[data-view]').forEach((b) => {
+        b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false');
       });
+    }
+
+    function setMapZoom(zoom) {
+      state.mapZoom = zoom;
+      document.querySelectorAll('[data-map-zoom]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.mapZoom === zoom));
+      });
+      const vb = MAP_VIEWS[zoom] || MAP_VIEWS.global;
+      $('overviewMapSvg').setAttribute('viewBox', vb);
+      $('probeMapSvg').setAttribute('viewBox', vb);
+      renderGeoMap('overviewMapSvg', state.lastProbes, 'route');
+      renderGeoMap('probeMapSvg', state.lastProbes, 'latency');
+    }
+
+    function setProbeDisplay(mode) {
+      state.probeDisplay = mode;
+      document.querySelectorAll('[data-probe-display]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.probeDisplay === mode));
+      });
+      $('probeMapContainer').hidden = mode !== 'map';
+      $('probeListContainer').hidden = mode !== 'list';
+      $('probeMapZoomSeg').style.display = mode === 'map' ? 'inline-flex' : 'none';
     }
 
     function buildDemoData() {
-      const nowSec = Math.floor(Date.now() / 1000);
-      const baseHour = Math.floor(nowSec / 3600) * 3600;
+      const now = Math.floor(Date.now() / 1000);
       const hourly = [];
       for (let i = 23; i >= 0; i--) {
-        const wave = 0.55 + 0.45 * Math.sin((24 - i) / 3.1);
-        const cn = Math.round((460 + wave * 640) * 1024 * 1024);
-        const cf = Math.round((260 + (1 - wave * 0.35) * 380) * 1024 * 1024);
-        hourly.push({ hourTs: baseHour - i * 3600, cnBytes: cn, cfBytes: cf, originPullBytes: Math.round(cn * 0.019) });
+        const wave = 0.55 + 0.45 * Math.sin((24 - i) * 0.48);
+        const cn = Math.round((520 + 460 * wave) * 1024 * 1024);
+        const cf = Math.round((310 + 280 * wave) * 1024 * 1024);
+        hourly.push({ hourTs: now - i * 3600, cnBytes: cn, cfBytes: cf, originPullBytes: Math.round((cn + cf) * 0.022), deniedCount: Math.round(4 + 9 * wave) });
       }
-      const cnTotal = hourly.reduce((a, b) => a + b.cnBytes, 0);
-      const cfTotal = hourly.reduce((a, b) => a + b.cfBytes, 0);
-      const nowMs = Date.now();
       const allNodes = [
-        { region: 'CN-East', city: '上海', isp: '中国电信', provider: 'tencent-cat', isChina: true, statusCode: 200, dnsMs: 7, tcpMs: 8, tlsMs: 9, ttfbMs: 24, totalMs: 38, cacheStatus: 'TC-EDGE', resolvedIp: '101.91.42.18', routingLabel: '腾讯云边缘', grade: 'good', checkedAt: nowMs - 180000 },
-        { region: 'CN-North', city: '北京', isp: '中国联通', provider: 'tencent-cat', isChina: true, statusCode: 200, dnsMs: 9, tcpMs: 10, tlsMs: 12, ttfbMs: 31, totalMs: 49, cacheStatus: 'TC-EDGE', resolvedIp: '123.125.71.22', routingLabel: '腾讯云边缘', grade: 'good', checkedAt: nowMs - 180000 },
-        { region: 'CN-South', city: '广州', isp: '中国移动', provider: 'tencent-cat', isChina: true, statusCode: 200, dnsMs: 8, tcpMs: 9, tlsMs: 11, ttfbMs: 28, totalMs: 44, cacheStatus: 'TC-EDGE', resolvedIp: '183.232.95.14', routingLabel: '腾讯云边缘', grade: 'good', checkedAt: nowMs - 180000 },
-        { region: 'HK', city: 'Hong Kong', isp: 'Cloudflare', provider: 'globalping', isChina: false, statusCode: 200, dnsMs: 10, tcpMs: 11, tlsMs: 14, ttfbMs: 35, totalMs: 52, cacheStatus: 'HIT', resolvedIp: '104.21.48.12', routingLabel: 'CF Edge (HIT)', grade: 'good', checkedAt: nowMs - 180000 },
-        { region: 'SG', city: 'Singapore', isp: 'Cloudflare', provider: 'globalping', isChina: false, statusCode: 200, dnsMs: 12, tcpMs: 13, tlsMs: 17, ttfbMs: 42, totalMs: 66, cacheStatus: 'HIT', resolvedIp: '172.67.152.8', routingLabel: 'CF Edge (HIT)', grade: 'good', checkedAt: nowMs - 180000 },
-        { region: 'JP', city: 'Tokyo', isp: 'Cloudflare', provider: 'globalping', isChina: false, statusCode: 200, dnsMs: 14, tcpMs: 15, tlsMs: 19, ttfbMs: 48, totalMs: 71, cacheStatus: 'HIT', resolvedIp: '104.21.48.99', routingLabel: 'CF Edge (HIT)', grade: 'good', checkedAt: nowMs - 180000 },
-        { region: 'US-West', city: 'Los Angeles', isp: 'Cloudflare', provider: 'globalping', isChina: false, statusCode: 200, dnsMs: 11, tcpMs: 12, tlsMs: 16, ttfbMs: 39, totalMs: 61, cacheStatus: 'HIT', resolvedIp: '104.21.48.44', routingLabel: 'CF Edge (HIT)', grade: 'good', checkedAt: nowMs - 180000 },
-        { region: 'EU-Central', city: 'Frankfurt', isp: 'Cloudflare', provider: 'globalping', isChina: false, statusCode: 200, dnsMs: 12, tcpMs: 14, tlsMs: 18, ttfbMs: 44, totalMs: 68, cacheStatus: 'HIT', resolvedIp: '172.67.152.71', routingLabel: 'CF Edge (HIT)', grade: 'good', checkedAt: nowMs - 180000 },
+        { provider: 'tencent-cat', region: 'CN-East', city: '上海', isp: '电信', isChina: true, dnsMs: 4, tcpMs: 6, tlsMs: 7, ttfbMs: 22, totalMs: 34, statusCode: 200, resolvedIp: '101.226.18.42', cacheStatus: 'HIT', routingLabel: '腾讯云边缘', grade: 'good', checkedAt: now - 95 },
+        { provider: 'tencent-cat', region: 'CN-North', city: '北京', isp: '联通', isChina: true, dnsMs: 5, tcpMs: 8, tlsMs: 8, ttfbMs: 29, totalMs: 44, statusCode: 200, resolvedIp: '123.151.72.19', cacheStatus: 'HIT', routingLabel: '腾讯云边缘', grade: 'good', checkedAt: now - 95 },
+        { provider: 'tencent-cat', region: 'CN-South', city: '广州', isp: '移动', isChina: true, dnsMs: 4, tcpMs: 7, tlsMs: 8, ttfbMs: 26, totalMs: 40, statusCode: 200, resolvedIp: '183.60.15.88', cacheStatus: 'HIT', routingLabel: '腾讯云边缘', grade: 'good', checkedAt: now - 95 },
+        { provider: 'globalping', region: 'HK', city: '香港', isp: 'Globalping', isChina: false, dnsMs: 6, tcpMs: 9, tlsMs: 11, ttfbMs: 36, totalMs: 53, statusCode: 200, resolvedIp: '172.67.184.12', cacheStatus: 'HIT', routingLabel: 'CF Edge', grade: 'good', checkedAt: now - 110 },
+        { provider: 'globalping', region: 'SG', city: '新加坡', isp: 'Globalping', isChina: false, dnsMs: 7, tcpMs: 11, tlsMs: 13, ttfbMs: 44, totalMs: 65, statusCode: 200, resolvedIp: '104.21.48.91', cacheStatus: 'HIT', routingLabel: 'CF Edge', grade: 'good', checkedAt: now - 110 },
+        { provider: 'globalping', region: 'JP', city: '东京', isp: 'Globalping', isChina: false, dnsMs: 5, tcpMs: 9, tlsMs: 10, ttfbMs: 33, totalMs: 49, statusCode: 200, resolvedIp: '104.21.48.91', cacheStatus: 'HIT', routingLabel: 'CF Edge', grade: 'good', checkedAt: now - 110 },
+        { provider: 'globalping', region: 'US-West', city: '美西', isp: 'Globalping', isChina: false, dnsMs: 8, tcpMs: 14, tlsMs: 16, ttfbMs: 54, totalMs: 78, statusCode: 200, resolvedIp: '172.67.184.12', cacheStatus: 'HIT', routingLabel: 'CF Edge', grade: 'fair', checkedAt: now - 110 },
+        { provider: 'globalping', region: 'EU-Central', city: '法兰克福', isp: 'Globalping', isChina: false, dnsMs: 9, tcpMs: 16, tlsMs: 18, ttfbMs: 62, totalMs: 89, statusCode: 200, resolvedIp: '104.21.48.91', cacheStatus: 'HIT', routingLabel: 'CF Edge', grade: 'fair', checkedAt: now - 110 },
       ];
+      const filtered = state.scope === 'cn' ? allNodes.filter((n) => n.isChina) : state.scope === 'overseas' ? allNodes.filter((n) => !n.isChina) : allNodes;
       return {
         overview: {
-          range: state.range,
-          domain: DOMAIN,
-          originDomain: 'r2-cdn.microvoid.io',
+          domain: DOMAIN, originDomain: 'r2-cdn.microvoid.io',
+          kpis: { totalFluxBytes: 18.4 * 1024 ** 3, cnFluxBytes: 11.2 * 1024 ** 3, overseasFluxBytes: 7.2 * 1024 ** 3, overallHitRate: 97.1, cnHitRate: 98.4, overseasHitRate: 95.2, deniedTotal: 148, deniedRate: 0.08, originPullRate: 1.9, avgOriginLatencyMs: 142, estimatedMonthlyCostCny: 12.6, monthlyCnFluxLimitGb: 100 },
+          deniedByReason: { missing_sign: 118, expired: 22, invalid_sign: 8 },
+          hourly, lastProbeAt: now - 95,
           integrations: { cfAnalytics: true, tencentCdn: true, tencentCat: true, cdnSigning: true },
-          kpis: {
-            totalFluxBytes: cnTotal + cfTotal,
-            cnFluxBytes: cnTotal,
-            overseasFluxBytes: cfTotal,
-            overallHitRate: 97.2,
-            cnHitRate: 98.4,
-            overseasHitRate: 95.3,
-            deniedTotal: 142,
-            deniedRate: 0.08,
-            estimatedMonthlyCostCny: 12.6,
-            monthlyCnFluxLimitGb: 100,
-            originPullRate: 1.9,
-            avgOriginLatencyMs: 138,
-          },
-          deniedByReason: { missing_sign: 118, expired: 19, invalid_sign: 5 },
-          hourly,
           lastVerify: {
-            ok: true,
-            targetDomain: DOMAIN,
-            checkedAt: nowMs - 180000,
+            ok: true, checkedAt: now - 180,
             checks: [
-              { id: 'unsigned_403', label: '未签名直访拦截 (403)', ok: true, statusCode: 403, detail: '已拦截未签名请求' },
-              { id: 'tampered_403', label: '签名篡改拦截 (403)', ok: true, statusCode: 403, detail: '已拒绝篡改签名' },
-              { id: 'expired_403', label: '过期签名拦截 (403)', ok: true, statusCode: 403, detail: '已拒绝过期签名' },
-              { id: 'signed_200', label: '合法签名命中 (200)', ok: true, statusCode: 200, detail: '200 OK (Cache Hit)' },
-              { id: 'range_206', label: 'Range 拖动 (206)', ok: true, statusCode: 206, detail: '206 (bytes 0-255/10240)' },
-              { id: 'cors_headers', label: 'CORS 跨域头完整', ok: true, statusCode: 200, detail: 'ACA-Origin: *' },
+              { id: 'unsigned_403', label: '未签名请求拦截', ok: true, statusCode: 403, detail: 'HTTP 403 (拒绝无签名直连)' },
+              { id: 'tampered_403', label: '篡改签名拦截', ok: true, statusCode: 403, detail: 'HTTP 403 (MD5 常量时间验签)' },
+              { id: 'expired_403', label: '过期签名拦截', ok: true, statusCode: 403, detail: 'HTTP 403 (时间戳已过期)' },
+              { id: 'valid_200', label: '合法签名放行', ok: true, statusCode: 200, detail: 'HTTP 200 (10KB 探针正常)' },
+              { id: 'range_206', label: 'Range 拖动支持', ok: true, statusCode: 206, detail: 'HTTP 206 (视频分片就绪)' },
+              { id: 'cors_headers', label: 'CORS 响应头完整', ok: true, statusCode: 200, detail: 'ACAO=*' },
             ],
           },
-          lastProbeAt: nowMs - 180000,
         },
-        probes: {
-          range: '24h',
-          scope: state.scope,
-          latestByNode: allNodes.filter((n) => state.scope === 'all' || (state.scope === 'cn' ? n.isChina : !n.isChina)),
-        },
+        probes: { latestByNode: filtered },
       };
     }
 
-    function renderEdgeMap(nodes) {
-      const svg = $('edgeMapSvg');
-      const [rx, ry] = MAP_COORDS.R2;
+    function latencyColor(ms) {
+      if (ms === null || ms === undefined) return 'var(--fg-3)';
+      if (ms < 50) return 'var(--ok)';
+      if (ms <= 150) return 'var(--origin)';
+      return 'var(--err)';
+    }
 
-      // Subtle latitude/longitude grid + simplified geometric continental blocks
+    function renderGeoMap(svgId, nodes, colorMode) {
+      const svg = $(svgId);
+      if (!svg) return;
+      const isApac = state.mapZoom === 'apac';
+      const scaleFactor = isApac ? 0.42 : 1;
+      const rCore = isApac ? 3.2 : 4.8;
+      const rPulse = isApac ? 5.5 : 8.5;
+      const fontSize = isApac ? 7.2 : 10.5;
+      const strokeW = isApac ? 0.5 : 0.75;
+
+      // Subtle lat/lon graticule
       let grid = '';
-      for (let x = 60; x < 760; x += 70) grid += '<line x1="' + x + '" y1="0" x2="' + x + '" y2="300" stroke="var(--map-grid)" />';
-      for (let y = 50; y < 300; y += 50) grid += '<line x1="0" y1="' + y + '" x2="760" y2="' + y + '" stroke="var(--map-grid)" />';
+      for (let lon = -150; lon <= 150; lon += 30) {
+        const [x] = projectLonLat(lon, 0);
+        grid += '<line x1="' + x.toFixed(1) + '" y1="0" x2="' + x.toFixed(1) + '" y2="480" stroke="var(--map-grid)" stroke-width="' + strokeW + '" />';
+      }
+      for (let lat = -30; lat <= 60; lat += 30) {
+        const [, y] = projectLonLat(0, lat);
+        grid += '<line x1="0" y1="' + y.toFixed(1) + '" x2="1000" y2="' + y.toFixed(1) + '" stroke="var(--map-grid)" stroke-width="' + strokeW + '" />';
+      }
 
-      const continents =
-        '<g fill="var(--map-land)">' +
-          '<path d="M72 74 L196 62 L244 96 L218 154 L152 162 L94 128 Z" />' + // N America
-          '<path d="M188 176 L248 188 L234 264 L198 258 L178 214 Z" />' + // S America
-          '<path d="M342 66 L444 62 L462 114 L388 124 L344 106 Z" />' + // Europe
-          '<path d="M356 134 L442 132 L456 206 L402 252 L362 204 Z" />' + // Africa
-          '<path d="M458 66 L646 72 L662 146 L596 184 L512 174 L462 126 Z" />' + // Asia
-          '<path d="M584 214 L668 214 L676 262 L606 266 Z" />' + // Oceania
-        '</g>';
+      const land =
+        '<path d="' + WORLD_LAND_PATH + '" fill="var(--map-land)" stroke="var(--map-land-stroke)" stroke-width="' + (isApac ? 0.45 : 0.65) + '" stroke-linejoin="round" />' +
+        '<path d="' + CHINA_TERRITORY_PATH + '" fill="var(--map-cn-fill)" stroke="var(--map-cn-stroke)" stroke-width="' + (isApac ? 0.65 : 0.9) + '" stroke-linejoin="round" />';
+
+      const [rx, ry] = projectLonLat(NODE_GEO.R2.lon, NODE_GEO.R2.lat);
 
       const activeNodes = nodes.length ? nodes : [
-        { region: 'CN-East', city: '上海', isChina: true, ttfbMs: null, routingLabel: '腾讯云边缘' },
         { region: 'CN-North', city: '北京', isChina: true, ttfbMs: null, routingLabel: '腾讯云边缘' },
+        { region: 'CN-East', city: '上海', isChina: true, ttfbMs: null, routingLabel: '腾讯云边缘' },
         { region: 'CN-South', city: '广州', isChina: true, ttfbMs: null, routingLabel: '腾讯云边缘' },
         { region: 'HK', city: '香港', isChina: false, ttfbMs: null, routingLabel: 'CF Edge' },
         { region: 'SG', city: '新加坡', isChina: false, ttfbMs: null, routingLabel: 'CF Edge' },
@@ -1082,40 +1304,61 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
       let arcs = '';
       let pins = '';
+
       activeNodes.forEach((n, idx) => {
-        const pt = MAP_COORDS[n.region];
-        if (!pt) return;
-        const [x, y] = pt;
-        const color = n.isChina ? 'var(--cn)' : 'var(--cf)';
+        const geo = NODE_GEO[n.region];
+        if (!geo) return;
+        const [x, y] = projectLonLat(geo.lon, geo.lat);
+        const key = n.provider ? (n.provider + '::' + n.region + '::' + n.city + '::' + n.isp) : n.region;
+        const isSel = key === state.selectedNodeKey;
+        const color = colorMode === 'latency' && n.ttfbMs !== null
+          ? latencyColor(n.ttfbMs)
+          : (n.isChina ? 'var(--cn)' : 'var(--cf)');
+
+        // Smooth geodesic-like curve toward R2 origin
         const mx = (x + rx) / 2;
-        const my = Math.min(y, ry) - 34;
-        arcs += '<path d="M' + x + ' ' + y + ' Q' + mx.toFixed(0) + ' ' + my.toFixed(0) + ' ' + rx + ' ' + ry + '" fill="none" stroke="' + color + '" stroke-opacity="0.32" stroke-width="1.25" stroke-dasharray="3,4" />';
-        pins += '<g class="map-node" data-idx="' + idx + '">' +
-          '<circle cx="' + x + '" cy="' + y + '" r="10" fill="' + color + '" fill-opacity="0.16" />' +
-          '<circle class="node-core" cx="' + x + '" cy="' + y + '" r="4.5" fill="' + color + '" stroke="var(--bg)" stroke-width="1.5" />' +
-          '<text x="' + (x + 8) + '" y="' + (y + 3.5) + '" font-size="10.5" font-family="var(--font-sans)" fill="var(--fg-2)">' + n.city + (n.ttfbMs !== null ? ' ' + n.ttfbMs + 'ms' : '') + '</text>' +
+        const my = Math.min(y, ry) - (Math.abs(x - rx) * 0.14 + 24);
+        arcs += '<path class="map-arc" d="M' + x.toFixed(1) + ',' + y.toFixed(1) + ' Q' + mx.toFixed(1) + ',' + my.toFixed(1) + ' ' + rx.toFixed(1) + ',' + ry.toFixed(1) + '" stroke="' + color + '" stroke-opacity="' + (isSel ? '0.8' : '0.35') + '" stroke-width="' + (isApac ? 0.9 : 1.35) + '" />';
+
+        const lx = x + geo.dx * scaleFactor;
+        const ly = y + geo.dy * scaleFactor;
+        const label = n.city + (n.ttfbMs !== null ? ' ' + n.ttfbMs + 'ms' : '');
+
+        pins += '<g class="map-node" data-idx="' + idx + '" data-selected="' + isSel + '">' +
+          '<circle class="map-pulse" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + rPulse + '" fill="' + color + '" />' +
+          '<circle class="node-core" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (isSel ? rCore * 1.25 : rCore) + '" fill="' + color + '" stroke="var(--map-ocean)" stroke-width="' + (isApac ? 1.1 : 1.6) + '" />' +
+          '<text x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="' + geo.anchor + '" font-size="' + fontSize + '" font-weight="600" font-family="var(--font-sans)" fill="var(--map-label-fg)" paint-order="stroke" stroke="var(--map-ocean)" stroke-width="' + (isApac ? 2.4 : 3.4) + '" stroke-linejoin="round">' + label + '</text>' +
         '</g>';
       });
 
+      // Private R2 Origin Marker
       const r2Pin =
         '<g>' +
-          '<circle cx="' + rx + '" cy="' + ry + '" r="12" fill="var(--brand)" fill-opacity="0.18" />' +
-          '<circle cx="' + rx + '" cy="' + ry + '" r="5.5" fill="var(--brand)" stroke="var(--bg)" stroke-width="1.6" />' +
-          '<text x="' + (rx + 9) + '" y="' + (ry + 4) + '" font-size="11" font-weight="600" font-family="var(--font-mono)" fill="var(--fg)">Private R2</text>' +
+          '<circle cx="' + rx.toFixed(1) + '" cy="' + ry.toFixed(1) + '" r="' + (rPulse * 1.15) + '" fill="var(--brand)" fill-opacity="0.20" />' +
+          '<circle cx="' + rx.toFixed(1) + '" cy="' + ry.toFixed(1) + '" r="' + (rCore * 1.15) + '" fill="var(--brand)" stroke="var(--map-ocean)" stroke-width="1.8" />' +
+          '<text x="' + (rx + 10 * scaleFactor).toFixed(1) + '" y="' + (ry - 7 * scaleFactor).toFixed(1) + '" font-size="' + fontSize + '" font-weight="700" font-family="var(--font-mono)" fill="var(--map-label-fg)" paint-order="stroke" stroke="var(--map-ocean)" stroke-width="3.4">Private R2</text>' +
         '</g>';
 
-      svg.innerHTML = grid + continents + arcs + pins + r2Pin;
+      svg.innerHTML = grid + land + arcs + pins + r2Pin;
 
       svg.querySelectorAll('.map-node').forEach((el) => {
         el.addEventListener('click', () => {
           const n = activeNodes[Number(el.dataset.idx)];
-          $('mapReadout').innerHTML =
-            '<div style="font-weight:600">' + n.city + ' · ' + n.region + '</div>' +
-            '<div class="mono" style="color:var(--fg-2);margin-top:2px">' + (n.routingLabel || '') + (n.ttfbMs !== null ? ' · TTFB ' + n.ttfbMs + 'ms' : ' · 待拨测') + '</div>';
+          if (!n) return;
           if (nodes.length) {
             state.selectedNodeKey = n.provider + '::' + n.region + '::' + n.city + '::' + n.isp;
             renderWaterfall(n);
+            renderProbesTable(state.lastProbes);
+            renderGeoMap('overviewMapSvg', state.lastProbes, 'route');
+            renderGeoMap('probeMapSvg', state.lastProbes, 'latency');
           }
+          $('overviewMapReadout').innerHTML =
+            '<strong>' + n.city + ' (' + n.region + ')</strong>' +
+            '<span class="pill ' + (n.isChina ? 'pill-cn' : 'pill-cf') + '">' + (n.routingLabel || '') + '</span>' +
+            '<span class="mono">' + (n.ttfbMs !== null ? 'TTFB ' + n.ttfbMs + 'ms · 总耗时 ' + n.totalMs + 'ms' : '待拨测') + '</span>' +
+            (nodes.length ? '<button type="button" class="btn btn-sm" id="jumpWfBtn">查看耗时瀑布</button>' : '');
+          const jBtn = $('jumpWfBtn');
+          if (jBtn) jBtn.addEventListener('click', () => switchView('probes'));
         });
       });
     }
@@ -1123,13 +1366,11 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     function renderWaterfall(node) {
       const panel = $('waterfallBody');
       if (!node) {
-        $('wfTarget').textContent = '选择左侧节点';
-        panel.className = 'empty-box';
-        panel.textContent = '点击左侧任意拨测节点，查看 DNS → TCP → TLS → TTFB → 传输分段耗时。';
+        $('wfTarget').textContent = '选择地图或列表节点';
+        panel.innerHTML = '<div class="empty-box">点击任意拨测节点，查看 DNS → TCP → TLS → TTFB → 传输分段耗时。</div>';
         return;
       }
-      $('wfTarget').textContent = node.city + ' · ' + node.isp;
-      panel.className = '';
+      $('wfTarget').textContent = node.city + ' · ' + node.isp + ' (' + node.region + ')';
       const total = Math.max(1, node.totalMs || node.ttfbMs || 1);
       const dns = node.dnsMs ?? Math.round(total * 0.16);
       const tcp = node.tcpMs ?? Math.round(total * 0.18);
@@ -1171,7 +1412,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         wrap.innerHTML =
           '<div class="empty-box">' +
             '<span>当前周期暂无实时流量曲线</span>' +
-            '<button type="button" class="btn" id="inlineDemoBtn">切换演示预览查看完整图表</button>' +
+            '<button type="button" class="btn btn-sm" id="inlineDemoBtn">开启演示预览查看完整图表</button>' +
           '</div>';
         const b = $('inlineDemoBtn');
         if (b) b.addEventListener('click', () => setDemo(true));
@@ -1179,7 +1420,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       }
 
       const maxVal = Math.max(1, ...hourly.map((h) => h.cnBytes + h.cfBytes));
-      const W = 960, H = 212, padL = 54, padR = 14, padT = 14, padB = 26;
+      const W = 960, H = 204, padL = 52, padR = 14, padT = 14, padB = 26;
       const plotW = W - padL - padR, plotH = H - padT - padB;
       const step = plotW / hourly.length;
       const barW = Math.max(6, Math.min(26, step * 0.58));
@@ -1239,7 +1480,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       state.lastProbes = nodes;
       const tbody = $('probeTbody');
       if (!nodes.length) {
-        tbody.innerHTML = '<tr><td colspan="6"><div class="empty-box"><span>暂无拨测节点样本</span><span>点击右上角「立即拨测」采集全球真实延迟，或在左下角切换「演示预览」。</span></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6"><div class="empty-box"><span>暂无拨测节点样本</span><span>点击「立即拨测」采集全球延迟，或开启「演示预览」。</span></div></td></tr>';
         renderWaterfall(null);
         return;
       }
@@ -1266,6 +1507,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           const n = state.lastProbes[Number(tr.dataset.idx)];
           state.selectedNodeKey = n.provider + '::' + n.region + '::' + n.city + '::' + n.isp;
           renderProbesTable(state.lastProbes);
+          renderGeoMap('probeMapSvg', state.lastProbes, 'latency');
         });
       });
 
@@ -1285,11 +1527,11 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         return '<div class="verify-row" data-ok="' + c.ok + '">' +
           '<div class="verify-row-left">' +
             (c.ok ? okSvg : errSvg) +
-            '<div><div style="font-weight:600;font-size:13px">' + c.label + '</div><div class="sub">' + c.detail + '</div></div>' +
+            '<div><div style="font-weight:600;font-size:13px">' + c.label + '</div><div class="panel-sub">' + c.detail + '</div></div>' +
           '</div>' +
           '<div class="verify-row-right">' +
             (c.statusCode ? '<span class="pill ' + (c.ok ? 'pill-good' : 'pill-down') + ' mono">' + c.statusCode + '</span>' : '') +
-            '<button type="button" class="btn" style="height:26px;font-size:11.5px;padding:0 8px" data-curl="' + curlCmd.replace(/"/g, '&quot;') + '">复制 curl</button>' +
+            '<button type="button" class="btn btn-sm" data-curl="' + curlCmd.replace(/"/g, '&quot;') + '">复制 curl</button>' +
           '</div>' +
         '</div>';
       }).join('');
@@ -1306,6 +1548,11 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     function applyData(ov, pr) {
       const k = ov.kpis;
+      state.lastOriginDomain = ov.originDomain || state.lastOriginDomain;
+
+      const isEmptyLive = !state.demo && k.totalFluxBytes === 0 && (!pr.latestByNode || !pr.latestByNode.length);
+      $('emptyLiveHint').hidden = !isEmptyLive;
+
       $('kpiTotalFlux').textContent = fmtBytes(k.totalFluxBytes);
       const cnPct = k.totalFluxBytes > 0 ? Math.round((k.cnFluxBytes / k.totalFluxBytes) * 100) : 0;
       const cfPct = k.totalFluxBytes > 0 ? 100 - cnPct : 0;
@@ -1329,7 +1576,6 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       $('barQuota').style.width = Math.min(100, Math.round((cnGb / Math.max(1, k.monthlyCnFluxLimitGb)) * 100)) + '%';
       $('txtQuota').textContent = '警戒 ' + k.monthlyCnFluxLimitGb + ' GB';
 
-      // Sidebar integration health
       const setSt = (dotId, txtId, on, onTxt, offTxt) => {
         $(dotId).className = 'dot ' + (on ? 'dot-ok' : 'dot-muted');
         $(txtId).textContent = on ? onTxt : offTxt;
@@ -1345,9 +1591,11 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       const bad = (d.invalid_sign || 0) + (d.bad_prefix || 0) + (d.bad_format || 0);
       const dMax = Math.max(1, mSign + exp + bad);
       $('secBreakdown').innerHTML =
-        '<div class="wf-row"><div class="wf-head"><span>缺少签名 (missing_sign)</span><strong>' + mSign + '</strong></div><div class="bar-track"><span style="background:var(--err);width:' + Math.round((mSign / dMax) * 100) + '%"></span></div></div>' +
-        '<div class="wf-row"><div class="wf-head"><span>签名过期 (expired)</span><strong>' + exp + '</strong></div><div class="bar-track"><span style="background:var(--origin);width:' + Math.round((exp / dMax) * 100) + '%"></span></div></div>' +
-        '<div class="wf-row"><div class="wf-head"><span>签名篡改 / 非法路径</span><strong>' + bad + '</strong></div><div class="bar-track"><span style="background:var(--cn);width:' + Math.round((bad / dMax) * 100) + '%"></span></div></div>' +
+        '<div class="waterfall">' +
+          '<div class="wf-row"><div class="wf-head"><span>缺少签名 (missing_sign)</span><strong>' + mSign + '</strong></div><div class="bar-track"><span style="background:var(--err);width:' + Math.round((mSign / dMax) * 100) + '%"></span></div></div>' +
+          '<div class="wf-row"><div class="wf-head"><span>签名过期 (expired)</span><strong>' + exp + '</strong></div><div class="bar-track"><span style="background:var(--origin);width:' + Math.round((exp / dMax) * 100) + '%"></span></div></div>' +
+          '<div class="wf-row"><div class="wf-head"><span>签名篡改 / 非法路径</span><strong>' + bad + '</strong></div><div class="bar-track"><span style="background:var(--cn);width:' + Math.round((bad / dMax) * 100) + '%"></span></div></div>' +
+        '</div>' +
         '<div class="detail-kv">' +
           '<div class="detail-kv-row"><span>腾讯云回源率</span><strong>' + k.originPullRate + '%</strong></div>' +
           '<div class="detail-kv-row"><span>平均回源耗时</span><strong>' + k.avgOriginLatencyMs + ' ms</strong></div>' +
@@ -1355,11 +1603,12 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
       $('livePill').dataset.mode = state.demo ? 'demo' : 'live';
       $('livePillText').textContent = state.demo ? '演示预览（合成数据）' : '实时遥测 · ' + fmtRelative(ov.lastProbeAt);
-      if (ov.originDomain) $('mapReadoutSub').textContent = ov.originDomain + ' · $0 Egress';
+      $('mobileDemoBtn').textContent = state.demo ? '切回真实' : '演示预览';
 
-      renderEdgeMap(pr.latestByNode);
-      renderChart(ov.hourly);
       renderProbesTable(pr.latestByNode);
+      renderGeoMap('overviewMapSvg', pr.latestByNode, 'route');
+      renderGeoMap('probeMapSvg', pr.latestByNode, 'latency');
+      renderChart(ov.hourly);
       if (ov.lastVerify) renderVerify(ov.lastVerify);
     }
 
@@ -1398,9 +1647,29 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       loadAll();
     }
 
-    document.querySelectorAll('.nav-btn').forEach((b) => {
-      b.addEventListener('click', () => switchView(b.dataset.view));
-    });
+    function toggleTheme() {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = state.theme;
+      localStorage.setItem('cdn_dash_theme', state.theme);
+    }
+
+    async function triggerProbe() {
+      const btn = $('probeBtn');
+      btn.disabled = true;
+      setDemo(false);
+      switchView('probes');
+      try {
+        const res = await api('/api/probe-now', { method: 'POST' });
+        showNotice(res.detail, res.ok ? 'ok' : 'err');
+        await loadAll();
+      } catch (err) {
+        showNotice('拨测失败: ' + err.message, 'err');
+      } finally { btn.disabled = false; }
+    }
+
+    document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
+    document.querySelectorAll('[data-map-zoom]').forEach((b) => b.addEventListener('click', () => setMapZoom(b.dataset.mapZoom)));
+    document.querySelectorAll('[data-probe-display]').forEach((b) => b.addEventListener('click', () => setProbeDisplay(b.dataset.probeDisplay)));
     document.querySelectorAll('[data-range]').forEach((b) => {
       b.addEventListener('click', () => {
         state.range = b.dataset.range;
@@ -1418,11 +1687,12 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     $('modeLiveBtn').addEventListener('click', () => setDemo(false));
     $('modeDemoBtn').addEventListener('click', () => setDemo(true));
-    $('themeBtn').addEventListener('click', () => {
-      state.theme = state.theme === 'dark' ? 'light' : 'dark';
-      document.documentElement.dataset.theme = state.theme;
-      localStorage.setItem('cdn_dash_theme', state.theme);
-    });
+    $('mobileDemoBtn').addEventListener('click', () => setDemo(!state.demo));
+    $('hintDemoBtn').addEventListener('click', () => setDemo(true));
+    $('hintProbeBtn').addEventListener('click', triggerProbe);
+    $('themeBtn').addEventListener('click', toggleTheme);
+    $('mobileThemeBtn').addEventListener('click', toggleTheme);
+    $('probeBtn').addEventListener('click', triggerProbe);
 
     $('verifyBtn').addEventListener('click', async () => {
       const btn = $('verifyBtn');
@@ -1435,20 +1705,6 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         showNotice(res.ok ? '协议体检全部通过 (6/6)' : '部分体检项未通过，请查看明细', res.ok ? 'ok' : 'err');
       } catch (err) {
         showNotice('体检失败: ' + err.message, 'err');
-      } finally { btn.disabled = false; }
-    });
-
-    $('probeBtn').addEventListener('click', async () => {
-      const btn = $('probeBtn');
-      btn.disabled = true;
-      setDemo(false);
-      switchView('probes');
-      try {
-        const res = await api('/api/probe-now', { method: 'POST' });
-        showNotice(res.detail, res.ok ? 'ok' : 'err');
-        await loadAll();
-      } catch (err) {
-        showNotice('拨测失败: ' + err.message, 'err');
       } finally { btn.disabled = false; }
     });
 

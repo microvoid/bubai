@@ -17,6 +17,7 @@ import { loadOrCreatePostSecret, signPostToken } from './post-token.js';
 import {
   applyAgentRuntimePatch,
   buildAgentRuntimeSchema,
+  discoverLocalModelOptionsAsync,
   projectPublicAgentRuntime,
   RUNTIME_CONFIG_CAPABILITY,
 } from './runtime-schema.js';
@@ -45,6 +46,7 @@ function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
   const runtimeSchema = buildAgentRuntimeSchema(agent.cliId, {
     mutable: true,
     includeLocalCache: true,
+    executable: agent.executable,
   });
   const capabilities = [
     'progress_steps',
@@ -261,6 +263,7 @@ export async function startDirectBridge(
   const botTokenOnly = Boolean(explicitGatewayToken(options));
   const configs = new Map(agents.map(agent => [agent.externalId, agent]));
   const agentLimiters = new Map<string, { concurrency: number; limiter: TurnLimiter }>();
+  const discoveryAbort = new AbortController();
   let reconfigureQueue = Promise.resolve();
   let bridgePromise!: Promise<Awaited<ReturnType<typeof startRuntimeBridge>>>;
 
@@ -447,12 +450,47 @@ export async function startDirectBridge(
         };
       },
       stop() {
+        discoveryAbort.abort();
         sessionPool.closeAll();
       },
     },
     journal,
   );
   const bridge = await bridgePromise;
+
+  // Populate dynamic CLI model lists (e.g. `agy models`) asynchronously after startup so
+  // bridge startup never blocks, then re-announce updated schemas over the live /ws/bot socket.
+  const asyncDiscoverTargets = new Map<string, DirectCliAgentConfig[]>();
+  for (const agent of agents) {
+    if (agent.cliId !== 'antigravity') continue;
+    const key = `${agent.cliId}:${agent.executable ?? ''}`;
+    const bucket = asyncDiscoverTargets.get(key) ?? [];
+    bucket.push(agent);
+    asyncDiscoverTargets.set(key, bucket);
+  }
+  for (const bucket of asyncDiscoverTargets.values()) {
+    const sample = bucket[0]!;
+    void discoverLocalModelOptionsAsync(sample.cliId, {
+      executable: sample.executable,
+      signal: discoveryAbort.signal,
+    })
+      .then(async (discovered) => {
+        if (discoveryAbort.signal.aborted || discovered.length === 0) return;
+        for (const item of bucket) {
+          if (discoveryAbort.signal.aborted) return;
+          await enqueueReconfigure(async () => {
+            if (discoveryAbort.signal.aborted) return;
+            const latest = configs.get(item.externalId);
+            if (!latest) return;
+            await bridge.refreshAgent(descriptorFor(latest));
+          });
+        }
+      })
+      .catch(() => {
+        // Best-effort model discovery; fall back to static presets.
+      });
+  }
+
   return {
     ...bridge,
     async reconfigure(next: DirectCliAgentConfig) {

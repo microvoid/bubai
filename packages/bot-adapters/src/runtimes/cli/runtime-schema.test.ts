@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   applyAgentRuntimePatch,
   buildAgentRuntimeSchema,
+  clearDiscoveredModelCache,
   parseCodexModelsCache,
+  parseTabSeparatedModels,
   projectPublicAgentRuntime,
   RUNTIME_CONFIG_CAPABILITY,
 } from './runtime-schema.js';
@@ -65,6 +67,130 @@ describe('AgentRuntimeSchema & runtime helpers', () => {
     expect(parsed).toEqual([
       { value: 'gpt-5.4-pro', label: 'GPT-5.4 Pro', description: 'gpt-5.4-pro' },
     ]);
+  });
+
+  it('parses agy models TSV output and skips status lines, duplicates, and prefers dynamic models over static fallbacks', () => {
+    const parsed = parseTabSeparatedModels(
+      [
+        'Fetching available models...',
+        'gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)',
+        'gemini-4-neon-xhigh\tDuplicate Should Skip',
+        'claude-opus-5-5-high\tClaude Opus 5.5 (High)',
+        'bare-id-only\t',
+      ].join('\n'),
+    );
+    expect(parsed).toEqual([
+      { value: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon (XHigh)', description: 'gemini-4-neon-xhigh' },
+      { value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)', description: 'claude-opus-5-5-high' },
+      { value: 'bare-id-only', label: 'bare-id-only' },
+    ]);
+
+    const schema = buildAgentRuntimeSchema('antigravity', {
+      mutable: true,
+      modelOptions: parsed,
+    });
+    expect(schema.fields[0]?.options.map((o) => o.value)).toEqual([
+      'gemini-4-neon-xhigh',
+      'claude-opus-5-5-high',
+      'bare-id-only',
+    ]);
+  });
+
+  it('discovers agy models asynchronously after startup and re-announces updated runtimeSchema via bot.hello', async () => {
+    clearDiscoveredModelCache();
+    const dir = mkdtempSync(join(tmpdir(), 'bubai-agy-models-'));
+    const fakeAgy = join(dir, 'agy');
+    writeFileSync(
+      fakeAgy,
+      `#!/usr/bin/env node
+if (process.argv[2] === 'models') {
+  console.log('gemini-4-neon-xhigh\\tGemini 4 Neon (XHigh)');
+  console.log('claude-opus-5-5-high\\tClaude Opus 5.5 (High)');
+  process.exit(0);
+}
+process.exit(0);
+`,
+      { mode: 0o700 },
+    );
+
+    const hellos: Array<Record<string, unknown>> = [];
+    let resolveRefreshedHello!: () => void;
+    const refreshedHelloReady = new Promise<void>((r) => {
+      resolveRefreshedHello = r;
+    });
+
+    const srv = Bun.serve<{ ok: boolean }>({
+      port: 0,
+      fetch(req, server) {
+        const url = new URL(req.url);
+        if (url.pathname === '/ws/bot') {
+          if (server.upgrade(req, { data: { ok: true } })) return undefined;
+          return new Response('Upgrade failed', { status: 400 });
+        }
+        if (url.pathname === '/api/agents/provision' && req.method === 'POST') {
+          return Response.json({
+            ok: true,
+            created: true,
+            agent: { id: 'bot_agy_1', name: 'Local AGY', role: 'agent', status: 'online' },
+            apiKey: 'bot_agy_tok_1',
+          });
+        }
+        return new Response('Not found', { status: 404 });
+      },
+      websocket: {
+        message(ws, raw) {
+          const msg = JSON.parse(String(raw)) as { type: string; payload: Record<string, unknown> };
+          if (msg.type === 'bot.hello') {
+            hellos.push(msg.payload);
+            ws.send(
+              JSON.stringify({
+                type: 'bot.welcome',
+                payload: { connectionId: 'conn_agy', agentIds: ['bot_agy_1'] },
+              }),
+            );
+            const ag = (msg.payload.agents as Array<{ runtimeSchema?: { fields?: Array<{ key: string; options: Array<{ value: string }> }> } }>)[0];
+            const modelOpts = ag?.runtimeSchema?.fields?.find((f) => f.key === 'model')?.options ?? [];
+            if (modelOpts.some((o) => o.value === 'gemini-4-neon-xhigh')) {
+              resolveRefreshedHello();
+            }
+          }
+        },
+      },
+    });
+
+    const bridge = await startDirectBridge(
+      {
+        stateDir: dir,
+        serverUrl: `http://127.0.0.1:${srv.port}`,
+        token: 'human_tok',
+      },
+      [
+        {
+          externalId: 'ext-agy-1',
+          name: 'Local AGY',
+          cliId: 'antigravity',
+          executable: fakeAgy,
+          workingDir: dir,
+          permissionMode: 'full-access',
+        },
+      ],
+    );
+
+    try {
+      await refreshedHelloReady;
+      const latestHello = hellos[hellos.length - 1]!;
+      const latestAgent = (latestHello.agents as Array<{ runtimeSchema: { fields: Array<{ key: string; options: Array<{ value: string; label: string; description?: string }> }> } }>)[0]!;
+      const modelField = latestAgent.runtimeSchema.fields.find((f) => f.key === 'model')!;
+      expect(modelField.options).toEqual([
+        { value: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon (XHigh)', description: 'gemini-4-neon-xhigh' },
+        { value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)', description: 'claude-opus-5-5-high' },
+      ]);
+    } finally {
+      bridge.stop();
+      srv.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+      clearDiscoveredModelCache();
+    }
   });
 
   it('projects only public runtime fields and strips sensitive runtime.env', () => {

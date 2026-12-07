@@ -40,6 +40,7 @@ describe('Direct CLI idle-stall regression (reproduces a69fdd2c hung turn blocki
     // Fake `antigravity` CLI reproducing the exact `a69fdd2c` (step 690..694 -> silent hang)
     // and `4d9ed0f0` (follow-up "怎么样了？" queued in the same serial channel) scenario.
     const fakeAgy = `#!/usr/bin/env node
+if (process.argv[2] === 'models') process.exit(0);
 const fs = require('node:fs');
 const promptArg = process.argv.find((a) => a.startsWith('-p=')) || '';
 const isFollowUp = promptArg.includes('怎么样了');

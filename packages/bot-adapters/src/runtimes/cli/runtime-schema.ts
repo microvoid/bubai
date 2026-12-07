@@ -1,7 +1,8 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { resolveCliId } from './adapters/registry.js';
+import { cliExecutable, resolveCliId } from './adapters/registry.js';
 import {
   directRuntimeValues,
   validateDirectRuntime,
@@ -133,37 +134,167 @@ export function parseCodexModelsCache(raw: string): RuntimeFieldOption[] {
   }
 }
 
+export function parseTabSeparatedModels(raw: string): RuntimeFieldOption[] {
+  const seen = new Set<string>();
+  const options: RuntimeFieldOption[] = [];
+  // Strip ANSI escape sequences and carriage-return spinner fragments if any exist.
+  const cleaned = raw.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '');
+  for (const rawLine of cleaned.split(/\r?\n/)) {
+    if (!rawLine.trim()) continue;
+    let id = '';
+    let label = '';
+    const tabIdx = rawLine.indexOf('\t');
+    if (tabIdx !== -1) {
+      id = rawLine.slice(0, tabIdx).trim();
+      label = rawLine.slice(tabIdx + 1).trim();
+    } else {
+      const cols = rawLine.trim().split(/\s{2,}/);
+      if (cols.length < 2) continue;
+      id = (cols[0] ?? '').trim();
+      label = cols.slice(1).join(' ').trim();
+    }
+    if (!id || id.startsWith('-') || /\s/.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    const displayLabel = label || id;
+    options.push({
+      value: id,
+      label: displayLabel,
+      ...(displayLabel !== id ? { description: id } : {}),
+    });
+  }
+  return options;
+}
+
+const ASYNC_MODEL_CACHE_TTL_MS = 10 * 60_000;
+const asyncModelCache = new Map<
+  string,
+  {
+    expiresAt: number;
+    promise: Promise<RuntimeFieldOption[]>;
+    resolved?: RuntimeFieldOption[];
+  }
+>();
+
+function asyncCacheKey(cliId: CliId, executable?: string): string {
+  return `${cliId}:${executable?.trim() || cliExecutable(cliId)}`;
+}
+
+export function clearDiscoveredModelCache(): void {
+  asyncModelCache.clear();
+}
+
+export function getCachedDiscoveredModelOptions(
+  cliId: CliId,
+  executable?: string,
+): RuntimeFieldOption[] {
+  const entry = asyncModelCache.get(asyncCacheKey(cliId, executable));
+  if (!entry?.resolved || entry.expiresAt <= Date.now()) return [];
+  return entry.resolved;
+}
+
 export function discoverLocalModelOptions(
   cliId: CliId,
   homeDir = os.homedir(),
+  executable?: string,
 ): RuntimeFieldOption[] {
-  if (cliId !== 'codex' && cliId !== 'codex-app') return [];
-  try {
-    const cacheFile = path.join(homeDir, '.codex', 'models_cache.json');
-    if (!fs.existsSync(cacheFile)) return [];
-    return parseCodexModelsCache(fs.readFileSync(cacheFile, 'utf8'));
-  } catch {
-    return [];
+  if (cliId === 'codex' || cliId === 'codex-app') {
+    try {
+      const cacheFile = path.join(homeDir, '.codex', 'models_cache.json');
+      if (!fs.existsSync(cacheFile)) return [];
+      return parseCodexModelsCache(fs.readFileSync(cacheFile, 'utf8'));
+    } catch {
+      return [];
+    }
   }
+  if (cliId === 'antigravity') {
+    return getCachedDiscoveredModelOptions(cliId, executable);
+  }
+  return [];
 }
 
-function mergeRuntimeOptions(
-  primary: readonly RuntimeFieldOption[],
-  fallback: readonly RuntimeFieldOption[],
-): RuntimeFieldOption[] {
+export interface DiscoverLocalModelOptionsAsyncParams {
+  executable?: string;
+  homeDir?: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  forceRefresh?: boolean;
+}
+
+export async function discoverLocalModelOptionsAsync(
+  cliId: CliId,
+  params: DiscoverLocalModelOptionsAsyncParams = {},
+): Promise<RuntimeFieldOption[]> {
+  if (cliId === 'codex' || cliId === 'codex-app') {
+    return discoverLocalModelOptions(cliId, params.homeDir, params.executable);
+  }
+  if (cliId !== 'antigravity') {
+    return [];
+  }
+
+  const bin = params.executable?.trim() || cliExecutable(cliId);
+  const key = asyncCacheKey(cliId, bin);
+  const now = Date.now();
+  const cached = asyncModelCache.get(key);
+  if (!params.forceRefresh && cached && cached.expiresAt > now) {
+    return cached.promise;
+  }
+
+  const timeoutMs = params.timeoutMs ?? 8_000;
+  const promise = new Promise<RuntimeFieldOption[]>((resolve) => {
+    if (params.signal?.aborted) {
+      resolve([]);
+      return;
+    }
+    const child = execFile(
+      bin,
+      ['models'],
+      {
+        timeout: timeoutMs,
+        maxBuffer: 1024 * 1024,
+        windowsHide: true,
+        ...(params.signal ? { signal: params.signal } : {}),
+      },
+      (err, stdout) => {
+        if (err || !stdout) {
+          resolve([]);
+          return;
+        }
+        resolve(parseTabSeparatedModels(stdout));
+      },
+    );
+    child.stdin?.end();
+  }).then((options) => {
+    const current = asyncModelCache.get(key);
+    if (current?.promise === promise) {
+      if (options.length > 0) {
+        current.resolved = options;
+        current.expiresAt = Date.now() + ASYNC_MODEL_CACHE_TTL_MS;
+      } else {
+        asyncModelCache.delete(key);
+      }
+    }
+    return options;
+  });
+
+  asyncModelCache.set(key, {
+    expiresAt: now + ASYNC_MODEL_CACHE_TTL_MS,
+    promise,
+  });
+  return promise;
+}
+
+function normalizeRuntimeOptions(list: readonly RuntimeFieldOption[]): RuntimeFieldOption[] {
   const seen = new Set<string>();
   const out: RuntimeFieldOption[] = [];
-  for (const list of [primary, fallback]) {
-    for (const item of list) {
-      const value = item.value.trim();
-      if (!value || seen.has(value)) continue;
-      seen.add(value);
-      out.push({
-        value,
-        label: item.label.trim() || value,
-        ...(item.description?.trim() ? { description: item.description.trim() } : {}),
-      });
-    }
+  for (const item of list) {
+    const value = item.value.trim();
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    out.push({
+      value,
+      label: item.label.trim() || value,
+      ...(item.description?.trim() ? { description: item.description.trim() } : {}),
+    });
   }
   return out;
 }
@@ -173,6 +304,7 @@ export interface BuildAgentRuntimeSchemaOptions {
   modelOptions?: readonly RuntimeFieldOption[];
   includeLocalCache?: boolean;
   homeDir?: string;
+  executable?: string;
 }
 
 export function buildAgentRuntimeSchema(
@@ -192,12 +324,18 @@ export function buildAgentRuntimeSchema(
   if (supportsModelOverride) {
     const dynamicOptions =
       options.modelOptions ??
-      (options.includeLocalCache ? discoverLocalModelOptions(cliId, options.homeDir) : []);
+      (options.includeLocalCache
+        ? discoverLocalModelOptions(cliId, options.homeDir, options.executable)
+        : []);
     const builtinOptions = BUILTIN_MODEL_OPTIONS[cliId] ?? [];
+    const effectiveOptions =
+      dynamicOptions.length > 0
+        ? normalizeRuntimeOptions(dynamicOptions)
+        : normalizeRuntimeOptions(builtinOptions);
     fields.push({
       key: 'model',
       label: 'Model',
-      options: mergeRuntimeOptions(dynamicOptions, builtinOptions),
+      options: effectiveOptions,
       allowCustom: true,
       nullable: true,
     });

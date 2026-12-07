@@ -2160,7 +2160,7 @@ button.mediaPreview {
 }
 .text :where(p, li),
 .plainText {
-  text-wrap-style: pretty;
+  text-wrap-style: auto;
 }
 
 /* Metadata after the body's last line; on its own line after a closing block
@@ -5503,6 +5503,26 @@ html[data-keyboard-navigation]
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
 }
 
+@media (hover: none), (max-width: 650px) {
+  .messageActions {
+    background: transparent;
+    backdrop-filter: none;
+    border-color: transparent;
+    box-shadow: none;
+    padding: 0;
+  }
+  .messageActions :global([data-icon-variant]) {
+    opacity: 0.72;
+    transition: opacity 120ms ease;
+  }
+  .messageActions:focus-within :global([data-icon-variant]),
+  .messageActions[data-open] :global([data-icon-variant]),
+  .messageActions:has([data-open]) :global([data-icon-variant]),
+  .messageActions:has([aria-expanded="true"]) :global([data-icon-variant]) {
+    opacity: 1;
+  }
+}
+
 /* P2: Floating Studio Composer Island */
 .composer {
   border: 1px solid color-mix(in srgb, var(--border-standard) 68%, transparent);
@@ -5546,7 +5566,7 @@ html[data-keyboard-navigation]
     transform-origin: right center;
   }
   .message[data-viewer-message] > .messageBody {
-    max-width: 90%;
+    max-width: 92%;
   }
   .messageBubble > .text {
     font-size: 14.5px;
@@ -5556,6 +5576,13 @@ html[data-keyboard-navigation]
   .message[data-role="human"] .messageBubble[data-own],
   .message[data-role="agent"] .messageBubble {
     padding: 8px 12px;
+  }
+  .message .messageBubble > .reactions {
+    margin-inline-start: 0;
+    max-width: 100%;
+  }
+  .message .messageBubble > .reactions[data-populated] {
+    padding-inline: 0;
   }
   .imageGrid,
   .imageGrid[data-image-count="3"] {

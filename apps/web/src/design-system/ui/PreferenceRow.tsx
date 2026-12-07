@@ -16,6 +16,8 @@ export function PreferenceRow({
   controlId,
   accessibleTitle,
   disabled = false,
+  "data-testid": testId,
+  "data-runtime-field": runtimeField,
 }: {
   id?: string;
   variant?: "default" | "search";
@@ -27,6 +29,8 @@ export function PreferenceRow({
   controlId?: string;
   accessibleTitle?: string | undefined;
   disabled?: boolean | undefined;
+  "data-testid"?: string | undefined;
+  "data-runtime-field"?: string | undefined;
 }) {
   const id = useId();
   const titleId = `${id}-title`;
@@ -36,6 +40,8 @@ export function PreferenceRow({
     <div
       id={rowId}
       data-buzz-ui=""
+      data-testid={testId}
+      data-runtime-field={runtimeField}
       className="buzz-preference-row"
       data-variant={variant}
       data-disabled={disabled || undefined}

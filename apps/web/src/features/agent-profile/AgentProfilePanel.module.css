@@ -654,13 +654,16 @@
   outline-offset: 2px;
 }
 
-.runtimeFieldGroup {
-  display: flex;
-  flex-direction: column;
-}
-
 .runtimeDefaultLabel {
   color: var(--text-subtle);
+}
+
+.runtimeReadonlyHint {
+  margin: 0;
+  padding: var(--space-2) 0;
+  color: var(--text-subtle);
+  font-size: 0.75rem;
+  line-height: 1.4;
 }
 
 .runtimeCustomEditor {

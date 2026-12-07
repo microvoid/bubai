@@ -159,6 +159,7 @@ export function AgentProfilePanel({
   onChannelMembersChanged,
   onOpenMessage,
   scheduleRefreshSignal,
+  presenceRefreshSignal,
 }: {
   agentId: string;
   activeChannelId?: string;
@@ -178,6 +179,7 @@ export function AgentProfilePanel({
   onDirtyChange?: (dirty: boolean) => void;
   onChannelMembersChanged?: (channelId: string) => void;
   scheduleRefreshSignal?: number;
+  presenceRefreshSignal?: number;
 }) {
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -231,6 +233,9 @@ export function AgentProfilePanel({
 
   const requestSeqRef = useRef(0);
   const activeAbortRef = useRef<AbortController | null>(null);
+  const silentAbortRef = useRef<AbortController | null>(null);
+  const identityDirtyRef = useRef(false);
+  const lastPresenceSignalRef = useRef<number | undefined>(presenceRefreshSignal);
 
   useEffect(() => {
     if (!copyToast) return;
@@ -284,6 +289,7 @@ export function AgentProfilePanel({
   const loadAgent = useCallback(
     async (clearPrevious = false) => {
       activeAbortRef.current?.abort();
+      silentAbortRef.current?.abort();
       const controller = new AbortController();
       activeAbortRef.current = controller;
       const seq = ++requestSeqRef.current;
@@ -325,6 +331,35 @@ export function AgentProfilePanel({
     [agentId, currentUserId, loadPolicies, serverHttp],
   );
 
+  const refreshAgentSilently = useCallback(async () => {
+    silentAbortRef.current?.abort();
+    const controller = new AbortController();
+    silentAbortRef.current = controller;
+
+    try {
+      const res = await apiFetch(
+        `${serverHttp}/api/agents/${encodeURIComponent(agentId)}?userId=${encodeURIComponent(currentUserId)}`,
+        { signal: controller.signal },
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as { agent?: AgentDetail };
+      if (!data.agent || data.agent.id !== agentId || controller.signal.aborted) {
+        return;
+      }
+      setAgent(data.agent);
+      if (!identityDirtyRef.current) {
+        setDraftDescription(data.agent.description);
+        setDraftInstructions(data.agent.systemPrompt);
+      }
+    } catch {
+      // Silent background refresh must not clear current agent or surface errors.
+    } finally {
+      if (silentAbortRef.current === controller) {
+        silentAbortRef.current = null;
+      }
+    }
+  }, [agentId, currentUserId, serverHttp]);
+
   useEffect(() => {
     setView('summary');
     setTab('overview');
@@ -338,8 +373,26 @@ export function AgentProfilePanel({
     void loadAgent(true);
     return () => {
       activeAbortRef.current?.abort();
+      silentAbortRef.current?.abort();
     };
   }, [agentId, loadAgent]);
+
+  useEffect(() => {
+    if (
+      !presenceRefreshSignal ||
+      presenceRefreshSignal === lastPresenceSignalRef.current
+    ) {
+      lastPresenceSignalRef.current = presenceRefreshSignal;
+      return;
+    }
+    lastPresenceSignalRef.current = presenceRefreshSignal;
+    const timer = setTimeout(() => {
+      void refreshAgentSilently();
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [presenceRefreshSignal, refreshAgentSilently]);
 
   useEffect(() => {
     if (!editingName) return;
@@ -357,6 +410,7 @@ export function AgentProfilePanel({
       (draftDescription !== agent.description ||
         draftInstructions !== agent.systemPrompt),
   );
+  identityDirtyRef.current = identityDirty;
   const nameDirty = Boolean(agent && editingName && draftName !== agent.name);
   const hasUnsaved = identityDirty || nameDirty;
 
@@ -1248,7 +1302,7 @@ export function AgentProfilePanel({
                         <AgentRuntimeRows
                           agentId={agent.id}
                           status={agent.status}
-                          canManage={agent.canManage}
+                          canManage={agent.canManageRuntime ?? agent.canManage}
                           runtime={agent.runtime}
                           runtimeSchema={agent.runtimeSchema}
                           disabled={saving}

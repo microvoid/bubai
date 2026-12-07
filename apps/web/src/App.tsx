@@ -818,6 +818,7 @@ function Workspace() {
   const [showPinsPanel, setShowPinsPanel] = useState(false);
   const [showSchedulesPanel, setShowSchedulesPanel] = useState(false);
   const [scheduleRevision, setScheduleRevision] = useState(0);
+  const [presenceRevision, setPresenceRevision] = useState(0);
   const [activeChannelSchedulesCount, setActiveChannelSchedulesCount] = useState(0);
   const [pinsLoading, setPinsLoading] = useState(false);
   const [pinsError, setPinsError] = useState<string | null>(null);
@@ -1999,6 +2000,7 @@ function Workspace() {
               participants: Participant[];
             };
             setParticipants(next);
+            setPresenceRevision((r) => r + 1);
           } else if (event.type === 'sessions.updated') {
             const payload = event.payload as { sessions?: BotmuxSession[] } | BotmuxSession[] | null;
             const next = Array.isArray(payload)
@@ -4041,6 +4043,7 @@ function Workspace() {
                       serverHttp={SERVER_HTTP}
                       allChannels={channels}
                       scheduleRefreshSignal={scheduleRevision}
+                      presenceRefreshSignal={presenceRevision}
                       onClose={() => closeAgentProfile(true)}
                       onOpenDm={(agentId) => {
                         const target = agents.find((a) => a.id === agentId);

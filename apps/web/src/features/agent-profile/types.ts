@@ -133,6 +133,7 @@ export interface AgentDetail {
   archived: boolean;
   updatedAt: number | null;
   canManage?: boolean;
+  canManageRuntime?: boolean;
   runtime?: AgentRuntimeConfig;
   runtimeSchema?: AgentRuntimeSchema;
   channels: AgentChannelItem[];

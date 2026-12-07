@@ -158,6 +158,8 @@ export function AgentRuntimeRows({
           return (
             <PreferenceRow
               key={field.key}
+              data-testid={`runtime-row-${field.key}`}
+              data-runtime-field={field.key}
               icon={iconForRuntimeField(field.key)}
               title={field.label}
               subtitle={formatReadOnlyValue(field, currentValue || undefined)}
@@ -212,9 +214,15 @@ export function AgentRuntimeRows({
                 ? <code className={styles.monoCode}>{currentValue}</code>
                 : 'Follows CLI default';
 
+        const trimmedCustomDraft = customDraft.trim();
+        const canApplyCustom =
+          trimmedCustomDraft !== '' && trimmedCustomDraft !== currentValue.trim();
+
         return (
           <Fragment key={field.key}>
             <PreferenceRow
+              data-testid={`runtime-row-${field.key}`}
+              data-runtime-field={field.key}
               icon={iconForRuntimeField(field.key)}
               title={field.label}
               subtitle={subtitleText}
@@ -245,16 +253,19 @@ export function AgentRuntimeRows({
                 <Input
                   ref={customInputRef}
                   controlSize="sm"
+                  data-testid={`runtime-custom-input-${field.key}`}
                   aria-label={`Custom ${field.label}`}
                   value={customDraft}
                   disabled={disabled || savingKey !== null}
-                  placeholder="Enter custom model ID…"
+                  placeholder={`Enter custom ${field.label.toLowerCase()}…`}
                   spellCheck={false}
                   onChange={(e) => setCustomDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
-                      void commitField(field.key, customDraft);
+                      if (canApplyCustom && !disabled && savingKey === null) {
+                        void commitField(field.key, customDraft);
+                      }
                     } else if (e.key === 'Escape') {
                       e.preventDefault();
                       setCustomEditingKey(null);
@@ -265,8 +276,13 @@ export function AgentRuntimeRows({
                   size="sm"
                   variant="prominent"
                   shape="control"
-                  disabled={disabled || savingKey !== null}
-                  onClick={() => void commitField(field.key, customDraft)}
+                  data-testid={`runtime-custom-apply-${field.key}`}
+                  disabled={disabled || savingKey !== null || !canApplyCustom}
+                  onClick={() => {
+                    if (canApplyCustom) {
+                      void commitField(field.key, customDraft);
+                    }
+                  }}
                 >
                   Apply
                 </Button>
@@ -284,6 +300,13 @@ export function AgentRuntimeRows({
           </Fragment>
         );
       })}
+      {canManage && !editable && (
+        <p data-testid="runtime-readonly-hint" className={styles.runtimeReadonlyHint}>
+          {status !== 'online'
+            ? 'Agent is offline — reconnect local bridge to switch runtime settings.'
+            : 'Local CLI does not support remote runtime switching — update @bubx/cli and reconnect.'}
+        </p>
+      )}
       {runtimeError && (
         <div role="alert" className={styles.runtimeErrorBanner}>
           {runtimeError}

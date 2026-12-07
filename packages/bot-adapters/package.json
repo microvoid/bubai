@@ -44,6 +44,12 @@
       "module": "./src/runtimes/cli/index.ts",
       "default": "./dist/cli.js"
     },
+    "./runtimes/cli/schema": {
+      "types": "./src/runtimes/cli/runtime-schema.ts",
+      "bun": "./src/runtimes/cli/runtime-schema.ts",
+      "module": "./src/runtimes/cli/runtime-schema.ts",
+      "default": "./dist/cli-schema.js"
+    },
     "./runtimes/botmux": {
       "types": "./src/runtimes/botmux/index.ts",
       "bun": "./src/runtimes/botmux/index.ts",
@@ -77,7 +83,7 @@
   },
   "scripts": {
     "build:edge": "esbuild index=src/index.ts core=src/core/index.ts progress=src/core/progress/index.ts webhook=src/transports/webhook/index.ts orca=src/runtimes/orca/index.ts workshop=src/workshop/index.ts --bundle --platform=neutral --format=esm --target=es2022 --outdir=dist",
-    "build:node": "esbuild gateway=src/transports/gateway/index.ts cli=src/runtimes/cli/index.ts botmux=src/runtimes/botmux/index.ts botmux-client=src/runtimes/botmux/client/index.ts botmux-progress=src/runtimes/botmux/progress/index.ts worker-entry=src/runtimes/cli/worker-entry.ts --bundle --splitting --chunk-names=chunk-node-[hash] --platform=node --format=esm --target=node22 --outdir=dist",
+    "build:node": "esbuild gateway=src/transports/gateway/index.ts cli=src/runtimes/cli/index.ts cli-schema=src/runtimes/cli/runtime-schema.ts botmux=src/runtimes/botmux/index.ts botmux-client=src/runtimes/botmux/client/index.ts botmux-progress=src/runtimes/botmux/progress/index.ts worker-entry=src/runtimes/cli/worker-entry.ts --bundle --splitting --chunk-names=chunk-node-[hash] --platform=node --format=esm --target=node22 --outdir=dist",
     "build": "rm -rf dist && pnpm run build:edge && pnpm run build:node",
     "test": "bun test src",
     "typecheck": "tsc --noEmit"

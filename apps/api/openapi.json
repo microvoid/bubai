@@ -1557,6 +1557,99 @@
         ]
       }
     },
+    "/api/agents/{agentId}/reply-policies": {
+      "get": {
+        "operationId": "agents_reply_policies_get",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Agent reply policies and recent smart-gate decisions"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get global and per-channel reply policies for an agent",
+        "tags": [
+          "Agents"
+        ]
+      },
+      "patch": {
+        "operationId": "agents_reply_policies_update",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated agent reply policies"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update global default reply policy for an agent",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
+    "/api/agents/{agentId}/channels/{channelRef}/reply-policy": {
+      "patch": {
+        "operationId": "agents_channel_reply_policy_update",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelRef",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated channel reply policy"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update channel-specific reply policy override for an agent",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
     "/api/agents/{agentId}": {
       "get": {
         "operationId": "agents_get",
@@ -1631,6 +1724,281 @@
         ]
       }
     },
+    "/api/agents/{agentId}/runtime": {
+      "patch": {
+        "operationId": "agents_runtime_update",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAgentRuntimeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated agent detail after local ACK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Remotely hot-switch model, reasoning effort, and service tier for a connected local agent",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
+    "/api/agents/{agentId}/schedules": {
+      "get": {
+        "operationId": "agent_schedules_list",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Agent schedule list"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List all schedules for an agent in the active workspace",
+        "tags": [
+          "Schedules"
+        ]
+      }
+    },
+    "/api/channels/{channelId}/schedules": {
+      "get": {
+        "operationId": "channel_schedules_list",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channel schedule list"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List all bot schedules in a channel",
+        "tags": [
+          "Schedules"
+        ]
+      },
+      "post": {
+        "operationId": "channel_schedules_create",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Created schedule"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create a bot schedule in a channel",
+        "tags": [
+          "Schedules"
+        ]
+      }
+    },
+    "/api/schedules/{id}": {
+      "patch": {
+        "operationId": "schedules_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated schedule"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update or pause/resume a schedule",
+        "tags": [
+          "Schedules"
+        ]
+      },
+      "delete": {
+        "operationId": "schedules_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted schedule"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete a schedule",
+        "tags": [
+          "Schedules"
+        ]
+      }
+    },
+    "/api/schedules/{id}/run": {
+      "post": {
+        "operationId": "schedules_run_now",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Triggered schedule run"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Trigger a schedule immediately",
+        "tags": [
+          "Schedules"
+        ]
+      }
+    },
+    "/api/schedules/{id}/runs": {
+      "get": {
+        "operationId": "schedules_runs_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Schedule run history"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List recent runs for a schedule",
+        "tags": [
+          "Schedules"
+        ]
+      }
+    },
+    "/api/messages/{messageId}/retry": {
+      "post": {
+        "operationId": "messages_retry_agent_turn",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated message reset to running and re-dispatched"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Retry a failed or interrupted agent message in-place",
+        "tags": [
+          "Messages"
+        ]
+      }
+    },
     "/api/bot/messages": {
       "post": {
         "operationId": "bot_messages_post",
@@ -1656,6 +2024,35 @@
           }
         ],
         "summary": "Post an outbound bot message or settle a placeholder",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/messages/{messageId}/history": {
+      "get": {
+        "operationId": "bot_messages_history",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest turn history messages"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Fetch latest turn history snapshot for a queued turn",
         "tags": [
           "Bot API"
         ]
@@ -1847,6 +2244,72 @@
         ]
       }
     },
+    "/api/bot/agents/{agentId}/reply-policies": {
+      "get": {
+        "operationId": "bot_agents_reply_policies_get",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Agent reply policies"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Read an agent reply policies across channels",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/agents/{agentId}/channels/{channelRef}/reply-policy": {
+      "patch": {
+        "operationId": "bot_agents_channel_reply_policy_update",
+        "parameters": [
+          {
+            "name": "agentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelRef",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated channel reply policy or confirmation prompt"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Update channel reply policy on behalf of the bot owner who triggered actingTurnId",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
     "/api/bot/heartbeat": {
       "post": {
         "operationId": "bot_heartbeat",
@@ -1994,6 +2457,162 @@
           }
         ],
         "summary": "Create a native interactive ask prompt",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/schedules": {
+      "post": {
+        "operationId": "bot_schedules_create",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Created schedule"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Create a recurring schedule for a bot in a channel",
+        "tags": [
+          "Bot API"
+        ]
+      },
+      "get": {
+        "operationId": "bot_schedules_list",
+        "parameters": [
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "botId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Schedule list"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "List schedules for a bot in a channel",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/schedules/{id}": {
+      "patch": {
+        "operationId": "bot_schedules_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated schedule"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Update or pause/resume a bot schedule",
+        "tags": [
+          "Bot API"
+        ]
+      },
+      "delete": {
+        "operationId": "bot_schedules_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channelId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "botId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted schedule"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Delete a bot schedule",
+        "tags": [
+          "Bot API"
+        ]
+      }
+    },
+    "/api/bot/schedules/{id}/run": {
+      "post": {
+        "operationId": "bot_schedules_run",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Triggered schedule"
+          }
+        },
+        "security": [
+          {
+            "botBearerAuth": []
+          }
+        ],
+        "summary": "Trigger a bot schedule immediately",
         "tags": [
           "Bot API"
         ]
@@ -2359,107 +2978,6 @@
         "summary": "Reverse-proxy HTTP traffic to a Botmux web terminal",
         "tags": [
           "Sessions"
-        ]
-      }
-    },
-    "/api/solo": {
-      "get": {
-        "operationId": "solo_overview",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SoloOverviewResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "summary": "List Solo workspaces and owned assistants",
-        "tags": [
-          "Solo"
-        ]
-      }
-    },
-    "/api/solo/workspaces": {
-      "post": {
-        "operationId": "solo_create_workspace",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateSoloWorkspaceDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SoloWorkspaceResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "summary": "Create or confirm a Solo workspace",
-        "tags": [
-          "Solo"
-        ]
-      }
-    },
-    "/api/solo/chats": {
-      "post": {
-        "operationId": "solo_create_chat",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateSoloChatDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SoloChatResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "summary": "Create or confirm a Solo chat",
-        "tags": [
-          "Solo"
         ]
       }
     },
@@ -2881,12 +3399,170 @@
         ]
       }
     },
-    "/api/uploads/{filename}": {
+    "/api/uploads/{path}": {
       "get": {
         "operationId": "uploads_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Binary file stream (200 or 206 Partial Content)"
+          },
+          "302": {
+            "description": "302 Redirect to a short-lived signed CDN URL when CDN signing is configured"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Download an uploaded file (streams with HTTP Range, or 302 redirects to a short-lived signed CDN URL)",
+        "tags": [
+          "Uploads"
+        ]
+      }
+    },
+    "/api/workshop/catalog": {
+      "get": {
+        "operationId": "workshop_catalog_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Workshop plugin catalog"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List builtin and workspace Workshop plugins",
+        "tags": [
+          "Workshop"
+        ]
+      }
+    },
+    "/api/workshop/catalog/import": {
+      "post": {
+        "operationId": "workshop_catalog_import",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportWorkshopPluginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Imported plugin manifest"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Import a declarative Workshop plugin manifest",
+        "tags": [
+          "Workshop"
+        ]
+      }
+    },
+    "/api/workshop/installations": {
+      "get": {
+        "operationId": "workshop_installations_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Workshop installations"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Workshop installations in the active workspace",
+        "tags": [
+          "Workshop"
+        ]
+      },
+      "post": {
+        "operationId": "workshop_installations_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkshopInstallationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created installation and one-time issued credentials"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create a Workshop installation",
+        "tags": [
+          "Workshop"
+        ]
+      }
+    },
+    "/api/workshop/installations/{installationId}": {
+      "patch": {
+        "operationId": "workshop_installations_update",
         "parameters": [
           {
-            "name": "filename",
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWorkshopInstallationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated installation"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update a Workshop installation",
+        "tags": [
+          "Workshop"
+        ]
+      },
+      "delete": {
+        "operationId": "workshop_installations_delete",
+        "parameters": [
+          {
+            "name": "installationId",
             "required": true,
             "in": "path",
             "schema": {
@@ -2896,7 +3572,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Binary file stream (200 or 206 Partial Content)"
+            "description": "Deleted installation"
           }
         },
         "security": [
@@ -2904,9 +3580,184 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Download an uploaded file (supports HTTP Range)",
+        "summary": "Delete a Workshop installation",
         "tags": [
-          "Uploads"
+          "Workshop"
+        ]
+      }
+    },
+    "/api/workshop/installations/{installationId}/test": {
+      "post": {
+        "operationId": "workshop_installations_test",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Diagnostic check results"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Run connectivity ping or preflight check for an installation",
+        "tags": [
+          "Workshop"
+        ]
+      }
+    },
+    "/api/workshop/installations/{installationId}/rotate-secret": {
+      "post": {
+        "operationId": "workshop_installations_rotate_secret",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "New one-time signing secret"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Rotate webhook signing secret for an installation",
+        "tags": [
+          "Workshop"
+        ]
+      }
+    },
+    "/api/workshop/installations/{installationId}/deliveries": {
+      "get": {
+        "operationId": "workshop_installations_deliveries",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent delivery logs"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List recent inbound/outbound webhook delivery logs",
+        "tags": [
+          "Workshop"
+        ]
+      }
+    },
+    "/api/workshop/installations/{installationId}/bindings": {
+      "get": {
+        "operationId": "workshop_installations_bindings",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "External channel bindings"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List external chat to BubAI channel bindings",
+        "tags": [
+          "Workshop"
+        ]
+      }
+    },
+    "/api/workshop/bridge/messages": {
+      "post": {
+        "operationId": "workshop_bridge_ingest_message",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BridgeInboundMessageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ingested bridge message result"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Ingest a normalized message from an external IM bridge worker",
+        "tags": [
+          "Workshop"
+        ]
+      }
+    },
+    "/api/workshop/webhooks/{installationId}": {
+      "post": {
+        "operationId": "workshop_webhook_ingress",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Webhook acknowledgement or challenge response"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Unified stateless inbound webhook ingress for remote bots and IM bridges",
+        "tags": [
+          "Workshop"
         ]
       }
     }
@@ -2960,10 +3811,6 @@
     },
     {
       "name": "Uploads",
-      "description": ""
-    },
-    {
-      "name": "Solo",
       "description": ""
     },
     {
@@ -3463,6 +4310,32 @@
         "properties": {
           "content": {
             "type": "string"
+          },
+          "mentions": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "agent",
+                    "human"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
           }
         }
       },
@@ -3585,6 +4458,26 @@
           }
         }
       },
+      "UpdateAgentRuntimeDto": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "maxLength": 200,
+            "nullable": true
+          },
+          "reasoningEffort": {
+            "type": "string",
+            "maxLength": 64,
+            "nullable": true
+          },
+          "serviceTier": {
+            "type": "string",
+            "maxLength": 64,
+            "nullable": true
+          }
+        }
+      },
       "UpdateAgentProfileDto": {
         "type": "object",
         "properties": {
@@ -3660,6 +4553,21 @@
                 },
                 "url": {
                   "type": "string"
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": true
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": true
+                },
+                "durationMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": true
                 }
               },
               "required": [
@@ -3725,6 +4633,21 @@
                 },
                 "url": {
                   "type": "string"
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": true
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": true
+                },
+                "durationMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": true
                 }
               },
               "required": [
@@ -3788,6 +4711,21 @@
                 },
                 "url": {
                   "type": "string"
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": true
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": true
+                },
+                "durationMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": true
                 }
               },
               "required": [
@@ -3948,144 +4886,6 @@
             "type": "string"
           }
         }
-      },
-      "SoloOverviewResponseDto": {
-        "type": "object",
-        "properties": {
-          "workspaces": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "name"
-              ]
-            }
-          },
-          "agents": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "name"
-              ]
-            }
-          }
-        },
-        "required": [
-          "workspaces",
-          "agents"
-        ]
-      },
-      "CreateSoloWorkspaceDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "organizationId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ]
-      },
-      "SoloWorkspaceResponseDto": {
-        "type": "object",
-        "properties": {
-          "workspace": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "name"
-            ]
-          }
-        },
-        "required": [
-          "workspace"
-        ]
-      },
-      "CreateSoloChatDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "organizationId": {
-            "type": "string"
-          },
-          "workspaceId": {
-            "type": "string",
-            "nullable": true
-          },
-          "agentId": {
-            "type": "string"
-          },
-          "content": {
-            "type": "string"
-          },
-          "attachments": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id"
-              ]
-            }
-          }
-        },
-        "required": [
-          "id",
-          "agentId",
-          "content"
-        ]
-      },
-      "SoloChatResponseDto": {
-        "type": "object",
-        "properties": {
-          "channel": {
-            "type": "object",
-            "additionalProperties": {}
-          }
-        },
-        "required": [
-          "channel"
-        ]
       },
       "ProfileStatusResponseDto": {
         "type": "object",
@@ -4276,6 +5076,21 @@
               },
               "url": {
                 "type": "string"
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 0,
+                "exclusiveMinimum": true
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 0,
+                "exclusiveMinimum": true
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 0,
+                "exclusiveMinimum": true
               }
             },
             "required": [
@@ -4289,6 +5104,175 @@
         },
         "required": [
           "attachment"
+        ]
+      },
+      "ImportWorkshopPluginDto": {
+        "type": "object",
+        "properties": {
+          "manifest": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "sourceUrl": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "manifest"
+        ]
+      },
+      "CreateWorkshopInstallationDto": {
+        "type": "object",
+        "properties": {
+          "pluginId": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": {},
+            "default": {}
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "botId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "endpointUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "transportMode": {
+            "type": "string",
+            "enum": [
+              "webhook",
+              "gateway_ws",
+              "cli"
+            ]
+          }
+        },
+        "required": [
+          "pluginId"
+        ]
+      },
+      "UpdateWorkshopInstallationDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "endpointUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
+          },
+          "transportMode": {
+            "type": "string",
+            "enum": [
+              "webhook",
+              "gateway_ws",
+              "cli"
+            ]
+          }
+        }
+      },
+      "BridgeInboundMessageDto": {
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "feishu",
+              "slack",
+              "telegram",
+              "discord",
+              "custom"
+            ]
+          },
+          "externalChatId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "externalChatName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "externalMessageId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "senderExternalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "senderName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "targetBotId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "mentionedBot": {
+            "type": "boolean"
+          },
+          "chatType": {
+            "type": "string",
+            "enum": [
+              "dm",
+              "group"
+            ]
+          }
+        },
+        "required": [
+          "installationId",
+          "provider",
+          "externalChatId",
+          "externalMessageId",
+          "content"
         ]
       },
       "ErrorResponseDto": {

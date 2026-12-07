@@ -473,6 +473,7 @@ model AgentProfile {
   cliId          String?   @map("cli_id")
   workingDir     String?   @map("working_dir")
   capabilities   Json?
+  runtimeConfig  Json?     @map("runtime_config")
   webhookUrl         String?   @map("webhook_url")
   webhookSecret      String?   @map("webhook_secret")
   defaultTriggerMode String    @default("mention") @map("default_trigger_mode")

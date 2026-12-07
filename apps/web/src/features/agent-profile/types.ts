@@ -1,3 +1,21 @@
+import type {
+  AgentRuntimeConfig,
+  AgentRuntimeFieldKey,
+  AgentRuntimeFieldSchema,
+  AgentRuntimePatch,
+  AgentRuntimeSchema,
+  RuntimeFieldOption,
+} from '@buzz-botmux/chat-client';
+
+export type {
+  AgentRuntimeConfig,
+  AgentRuntimeFieldKey,
+  AgentRuntimeFieldSchema,
+  AgentRuntimePatch,
+  AgentRuntimeSchema,
+  RuntimeFieldOption,
+};
+
 export type TriggerMode = 'mention' | 'always' | 'smart';
 
 export type AcceptUserMode = 'all' | 'owner_only' | 'allowlist';
@@ -114,6 +132,9 @@ export interface AgentDetail {
   avatarUrl: string;
   archived: boolean;
   updatedAt: number | null;
+  canManage?: boolean;
+  runtime?: AgentRuntimeConfig;
+  runtimeSchema?: AgentRuntimeSchema;
   channels: AgentChannelItem[];
   sessions: AgentSessionItem[];
   pendingAsks: AgentPendingAsk[];

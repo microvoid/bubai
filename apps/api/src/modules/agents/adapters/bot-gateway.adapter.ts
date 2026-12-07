@@ -2,6 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type {
+  AgentRuntimeConfig,
+  AgentRuntimePatch,
+  AgentRuntimeSchema,
+} from '@bubx/bot-adapters/runtimes/cli/schema';
+import type {
   BotmuxPendingAsk,
   DashboardAskAnswerRequest,
 } from '@bubx/bot-adapters/runtimes/botmux/client';
@@ -27,15 +32,19 @@ import type {
   TurnDispatchRequest,
   TurnDispatchResult,
 } from './agent-adapter.interface.js';
+import { BotGatewayRuntimeTracker } from './bot-gateway-runtime.adapter.js';
 import { WebhookAgentAdapter } from './webhook-agent.adapter.js';
 
 interface ConnectedAgentState {
   ws: GatewaySocket<BotGatewayWsData>;
   connectionId: string;
+  externalId?: string | null;
   capabilities: string[];
   cliId?: string | null;
   workingDir?: string | null;
   defaultName?: string | null;
+  runtime?: AgentRuntimeConfig;
+  runtimeSchema?: AgentRuntimeSchema;
   online: boolean;
   lastHeartbeatAt: number;
 }
@@ -64,6 +73,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     private readonly botWsGateway: BotWsGateway,
     private readonly webhookAdapter: WebhookAgentAdapter,
     private readonly events: EventEmitter2,
+    private readonly runtimeTracker: BotGatewayRuntimeTracker = new BotGatewayRuntimeTracker(),
   ) {}
 
   onModuleInit(): void {
@@ -89,6 +99,8 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
       cliId: state.cliId,
       workingDir: state.workingDir,
       defaultName: state.defaultName,
+      runtime: state.runtime,
+      runtimeSchema: state.runtimeSchema,
     };
   }
 
@@ -221,60 +233,29 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     }
 
     if (type === 'bot.hello') {
-      const rawAgents = Array.isArray(payload.agents) ? payload.agents : [];
-      const registrations: AgentRegistrationInput[] = [];
+      const { registrations, runtimeByAgent } = this.runtimeTracker.parseHelloRegistrations(
+        ws,
+        payload,
+      );
       const boundIds: string[] = [];
-
-      if (rawAgents.length === 0 && ws.data.botUserId) {
-        registrations.push({
-          agentId: ws.data.botUserId,
-          adapterType: 'gateway',
-          defaultName: typeof payload.name === 'string' ? payload.name : undefined,
-          capabilities: Array.isArray(payload.capabilities)
-            ? payload.capabilities.filter((c): c is string => typeof c === 'string')
-            : ['progress_steps', 'interactive_ask'],
-        });
-      } else {
-        for (const item of rawAgents) {
-          if (!item || typeof item !== 'object') continue;
-          const rec = item as Record<string, unknown>;
-          const id =
-            typeof rec.id === 'string' && rec.id.trim()
-              ? rec.id.trim()
-              : typeof rec.agentId === 'string' && rec.agentId.trim()
-                ? rec.agentId.trim()
-                : '';
-          if (!id) continue;
-          if (!ws.data.isServerKey && ws.data.botUserId && id !== ws.data.botUserId) continue;
-          const capabilities = Array.isArray(rec.capabilities)
-            ? rec.capabilities.filter((c): c is string => typeof c === 'string')
-            : ['progress_steps', 'interactive_ask'];
-          registrations.push({
-            agentId: id,
-            adapterType: 'gateway',
-            externalId: typeof rec.externalId === 'string' ? rec.externalId : id,
-            defaultName: typeof rec.name === 'string' ? rec.name : id,
-            description: typeof rec.description === 'string' ? rec.description : undefined,
-            cliId: typeof rec.cliId === 'string' ? rec.cliId : undefined,
-            workingDir: typeof rec.workingDir === 'string' ? rec.workingDir : undefined,
-            capabilities,
-          });
-        }
-      }
 
       if (registrations.length > 0) {
         await this.hooks?.onAgentsRegistered(registrations);
         const now = Date.now();
         for (const reg of registrations) {
+          const reported = runtimeByAgent.get(reg.agentId);
           ws.data.boundAgentIds.add(reg.agentId);
           boundIds.push(reg.agentId);
           this.agentConnections.set(reg.agentId, {
             ws,
             connectionId: ws.data.connectionId,
+            externalId: reg.externalId,
             capabilities: reg.capabilities ?? ['progress_steps', 'interactive_ask'],
             cliId: reg.cliId,
             workingDir: reg.workingDir,
             defaultName: reg.defaultName,
+            runtime: reported?.runtime,
+            runtimeSchema: reported?.runtimeSchema,
             online: true,
             lastHeartbeatAt: now,
           });
@@ -355,11 +336,22 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
           ? (payload.questions as BotmuxPendingAsk['questions'])
           : undefined,
       });
+      return;
+    }
+
+    if (type === 'bot.runtime.ack') {
+      this.runtimeTracker.handleAck(ws.data.connectionId, payload, (agentId, nextRuntime) => {
+        const state = this.agentConnections.get(agentId);
+        if (state && state.connectionId === ws.data.connectionId) {
+          state.runtime = nextRuntime;
+        }
+      });
     }
   }
 
   async handleClose(ws: GatewaySocket<BotGatewayWsData>): Promise<void> {
     this.connections.delete(ws.data.connectionId);
+    this.runtimeTracker.rejectConnection(ws.data.connectionId);
     const disconnectedAgentIds: string[] = [];
     let asksRemoved = false;
     for (const agentId of ws.data.boundAgentIds) {
@@ -416,5 +408,14 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
         error: err instanceof Error ? err.message : String(err),
       };
     }
+  }
+
+  requestRuntimeUpdate(params: {
+    agentId: string;
+    externalId?: string | null;
+    runtime: AgentRuntimePatch;
+    timeoutMs?: number;
+  }): Promise<AgentRuntimeConfig> {
+    return this.runtimeTracker.dispatchUpdate(this.agentConnections.get(params.agentId), params);
   }
 }

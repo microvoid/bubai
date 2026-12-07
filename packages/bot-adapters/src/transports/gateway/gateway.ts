@@ -528,12 +528,64 @@ export async function startRuntimeBridge(
         });
       },
       onAskAnswered: provider.onAskAnswered,
+      onRuntimeUpdate: (event) => {
+        const matched = group.agents.find(
+          (a) => a.id === event.agentId || (event.externalId && a.externalId === event.externalId),
+        );
+        if (!matched) return;
+        if (!provider.onRuntimeUpdate) {
+          gw.sendRuntimeUpdateAck({
+            requestId: event.requestId,
+            agentId: matched.id,
+            ok: false,
+            error: 'Runtime configuration is not supported by this adapter',
+          });
+          return;
+        }
+        void (async () => {
+          try {
+            const runtime = await provider.onRuntimeUpdate!(
+              matched.externalId ?? matched.id,
+              event.runtime,
+            );
+            gw.sendRuntimeUpdateAck({
+              requestId: event.requestId,
+              agentId: matched.id,
+              ok: true,
+              runtime,
+            });
+          } catch (err) {
+            gw.sendRuntimeUpdateAck({
+              requestId: event.requestId,
+              agentId: matched.id,
+              ok: false,
+              error: formatErrorWithCause(err),
+            });
+          }
+        })();
+      },
     });
     for (const [index, descriptor] of group.agents.entries()) {
-      refreshers.set(descriptor.externalId!, async agent => {
-        const next = await register(agent, false);
-        group.agents[index] = next.descriptor;
-        // Reannounce capabilities/description on this socket. A reconnect also uses this array.
+      const externalId = descriptor.externalId!;
+      refreshers.set(externalId, async (agent) => {
+        const current = group.agents[index]!;
+        const needsProvisionSync =
+          agent.name !== current.name ||
+          agent.description !== current.description ||
+          agent.cliId !== current.cliId ||
+          (agent.workingDir ?? undefined) !== (current.workingDir ?? undefined);
+        if (needsProvisionSync) {
+          const next = await register(agent, false);
+          group.agents[index] = next.descriptor;
+        } else {
+          const { systemPrompt: _systemPrompt, ...entry } = agent;
+          group.agents[index] = {
+            ...entry,
+            id: current.id,
+            externalId,
+          };
+        }
+        // Reannounce capabilities/description/runtime on this socket. A reconnect also uses this array.
         gw.send({ type: 'bot.hello', payload: { adapterType: 'gateway', agents: group.agents } });
       });
     }

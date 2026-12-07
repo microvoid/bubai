@@ -273,6 +273,56 @@ export interface BootstrapPayload {
   botmuxStatus: BotmuxStatus;
 }
 
+export interface RuntimeFieldOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
+export type AgentRuntimeFieldKey = 'model' | 'reasoningEffort' | 'serviceTier';
+
+export interface AgentRuntimeFieldSchema {
+  key: AgentRuntimeFieldKey;
+  label: string;
+  options: RuntimeFieldOption[];
+  allowCustom?: boolean;
+  nullable?: boolean;
+}
+
+export interface AgentRuntimeSchema {
+  cliId: string;
+  mutable: boolean;
+  fields: AgentRuntimeFieldSchema[];
+}
+
+export interface AgentRuntimeConfig {
+  model?: string;
+  reasoningEffort?: string;
+  serviceTier?: string;
+}
+
+export interface AgentRuntimePatch {
+  model?: string | null;
+  reasoningEffort?: string | null;
+  serviceTier?: string | null;
+}
+
+export interface BotRuntimeUpdateEvent {
+  type: 'bot.runtime.update';
+  requestId: string;
+  agentId: string;
+  externalId?: string | null;
+  runtime: AgentRuntimePatch;
+}
+
+export interface BotRuntimeUpdateAckPayload {
+  requestId: string;
+  agentId: string;
+  ok: boolean;
+  error?: string;
+  runtime?: AgentRuntimeConfig;
+}
+
 export interface AgentDetail {
   id: string;
   name: string;
@@ -288,6 +338,9 @@ export interface AgentDetail {
   avatarUrl: string;
   archived: boolean;
   updatedAt: number | null;
+  canManage?: boolean;
+  runtime?: AgentRuntimeConfig;
+  runtimeSchema?: AgentRuntimeSchema;
   channels: Array<{
     channelId: string;
     name: string;
@@ -433,6 +486,8 @@ export interface BotGatewayAgentDescriptor {
   cliId?: string;
   workingDir?: string | null;
   capabilities?: string[];
+  runtime?: AgentRuntimeConfig;
+  runtimeSchema?: AgentRuntimeSchema;
 }
 
 export interface BotTurnRequestedEvent {
@@ -508,6 +563,7 @@ export interface BotGatewayHandle {
     prompt?: string;
     questions?: BotmuxPendingAskQuestion[];
   }): boolean;
+  sendRuntimeUpdateAck(payload: BotRuntimeUpdateAckPayload): boolean;
   reconnectNow(): void;
   close(): void;
 }

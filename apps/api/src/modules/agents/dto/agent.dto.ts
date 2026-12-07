@@ -10,3 +10,13 @@ export const UpdateAgentProfileSchema = z.object({
 });
 
 export class UpdateAgentProfileDto extends createZodDto(UpdateAgentProfileSchema) {}
+
+export const UpdateAgentRuntimeSchema = z
+  .object({
+    model: z.string().max(200).nullable().optional(),
+    reasoningEffort: z.string().max(64).nullable().optional(),
+    serviceTier: z.string().max(64).nullable().optional(),
+  })
+  .strict();
+
+export class UpdateAgentRuntimeDto extends createZodDto(UpdateAgentRuntimeSchema) {}

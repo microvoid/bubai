@@ -10,9 +10,16 @@ import {
 import { explicitGatewayToken, startRuntimeBridge } from '../../transports/gateway/gateway.js';
 import type { GatewayOptions, LocalAgentDescriptor, TurnContext } from '../../transports/gateway/provider.js';
 import { openTurnJournal } from '../../transports/gateway/turn-journal.js';
+import type { DirectRuntimeOptions } from './options.js';
 import type { CliAgent, CliExecutionOptions, CliInteractionBridge, ToolHydrationSpec, TurnMode } from './types.js';
 import { openSessions } from './sessions.js';
 import { loadOrCreatePostSecret, signPostToken } from './post-token.js';
+import {
+  applyAgentRuntimePatch,
+  buildAgentRuntimeSchema,
+  projectPublicAgentRuntime,
+  RUNTIME_CONFIG_CAPABILITY,
+} from './runtime-schema.js';
 
 export interface DirectCliAgentConfig extends CliAgent {
   externalId: string;
@@ -24,12 +31,26 @@ export type DirectBridgeOptions = GatewayOptions & Pick<CliExecutionOptions, 'wo
   postSocketPath?: string;
   /** Lifetime in ms for each turn's scoped BUBAI_POST_TOKEN (defaults to 2h). */
   postTokenTtlMs?: number;
+  /** Optional persistence hook invoked before hot-reconfiguring runtime settings on remote update. */
+  onPersistAgentRuntime?: (
+    externalId: string,
+    runtime: DirectRuntimeOptions | undefined,
+  ) => Promise<void> | void;
 };
 
 function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
   const defaultDesc = agent.hydration
     ? `Hydrated CLI tool (${path.basename(agent.hydration.bin)}) via ${agent.cliId}`
     : undefined;
+  const runtimeSchema = buildAgentRuntimeSchema(agent.cliId, {
+    mutable: true,
+    includeLocalCache: true,
+  });
+  const capabilities = [
+    'progress_steps',
+    'interactive_ask',
+    ...(runtimeSchema.fields.length > 0 ? [RUNTIME_CONFIG_CAPABILITY] : []),
+  ];
   return {
     id: agent.externalId,
     name: agent.name,
@@ -37,7 +58,9 @@ function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
     workingDir: agent.workingDir,
     description: agent.agent?.description ?? defaultDesc,
     systemPrompt: agent.agent?.systemPrompt,
-    capabilities: ['progress_steps', 'interactive_ask'],
+    capabilities,
+    runtime: projectPublicAgentRuntime(agent.runtime),
+    runtimeSchema,
   };
 }
 
@@ -238,6 +261,36 @@ export async function startDirectBridge(
   const botTokenOnly = Boolean(explicitGatewayToken(options));
   const configs = new Map(agents.map(agent => [agent.externalId, agent]));
   const agentLimiters = new Map<string, { concurrency: number; limiter: TurnLimiter }>();
+  let reconfigureQueue = Promise.resolve();
+  let bridgePromise!: Promise<Awaited<ReturnType<typeof startRuntimeBridge>>>;
+
+  const runReconfigure = async (next: DirectCliAgentConfig) => {
+    const previous = configs.get(next.externalId);
+    if (!previous) throw new Error('Unknown local agent: ' + next.externalId);
+    const before = descriptorFor(previous);
+    const after = descriptorFor(next);
+    configs.set(next.externalId, next);
+    sessionPool.evictMatching(
+      (key) => key.startsWith(JSON.stringify([next.externalId]).slice(0, -1)),
+      { deferInFlight: true },
+    );
+    if (next.concurrency !== previous.concurrency) {
+      agentLimiters.delete(next.externalId);
+    }
+    if (JSON.stringify(before) !== JSON.stringify(after)) {
+      const resolvedBridge = await bridgePromise;
+      await resolvedBridge.refreshAgent(after);
+    }
+  };
+
+  const enqueueReconfigure = <T>(fn: () => Promise<T>): Promise<T> => {
+    const pending = reconfigureQueue.then(fn, fn);
+    reconfigureQueue = pending.then(
+      () => undefined,
+      () => undefined,
+    );
+    return pending;
+  };
   const limiterForAgent = (agentId: string) => {
     const agent = configs.get(agentId);
     const limit = agent?.concurrency ?? concurrency;
@@ -248,7 +301,7 @@ export async function startDirectBridge(
     agentLimiters.set(key, { concurrency: limit, limiter });
     return limiter;
   };
-  const bridge = await startRuntimeBridge(
+  bridgePromise = startRuntimeBridge(
     {
       ...options,
       limiter: options.limiter ?? new TurnLimiter(concurrency),
@@ -258,6 +311,24 @@ export async function startDirectBridge(
         return agents.map(descriptorFor);
       },
       onAskAnswered: asks.answered,
+      async onRuntimeUpdate(externalId, patch) {
+        return await enqueueReconfigure(async () => {
+          const current = configs.get(externalId);
+          if (!current) {
+            throw new Error(`Unknown local agent: ${externalId}`);
+          }
+          const nextRuntime = applyAgentRuntimePatch(current.cliId, current.runtime, patch);
+          await options.onPersistAgentRuntime?.(externalId, nextRuntime);
+          const updated: DirectCliAgentConfig = { ...current };
+          if (nextRuntime) {
+            updated.runtime = nextRuntime;
+          } else {
+            delete updated.runtime;
+          }
+          await runReconfigure(updated);
+          return projectPublicAgentRuntime(nextRuntime);
+        });
+      },
       prepareTurn(event) {
         const agent = configs.get(event.externalId || event.botId);
         const effectiveTimeout = agent?.timeoutMs ?? timeoutMs;
@@ -381,21 +452,11 @@ export async function startDirectBridge(
     },
     journal,
   );
+  const bridge = await bridgePromise;
   return {
     ...bridge,
     async reconfigure(next: DirectCliAgentConfig) {
-      const previous = configs.get(next.externalId);
-      if (!previous) throw new Error('Unknown local agent: ' + next.externalId);
-      const before = descriptorFor(previous);
-      const after = descriptorFor(next);
-      if (JSON.stringify(before) !== JSON.stringify(after)) {
-        await bridge.refreshAgent(after);
-      }
-      configs.set(next.externalId, next);
-      sessionPool.evictMatching((key) => key.startsWith(JSON.stringify([next.externalId]).slice(0, -1)));
-      if (next.concurrency !== previous.concurrency) {
-        agentLimiters.delete(next.externalId);
-      }
+      await enqueueReconfigure(() => runReconfigure(next));
     },
   };
 }

@@ -1,6 +1,12 @@
 import type { TurnLimiter } from '@bubx/agent/process';
 import type { TurnFiles } from './attachments.js';
-import type { BotGatewayAgentDescriptor, BotTurnRequestedEvent, BubaiClient } from '@buzz-botmux/chat-client';
+import type {
+  AgentRuntimeConfig,
+  AgentRuntimePatch,
+  BotGatewayAgentDescriptor,
+  BotTurnRequestedEvent,
+  BubaiClient,
+} from '@buzz-botmux/chat-client';
 import type { AgentProgressSnapshot } from '../../core/progress/index.js';
 import type { PendingTurn, TurnCompletion } from './turn-journal.js';
 
@@ -46,5 +52,6 @@ export interface LocalRuntimeProvider {
   limiterFor?(turn: PendingTurn, event?: BotTurnRequestedEvent): TurnLimiter | undefined;
   executeTurn(ctx: TurnContext): Promise<TurnCompletion>;
   onAskAnswered?: Parameters<BubaiClient['connectBotGateway']>[0]['onAskAnswered'];
+  onRuntimeUpdate?(externalId: string, patch: AgentRuntimePatch): Promise<AgentRuntimeConfig>;
   stop(): void;
 }

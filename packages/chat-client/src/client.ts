@@ -4,12 +4,14 @@ import type {
   AgentProgressSnapshot,
   AgentProvisionInput,
   AgentProvisionResult,
+  AgentRuntimePatch,
   AgentUpdateInput,
   BootstrapPayload,
   BotGatewayAgentDescriptor,
   BotGatewayDisconnectInfo,
   BotGatewayHandle,
   BotmuxPendingAskQuestion,
+  BotRuntimeUpdateEvent,
   BotTurnRequestedEvent,
   Channel,
   ChannelMemberRow,
@@ -350,6 +352,18 @@ export class BubaiClient {
 
   updateAgent(agentId: string, patch: AgentUpdateInput): Promise<{ agent: AgentDetail }> {
     return this.requestJson(`/api/agents/${encodeURIComponent(agentId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  updateAgentRuntime(
+    agentId: string,
+    patch: AgentRuntimePatch,
+    userId?: string,
+  ): Promise<{ agent: AgentDetail }> {
+    const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+    return this.requestJson(`/api/agents/${encodeURIComponent(agentId)}/runtime${qs}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
@@ -1120,6 +1134,7 @@ export class BubaiClient {
       selections: string[][];
       by?: string;
     }) => void;
+    onRuntimeUpdate?: (event: BotRuntimeUpdateEvent) => void;
     onStateChange?: (state: WsConnectionState) => void;
     onDisconnect?: (info: BotGatewayDisconnectInfo) => void;
     heartbeatMs?: number;
@@ -1262,6 +1277,12 @@ export class BubaiClient {
                 by?: string;
               },
             );
+          } else if (parsed.type === 'bot.runtime.update' && parsed.payload) {
+            const payload = parsed.payload as Omit<BotRuntimeUpdateEvent, 'type'>;
+            params.onRuntimeUpdate?.({
+              type: 'bot.runtime.update',
+              ...payload,
+            });
           }
         } catch {
           // ignore malformed frames
@@ -1298,6 +1319,12 @@ export class BubaiClient {
       createAsk(payload) {
         return sendRaw({
           type: 'bot.ask.create',
+          payload,
+        });
+      },
+      sendRuntimeUpdateAck(payload) {
+        return sendRaw({
+          type: 'bot.runtime.ack',
           payload,
         });
       },

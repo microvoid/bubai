@@ -41,6 +41,7 @@ interface PooledEntry {
   stderr: string;
   outputLink?: string;
   inFlight: boolean;
+  retireAfterTurn?: boolean;
   lastUsedAt: number;
   idleTimer?: ReturnType<typeof setTimeout>;
   onActivity?: () => void;
@@ -60,6 +61,7 @@ export interface DirectSessionPoolOptions {
  */
 export class DirectSessionPool {
   private readonly entries = new Map<string, PooledEntry>();
+  private readonly retiring = new Set<PooledEntry>();
   private readonly idleTimeoutMs: number;
   private readonly maxSessions: number;
 
@@ -84,18 +86,33 @@ export class DirectSessionPool {
     const entry = this.entries.get(key);
     if (!entry) return;
     this.entries.delete(key);
+    this.retiring.delete(entry);
     entry.dispose();
   }
 
-  evictMatching(predicate: (key: string) => boolean): void {
-    for (const key of [...this.entries.keys()]) {
-      if (predicate(key)) this.evict(key);
+  evictMatching(
+    predicate: (key: string) => boolean,
+    opts: { deferInFlight?: boolean } = {},
+  ): void {
+    for (const [key, entry] of [...this.entries.entries()]) {
+      if (!predicate(key)) continue;
+      if (opts.deferInFlight && entry.inFlight) {
+        this.entries.delete(key);
+        entry.retireAfterTurn = true;
+        this.retiring.add(entry);
+      } else {
+        this.evict(key);
+      }
     }
   }
 
   closeAll(): void {
     for (const key of [...this.entries.keys()]) {
       this.evict(key);
+    }
+    for (const entry of [...this.retiring]) {
+      this.retiring.delete(entry);
+      entry.dispose();
     }
   }
 
@@ -225,6 +242,7 @@ export class DirectSessionPool {
       if (this.entries.get(key) === entry) {
         this.entries.delete(key);
       }
+      this.retiring.delete(entry);
       entry.dispose();
     });
 
@@ -301,16 +319,24 @@ export class DirectSessionPool {
       entry.inFlight = false;
       entry.onActivity = undefined;
       entry.lastUsedAt = Date.now();
-      if (!entry.session.isClosed && entry.child.exitCode === null) {
-        this.scheduleIdleEviction(entry);
+      if (entry.retireAfterTurn || entry.session.isClosed || entry.child.exitCode !== null) {
+        if (this.entries.get(key) === entry) {
+          this.entries.delete(key);
+        }
+        this.retiring.delete(entry);
+        entry.dispose();
       } else {
-        this.evict(key);
+        this.scheduleIdleEviction(entry);
       }
       return result;
     } catch (err) {
       const stderrTail = entry.stderr.trim();
       const exited = entry.child.exitCode !== null;
-      this.evict(key);
+      if (this.entries.get(key) === entry) {
+        this.entries.delete(key);
+      }
+      this.retiring.delete(entry);
+      entry.dispose();
       signal.throwIfAborted();
       if (exited && stderrTail) {
         throw new Error(stderrTail, { cause: err });

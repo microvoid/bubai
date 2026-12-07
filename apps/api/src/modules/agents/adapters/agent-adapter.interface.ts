@@ -1,4 +1,8 @@
 import type {
+  AgentRuntimeConfig,
+  AgentRuntimeSchema,
+} from '@bubx/bot-adapters/runtimes/cli/schema';
+import type {
   BotmuxHealthStatus,
   BotmuxPendingAsk,
   BotmuxSession,
@@ -31,6 +35,7 @@ export interface AgentRegistrationInput {
   cliId?: string | null;
   workingDir?: string | null;
   capabilities?: AgentCapability[] | null;
+  runtimeConfig?: AgentRuntimeConfig | null;
   webhookUrl?: string | null;
   webhookSecret?: string | null;
 }
@@ -42,6 +47,8 @@ export interface AgentRuntimePresence {
   cliId?: string | null;
   workingDir?: string | null;
   defaultName?: string | null;
+  runtime?: AgentRuntimeConfig;
+  runtimeSchema?: AgentRuntimeSchema;
 }
 
 export interface ResolvedAgent {
@@ -58,6 +65,8 @@ export interface ResolvedAgent {
   systemPrompt: string | null;
   avatarUrl: string | null;
   capabilities: string[];
+  runtime?: AgentRuntimeConfig;
+  runtimeSchema?: AgentRuntimeSchema;
   webhookUrl: string | null;
   webhookSecret: string | null;
   archived: boolean;

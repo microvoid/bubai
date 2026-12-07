@@ -48,6 +48,7 @@ import {
   SmartDecisionsSubView,
 } from './AgentChannelsPolicyTab';
 import { HarnessIcon } from './HarnessIcon';
+import { AgentRuntimeRows } from './AgentRuntimeRows';
 import styles from './AgentProfilePanel.module.css';
 import type {
   AcceptUserPolicy,
@@ -56,6 +57,7 @@ import type {
   AgentProfileTab,
   AgentProfileView,
   AgentReplyPoliciesResponse,
+  AgentRuntimePatch,
   AgentSessionItem,
   AgentUpdateInput,
   TriggerMode,
@@ -433,6 +435,39 @@ export function AgentProfilePanel({
       });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Save failed');
+    }
+  };
+
+  const handlePatchRuntime = async (patch: AgentRuntimePatch) => {
+    if (!agent || agent.id !== agentId) return;
+    const res = await apiFetch(
+      `${serverHttp}/api/agents/${encodeURIComponent(agent.id)}/runtime?userId=${encodeURIComponent(currentUserId)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      },
+    );
+    if (!res.ok) {
+      let detail = `Runtime update failed (HTTP ${res.status})`;
+      try {
+        const errBody = (await res.json()) as { message?: string | string[]; error?: string };
+        if (typeof errBody.message === 'string' && errBody.message.trim()) {
+          detail = errBody.message.trim();
+        } else if (Array.isArray(errBody.message) && errBody.message.length > 0) {
+          detail = errBody.message.join('; ');
+        } else if (typeof errBody.error === 'string' && errBody.error.trim()) {
+          detail = errBody.error.trim();
+        }
+      } catch {
+        // fallback to status message
+      }
+      throw new Error(detail);
+    }
+    const data = (await res.json()) as { agent?: AgentDetail };
+    if (data.agent && data.agent.id === agentId) {
+      setAgent(data.agent);
+      onAgentUpdated?.(data.agent);
     }
   };
 
@@ -1209,6 +1244,15 @@ export function AgentProfilePanel({
                               {agent.status === 'online' ? 'Online' : 'Offline'}
                             </Badge>
                           }
+                        />
+                        <AgentRuntimeRows
+                          agentId={agent.id}
+                          status={agent.status}
+                          canManage={agent.canManage}
+                          runtime={agent.runtime}
+                          runtimeSchema={agent.runtimeSchema}
+                          disabled={saving}
+                          onPatchRuntime={handlePatchRuntime}
                         />
                         <PreferenceRow
                           icon={<FolderSimpleIcon size={16} />}

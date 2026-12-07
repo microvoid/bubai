@@ -3519,6 +3519,7 @@ export const AgentProfileScalarFieldEnum = {
   cliId: 'cliId',
   workingDir: 'workingDir',
   capabilities: 'capabilities',
+  runtimeConfig: 'runtimeConfig',
   webhookUrl: 'webhookUrl',
   webhookSecret: 'webhookSecret',
   defaultTriggerMode: 'defaultTriggerMode',

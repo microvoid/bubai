@@ -24,6 +24,7 @@ import { MessageMapper } from '../../messages/mappers/message.mapper.js';
 import { AgentDispatcherService } from '../adapters/agent-dispatcher.service.js';
 import type { UpdateAgentProfileDto } from '../dto/agent.dto.js';
 import { AgentMapper } from '../mappers/agent.mapper.js';
+import { AgentRuntimePolicy } from '../policies/agent-runtime.policy.js';
 import { AgentSeedService } from './agent-seed.service.js';
 
 export interface AgentSessionVisibilityProvider {
@@ -51,6 +52,7 @@ export class AgentsService {
     private readonly agentMapper: AgentMapper,
     private readonly agentSeed: AgentSeedService,
     private readonly events: EventEmitter2,
+    private readonly runtimePolicy: AgentRuntimePolicy,
   ) {}
 
   registerSessionProvider(provider: AgentSessionVisibilityProvider): void {
@@ -83,23 +85,15 @@ export class AgentsService {
           statusExpiresAt: Date | string | null;
         }>
       >(Prisma.sql`
-        SELECT
-          u.id,
-          u.name,
-          u.email,
-          u.image,
-          u.created_at AS "createdAt",
-          ps.text AS "statusText",
-          ps.emoji AS "statusEmoji",
-          ps.expires_at AS "statusExpiresAt"
+        SELECT u.id, u.name, u.email, u.image, u.created_at AS "createdAt",
+          ps.text AS "statusText", ps.emoji AS "statusEmoji", ps.expires_at AS "statusExpiresAt"
         FROM "user" u
         ${
           organizationId
             ? Prisma.sql`INNER JOIN "member" m ON m.user_id = u.id AND m.organization_id = ${organizationId}`
             : Prisma.empty
         }
-        LEFT JOIN profile_statuses ps
-          ON ps.user_id = u.id AND ps.expires_at > ${now}
+        LEFT JOIN profile_statuses ps ON ps.user_id = u.id AND ps.expires_at > ${now}
         WHERE u.kind = 'HUMAN'
         ORDER BY u.created_at ASC
       `),
@@ -179,14 +173,17 @@ export class AgentsService {
     };
   }
 
-  async getAgentDetail(agentId: string, viewerUserId: string, organizationId: string | null) {
+  async getAgentDetail(
+    agentId: string,
+    viewerUserId: string,
+    organizationId: string | null,
+    actorUserId?: string | null,
+  ) {
     if (!(await this.workspaceAccess.hasWorkspaceAccess(viewerUserId, organizationId))) {
       throw new ForbiddenException('Forbidden');
     }
-    const detail = await this.buildAgentDetail(agentId, viewerUserId, organizationId);
-    if (!detail) {
-      throw new NotFoundException('Agent not found');
-    }
+    const detail = await this.buildAgentDetail(agentId, viewerUserId, organizationId, actorUserId);
+    if (!detail) throw new NotFoundException('Agent not found');
     return { agent: detail };
   }
 
@@ -200,9 +197,7 @@ export class AgentsService {
     if (organizationId && !(await this.workspaceAccess.isOrgMember(agentId, organizationId))) {
       throw new NotFoundException('Agent not found');
     }
-    const current = await this.prisma.agentProfile.findUnique({
-      where: { agentId },
-    });
+    const current = await this.prisma.agentProfile.findUnique({ where: { agentId } });
 
     const nextDisplayName =
       body.displayName !== undefined ? body.displayName?.trim() || null : (current?.displayName ?? null);
@@ -251,7 +246,7 @@ export class AgentsService {
     }
 
     this.events.emit(EventNames.PresenceChanged, new PresenceChangedEvent(organizationId));
-    const detail = await this.buildAgentDetail(agentId, viewerUserId, organizationId);
+    const detail = await this.buildAgentDetail(agentId, viewerUserId, organizationId, actor);
     return { agent: detail };
   }
 
@@ -259,6 +254,7 @@ export class AgentsService {
     agentId: string,
     viewerUserId?: string,
     organizationId?: string | null,
+    actorUserId?: string | null,
   ) {
     if (organizationId && !(await this.workspaceAccess.isOrgMember(agentId, organizationId))) {
       return null;
@@ -293,6 +289,13 @@ export class AgentsService {
       ]);
 
     if (!resolvedAgent) return null;
+
+    const canManage = await this.runtimePolicy.canManageRuntime(
+      resolvedAgent,
+      actorUserId,
+      viewerUserId,
+      organizationId,
+    );
 
     const visibleChannels = allChannels.filter((ch) =>
       this.channelAccess.channelBelongsToOrg(ch, organizationId),
@@ -402,6 +405,9 @@ export class AgentsService {
       avatarUrl: resolvedAgent.avatarUrl ?? '',
       archived: resolvedAgent.archived,
       updatedAt: resolvedAgent.updatedAt,
+      canManage,
+      runtime: resolvedAgent.runtime ?? {},
+      runtimeSchema: resolvedAgent.runtimeSchema,
       channels: joinedChannels,
       sessions: agentSessions,
       pendingAsks,

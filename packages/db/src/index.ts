@@ -340,6 +340,7 @@ CREATE TABLE IF NOT EXISTS agent_profiles (
   cli_id text,
   working_dir text,
   capabilities jsonb,
+  runtime_config jsonb,
   webhook_url text,
   webhook_secret text,
   archived boolean NOT NULL DEFAULT false,
@@ -356,6 +357,7 @@ ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS default_name text;
 ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS cli_id text;
 ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS working_dir text;
 ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS capabilities jsonb;
+ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS runtime_config jsonb;
 ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS webhook_url text;
 ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS webhook_secret text;
 ALTER TABLE agent_profiles ADD COLUMN IF NOT EXISTS default_trigger_mode text NOT NULL DEFAULT 'mention';

@@ -84,6 +84,7 @@ export type AgentProfileCountAggregateOutputType = {
   cliId: number
   workingDir: number
   capabilities: number
+  runtimeConfig: number
   webhookUrl: number
   webhookSecret: number
   defaultTriggerMode: number
@@ -157,6 +158,7 @@ export type AgentProfileCountAggregateInputType = {
   cliId?: true
   workingDir?: true
   capabilities?: true
+  runtimeConfig?: true
   webhookUrl?: true
   webhookSecret?: true
   defaultTriggerMode?: true
@@ -255,6 +257,7 @@ export type AgentProfileGroupByOutputType = {
   cliId: string | null
   workingDir: string | null
   capabilities: runtime.JsonValue | null
+  runtimeConfig: runtime.JsonValue | null
   webhookUrl: string | null
   webhookSecret: string | null
   defaultTriggerMode: string
@@ -301,6 +304,7 @@ export type AgentProfileWhereInput = {
   cliId?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
   workingDir?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
   capabilities?: Prisma.JsonNullableFilter<"AgentProfile">
+  runtimeConfig?: Prisma.JsonNullableFilter<"AgentProfile">
   webhookUrl?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
   webhookSecret?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
   defaultTriggerMode?: Prisma.StringFilter<"AgentProfile"> | string
@@ -326,6 +330,7 @@ export type AgentProfileOrderByWithRelationInput = {
   cliId?: Prisma.SortOrderInput | Prisma.SortOrder
   workingDir?: Prisma.SortOrderInput | Prisma.SortOrder
   capabilities?: Prisma.SortOrderInput | Prisma.SortOrder
+  runtimeConfig?: Prisma.SortOrderInput | Prisma.SortOrder
   webhookUrl?: Prisma.SortOrderInput | Prisma.SortOrder
   webhookSecret?: Prisma.SortOrderInput | Prisma.SortOrder
   defaultTriggerMode?: Prisma.SortOrder
@@ -354,6 +359,7 @@ export type AgentProfileWhereUniqueInput = Prisma.AtLeast<{
   cliId?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
   workingDir?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
   capabilities?: Prisma.JsonNullableFilter<"AgentProfile">
+  runtimeConfig?: Prisma.JsonNullableFilter<"AgentProfile">
   webhookUrl?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
   webhookSecret?: Prisma.StringNullableFilter<"AgentProfile"> | string | null
   defaultTriggerMode?: Prisma.StringFilter<"AgentProfile"> | string
@@ -379,6 +385,7 @@ export type AgentProfileOrderByWithAggregationInput = {
   cliId?: Prisma.SortOrderInput | Prisma.SortOrder
   workingDir?: Prisma.SortOrderInput | Prisma.SortOrder
   capabilities?: Prisma.SortOrderInput | Prisma.SortOrder
+  runtimeConfig?: Prisma.SortOrderInput | Prisma.SortOrder
   webhookUrl?: Prisma.SortOrderInput | Prisma.SortOrder
   webhookSecret?: Prisma.SortOrderInput | Prisma.SortOrder
   defaultTriggerMode?: Prisma.SortOrder
@@ -410,6 +417,7 @@ export type AgentProfileScalarWhereWithAggregatesInput = {
   cliId?: Prisma.StringNullableWithAggregatesFilter<"AgentProfile"> | string | null
   workingDir?: Prisma.StringNullableWithAggregatesFilter<"AgentProfile"> | string | null
   capabilities?: Prisma.JsonNullableWithAggregatesFilter<"AgentProfile">
+  runtimeConfig?: Prisma.JsonNullableWithAggregatesFilter<"AgentProfile">
   webhookUrl?: Prisma.StringNullableWithAggregatesFilter<"AgentProfile"> | string | null
   webhookSecret?: Prisma.StringNullableWithAggregatesFilter<"AgentProfile"> | string | null
   defaultTriggerMode?: Prisma.StringWithAggregatesFilter<"AgentProfile"> | string
@@ -435,6 +443,7 @@ export type AgentProfileCreateInput = {
   cliId?: string | null
   workingDir?: string | null
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  runtimeConfig?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: string | null
   webhookSecret?: string | null
   defaultTriggerMode?: string
@@ -460,6 +469,7 @@ export type AgentProfileUncheckedCreateInput = {
   cliId?: string | null
   workingDir?: string | null
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  runtimeConfig?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: string | null
   webhookSecret?: string | null
   defaultTriggerMode?: string
@@ -485,6 +495,7 @@ export type AgentProfileUpdateInput = {
   cliId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workingDir?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  runtimeConfig?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   webhookSecret?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   defaultTriggerMode?: Prisma.StringFieldUpdateOperationsInput | string
@@ -510,6 +521,7 @@ export type AgentProfileUncheckedUpdateInput = {
   cliId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workingDir?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  runtimeConfig?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   webhookSecret?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   defaultTriggerMode?: Prisma.StringFieldUpdateOperationsInput | string
@@ -535,6 +547,7 @@ export type AgentProfileCreateManyInput = {
   cliId?: string | null
   workingDir?: string | null
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  runtimeConfig?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: string | null
   webhookSecret?: string | null
   defaultTriggerMode?: string
@@ -560,6 +573,7 @@ export type AgentProfileUpdateManyMutationInput = {
   cliId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workingDir?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  runtimeConfig?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   webhookSecret?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   defaultTriggerMode?: Prisma.StringFieldUpdateOperationsInput | string
@@ -585,6 +599,7 @@ export type AgentProfileUncheckedUpdateManyInput = {
   cliId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workingDir?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   capabilities?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  runtimeConfig?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   webhookUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   webhookSecret?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   defaultTriggerMode?: Prisma.StringFieldUpdateOperationsInput | string
@@ -610,6 +625,7 @@ export type AgentProfileCountOrderByAggregateInput = {
   cliId?: Prisma.SortOrder
   workingDir?: Prisma.SortOrder
   capabilities?: Prisma.SortOrder
+  runtimeConfig?: Prisma.SortOrder
   webhookUrl?: Prisma.SortOrder
   webhookSecret?: Prisma.SortOrder
   defaultTriggerMode?: Prisma.SortOrder
@@ -683,6 +699,7 @@ export type AgentProfileSelect<ExtArgs extends runtime.Types.Extensions.Internal
   cliId?: boolean
   workingDir?: boolean
   capabilities?: boolean
+  runtimeConfig?: boolean
   webhookUrl?: boolean
   webhookSecret?: boolean
   defaultTriggerMode?: boolean
@@ -708,6 +725,7 @@ export type AgentProfileSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   cliId?: boolean
   workingDir?: boolean
   capabilities?: boolean
+  runtimeConfig?: boolean
   webhookUrl?: boolean
   webhookSecret?: boolean
   defaultTriggerMode?: boolean
@@ -733,6 +751,7 @@ export type AgentProfileSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   cliId?: boolean
   workingDir?: boolean
   capabilities?: boolean
+  runtimeConfig?: boolean
   webhookUrl?: boolean
   webhookSecret?: boolean
   defaultTriggerMode?: boolean
@@ -758,6 +777,7 @@ export type AgentProfileSelectScalar = {
   cliId?: boolean
   workingDir?: boolean
   capabilities?: boolean
+  runtimeConfig?: boolean
   webhookUrl?: boolean
   webhookSecret?: boolean
   defaultTriggerMode?: boolean
@@ -769,7 +789,7 @@ export type AgentProfileSelectScalar = {
   updatedAt?: boolean
 }
 
-export type AgentProfileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"agentId" | "organizationId" | "ownerUserId" | "adapterType" | "externalId" | "defaultName" | "displayName" | "description" | "systemPrompt" | "avatarUrl" | "cliId" | "workingDir" | "capabilities" | "webhookUrl" | "webhookSecret" | "defaultTriggerMode" | "defaultSmartGuide" | "defaultAcceptUsers" | "archived" | "lastSeenAt" | "createdAt" | "updatedAt", ExtArgs["result"]["agentProfile"]>
+export type AgentProfileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"agentId" | "organizationId" | "ownerUserId" | "adapterType" | "externalId" | "defaultName" | "displayName" | "description" | "systemPrompt" | "avatarUrl" | "cliId" | "workingDir" | "capabilities" | "runtimeConfig" | "webhookUrl" | "webhookSecret" | "defaultTriggerMode" | "defaultSmartGuide" | "defaultAcceptUsers" | "archived" | "lastSeenAt" | "createdAt" | "updatedAt", ExtArgs["result"]["agentProfile"]>
 
 export type $AgentProfilePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "AgentProfile"
@@ -788,6 +808,7 @@ export type $AgentProfilePayload<ExtArgs extends runtime.Types.Extensions.Intern
     cliId: string | null
     workingDir: string | null
     capabilities: runtime.JsonValue | null
+    runtimeConfig: runtime.JsonValue | null
     webhookUrl: string | null
     webhookSecret: string | null
     defaultTriggerMode: string
@@ -1233,6 +1254,7 @@ export interface AgentProfileFieldRefs {
   readonly cliId: Prisma.FieldRef<"AgentProfile", 'String'>
   readonly workingDir: Prisma.FieldRef<"AgentProfile", 'String'>
   readonly capabilities: Prisma.FieldRef<"AgentProfile", 'Json'>
+  readonly runtimeConfig: Prisma.FieldRef<"AgentProfile", 'Json'>
   readonly webhookUrl: Prisma.FieldRef<"AgentProfile", 'String'>
   readonly webhookSecret: Prisma.FieldRef<"AgentProfile", 'String'>
   readonly defaultTriggerMode: Prisma.FieldRef<"AgentProfile", 'String'>

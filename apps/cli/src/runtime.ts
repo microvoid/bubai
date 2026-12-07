@@ -4,7 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { TurnLimiter } from '@bubx/agent/process';
 import { startBotmuxBridge, type BotmuxBridgeOptions } from '@bubx/bot-adapters/runtimes/botmux';
 import { startDirectBridge } from '@bubx/bot-adapters/runtimes/cli';
-import { loadCliConfig, type DirectCliAgentConfig, type PiAgentConfig } from './config';
+import {
+  loadCliConfig,
+  persistLocalAgentRuntime,
+  type DirectCliAgentConfig,
+  type PiAgentConfig,
+} from './config';
 import { configuredAgents, type RuntimeMode } from './direct-config';
 
 export async function startRuntime(
@@ -65,6 +70,8 @@ export async function startRuntime(
           workerCommand,
           turnWorkerCommand,
           postSocketPath: options.postSocketPath,
+          onPersistAgentRuntime: (externalId, nextRuntime) =>
+            persistLocalAgentRuntime(externalId, nextRuntime),
         },
         group,
         concurrency,

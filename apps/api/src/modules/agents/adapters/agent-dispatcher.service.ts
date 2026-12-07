@@ -1,4 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
+import {
+  buildAgentRuntimeSchema,
+  RUNTIME_CONFIG_CAPABILITY,
+  sanitizeReportedRuntimeConfig,
+  type AgentRuntimeConfig,
+} from '@bubx/bot-adapters/runtimes/cli/schema';
 import type {
   BotmuxHealthStatus,
   BotmuxPendingAsk,
@@ -73,6 +79,10 @@ export class AgentDispatcherService {
         input.capabilities !== undefined
           ? input.capabilities
           : (Array.isArray(existing?.capabilities) ? (existing.capabilities as string[]) : null);
+      const runtimeConfig =
+        input.runtimeConfig !== undefined
+          ? input.runtimeConfig
+          : (sanitizeReportedRuntimeConfig(existing?.runtimeConfig) ?? null);
       const webhookUrl =
         input.webhookUrl !== undefined
           ? input.webhookUrl?.trim() || null
@@ -81,6 +91,7 @@ export class AgentDispatcherService {
         input.webhookSecret !== undefined ? input.webhookSecret : (existing?.webhookSecret ?? null);
       const archived = existing?.archived ?? false;
       const capabilitiesJson = capabilities !== null ? JSON.stringify(capabilities) : null;
+      const runtimeConfigJson = runtimeConfig !== null ? JSON.stringify(runtimeConfig) : null;
 
       const updateWhereSql = ownerGuard
         ? Prisma.sql`WHERE agent_profiles.owner_user_id IS NULL OR agent_profiles.owner_user_id = ${ownerGuard.allowNullOrOwnerId}`
@@ -90,12 +101,12 @@ export class AgentDispatcherService {
         INSERT INTO agent_profiles (
           agent_id, organization_id, owner_user_id, adapter_type, external_id,
           default_name, display_name, description, system_prompt, avatar_url,
-          cli_id, working_dir, capabilities, webhook_url, webhook_secret,
+          cli_id, working_dir, capabilities, runtime_config, webhook_url, webhook_secret,
           archived, last_seen_at, updated_at
         ) VALUES (
           ${agentId}, ${organizationId}, ${ownerUserId}, ${adapterType}, ${externalId},
           ${defaultName}, ${displayName}, ${description}, ${systemPrompt}, ${avatarUrl},
-          ${cliId}, ${workingDir}, ${capabilitiesJson}::jsonb, ${webhookUrl}, ${webhookSecret},
+          ${cliId}, ${workingDir}, ${capabilitiesJson}::jsonb, ${runtimeConfigJson}::jsonb, ${webhookUrl}, ${webhookSecret},
           ${archived}, ${now}, ${now}
         )
         ON CONFLICT (agent_id) DO UPDATE SET
@@ -111,6 +122,7 @@ export class AgentDispatcherService {
           cli_id = EXCLUDED.cli_id,
           working_dir = EXCLUDED.working_dir,
           capabilities = EXCLUDED.capabilities,
+          runtime_config = EXCLUDED.runtime_config,
           webhook_url = EXCLUDED.webhook_url,
           webhook_secret = EXCLUDED.webhook_secret,
           last_seen_at = EXCLUDED.last_seen_at,
@@ -161,30 +173,9 @@ export class AgentDispatcherService {
   }
 
   async listAgents(organizationId?: string | null): Promise<ResolvedAgent[]> {
+    type ProfileRow = Awaited<ReturnType<ChatPrismaClient['agentProfile']['findMany']>>[number];
     const rows = organizationId
-      ? await this.prisma.$queryRaw<
-          Array<{
-            agentId: string;
-            organizationId: string | null;
-            ownerUserId: string | null;
-            adapterType: string;
-            externalId: string | null;
-            defaultName: string | null;
-            displayName: string | null;
-            description: string | null;
-            systemPrompt: string | null;
-            avatarUrl: string | null;
-            cliId: string | null;
-            workingDir: string | null;
-            capabilities: unknown;
-            webhookUrl: string | null;
-            webhookSecret: string | null;
-            archived: boolean;
-            lastSeenAt: Date | string | null;
-            createdAt: Date | string | null;
-            updatedAt: Date | string | null;
-          }>
-        >(Prisma.sql`
+      ? await this.prisma.$queryRaw<ProfileRow[]>(Prisma.sql`
           SELECT
             ap.agent_id AS "agentId",
             ap.organization_id AS "organizationId",
@@ -199,6 +190,7 @@ export class AgentDispatcherService {
             ap.cli_id AS "cliId",
             ap.working_dir AS "workingDir",
             ap.capabilities,
+            ap.runtime_config AS "runtimeConfig",
             ap.webhook_url AS "webhookUrl",
             ap.webhook_secret AS "webhookSecret",
             ap.archived,
@@ -210,9 +202,7 @@ export class AgentDispatcherService {
             ON m.user_id = ap.agent_id AND m.organization_id = ${organizationId}
           ORDER BY ap.created_at ASC
         `)
-      : await this.prisma.agentProfile.findMany({
-          orderBy: { createdAt: 'asc' },
-        });
+      : await this.prisma.agentProfile.findMany({ orderBy: { createdAt: 'asc' } });
 
     const now = Date.now();
     const resolved: ResolvedAgent[] = [];
@@ -259,6 +249,21 @@ export class AgentDispatcherService {
         heartbeat?.capabilities ??
         (rowCaps && rowCaps.length > 0 ? rowCaps : (activePresence?.capabilities ?? []));
 
+      const effectiveCliId = activePresence?.cliId ?? row.cliId ?? '';
+      const runtime: AgentRuntimeConfig =
+        gatewayPresence?.runtime ?? sanitizeReportedRuntimeConfig(row.runtimeConfig) ?? {};
+      const baseRuntimeSchema =
+        gatewayPresence?.runtimeSchema ?? buildAgentRuntimeSchema(effectiveCliId || 'agent');
+      const runtimeMutable = Boolean(
+        gatewayPresence?.online &&
+          capabilities.includes(RUNTIME_CONFIG_CAPABILITY) &&
+          baseRuntimeSchema.fields.length > 0,
+      );
+      const runtimeSchema = {
+        ...baseRuntimeSchema,
+        mutable: runtimeMutable,
+      };
+
       resolved.push({
         id: row.agentId,
         organizationId: row.organizationId ?? null,
@@ -267,12 +272,14 @@ export class AgentDispatcherService {
         defaultName,
         adapterType,
         externalId: row.externalId ?? row.agentId,
-        cliId: activePresence?.cliId ?? row.cliId ?? '',
+        cliId: effectiveCliId,
         workingDir: activePresence?.workingDir ?? row.workingDir ?? null,
         description: row.description ?? null,
         systemPrompt: row.systemPrompt ?? null,
         avatarUrl: row.avatarUrl ?? null,
         capabilities,
+        runtime,
+        runtimeSchema,
         webhookUrl: row.webhookUrl ?? null,
         webhookSecret: row.webhookSecret ?? null,
         archived: row.archived,

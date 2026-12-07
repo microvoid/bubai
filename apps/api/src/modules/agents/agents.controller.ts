@@ -13,9 +13,10 @@ import type { Response } from 'express';
 import { CurrentOrg } from '../../common/decorators/current-org.decorator.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { NoStore } from '../../common/decorators/no-store.decorator.js';
-import { UpdateAgentProfileDto } from './dto/agent.dto.js';
+import { UpdateAgentProfileDto, UpdateAgentRuntimeDto } from './dto/agent.dto.js';
 import { ProvisionAgentDto } from './dto/agent-provision.dto.js';
 import { AgentProvisionService } from './services/agent-provision.service.js';
+import { AgentRuntimeService } from './services/agent-runtime.service.js';
 import { AgentsService } from './services/agents.service.js';
 import { ReplyPolicyService } from './services/reply-policy.service.js';
 
@@ -25,6 +26,7 @@ import { ReplyPolicyService } from './services/reply-policy.service.js';
 export class AgentsController {
   constructor(
     private readonly agentsService: AgentsService,
+    private readonly agentRuntimeService: AgentRuntimeService,
     private readonly provisionService: AgentProvisionService,
     private readonly replyPolicyService: ReplyPolicyService,
   ) {}
@@ -123,7 +125,30 @@ export class AgentsController {
     @Query('userId') queryUserId?: string,
   ) {
     const userId = authedUserId || queryUserId?.trim() || 'u-owner';
-    return this.agentsService.getAgentDetail(agentId, userId, orgId);
+    return this.agentsService.getAgentDetail(agentId, userId, orgId, authedUserId);
+  }
+
+  @Patch(':agentId/runtime')
+  @ApiOperation({
+    operationId: 'agents_runtime_update',
+    summary: 'Remotely hot-switch model, reasoning effort, and service tier for a connected local agent',
+  })
+  @ApiOkResponse({ description: 'Updated agent detail after local ACK' })
+  updateAgentRuntime(
+    @Param('agentId') agentId: string,
+    @CurrentUser({ allowFallback: false }) authedUserId: string | null,
+    @CurrentOrg() orgId: string | null,
+    @Query('userId') queryUserId: string | undefined,
+    @Body() body: UpdateAgentRuntimeDto,
+  ) {
+    const viewerUserId = authedUserId || queryUserId?.trim() || 'u-owner';
+    return this.agentRuntimeService.updateAgentRuntime(
+      agentId,
+      authedUserId,
+      viewerUserId,
+      orgId,
+      body,
+    );
   }
 
   @Patch(':agentId')

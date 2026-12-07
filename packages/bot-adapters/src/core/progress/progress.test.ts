@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { finalizeProgressSnapshot, normalizeProgressSnapshot, progressSnapshotEquals } from './index.js';
+import {
+  extractThoughtHeadline,
+  finalizeProgressSnapshot,
+  normalizeProgressSnapshot,
+  progressSnapshotEquals,
+  summarizeShellCommand,
+} from './index.js';
 
 describe('AgentProgressSnapshot contract', () => {
   it('normalizes external payloads into the fixed server contract', () => {
@@ -26,5 +32,118 @@ describe('AgentProgressSnapshot contract', () => {
     assert.equal(settled?.activeLabel, undefined);
     assert.equal(settled?.steps[1]?.status, 'done');
     assert.equal(progressSnapshotEquals(normalized, settled), false);
+  });
+
+  it('normalizes narrative items, supports 0-tool pure-thinking snapshots, and caps narrative at 12 items', () => {
+    const pureThinking = normalizeProgressSnapshot({
+      toolCount: 0,
+      steps: [],
+      narrative: [
+        { id: 't1', kind: 'thought', text: '  分析进度卡片渲染逻辑  ', status: 'running' },
+        { id: 't2', kind: 'invalid_kind', text: '回退为 thought 类型', actor: '  Dev Bot  ', status: 'done' },
+        { id: 't3', kind: 'phase', text: '   ', status: 'running' }, // dropped
+      ],
+    });
+
+    assert.ok(pureThinking);
+    assert.equal(pureThinking.toolCount, 0);
+    assert.deepEqual(pureThinking.steps, []);
+    assert.deepEqual(pureThinking.narrative, [
+      { id: 't1', kind: 'thought', text: '分析进度卡片渲染逻辑', status: 'running' },
+      { id: 't2', kind: 'thought', text: '回退为 thought 类型', actor: 'Dev Bot', status: 'done' },
+    ]);
+
+    const settledDone = finalizeProgressSnapshot(pureThinking, 'completed');
+    assert.equal(settledDone?.narrative?.[0]?.status, 'done');
+    assert.equal(settledDone?.narrative?.[1]?.status, 'done');
+
+    const settledFail = finalizeProgressSnapshot(pureThinking, 'failed');
+    assert.equal(settledFail?.narrative?.[0]?.status, 'failed');
+    assert.equal(settledFail?.narrative?.[1]?.status, 'done');
+
+    // Windowing keeps the latest 12 narrative items
+    const many = normalizeProgressSnapshot({
+      toolCount: 0,
+      steps: [],
+      narrative: Array.from({ length: 15 }, (_, i) => ({
+        id: `n-${i + 1}`,
+        kind: 'thought',
+        text: `思考步骤 ${i + 1}`,
+        status: 'done',
+      })),
+    });
+    assert.equal(many?.narrative?.length, 12);
+    assert.equal(many?.narrative?.[0]?.id, 'n-4');
+    assert.equal(many?.narrative?.[11]?.id, 'n-15');
+  });
+
+  it('compares narrative entries in progressSnapshotEquals while ignoring updatedAt', () => {
+    const a = normalizeProgressSnapshot({
+      toolCount: 0,
+      steps: [],
+      narrative: [{ id: 'n1', kind: 'phase', actor: 'QA', text: '执行回归测试', status: 'running' }],
+      updatedAt: 1000,
+    });
+    const b = normalizeProgressSnapshot({
+      toolCount: 0,
+      steps: [],
+      narrative: [{ id: 'n1', kind: 'phase', actor: 'QA', text: '执行回归测试', status: 'running' }],
+      updatedAt: 2000,
+    });
+    const c = normalizeProgressSnapshot({
+      toolCount: 0,
+      steps: [],
+      narrative: [{ id: 'n1', kind: 'phase', actor: 'QA', text: '执行回归测试', status: 'done' }],
+      updatedAt: 2000,
+    });
+    assert.equal(progressSnapshotEquals(a, b), true);
+    assert.equal(progressSnapshotEquals(a, c), false);
+  });
+});
+
+describe('extractThoughtHeadline', () => {
+  it('prefers the latest markdown bold heading and strips inline formatting', () => {
+    const raw = `
+**检查 gateway.ts 结构**
+先查看 composeProgressSnapshot 的现有逻辑。
+
+**重构里程碑聚合与 [daemon.ts](file:///daemon.ts) 回退分支**
+准备修改代码。
+`;
+    assert.equal(extractThoughtHeadline(raw), '重构里程碑聚合与 daemon.ts 回退分支');
+  });
+
+  it('falls back to the first meaningful prose sentence and ignores code fences or JSON blobs', () => {
+    assert.equal(
+      extractThoughtHeadline('```ts\nconst x = 1;\n```\n正在定位测试失败原因。后续会补充单测。'),
+      '正在定位测试失败原因',
+    );
+    assert.equal(extractThoughtHeadline('{"ok": true, "count": 3}'), undefined);
+    assert.equal(extractThoughtHeadline('```ts\nconst unclosed = true;'), undefined);
+    assert.equal(extractThoughtHeadline('TypeError: cannot read properties of undefined'), undefined);
+    assert.equal(extractThoughtHeadline('---'), undefined);
+  });
+});
+
+describe('summarizeShellCommand', () => {
+  it('maps high-frequency shell commands to concise human-readable actions', () => {
+    assert.equal(
+      summarizeShellCommand(
+        'bash -lc \'cd /repo && bub agent delegate --agent "UI Bot" --title "打磨登录页样式" --prompt "..."\'',
+      ),
+      '委派 UI Bot：打磨登录页样式',
+    );
+    assert.equal(summarizeShellCommand('bub agent delegate --list --json'), '列出本地 Agent');
+    assert.equal(summarizeShellCommand('pnpm --filter @bubx/cli typecheck'), '类型检查 (@bubx/cli)');
+    assert.equal(summarizeShellCommand('pnpm --filter @bubx/bot-adapters build'), '构建项目 (@bubx/bot-adapters)');
+    assert.equal(summarizeShellCommand('bun test packages/bot-adapters/src/core/progress/'), '运行测试');
+    assert.equal(summarizeShellCommand('git status --short'), '查看 Git 状态');
+    assert.equal(summarizeShellCommand('git diff HEAD'), '查看代码变更');
+    assert.equal(summarizeShellCommand('rg -n "reportSubProgress" apps/cli/src'), '搜索代码');
+    assert.equal(summarizeShellCommand('ls -la apps/cli'), '查看目录');
+    assert.equal(summarizeShellCommand('sed -n "1,40p" apps/cli/src/daemon.ts'), '读取 daemon.ts');
+    assert.equal(summarizeShellCommand('curl -s https://api.example.com/health'), '请求 api.example.com');
+    assert.equal(summarizeShellCommand('pnpm install'), '安装依赖');
+    assert.equal(summarizeShellCommand('custom-proprietary-binary --foo bar'), undefined);
   });
 });

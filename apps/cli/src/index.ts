@@ -162,7 +162,7 @@ Usage:
                 [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--json]
   bub agent remove <externalId|name> [--json]
   bub agent delegate --list [--json]
-  bub agent delegate --agent <name|id> --prompt <task|-> [--session <key>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--channel <id>] [--thread <id>] [--silent] [--timeout-ms <ms>] [--json]
+  bub agent delegate --agent <name|id> --prompt <task|-> [--title <summary>] [--session <key>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--channel <id>] [--thread <id>] [--silent] [--timeout-ms <ms>] [--json]
   bub reload [--json]
   bub restart [--force] [--timeout-ms <ms>] [--json]
   bub stop [--drain] [--timeout-ms <ms>] [--json]
@@ -636,9 +636,10 @@ async function main() {
     }
     if (!agent || !prompt?.trim()) {
       throw new Error(
-        'Usage: bub agent delegate --agent <name|id> --prompt <task> [--session <key>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--timeout-ms <ms>] [--json]',
+        'Usage: bub agent delegate --agent <name|id> --prompt <task> [--title <summary>] [--session <key>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--timeout-ms <ms>] [--json]',
       );
     }
+    const title = getStringFlag(flags, 'title');
     const session = getStringFlag(flags, 'session');
     const reasoningEffort = getStringFlag(flags, 'reasoning-effort') || getStringFlag(flags, 'effort');
     const model = getStringFlag(flags, 'model');
@@ -657,6 +658,7 @@ async function main() {
         action: 'run',
         agent,
         prompt: prompt.trim(),
+        ...(title ? { title } : {}),
         ...(session ? { session } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
         ...(model ? { model } : {}),

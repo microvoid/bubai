@@ -1,5 +1,12 @@
 import type { Readable, Writable } from 'node:stream';
-import { normalizeProgressSnapshot, type AgentProgressStep } from '../../../core/progress/index.js';
+import {
+  extractThoughtHeadline,
+  normalizeProgressSnapshot,
+  summarizeShellCommand,
+  truncateLabel,
+  type AgentProgressNarrativeItem,
+  type AgentProgressStep,
+} from '../../../core/progress/index.js';
 import { createDiagnosticReporter } from '../diagnostics.js';
 import { createJsonRpcStdio, type JsonRpcClient } from '../jsonrpc.js';
 import type { CliAdapter, CliAgent, CliDiagnosticEvent, CliInteractionBridge, CliProgress } from '../types.js';
@@ -77,6 +84,9 @@ export function createCodexAppSession(
   // Per-turn mutable state, swapped cleanly on each `runTurn`.
   let activeTurn: {
     steps: Map<string, AgentProgressStep>;
+    narrative: Map<string, AgentProgressNarrativeItem>;
+    reasoningBuffers: Map<string, string>;
+    reasoningHeadlines: Map<string, string>;
     itemText: Map<string, string>;
     finalText: string;
     turnError?: string;
@@ -89,6 +99,23 @@ export function createCodexAppSession(
     resolve: () => void;
     reject: (err: Error) => void;
   } | null = null;
+
+  const emitTurnProgress = (turn: NonNullable<typeof activeTurn>) => {
+    const snapshot = normalizeProgressSnapshot({
+      steps: [...turn.steps.values()],
+      toolCount: turn.steps.size,
+      narrative: [...turn.narrative.values()],
+    });
+    if (snapshot) void Promise.resolve(turn.progress(snapshot)).catch(() => {});
+  };
+
+  const settleRunningThoughts = (turn: NonNullable<typeof activeTurn>, exceptId?: string) => {
+    for (const [id, item] of turn.narrative) {
+      if (item.kind === 'thought' && item.status === 'running' && id !== exceptId) {
+        turn.narrative.set(id, { ...item, status: 'done' });
+      }
+    }
+  };
 
   const sandbox = agent.permissionMode === 'full-access' ? 'danger-full-access' : agent.permissionMode;
   const approveDecision = agent.permissionMode === 'read-only' ? 'decline' : 'acceptForSession';
@@ -269,9 +296,39 @@ export function createCodexAppSession(
       if (activeThreadId && typeof params.threadId === 'string' && params.threadId !== activeThreadId) {
         return;
       }
-      if (method === 'item/started' || method === 'item/completed') {
+      if (method === 'item/started' || method === 'item/updated' || method === 'item/completed') {
         const item = params.item;
         if (!item || typeof item !== 'object') return;
+        if (item.type === 'reasoning') {
+          const id = String(item.id || 'reasoning');
+          const rawReasoning = Array.isArray(item.summary)
+            ? item.summary.filter((s: unknown): s is string => typeof s === 'string').join('\n')
+            : typeof item.summary === 'string'
+              ? item.summary
+              : typeof item.text === 'string'
+                ? item.text
+                : '';
+          if (rawReasoning) {
+            turn.reasoningBuffers.set(id, rawReasoning);
+          }
+          const combined = turn.reasoningBuffers.get(id) ?? rawReasoning;
+          const headline = extractThoughtHeadline(combined);
+          const narId = `thought:${id}`;
+          const status = method === 'item/completed' ? 'done' : 'running';
+          const prev = turn.narrative.get(narId);
+          if (headline) {
+            turn.reasoningHeadlines.set(id, headline);
+            if (!prev) settleRunningThoughts(turn, narId);
+            if (prev?.text !== headline || prev?.status !== status) {
+              turn.narrative.set(narId, { id: narId, kind: 'thought', text: headline, status });
+              emitTurnProgress(turn);
+            }
+          } else if (method === 'item/completed' && prev && prev.status === 'running') {
+            turn.narrative.set(narId, { ...prev, status: 'done' });
+            emitTurnProgress(turn);
+          }
+          return;
+        }
         if (item.type === 'agentMessage') {
           const id = String(item.id || 'msg');
           if (method === 'item/completed') {
@@ -280,23 +337,97 @@ export function createCodexAppSession(
             } else if (typeof item.text === 'string' && !turn.itemText.has(id)) {
               turn.itemText.set(id, item.text);
             }
+            if (item.phase && item.phase !== 'final_answer' && typeof item.text === 'string') {
+              const headline = extractThoughtHeadline(item.text);
+              if (headline) {
+                const narId = `commentary:${id}`;
+                settleRunningThoughts(turn, narId);
+                turn.narrative.set(narId, { id: narId, kind: 'thought', text: headline, status: 'done' });
+                emitTurnProgress(turn);
+              }
+            }
           }
           return;
         }
         if (item.type === 'commandExecution' || item.type === 'fileChange' || item.type === 'mcpToolCall') {
           const id = String(item.id || item.type);
           const kind = item.type === 'commandExecution' ? 'shell' : item.type === 'fileChange' ? 'edit' : 'tool';
-          const label = String(item.command || item.tool || item.type);
+          let label: string;
+          let detail: string | undefined;
+          if (item.type === 'commandExecution') {
+            const rawCmd =
+              typeof item.command === 'string'
+                ? item.command
+                : Array.isArray(item.command)
+                  ? item.command.join(' ')
+                  : String(item.command || '');
+            label = summarizeShellCommand(rawCmd) || truncateLabel(rawCmd || item.type, 64);
+            detail = rawCmd.trim() ? rawCmd : undefined;
+          } else {
+            label = String(item.command || item.tool || item.type);
+          }
           const status =
             item.status === 'failed' || (typeof item.exitCode === 'number' && item.exitCode !== 0)
               ? 'failed'
               : method === 'item/completed'
                 ? 'done'
                 : 'running';
-          turn.steps.set(id, { id, kind, label, status });
-          const snapshot = normalizeProgressSnapshot({ steps: [...turn.steps.values()], toolCount: turn.steps.size });
-          if (snapshot) void Promise.resolve(turn.progress(snapshot)).catch(() => {});
+          if (status === 'running' || !turn.steps.has(id)) {
+            settleRunningThoughts(turn);
+          }
+          turn.steps.set(id, detail ? { id, kind, label, status, detail } : { id, kind, label, status });
+          emitTurnProgress(turn);
         }
+        return;
+      }
+      if (method === 'item/reasoning/summaryTextDelta') {
+        const id = String(params.itemId || params.id || 'reasoning');
+        const delta =
+          typeof params.delta === 'string'
+            ? params.delta
+            : typeof params.text === 'string'
+              ? params.text
+              : '';
+        if (!delta) return;
+        const nextBuf = (turn.reasoningBuffers.get(id) ?? '') + delta;
+        turn.reasoningBuffers.set(id, nextBuf);
+        const headline = extractThoughtHeadline(nextBuf);
+        if (headline && headline !== turn.reasoningHeadlines.get(id)) {
+          turn.reasoningHeadlines.set(id, headline);
+          const narId = `thought:${id}`;
+          if (!turn.narrative.has(narId)) settleRunningThoughts(turn, narId);
+          turn.narrative.set(narId, { id: narId, kind: 'thought', text: headline, status: 'running' });
+          emitTurnProgress(turn);
+        }
+        return;
+      }
+      if (method === 'turn/plan/updated') {
+        const rawPlan = Array.isArray(params.plan) ? params.plan : [];
+        let changed = false;
+        for (let i = 0; i < rawPlan.length; i += 1) {
+          const entry = rawPlan[i];
+          if (!entry || typeof entry !== 'object') continue;
+          const rawStatus = String(entry.status || '').toLowerCase();
+          const status =
+            rawStatus === 'in_progress' || rawStatus === 'running'
+              ? 'running'
+              : rawStatus === 'completed' || rawStatus === 'done'
+                ? 'done'
+                : rawStatus === 'failed'
+                  ? 'failed'
+                  : undefined;
+          if (!status) continue;
+          const rawText = String(entry.step || entry.title || entry.text || '').trim();
+          if (!rawText) continue;
+          const text = truncateLabel(rawText, 96);
+          const narId = `plan:${i}`;
+          const prev = turn.narrative.get(narId);
+          if (prev?.text !== text || prev?.status !== status) {
+            turn.narrative.set(narId, { id: narId, kind: 'phase', text, status });
+            changed = true;
+          }
+        }
+        if (changed) emitTurnProgress(turn);
         return;
       }
       if (method === 'item/agentMessage/delta') {
@@ -376,9 +507,23 @@ export function createCodexAppSession(
       void turnDone.catch(() => {});
 
       const steps = new Map<string, AgentProgressStep>();
-      const diag = createDiagnosticReporter(steps, progress, onDiagnostic);
+      const narrative = new Map<string, AgentProgressNarrativeItem>();
+      const diag = createDiagnosticReporter(
+        steps,
+        (snapshot) => {
+          const merged =
+            narrative.size > 0
+              ? normalizeProgressSnapshot({ ...snapshot, narrative: [...narrative.values()] }) ?? snapshot
+              : snapshot;
+          return progress(merged);
+        },
+        onDiagnostic,
+      );
       activeTurn = {
         steps,
+        narrative,
+        reasoningBuffers: new Map<string, string>(),
+        reasoningHeadlines: new Map<string, string>(),
         itemText: new Map<string, string>(),
         finalText: '',
         signal,

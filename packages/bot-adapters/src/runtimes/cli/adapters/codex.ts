@@ -1,3 +1,8 @@
+import {
+  extractThoughtHeadline,
+  summarizeShellCommand,
+  truncateLabel,
+} from '../../../core/progress/index.js';
 import { physicalPath } from '../../../core/process/index.js';
 import path from 'node:path';
 import type { CliAdapter } from '../types.js';
@@ -42,14 +47,41 @@ export const codex: CliAdapter = {
     // recoverable error item. Surface the native diagnostic to the caller.
     if (runtime?.serviceTier && item.type === 'error' && /^Configured service tier .*will be omitted from requests/i.test(item.message))
       return { error: item.message };
-    if (item.type === 'reasoning') return {};
+    if (item.type === 'reasoning') {
+      const rawText = Array.isArray(item.summary)
+        ? item.summary.filter((s: unknown): s is string => typeof s === 'string').join('\n')
+        : typeof item.text === 'string'
+          ? item.text
+          : typeof item.summary === 'string'
+            ? item.summary
+            : '';
+      const headline = extractThoughtHeadline(rawText);
+      if (!headline) return {};
+      return {
+        narrative: [
+          {
+            id: `thought:${item.id || 'reasoning'}`,
+            kind: 'thought',
+            text: headline,
+            status: record.type === 'item.completed' ? 'done' : 'running',
+          },
+        ],
+      };
+    }
     const kind = item.type === 'command_execution' ? 'shell' : item.type === 'file_change' ? 'edit' : 'tool';
+    const rawCmd = typeof item.command === 'string' ? item.command : '';
+    const label =
+      item.type === 'command_execution' && rawCmd
+        ? summarizeShellCommand(rawCmd) || truncateLabel(rawCmd, 64)
+        : item.command || item.tool || item.type;
+    const detail = item.type === 'command_execution' && rawCmd.trim() ? rawCmd : undefined;
     return {
       steps: [
         {
           id: item.id,
           kind,
-          label: item.command || item.tool || item.type,
+          label,
+          ...(detail ? { detail } : {}),
           status:
             item.status === 'failed' || (typeof item.exit_code === 'number' && item.exit_code !== 0)
               ? 'failed'

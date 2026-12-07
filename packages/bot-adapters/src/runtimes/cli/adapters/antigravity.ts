@@ -67,7 +67,17 @@ export const antigravity: CliAdapter = {
           : state === 'DONE' || state === 'COMPLETED'
             ? 'done'
             : 'running';
-      const label = update.tool_name || update.title || stepType;
+      const label =
+        (typeof update.title === 'string' && update.title.trim()) ||
+        (typeof update.summary === 'string' && update.summary.trim()) ||
+        (typeof update.description === 'string' && update.description.trim()) ||
+        (typeof update.tool_name === 'string' && update.tool_name.trim()) ||
+        stepType;
+      const toolName =
+        typeof update.tool_name === 'string' && update.tool_name.trim()
+          ? update.tool_name.trim()
+          : undefined;
+      const detail = toolName && toolName !== label ? toolName : undefined;
       return {
         session,
         steps: [
@@ -75,6 +85,7 @@ export const antigravity: CliAdapter = {
             id: String(update.step_index ?? label),
             kind: stepKindFor(stepType, update.tool_name),
             label,
+            ...(detail ? { detail } : {}),
             status,
           },
         ],

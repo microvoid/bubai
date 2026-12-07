@@ -1,4 +1,12 @@
-import type { AgentProgressStepKind } from '../../../core/progress/index.js';
+import {
+  basenameOf,
+  extractThoughtHeadline,
+  summarizeShellCommand,
+  truncateLabel,
+  type AgentProgressNarrativeItem,
+  type AgentProgressStep,
+  type AgentProgressStepKind,
+} from '../../../core/progress/index.js';
 import type { CliAdapter } from '../types.js';
 const toolKinds: Record<string, AgentProgressStepKind> = {
   Read: 'read',
@@ -39,13 +47,88 @@ export function parseMessageStream(record: Record<string, any>, cli: string): Re
   }
   const blocks = record.message?.content;
   if (!Array.isArray(blocks)) return { session: record.session_id };
+  const hasToolUse = blocks.some((b) => b && typeof b === 'object' && b.type === 'tool_use');
+  const msgKey = String(record.message?.id || record.uuid || 'msg');
+  const steps: Partial<AgentProgressStep>[] = [];
+  const narrative: Partial<AgentProgressNarrativeItem>[] = [];
+
+  for (let i = 0; i < blocks.length; i += 1) {
+    const block = blocks[i];
+    if (!block || typeof block !== 'object') continue;
+    if (block.type === 'thinking') {
+      const rawThinking =
+        typeof block.thinking === 'string'
+          ? block.thinking
+          : typeof block.text === 'string'
+            ? block.text
+            : '';
+      const headline = extractThoughtHeadline(rawThinking);
+      if (headline) {
+        narrative.push({
+          id: `thinking:${msgKey}:${i}`,
+          kind: 'thought',
+          text: headline,
+          status: 'done',
+        });
+      }
+      continue;
+    }
+    if (block.type === 'text' && hasToolUse) {
+      const headline = extractThoughtHeadline(typeof block.text === 'string' ? block.text : '');
+      if (headline) {
+        narrative.push({
+          id: `commentary:${msgKey}:${i}`,
+          kind: 'thought',
+          text: headline,
+          status: 'done',
+        });
+      }
+      continue;
+    }
+    if (block.type === 'tool_result') {
+      steps.push({ id: block.tool_use_id, status: block.is_error ? 'failed' : 'done' });
+      continue;
+    }
+    if (block.type === 'tool_use') {
+      const input = block.input && typeof block.input === 'object' ? (block.input as Record<string, unknown>) : {};
+      const description =
+        typeof input.description === 'string' && input.description.trim()
+          ? truncateLabel(input.description, 64)
+          : undefined;
+      const filePath =
+        typeof input.file_path === 'string' && input.file_path.trim()
+          ? input.file_path.trim()
+          : typeof input.path === 'string' && input.path.trim()
+            ? input.path.trim()
+            : undefined;
+      const pattern =
+        typeof input.pattern === 'string' && input.pattern.trim()
+          ? input.pattern.trim()
+          : undefined;
+      const command =
+        typeof input.command === 'string' && input.command.trim()
+          ? input.command.trim()
+          : undefined;
+      const label =
+        description ||
+        (filePath ? basenameOf(filePath) : undefined) ||
+        (pattern ? truncateLabel(pattern, 64) : undefined) ||
+        (command ? summarizeShellCommand(command) || truncateLabel(command, 64) : undefined) ||
+        block.name;
+      const detail = command || filePath || pattern;
+      steps.push({
+        id: block.id,
+        label,
+        kind: toolKinds[block.name] || 'tool',
+        status: 'running',
+        ...(detail ? { detail } : {}),
+      });
+    }
+  }
+
   return {
     session: record.session_id,
-    steps: blocks.map((block) => {
-      if (block.type === 'tool_result')
-        return { id: block.tool_use_id, status: block.is_error ? 'failed' : 'done' };
-      if (block.type !== 'tool_use') return {};
-      return { id: block.id, label: block.name, kind: toolKinds[block.name] || 'tool', status: 'running' };
-    }),
+    ...(steps.length > 0 ? { steps } : {}),
+    ...(narrative.length > 0 ? { narrative } : {}),
   };
 }

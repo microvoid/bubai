@@ -1,5 +1,11 @@
 import type { Readable, Writable } from 'node:stream';
-import { normalizeProgressSnapshot, type AgentProgressStep } from '../../../core/progress/index.js';
+import {
+  extractThoughtHeadline,
+  normalizeProgressSnapshot,
+  truncateLabel,
+  type AgentProgressNarrativeItem,
+  type AgentProgressStep,
+} from '../../../core/progress/index.js';
 import { createDiagnosticReporter } from '../diagnostics.js';
 import { createJsonRpcStdio } from '../jsonrpc.js';
 import type { CliAdapter, CliAgent, CliDiagnosticEvent, CliInteractionBridge, CliProgress } from '../types.js';
@@ -37,12 +43,34 @@ export function createMinimaxSession(
     messageId?: string;
     nextMessage: boolean;
     steps: Map<string, AgentProgressStep>;
+    narrative: Map<string, AgentProgressNarrativeItem>;
+    thoughtBuffer: string;
+    thoughtSeq: number;
+    thoughtHeadline?: string;
+    nextThought: boolean;
     signal: AbortSignal;
     progress: CliProgress;
     interaction?: CliInteractionBridge;
     onActivity?: () => void;
     diag: ReturnType<typeof createDiagnosticReporter>;
   } | null = null;
+
+  const emitTurnProgress = (turn: NonNullable<typeof activeTurn>) => {
+    const snapshot = normalizeProgressSnapshot({
+      steps: [...turn.steps.values()],
+      toolCount: turn.steps.size,
+      narrative: [...turn.narrative.values()],
+    });
+    if (snapshot) void Promise.resolve(turn.progress(snapshot)).catch(() => {});
+  };
+
+  const settleRunningThoughts = (turn: NonNullable<typeof activeTurn>, exceptId?: string) => {
+    for (const [id, item] of turn.narrative) {
+      if (item.kind === 'thought' && item.status === 'running' && id !== exceptId) {
+        turn.narrative.set(id, { ...item, status: 'done' });
+      }
+    }
+  };
 
   const rpc = createJsonRpcStdio(stdin, stdout, lifecycle.signal, {
     onClose: () => {
@@ -177,16 +205,78 @@ export function createMinimaxSession(
       if (params.sessionId && turn.sessionId && params.sessionId !== turn.sessionId) return;
       const update = params.update;
       if (!update || typeof update !== 'object') return;
+      if (update.sessionUpdate === 'agent_thought_chunk') {
+        const text =
+          typeof update.content?.text === 'string'
+            ? update.content.text
+            : typeof update.text === 'string'
+              ? update.text
+              : '';
+        if (!text) return;
+        if (turn.nextThought) {
+          turn.thoughtSeq += 1;
+          turn.thoughtBuffer = '';
+          turn.thoughtHeadline = undefined;
+          turn.nextThought = false;
+        }
+        turn.thoughtBuffer += text;
+        const headline = extractThoughtHeadline(turn.thoughtBuffer);
+        if (headline && headline !== turn.thoughtHeadline) {
+          turn.thoughtHeadline = headline;
+          const narId = `thought:${turn.thoughtSeq}`;
+          if (!turn.narrative.has(narId)) settleRunningThoughts(turn, narId);
+          turn.narrative.set(narId, { id: narId, kind: 'thought', text: headline, status: 'running' });
+          emitTurnProgress(turn);
+        }
+        return;
+      }
+      if (update.sessionUpdate === 'plan') {
+        const rawEntries = Array.isArray(update.entries)
+          ? update.entries
+          : Array.isArray(update.plan)
+            ? update.plan
+            : [];
+        let changed = false;
+        for (let i = 0; i < rawEntries.length; i += 1) {
+          const entry = rawEntries[i];
+          if (!entry || typeof entry !== 'object') continue;
+          const rawStatus = String(entry.status || '').toLowerCase();
+          const status =
+            rawStatus === 'in_progress' || rawStatus === 'running'
+              ? 'running'
+              : rawStatus === 'completed' || rawStatus === 'done'
+                ? 'done'
+                : rawStatus === 'failed'
+                  ? 'failed'
+                  : undefined;
+          if (!status) continue;
+          const rawText = String(entry.content || entry.step || entry.title || entry.text || '').trim();
+          if (!rawText) continue;
+          const text = truncateLabel(rawText, 96);
+          const narId = `plan:${i}`;
+          const prev = turn.narrative.get(narId);
+          if (prev?.text !== text || prev?.status !== status) {
+            turn.narrative.set(narId, { id: narId, kind: 'phase', text, status });
+            changed = true;
+          }
+        }
+        if (changed) emitTurnProgress(turn);
+        return;
+      }
       if (update.sessionUpdate === 'agent_message_chunk' && typeof update.content?.text === 'string') {
         const id = typeof update.messageId === 'string' ? update.messageId : undefined;
         if ((id && id !== turn.messageId) || (!id && turn.nextMessage)) turn.content = '';
         turn.messageId = id;
         turn.nextMessage = false;
+        turn.nextThought = true;
+        settleRunningThoughts(turn);
         turn.content += update.content.text;
         return;
       }
       if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
         turn.nextMessage = true;
+        turn.nextThought = true;
+        settleRunningThoughts(turn);
         const id = String(update.toolCallId || update.id || update.title || 'tool');
         const status =
           update.status === 'failed' || update.status === 'error'
@@ -202,8 +292,7 @@ export function createMinimaxSession(
           id,
           status,
         });
-        const snapshot = normalizeProgressSnapshot({ steps: [...turn.steps.values()], toolCount: turn.steps.size });
-        if (snapshot) void Promise.resolve(turn.progress(snapshot)).catch(() => {});
+        emitTurnProgress(turn);
       }
     },
   });
@@ -229,13 +318,28 @@ export function createMinimaxSession(
       signal.throwIfAborted();
 
       const steps = new Map<string, AgentProgressStep>();
-      const diag = createDiagnosticReporter(steps, progress, onDiagnostic);
+      const narrative = new Map<string, AgentProgressNarrativeItem>();
+      const diag = createDiagnosticReporter(
+        steps,
+        (snapshot) => {
+          const merged =
+            narrative.size > 0
+              ? normalizeProgressSnapshot({ ...snapshot, narrative: [...narrative.values()] }) ?? snapshot
+              : snapshot;
+          return progress(merged);
+        },
+        onDiagnostic,
+      );
       activeTurn = {
         sessionId: session,
         prompting: false,
         content: '',
         nextMessage: false,
         steps,
+        narrative,
+        thoughtBuffer: '',
+        thoughtSeq: 1,
+        nextThought: false,
         signal,
         progress,
         interaction,

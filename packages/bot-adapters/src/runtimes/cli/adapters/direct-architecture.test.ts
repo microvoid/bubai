@@ -295,4 +295,137 @@ rl.on('line', (line) => {
       }
     }),
   );
+
+  test(
+    'semantic progress: codex-app extracts reasoning, commentary, and plan updates into narrative',
+    withTempDir(async (dir) => {
+      const codexBin = writeFakeBin(
+        dir,
+        'codex',
+        `
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { ok: true } });
+  if (msg.method === 'thread/start') return send({ id: msg.id, result: { thread: { id: 'thr-sem' } } });
+  if (msg.method === 'turn/start') {
+    send({ id: msg.id, result: { turnId: 't-1' } });
+    send({
+      method: 'item/reasoning/summaryTextDelta',
+      params: { itemId: 'r-1', delta: '**分析登录状态同步问题**\\n检查本地 token 缓存。' },
+    });
+    send({
+      method: 'turn/plan/updated',
+      params: {
+        plan: [
+          { step: '排查网关连接状态', status: 'in_progress' },
+          { step: '补充回归单测', status: 'pending' },
+        ],
+      },
+    });
+    send({
+      method: 'item/completed',
+      params: {
+        item: {
+          id: 'c-1',
+          type: 'agentMessage',
+          phase: 'commentary',
+          text: '已定位到状态同步延迟的原因，准备修复。',
+        },
+      },
+    });
+    send({
+      method: 'item/completed',
+      params: { item: { id: 'm-1', type: 'agentMessage', phase: 'final_answer', text: 'semantic ok' } },
+    });
+    send({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
+  }
+});
+`,
+      );
+
+      const snapshots: AgentProgressSnapshot[] = [];
+      const res = await executeCli(
+        { cliId: 'codex-app', executable: codexBin, workingDir: dir, permissionMode: 'full-access' },
+        'check auth',
+        undefined,
+        AbortSignal.timeout(5000),
+        (s) => { snapshots.push(s); },
+      );
+
+      expect(res).toEqual({ sessionId: 'thr-sem', content: 'semantic ok' });
+      const lastNarrative = snapshots.at(-1)?.narrative ?? [];
+      expect(lastNarrative.some((n) => n.kind === 'thought' && n.text === '分析登录状态同步问题')).toBe(true);
+      expect(lastNarrative.some((n) => n.kind === 'phase' && n.text === '排查网关连接状态' && n.status === 'running')).toBe(true);
+      expect(lastNarrative.some((n) => n.kind === 'thought' && n.text.includes('已定位到状态同步延迟的原因'))).toBe(true);
+    }),
+  );
+
+  test(
+    'semantic progress: minimax ACP extracts agent_thought_chunk and plan updates into narrative',
+    withTempDir(async (dir) => {
+      const mcodeBin = writeFakeBin(
+        dir,
+        'mcode',
+        `
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { protocolVersion: 1 } });
+  if (msg.method === 'session/new') return send({ id: msg.id, result: { sessionId: 'mm-sem', configOptions: [] } });
+  if (msg.method === 'session/prompt') {
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'mm-sem',
+        update: {
+          sessionUpdate: 'agent_thought_chunk',
+          content: { type: 'text', text: '**梳理 ACP 协议事件流**\\n先解析思考块。' },
+        },
+      },
+    });
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'mm-sem',
+        update: {
+          sessionUpdate: 'plan',
+          entries: [
+            { content: '核对事件映射规则', status: 'completed' },
+            { content: '输出最终结论', status: 'in_progress' },
+          ],
+        },
+      },
+    });
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'mm-sem',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'minimax semantic ok' } },
+      },
+    });
+    send({ id: msg.id, result: { stopReason: 'end_turn' } });
+  }
+});
+`,
+      );
+
+      const snapshots: AgentProgressSnapshot[] = [];
+      const res = await executeCli(
+        { cliId: 'minimax', executable: mcodeBin, workingDir: dir, permissionMode: 'full-access' },
+        'check minimax semantic',
+        undefined,
+        AbortSignal.timeout(5000),
+        (s) => { snapshots.push(s); },
+      );
+
+      expect(res).toEqual({ sessionId: 'mm-sem', content: 'minimax semantic ok' });
+      const lastNarrative = snapshots.at(-1)?.narrative ?? [];
+      expect(lastNarrative.some((n) => n.kind === 'thought' && n.text === '梳理 ACP 协议事件流')).toBe(true);
+      expect(lastNarrative.some((n) => n.kind === 'phase' && n.text === '核对事件映射规则' && n.status === 'done')).toBe(true);
+      expect(lastNarrative.some((n) => n.kind === 'phase' && n.text === '输出最终结论' && n.status === 'running')).toBe(true);
+    }),
+  );
 });

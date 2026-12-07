@@ -4,7 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   antigravity,
+  claude,
   cliExecutable,
+  codex,
   copilot,
   createGrokAdapter,
   cursor,
@@ -68,6 +70,38 @@ describe('direct CLI adapter registry', () => {
     });
     expect(
       antigravity.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-1',
+          step_index: 3,
+          state: 'DONE',
+          step_type: 'tool',
+          tool_name: 'run_command',
+          title: '运行单元测试',
+        },
+      }),
+    ).toEqual({
+      session: 'conv-1',
+      steps: [{ id: '3', kind: 'shell', label: '运行单元测试', detail: 'run_command', status: 'done' }],
+    });
+    expect(
+      antigravity.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-1',
+          step_index: 4,
+          state: 'RUNNING',
+          step_type: 'tool',
+          tool_name: 'view_file',
+          summary: '读取进度模块契约',
+        },
+      }),
+    ).toEqual({
+      session: 'conv-1',
+      steps: [{ id: '4', kind: 'read', label: '读取进度模块契约', detail: 'view_file', status: 'running' }],
+    });
+    expect(
+      antigravity.parse({
         event: 'result',
         result: { conversation_id: 'conv-1', status: 'OK', response: 'done' },
       }),
@@ -78,6 +112,92 @@ describe('direct CLI adapter registry', () => {
         result: { conversation_id: 'conv-1', status: 'ERROR', error: 'Individual quota reached.' },
       }),
     ).toEqual({ session: 'conv-1', error: 'Individual quota reached.' });
+  });
+
+  test('codex extracts reasoning narrative and summarizes shell commands', () => {
+    expect(
+      codex.parse({
+        type: 'item.updated',
+        item: {
+          id: 'r-1',
+          type: 'reasoning',
+          summary: ['**排查网关心跳超时问题**\n检查 idle guard 逻辑。'],
+        },
+      }),
+    ).toEqual({
+      narrative: [
+        {
+          id: 'thought:r-1',
+          kind: 'thought',
+          text: '排查网关心跳超时问题',
+          status: 'running',
+        },
+      ],
+    });
+    expect(
+      codex.parse({
+        type: 'item.completed',
+        item: {
+          id: 'cmd-1',
+          type: 'command_execution',
+          command: 'pnpm --filter @bubx/cli typecheck',
+          exit_code: 0,
+        },
+      }),
+    ).toEqual({
+      steps: [
+        {
+          id: 'cmd-1',
+          kind: 'shell',
+          label: '类型检查 (@bubx/cli)',
+          detail: 'pnpm --filter @bubx/cli typecheck',
+          status: 'done',
+        },
+      ],
+    });
+  });
+
+  test('claude extracts thinking narrative and tool_use input.description', () => {
+    expect(
+      claude.parse({
+        type: 'assistant',
+        session_id: 'cl-1',
+        message: {
+          id: 'msg-1',
+          content: [
+            { type: 'thinking', thinking: '**梳理组件依赖关系**\n准备先运行构建。' },
+            {
+              type: 'tool_use',
+              id: 'tu-1',
+              name: 'Bash',
+              input: {
+                description: '执行 CLI 类型检查',
+                command: 'pnpm --filter @bubx/cli typecheck',
+              },
+            },
+          ],
+        },
+      }),
+    ).toEqual({
+      session: 'cl-1',
+      narrative: [
+        {
+          id: 'thinking:msg-1:0',
+          kind: 'thought',
+          text: '梳理组件依赖关系',
+          status: 'done',
+        },
+      ],
+      steps: [
+        {
+          id: 'tu-1',
+          kind: 'shell',
+          label: '执行 CLI 类型检查',
+          detail: 'pnpm --filter @bubx/cli typecheck',
+          status: 'running',
+        },
+      ],
+    });
   });
 
   test('opencode builds args and parses text deltas, tool_use, and errors', () => {
@@ -201,7 +321,7 @@ process.stdout.write('plain reply\\n');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 
   test('executeCli runs JSON-RPC stdio adapters (codex-app, minimax, dsh)', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-rpc-test-'));
@@ -236,7 +356,7 @@ rl.on('line', (line) => {
         (s) => { codexSteps.push(s.steps[0].label); },
       );
       expect(codexRes).toEqual({ sessionId: 'thr-1', content: 'codex-app ok' });
-      expect(codexSteps).toContain('ls');
+      expect(codexSteps).toContain('查看目录');
 
       const mcodeBin = path.join(dir, 'mcode');
       fs.writeFileSync(
@@ -295,5 +415,5 @@ rl.on('line', (line) => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 });

@@ -111,6 +111,7 @@ export interface DaemonDelegateRequest {
   action?: 'run' | 'list';
   agent?: string;
   prompt?: string;
+  title?: string;
   session?: string;
   timeoutMs?: number;
   depth?: number;
@@ -151,15 +152,53 @@ const DELEGATE_MAX_TIMEOUT_MS = 900_000;
 const DELEGATE_MAX_DEPTH = 3;
 const CHILD_PLACEHOLDER_THROTTLE_MS = 1_200;
 
+const DELEGATE_MILESTONE_MAX_LEN = 64;
+
+export function deriveDelegateMilestoneTitle(prompt: string): string {
+  const firstLine = prompt
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0) ?? '';
+  if (!firstLine) return '';
+
+  let cleaned = firstLine;
+  // Strip repeated leading markdown prefixes (headings, blockquotes, list bullets/numbers).
+  for (;;) {
+    const next = cleaned
+      .replace(/^(?:[#>]+\s*|(?:[-*+]|\d+[.)])\s+)/, '')
+      .trimStart();
+    if (next === cleaned) break;
+    cleaned = next;
+  }
+  // Convert markdown links `[label](url)` -> `label`, then strip inline formatting symbols.
+  cleaned = cleaned
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_`~]+/g, '')
+    .trim();
+  // Strip leading `STAGE: <NAME> —` / `STAGE: <NAME> -` / `STAGE: <NAME>:` prefix.
+  const withoutStage = cleaned
+    .replace(/^STAGE\s*[:：]\s*[A-Za-z0-9_-]+(?:\s*[—–\-:：|]+\s*|\s+)/i, '')
+    .trim();
+  if (withoutStage) cleaned = withoutStage;
+
+  cleaned = cleaned.replace(/\s+/g, ' ').trim();
+  if (!cleaned) {
+    cleaned = firstLine.replace(/[*_`~#>]+/g, '').replace(/\s+/g, ' ').trim();
+  }
+  if (cleaned.length <= DELEGATE_MILESTONE_MAX_LEN) return cleaned;
+  return `${cleaned.slice(0, DELEGATE_MILESTONE_MAX_LEN - 1).trimEnd()}…`;
+}
+
 function formatDelegatedPlaceholderMarkdown(
   prompt: string,
   startedAt: number,
   snapshot?: AgentProgressSnapshot,
+  milestoneTitle?: string,
 ): string {
-  const firstLine = (prompt.split(/\r?\n/).find((l) => l.trim().length > 0) ?? '').replace(/\s+/g, ' ').trim();
-  const briefPreview = firstLine.length > 88 ? `${firstLine.slice(0, 88)}…` : firstLine;
+  const briefPreview = milestoneTitle || deriveDelegateMilestoneTitle(prompt);
   const elapsedSec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
   const steps = snapshot?.steps ?? [];
+  const narrative = snapshot?.narrative ?? [];
   const stepCount = Math.max(snapshot?.toolCount ?? 0, steps.length);
   const headerMeta = stepCount > 0 ? ` *(${elapsedSec}s · ${stepCount} 步)*` : elapsedSec > 0 ? ` *(${elapsedSec}s)*` : '';
   const active = snapshot?.activeLabel?.trim();
@@ -169,13 +208,18 @@ function formatDelegatedPlaceholderMarkdown(
   if (briefPreview) {
     lines.push(`> ${briefPreview}`);
   }
-  const recentSteps = steps.slice(-6);
-  if (recentSteps.length > 0) {
+  const recentNarrative = narrative.slice(-4);
+  if (recentNarrative.length > 0) {
     lines.push('');
-    for (const step of recentSteps) {
-      const icon = step.status === 'done' ? '✅' : step.status === 'failed' ? '❌' : '🔄';
-      lines.push(`- ${icon} ${step.label}`);
+    for (const item of recentNarrative) {
+      const icon = item.status === 'done' ? '✅' : item.status === 'failed' ? '❌' : '🔄';
+      lines.push(`- ${icon} ${item.text}`);
     }
+  } else if (steps.length > 0) {
+    const latestStep = steps[steps.length - 1]!;
+    const icon = latestStep.status === 'done' ? '✅' : latestStep.status === 'failed' ? '❌' : '🔄';
+    lines.push('');
+    lines.push(`- ${icon} ${latestStep.label}`);
   }
   return lines.join('\n');
 }
@@ -695,6 +739,12 @@ export async function runDaemon(
 
     const startedAt = Date.now();
     const subId = randomUUID().slice(0, 8);
+    const explicitTitle = typeof raw.title === 'string' ? raw.title.replace(/\s+/g, ' ').trim() : '';
+    const milestoneLabel = explicitTitle
+      ? (explicitTitle.length > DELEGATE_MILESTONE_MAX_LEN
+          ? `${explicitTitle.slice(0, DELEGATE_MILESTONE_MAX_LEN - 1).trimEnd()}…`
+          : explicitTitle)
+      : deriveDelegateMilestoneTitle(prompt);
     let lastChildSnapshot: AgentProgressSnapshot | undefined;
 
     const targetSdk = !raw.silent && mirrorChannelId && targetAgentId ? bridge?.sdkFor(targetAgentId) : undefined;
@@ -708,14 +758,18 @@ export async function runDaemon(
 
     const queuePlaceholderProgress = (snap: AgentProgressSnapshot | undefined, force = false) => {
       if (!targetSdk || !placeholderMessageId || placeholderSettled) return;
-      const isFirstStep = !hasPushedFirstStep && (snap?.steps?.length ?? 0) > 0;
+      const isFirstStep =
+        !hasPushedFirstStep &&
+        ((snap?.steps?.length ?? 0) > 0 || (snap?.narrative?.length ?? 0) > 0);
       const runPatch = () => {
         if (!targetSdk || !placeholderMessageId || placeholderSettled) return;
         const msgId = placeholderMessageId;
         const effectiveSnap = snap ?? lastChildSnapshot;
-        if ((effectiveSnap?.steps?.length ?? 0) > 0) hasPushedFirstStep = true;
+        if ((effectiveSnap?.steps?.length ?? 0) > 0 || (effectiveSnap?.narrative?.length ?? 0) > 0) {
+          hasPushedFirstStep = true;
+        }
         lastPlaceholderPatchAt = Date.now();
-        const content = formatDelegatedPlaceholderMarkdown(prompt, startedAt, effectiveSnap);
+        const content = formatDelegatedPlaceholderMarkdown(prompt, startedAt, effectiveSnap, milestoneLabel);
         placeholderChain = placeholderChain
           .then(async () => {
             if (placeholderSettled) return;
@@ -758,28 +812,47 @@ export async function runDaemon(
         target.name,
         snapshot ?? lastChildSnapshot,
         outcome,
+        milestoneLabel,
       );
       if (!reported) {
         const parentSdk = bridge?.sdkFor(claims.botId);
         if (!parentSdk) return;
-        const prefix = `[${target.name}] `;
         const src = snapshot ?? lastChildSnapshot;
-        const steps = (src?.steps ?? []).map((step) => ({
-          ...step,
-          id: `sub:${subId}:${step.id}`,
-          label: step.label.startsWith(prefix) ? step.label : `${prefix}${step.label}`,
-          status: outcome && step.status === 'running' ? outcome : step.status,
-        }));
+        const status = outcome ?? 'running';
+        const latestChildNarrativeText = src?.narrative?.length
+          ? src.narrative[src.narrative.length - 1]?.text
+          : undefined;
+        const latestStepLabel = src?.steps?.length
+          ? src.steps[src.steps.length - 1]?.label
+          : undefined;
+        const milestoneText =
+          milestoneLabel ||
+          latestChildNarrativeText ||
+          src?.activeLabel ||
+          (status === 'running' ? '执行中…' : status === 'done' ? '已完成' : '执行失败');
+        const label = `[${target.name}] ${milestoneText}`;
+        const detail = latestStepLabel || latestChildNarrativeText;
         const fallback = normalizeProgressSnapshot({
-          activeLabel: src?.activeLabel
-            ? (src.activeLabel.startsWith(prefix) ? src.activeLabel : `${prefix}${src.activeLabel}`)
-            : outcome
-              ? undefined
-              : `${prefix}执行中…`,
-          toolCount: Math.max(src?.toolCount ?? 0, steps.length),
-          steps: steps.length
-            ? steps
-            : [{ id: `sub:${subId}:init`, kind: 'task', label: `${prefix}${outcome === 'done' ? '已完成' : outcome === 'failed' ? '执行失败' : '执行中…'}`, status: outcome ?? 'running' }],
+          activeLabel: status === 'running' ? label : undefined,
+          toolCount: 1,
+          steps: [
+            {
+              id: `sub:${subId}`,
+              kind: 'task',
+              label,
+              ...(detail ? { detail } : {}),
+              status,
+            },
+          ],
+          narrative: [
+            {
+              id: `sub:${subId}`,
+              kind: 'phase',
+              actor: target.name,
+              text: milestoneText,
+              status,
+            },
+          ],
           updatedAt: Date.now(),
         });
         if (fallback) {
@@ -798,7 +871,7 @@ export async function runDaemon(
               botId: targetAgentId,
               channelId: mirrorChannelId,
               threadId: mirrorThreadId ?? null,
-              content: formatDelegatedPlaceholderMarkdown(prompt, startedAt),
+              content: formatDelegatedPlaceholderMarkdown(prompt, startedAt, undefined, milestoneLabel),
               standalone: true,
             },
             AbortSignal.timeout(8_000),

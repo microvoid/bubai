@@ -2,7 +2,11 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { normalizeProgressSnapshot, type AgentProgressStep } from '../../core/progress/index.js';
+import {
+  normalizeProgressSnapshot,
+  type AgentProgressNarrativeItem,
+  type AgentProgressStep,
+} from '../../core/progress/index.js';
 import type {
   CliAgent,
   CliDiagnosticEvent,
@@ -445,6 +449,14 @@ export async function executeCli(
   };
   signal.addEventListener('abort', abort, { once: true });
   const steps = new Map<string, AgentProgressStep>();
+  const narrative = new Map<string, AgentProgressNarrativeItem>();
+  const settleRunningThoughts = (exceptId?: string) => {
+    for (const [id, item] of narrative) {
+      if (item.kind === 'thought' && item.status === 'running' && id !== exceptId) {
+        narrative.set(id, { ...item, status: 'done' });
+      }
+    }
+  };
   const diagnostics: CliDiagnosticEvent[] = [];
   const reportDiagnostic = (event: CliDiagnosticEvent) => {
     diagnostics.push(event);
@@ -505,21 +517,46 @@ export async function executeCli(
         if (event.result !== undefined) result = event.result;
         if (event.delta) accumulated += event.delta;
         if (event.error) error = event.error;
+        for (const item of event.narrative ?? []) {
+          if (!item.id) continue;
+          const previous = narrative.get(item.id);
+          if (!previous && !item.text) continue;
+          const nextKind = item.kind ?? previous?.kind ?? 'thought';
+          if (nextKind === 'thought' && !previous) {
+            settleRunningThoughts(item.id);
+          }
+          narrative.set(item.id, {
+            kind: 'thought',
+            text: '',
+            status: 'done',
+            ...previous,
+            ...item,
+            id: item.id,
+          });
+        }
         for (const step of event.steps ?? []) {
           if (!step.id) continue;
           const previous = steps.get(step.id);
           if (!previous && !step.label) continue;
-          steps.set(step.id, {
+          const mergedStep: AgentProgressStep = {
             kind: 'tool',
             label: 'Tool',
             status: 'running',
             ...previous,
             ...step,
             id: step.id,
-          });
+          };
+          if (!previous || mergedStep.status === 'running') {
+            settleRunningThoughts();
+          }
+          steps.set(step.id, mergedStep);
         }
-        if (event.steps?.length) {
-          const snapshot = normalizeProgressSnapshot({ steps: [...steps.values()], toolCount: steps.size });
+        if (event.steps?.length || event.narrative?.length) {
+          const snapshot = normalizeProgressSnapshot({
+            steps: [...steps.values()],
+            toolCount: steps.size,
+            narrative: [...narrative.values()],
+          });
           if (snapshot) await progress(snapshot);
         }
       }

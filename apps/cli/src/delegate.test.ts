@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadOrCreatePostSecret, signPostToken } from '@bubx/bot-adapters/runtimes/cli';
-import { delegateViaDaemon } from './daemon';
+import { delegateViaDaemon, deriveDelegateMilestoneTitle } from './daemon';
 
 const cliRoot = path.resolve(import.meta.dir, '..');
 
@@ -34,6 +34,19 @@ async function until<T>(fn: () => Promise<T | undefined | false> | T | undefined
   }
   throw new Error('Timed out: ' + label);
 }
+
+test('deriveDelegateMilestoneTitle strips stage prefixes, markdown syntax, and truncates to <= 64 chars', () => {
+  expect(deriveDelegateMilestoneTitle('\n  STAGE: PREVIEW — 部署预览环境并回归  \n详细说明...')).toBe(
+    '部署预览环境并回归',
+  );
+  expect(deriveDelegateMilestoneTitle('## **STAGE: DEV - 修复 [登录页](https://example.com) 样式**')).toBe(
+    '修复 登录页 样式',
+  );
+  const longPrompt = 'STAGE: QA — ' + '核对端到端回归测试截图与多语言文案完整性'.repeat(5);
+  const derived = deriveDelegateMilestoneTitle(longPrompt);
+  expect(derived.length).toBeLessThanOrEqual(64);
+  expect(derived.endsWith('…')).toBe(true);
+});
 
 test('bub agent delegate: lists agents, delegates with session reuse, and enforces self/depth guards', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-delegate-test-'));
@@ -279,12 +292,13 @@ rl.on('line', (line) => {
     const parentOutputDir = path.join(dir, 'parent-out');
     fs.mkdirSync(parentOutputDir, { recursive: true });
 
-    // Turn 1 via CLI with explicit session, --reasoning-effort low, --model, and parent BUBAI_OUTPUT_DIR
+    // Turn 1 via CLI with explicit --title, session, --reasoning-effort low, --model, and parent BUBAI_OUTPUT_DIR
     const r1Proc = await runCli(
       nodeBin,
       [
         bundle, 'agent', 'delegate',
         '--agent', 'CodexApp Worker',
+        '--title', '打开 Chrome 并截图',
         '--prompt', 'open chrome and screenshot',
         '--session', 'chrome-job',
         '--reasoning-effort', 'low',
@@ -310,11 +324,23 @@ rl.on('line', (line) => {
     expect(r1.artifacts).toEqual([path.join(parentOutputDir, 'shot.png')]);
     expect(fs.readFileSync(path.join(parentOutputDir, 'shot.png'), 'utf8')).toBe('PNGDATA-1');
 
-    // Progress updates must bubble up to parent turn 'turn-1' with '[CodexApp Worker]' prefix
+    // Progress updates must bubble up to parent turn 'turn-1' as a narrative milestone + single summary step with child detail
     expect(progressPosts.some((p) =>
       p.messageId === 'turn-1' &&
+      Array.isArray(p.progress?.narrative) &&
+      p.progress.narrative.some((n: any) =>
+        n.kind === 'phase' &&
+        n.actor === 'CodexApp Worker' &&
+        n.text === '打开 Chrome 并截图'
+      ) &&
       Array.isArray(p.progress?.steps) &&
-      p.progress.steps.some((s: any) => typeof s.label === 'string' && s.label.includes('[CodexApp Worker]') && s.label.includes('chrome_open'))
+      p.progress.steps.length === 1 &&
+      p.progress.steps.some((s: any) =>
+        s.kind === 'task' &&
+        s.label === '[CodexApp Worker] 打开 Chrome 并截图' &&
+        typeof s.detail === 'string' &&
+        s.detail.includes('chrome_open')
+      )
     )).toBe(true);
 
     // Verify live Thread placeholder card lifecycle for Turn 1:

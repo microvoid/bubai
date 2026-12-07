@@ -1,5 +1,9 @@
 import type { Readable, Writable } from 'node:stream';
-import type { AgentProgressSnapshot, AgentProgressStep } from '../../core/progress/index.js';
+import type {
+  AgentProgressNarrativeItem,
+  AgentProgressSnapshot,
+  AgentProgressStep,
+} from '../../core/progress/index.js';
 
 import type { DirectRuntimeOptions } from './options.js';
 
@@ -102,6 +106,7 @@ export interface StreamEvent {
   delta?: string;
   error?: string;
   steps?: Partial<AgentProgressStep>[];
+  narrative?: Partial<AgentProgressNarrativeItem>[];
 }
 
 export interface CliRunContext {

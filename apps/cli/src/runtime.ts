@@ -31,6 +31,7 @@ export async function startRuntime(
       sourceLabel: string,
       snapshot: AgentProgressSnapshot | undefined,
       outcome?: 'done' | 'failed',
+      milestoneLabel?: string,
     ) => Promise<boolean>;
   };
   const instances: Instance[] = [];
@@ -199,9 +200,10 @@ export async function startRuntime(
         sourceLabel: string,
         snapshot: AgentProgressSnapshot | undefined,
         outcome?: 'done' | 'failed',
+        milestoneLabel?: string,
       ): Promise<boolean> {
         for (const inst of instances) {
-          if (await inst.reportSubProgress?.(messageId, subId, sourceLabel, snapshot, outcome)) {
+          if (await inst.reportSubProgress?.(messageId, subId, sourceLabel, snapshot, outcome, milestoneLabel)) {
             return true;
           }
         }

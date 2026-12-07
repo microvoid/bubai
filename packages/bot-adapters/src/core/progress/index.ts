@@ -1,3 +1,5 @@
+export { extractThoughtHeadline, summarizeShellCommand } from './narrative.js';
+
 export type AgentProgressStepKind =
   | 'read'
   | 'shell'
@@ -5,7 +7,9 @@ export type AgentProgressStepKind =
   | 'search'
   | 'edit'
   | 'web'
-  | 'tool';
+  | 'tool'
+  | 'thought'
+  | 'phase';
 
 export type AgentProgressStepStatus = 'running' | 'done' | 'failed';
 
@@ -17,10 +21,21 @@ export interface AgentProgressStep {
   detail?: string;
 }
 
+export type AgentProgressNarrativeKind = 'thought' | 'phase' | 'action';
+
+export interface AgentProgressNarrativeItem {
+  id: string;
+  kind: AgentProgressNarrativeKind;
+  text: string;
+  actor?: string;
+  status: AgentProgressStepStatus;
+}
+
 export interface AgentProgressSnapshot {
   activeLabel?: string;
   toolCount: number;
   steps: AgentProgressStep[];
+  narrative?: AgentProgressNarrativeItem[];
   updatedAt?: number;
 }
 
@@ -32,13 +47,24 @@ const VALID_KINDS = new Set<AgentProgressStepKind>([
   'edit',
   'web',
   'tool',
+  'thought',
+  'phase',
+]);
+
+const VALID_NARRATIVE_KINDS = new Set<AgentProgressNarrativeKind>([
+  'thought',
+  'phase',
+  'action',
 ]);
 
 const VALID_STATUSES = new Set<AgentProgressStepStatus>(['running', 'done', 'failed']);
 
 const MAX_STEPS = 40;
+const MAX_NARRATIVE_ITEMS = 12;
 const MAX_LABEL_LEN = 140;
 const MAX_DETAIL_LEN = 240;
+const MAX_NARRATIVE_TEXT_LEN = 140;
+const MAX_NARRATIVE_ACTOR_LEN = 48;
 
 export function truncateLabel(input: string, maxLen = MAX_LABEL_LEN): string {
   const cleaned = input.replace(/\s+/g, ' ').trim();
@@ -90,6 +116,40 @@ export function normalizeProgressSnapshot(input: unknown): AgentProgressSnapshot
     steps.push(detail ? { id, kind, label, status, detail } : { id, kind, label, status });
   }
 
+  const rawNarrative = Array.isArray(raw.narrative) ? raw.narrative : [];
+  const validNarrative: AgentProgressNarrativeItem[] = [];
+  for (let i = 0; i < rawNarrative.length; i += 1) {
+    const item = rawNarrative[i];
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const text =
+      typeof rec.text === 'string' ? truncateLabel(rec.text, MAX_NARRATIVE_TEXT_LEN) : '';
+    if (!text) continue;
+
+    const kind: AgentProgressNarrativeKind =
+      typeof rec.kind === 'string' && VALID_NARRATIVE_KINDS.has(rec.kind as AgentProgressNarrativeKind)
+        ? (rec.kind as AgentProgressNarrativeKind)
+        : 'thought';
+    const status: AgentProgressStepStatus =
+      typeof rec.status === 'string' && VALID_STATUSES.has(rec.status as AgentProgressStepStatus)
+        ? (rec.status as AgentProgressStepStatus)
+        : 'done';
+    const id =
+      typeof rec.id === 'string' && rec.id.trim()
+        ? rec.id.trim().slice(0, 80)
+        : `nar-${i + 1}`;
+    const actor =
+      typeof rec.actor === 'string' && rec.actor.trim()
+        ? truncateLabel(rec.actor, MAX_NARRATIVE_ACTOR_LEN)
+        : undefined;
+
+    validNarrative.push(actor ? { id, kind, text, actor, status } : { id, kind, text, status });
+  }
+  const narrative =
+    validNarrative.length > MAX_NARRATIVE_ITEMS
+      ? validNarrative.slice(-MAX_NARRATIVE_ITEMS)
+      : validNarrative;
+
   const rawCount = typeof raw.toolCount === 'number' && Number.isFinite(raw.toolCount)
     ? Math.max(0, Math.floor(raw.toolCount))
     : steps.length;
@@ -100,7 +160,7 @@ export function normalizeProgressSnapshot(input: unknown): AgentProgressSnapshot
       ? truncateLabel(raw.activeLabel, 96)
       : undefined;
 
-  if (!activeLabel && toolCount === 0 && steps.length === 0) {
+  if (!activeLabel && toolCount === 0 && steps.length === 0 && narrative.length === 0) {
     return undefined;
   }
 
@@ -108,6 +168,7 @@ export function normalizeProgressSnapshot(input: unknown): AgentProgressSnapshot
     ...(activeLabel ? { activeLabel } : {}),
     toolCount,
     steps,
+    ...(narrative.length > 0 ? { narrative } : {}),
     updatedAt:
       typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)
         ? raw.updatedAt
@@ -125,11 +186,17 @@ export function finalizeProgressSnapshot(
 ): AgentProgressSnapshot | undefined {
   if (!progress) return undefined;
   const settledStatus: AgentProgressStepStatus = outcome === 'completed' ? 'done' : 'failed';
+  const narrative = progress.narrative?.length
+    ? progress.narrative.map((item) =>
+        item.status === 'running' ? { ...item, status: settledStatus } : item,
+      )
+    : undefined;
   return {
     toolCount: Math.max(progress.toolCount, progress.steps.length),
     steps: progress.steps.map((step) =>
       step.status === 'running' ? { ...step, status: settledStatus } : step,
     ),
+    ...(narrative ? { narrative } : {}),
     updatedAt: Date.now(),
   };
 }
@@ -155,6 +222,22 @@ export function progressSnapshotEquals(
       sa.label !== sb.label ||
       sa.status !== sb.status ||
       sa.detail !== sb.detail
+    ) {
+      return false;
+    }
+  }
+  const na = a.narrative ?? [];
+  const nb = b.narrative ?? [];
+  if (na.length !== nb.length) return false;
+  for (let i = 0; i < na.length; i += 1) {
+    const ia = na[i]!;
+    const ib = nb[i]!;
+    if (
+      ia.id !== ib.id ||
+      ia.kind !== ib.kind ||
+      ia.text !== ib.text ||
+      ia.actor !== ib.actor ||
+      ia.status !== ib.status
     ) {
       return false;
     }

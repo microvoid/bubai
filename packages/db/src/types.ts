@@ -14,7 +14,9 @@ export type AgentProgressStepKind =
   | 'search'
   | 'edit'
   | 'web'
-  | 'tool';
+  | 'tool'
+  | 'thought'
+  | 'phase';
 
 export type AgentProgressStepStatus = 'running' | 'done' | 'failed';
 
@@ -26,10 +28,21 @@ export interface AgentProgressStep {
   detail?: string;
 }
 
+export type AgentProgressNarrativeKind = 'thought' | 'phase' | 'action';
+
+export interface AgentProgressNarrativeItem {
+  id: string;
+  kind: AgentProgressNarrativeKind;
+  text: string;
+  actor?: string;
+  status: AgentProgressStepStatus;
+}
+
 export interface AgentProgressSnapshot {
   activeLabel?: string;
   toolCount: number;
   steps: AgentProgressStep[];
+  narrative?: AgentProgressNarrativeItem[];
   updatedAt?: number;
 }
 

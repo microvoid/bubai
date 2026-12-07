@@ -11,8 +11,10 @@ import {
 import {
   normalizeProgressSnapshot,
   progressSnapshotEquals,
+  type AgentProgressNarrativeItem,
   type AgentProgressSnapshot,
   type AgentProgressStep,
+  type AgentProgressStepStatus,
 } from '../../core/progress/index.js';
 import { isOwnedByAnotherLiveProcess, type PendingTurn, type TurnCompletion, type TurnJournal } from './turn-journal.js';
 import type { GatewayOptions, LocalAgentDescriptor, LocalRuntimeProvider } from './provider.js';
@@ -65,6 +67,72 @@ export function createIdleStallGuard(
       return stalled;
     },
   };
+}
+
+export interface SubProgressEntry {
+  sourceLabel: string;
+  milestoneLabel?: string;
+  steps: AgentProgressStep[];
+  narrative?: AgentProgressNarrativeItem[];
+  activeLabel?: string;
+  outcome?: 'done' | 'failed';
+}
+
+export function composeDelegatedProgressSnapshot(
+  parentSnapshot: AgentProgressSnapshot | undefined,
+  subProgress: ReadonlyMap<string, SubProgressEntry>,
+  updatedAt = Date.now(),
+): AgentProgressSnapshot | undefined {
+  if (subProgress.size === 0) return parentSnapshot;
+  const mergedSteps: AgentProgressStep[] = [...(parentSnapshot?.steps ?? [])];
+  const mergedNarrative: AgentProgressNarrativeItem[] = [...(parentSnapshot?.narrative ?? [])];
+  let activeSubLabel: string | undefined;
+
+  for (const [subId, entry] of subProgress) {
+    const status: AgentProgressStepStatus = entry.outcome ?? 'running';
+    const latestChildNarrativeText = entry.narrative?.length
+      ? entry.narrative[entry.narrative.length - 1]?.text
+      : undefined;
+    const latestStepLabel = entry.steps.length > 0
+      ? entry.steps[entry.steps.length - 1]?.label
+      : undefined;
+    const milestoneText =
+      entry.milestoneLabel ||
+      latestChildNarrativeText ||
+      entry.activeLabel ||
+      (status === 'running' ? '执行中…' : status === 'done' ? '已完成' : '执行失败');
+
+    mergedNarrative.push({
+      id: `sub:${subId}`,
+      kind: 'phase',
+      actor: entry.sourceLabel,
+      text: milestoneText,
+      status,
+    });
+
+    const label = `[${entry.sourceLabel}] ${milestoneText}`;
+    const detail = latestStepLabel || latestChildNarrativeText;
+    mergedSteps.push({
+      id: `sub:${subId}`,
+      kind: 'task',
+      label,
+      ...(detail ? { detail } : {}),
+      status,
+    });
+
+    if (status === 'running') {
+      activeSubLabel = label;
+    }
+  }
+
+  const parentCount = parentSnapshot?.toolCount ?? parentSnapshot?.steps.length ?? 0;
+  return normalizeProgressSnapshot({
+    activeLabel: activeSubLabel ?? parentSnapshot?.activeLabel,
+    toolCount: parentCount + subProgress.size,
+    steps: mergedSteps,
+    narrative: mergedNarrative,
+    updatedAt,
+  });
 }
 
 export function buildQueuedProgressSnapshot(
@@ -201,6 +269,7 @@ export async function startRuntimeBridge(
       sourceLabel: string,
       snapshot: AgentProgressSnapshot | undefined,
       outcome?: 'done' | 'failed',
+      milestoneLabel?: string,
     ) => Promise<void>
   >();
   const drainWaiters = new Set<() => void>();
@@ -248,10 +317,7 @@ export async function startRuntimeBridge(
       if (turn.stage !== 'deliver') {
         let lastProgress: AgentProgressSnapshot | undefined;
         let parentSnapshot: AgentProgressSnapshot | undefined;
-        const subProgress = new Map<
-          string,
-          { sourceLabel: string; steps: AgentProgressStep[]; activeLabel?: string; outcome?: 'done' | 'failed' }
-        >();
+        const subProgress = new Map<string, SubProgressEntry>();
         let lastBeatAt = Date.now();
         const event = loaded.event;
         const local = Boolean(event && (turn.stage === 'direct' || turn.stage === 'pi'));
@@ -283,63 +349,26 @@ export async function startRuntimeBridge(
             /* Retry on the next snapshot. */
           }
         };
-        const composeProgressSnapshot = (): AgentProgressSnapshot | undefined => {
-          if (subProgress.size === 0) return parentSnapshot;
-          const mergedSteps: AgentProgressStep[] = [...(parentSnapshot?.steps ?? [])];
-          let activeSubLabel: string | undefined;
-          for (const [subId, entry] of subProgress) {
-            const prefix = `[${entry.sourceLabel}] `;
-            if (entry.steps.length === 0) {
-              const status = entry.outcome ?? 'running';
-              const label = `${prefix}${entry.activeLabel || (status === 'running' ? '执行中…' : status === 'done' ? '已完成' : '执行失败')}`;
-              mergedSteps.push({
-                id: `sub:${subId}:init`,
-                kind: 'task',
-                label,
-                status,
-              });
-              if (status === 'running') activeSubLabel = label;
-              continue;
-            }
-            for (const step of entry.steps) {
-              const status =
-                entry.outcome && step.status === 'running' ? entry.outcome : step.status;
-              const label = step.label.startsWith(prefix) ? step.label : `${prefix}${step.label}`;
-              mergedSteps.push({
-                ...step,
-                id: `sub:${subId}:${step.id}`,
-                label,
-                status,
-              });
-              if (status === 'running') activeSubLabel = label;
-            }
-            if (!entry.outcome && entry.activeLabel) {
-              activeSubLabel = entry.activeLabel.startsWith(prefix)
-                ? entry.activeLabel
-                : `${prefix}${entry.activeLabel}`;
-            }
-          }
-          const parentCount = parentSnapshot?.toolCount ?? parentSnapshot?.steps.length ?? 0;
-          const subCount = mergedSteps.length - (parentSnapshot?.steps.length ?? 0);
-          return normalizeProgressSnapshot({
-            activeLabel: activeSubLabel ?? parentSnapshot?.activeLabel,
-            toolCount: Math.max(parentCount + subCount, mergedSteps.length),
-            steps: mergedSteps,
-            updatedAt: Date.now(),
-          });
-        };
-        activeTurnSubProgress.set(messageId, async (subId, sourceLabel, snapshot, outcome) => {
-          idleGuard.touch();
-          const prev = subProgress.get(subId);
-          subProgress.set(subId, {
-            sourceLabel,
-            steps: snapshot?.steps ?? prev?.steps ?? [],
-            activeLabel: snapshot?.activeLabel ?? (outcome ? undefined : prev?.activeLabel),
-            ...(outcome ? { outcome } : {}),
-          });
-          const composed = composeProgressSnapshot();
-          if (composed) await reportProgress(composed, activeTurnSignal);
-        });
+        const composeProgressSnapshot = (): AgentProgressSnapshot | undefined =>
+          composeDelegatedProgressSnapshot(parentSnapshot, subProgress);
+        activeTurnSubProgress.set(
+          messageId,
+          async (subId, sourceLabel, snapshot, outcome, milestoneLabel) => {
+            idleGuard.touch();
+            const prev = subProgress.get(subId);
+            const cleanedMilestone = milestoneLabel?.replace(/\s+/g, ' ').trim() || undefined;
+            subProgress.set(subId, {
+              sourceLabel,
+              milestoneLabel: cleanedMilestone ?? prev?.milestoneLabel,
+              steps: snapshot?.steps ?? prev?.steps ?? [],
+              narrative: snapshot?.narrative ?? prev?.narrative,
+              activeLabel: snapshot?.activeLabel ?? (outcome ? undefined : prev?.activeLabel),
+              ...(outcome ? { outcome } : {}),
+            });
+            const composed = composeProgressSnapshot();
+            if (composed) await reportProgress(composed, activeTurnSignal);
+          },
+        );
         const execute = (
           files?: TurnFiles,
           execSignal: AbortSignal = activeTurnSignal,
@@ -698,10 +727,11 @@ export async function startRuntimeBridge(
       sourceLabel: string,
       snapshot: AgentProgressSnapshot | undefined,
       outcome?: 'done' | 'failed',
+      milestoneLabel?: string,
     ): Promise<boolean> {
       const reporter = activeTurnSubProgress.get(messageId);
       if (!reporter) return false;
-      await reporter(subId, sourceLabel, snapshot, outcome);
+      await reporter(subId, sourceLabel, snapshot, outcome, milestoneLabel);
       return true;
     },
     async refreshAgent(agent: LocalAgentDescriptor, opts?: { sendHello?: boolean }) {

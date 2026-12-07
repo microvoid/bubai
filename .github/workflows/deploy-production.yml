@@ -253,6 +253,15 @@ jobs:
           set -euo pipefail
           cd /opt/bubai
 
+          echo "Disk usage before Docker cleanup:"
+          df -h / || true
+          echo "Pruning stopped containers and unused images (running container images are preserved)..."
+          docker container prune -f || true
+          docker image prune -af || true
+          docker builder prune -af || true
+          echo "Disk usage after Docker cleanup:"
+          df -h / || true
+
           echo "Pulling ${IMAGE_REF}..."
           docker pull "${IMAGE_REF}"
 
@@ -327,5 +336,8 @@ jobs:
           fi
 
           echo "Zero-downtime deployment succeeded with ${IMAGE_REF}"
-          docker image prune -f >/dev/null 2>&1 || true
+          docker container prune -f >/dev/null 2>&1 || true
+          docker image prune -af >/dev/null 2>&1 || true
+          echo "Disk usage after deployment:"
+          df -h / || true
           EOF

@@ -34,8 +34,8 @@
 - **构建 CLI 与核心适配器**：
   - `pnpm --filter @bubx/bot-adapters build && pnpm --filter @bubx/cli build`
 
-## 3. 部署与发布流程（详见 `DEPLOY.md`）
-- **Web + Server 生产部署**：推送 `origin/main` 后打 `deploy-vYYYY.MM.DD-N` tag 并推送至 `git@github.com:microvoid/bubai.git`，触发 `.github/workflows/deploy-production.yml` → Coolify 滚动发布，随后校验 `curl --fail https://bubai.app/healthz`。
+## 3. 部署与发布流程（详见 `DEPLOY.md` 与 `.github/workflows/deploy-production.yml`）
+- **Web + Server 生产部署**：推送 `origin/main` 后打 `deploy-vYYYY.MM.DD-N` tag 并推送至 `git@github.com:microvoid/bubai.git`，触发 `.github/workflows/deploy-production.yml`（构建 GHCR 镜像、同步 R2 Web CDN 并零停机滚动更新 GCE `bubai-app`），随后由 `bubai-team-leader` 自动跟踪至 Workflow `success` 并完成 `https://bubai.app/healthz` 及必要的线上回归复核。
 - **CLI 发布到 npm**：升级 `apps/cli/package.json` 版本号并推 `cli-v<version>` tag；本地立即生效可同步 `apps/cli/dist/main.js` 到全局 `@bubx/cli/dist/main.js` 并执行 `bub restart`。
 
 ## 4. 安全与协作红线

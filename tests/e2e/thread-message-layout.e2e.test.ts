@@ -47,8 +47,8 @@ describe('Web thread message layout', () => {
     const center = avatar.top + avatar.height / 2;
     assert.ok(center >= time.top && center <= time.bottom, `${id}: avatar belongs on the sender line`);
     assert.ok(body.top >= avatar.bottom - 1, `${id}: message body belongs below the avatar`);
-    assert.ok(avatar.right <= time.left,
-      `${id}: avatar belongs on the left side of the timestamp`);
+    assert.ok(outgoing ? avatar.left >= time.right : avatar.right <= time.left,
+      `${id}: avatar belongs on the sender's side of the timestamp`);
   }
 
   it('places avatars in the byline for the original, grouped replies and the agent status on a phone', async () => {

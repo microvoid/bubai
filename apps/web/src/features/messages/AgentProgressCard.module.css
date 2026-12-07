@@ -3,28 +3,37 @@
   flex-direction: column;
   gap: 6px;
   margin-bottom: 10px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--text-standard) 3.2%, transparent);
+  padding: 0 0 8px;
+  border-radius: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-standard) 32%, transparent);
+  background: transparent;
   transition: background-color 150ms ease;
 }
 
 .root[data-tone="done"] {
   background: transparent;
-  padding: 2px 0;
-  margin-bottom: 6px;
+  padding: 0 0 6px;
+  margin-bottom: 8px;
 }
 
 .root[data-tone="danger"] {
-  background: color-mix(in srgb, var(--text-danger, #dc2626) 6%, transparent);
+  padding: 6px 10px;
+  border-radius: 8px;
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--text-danger, #dc2626) 5%, transparent);
 }
 
 .root[data-tone="warning"] {
-  background: color-mix(in srgb, var(--text-warning, #b45309) 7%, transparent);
+  padding: 6px 10px;
+  border-radius: 8px;
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--text-warning, #b45309) 6%, transparent);
 }
 
 .root[data-compact] {
   margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .headerRow {

@@ -4,13 +4,11 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import type {
   AgentRuntimeConfig,
   AgentRuntimePatch,
-  AgentRuntimeSchema,
 } from '@bubx/bot-adapters/runtimes/cli/schema';
 import type {
   BotmuxPendingAsk,
   DashboardAskAnswerRequest,
 } from '@bubx/bot-adapters/runtimes/botmux/client';
-import type { MessageAttachment } from '@buzz-botmux/db';
 import { WebSocket } from 'ws';
 import {
   AgentsDisconnectedEvent,
@@ -28,45 +26,25 @@ import type {
 } from '../../../realtime/interfaces/gateway-socket.interface.js';
 import type {
   AgentAdapter,
-  AgentRegistrationInput,
   AgentRuntimePresence,
   TurnDispatchRequest,
   TurnDispatchResult,
 } from './agent-adapter.interface.js';
+import {
+  BotGatewayProtocol,
+  type ConnectedAgentState,
+  type GatewayTurnHooks,
+} from './bot-gateway-protocol.interface.js';
 import { BotGatewayRuntimeTracker } from './bot-gateway-runtime.adapter.js';
 import { WebhookAgentAdapter } from './webhook-agent.adapter.js';
 
-interface ConnectedAgentState {
-  ws: GatewaySocket<BotGatewayWsData>;
-  connectionId: string;
-  externalId?: string | null;
-  capabilities: string[];
-  cliId?: string | null;
-  workingDir?: string | null;
-  defaultName?: string | null;
-  runtime?: AgentRuntimeConfig;
-  runtimeSchema?: AgentRuntimeSchema;
-  online: boolean;
-  lastHeartbeatAt: number;
-}
-
-export interface GatewayTurnHooks {
-  onAgentsRegistered(agents: AgentRegistrationInput[]): Promise<void>;
-  onTurnProgress(botId: string, messageId: string, progress: unknown): Promise<void>;
-  onTurnComplete(payload: {
-    botId: string;
-    messageId: string;
-    content: string;
-    status?: 'completed' | 'failed' | 'interrupted' | 'timeout';
-    adapterMeta?: Record<string, unknown>;
-    attachments?: MessageAttachment[];
-  }): Promise<void>;
-}
+export type { GatewayTurnHooks };
 
 @Injectable()
 export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler, OnModuleInit {
   readonly type = 'gateway' as const;
   private readonly connections = new Map<string, GatewaySocket<BotGatewayWsData>>();
+  private readonly socketQueues = new Map<string, Promise<void>>();
   private readonly agentConnections = new Map<string, ConnectedAgentState>();
   private readonly nativeAsks = new Map<string, BotmuxPendingAsk>();
   private hooks: GatewayTurnHooks | null = null;
@@ -207,7 +185,26 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
     }
   }
 
-  async handleMessage(
+  handleMessage(
+    ws: GatewaySocket<BotGatewayWsData>,
+    raw: string | Buffer | Uint8Array,
+  ): Promise<void> {
+    const connectionId = ws.data.connectionId;
+    const prev = this.socketQueues.get(connectionId) ?? Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(() => this.processMessage(ws, raw))
+      .catch(() => {});
+    this.socketQueues.set(connectionId, next);
+    void next.finally(() => {
+      if (this.socketQueues.get(connectionId) === next) {
+        this.socketQueues.delete(connectionId);
+      }
+    });
+    return next;
+  }
+
+  private async processMessage(
     ws: GatewaySocket<BotGatewayWsData>,
     raw: string | Buffer | Uint8Array,
   ): Promise<void> {
@@ -310,7 +307,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
           : 'completed';
       const adapterMeta =
         payload.adapterMeta && typeof payload.adapterMeta === 'object' ? (payload.adapterMeta as Record<string, unknown>) : undefined;
-      const parsedAttachments = this.runtimeTracker.parseTurnAttachments(payload.attachments);
+      const parsedAttachments = BotGatewayProtocol.parseTurnAttachments(payload.attachments);
       if (parsedAttachments === null) {
         ws.send(JSON.stringify({ type: 'bot.error', payload: { error: 'Invalid attachments' } }));
         return;
@@ -360,6 +357,7 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
 
   async handleClose(ws: GatewaySocket<BotGatewayWsData>): Promise<void> {
     this.connections.delete(ws.data.connectionId);
+    this.socketQueues.delete(ws.data.connectionId);
     this.runtimeTracker.rejectConnection(ws.data.connectionId);
     const disconnectedAgentIds: string[] = [];
     let asksRemoved = false;

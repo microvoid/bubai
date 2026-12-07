@@ -61,6 +61,10 @@ export class AgentRuntimeService {
       );
     }
 
+    if (Object.keys(body).length === 0) {
+      throw new BadRequestException('At least one runtime field must be provided');
+    }
+
     try {
       applyAgentRuntimePatch(resolvedAgent.cliId, resolvedAgent.runtime, body);
     } catch (err) {

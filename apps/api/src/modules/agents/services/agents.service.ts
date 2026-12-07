@@ -408,7 +408,8 @@ export class AgentsService {
       status: resolvedAgent.online ? ('online' as const) : ('offline' as const),
       workingDir: resolvedAgent.workingDir, description: resolvedAgent.description ?? '',
       systemPrompt: resolvedAgent.systemPrompt ?? '', avatarUrl: resolvedAgent.avatarUrl ?? '',
-      archived: resolvedAgent.archived, updatedAt: resolvedAgent.updatedAt, canManage,
+      archived: resolvedAgent.archived, updatedAt: resolvedAgent.updatedAt,
+      canManage, canManageRuntime: canManage,
       runtime: resolvedAgent.runtime ?? {}, runtimeSchema: resolvedAgent.runtimeSchema,
       channels: joinedChannels, sessions: agentSessions, pendingAsks, recentMessages,
     };

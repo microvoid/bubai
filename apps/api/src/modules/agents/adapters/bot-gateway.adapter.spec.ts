@@ -158,6 +158,158 @@ describe('BotGatewayAdapter runtime configuration protocol', () => {
     await expect(pending).rejects.toThrow(/disconnected/i);
   });
 
+  it('serializes slow bot.hello and subsequent bot.runtime.ack on the same connection without overwriting newer runtime', async () => {
+    const adapter = new BotGatewayAdapter(
+      { registerHandler: vi.fn() } as unknown as BotWsGateway,
+      {} as unknown as WebhookAgentAdapter,
+      new EventEmitter2(),
+    );
+
+    const order: string[] = [];
+    let markHello2Started: (() => void) | null = null;
+    const hello2Started = new Promise<void>((resolve) => {
+      markHello2Started = resolve;
+    });
+    let releaseSlowHello: (() => void) | null = null;
+    let helloCount = 0;
+
+    adapter.registerHooks({
+      onAgentsRegistered: async () => {
+        helloCount += 1;
+        if (helloCount === 2) {
+          order.push('hello2:start');
+          markHello2Started?.();
+          await new Promise<void>((resolve) => {
+            releaseSlowHello = resolve;
+          });
+          order.push('hello2:end');
+        }
+      },
+      onTurnProgress: async () => {},
+      onTurnComplete: async () => {},
+    });
+
+    const ws = createMockSocket('conn_serial_1');
+    adapter.handleOpen(ws);
+
+    // Initial hello to establish online agent state
+    await adapter.handleMessage(
+      ws,
+      JSON.stringify({
+        type: 'bot.hello',
+        payload: {
+          agents: [
+            {
+              id: 'bot_serial',
+              name: 'Serial Bot',
+              cliId: 'codex-app',
+              capabilities: [RUNTIME_CONFIG_CAPABILITY],
+              runtime: { model: 'gpt-5', reasoningEffort: 'low' },
+            },
+          ],
+        },
+      }),
+    );
+
+    // Enqueue a slow bot.hello carrying stale runtime, followed immediately by bot.runtime.ack
+    const slowHelloPromise = adapter.handleMessage(
+      ws,
+      JSON.stringify({
+        type: 'bot.hello',
+        payload: {
+          agents: [
+            {
+              id: 'bot_serial',
+              name: 'Serial Bot',
+              cliId: 'codex-app',
+              capabilities: [RUNTIME_CONFIG_CAPABILITY],
+              runtime: { model: 'gpt-5', reasoningEffort: 'low' },
+            },
+          ],
+        },
+      }),
+    );
+
+    const updatePromise = adapter
+      .requestRuntimeUpdate({
+        agentId: 'bot_serial',
+        runtime: { model: 'gpt-5.4', reasoningEffort: 'high' },
+      })
+      .then((res) => {
+        order.push('ack:resolved');
+        return res;
+      });
+
+    const outbound = ws.sent.find((m) => m.type === 'bot.runtime.update');
+    expect(outbound).toBeDefined();
+
+    const ackPromise = adapter.handleMessage(
+      ws,
+      JSON.stringify({
+        type: 'bot.runtime.ack',
+        payload: {
+          requestId: outbound!.payload.requestId,
+          agentId: 'bot_serial',
+          ok: true,
+          runtime: { model: 'gpt-5.4', reasoningEffort: 'high' },
+        },
+      }),
+    );
+
+    // Wait until slow hello has started and flush microtasks to confirm ack stays queued behind it
+    await hello2Started;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(order).toEqual(['hello2:start']);
+    expect(adapter.getAgentPresence('bot_serial')?.runtime).toEqual({
+      model: 'gpt-5',
+      reasoningEffort: 'low',
+    });
+
+    // Release slow hello; ack must execute strictly afterwards and win
+    releaseSlowHello!();
+    const [, , resolvedRuntime] = await Promise.all([slowHelloPromise, ackPromise, updatePromise]);
+
+    expect(order).toEqual(['hello2:start', 'hello2:end', 'ack:resolved']);
+    expect(resolvedRuntime).toEqual({ model: 'gpt-5.4', reasoningEffort: 'high' });
+    expect(adapter.getAgentPresence('bot_serial')?.runtime).toEqual({
+      model: 'gpt-5.4',
+      reasoningEffort: 'high',
+    });
+  });
+
+  it('continues processing subsequent frames on the same connection if one frame throws', async () => {
+    const adapter = new BotGatewayAdapter(
+      { registerHandler: vi.fn() } as unknown as BotWsGateway,
+      {} as unknown as WebhookAgentAdapter,
+      new EventEmitter2(),
+    );
+    let call = 0;
+    adapter.registerHooks({
+      onAgentsRegistered: async () => {
+        call += 1;
+        if (call === 1) throw new Error('Transient DB failure');
+      },
+      onTurnProgress: async () => {},
+      onTurnComplete: async () => {},
+    });
+
+    const ws = createMockSocket('conn_err_1');
+    adapter.handleOpen(ws);
+
+    const first = adapter.handleMessage(
+      ws,
+      JSON.stringify({
+        type: 'bot.hello',
+        payload: { agents: [{ id: 'bot_err', name: 'Err Bot' }] },
+      }),
+    );
+    const second = adapter.handleMessage(ws, JSON.stringify({ type: 'bot.ping', payload: {} }));
+
+    await Promise.all([first, second]);
+    expect(ws.sent.some((m) => m.type === 'bot.pong')).toBe(true);
+  });
+
   it('enforces boundAgentIds ownership and expiresAt on bot.ask.create', async () => {
     vi.useFakeTimers();
     try {

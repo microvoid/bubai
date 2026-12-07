@@ -266,7 +266,14 @@ export class AgentDispatcherService {
       const runtime: AgentRuntimeConfig =
         gatewayPresence?.runtime ?? sanitizeReportedRuntimeConfig(row.runtimeConfig) ?? {};
       const baseRuntimeSchema =
-        gatewayPresence?.runtimeSchema ?? buildAgentRuntimeSchema(effectiveCliId || 'agent');
+        gatewayPresence?.runtimeSchema ??
+        (adapterType === 'gateway' || Object.keys(runtime).length > 0
+          ? buildAgentRuntimeSchema(effectiveCliId || 'agent')
+          : {
+              cliId: effectiveCliId || 'agent',
+              mutable: false,
+              fields: [],
+            });
       const runtimeMutable = Boolean(
         gatewayPresence?.online &&
           capabilities.includes(RUNTIME_CONFIG_CAPABILITY) &&

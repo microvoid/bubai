@@ -7,6 +7,7 @@ import { apiFetch } from '../auth/auth-client';
 import { writeClipboardText } from '../../shared/clipboard';
 import { BuzzMessageMarkdown } from './BuzzMessageMarkdown';
 import type { UploadedAttachment } from './ProseMirrorComposer';
+import { handleAttachmentDownloadClick } from './upload-image';
 import styles from './MarkdownAttachmentDialog.module.css';
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
@@ -112,7 +113,13 @@ export function MarkdownAttachmentDialog({
       <IconButton
         nativeButton={false}
         role="link"
-        render={<a href={url} download={attachment.name} />}
+        render={
+          <a
+            href={url}
+            download={attachment.name}
+            onClick={(e) => handleAttachmentDownloadClick(e, url, attachment.name)}
+          />
+        }
         size="xs"
         aria-label={`Download ${attachment.name}`}
         title={`下载 ${attachment.name}`}

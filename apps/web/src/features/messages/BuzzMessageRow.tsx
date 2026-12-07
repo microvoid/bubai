@@ -15,7 +15,13 @@ import {
 import { BuzzMessageMarkdown } from './BuzzMessageMarkdown';
 import { isMarkdownAttachment, MarkdownAttachmentDialog } from './MarkdownAttachmentDialog';
 import { AgentProgressCard } from './AgentProgressCard';
-import { resolveAttachmentSource, UploadAudio, UploadVideo, useUploadImage } from './upload-image';
+import {
+  handleAttachmentDownloadClick,
+  resolveAttachmentSource,
+  UploadAudio,
+  UploadVideo,
+  useUploadImage,
+} from './upload-image';
 import { writeClipboardText } from '../../shared/clipboard';
 import { FileTypeIcon } from './FileTypeIcon';
 import { MessageActionBar } from './MessageActionBar';
@@ -619,7 +625,13 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                         <IconButton
                           nativeButton={false}
                           role="link"
-                          render={<a href={fullUrl} download={att.name} />}
+                          render={
+                            <a
+                              href={fullUrl}
+                              download={att.name}
+                              onClick={(e) => handleAttachmentDownloadClick(e, fullUrl, att.name)}
+                            />
+                          }
                           size="xs"
                           aria-label={`Download ${att.name}`}
                           title={`Download ${att.name}`}
@@ -657,6 +669,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                               <a
                                 href={fullUrl}
                                 download={att.name}
+                                onClick={(e) => handleAttachmentDownloadClick(e, fullUrl, att.name)}
                                 className={styles.filePreviewDownload}
                                 aria-label={`Download ${att.name}`}
                                 title={`下载 ${att.name}`}
@@ -671,6 +684,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                             key={att.id}
                             href={fullUrl}
                             download={att.name}
+                            onClick={(e) => handleAttachmentDownloadClick(e, fullUrl, att.name)}
                             className={styles.fileAttachment}
                           >
                             <FileTypeIcon name={att.name} mime={att.mimeType} />

@@ -19,7 +19,13 @@ import styles from './Messages.module.css';
 import type { UploadedAttachment } from './ProseMirrorComposer';
 import { MIN_ZOOM, useImageViewport } from './use-image-viewport';
 import { useModalBoundary } from './useModalBoundary';
-import { resolveAttachmentSource, UploadAudio, UploadVideo, useUploadImage } from './upload-image';
+import {
+  handleAttachmentDownloadClick,
+  resolveAttachmentSource,
+  UploadAudio,
+  UploadVideo,
+  useUploadImage,
+} from './upload-image';
 
 const ZOOM_STEP = 0.25;
 const ZOOM_PRESETS = [0.5, 1, 1.5, 2];
@@ -336,7 +342,13 @@ function BuzzImageStage({
         <IconButton
           nativeButton={false}
           role="link"
-          render={<a href={source} download={selected.name} />}
+          render={
+            <a
+              href={source}
+              download={selected.name}
+              onClick={(e) => handleAttachmentDownloadClick(e, source, selected.name)}
+            />
+          }
           disabled={!source}
           size="sm"
           aria-label="Download image"

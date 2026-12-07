@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type MouseEvent, type RefObject } from 'react';
 import { AUTH_SERVER_HTTP, desktopAuthFetch } from '../auth/auth-client';
 import { isTauriDesktop } from '../../shared/desktop-bridge';
 
@@ -7,9 +7,8 @@ export function resolveAttachmentSource(url: string, serverHttp: string): string
   return `${serverHttp}${url}`;
 }
 
-// Only the configured server's uploads can receive the desktop session.
-function desktopUploadUrl(src: string | undefined): string | undefined {
-  if (!src || !isTauriDesktop()) return;
+function appUploadUrl(src: string | undefined): string | undefined {
+  if (!src) return;
   try {
     const uploads = new URL(`${AUTH_SERVER_HTTP}/api/uploads/`);
     const url = new URL(src, AUTH_SERVER_HTTP);
@@ -19,6 +18,77 @@ function desktopUploadUrl(src: string | undefined): string | undefined {
   } catch {
     // Let the media element handle ordinary or malformed sources.
   }
+}
+
+// Only the configured server's uploads can receive the desktop session.
+function desktopUploadUrl(src: string | undefined): string | undefined {
+  if (!isTauriDesktop()) return;
+  return appUploadUrl(src);
+}
+
+function triggerAnchorDownload(href: string, filename?: string, newTab = false): void {
+  const link = document.createElement('a');
+  link.href = href;
+  if (filename) link.download = filename;
+  if (newTab) {
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+  }
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+/**
+ * Download an `/api/uploads/...` attachment via authenticated fetch -> same-origin
+ * Blob URL so:
+ * 1. Cross-origin 302 redirects to signed CDN URLs still honor the `download` filename
+ *    instead of opening inline previews for PDF/Markdown/text/media files.
+ * 2. Tauri Desktop downloads carry the Bearer token via `desktopAuthFetch` instead of
+ *    failing with 401 when WKWebView has no session cookie.
+ */
+export async function downloadUploadAttachment(url: string, filename?: string): Promise<void> {
+  const uploadUrl = appUploadUrl(url);
+  if (!uploadUrl) {
+    triggerAnchorDownload(url, filename);
+    return;
+  }
+  try {
+    const response = await desktopAuthFetch(uploadUrl);
+    if (!response.ok) {
+      throw new Error(`Attachment download failed (${response.status})`);
+    }
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const fallbackName = (() => {
+      try {
+        const segment = new URL(uploadUrl).pathname.split('/').pop();
+        return segment ? decodeURIComponent(segment) : 'download';
+      } catch {
+        return 'download';
+      }
+    })();
+    triggerAnchorDownload(objectUrl, filename || fallbackName);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+  } catch {
+    triggerAnchorDownload(uploadUrl, filename, true);
+  }
+}
+
+export function handleAttachmentDownloadClick(
+  event: MouseEvent<HTMLAnchorElement>,
+  url: string | undefined,
+  filename?: string,
+): void {
+  if (!url) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+    return;
+  }
+  const uploadUrl = appUploadUrl(url);
+  if (!uploadUrl) return;
+  event.preventDefault();
+  void downloadUploadAttachment(uploadUrl, filename);
 }
 
 export function useUploadMedia(src: string | undefined, lazyTarget?: RefObject<HTMLElement | null>) {

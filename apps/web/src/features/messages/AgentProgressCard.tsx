@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import {
   CaretDownIcon,
   CaretRightIcon,
@@ -8,7 +8,14 @@ import {
   TerminalWindowIcon,
   XIcon,
 } from '../../design-system/icons/index';
+import {
+  deriveVisibleNarrative,
+  getSlidingNarrativeWindow,
+  hasStructuredProgress,
+  isVerboseRawCommand,
+} from './progress-narrative';
 import type {
+  AgentProgressNarrativeItem,
   AgentProgressStep,
   AgentProgressStepKind,
   MessageCard,
@@ -22,39 +29,6 @@ function formatElapsed(ms: number): string {
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
   return secs === 0 ? `${mins}m` : `${mins}m ${secs}s`;
-}
-
-function runningVerbForStep(step?: AgentProgressStep): string {
-  if (!step) return '正在执行';
-  switch (step.kind) {
-    case 'shell':
-      return '正在运行命令';
-    case 'read':
-      return '正在读取文件';
-    case 'edit':
-      return '正在修改文件';
-    case 'search':
-      return '正在搜索代码';
-    case 'web':
-      return '正在联网查询';
-    case 'task':
-      return '正在处理子任务';
-    default: {
-      const normalized = step.label.toLowerCase();
-      if (normalized.includes('exec') || normalized.includes('shell') || normalized.includes('command')) {
-        return '正在运行命令';
-      }
-      if (normalized.includes('read') || normalized.includes('open')) return '正在读取文件';
-      if (normalized.includes('edit') || normalized.includes('write') || normalized.includes('patch')) {
-        return '正在修改文件';
-      }
-      if (normalized.includes('search') || normalized.includes('grep') || normalized.includes('find')) {
-        return '正在搜索代码';
-      }
-      if (normalized.includes('web') || normalized.includes('fetch')) return '正在联网查询';
-      return '正在调用工具';
-    }
-  }
 }
 
 function stepVerb(kind: AgentProgressStepKind, label: string): string {
@@ -71,12 +45,22 @@ function stepVerb(kind: AgentProgressStepKind, label: string): string {
       return '联网查询';
     case 'task':
       return '子任务';
+    case 'thought':
+      return '思考';
+    case 'phase':
+      return '阶段';
     default: {
       const lower = label.toLowerCase();
-      if (lower.includes('exec') || lower.includes('shell') || lower.includes('command')) return '运行命令';
+      if (lower.includes('exec') || lower.includes('shell') || lower.includes('command')) {
+        return '运行命令';
+      }
       if (lower.includes('read') || lower.includes('open')) return '读取文件';
-      if (lower.includes('edit') || lower.includes('write') || lower.includes('patch')) return '修改文件';
-      if (lower.includes('search') || lower.includes('grep') || lower.includes('find')) return '搜索代码';
+      if (lower.includes('edit') || lower.includes('write') || lower.includes('patch')) {
+        return '修改文件';
+      }
+      if (lower.includes('search') || lower.includes('grep') || lower.includes('find')) {
+        return '搜索代码';
+      }
       if (lower.includes('web') || lower.includes('fetch')) return '联网查询';
       return '调用工具';
     }
@@ -102,12 +86,15 @@ function isAbnormalStatus(status: MessageCardStatus): boolean {
 
 export interface AgentProgressDisplay {
   steps: AgentProgressStep[];
+  narrative: AgentProgressNarrativeItem[];
   toolCount: number;
   hasSteps: boolean;
   hasTools: boolean;
+  hasStructured: boolean;
   primaryText: string;
   tone: 'running' | 'connecting' | 'completed' | 'danger' | 'warning' | 'muted';
-  canExpand: boolean;
+  canExpandTrace: boolean;
+  canExpandSummary: boolean;
 }
 
 export function deriveAgentProgressDisplay(card: MessageCard): AgentProgressDisplay {
@@ -115,27 +102,31 @@ export function deriveAgentProgressDisplay(card: MessageCard): AgentProgressDisp
   const isRunning = status === 'running';
   const progress = card.progress;
   const rawSteps: AgentProgressStep[] = progress?.steps ?? [];
-  // Filter out legacy synthetic queued placeholder steps so queued turns never show "1 次工具" or a duplicate sub-task row.
   const steps = rawSteps.filter((s) => s.id !== 'queued');
   const removedQueuedSteps = rawSteps.length - steps.length;
   const rawToolCount = progress?.toolCount ?? rawSteps.length;
   const toolCount = Math.max(0, rawToolCount - removedQueuedSteps, steps.length);
   const hasSteps = steps.length > 0;
   const hasTools = toolCount > 0 || hasSteps;
+  const narrative = deriveVisibleNarrative(progress);
+  const hasStructured = hasStructuredProgress(progress);
 
-  const activeStep =
-    [...steps].reverse().find((s) => s.status === 'running') ?? steps[steps.length - 1];
+  const hasPhaseNarrative = narrative.some((item) => item.kind === 'phase');
+  const hasThoughtNarrative = narrative.some((item) => item.kind === 'thought');
   const activeLabel = progress?.activeLabel?.trim();
 
   let primaryText = '';
   let tone: AgentProgressDisplay['tone'] = 'completed';
 
   if (isRunning) {
-    if (activeLabel) {
-      primaryText = activeLabel;
+    if (hasPhaseNarrative) {
+      primaryText = '正在推进任务';
       tone = 'running';
-    } else if (hasTools) {
-      primaryText = runningVerbForStep(activeStep);
+    } else if (hasThoughtNarrative) {
+      primaryText = '正在深入思考';
+      tone = 'running';
+    } else if (activeLabel && !isVerboseRawCommand(activeLabel)) {
+      primaryText = activeLabel;
       tone = 'running';
     } else if (card.phase === 'connecting') {
       primaryText = '连接中';
@@ -145,7 +136,7 @@ export function deriveAgentProgressDisplay(card: MessageCard): AgentProgressDisp
       tone = 'running';
     }
   } else if (status === 'completed') {
-    primaryText = '已完成';
+    primaryText = hasTools ? '已完成' : '思考完成';
     tone = 'completed';
   } else if (status === 'dispatch_failed') {
     primaryText = '派发失败';
@@ -166,12 +157,16 @@ export function deriveAgentProgressDisplay(card: MessageCard): AgentProgressDisp
 
   return {
     steps,
+    narrative,
     toolCount,
     hasSteps,
     hasTools,
+    hasStructured,
     primaryText,
     tone,
-    canExpand: status !== 'dispatch_failed' && hasSteps,
+    canExpandTrace: status !== 'dispatch_failed' && hasSteps,
+    canExpandSummary:
+      status !== 'dispatch_failed' && (hasSteps || narrative.length > 0),
   };
 }
 
@@ -193,13 +188,23 @@ export const AgentProgressCard = memo(function AgentProgressCard({
   const status = card.status;
   const isRunning = status === 'running';
   const progress = card.progress;
-  const { steps, toolCount, hasTools, primaryText, tone, canExpand } =
-    deriveAgentProgressDisplay(card);
+  const display = useMemo(() => deriveAgentProgressDisplay(card), [card]);
+  const {
+    steps,
+    narrative,
+    toolCount,
+    hasTools,
+    hasStructured,
+    primaryText,
+    tone,
+    canExpandTrace,
+    canExpandSummary,
+  } = display;
 
-  const [expanded, setExpanded] = useState(false);
+  const [traceExpanded, setTraceExpanded] = useState(false);
+  const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
-  // Tick elapsed duration every second while running.
   useEffect(() => {
     if (!isRunning) return;
     setNow(Date.now());
@@ -207,15 +212,14 @@ export const AgentProgressCard = memo(function AgentProgressCard({
     return () => window.clearInterval(timer);
   }, [isRunning]);
 
-  // Auto-collapse once settled if it was expanded during execution.
   useEffect(() => {
     if (!isRunning) {
-      setExpanded(false);
+      setTraceExpanded(false);
+      setSummaryExpanded(false);
     }
   }, [isRunning]);
 
-  // Pure text completed reply (0 tools): hide status bar completely so it matches a normal bubble.
-  if (status === 'completed' && !hasTools) {
+  if (status === 'completed' && !hasStructured) {
     return null;
   }
 
@@ -224,18 +228,23 @@ export const AgentProgressCard = memo(function AgentProgressCard({
   const elapsedText =
     startedAt && endedAt ? formatElapsed(Math.max(0, endedAt - startedAt)) : undefined;
 
-  const metaParts: string[] = [];
-  if (status !== 'dispatch_failed' && hasTools) {
-    metaParts.push(`${toolCount} 次工具`);
-  }
-  if (status !== 'dispatch_failed' && elapsedText) {
-    metaParts.push(elapsedText);
-  }
-  if (isRunning && !hasTools && card.parallel) {
-    metaParts.push('并行会话');
-  }
+  const visibleNarrative = isRunning
+    ? getSlidingNarrativeWindow(narrative, 4)
+    : narrative;
 
-  const showTerminalAction = status === 'timeout' && Boolean(sessionId && onOpenTerminal);
+  const hasRunningNarrativeItem = visibleNarrative.some(
+    (item) => item.status === 'running',
+  );
+
+  const showNarrativeStream =
+    (isRunning && visibleNarrative.length > 0) ||
+    (!isRunning && summaryExpanded && visibleNarrative.length > 0);
+  const showTraceDrawer =
+    (isRunning && traceExpanded && steps.length > 0) ||
+    (!isRunning && summaryExpanded && steps.length > 0);
+
+  const showTerminalAction =
+    status === 'timeout' && Boolean(sessionId && onOpenTerminal);
 
   const renderStatusGlyph = () => {
     if (tone === 'connecting') {
@@ -259,63 +268,149 @@ export const AgentProgressCard = memo(function AgentProgressCard({
     return <span className={styles.liveDot} aria-hidden="true" />;
   };
 
-  const barInner = (
-    <>
-      {renderStatusGlyph()}
-      <span className={styles.primaryLabel}>{primaryText}</span>
-      {metaParts.length > 0 && (
-        <span className={styles.metaText}>
-          {metaParts.map((part, idx) => (
-            <span key={idx} className={styles.metaPart}>
-              <span className={styles.metaSep} aria-hidden="true">·</span>
-              <span>{part}</span>
-            </span>
-          ))}
-        </span>
-      )}
-      {canExpand && (
-        expanded
-          ? <CaretDownIcon size={12} aria-hidden="true" className={styles.chevron} />
-          : <CaretRightIcon size={12} aria-hidden="true" className={styles.chevron} />
-      )}
-    </>
-  );
+  const settledMetaParts: string[] = [];
+  if (status !== 'dispatch_failed' && hasTools) {
+    settledMetaParts.push(`${toolCount} 次工具`);
+  }
+  if (status !== 'dispatch_failed' && elapsedText) {
+    settledMetaParts.push(elapsedText);
+  }
 
   return (
     <div
+      data-testid="agent-progress-card"
       className={styles.root}
       data-tone={tone}
-      data-compact={!hasContent && !expanded ? '' : undefined}
+      data-compact={!hasContent ? '' : undefined}
       data-abnormal={isAbnormalStatus(status) ? '' : undefined}
     >
-      <div className={styles.headerRow}>
-        {canExpand ? (
-          <button
-            type="button"
-            className={styles.statusBarBtn}
-            onClick={() => setExpanded((prev) => !prev)}
-            aria-expanded={expanded}
-          >
-            {barInner}
-          </button>
-        ) : (
-          <div className={styles.statusBarStatic}>{barInner}</div>
-        )}
+      <div data-testid="agent-progress-header" className={styles.headerRow}>
+        {isRunning ? (
+          <>
+            <div className={styles.statusBarStatic}>
+              {renderStatusGlyph()}
+              <span className={styles.primaryLabel}>{primaryText}</span>
+              {card.parallel && (
+                <span className={styles.metaText}>
+                  <span className={styles.metaSep} aria-hidden="true">·</span>
+                  <span>并行会话</span>
+                </span>
+              )}
+            </div>
 
-        {showTerminalAction && sessionId && onOpenTerminal && (
-          <button
-            type="button"
-            className={styles.terminalBtn}
-            onClick={() => onOpenTerminal(sessionId)}
-          >
-            <TerminalWindowIcon size={12} aria-hidden="true" />
-            <span>查看终端</span>
-          </button>
+            <div className={styles.headerRight}>
+              {elapsedText && (
+                <span className={styles.elapsedText}>{elapsedText}</span>
+              )}
+              {canExpandTrace && (
+                <button
+                  type="button"
+                  data-testid="agent-progress-trace-toggle"
+                  className={styles.traceToggleBtn}
+                  onClick={() => setTraceExpanded((prev) => !prev)}
+                  aria-expanded={traceExpanded}
+                >
+                  <span>{`执行详情 · ${steps.length} 步`}</span>
+                  {traceExpanded ? (
+                    <CaretDownIcon size={11} aria-hidden="true" className={styles.chevron} />
+                  ) : (
+                    <CaretRightIcon size={11} aria-hidden="true" className={styles.chevron} />
+                  )}
+                </button>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            {canExpandSummary ? (
+              <button
+                type="button"
+                data-testid="agent-progress-trace-toggle"
+                className={styles.statusBarBtn}
+                onClick={() => setSummaryExpanded((prev) => !prev)}
+                aria-expanded={summaryExpanded}
+              >
+                {renderStatusGlyph()}
+                <span className={styles.primaryLabel}>{primaryText}</span>
+                {settledMetaParts.length > 0 && (
+                  <span className={styles.metaText}>
+                    {settledMetaParts.map((part, idx) => (
+                      <span key={idx} className={styles.metaPart}>
+                        <span className={styles.metaSep} aria-hidden="true">·</span>
+                        <span>{part}</span>
+                      </span>
+                    ))}
+                  </span>
+                )}
+                {summaryExpanded ? (
+                  <CaretDownIcon size={12} aria-hidden="true" className={styles.chevron} />
+                ) : (
+                  <CaretRightIcon size={12} aria-hidden="true" className={styles.chevron} />
+                )}
+              </button>
+            ) : (
+              <div className={styles.statusBarStatic}>
+                {renderStatusGlyph()}
+                <span className={styles.primaryLabel}>{primaryText}</span>
+                {settledMetaParts.length > 0 && (
+                  <span className={styles.metaText}>
+                    {settledMetaParts.map((part, idx) => (
+                      <span key={idx} className={styles.metaPart}>
+                        <span className={styles.metaSep} aria-hidden="true">·</span>
+                        <span>{part}</span>
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {showTerminalAction && sessionId && onOpenTerminal && (
+              <button
+                type="button"
+                className={styles.terminalBtn}
+                onClick={() => onOpenTerminal(sessionId)}
+              >
+                <TerminalWindowIcon size={12} aria-hidden="true" />
+                <span>查看终端</span>
+              </button>
+            )}
+          </>
         )}
       </div>
 
-      {canExpand && expanded && (
-        <ul className={styles.stepList}>
+      {showNarrativeStream && (
+        <ul data-testid="agent-progress-narrative" className={styles.narrativeList}>
+          {visibleNarrative.map((item, idx) => {
+            const isCurrent =
+              item.status === 'running' ||
+              (isRunning &&
+                !hasRunningNarrativeItem &&
+                idx === visibleNarrative.length - 1);
+            return (
+              <li
+                key={item.id}
+                data-testid="agent-progress-narrative-item"
+                data-narrative-kind={item.kind}
+                data-status={item.status}
+                data-current={isCurrent ? '' : undefined}
+                className={styles.narrativeItem}
+                title={item.actor ? `${item.text} · ${item.actor}` : item.text}
+              >
+                <span className={styles.narrativeBody}>
+                  <span className={styles.narrativeText}>{item.text}</span>
+                  {item.actor && (
+                    <span className={styles.narrativeActor}> · {item.actor}</span>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {showTraceDrawer && (
+        <ul data-testid="agent-progress-trace" className={styles.stepList}>
           {steps.map((step) => (
             <li
               key={step.id}

@@ -23,6 +23,7 @@ import { continuesMessageGroup } from './message-grouping';
 import styles from './Messages.module.css';
 import type { UploadedAttachment } from './ProseMirrorComposer';
 import type { ChatMessage, MessageFocus, Participant } from './types';
+import { getActiveNarrativeText, isVerboseRawCommand } from './progress-narrative';
 
 import {
   countMessagesAfter, measureVisibleRows,
@@ -41,8 +42,12 @@ export function formatReplyPreview(reply: ChatMessage): FormattedReplyPreview {
   const card = reply.card;
   if (card?.status === 'running') {
     const activeLabel = card.progress?.activeLabel?.trim();
-    if (activeLabel) {
+    if (activeLabel && !isVerboseRawCommand(activeLabel)) {
       return { text: `思考中 · ${activeLabel}`, status: 'running' };
+    }
+    const activeNarrative = getActiveNarrativeText(card.progress);
+    if (activeNarrative) {
+      return { text: `思考中 · ${activeNarrative}`, status: 'running' };
     }
     if (card.phase === 'connecting') {
       return { text: '连接中…', status: 'running' };

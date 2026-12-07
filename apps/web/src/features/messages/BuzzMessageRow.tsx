@@ -300,7 +300,9 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   const cardStatus = msg.card?.status;
   const hasTools = Boolean(
     msg.card?.progress &&
-      (msg.card.progress.toolCount > 0 || msg.card.progress.steps.length > 0),
+      (msg.card.progress.toolCount > 0 ||
+        msg.card.progress.steps.length > 0 ||
+        (msg.card.progress.narrative?.length ?? 0) > 0),
   );
   const hasProgressCard = Boolean(
     isAgent &&

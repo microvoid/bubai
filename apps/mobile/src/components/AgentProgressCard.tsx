@@ -1,11 +1,34 @@
-import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type {
+  AgentProgressNarrativeItem,
+  AgentProgressStep,
+  AgentProgressStepKind,
+  MessageCard,
+} from '@buzz-botmux/chat-client';
+import { buzzTypography } from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
-import { buzzTypography } from '@buzz-botmux/design-tokens';
-import type { AgentProgressStep, AgentProgressStepKind, MessageCard } from '@buzz-botmux/chat-client';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useBuzzTheme } from '../theme/ThemeProvider';
+import {
+  deriveVisibleNarrative,
+  getSlidingNarrativeWindow,
+  hasStructuredProgress,
+  isVerboseRawCommand,
+} from './progressNarrative';
 
-function stepIconName(kind: AgentProgressStepKind): keyof typeof Ionicons.glyphMap {
+const TOGGLE_HIT_SLOP = { top: 6, bottom: 6, left: 6, right: 6 } as const;
+
+function formatElapsed(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  if (totalSec < 60) return `${totalSec}s`;
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return secs === 0 ? `${mins}m` : `${mins}m ${secs}s`;
+}
+
+function stepIconName(
+  kind: AgentProgressStepKind,
+): keyof typeof Ionicons.glyphMap {
   switch (kind) {
     case 'read':
       return 'book-outline';
@@ -19,38 +42,242 @@ function stepIconName(kind: AgentProgressStepKind): keyof typeof Ionicons.glyphM
       return 'create-outline';
     case 'web':
       return 'globe-outline';
+    case 'thought':
+      return 'sparkles-outline';
+    case 'phase':
+      return 'flag-outline';
     default:
       return 'construct-outline';
   }
 }
+
+const ElapsedTimer = memo(function ElapsedTimer({
+  startedAt,
+  finishedAt,
+  isRunning,
+  prefix = '',
+  color,
+}: {
+  startedAt: number;
+  finishedAt?: number;
+  isRunning: boolean;
+  prefix?: string;
+  color: string;
+}) {
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    if (!isRunning || finishedAt != null) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [startedAt, finishedAt, isRunning]);
+
+  const textStyle = useMemo(() => ({ color }), [color]);
+  const elapsed = formatElapsed(Math.max(0, (finishedAt ?? now) - startedAt));
+  return (
+    <Text style={[buzzTypography.caption, styles.tabularNums, textStyle]}>
+      {`${prefix}${elapsed}`}
+    </Text>
+  );
+});
+
+const NarrativeLine = memo(function NarrativeLine({
+  item,
+  isCurrent,
+  textColor,
+  mutedColor,
+  errorColor,
+}: {
+  item: AgentProgressNarrativeItem;
+  isCurrent: boolean;
+  textColor: string;
+  mutedColor: string;
+  errorColor: string;
+}) {
+  const isFailed = item.status === 'failed';
+  const isActive = item.status === 'running' || isCurrent;
+
+  const dynamicStyles = useMemo(
+    () => ({
+      text: {
+        color: isFailed ? errorColor : isActive ? textColor : mutedColor,
+      },
+      actor: { color: mutedColor },
+    }),
+    [errorColor, isActive, isFailed, mutedColor, textColor],
+  );
+
+  return (
+    <Text
+      testID="agent-progress-narrative-item"
+      numberOfLines={2}
+      ellipsizeMode="tail"
+      style={[
+        buzzTypography.bodySmall,
+        styles.narrativeText,
+        isActive ? styles.narrativeTextCurrent : styles.narrativeTextPast,
+        dynamicStyles.text,
+      ]}
+    >
+      {item.text}
+      {Boolean(item.actor) && (
+        <Text style={[styles.narrativeActor, dynamicStyles.actor]}>
+          {` · ${item.actor}`}
+        </Text>
+      )}
+    </Text>
+  );
+});
+
+const TraceStepRow = memo(function TraceStepRow({
+  step,
+  textColor,
+  mutedColor,
+  errorColor,
+  accentColor,
+}: {
+  step: AgentProgressStep;
+  textColor: string;
+  mutedColor: string;
+  errorColor: string;
+  accentColor: string;
+}) {
+  const stepColor =
+    step.status === 'failed'
+      ? errorColor
+      : step.status === 'running'
+        ? textColor
+        : mutedColor;
+
+  const showDetail = Boolean(
+    step.detail && step.detail.trim() && step.detail.trim() !== step.label.trim(),
+  );
+
+  const dynamicStyles = useMemo(
+    () => ({
+      label: { color: stepColor },
+      detail: { color: mutedColor },
+      dot: { backgroundColor: accentColor },
+    }),
+    [accentColor, mutedColor, stepColor],
+  );
+
+  return (
+    <View style={styles.stepRow}>
+      <Ionicons
+        name={stepIconName(step.kind)}
+        size={13}
+        color={stepColor}
+        style={styles.stepIcon}
+      />
+      <View style={styles.stepTextCol}>
+        <Text
+          style={[buzzTypography.caption, styles.stepLabel, dynamicStyles.label]}
+          numberOfLines={1}
+        >
+          {step.label}
+        </Text>
+        {showDetail && (
+          <Text
+            style={[styles.stepDetail, dynamicStyles.detail]}
+            numberOfLines={1}
+          >
+            {step.detail}
+          </Text>
+        )}
+      </View>
+      {step.status === 'running' && (
+        <View style={[styles.liveDot, dynamicStyles.dot]} />
+      )}
+    </View>
+  );
+});
 
 export interface AgentProgressCardProps {
   card: MessageCard;
   textColor: string;
 }
 
-export function AgentProgressCard({ card, textColor }: AgentProgressCardProps) {
+export const AgentProgressCard = memo(function AgentProgressCard({
+  card,
+  textColor,
+}: AgentProgressCardProps) {
   const { colors, accent } = useBuzzTheme();
   const isRunning = card.status === 'running';
   const progress = card.progress;
-  const rawSteps: AgentProgressStep[] = progress?.steps ?? [];
-  const steps = rawSteps.filter((s) => s.id !== 'queued');
-  const removedQueuedSteps = rawSteps.length - steps.length;
-  const rawToolCount = progress?.toolCount ?? rawSteps.length;
-  const toolCount = Math.max(0, rawToolCount - removedQueuedSteps, steps.length);
-  const hasSteps = steps.length > 0 || toolCount > 0;
 
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!isRunning || !card.startedAt) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [card.startedAt, isRunning]);
+  const { steps, toolCount, hasTools, narrative, hasStructured, headerLabel } =
+    useMemo(() => {
+      const rawSteps: AgentProgressStep[] = progress?.steps ?? [];
+      const filteredSteps = rawSteps.filter((s) => s.id !== 'queued');
+      const removedQueued = rawSteps.length - filteredSteps.length;
+      const rawToolCount = progress?.toolCount ?? rawSteps.length;
+      const count = Math.max(
+        0,
+        rawToolCount - removedQueued,
+        filteredSteps.length,
+      );
+      const visibleNarrative = deriveVisibleNarrative(progress);
+      const structured = hasStructuredProgress(progress);
+      const hasPhase = visibleNarrative.some((item) => item.kind === 'phase');
+      const hasThought = visibleNarrative.some(
+        (item) => item.kind === 'thought',
+      );
+      const rawActiveLabel = progress?.activeLabel?.trim();
 
-  const [expanded, setExpanded] = useState(isRunning);
+      let label = '已完成';
+      if (isRunning) {
+        if (hasPhase) label = '正在推进任务';
+        else if (hasThought) label = '正在深入思考';
+        else if (rawActiveLabel && !isVerboseRawCommand(rawActiveLabel)) {
+          label = rawActiveLabel;
+        } else if (card.phase === 'connecting') {
+          label = '连接中';
+        } else {
+          label = '思考中';
+        }
+      } else if (card.status === 'completed') {
+        label = count > 0 || filteredSteps.length > 0 ? '已完成' : '思考完成';
+      } else if (card.status === 'dispatch_failed') {
+        label = '派发失败';
+      } else if (card.status === 'failed') {
+        label = '执行失败';
+      } else if (card.status === 'interrupted') {
+        label = '已中断';
+      } else if (card.status === 'timeout') {
+        label = '响应超时';
+      } else if (card.status === 'waiting_approval') {
+        label = '等待确认';
+      }
+
+      return {
+        steps: filteredSteps,
+        toolCount: count,
+        hasTools: count > 0 || filteredSteps.length > 0,
+        narrative: visibleNarrative,
+        hasStructured: structured,
+        headerLabel: label,
+      };
+    }, [card.phase, card.status, isRunning, progress]);
+
+  const [traceExpanded, setTraceExpanded] = useState(false);
+  const [summaryExpanded, setSummaryExpanded] = useState(false);
+
   useEffect(() => {
-    setExpanded(isRunning);
+    if (!isRunning) {
+      setTraceExpanded(false);
+      setSummaryExpanded(false);
+    }
   }, [isRunning]);
+
+  const toggleTrace = useCallback(() => {
+    setTraceExpanded((prev) => !prev);
+  }, []);
+
+  const toggleSummary = useCallback(() => {
+    setSummaryExpanded((prev) => !prev);
+  }, []);
 
   const isAbnormal =
     card.status === 'failed' ||
@@ -58,127 +285,298 @@ export function AgentProgressCard({ card, textColor }: AgentProgressCardProps) {
     card.status === 'timeout' ||
     card.status === 'dispatch_failed';
 
-  if (!isRunning && !isAbnormal && !hasSteps) return null;
-
-  const headerLabel = isRunning
-    ? progress?.activeLabel || (card.phase === 'connecting' ? '连接中' : '思考中')
-    : card.status === 'dispatch_failed'
-      ? '派发失败'
-      : card.status === 'failed'
-        ? '执行失败'
-        : card.status === 'interrupted'
-          ? '已中断'
-          : card.status === 'timeout'
-            ? '响应超时'
-            : '已完成';
-
   const mutedColor = colors.onSurfaceVariant;
-  const toggle = () => {
-    setExpanded((prev) => !prev);
-  };
+  const headerColor =
+    card.status === 'failed' || card.status === 'dispatch_failed'
+      ? colors.error
+      : isRunning
+        ? textColor
+        : mutedColor;
+
+  const dynamicStyles = useMemo(
+    () => ({
+      dot: {
+        backgroundColor:
+          card.status === 'failed' || card.status === 'dispatch_failed'
+            ? colors.error
+            : accent.fill,
+      },
+      headerText: { color: headerColor },
+      mutedText: { color: mutedColor },
+      errorText: { color: colors.error },
+      railBorder: { borderLeftColor: colors.outlineVariant },
+    }),
+    [
+      accent.fill,
+      card.status,
+      colors.error,
+      colors.outlineVariant,
+      headerColor,
+      mutedColor,
+    ],
+  );
+
+  if (!isRunning && !isAbnormal && !hasStructured) {
+    return null;
+  }
+
+  const visibleNarrative = isRunning
+    ? getSlidingNarrativeWindow(narrative, 4)
+    : narrative;
+  const hasRunningNarrative = visibleNarrative.some(
+    (item) => item.status === 'running',
+  );
+
+  const showNarrative =
+    (isRunning && visibleNarrative.length > 0) ||
+    (!isRunning && summaryExpanded && visibleNarrative.length > 0);
+  const showTrace =
+    (isRunning && traceExpanded && steps.length > 0) ||
+    (!isRunning && summaryExpanded && steps.length > 0);
+  const canExpandSettled =
+    card.status !== 'dispatch_failed' && (steps.length > 0 || narrative.length > 0);
 
   return (
-    <View style={[styles.root, isRunning && styles.rootRunning]}>
-      {(isRunning || isAbnormal) && (
-        <Pressable onPress={toggle} style={styles.statusRow} hitSlop={6}>
-          <View style={[styles.liveDot, { backgroundColor: accent.fill }]} />
-          <Text style={[buzzTypography.body, styles.statusText, { color: textColor }]} numberOfLines={1}>
-            {headerLabel}{card.parallel ? ' · 并行' : ''}
-            {card.startedAt ? ` · ${Math.max(0, Math.floor(((card.finishedAt ?? now) - card.startedAt) / 1000))}s` : ''}
-          </Text>
-          {hasSteps && (
+    <View
+      testID="agent-progress-card"
+      style={[styles.root, isRunning && styles.rootRunning]}
+    >
+      <View testID="agent-progress-header" style={styles.headerRow}>
+        {isRunning ? (
+          <>
+            <View style={styles.headerLeft}>
+              <View style={[styles.liveDot, dynamicStyles.dot]} />
+              <Text
+                style={[
+                  buzzTypography.bodySmall,
+                  styles.statusText,
+                  dynamicStyles.headerText,
+                ]}
+                numberOfLines={1}
+              >
+                {headerLabel}
+                {card.parallel ? ' · 并行' : ''}
+              </Text>
+            </View>
+            <View style={styles.headerRight}>
+              {Boolean(card.startedAt) && (
+                <ElapsedTimer
+                  startedAt={card.startedAt!}
+                  finishedAt={card.finishedAt}
+                  isRunning
+                  color={mutedColor}
+                />
+              )}
+              {steps.length > 0 && (
+                <Pressable
+                  testID="agent-progress-trace-toggle"
+                  accessibilityRole="button"
+                  hitSlop={TOGGLE_HIT_SLOP}
+                  onPress={toggleTrace}
+                  style={styles.toggleBtn}
+                >
+                  <Text
+                    style={[
+                      buzzTypography.caption,
+                      styles.tabularNums,
+                      dynamicStyles.mutedText,
+                    ]}
+                  >
+                    {`执行详情 · ${toolCount} 次工具`}
+                  </Text>
+                  <Ionicons
+                    name={traceExpanded ? 'chevron-down' : 'chevron-forward'}
+                    size={12}
+                    color={mutedColor}
+                  />
+                </Pressable>
+              )}
+            </View>
+          </>
+        ) : (
+          <Pressable
+            testID={canExpandSettled ? 'agent-progress-trace-toggle' : undefined}
+            accessibilityRole={canExpandSettled ? 'button' : undefined}
+            disabled={!canExpandSettled}
+            hitSlop={TOGGLE_HIT_SLOP}
+            onPress={canExpandSettled ? toggleSummary : undefined}
+            style={styles.settledHeaderBtn}
+          >
             <Ionicons
-              name={expanded ? 'chevron-down' : 'chevron-forward'}
+              name={
+                card.status === 'completed'
+                  ? 'checkmark'
+                  : isAbnormal
+                    ? 'alert-circle-outline'
+                    : 'time-outline'
+              }
               size={14}
-              color={mutedColor}
+              color={headerColor}
             />
-          )}
-        </Pressable>
+            <Text
+              style={[
+                buzzTypography.caption,
+                styles.settledLabel,
+                dynamicStyles.headerText,
+              ]}
+              numberOfLines={1}
+            >
+              {headerLabel}
+              {hasTools && card.status !== 'dispatch_failed'
+                ? ` · ${toolCount} 次工具`
+                : ''}
+            </Text>
+            {Boolean(card.startedAt) && card.status !== 'dispatch_failed' && (
+              <ElapsedTimer
+                startedAt={card.startedAt!}
+                finishedAt={card.finishedAt ?? progress?.updatedAt}
+                isRunning={false}
+                prefix=" · "
+                color={mutedColor}
+              />
+            )}
+            {canExpandSettled && (
+              <Ionicons
+                name={summaryExpanded ? 'chevron-down' : 'chevron-forward'}
+                size={13}
+                color={mutedColor}
+              />
+            )}
+          </Pressable>
+        )}
+      </View>
+
+      {isAbnormal && Boolean(card.summary) && (
+        <Text style={[buzzTypography.bodySmall, dynamicStyles.errorText]}>
+          {card.summary}
+        </Text>
       )}
 
-      {isAbnormal && card.summary && <Text style={{ color: colors.error }}>{card.summary}</Text>}
-      {hasSteps && (
-        <View style={styles.toolBlock}>
-          <Pressable onPress={toggle} style={styles.summaryRow} hitSlop={6}>
-            <Ionicons name="construct-outline" size={13} color={mutedColor} />
-            <Text style={[buzzTypography.caption, { color: mutedColor }]}>
-              {!isRunning ? `${headerLabel} · ` : ''}已调用 {toolCount} 次工具
-            </Text>
-            <Ionicons
-              name={expanded ? 'chevron-down' : 'chevron-forward'}
-              size={13}
-              color={mutedColor}
+      {showNarrative && (
+        <View
+          testID="agent-progress-narrative"
+          style={[styles.narrativeList, dynamicStyles.railBorder]}
+        >
+          {visibleNarrative.map((item, idx) => (
+            <NarrativeLine
+              key={item.id}
+              item={item}
+              isCurrent={
+                item.status === 'running' ||
+                (isRunning &&
+                  !hasRunningNarrative &&
+                  idx === visibleNarrative.length - 1)
+              }
+              textColor={textColor}
+              mutedColor={mutedColor}
+              errorColor={colors.error}
             />
-          </Pressable>
+          ))}
+        </View>
+      )}
 
-          {expanded && steps.length > 0 && (
-            <View style={styles.stepList}>
-              {steps.map((step) => {
-                const stepColor =
-                  step.status === 'failed'
-                    ? colors.error
-                    : step.status === 'running'
-                      ? textColor
-                      : mutedColor;
-                return (
-                  <View key={step.id} style={styles.stepRow}>
-                    <Ionicons
-                      name={stepIconName(step.kind)}
-                      size={14}
-                      color={stepColor}
-                      style={styles.stepIcon}
-                    />
-                    <Text
-                      style={[buzzTypography.caption, styles.stepLabel, { color: stepColor }]}
-                      numberOfLines={1}
-                    >
-                      {step.label}
-                    </Text>
-                    {step.status === 'running' && (
-                      <View style={[styles.liveDot, { backgroundColor: accent.fill }]} />
-                    )}
-                  </View>
-                );
-              })}
-            </View>
-          )}
+      {showTrace && (
+        <View
+          testID="agent-progress-trace"
+          style={[styles.stepList, dynamicStyles.railBorder]}
+        >
+          {steps.map((step) => (
+            <TraceStepRow
+              key={step.id}
+              step={step}
+              textColor={textColor}
+              mutedColor={mutedColor}
+              errorColor={colors.error}
+              accentColor={accent.fill}
+            />
+          ))}
         </View>
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   root: {
-    gap: 6,
+    gap: 7,
     marginBottom: 6,
   },
   rootRunning: {
     marginBottom: 2,
   },
-  statusRow: {
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flexShrink: 1,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
   },
   statusText: {
-    flexShrink: 1,
-    fontSize: 14,
     fontWeight: '500',
+    flexShrink: 1,
   },
-  toolBlock: {
-    gap: 6,
+  toggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
-  summaryRow: {
+  settledHeaderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    flexShrink: 1,
+  },
+  settledLabel: {
+    fontWeight: '500',
+    flexShrink: 1,
+  },
+  tabularNums: {
+    fontVariant: ['tabular-nums'],
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  narrativeList: {
+    marginLeft: 2,
+    paddingLeft: 11,
     paddingVertical: 1,
+    borderLeftWidth: 1.5,
+    gap: 5,
+  },
+  narrativeText: {
+    lineHeight: 19,
+  },
+  narrativeTextCurrent: {
+    fontWeight: '500',
+    opacity: 1,
+  },
+  narrativeTextPast: {
+    fontWeight: '400',
+    opacity: 0.65,
+  },
+  narrativeActor: {
+    fontWeight: '400',
+    opacity: 0.8,
   },
   stepList: {
+    marginLeft: 2,
+    paddingLeft: 11,
+    paddingVertical: 2,
+    borderLeftWidth: 1.5,
     gap: 6,
-    paddingLeft: 2,
-    paddingTop: 2,
   },
   stepRow: {
     flexDirection: 'row',
@@ -188,13 +586,21 @@ const styles = StyleSheet.create({
   stepIcon: {
     opacity: 0.85,
   },
-  stepLabel: {
+  stepTextCol: {
     flex: 1,
-    fontSize: 13,
+    gap: 1,
   },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+  stepLabel: {
+    fontWeight: '500',
+  },
+  stepDetail: {
+    fontSize: 11,
+    lineHeight: 15,
+    opacity: 0.8,
+    fontFamily: Platform.select({
+      ios: 'Menlo',
+      android: 'monospace',
+      default: 'monospace',
+    }),
   },
 });

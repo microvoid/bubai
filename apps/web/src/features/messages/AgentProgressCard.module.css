@@ -1,39 +1,42 @@
 .root {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 10px;
   padding: 0 0 8px;
   border-radius: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--border-standard) 32%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border-standard) 34%, transparent);
   background: transparent;
   transition: background-color 150ms ease;
 }
 
-.root[data-tone="done"] {
+.root[data-tone="completed"] {
   background: transparent;
   padding: 0 0 6px;
   margin-bottom: 8px;
 }
 
 .root[data-tone="danger"] {
-  padding: 6px 10px;
+  padding: 7px 10px;
   border-radius: 8px;
   border-bottom: 0;
-  background: color-mix(in srgb, var(--text-danger, #dc2626) 5%, transparent);
+  background: color-mix(in srgb, var(--text-danger) 7%, transparent);
 }
 
 .root[data-tone="warning"] {
-  padding: 6px 10px;
+  padding: 7px 10px;
   border-radius: 8px;
   border-bottom: 0;
-  background: color-mix(in srgb, var(--text-warning, #b45309) 6%, transparent);
+  background: color-mix(in srgb, var(--text-warning) 7%, transparent);
 }
 
 .root[data-compact] {
   margin-bottom: 0;
-  padding-bottom: 0;
   border-bottom: 0;
+}
+
+.root[data-compact]:not([data-abnormal]) {
+  padding-bottom: 0;
 }
 
 .headerRow {
@@ -42,6 +45,13 @@
   justify-content: space-between;
   gap: 10px;
   min-width: 0;
+}
+
+.headerRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .statusBarBtn,
@@ -56,7 +66,7 @@
   font-size: 12.5px;
   line-height: 1.4;
   text-align: left;
-  color: var(--text-subtle, #646a73);
+  color: var(--text-subtle);
 }
 
 .statusBarBtn {
@@ -66,38 +76,69 @@
 }
 
 .statusBarBtn:hover {
-  color: var(--text-standard, #1f2329);
+  color: var(--text-standard);
 }
 
 .root[data-tone="running"] .statusBarBtn,
 .root[data-tone="running"] .statusBarStatic {
-  color: var(--text-standard, #1f2329);
+  color: var(--text-standard);
 }
 
 .root[data-tone="connecting"] .statusBarBtn,
 .root[data-tone="connecting"] .statusBarStatic {
-  color: var(--text-subtle, #646a73);
+  color: var(--text-subtle);
 }
 
 .root[data-tone="danger"] .statusBarBtn,
 .root[data-tone="danger"] .statusBarStatic {
-  color: var(--text-danger, #d93025);
+  color: var(--text-danger);
 }
 
 .root[data-tone="warning"] .statusBarBtn,
 .root[data-tone="warning"] .statusBarStatic {
-  color: var(--text-warning, #b45309);
+  color: var(--text-warning);
 }
 
 .primaryLabel {
   font-weight: 500;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.elapsedText {
+  color: var(--text-subtle);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.traceToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-subtle);
+  font-size: 11.5px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.traceToggleBtn:hover {
+  background: color-mix(in srgb, var(--text-standard) 6%, transparent);
+  color: var(--text-standard);
 }
 
 .metaText {
   display: inline-flex;
   align-items: center;
-  color: var(--text-subtle, #646a73);
+  color: var(--text-subtle);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   min-width: 0;
@@ -122,7 +163,6 @@
 
 .chevron {
   flex-shrink: 0;
-  margin-left: 2px;
   opacity: 0.65;
 }
 
@@ -130,7 +170,7 @@
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: var(--bub-accent, #2563eb);
+  background: var(--bub-accent, var(--affordance-prominent));
   flex-shrink: 0;
   animation: progressPulse 1.4s ease-in-out infinite;
 }
@@ -139,7 +179,7 @@
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  border: 1.5px solid var(--bub-accent, #2563eb);
+  border: 1.5px solid var(--bub-accent, var(--affordance-prominent));
   background: transparent;
   box-sizing: border-box;
   flex-shrink: 0;
@@ -155,7 +195,7 @@
   border-radius: 6px;
   border: 0;
   background: color-mix(in srgb, var(--text-standard) 6%, transparent);
-  color: var(--text-standard, #1f2329);
+  color: var(--text-standard);
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1.4;
@@ -167,11 +207,70 @@
   background: color-mix(in srgb, var(--text-standard) 11%, transparent);
 }
 
+/* Gemini-style vertical narrative stream */
+.narrativeList {
+  list-style: none;
+  margin: 0 0 2px 3px;
+  padding: 2px 0 2px 13px;
+  border-left: 1.5px solid color-mix(in srgb, var(--border-standard) 55%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.narrativeItem {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-subtle);
+  opacity: 0.64;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  transition: color 160ms ease, opacity 160ms ease;
+}
+
+.narrativeItem[data-current],
+.narrativeItem[data-status="running"] {
+  color: var(--text-standard);
+  opacity: 1;
+  font-weight: 500;
+}
+
+.narrativeItem[data-status="failed"] {
+  color: var(--text-danger);
+  opacity: 1;
+}
+
+.narrativeBody {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.narrativeText {
+  overflow-wrap: anywhere;
+}
+
+.narrativeActor {
+  color: var(--text-subtle);
+  font-weight: 400;
+  opacity: 0.78;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .narrativeItem {
+    animation: narrativeFadeIn 180ms ease-out;
+  }
+}
+
+/* Collapsible raw execution trace drawer */
 .stepList {
   list-style: none;
-  margin: 2px 0 2px 5px;
-  padding: 4px 0 2px 12px;
-  border-left: 1.5px solid color-mix(in srgb, var(--border-standard) 55%, transparent);
+  margin: 0 0 2px 3px;
+  padding: 5px 0 2px 13px;
+  border-left: 1.5px solid color-mix(in srgb, var(--border-standard) 45%, transparent);
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -183,18 +282,18 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  color: var(--text-subtle, #646a73);
+  color: var(--text-subtle);
   font-size: 12px;
   line-height: 1.45;
   min-width: 0;
 }
 
 .stepItem[data-status="running"] {
-  color: var(--text-standard, #1f2329);
+  color: var(--text-standard);
 }
 
 .stepItem[data-status="failed"] {
-  color: var(--text-danger, #d93025);
+  color: var(--text-danger);
 }
 
 .stepMark {
@@ -210,7 +309,7 @@
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: var(--bub-accent, #2563eb);
+  background: var(--bub-accent, var(--affordance-prominent));
   animation: progressPulse 1.2s ease-in-out infinite;
 }
 
@@ -226,7 +325,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   opacity: 0.82;
-  font-family: var(--buzz-mono-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
 }
 
@@ -238,5 +337,24 @@
   50% {
     opacity: 1;
     transform: scale(1.08);
+  }
+}
+
+@keyframes narrativeFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liveDot,
+  .connectingDot,
+  .stepLiveDot {
+    animation: none;
   }
 }

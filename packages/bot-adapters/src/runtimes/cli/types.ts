@@ -48,6 +48,35 @@ export interface CliAgent {
 
 export type CliProgress = (snapshot: AgentProgressSnapshot) => void | Promise<void>;
 
+export interface CliDiagnosticEvent {
+  code: string;
+  level: 'info' | 'warn' | 'error';
+  message: string;
+  method?: string;
+  timestamp: number;
+}
+
+export interface CliUserQuestionOption {
+  key: string;
+  label: string;
+}
+
+export interface CliUserQuestion {
+  question: string;
+  options: CliUserQuestionOption[];
+}
+
+export interface CliInteractionBridge {
+  askPermission(
+    request: { question: string; detail?: string },
+    signal: AbortSignal,
+  ): Promise<'allow_once' | 'reject'>;
+  askUser(
+    request: { title?: string; prompt?: string; questions: CliUserQuestion[] },
+    signal: AbortSignal,
+  ): Promise<string[][]>;
+}
+
 export interface CliExecutionOptions {
   /** Arguments after process.execPath for a host that bundles its own worker entry. */
   workerCommand?: readonly string[];
@@ -57,6 +86,14 @@ export interface CliExecutionOptions {
   turnEnv?: Record<string, string>;
   /** Invoked whenever the CLI child process produces real output (stdout/stderr) to prove liveness. */
   onActivity?: () => void;
+  /** Structured diagnostic events emitted when server-initiated requests are rejected or unsupported. */
+  onDiagnostic?: (event: CliDiagnosticEvent) => void;
+  /** Interactive human-in-the-loop bridge for approvals and user input requests. */
+  interaction?: CliInteractionBridge;
+  /** Optional persistent session pool key (enables process reuse for stateful JSON-RPC adapters). */
+  sessionPoolKey?: string;
+  /** Optional persistent session pool instance. */
+  sessionPool?: import('./session-pool.js').DirectSessionPool;
 }
 
 export interface StreamEvent {
@@ -75,6 +112,8 @@ export interface CliRunContext {
   stdout: Readable;
   signal: AbortSignal;
   progress: CliProgress;
+  onDiagnostic?: (event: CliDiagnosticEvent) => void;
+  interaction?: CliInteractionBridge;
 }
 
 export interface CliAdapter {

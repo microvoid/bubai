@@ -1,116 +1,333 @@
+import type { Readable, Writable } from 'node:stream';
 import { normalizeProgressSnapshot, type AgentProgressStep } from '../../../core/progress/index.js';
+import { createDiagnosticReporter } from '../diagnostics.js';
 import { createJsonRpcStdio } from '../jsonrpc.js';
-import type { CliAdapter } from '../types.js';
+import type { CliAdapter, CliAgent, CliDiagnosticEvent, CliInteractionBridge, CliProgress } from '../types.js';
+
+export interface MinimaxTurnInput {
+  prompt: string;
+  session?: string;
+  signal: AbortSignal;
+  progress: CliProgress;
+  onDiagnostic?: (event: CliDiagnosticEvent) => void;
+  interaction?: CliInteractionBridge;
+  onActivity?: () => void;
+}
+
+export interface MinimaxPersistentSession {
+  readonly isClosed: boolean;
+  runTurn(input: MinimaxTurnInput): Promise<{ content: string; sessionId?: string }>;
+  close(): void;
+}
+
+export function createMinimaxSession(
+  agent: CliAgent,
+  stdin: Writable,
+  stdout: Readable,
+): MinimaxPersistentSession {
+  const lifecycle = new AbortController();
+  let initResult: Record<string, any> | undefined;
+  let activeSessionId: string | undefined;
+  let closed = false;
+
+  let activeTurn: {
+    sessionId?: string;
+    prompting: boolean;
+    content: string;
+    messageId?: string;
+    nextMessage: boolean;
+    steps: Map<string, AgentProgressStep>;
+    signal: AbortSignal;
+    progress: CliProgress;
+    interaction?: CliInteractionBridge;
+    onActivity?: () => void;
+    diag: ReturnType<typeof createDiagnosticReporter>;
+  } | null = null;
+
+  const rpc = createJsonRpcStdio(stdin, stdout, lifecycle.signal, {
+    onClose: () => {
+      closed = true;
+    },
+    onRequest(id, method, params) {
+      const turn = activeTurn;
+      turn?.onActivity?.();
+
+      if (method === 'session/request_permission') {
+        const options = Array.isArray(params.options) ? params.options : [];
+        const allow = options.find((opt: any) => opt?.kind === 'allow_once' || opt?.kind === 'allow_always');
+        const reject = options.find((opt: any) => opt?.kind === 'reject_once' || opt?.kind === 'reject_always');
+
+        if (agent.permissionMode !== 'read-only' && allow?.optionId) {
+          rpc.respond(id, { outcome: { outcome: 'selected', optionId: allow.optionId } });
+          return;
+        }
+
+        const label = String(params?.toolCall?.title || params?.title || '工具权限请求');
+        if (agent.permissionMode === 'read-only') {
+          turn?.diag.record({
+            code: 'permission_declined_readonly',
+            method,
+            label: `权限请求被拒绝 (${label})`,
+            detail: '当前为 read-only 模式，已拒绝工具授权',
+          });
+          rpc.respond(id, {
+            outcome: reject?.optionId ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' },
+          });
+          return;
+        }
+
+        if (turn?.interaction && allow?.optionId) {
+          void turn.interaction
+            .askPermission({ question: `MiniMax 请求工具权限：${label}，是否允许？` }, turn.signal)
+            .then((decision) => {
+              const chosen = decision === 'allow_once' ? allow : reject;
+              if (decision !== 'allow_once') {
+                turn.diag.record({
+                  code: 'permission_rejected',
+                  method,
+                  label: `权限请求被拒绝 (${label})`,
+                  detail: '用户拒绝了工具授权',
+                });
+              }
+              rpc.respond(id, {
+                outcome: chosen?.optionId
+                  ? { outcome: 'selected', optionId: chosen.optionId }
+                  : { outcome: 'cancelled' },
+              });
+            })
+            .catch(() => {
+              rpc.respond(id, {
+                outcome: reject?.optionId ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' },
+              });
+            });
+          return;
+        }
+
+        turn?.diag.record({
+          code: 'permission_unavailable',
+          method,
+          label: `权限请求被拒绝 (${label})`,
+          detail: '未找到可用的允许选项且无交互审批通道',
+        });
+        rpc.respond(id, {
+          outcome: reject?.optionId ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' },
+        });
+        return;
+      }
+
+      if (method === 'elicitation/create' || method === 'elicitation/request') {
+        const message = typeof params?.message === 'string' && params.message.trim()
+          ? params.message.trim()
+          : 'MiniMax 请求用户确认，是否允许？';
+        if (turn?.interaction) {
+          void turn.interaction
+            .askPermission({ question: message }, turn.signal)
+            .then((decision) => {
+              if (decision === 'allow_once') {
+                turn.diag.record({
+                  code: 'elicitation_approved',
+                  method,
+                  label: 'MiniMax 交互确认已批准',
+                  status: 'done',
+                });
+                rpc.respond(id, { action: 'accept', content: {} });
+              } else {
+                turn.diag.record({
+                  code: 'elicitation_rejected',
+                  method,
+                  label: 'MiniMax 交互确认被拒绝',
+                  detail: '用户拒绝了确认请求',
+                });
+                rpc.respond(id, { action: 'cancel' });
+              }
+            })
+            .catch((err) => {
+              turn.diag.record({
+                code: 'elicitation_failed',
+                method,
+                label: 'MiniMax 交互确认未完成',
+                detail: err instanceof Error ? err.message : String(err),
+              });
+              rpc.respond(id, { action: 'cancel' });
+            });
+          return;
+        }
+        turn?.diag.record({
+          code: 'elicitation_no_interaction',
+          method,
+          label: `MiniMax 交互请求被拒绝 (${method})`,
+          detail: `${message}（当前无交互审批通道）`,
+        });
+        rpc.respond(id, { action: 'cancel' });
+        return;
+      }
+
+      turn?.diag.record({
+        code: 'unsupported_rpc_request',
+        method,
+        label: `未支持的 MiniMax 服务端请求 (${method})`,
+        detail: '当前适配器未实现该双向 RPC 方法，已取消',
+      });
+      rpc.respond(id, { action: 'cancel' });
+    },
+    onNotification(method, params) {
+      const turn = activeTurn;
+      if (!turn || method !== 'session/update' || !turn.prompting) return;
+      turn.onActivity?.();
+      if (params.sessionId && turn.sessionId && params.sessionId !== turn.sessionId) return;
+      const update = params.update;
+      if (!update || typeof update !== 'object') return;
+      if (update.sessionUpdate === 'agent_message_chunk' && typeof update.content?.text === 'string') {
+        const id = typeof update.messageId === 'string' ? update.messageId : undefined;
+        if ((id && id !== turn.messageId) || (!id && turn.nextMessage)) turn.content = '';
+        turn.messageId = id;
+        turn.nextMessage = false;
+        turn.content += update.content.text;
+        return;
+      }
+      if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
+        turn.nextMessage = true;
+        const id = String(update.toolCallId || update.id || update.title || 'tool');
+        const status =
+          update.status === 'failed' || update.status === 'error'
+            ? 'failed'
+            : update.status === 'completed' || update.status === 'done'
+              ? 'done'
+              : 'running';
+        const prev = turn.steps.get(id);
+        turn.steps.set(id, {
+          kind: 'tool',
+          label: String(update.title || update.name || prev?.label || 'Tool'),
+          ...prev,
+          id,
+          status,
+        });
+        const snapshot = normalizeProgressSnapshot({ steps: [...turn.steps.values()], toolCount: turn.steps.size });
+        if (snapshot) void Promise.resolve(turn.progress(snapshot)).catch(() => {});
+      }
+    },
+  });
+
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    lifecycle.abort(new Error('Session closed'));
+    rpc.close();
+    try {
+      stdin.end();
+    } catch {
+      // ignore
+    }
+  };
+
+  return {
+    get isClosed() {
+      return closed;
+    },
+    async runTurn({ prompt, session, signal, progress, onDiagnostic, interaction, onActivity }) {
+      if (closed) throw new Error('MiniMax session is closed');
+      signal.throwIfAborted();
+
+      const steps = new Map<string, AgentProgressStep>();
+      const diag = createDiagnosticReporter(steps, progress, onDiagnostic);
+      activeTurn = {
+        sessionId: session,
+        prompting: false,
+        content: '',
+        nextMessage: false,
+        steps,
+        signal,
+        progress,
+        interaction,
+        onActivity,
+        diag,
+      };
+
+      const onAbort = () => {
+        if (activeTurn?.sessionId && activeTurn.prompting) {
+          rpc.notify('session/cancel', { sessionId: activeTurn.sessionId });
+        }
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+
+      try {
+        if (!initResult) {
+          initResult = await rpc.request(
+            'initialize',
+            {
+              protocolVersion: 1,
+              clientInfo: { name: 'bubai', version: '1' },
+              clientCapabilities: {},
+            },
+            30_000,
+          );
+        }
+
+        let sessionId = session;
+        let control: Record<string, any> | undefined;
+        if (sessionId && sessionId === activeSessionId) {
+          // Reuse already-warm ACP session in this persistent process.
+        } else if (sessionId) {
+          const resumeMethod = initResult?.agentCapabilities?.sessionCapabilities?.resume
+            ? 'session/resume'
+            : 'session/load';
+          control = await rpc.request(resumeMethod, { sessionId, cwd: agent.workingDir, mcpServers: [] }, 30_000);
+          activeSessionId = sessionId;
+        } else {
+          control = await rpc.request('session/new', { cwd: agent.workingDir, mcpServers: [] }, 30_000);
+          if (typeof control?.sessionId !== 'string' || !control.sessionId) {
+            throw new Error('minimax ACP returned no sessionId');
+          }
+          sessionId = control.sessionId;
+          activeSessionId = sessionId;
+        }
+        activeTurn.sessionId = sessionId;
+
+        if (control) {
+          const permOption = Array.isArray(control.configOptions)
+            ? control.configOptions.find((opt: any) => opt?.id === 'permissionMode')
+            : undefined;
+          const desiredPerm = agent.permissionMode === 'full-access' ? 'bypassPermissions' : 'auto';
+          if (
+            permOption?.currentValue !== desiredPerm &&
+            permOption?.options?.some((opt: any) => opt?.value === desiredPerm)
+          ) {
+            await rpc.request(
+              'session/set_config_option',
+              { sessionId, configId: 'permissionMode', value: desiredPerm },
+              15_000,
+            );
+          }
+        }
+
+        activeTurn.prompting = true;
+        const result = await rpc.request('session/prompt', {
+          sessionId,
+          prompt: [{ type: 'text', text: prompt }],
+        });
+        if (result?.stopReason && result.stopReason !== 'end_turn') {
+          throw new Error(`minimax ACP stopped with reason: ${result.stopReason}`);
+        }
+        if (!activeTurn.content.trim()) throw new Error('minimax returned no final reply');
+        return { content: activeTurn.content.trim(), sessionId };
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+        activeTurn = null;
+      }
+    },
+    close,
+  };
+}
 
 export const minimax: CliAdapter = {
   args: () => ['acp'],
   parse: () => ({}),
-  async run({ agent, prompt, session, stdin, stdout, signal, progress }) {
-    let sessionId = session;
-    let prompting = false;
-    let content = '';
-    let messageId: string | undefined;
-    let nextMessage = false;
-    const steps = new Map<string, AgentProgressStep>();
-
-    const rpc = createJsonRpcStdio(stdin, stdout, signal, {
-      onRequest(id, method, params) {
-        if (method === 'session/request_permission') {
-          const options = Array.isArray(params.options) ? params.options : [];
-          const allow =
-            agent.permissionMode !== 'read-only' &&
-            options.find((opt: any) => opt?.kind === 'allow_once' || opt?.kind === 'allow_always');
-          const reject = options.find((opt: any) => opt?.kind === 'reject_once' || opt?.kind === 'reject_always');
-          const chosen = allow || reject;
-          rpc.respond(id, {
-            outcome: chosen?.optionId ? { outcome: 'selected', optionId: chosen.optionId } : { outcome: 'cancelled' },
-          });
-          return;
-        }
-        rpc.respond(id, { action: 'cancel' });
-      },
-      onNotification(method, params) {
-        if (method !== 'session/update' || !prompting) return;
-        if (params.sessionId && sessionId && params.sessionId !== sessionId) return;
-        const update = params.update;
-        if (!update || typeof update !== 'object') return;
-        if (update.sessionUpdate === 'agent_message_chunk' && typeof update.content?.text === 'string') {
-          const id = typeof update.messageId === 'string' ? update.messageId : undefined;
-          if ((id && id !== messageId) || (!id && nextMessage)) content = '';
-          messageId = id;
-          nextMessage = false;
-          content += update.content.text;
-          return;
-        }
-        if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
-          nextMessage = true;
-          const id = String(update.toolCallId || update.id || update.title || 'tool');
-          const status =
-            update.status === 'failed' || update.status === 'error'
-              ? 'failed'
-              : update.status === 'completed' || update.status === 'done'
-                ? 'done'
-                : 'running';
-          const prev = steps.get(id);
-          steps.set(id, {
-            kind: 'tool',
-            label: String(update.title || update.name || prev?.label || 'Tool'),
-            ...prev,
-            id,
-            status,
-          });
-          const snapshot = normalizeProgressSnapshot({ steps: [...steps.values()], toolCount: steps.size });
-          if (snapshot) void progress(snapshot);
-        }
-      },
-    });
-
-    const onAbort = () => {
-      if (sessionId && prompting) rpc.notify('session/cancel', { sessionId });
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-
+  async run({ agent, prompt, session, stdin, stdout, signal, progress, onDiagnostic, interaction }) {
+    const persistent = createMinimaxSession(agent, stdin, stdout);
     try {
-      const init = await rpc.request('initialize', {
-        protocolVersion: 1,
-        clientInfo: { name: 'bubai', version: '1' },
-        clientCapabilities: {},
-      }, 30_000);
-
-      let control: Record<string, any>;
-      if (sessionId) {
-        const resumeMethod = init?.agentCapabilities?.sessionCapabilities?.resume ? 'session/resume' : 'session/load';
-        control = await rpc.request(resumeMethod, { sessionId, cwd: agent.workingDir, mcpServers: [] }, 30_000);
-      } else {
-        control = await rpc.request('session/new', { cwd: agent.workingDir, mcpServers: [] }, 30_000);
-        if (typeof control?.sessionId !== 'string' || !control.sessionId) {
-          throw new Error('minimax ACP returned no sessionId');
-        }
-        sessionId = control.sessionId;
-      }
-
-      const permOption = Array.isArray(control?.configOptions)
-        ? control.configOptions.find((opt: any) => opt?.id === 'permissionMode')
-        : undefined;
-      const desiredPerm = agent.permissionMode === 'full-access' ? 'bypassPermissions' : 'auto';
-      if (permOption?.currentValue !== desiredPerm && permOption?.options?.some((opt: any) => opt?.value === desiredPerm)) {
-        await rpc.request('session/set_config_option', { sessionId, configId: 'permissionMode', value: desiredPerm }, 15_000);
-      }
-
-      prompting = true;
-      const result = await rpc.request('session/prompt', {
-        sessionId,
-        prompt: [{ type: 'text', text: prompt }],
-      });
-      if (result?.stopReason && result.stopReason !== 'end_turn') {
-        throw new Error(`minimax ACP stopped with reason: ${result.stopReason}`);
-      }
-      if (!content.trim()) throw new Error('minimax returned no final reply');
-      return { content: content.trim(), sessionId };
+      return await persistent.runTurn({ prompt, session, signal, progress, onDiagnostic, interaction });
     } finally {
-      signal.removeEventListener('abort', onAbort);
-      rpc.close();
-      stdin.end();
+      persistent.close();
     }
   },
 };

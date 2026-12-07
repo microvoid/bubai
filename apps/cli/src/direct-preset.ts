@@ -5,6 +5,7 @@ import {
   directRuntimeValues,
   isDirectEnvKey,
   validateDirectRuntime,
+  type BrowserCapabilityMode,
   type DirectRuntimeOptions,
 } from '@bubx/bot-adapters/runtimes/cli';
 import type { DirectCliAgentConfig } from './config';
@@ -104,7 +105,7 @@ function portableEnvValue(key: string, value: unknown): value is string {
 }
 
 function readRuntime(input: JsonObject, warnings: string[]): DirectRuntimeOptions {
-  warnUnknown(input, ['model', 'reasoningEffort', 'serviceTier', 'env'], 'runtime.', warnings);
+  warnUnknown(input, ['model', 'reasoningEffort', 'serviceTier', 'env', 'capabilities'], 'runtime.', warnings);
   const env: Record<string, string> = {};
   if (input.env !== undefined) {
     for (const [key, value] of Object.entries(object(input.env, 'runtime.env'))) {
@@ -115,11 +116,24 @@ function readRuntime(input: JsonObject, warnings: string[]): DirectRuntimeOption
       }
     }
   }
+  let capabilities: DirectRuntimeOptions['capabilities'];
+  if (input.capabilities !== undefined) {
+    const rawCaps = object(input.capabilities, 'runtime.capabilities');
+    warnUnknown(rawCaps, ['browser'], 'runtime.capabilities.', warnings);
+    const browser = optionalText(rawCaps.browser, 'runtime.capabilities.browser');
+    if (browser !== undefined) {
+      if (!['off', 'ask', 'auto-origin'].includes(browser)) {
+        throw new Error('Expected runtime.capabilities.browser: off, ask, auto-origin');
+      }
+      capabilities = { browser: browser as BrowserCapabilityMode };
+    }
+  }
   return {
     model: optionalText(input.model, 'runtime.model'),
     reasoningEffort: optionalText(input.reasoningEffort, 'runtime.reasoningEffort'),
     serviceTier: optionalText(input.serviceTier, 'runtime.serviceTier'),
     ...(Object.keys(env).length && { env }),
+    ...(capabilities && { capabilities }),
   };
 }
 
@@ -191,6 +205,13 @@ export function runtimeOverrides(flags: Flags): DirectRuntimeOptions {
     ['service-tier', 'serviceTier'],
   ] as const) {
     if (flags[flag] !== undefined) runtime[key] = optionalText(flags[flag], '--' + flag);
+  }
+  if (flags.browser !== undefined) {
+    const browser = optionalText(flags.browser, '--browser');
+    if (!browser || !['off', 'ask', 'auto-origin'].includes(browser)) {
+      throw new Error('Expected --browser off|ask|auto-origin');
+    }
+    runtime.capabilities = { browser: browser as BrowserCapabilityMode };
   }
   return runtime;
 }
@@ -269,6 +290,13 @@ export function effectiveDirectSettings(agent: DirectCliAgentConfig) {
         agent.cliId === 'codex' || agent.cliId === 'codex-app'
           ? (agent.runtime?.serviceTier ?? 'CLI default')
           : 'unavailable',
+      browser:
+        agent.runtime?.capabilities?.browser ??
+        (agent.permissionMode === 'full-access'
+          ? 'auto-origin (default)'
+          : agent.permissionMode === 'workspace-write'
+            ? 'ask (default)'
+            : 'off (default)'),
       envKeys: Object.keys(agent.runtime?.env ?? {}),
     },
     cwd: agent.workingDir,

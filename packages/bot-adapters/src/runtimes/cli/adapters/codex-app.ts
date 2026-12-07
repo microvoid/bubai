@@ -1,149 +1,492 @@
+import type { Readable, Writable } from 'node:stream';
 import { normalizeProgressSnapshot, type AgentProgressStep } from '../../../core/progress/index.js';
-import { createJsonRpcStdio } from '../jsonrpc.js';
-import type { CliAdapter } from '../types.js';
+import { createDiagnosticReporter } from '../diagnostics.js';
+import { createJsonRpcStdio, type JsonRpcClient } from '../jsonrpc.js';
+import type { CliAdapter, CliAgent, CliDiagnosticEvent, CliInteractionBridge, CliProgress } from '../types.js';
+import {
+  codexChromeDeveloperInstructions,
+  discoverCodexChromeClientPath,
+  resolveCodexElicitation,
+  shouldEnableCodexChrome,
+} from './codex-browser.js';
+
+export interface CodexAppTurnInput {
+  prompt: string;
+  session?: string;
+  signal: AbortSignal;
+  progress: CliProgress;
+  onDiagnostic?: (event: CliDiagnosticEvent) => void;
+  interaction?: CliInteractionBridge;
+  onActivity?: () => void;
+}
+
+export interface CodexAppPersistentSession {
+  readonly activeThreadId: string | undefined;
+  readonly isClosed: boolean;
+  runTurn(input: CodexAppTurnInput): Promise<{ content: string; sessionId?: string }>;
+  steer(text: string): Promise<boolean>;
+  close(): void;
+}
+
+function mapUserInputQuestions(params: Record<string, any>): {
+  questionIds: string[];
+  questions: Array<{ question: string; options: Array<{ key: string; label: string }> }>;
+} {
+  const rawQuestions = Array.isArray(params?.questions) ? params.questions : [];
+  const questionIds: string[] = [];
+  const questions: Array<{ question: string; options: Array<{ key: string; label: string }> }> = [];
+  for (let i = 0; i < rawQuestions.length; i += 1) {
+    const item = rawQuestions[i];
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || `q-${i + 1}`);
+    const prompt = String(item.question || item.header || '请选择');
+    const rawOptions = Array.isArray(item.options) ? item.options : [];
+    const options = rawOptions.length
+      ? rawOptions.map((opt: any, idx: number) => {
+          const label = String(opt?.label || opt?.key || `选项 ${idx + 1}`);
+          const key = String(opt?.key || label);
+          return { key, label };
+        })
+      : [
+          { key: 'yes', label: '确认' },
+          { key: 'no', label: '取消' },
+        ];
+    questionIds.push(id);
+    questions.push({ question: prompt, options });
+  }
+  return { questionIds, questions };
+}
+
+/**
+ * Create a reusable `codex app-server` JSON-RPC session over a long-lived child process's stdio.
+ * Keeps `initialize`, `node_repl`, and active thread state warm across turns.
+ */
+export function createCodexAppSession(
+  agent: CliAgent,
+  stdin: Writable,
+  stdout: Readable,
+): CodexAppPersistentSession {
+  const lifecycle = new AbortController();
+  let initialized = false;
+  let activeThreadId: string | undefined;
+  let activeTurnId: string | undefined;
+  let closed = false;
+
+  // Per-turn mutable state, swapped cleanly on each `runTurn`.
+  let activeTurn: {
+    steps: Map<string, AgentProgressStep>;
+    itemText: Map<string, string>;
+    finalText: string;
+    turnError?: string;
+    signal: AbortSignal;
+    progress: CliProgress;
+    onDiagnostic?: (event: CliDiagnosticEvent) => void;
+    interaction?: CliInteractionBridge;
+    onActivity?: () => void;
+    diag: ReturnType<typeof createDiagnosticReporter>;
+    resolve: () => void;
+    reject: (err: Error) => void;
+  } | null = null;
+
+  const sandbox = agent.permissionMode === 'full-access' ? 'danger-full-access' : agent.permissionMode;
+  const approveDecision = agent.permissionMode === 'read-only' ? 'decline' : 'acceptForSession';
+  const chromeClientPath = shouldEnableCodexChrome(agent.permissionMode, agent.runtime)
+    ? discoverCodexChromeClientPath()
+    : undefined;
+
+  const rpc: JsonRpcClient = createJsonRpcStdio(stdin, stdout, lifecycle.signal, {
+    onClose: (err) => {
+      closed = true;
+      activeTurn?.reject(err);
+    },
+    onRequest(id, method, params) {
+      const turn = activeTurn;
+      turn?.onActivity?.();
+
+      if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
+        if (approveDecision === 'decline') {
+          turn?.diag.record({
+            code: 'approval_declined',
+            method,
+            label: method === 'item/fileChange/requestApproval' ? '文件修改审批被拒绝' : '命令执行审批被拒绝',
+            detail: '当前为 read-only 模式，已拒绝修改/执行操作',
+          });
+        }
+        rpc.respond(id, { decision: approveDecision });
+        return;
+      }
+
+      if (method === 'item/permissions/requestApproval') {
+        const requested = params?.permissions && typeof params.permissions === 'object' ? params.permissions : {};
+        const hasRequested = Object.keys(requested).length > 0;
+        if (hasRequested && turn?.interaction && agent.permissionMode !== 'read-only') {
+          const reason = typeof params?.reason === 'string' && params.reason.trim()
+            ? params.reason.trim()
+            : `Agent 请求额外权限 (${Object.keys(requested).join(', ')})，是否允许本轮使用？`;
+          void turn.interaction
+            .askPermission({ question: reason, detail: JSON.stringify(requested) }, turn.signal)
+            .then((decision) => {
+              if (decision === 'allow_once') {
+                turn.diag.record({
+                  code: 'permissions_approved',
+                  method,
+                  label: '额外权限已批准',
+                  detail: Object.keys(requested).join(', '),
+                  status: 'done',
+                });
+                rpc.respond(id, { permissions: requested, scope: 'turn' });
+              } else {
+                turn.diag.record({
+                  code: 'permissions_rejected',
+                  method,
+                  label: '额外权限审批被拒绝',
+                  detail: '用户拒绝了权限请求',
+                });
+                rpc.respond(id, { permissions: {}, scope: 'turn' });
+              }
+            })
+            .catch((err) => {
+              turn.diag.record({
+                code: 'permissions_failed',
+                method,
+                label: '额外权限审批未完成',
+                detail: err instanceof Error ? err.message : String(err),
+              });
+              rpc.respond(id, { permissions: {}, scope: 'turn' });
+            });
+          return;
+        }
+        turn?.diag.record({
+          code: 'permissions_denied',
+          method,
+          label: '额外权限请求被拒绝',
+          detail: hasRequested
+            ? `请求权限 [${Object.keys(requested).join(', ')}] 无法在无交互通道下自动授予`
+            : '未提供可授予的权限声明',
+        });
+        rpc.respond(id, { permissions: {}, scope: 'turn' });
+        return;
+      }
+
+      if (method === 'mcpServer/elicitation/request') {
+        const signal = turn?.signal ?? lifecycle.signal;
+        void resolveCodexElicitation(params, agent.permissionMode, {
+          runtime: agent.runtime,
+          interaction: turn?.interaction,
+          signal,
+        })
+          .then((resolution) => {
+            if (resolution.outcome === 'user-approved') {
+              turn?.diag.record({
+                code: 'elicitation_approved',
+                method,
+                label: `${resolution.info.label} (已批准)`,
+                detail: resolution.reason,
+                status: 'done',
+              });
+            } else if (resolution.outcome !== 'auto-approved') {
+              turn?.diag.record({
+                code: `elicitation_${resolution.outcome}`,
+                method,
+                label: `${resolution.info.label} 被拒绝`,
+                detail: resolution.reason,
+                status: 'failed',
+              });
+            }
+            rpc.respond(id, resolution.response);
+          })
+          .catch((err) => {
+            turn?.diag.record({
+              code: 'elicitation_error',
+              method,
+              label: 'MCP 授权处理异常',
+              detail: err instanceof Error ? err.message : String(err),
+            });
+            rpc.respond(id, { action: 'cancel', content: null, _meta: null });
+          });
+        return;
+      }
+
+      if (method === 'item/tool/requestUserInput') {
+        const { questionIds, questions } = mapUserInputQuestions(params);
+        if (turn?.interaction && questions.length > 0) {
+          void turn.interaction
+            .askUser(
+              {
+                title: questions[0]?.question,
+                questions,
+              },
+              turn.signal,
+            )
+            .then((selections) => {
+              const answers: Record<string, { answers: string[] }> = {};
+              questionIds.forEach((qid, idx) => {
+                answers[qid] = { answers: Array.isArray(selections[idx]) ? selections[idx] : [] };
+              });
+              turn.diag.record({
+                code: 'user_input_answered',
+                method,
+                label: '已收到用户选择',
+                status: 'done',
+              });
+              rpc.respond(id, { answers });
+            })
+            .catch((err) => {
+              turn.diag.record({
+                code: 'user_input_failed',
+                method,
+                label: '等待用户输入失败',
+                detail: err instanceof Error ? err.message : String(err),
+              });
+              rpc.respond(id, { answers: {} });
+            });
+          return;
+        }
+        turn?.diag.record({
+          code: 'user_input_unavailable',
+          method,
+          label: '需要用户输入但无交互通道',
+          detail: questions.map((q) => q.question).join(' / ') || 'item/tool/requestUserInput',
+        });
+        rpc.respond(id, { answers: {} });
+        return;
+      }
+
+      turn?.diag.record({
+        code: 'unsupported_rpc_request',
+        method,
+        label: `未支持的 Codex 服务端请求 (${method})`,
+        detail: '当前适配器未实现该双向 RPC 方法，已返回失败',
+      });
+      rpc.respond(id, { contentItems: [], success: false });
+    },
+    onNotification(method, params) {
+      const turn = activeTurn;
+      if (!turn) return;
+      turn.onActivity?.();
+      if (method === 'item/started' || method === 'item/completed') {
+        const item = params.item;
+        if (!item || typeof item !== 'object') return;
+        if (item.type === 'agentMessage') {
+          const id = String(item.id || 'msg');
+          if (method === 'item/completed') {
+            if (item.phase === 'final_answer' && typeof item.text === 'string') {
+              turn.finalText = item.text;
+            } else if (typeof item.text === 'string' && !turn.itemText.has(id)) {
+              turn.itemText.set(id, item.text);
+            }
+          }
+          return;
+        }
+        if (item.type === 'commandExecution' || item.type === 'fileChange' || item.type === 'mcpToolCall') {
+          const id = String(item.id || item.type);
+          const kind = item.type === 'commandExecution' ? 'shell' : item.type === 'fileChange' ? 'edit' : 'tool';
+          const label = String(item.command || item.tool || item.type);
+          const status =
+            item.status === 'failed' || (typeof item.exitCode === 'number' && item.exitCode !== 0)
+              ? 'failed'
+              : method === 'item/completed'
+                ? 'done'
+                : 'running';
+          turn.steps.set(id, { id, kind, label, status });
+          const snapshot = normalizeProgressSnapshot({ steps: [...turn.steps.values()], toolCount: turn.steps.size });
+          if (snapshot) void Promise.resolve(turn.progress(snapshot)).catch(() => {});
+        }
+        return;
+      }
+      if (method === 'item/agentMessage/delta') {
+        const id = String(params.itemId || 'msg');
+        turn.itemText.set(id, (turn.itemText.get(id) ?? '') + String(params.delta ?? ''));
+        return;
+      }
+      if (method === 'turn/completed') {
+        const turnInfo = params.turn;
+        if (turnInfo?.status === 'failed' || turnInfo?.error) {
+          turn.turnError = String(turnInfo?.error?.message || turnInfo?.error || 'Codex App turn failed');
+        }
+        activeTurnId = undefined;
+        turn.resolve();
+      }
+    },
+  });
+
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    activeTurnId = undefined;
+    lifecycle.abort(new Error('Session closed'));
+    rpc.close();
+    try {
+      stdin.end();
+    } catch {
+      // ignore
+    }
+  };
+
+  return {
+    get activeThreadId() {
+      return activeThreadId;
+    },
+    get isClosed() {
+      return closed;
+    },
+    async steer(text: string) {
+      if (closed || !activeThreadId || !activeTurnId) return false;
+      try {
+        await rpc.request(
+          'turn/steer',
+          {
+            threadId: activeThreadId,
+            turnId: activeTurnId,
+            input: [{ type: 'text', text }],
+          },
+          10_000,
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async runTurn({ prompt, session, signal, progress, onDiagnostic, interaction, onActivity }) {
+      if (closed) throw new Error('Codex App session is closed');
+      signal.throwIfAborted();
+
+      let settled = false;
+      let resolveTurn!: () => void;
+      let rejectTurn!: (err: Error) => void;
+      const turnDone = new Promise<void>((resolve, reject) => {
+        resolveTurn = () => {
+          if (!settled) {
+            settled = true;
+            resolve();
+          }
+        };
+        rejectTurn = (err) => {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        };
+      });
+      void turnDone.catch(() => {});
+
+      const steps = new Map<string, AgentProgressStep>();
+      const diag = createDiagnosticReporter(steps, progress, onDiagnostic);
+      activeTurn = {
+        steps,
+        itemText: new Map<string, string>(),
+        finalText: '',
+        signal,
+        progress,
+        onDiagnostic,
+        interaction,
+        onActivity,
+        diag,
+        resolve: resolveTurn,
+        reject: rejectTurn,
+      };
+
+      const onAbort = () => rejectTurn(signal.reason instanceof Error ? signal.reason : new Error('Aborted'));
+      signal.addEventListener('abort', onAbort, { once: true });
+
+      try {
+        if (!initialized) {
+          await rpc.request(
+            'initialize',
+            {
+              clientInfo: { name: 'bubai', version: '1' },
+              capabilities: { experimentalApi: true },
+            },
+            30_000,
+          );
+          rpc.notify('initialized');
+          initialized = true;
+        }
+
+        const runtime = agent.runtime;
+        const threadConfig: Record<string, unknown> = {
+          shell_environment_policy: { inherit: 'all' },
+          ...(runtime?.reasoningEffort ? { model_reasoning_effort: runtime.reasoningEffort } : {}),
+        };
+        const threadOverrides = {
+          ...(runtime?.model ? { model: runtime.model } : {}),
+          ...(runtime?.serviceTier ? { serviceTier: runtime.serviceTier } : {}),
+          ...(chromeClientPath
+            ? { developerInstructions: codexChromeDeveloperInstructions(chromeClientPath) }
+            : {}),
+        };
+
+        let threadId = session;
+        if (threadId && threadId === activeThreadId) {
+          // Reuse already-warm thread in this persistent codex app-server process!
+        } else if (threadId) {
+          await rpc.request(
+            'thread/resume',
+            {
+              threadId,
+              cwd: agent.workingDir,
+              approvalPolicy: 'never',
+              sandbox,
+              ...threadOverrides,
+              config: threadConfig,
+            },
+            30_000,
+          );
+          activeThreadId = threadId;
+        } else {
+          const started = await rpc.request(
+            'thread/start',
+            {
+              cwd: agent.workingDir,
+              approvalPolicy: 'never',
+              sandbox,
+              ...threadOverrides,
+              config: threadConfig,
+            },
+            30_000,
+          );
+          threadId = started?.thread?.id || started?.threadId;
+          if (!threadId) throw new Error('codex-app thread/start returned no threadId');
+          activeThreadId = threadId;
+        }
+
+        const turnStarted = await rpc.request(
+          'turn/start',
+          {
+            threadId,
+            input: [{ type: 'text', text: prompt }],
+            ...(runtime?.model ? { model: runtime.model } : {}),
+            ...(runtime?.reasoningEffort ? { effort: runtime.reasoningEffort } : {}),
+            ...(runtime?.serviceTier ? { serviceTier: runtime.serviceTier } : {}),
+          },
+          30_000,
+        );
+        activeTurnId = typeof turnStarted?.turnId === 'string' ? turnStarted.turnId : undefined;
+
+        await turnDone;
+        if (activeTurn.turnError) throw new Error(activeTurn.turnError);
+        const reply = (activeTurn.finalText || [...activeTurn.itemText.values()].join('')).trim();
+        if (!reply) throw new Error('codex-app returned no final reply');
+        return { content: reply, sessionId: threadId };
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+        activeTurn = null;
+        activeTurnId = undefined;
+      }
+    },
+    close,
+  };
+}
 
 export const codexApp: CliAdapter = {
   args: () => ['app-server', '--listen', 'stdio://'],
   parse: () => ({}),
-  async run({ agent, prompt, session, stdin, stdout, signal, progress }) {
-    const steps = new Map<string, AgentProgressStep>();
-    const itemText = new Map<string, string>();
-    let finalText = '';
-    let turnError: string | undefined;
-    let resolveTurn!: () => void;
-    let rejectTurn!: (err: Error) => void;
-    let settled = false;
-    const turnDone = new Promise<void>((resolve, reject) => {
-      resolveTurn = () => { if (!settled) { settled = true; resolve(); } };
-      rejectTurn = (err) => { if (!settled) { settled = true; reject(err); } };
-    });
-    void turnDone.catch(() => {});
-
-    const sandbox = agent.permissionMode === 'full-access' ? 'danger-full-access' : agent.permissionMode;
-    const approveDecision = agent.permissionMode === 'read-only' ? 'decline' : 'acceptForSession';
-
-    const rpc = createJsonRpcStdio(stdin, stdout, signal, {
-      onClose: (err) => rejectTurn(err),
-      onRequest(id, method) {
-        if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
-          rpc.respond(id, { decision: approveDecision });
-          return;
-        }
-        if (method === 'item/permissions/requestApproval') {
-          rpc.respond(id, { permissions: {}, scope: 'turn' });
-          return;
-        }
-        if (method === 'mcpServer/elicitation/request') {
-          rpc.respond(id, { action: 'cancel', content: null, _meta: null });
-          return;
-        }
-        rpc.respond(id, { contentItems: [], success: false });
-      },
-      onNotification(method, params) {
-        if (method === 'item/started' || method === 'item/completed') {
-          const item = params.item;
-          if (!item || typeof item !== 'object') return;
-          if (item.type === 'agentMessage') {
-            const id = String(item.id || 'msg');
-            if (method === 'item/completed') {
-              if (item.phase === 'final_answer' && typeof item.text === 'string') {
-                finalText = item.text;
-              } else if (typeof item.text === 'string' && !itemText.has(id)) {
-                itemText.set(id, item.text);
-              }
-            }
-            return;
-          }
-          if (item.type === 'commandExecution' || item.type === 'fileChange' || item.type === 'mcpToolCall') {
-            const id = String(item.id || item.type);
-            const kind = item.type === 'commandExecution' ? 'shell' : item.type === 'fileChange' ? 'edit' : 'tool';
-            const label = String(item.command || item.tool || item.type);
-            const status =
-              item.status === 'failed' || (typeof item.exitCode === 'number' && item.exitCode !== 0)
-                ? 'failed'
-                : method === 'item/completed'
-                  ? 'done'
-                  : 'running';
-            steps.set(id, { id, kind, label, status });
-            const snapshot = normalizeProgressSnapshot({ steps: [...steps.values()], toolCount: steps.size });
-            if (snapshot) void progress(snapshot);
-          }
-          return;
-        }
-        if (method === 'item/agentMessage/delta') {
-          const id = String(params.itemId || 'msg');
-          itemText.set(id, (itemText.get(id) ?? '') + String(params.delta ?? ''));
-          return;
-        }
-        if (method === 'turn/completed') {
-          const turn = params.turn;
-          if (turn?.status === 'failed' || turn?.error) {
-            turnError = String(turn?.error?.message || turn?.error || 'Codex App turn failed');
-          }
-          resolveTurn();
-        }
-      },
-    });
-
-    const onAbort = () => rejectTurn(signal.reason instanceof Error ? signal.reason : new Error('Aborted'));
-    signal.addEventListener('abort', onAbort, { once: true });
-
+  async run({ agent, prompt, session, stdin, stdout, signal, progress, onDiagnostic, interaction }) {
+    const persistent = createCodexAppSession(agent, stdin, stdout);
     try {
-      await rpc.request('initialize', {
-        clientInfo: { name: 'bubai', version: '1' },
-        capabilities: { experimentalApi: true },
-      }, 30_000);
-      rpc.notify('initialized');
-
-      const runtime = agent.runtime;
-      const threadConfig: Record<string, unknown> = {
-        shell_environment_policy: { inherit: 'all' },
-        ...(runtime?.reasoningEffort ? { model_reasoning_effort: runtime.reasoningEffort } : {}),
-      };
-      const threadOverrides = {
-        ...(runtime?.model ? { model: runtime.model } : {}),
-        ...(runtime?.serviceTier ? { serviceTier: runtime.serviceTier } : {}),
-      };
-
-      let threadId = session;
-      if (threadId) {
-        await rpc.request('thread/resume', {
-          threadId,
-          cwd: agent.workingDir,
-          approvalPolicy: 'never',
-          sandbox,
-          ...threadOverrides,
-          config: threadConfig,
-        }, 30_000);
-      } else {
-        const started = await rpc.request('thread/start', {
-          cwd: agent.workingDir,
-          approvalPolicy: 'never',
-          sandbox,
-          ...threadOverrides,
-          config: threadConfig,
-        }, 30_000);
-        threadId = started?.thread?.id || started?.threadId;
-        if (!threadId) throw new Error('codex-app thread/start returned no threadId');
-      }
-
-      await rpc.request('turn/start', {
-        threadId,
-        input: [{ type: 'text', text: prompt }],
-        ...(runtime?.model ? { model: runtime.model } : {}),
-        ...(runtime?.reasoningEffort ? { effort: runtime.reasoningEffort } : {}),
-        ...(runtime?.serviceTier ? { serviceTier: runtime.serviceTier } : {}),
-      }, 30_000);
-
-      await turnDone;
-      if (turnError) throw new Error(turnError);
-      const reply = (finalText || [...itemText.values()].join('')).trim();
-      if (!reply) throw new Error('codex-app returned no final reply');
-      return { content: reply, sessionId: threadId };
+      return await persistent.runTurn({ prompt, session, signal, progress, onDiagnostic, interaction });
     } finally {
-      signal.removeEventListener('abort', onAbort);
-      rpc.close();
-      stdin.end();
+      persistent.close();
     }
   },
 };

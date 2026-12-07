@@ -1,23 +1,54 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { normalizeProgressSnapshot, type AgentProgressStep } from '../../core/progress/index.js';
-import type { CliAgent, CliExecutionOptions, CliProgress } from './types.js';
+import type {
+  CliAgent,
+  CliDiagnosticEvent,
+  CliExecutionOptions,
+  CliInteractionBridge,
+  CliProgress,
+  CliUserQuestion,
+} from './types.js';
 import { validateDirectRuntime } from './options.js';
 import type { CliFiles } from './attachments.js';
 import { codexSpawnOptions } from './adapters/codex.js';
 import { cliExecutable, createCliAdapter } from './adapters/registry.js';
+import { DirectSessionPool, isPersistentSessionsEnabled, isPoolableCliId } from './session-pool.js';
 
 export { initialCliInstructions, type CliFiles } from './attachments.js';
 export { buildHydrationPrompt } from './hydration.js';
 export * from './adapters/registry.js';
 export { superviseDirectCli } from './worker.js';
-export { directRuntimeValues, isDirectEnvKey, isDirectLocalEnvKey, validateDirectRuntime, type DirectRuntimeOptions } from './options.js';
+export {
+  directRuntimeValues,
+  isDirectEnvKey,
+  isDirectLocalEnvKey,
+  validateDirectRuntime,
+  type BrowserCapabilityMode,
+  type DirectCapabilities,
+  type DirectRuntimeOptions,
+} from './options.js';
+export { DirectSessionPool, isPersistentSessionsEnabled, isPoolableCliId } from './session-pool.js';
 export { supportedCliIds } from './types.js';
 export type {
-  CliAdapter, CliAgent, CliExecutionOptions, CliId, CliProgress,
-  PermissionMode, StreamEvent, ToolHydrationSpec, TurnMode,
+  CliAdapter,
+  CliAgent,
+  CliDiagnosticEvent,
+  CliExecutionOptions,
+  CliId,
+  CliInteractionBridge,
+  CliProgress,
+  CliUserQuestion,
+  CliUserQuestionOption,
+  PermissionMode,
+  StreamEvent,
+  ToolHydrationSpec,
+  TurnMode,
 } from './types.js';
+
+const STDERR_TAIL_BYTES = 16_000;
 
 export function isMissingCliSession(_agent: CliAgent, error: unknown) {
   return error instanceof Error &&
@@ -30,16 +61,26 @@ export function isBusyCliSession(_agent: CliAgent, error: unknown) {
 }
 
 interface DirectTurnWorkerRequest {
+  type?: 'start';
   agent: CliAgent;
   prompt: string;
   session?: string;
   files?: CliFiles;
   workerCommand?: readonly string[];
   turnEnv?: Record<string, string>;
+  hasInteraction?: boolean;
 }
+
+type DirectTurnHostToWorkerMessage =
+  | DirectTurnWorkerRequest
+  | { type: 'ask_permission_result'; requestId: string; decision?: 'allow_once' | 'reject'; error?: string }
+  | { type: 'ask_user_result'; requestId: string; selections?: string[][]; error?: string };
 
 type DirectTurnWorkerMessage =
   | { type: 'progress'; snapshot: Parameters<CliProgress>[0] }
+  | { type: 'diagnostic'; event: CliDiagnosticEvent }
+  | { type: 'ask_permission'; requestId: string; question: string; detail?: string }
+  | { type: 'ask_user'; requestId: string; title?: string; prompt?: string; questions: CliUserQuestion[] }
   | { type: 'activity' }
   | { type: 'result'; result: { content: string; sessionId?: string } }
   | { type: 'error'; message: string };
@@ -61,7 +102,7 @@ async function executeCliViaTurnWorker(
   });
   let stderr = '';
   child.stderr!.setEncoding('utf8').on('data', (data) => {
-    stderr = (stderr + data).slice(-4000);
+    stderr = (stderr + data).slice(-STDERR_TAIL_BYTES);
     options.onActivity?.();
   });
   const abort = () => {
@@ -78,15 +119,61 @@ async function executeCliViaTurnWorker(
       abort();
       fn();
     };
+    const sendReply = (msg: DirectTurnHostToWorkerMessage) => {
+      if (settled || !child.connected) return;
+      child.send(msg, () => {});
+    };
+
     child.on('message', (msg: DirectTurnWorkerMessage) => {
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'activity') {
         options.onActivity?.();
         return;
       }
+      if (msg.type === 'diagnostic') {
+        options.onActivity?.();
+        options.onDiagnostic?.(msg.event);
+        return;
+      }
       if (msg.type === 'progress') {
         options.onActivity?.();
         void Promise.resolve(progress(msg.snapshot)).catch(() => {});
+        return;
+      }
+      if (msg.type === 'ask_permission') {
+        options.onActivity?.();
+        if (!options.interaction) {
+          sendReply({ type: 'ask_permission_result', requestId: msg.requestId, decision: 'reject' });
+          return;
+        }
+        void options.interaction
+          .askPermission({ question: msg.question, detail: msg.detail }, signal)
+          .then((decision) => sendReply({ type: 'ask_permission_result', requestId: msg.requestId, decision }))
+          .catch((err) =>
+            sendReply({
+              type: 'ask_permission_result',
+              requestId: msg.requestId,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        return;
+      }
+      if (msg.type === 'ask_user') {
+        options.onActivity?.();
+        if (!options.interaction) {
+          sendReply({ type: 'ask_user_result', requestId: msg.requestId, error: 'No interaction bridge' });
+          return;
+        }
+        void options.interaction
+          .askUser({ title: msg.title, prompt: msg.prompt, questions: msg.questions }, signal)
+          .then((selections) => sendReply({ type: 'ask_user_result', requestId: msg.requestId, selections }))
+          .catch((err) =>
+            sendReply({
+              type: 'ask_user_result',
+              requestId: msg.requestId,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          );
         return;
       }
       if (msg.type === 'result') {
@@ -107,12 +194,14 @@ async function executeCliViaTurnWorker(
       finish(() => reject(new Error(stderr.trim() || `Direct turn worker exited with code ${code}`)));
     });
     const payload: DirectTurnWorkerRequest = {
+      type: 'start',
       agent,
       prompt,
       session,
       files,
       workerCommand: options.workerCommand,
       turnEnv: options.turnEnv,
+      hasInteraction: Boolean(options.interaction),
     };
     child.send(payload, (err) => {
       if (err) finish(() => reject(err));
@@ -138,12 +227,47 @@ export function runDirectTurnWorker() {
       process.send(msg, () => resolve());
     });
 
-  process.once('message', (raw: unknown) => {
-    const req = raw as DirectTurnWorkerRequest | null;
-    if (!req || typeof req !== 'object' || !req.agent || typeof req.prompt !== 'string') {
+  const pendingPermissions = new Map<
+    string,
+    { resolve: (decision: 'allow_once' | 'reject') => void; reject: (err: Error) => void }
+  >();
+  const pendingUserAsks = new Map<
+    string,
+    { resolve: (selections: string[][]) => void; reject: (err: Error) => void }
+  >();
+
+  let started = false;
+  process.on('message', (raw: unknown) => {
+    const msg = raw as DirectTurnHostToWorkerMessage | null;
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'ask_permission_result') {
+      const entry = pendingPermissions.get(msg.requestId);
+      if (!entry) return;
+      pendingPermissions.delete(msg.requestId);
+      if (msg.error) entry.reject(new Error(msg.error));
+      else entry.resolve(msg.decision === 'allow_once' ? 'allow_once' : 'reject');
+      return;
+    }
+
+    if (msg.type === 'ask_user_result') {
+      const entry = pendingUserAsks.get(msg.requestId);
+      if (!entry) return;
+      pendingUserAsks.delete(msg.requestId);
+      if (msg.error) entry.reject(new Error(msg.error));
+      else entry.resolve(Array.isArray(msg.selections) ? msg.selections : []);
+      return;
+    }
+
+    if (started) return;
+    started = true;
+
+    const req = msg as DirectTurnWorkerRequest;
+    if (!req.agent || typeof req.prompt !== 'string') {
       void send({ type: 'error', message: 'Invalid Direct turn request' }).finally(() => process.exit(1));
       return;
     }
+
     let lastActivitySentAt = 0;
     const reportActivity = () => {
       const now = Date.now();
@@ -151,6 +275,56 @@ export function runDirectTurnWorker() {
       lastActivitySentAt = now;
       void send({ type: 'activity' });
     };
+
+    const interaction: CliInteractionBridge | undefined = req.hasInteraction
+      ? {
+          askPermission({ question, detail }, signal) {
+            signal.throwIfAborted();
+            const requestId = randomUUID();
+            return new Promise<'allow_once' | 'reject'>((resolve, reject) => {
+              const onAbort = () => {
+                pendingPermissions.delete(requestId);
+                reject(signal.reason instanceof Error ? signal.reason : new Error('Aborted'));
+              };
+              signal.addEventListener('abort', onAbort, { once: true });
+              pendingPermissions.set(requestId, {
+                resolve: (decision) => {
+                  signal.removeEventListener('abort', onAbort);
+                  resolve(decision);
+                },
+                reject: (err) => {
+                  signal.removeEventListener('abort', onAbort);
+                  reject(err);
+                },
+              });
+              void send({ type: 'ask_permission', requestId, question, detail });
+            });
+          },
+          askUser({ title, prompt, questions }, signal) {
+            signal.throwIfAborted();
+            const requestId = randomUUID();
+            return new Promise<string[][]>((resolve, reject) => {
+              const onAbort = () => {
+                pendingUserAsks.delete(requestId);
+                reject(signal.reason instanceof Error ? signal.reason : new Error('Aborted'));
+              };
+              signal.addEventListener('abort', onAbort, { once: true });
+              pendingUserAsks.set(requestId, {
+                resolve: (selections) => {
+                  signal.removeEventListener('abort', onAbort);
+                  resolve(selections);
+                },
+                reject: (err) => {
+                  signal.removeEventListener('abort', onAbort);
+                  reject(err);
+                },
+              });
+              void send({ type: 'ask_user', requestId, title, prompt, questions });
+            });
+          },
+        }
+      : undefined;
+
     void executeCli(
       req.agent,
       req.prompt,
@@ -161,7 +335,16 @@ export function runDirectTurnWorker() {
         return send({ type: 'progress', snapshot });
       },
       req.files,
-      { workerCommand: req.workerCommand, turnEnv: req.turnEnv, onActivity: reportActivity },
+      {
+        workerCommand: req.workerCommand,
+        turnEnv: req.turnEnv,
+        onActivity: reportActivity,
+        onDiagnostic: (event) => {
+          lastActivitySentAt = Date.now();
+          void send({ type: 'diagnostic', event });
+        },
+        interaction,
+      },
     )
       .then(async (result) => {
         await send({ type: 'result', result });
@@ -184,6 +367,28 @@ export async function executeCli(
   files?: CliFiles,
   options: CliExecutionOptions = {},
 ) {
+  if (
+    options.sessionPool &&
+    options.sessionPoolKey &&
+    isPoolableCliId(agent.cliId) &&
+    isPersistentSessionsEnabled()
+  ) {
+    const pooledResult = await options.sessionPool.runTurn({
+      key: options.sessionPoolKey,
+      agent,
+      prompt,
+      session,
+      signal,
+      progress,
+      files,
+      options,
+    });
+    if (pooledResult !== undefined) {
+      return pooledResult;
+    }
+    // Pool key was busy (e.g. parallel turn mode); fall through to one-shot execution.
+  }
+
   if (options.turnWorkerCommand?.length) {
     return executeCliViaTurnWorker(agent, prompt, session, signal, progress, files, options);
   }
@@ -231,7 +436,7 @@ export async function executeCli(
   void exit.catch(() => {});
   let stderr = '';
   child.stderr!.setEncoding('utf8').on('data', (data) => {
-    stderr = (stderr + data).slice(-4000);
+    stderr = (stderr + data).slice(-STDERR_TAIL_BYTES);
     options.onActivity?.();
   });
   child.stdin!.on('error', () => {});
@@ -240,6 +445,11 @@ export async function executeCli(
   };
   signal.addEventListener('abort', abort, { once: true });
   const steps = new Map<string, AgentProgressStep>();
+  const diagnostics: CliDiagnosticEvent[] = [];
+  const reportDiagnostic = (event: CliDiagnosticEvent) => {
+    diagnostics.push(event);
+    options.onDiagnostic?.(event);
+  };
   let sessionId = session;
   let result: string | undefined;
   let accumulated = '';
@@ -255,10 +465,16 @@ export async function executeCli(
           stdout: child.stdout!,
           signal,
           progress,
+          onDiagnostic: reportDiagnostic,
+          interaction: options.interaction,
         });
       } catch (err) {
         signal.throwIfAborted();
         if (child.exitCode && stderr.trim()) throw new Error(stderr.trim(), { cause: err });
+        const lastWarn = [...diagnostics].reverse().find((d) => d.level !== 'info');
+        if (lastWarn && err instanceof Error && !err.message.includes(lastWarn.message)) {
+          throw new Error(`${err.message} (${lastWarn.message})`, { cause: err });
+        }
         throw err;
       }
     }

@@ -1,10 +1,17 @@
 import type { CliId } from './types.js';
 
+export type BrowserCapabilityMode = 'off' | 'ask' | 'auto-origin';
+
+export interface DirectCapabilities {
+  browser?: BrowserCapabilityMode;
+}
+
 export interface DirectRuntimeOptions {
   model?: string;
   reasoningEffort?: string;
   serviceTier?: string;
   env?: Record<string, string>;
+  capabilities?: DirectCapabilities;
 }
 
 // Locale and timezone changes do not select executables, hooks, providers or credentials.
@@ -66,7 +73,7 @@ export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions
     throw new Error('Expected runtime settings');
   if (
     Object.keys(runtime).some(
-      (key) => !['model', 'reasoningEffort', 'serviceTier', 'env'].includes(key),
+      (key) => !['model', 'reasoningEffort', 'serviceTier', 'env', 'capabilities'].includes(key),
     )
   )
     throw new Error('Unknown Direct runtime setting');
@@ -92,6 +99,24 @@ export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions
     for (const [key, value] of Object.entries(runtime.env)) {
       if (!isDirectLocalEnvKey(key) || typeof value !== 'string' || value.includes('\0'))
         throw new Error('Invalid or reserved local Direct runtime.env setting');
+    }
+  }
+  if (runtime.capabilities !== undefined) {
+    if (
+      !runtime.capabilities ||
+      typeof runtime.capabilities !== 'object' ||
+      Array.isArray(runtime.capabilities)
+    ) {
+      throw new Error('Expected runtime.capabilities object');
+    }
+    if (Object.keys(runtime.capabilities).some((key) => key !== 'browser')) {
+      throw new Error('Unknown Direct runtime.capabilities setting');
+    }
+    if (
+      runtime.capabilities.browser !== undefined &&
+      !['off', 'ask', 'auto-origin'].includes(runtime.capabilities.browser)
+    ) {
+      throw new Error('Expected runtime.capabilities.browser: off, ask, auto-origin');
     }
   }
 }

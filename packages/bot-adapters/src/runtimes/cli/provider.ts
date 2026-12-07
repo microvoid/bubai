@@ -1,16 +1,16 @@
 import { TurnLimiter } from '@bubx/agent/process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { normalizeServerUrl } from '@buzz-botmux/chat-client';
 import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
 import {
-  buildHydrationPrompt, executeCli, initialCliInstructions, isBusyCliSession, isMissingCliSession,
+  buildHydrationPrompt, DirectSessionPool, executeCli, initialCliInstructions, isBusyCliSession, isMissingCliSession,
 } from './execute.js';
 import { explicitGatewayToken, startRuntimeBridge } from '../../transports/gateway/gateway.js';
-import type { GatewayOptions, LocalAgentDescriptor } from '../../transports/gateway/provider.js';
+import type { GatewayOptions, LocalAgentDescriptor, TurnContext } from '../../transports/gateway/provider.js';
 import { openTurnJournal } from '../../transports/gateway/turn-journal.js';
-import type { CliAgent, CliExecutionOptions, ToolHydrationSpec, TurnMode } from './types.js';
+import type { CliAgent, CliExecutionOptions, CliInteractionBridge, ToolHydrationSpec, TurnMode } from './types.js';
 import { openSessions } from './sessions.js';
 import { loadOrCreatePostSecret, signPostToken } from './post-token.js';
 
@@ -37,7 +37,101 @@ function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
     workingDir: agent.workingDir,
     description: agent.agent?.description ?? defaultDesc,
     systemPrompt: agent.agent?.systemPrompt,
-    capabilities: ['progress_steps'],
+    capabilities: ['progress_steps', 'interactive_ask'],
+  };
+}
+
+function createDirectAskRegistry() {
+  const pending = new Map<string, { bot: string; finish: (selections: string[][]) => void }>();
+
+  return {
+    answered(event: {
+      askId: string;
+      permissionOwnerId?: string;
+      larkAppId: string;
+      selections: string[][];
+      by?: string;
+    }) {
+      const entry = pending.get(event.askId);
+      if (entry?.bot === event.larkAppId) {
+        entry.finish(event.selections);
+      }
+    },
+    forTurn(ctx: TurnContext): CliInteractionBridge | undefined {
+      const sdk = ctx.sdk;
+      if (!sdk) return undefined;
+      const botId = ctx.initial.agentId;
+      const messageId = ctx.initial.messageId;
+
+      return {
+        async askPermission({ question, detail }, signal) {
+          signal.throwIfAborted();
+          const askId = randomUUID();
+          const expiresAt = Math.max(Date.now() + 60_000, ctx.initial.deadline ?? Date.now() + 5 * 60_000);
+          let resolveAnswer!: (selections: string[][]) => void;
+          let rejectAnswer!: (err: unknown) => void;
+          const answerPromise = new Promise<string[][]>((resolve, reject) => {
+            resolveAnswer = resolve;
+            rejectAnswer = reject;
+          });
+          const onAbort = () => rejectAnswer(signal.reason ?? new Error('Aborted'));
+          signal.addEventListener('abort', onAbort, { once: true });
+          pending.set(askId, { bot: botId, finish: resolveAnswer });
+          try {
+            const fullQuestion = detail ? `${question}\n${detail}` : question;
+            const send = sdk.createToolPermissionAsk(
+              messageId,
+              { askId, expiresAt, question: fullQuestion },
+              signal,
+            );
+            const selections = await Promise.race([
+              answerPromise,
+              send.then(() => answerPromise),
+            ]);
+            const first = selections[0] ?? [];
+            return first.includes('allow_once') ? 'allow_once' : 'reject';
+          } finally {
+            pending.delete(askId);
+            signal.removeEventListener('abort', onAbort);
+          }
+        },
+        async askUser({ title, prompt, questions }, signal) {
+          signal.throwIfAborted();
+          const askId = randomUUID();
+          const expiresAt = Math.max(Date.now() + 60_000, ctx.initial.deadline ?? Date.now() + 5 * 60_000);
+          let resolveAnswer!: (selections: string[][]) => void;
+          let rejectAnswer!: (err: unknown) => void;
+          const answerPromise = new Promise<string[][]>((resolve, reject) => {
+            resolveAnswer = resolve;
+            rejectAnswer = reject;
+          });
+          const onAbort = () => rejectAnswer(signal.reason ?? new Error('Aborted'));
+          signal.addEventListener('abort', onAbort, { once: true });
+          pending.set(askId, { bot: botId, finish: resolveAnswer });
+          try {
+            const send = sdk.createBotAsk(
+              {
+                askId,
+                expiresAt,
+                agentId: botId,
+                sessionId: messageId,
+                title,
+                prompt,
+                questions,
+              },
+              signal,
+            );
+            return await Promise.race([
+              answerPromise,
+              send.then(() => answerPromise),
+            ]);
+          } finally {
+            pending.delete(askId);
+            signal.removeEventListener('abort', onAbort);
+          }
+        },
+      };
+    },
   };
 }
 
@@ -138,6 +232,8 @@ export async function startDirectBridge(
   const scope = normalizeServerUrl(options.serverUrl);
   const journal = openTurnJournal(scope, 'direct', options.stateDir);
   const sessions = openSessions(options.stateDir);
+  const asks = createDirectAskRegistry();
+  const sessionPool = new DirectSessionPool();
   const postSecret = options.postSocketPath ? loadOrCreatePostSecret(options.stateDir) : undefined;
   const botTokenOnly = Boolean(explicitGatewayToken(options));
   const configs = new Map(agents.map(agent => [agent.externalId, agent]));
@@ -161,6 +257,7 @@ export async function startDirectBridge(
       async discoverAgents() {
         return agents.map(descriptorFor);
       },
+      onAskAnswered: asks.answered,
       prepareTurn(event) {
         const agent = configs.get(event.externalId || event.botId);
         const effectiveTimeout = agent?.timeoutMs ?? timeoutMs;
@@ -220,6 +317,8 @@ export async function startDirectBridge(
               }
             : {}),
         };
+        const sessionPoolKey = JSON.stringify([agent.externalId, bindingKey, revision]);
+        const interaction = asks.forTurn(ctx);
         const invoke = (id?: string, seenMessageId?: string) =>
           executeCli(
             agent,
@@ -240,10 +339,19 @@ export async function startDirectBridge(
               turnWorkerCommand: options.turnWorkerCommand,
               turnEnv,
               onActivity: ctx.activity,
+              onDiagnostic: (diag) => {
+                if (diag.level !== 'info') {
+                  console.warn(`[bubai-direct-diag] ${agent.cliId} (${agent.name}): ${diag.message}`);
+                }
+              },
+              interaction,
+              sessionPool,
+              sessionPoolKey,
             },
           );
         const reply = await invoke(session, lastSeenMessageId).catch((err) => {
           if (!session || (!isMissingCliSession(agent, err) && !isBusyCliSession(agent, err))) throw err;
+          sessionPool.evict(sessionPoolKey);
           sessions.set(bindingKey);
           return invoke();
         });
@@ -267,7 +375,9 @@ export async function startDirectBridge(
           },
         };
       },
-      stop() {},
+      stop() {
+        sessionPool.closeAll();
+      },
     },
     journal,
   );
@@ -282,6 +392,7 @@ export async function startDirectBridge(
         await bridge.refreshAgent(after);
       }
       configs.set(next.externalId, next);
+      sessionPool.evictMatching((key) => key.startsWith(JSON.stringify([next.externalId]).slice(0, -1)));
       if (next.concurrency !== previous.concurrency) {
         agentLimiters.delete(next.externalId);
       }

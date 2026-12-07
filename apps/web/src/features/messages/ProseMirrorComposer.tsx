@@ -35,6 +35,7 @@ import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark } from 'prosemirror-commands';
 import {
   createMarkdownInputRulesPlugin,
+  createOrderedListNumberingPlugin,
   exitEmptyBlockOnBackspace,
   insertBlockBreak,
   isHttpUrl,
@@ -975,6 +976,7 @@ export function ProseMirrorComposer({
       plugins: [
         history(),
         createMarkdownInputRulesPlugin(composerSchema),
+        createOrderedListNumberingPlugin(),
         customKeymap,
         keymap(baseKeymap),
       ],

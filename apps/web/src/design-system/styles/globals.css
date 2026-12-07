@@ -55,11 +55,10 @@
 .spike-editor {
   outline: none;
   min-height: 3lh;
-  counter-reset: list-item 0;
 }
 
-.spike-editor > :not([data-list='ordered']) {
-  counter-set: list-item 0;
+.spike-editor > [data-list='ordered']::marker {
+  content: attr(data-order) '. ';
 }
 
 .spike-editor p {

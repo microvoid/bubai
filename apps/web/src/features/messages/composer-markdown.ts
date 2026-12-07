@@ -1,5 +1,6 @@
 import { Fragment, Slice, type Mark, type Node as PMNode, type Schema } from 'prosemirror-model';
 import { Plugin, TextSelection, type Command } from 'prosemirror-state';
+import { Decoration, DecorationSet } from 'prosemirror-view';
 
 const HTTP_URL_RE = /^https?:\/\/[^\s<>()]+$/i;
 
@@ -363,6 +364,48 @@ export function createMarkdownInputRulesPlugin(schema: Schema): Plugin {
         }
 
         return false;
+      },
+    },
+  });
+}
+
+function buildOrderedListDecorations(doc: PMNode): DecorationSet {
+  const decorations: Decoration[] = [];
+  let orderedIndex = 0;
+  doc.forEach((node, offset) => {
+    if (node.type.name === 'ordered_list_item') {
+      orderedIndex += 1;
+      decorations.push(
+        Decoration.node(offset, offset + node.nodeSize, {
+          'data-order': String(orderedIndex),
+        }),
+      );
+    } else {
+      orderedIndex = 0;
+    }
+  });
+  return DecorationSet.create(doc, decorations);
+}
+
+/**
+ * Assigns explicit `data-order` attributes to consecutive top-level
+ * `ordered_list_item` nodes (matching `serializeDoc`) so CSS `::marker`
+ * renders accurate numbers without relying on Blink's dynamic CSS
+ * `list-item` counter reset.
+ */
+export function createOrderedListNumberingPlugin(): Plugin<DecorationSet> {
+  return new Plugin<DecorationSet>({
+    state: {
+      init(_, { doc }) {
+        return buildOrderedListDecorations(doc);
+      },
+      apply(tr, prev, _, newState) {
+        return tr.docChanged ? buildOrderedListDecorations(newState.doc) : prev;
+      },
+    },
+    props: {
+      decorations(state) {
+        return this.getState(state);
       },
     },
   });

@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import type { Node as PMNode } from 'prosemirror-model';
-import { insertBlockBreak } from './composer-markdown';
+import type { DecorationSet } from 'prosemirror-view';
+import { createOrderedListNumberingPlugin, insertBlockBreak } from './composer-markdown';
 import { composerSchema, serializeDoc } from './ProseMirrorComposer';
 
 function createState(blocks: PMNode[], anchor: number, head = anchor): EditorState {
@@ -173,5 +174,91 @@ describe('insertBlockBreak', () => {
       ]),
     ]);
     expect(serializeDoc(doc)).toBe('line 1\nline 2');
+  });
+});
+
+function getOrderedListOrders(state: EditorState, plugin: ReturnType<typeof createOrderedListNumberingPlugin>): string[] {
+  const decoSet = plugin.props.decorations?.(state) as DecorationSet | undefined;
+  expect(decoSet).toBeDefined();
+  const orders: string[] = [];
+  state.doc.forEach((node, offset) => {
+    if (node.type.name === 'ordered_list_item') {
+      const end = offset + node.nodeSize;
+      const found = decoSet!
+        .find(offset, end)
+        .filter((d) => d.from === offset && d.to === end);
+      expect(found).toHaveLength(1);
+      const attrs = (found[0] as unknown as { type: { attrs: Record<string, string> } }).type.attrs;
+      orders.push(attrs['data-order']!);
+    }
+  });
+  return orders;
+}
+
+describe('createOrderedListNumberingPlugin', () => {
+  test('resets data-order to 1 across a separating paragraph', () => {
+    const plugin = createOrderedListNumberingPlugin();
+    const doc = composerSchema.node('doc', null, [
+      composerSchema.node('ordered_list_item', null, [composerSchema.text('one')]),
+      composerSchema.node('ordered_list_item', null, [composerSchema.text('two')]),
+      composerSchema.node('paragraph', null, [composerSchema.text('gap')]),
+      composerSchema.node('ordered_list_item', null, [composerSchema.text('next one')]),
+      composerSchema.node('ordered_list_item', null, [composerSchema.text('next two')]),
+    ]);
+    const state = EditorState.create({
+      schema: composerSchema,
+      doc,
+      plugins: [plugin],
+    });
+
+    expect(getOrderedListOrders(state, plugin)).toEqual(['1', '2', '1', '2']);
+  });
+
+  test('resets data-order to 1 across an adjacent bullet_list_item', () => {
+    const plugin = createOrderedListNumberingPlugin();
+    const doc = composerSchema.node('doc', null, [
+      composerSchema.node('ordered_list_item', null, [composerSchema.text('first')]),
+      composerSchema.node('ordered_list_item', null, [composerSchema.text('second')]),
+      composerSchema.node('bullet_list_item', null, [composerSchema.text('bullet')]),
+      composerSchema.node('ordered_list_item', null, [composerSchema.text('restarted')]),
+    ]);
+    const state = EditorState.create({
+      schema: composerSchema,
+      doc,
+      plugins: [plugin],
+    });
+
+    expect(getOrderedListOrders(state, plugin)).toEqual(['1', '2', '1']);
+  });
+
+  test('merges and renumbers to 1..4 when the separating paragraph is deleted', () => {
+    const plugin = createOrderedListNumberingPlugin();
+    const doc = composerSchema.node('doc', null, [
+      composerSchema.node('ordered_list_item', null, [composerSchema.text('a')]),
+      composerSchema.node('ordered_list_item', null, [composerSchema.text('b')]),
+      composerSchema.node('paragraph', null, [composerSchema.text('gap')]),
+      composerSchema.node('ordered_list_item', null, [composerSchema.text('c')]),
+      composerSchema.node('ordered_list_item', null, [composerSchema.text('d')]),
+    ]);
+    let state = EditorState.create({
+      schema: composerSchema,
+      doc,
+      plugins: [plugin],
+    });
+    expect(getOrderedListOrders(state, plugin)).toEqual(['1', '2', '1', '2']);
+
+    // Locate the separating paragraph and delete it
+    let paraStart = -1;
+    let paraEnd = -1;
+    state.doc.forEach((node, offset) => {
+      if (node.type.name === 'paragraph') {
+        paraStart = offset;
+        paraEnd = offset + node.nodeSize;
+      }
+    });
+    expect(paraStart).toBeGreaterThanOrEqual(0);
+    state = state.apply(state.tr.delete(paraStart, paraEnd));
+
+    expect(getOrderedListOrders(state, plugin)).toEqual(['1', '2', '3', '4']);
   });
 });

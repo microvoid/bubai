@@ -182,10 +182,12 @@ export function directInstructions(
 export function directTurnBindingKey(
   scope: string,
   event: BotTurnRequestedEvent,
-  turnMode: TurnMode = 'serial',
+  turnMode: TurnMode = 'parallel',
+  mainChannelBusy = false,
 ): string {
   const threadId = event.replyTarget.threadId || event.threadId || '';
-  const sessionScope = threadId || (turnMode === 'parallel' ? event.replyTarget.messageId : '');
+  const sessionScope =
+    threadId || (turnMode === 'parallel' && mainChannelBusy ? event.replyTarget.messageId : '');
   return JSON.stringify([scope, event.botId, event.channel.id, sessionScope]);
 }
 
@@ -335,13 +337,21 @@ export async function startDirectBridge(
         });
       },
       prepareTurn(event) {
-        const agent = configs.get(event.externalId || event.botId);
+        const agentKey = event.externalId || event.botId;
+        const agent = configs.get(agentKey);
+        const turnMode = agent?.turnMode ?? 'parallel';
+        const mainKey = directTurnBindingKey(scope, event, 'serial');
+        const mainChannelBusy =
+          !event.replyTarget.threadId &&
+          !event.threadId &&
+          turnMode === 'parallel' &&
+          limiterForAgent(agentKey).isBusy(mainKey);
         const effectiveTimeout = agent?.timeoutMs ?? timeoutMs;
         return {
           stage: 'direct',
           messageId: event.replyTarget.messageId,
           agentId: event.botId,
-          bindingKey: directTurnBindingKey(scope, event, agent?.turnMode ?? 'serial'),
+          bindingKey: directTurnBindingKey(scope, event, turnMode, mainChannelBusy),
           timeoutMs: effectiveTimeout,
         };
       },

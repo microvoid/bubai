@@ -48,6 +48,26 @@ export class TurnStateService {
     return this.activeWorkingTurns.entries();
   }
 
+  async hasRunningTopLevelTurn(channelId: string, botId: string): Promise<boolean> {
+    for (const turn of this.activeWorkingTurns.values()) {
+      if (turn.channelId === channelId && turn.botId === botId && !turn.threadId) {
+        return true;
+      }
+    }
+    if (!UUID_REGEX.test(channelId)) return false;
+    const running = await this.prisma.message?.findFirst?.({
+      where: {
+        channelId,
+        senderAgentId: botId,
+        threadId: null,
+        deletedAt: null,
+        card: { path: ['status'], equals: 'running' },
+      },
+      select: { id: true },
+    });
+    return Boolean(running);
+  }
+
   async findAsyncTurn(
     turnId: string,
     includeSettled = false,

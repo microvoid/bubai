@@ -301,7 +301,7 @@ export function effectiveDirectSettings(agent: DirectCliAgentConfig) {
     },
     cwd: agent.workingDir,
     permission: agent.permissionMode,
-    turnMode: agent.turnMode ?? 'serial',
+    turnMode: agent.turnMode ?? 'parallel',
     ...(agent.concurrency !== undefined ? { concurrency: agent.concurrency } : {}),
     skills: agent.agent?.skills ?? [],
   };

@@ -67,7 +67,7 @@ export function configuredAgents(selection?: string[]) {
     .map((agent) => {
       const cliId = resolveCliId(agent.cliId);
       const permissionMode = agent.permissionMode ?? 'workspace-write';
-      const turnMode = agent.turnMode ?? 'serial';
+      const turnMode = agent.turnMode ?? 'parallel';
       const executable = cliId && resolveCliBinary(cliId, agent.executable);
       if (!cliId || !executable)
         throw new Error(`Install ${agent.cliId} or remove local agent ${agent.externalId}`);
@@ -187,9 +187,9 @@ export function configureHydratedAgent(flags: Flags, warnings: string[] = []): D
   const runtime = { ...existing?.runtime, ...runtimeOverrides(flags) };
   validateDirectRuntime(cliId, runtime);
 
-  const turnMode = requestedTurnMode ?? existing?.turnMode;
+  const turnMode = requestedTurnMode ?? existing?.turnMode ?? 'parallel';
   const concurrency = requestedConcurrency ?? existing?.concurrency;
-  if (turnMode === 'parallel' && permission !== 'read-only') {
+  if (requestedTurnMode === 'parallel' && permission !== 'read-only') {
     warnings.push(
       `--turn-mode parallel with --permission ${permission} allows concurrent turns to modify the same working directory (${workingDir}).`,
     );
@@ -252,9 +252,9 @@ export function configureAgents(flags: Flags, warnings: string[] = []) {
       }
     }
     const effectivePermission = (permission || existing?.permissionMode || 'workspace-write') as PermissionMode;
-    const effectiveTurnMode = requestedTurnMode ?? existing?.turnMode;
+    const effectiveTurnMode = requestedTurnMode ?? existing?.turnMode ?? 'parallel';
     const effectiveConcurrency = requestedConcurrency ?? existing?.concurrency;
-    if (effectiveTurnMode === 'parallel' && effectivePermission !== 'read-only') {
+    if (requestedTurnMode === 'parallel' && effectivePermission !== 'read-only') {
       warnings.push(
         `--turn-mode parallel with --permission ${effectivePermission} allows concurrent turns to modify the same working directory (${workingDir}).`,
       );

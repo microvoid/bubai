@@ -97,6 +97,11 @@ test('configureAgents supports --turn-mode serial|parallel, warns on writable pa
   process.env.BUBAI_CONFIG_DIR = dir;
   process.env.PATH = `${binDir}:${prevPath ?? ''}`;
   try {
+    const defaultWarnings: string[] = [];
+    const [defaultBot] = configureAgents({ cli: 'codex', cwd: dir, name: 'Default Mode' }, defaultWarnings);
+    expect(defaultBot?.turnMode).toBe('parallel');
+    expect(defaultWarnings).toHaveLength(0);
+
     const warnings: string[] = [];
     const [parallelWritable] = configureAgents(
       { cli: 'codex', cwd: dir, name: 'Parallel Dev', permission: 'workspace-write', 'turn-mode': 'parallel', concurrency: '5' },

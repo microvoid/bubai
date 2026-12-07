@@ -134,6 +134,7 @@ export class MessageMapper {
     sourceMessageId: string,
     sourceThreadId: string | null | undefined,
     channelKind: string,
+    hasRunningMainTurn = false,
   ): string | null {
     if (channelKind === 'dm') {
       return sourceThreadId || null;
@@ -143,6 +144,9 @@ export class MessageMapper {
     }
     if (replyMode === 'always_channel') {
       return null;
+    }
+    if (!sourceThreadId && hasRunningMainTurn) {
+      return sourceMessageId;
     }
     return sourceThreadId || null;
   }

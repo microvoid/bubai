@@ -185,11 +185,12 @@ export class TurnDispatchService {
     const baseOutboundUrl = (this.config.publicUrl || `http://127.0.0.1:${this.config.port}`).replace(/\/+$/, '');
 
     for (const agent of targets) {
+      const hasRunningMainTurn =
+        !threadId && channelRow.kind !== 'dm' && channelReplyMode === 'follow_source'
+          ? await this.turnState.hasRunningTopLevelTurn(channelId, agent.id)
+          : false;
       const replyThreadId = this.messageMapper.resolveReplyThreadId(
-        channelReplyMode,
-        saved.id,
-        threadId,
-        channelRow.kind,
+        channelReplyMode, saved.id, threadId, channelRow.kind, hasRunningMainTurn,
       );
       const turnStartedAt = Date.now();
       const smartSilentDispatch = smartFallbackIds.has(agent.id);

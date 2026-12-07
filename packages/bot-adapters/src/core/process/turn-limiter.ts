@@ -12,6 +12,14 @@ export class TurnLimiter {
     if (!Number.isSafeInteger(capacity) || capacity < 1) throw new Error('Expected positive concurrency');
   }
 
+  isBusy(key: string): boolean {
+    if (this.active.has(key)) return true;
+    for (const entry of this.waiting) {
+      if (entry.key === key) return true;
+    }
+    return false;
+  }
+
   async run<T>(
     key: string,
     signal: AbortSignal,

@@ -104,4 +104,12 @@ describe('MessageMapper structured mentions', () => {
       mentions: [{ id: 'u-2', role: 'human', name: 'Bob' }],
     });
   });
+
+  it('auto-forks follow_source channel turns into a thread only when a main-channel turn is already running', () => {
+    expect(mapper.resolveReplyThreadId('follow_source', 'msg-1', null, 'channel', false)).toBeNull();
+    expect(mapper.resolveReplyThreadId('follow_source', 'msg-2', null, 'channel', true)).toBe('msg-2');
+    expect(mapper.resolveReplyThreadId('follow_source', 'msg-3', 'thread-1', 'channel', true)).toBe('thread-1');
+    expect(mapper.resolveReplyThreadId('always_channel', 'msg-4', null, 'channel', true)).toBeNull();
+    expect(mapper.resolveReplyThreadId('follow_source', 'msg-5', null, 'dm', true)).toBeNull();
+  });
 });

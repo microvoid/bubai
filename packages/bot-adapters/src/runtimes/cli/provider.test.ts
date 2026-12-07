@@ -107,7 +107,7 @@ test('isBusyCliSession detects active writer lock conflicts from Codex app-serve
   expect(isBusyCliSession(agent, new Error('network timeout'))).toBe(false);
 });
 
-test('turnMode parallel gives top-level main channel turns distinct keys and matches thread follow-ups on the reply card', async () => {
+test('turnMode parallel reuses main channel key when idle for --resume and forks distinct keys only when busy', async () => {
   const mainA = makeTurnEvent({
     turnId: 'card-a',
     threadId: undefined,
@@ -118,32 +118,35 @@ test('turnMode parallel gives top-level main channel turns distinct keys and mat
     threadId: undefined,
     replyTarget: { channelId: 'ch-1', messageId: 'card-b' },
   });
-  const threadUnderA = makeTurnEvent({
-    turnId: 'card-a-reply',
-    threadId: 'card-a',
-    replyTarget: { channelId: 'ch-1', threadId: 'card-a', messageId: 'card-a-reply' },
+  const threadUnderB = makeTurnEvent({
+    turnId: 'card-b-reply',
+    threadId: 'card-b',
+    replyTarget: { channelId: 'ch-1', threadId: 'card-b', messageId: 'card-b-reply' },
   });
 
-  // Serial mode: main channel turns share a single key.
-  expect(directTurnBindingKey('https://bubai.app', mainA, 'serial')).toBe(
-    directTurnBindingKey('https://bubai.app', mainB, 'serial'),
+  // Serial mode: main channel turns always share a single key even when busy.
+  expect(directTurnBindingKey('https://bubai.app', mainA, 'serial', true)).toBe(
+    directTurnBindingKey('https://bubai.app', mainB, 'serial', true),
   );
   expect(directTurnBindingKey('https://bubai.app', mainA, 'serial')).toBe(
     JSON.stringify(['https://bubai.app', 'bot-1', 'ch-1', '']),
   );
 
-  // Parallel mode: main channel turns get distinct keys by replyTarget.messageId,
-  // and opening a thread under card-a seamlessly reuses card-a's session key.
-  const keyA = directTurnBindingKey('https://bubai.app', mainA, 'parallel');
-  const keyB = directTurnBindingKey('https://bubai.app', mainB, 'parallel');
-  const keyThreadA = directTurnBindingKey('https://bubai.app', threadUnderA, 'parallel');
+  // Parallel mode when idle: reuses main channel key so CLI can --resume seamlessly.
+  const idleKeyA = directTurnBindingKey('https://bubai.app', mainA, 'parallel', false);
+  const idleKeyB = directTurnBindingKey('https://bubai.app', mainB, 'parallel', false);
+  expect(idleKeyA).toBe(JSON.stringify(['https://bubai.app', 'bot-1', 'ch-1', '']));
+  expect(idleKeyB).toBe(idleKeyA);
 
-  expect(keyA).toBe(JSON.stringify(['https://bubai.app', 'bot-1', 'ch-1', 'card-a']));
-  expect(keyB).toBe(JSON.stringify(['https://bubai.app', 'bot-1', 'ch-1', 'card-b']));
-  expect(keyA).not.toBe(keyB);
-  expect(keyThreadA).toBe(keyA);
+  // Parallel mode when main channel is busy: forks a distinct key by replyTarget.messageId,
+  // and opening a thread under card-b seamlessly reuses card-b's session key.
+  const busyKeyB = directTurnBindingKey('https://bubai.app', mainB, 'parallel', true);
+  const keyThreadB = directTurnBindingKey('https://bubai.app', threadUnderB, 'parallel', true);
+  expect(busyKeyB).toBe(JSON.stringify(['https://bubai.app', 'bot-1', 'ch-1', 'card-b']));
+  expect(busyKeyB).not.toBe(idleKeyA);
+  expect(keyThreadB).toBe(busyKeyB);
 
-  // Verify TurnLimiter executes mainA and mainB concurrently in parallel mode.
+  // Verify TurnLimiter reports busy while mainA runs and executes forked mainB concurrently.
   const limiter = new TurnLimiter(2);
   let active = 0;
   let maxActive = 0;
@@ -157,8 +160,14 @@ test('turnMode parallel gives top-level main channel turns distinct keys and mat
       active -= 1;
     });
 
-  await Promise.all([runTurn(keyA), runTurn(keyB)]);
+  const p1 = runTurn(idleKeyA);
+  expect(limiter.isBusy(idleKeyA)).toBe(true);
+  const p2 = runTurn(
+    directTurnBindingKey('https://bubai.app', mainB, 'parallel', limiter.isBusy(idleKeyA)),
+  );
+  await Promise.all([p1, p2]);
   expect(maxActive).toBe(2);
+  expect(limiter.isBusy(idleKeyA)).toBe(false);
 });
 
 test('TurnLimiter invokes onQueued and onStart with waitedMs when capacity is full', async () => {

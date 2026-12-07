@@ -1,4 +1,4 @@
-import type { AgentSchedule } from './types';
+import type { AgentSchedule } from './types.js';
 
 export type ScheduleStatusKind = 'failing' | 'expired' | 'done' | 'paused' | 'active';
 

@@ -1,4 +1,4 @@
-import type { BotmuxPendingAsk } from './types';
+import type { BotmuxPendingAsk } from './types.js';
 
 export function isPermissionAskFor(
   ask: BotmuxPendingAsk,

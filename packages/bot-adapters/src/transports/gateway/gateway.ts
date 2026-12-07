@@ -485,7 +485,10 @@ export async function startRuntimeBridge(
   const wsProbeBaseUrl = `${normalizeServerUrl(options.serverUrl)}/ws/bot`;
   const REPROVISION_COOLDOWN_MS = 30_000;
 
-  const refreshers = new Map<string, (agent: LocalAgentDescriptor) => Promise<void>>();
+  const refreshers = new Map<
+    string,
+    (agent: LocalAgentDescriptor, opts?: { sendHello?: boolean }) => Promise<void>
+  >();
   const sdksByBotId = new Map<string, BubaiClient>();
   for (const group of groups.values()) {
     const groupSdk = new BubaiClient({ baseUrl: options.serverUrl, token: group.token });
@@ -651,7 +654,7 @@ export async function startRuntimeBridge(
     });
     for (const [index, descriptor] of group.agents.entries()) {
       const externalId = descriptor.externalId!;
-      refreshers.set(externalId, async (agent) => {
+      refreshers.set(externalId, async (agent, opts) => {
         const current = group.agents[index]!;
         const needsProvisionSync =
           agent.name !== current.name ||
@@ -670,7 +673,9 @@ export async function startRuntimeBridge(
           };
         }
         // Reannounce capabilities/description/runtime on this socket. A reconnect also uses this array.
-        gw.send({ type: 'bot.hello', payload: { adapterType: 'gateway', agents: group.agents } });
+        if (opts?.sendHello !== false) {
+          gw.send({ type: 'bot.hello', payload: { adapterType: 'gateway', agents: group.agents } });
+        }
       });
     }
     gateways.push(gw);
@@ -699,10 +704,10 @@ export async function startRuntimeBridge(
       await reporter(subId, sourceLabel, snapshot, outcome);
       return true;
     },
-    async refreshAgent(agent: LocalAgentDescriptor) {
+    async refreshAgent(agent: LocalAgentDescriptor, opts?: { sendHello?: boolean }) {
       const refresh = refreshers.get(agent.id);
       if (!refresh) throw new Error('Unknown gateway agent: ' + agent.id);
-      await refresh(agent);
+      await refresh(agent, opts);
     },
     reconnectAll() {
       if (draining || controller.signal.aborted) return;

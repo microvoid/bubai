@@ -1,4 +1,4 @@
-import type { Participant } from './types';
+import type { Participant } from './types.js';
 
 /** Buzz previews up to three other people, falling back to agents in agent-only conversations. */
 export function groupDmLabel(dmKey: string | undefined, currentUserId: string, directory: Pick<Participant, 'id' | 'role' | 'name'>[]) {

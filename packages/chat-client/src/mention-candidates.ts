@@ -1,4 +1,4 @@
-import type { MessageMention } from './types';
+import type { MessageMention } from './types.js';
 
 export interface MentionCandidate {
   id: string;

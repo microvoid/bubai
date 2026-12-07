@@ -2,6 +2,14 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type {
+  AgentRuntimeConfig,
+  AgentRuntimeFieldKey,
+  AgentRuntimeFieldSchema,
+  AgentRuntimePatch,
+  AgentRuntimeSchema,
+  RuntimeFieldOption,
+} from '@buzz-botmux/chat-client';
 import { cliExecutable, resolveCliId } from './adapters/registry.js';
 import {
   directRuntimeValues,
@@ -10,39 +18,14 @@ import {
 } from './options.js';
 import type { CliId } from './types.js';
 
-export interface RuntimeFieldOption {
-  value: string;
-  label: string;
-  description?: string;
-}
-
-export type AgentRuntimeFieldKey = 'model' | 'reasoningEffort' | 'serviceTier';
-
-export interface AgentRuntimeFieldSchema {
-  key: AgentRuntimeFieldKey;
-  label: string;
-  options: RuntimeFieldOption[];
-  allowCustom?: boolean;
-  nullable?: boolean;
-}
-
-export interface AgentRuntimeSchema {
-  cliId: string;
-  mutable: boolean;
-  fields: AgentRuntimeFieldSchema[];
-}
-
-export interface AgentRuntimeConfig {
-  model?: string;
-  reasoningEffort?: string;
-  serviceTier?: string;
-}
-
-export interface AgentRuntimePatch {
-  model?: string | null;
-  reasoningEffort?: string | null;
-  serviceTier?: string | null;
-}
+export type {
+  AgentRuntimeConfig,
+  AgentRuntimeFieldKey,
+  AgentRuntimeFieldSchema,
+  AgentRuntimePatch,
+  AgentRuntimeSchema,
+  RuntimeFieldOption,
+};
 
 export const RUNTIME_CONFIG_CAPABILITY = 'runtime_config';
 
@@ -186,20 +169,32 @@ export function clearDiscoveredModelCache(): void {
 export function getCachedDiscoveredModelOptions(
   cliId: CliId,
   executable?: string,
+  opts?: { allowStale?: boolean },
 ): RuntimeFieldOption[] {
   const entry = asyncModelCache.get(asyncCacheKey(cliId, executable));
-  if (!entry?.resolved || entry.expiresAt <= Date.now()) return [];
+  if (!entry?.resolved?.length) return [];
+  const allowStale = opts?.allowStale ?? true;
+  if (!allowStale && entry.expiresAt <= Date.now()) return [];
   return entry.resolved;
+}
+
+export function isDiscoveredModelCacheStale(cliId: CliId, executable?: string): boolean {
+  const entry = asyncModelCache.get(asyncCacheKey(cliId, executable));
+  if (!entry?.resolved?.length) return true;
+  return entry.expiresAt <= Date.now();
 }
 
 export function discoverLocalModelOptions(
   cliId: CliId,
-  homeDir = os.homedir(),
+  homeDir?: string,
   executable?: string,
 ): RuntimeFieldOption[] {
   if (cliId === 'codex' || cliId === 'codex-app') {
     try {
-      const cacheFile = path.join(homeDir, '.codex', 'models_cache.json');
+      const codexHome = homeDir
+        ? path.join(homeDir, '.codex')
+        : process.env.CODEX_HOME?.trim() || path.join(os.homedir(), '.codex');
+      const cacheFile = path.join(codexHome, 'models_cache.json');
       if (!fs.existsSync(cacheFile)) return [];
       return parseCodexModelsCache(fs.readFileSync(cacheFile, 'utf8'));
     } catch {
@@ -240,6 +235,7 @@ export async function discoverLocalModelOptionsAsync(
   }
 
   const timeoutMs = params.timeoutMs ?? 8_000;
+  const previousResolved = cached?.resolved;
   const promise = new Promise<RuntimeFieldOption[]>((resolve) => {
     if (params.signal?.aborted) {
       resolve([]);
@@ -269,6 +265,8 @@ export async function discoverLocalModelOptionsAsync(
       if (options.length > 0) {
         current.resolved = options;
         current.expiresAt = Date.now() + ASYNC_MODEL_CACHE_TTL_MS;
+      } else if (current.resolved?.length) {
+        current.expiresAt = 0;
       } else {
         asyncModelCache.delete(key);
       }
@@ -279,6 +277,7 @@ export async function discoverLocalModelOptionsAsync(
   asyncModelCache.set(key, {
     expiresAt: now + ASYNC_MODEL_CACHE_TTL_MS,
     promise,
+    ...(previousResolved?.length ? { resolved: previousResolved } : {}),
   });
   return promise;
 }

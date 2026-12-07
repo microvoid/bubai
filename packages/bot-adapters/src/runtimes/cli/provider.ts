@@ -18,6 +18,8 @@ import {
   applyAgentRuntimePatch,
   buildAgentRuntimeSchema,
   discoverLocalModelOptionsAsync,
+  getCachedDiscoveredModelOptions,
+  isDiscoveredModelCacheStale,
   projectPublicAgentRuntime,
   RUNTIME_CONFIG_CAPABILITY,
 } from './runtime-schema.js';
@@ -40,6 +42,18 @@ export type DirectBridgeOptions = GatewayOptions & Pick<CliExecutionOptions, 'wo
     runtime: DirectRuntimeOptions | undefined,
   ) => Promise<void> | void;
 };
+
+function executionConfigSignature(agent: DirectCliAgentConfig): string {
+  return JSON.stringify([
+    agent.cliId,
+    agent.executable ?? null,
+    agent.workingDir,
+    agent.permissionMode,
+    agent.runtime ?? null,
+    agent.agent ?? null,
+    agent.hydration ?? null,
+  ]);
+}
 
 function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
   const defaultDesc = agent.hydration
@@ -268,27 +282,9 @@ export async function startDirectBridge(
   const configs = new Map(agents.map(agent => [agent.externalId, agent]));
   const agentLimiters = new Map<string, { concurrency: number; limiter: TurnLimiter }>();
   const discoveryAbort = new AbortController();
+  const inFlightModelDiscoveries = new Set<string>();
   let reconfigureQueue = Promise.resolve();
   let bridgePromise!: Promise<Awaited<ReturnType<typeof startRuntimeBridge>>>;
-
-  const runReconfigure = async (next: DirectCliAgentConfig) => {
-    const previous = configs.get(next.externalId);
-    if (!previous) throw new Error('Unknown local agent: ' + next.externalId);
-    const before = descriptorFor(previous);
-    const after = descriptorFor(next);
-    configs.set(next.externalId, next);
-    sessionPool.evictMatching(
-      (key) => key.startsWith(JSON.stringify([next.externalId]).slice(0, -1)),
-      { deferInFlight: true },
-    );
-    if (next.concurrency !== previous.concurrency) {
-      agentLimiters.delete(next.externalId);
-    }
-    if (JSON.stringify(before) !== JSON.stringify(after)) {
-      const resolvedBridge = await bridgePromise;
-      await resolvedBridge.refreshAgent(after);
-    }
-  };
 
   const enqueueReconfigure = <T>(fn: () => Promise<T>): Promise<T> => {
     const pending = reconfigureQueue.then(fn, fn);
@@ -297,6 +293,87 @@ export async function startDirectBridge(
       () => undefined,
     );
     return pending;
+  };
+
+  // Populate dynamic CLI model lists (e.g. `agy models`) asynchronously so startup,
+  // reconfigure, and reconnect never block, then re-announce only when the list changes.
+  const scheduleAsyncModelDiscovery = (targetAgents: Iterable<DirectCliAgentConfig>) => {
+    if (discoveryAbort.signal.aborted) return;
+    const targets = new Map<string, DirectCliAgentConfig>();
+    for (const agent of targetAgents) {
+      if (agent.cliId !== 'antigravity') continue;
+      if (!isDiscoveredModelCacheStale(agent.cliId, agent.executable)) continue;
+      const key = `${agent.cliId}:${agent.executable ?? ''}`;
+      if (inFlightModelDiscoveries.has(key) || targets.has(key)) continue;
+      targets.set(key, agent);
+    }
+    for (const [key, sample] of targets) {
+      inFlightModelDiscoveries.add(key);
+      const previousModels = getCachedDiscoveredModelOptions(sample.cliId, sample.executable);
+      void discoverLocalModelOptionsAsync(sample.cliId, {
+        executable: sample.executable,
+        signal: discoveryAbort.signal,
+      })
+        .then(async (discovered) => {
+          if (discoveryAbort.signal.aborted || discovered.length === 0) return;
+          if (JSON.stringify(discovered) === JSON.stringify(previousModels)) return;
+          const resolvedBridge = await bridgePromise;
+          for (const current of configs.values()) {
+            if (discoveryAbort.signal.aborted) return;
+            if (
+              current.cliId !== sample.cliId ||
+              (current.executable ?? '') !== (sample.executable ?? '')
+            ) {
+              continue;
+            }
+            await enqueueReconfigure(async () => {
+              if (discoveryAbort.signal.aborted) return;
+              const latest = configs.get(current.externalId);
+              if (
+                !latest ||
+                latest.cliId !== sample.cliId ||
+                (latest.executable ?? '') !== (sample.executable ?? '')
+              ) {
+                return;
+              }
+              await resolvedBridge.refreshAgent(descriptorFor(latest));
+            });
+          }
+        })
+        .catch(() => {
+          // Best-effort model discovery; fall back to cached or static presets.
+        })
+        .finally(() => {
+          inFlightModelDiscoveries.delete(key);
+        });
+    }
+  };
+
+  const runReconfigure = async (
+    next: DirectCliAgentConfig,
+    opts?: { sendHello?: boolean },
+  ) => {
+    const previous = configs.get(next.externalId);
+    if (!previous) throw new Error('Unknown local agent: ' + next.externalId);
+    const before = descriptorFor(previous);
+    const after = descriptorFor(next);
+    configs.set(next.externalId, next);
+    if (executionConfigSignature(previous) !== executionConfigSignature(next)) {
+      sessionPool.evictMatching(
+        (key) => key.startsWith(JSON.stringify([next.externalId]).slice(0, -1)),
+        { deferInFlight: true },
+      );
+    }
+    if (next.concurrency !== previous.concurrency) {
+      agentLimiters.delete(next.externalId);
+    }
+    if (JSON.stringify(before) !== JSON.stringify(after)) {
+      const resolvedBridge = await bridgePromise;
+      await resolvedBridge.refreshAgent(after, opts);
+    }
+    if (next.cliId === 'antigravity' && isDiscoveredModelCacheStale(next.cliId, next.executable)) {
+      scheduleAsyncModelDiscovery([next]);
+    }
   };
   const limiterForAgent = (agentId: string) => {
     const agent = configs.get(agentId);
@@ -312,6 +389,10 @@ export async function startDirectBridge(
     {
       ...options,
       limiter: options.limiter ?? new TurnLimiter(concurrency),
+      onReady: (info) => {
+        scheduleAsyncModelDiscovery(configs.values());
+        options.onReady?.(info);
+      },
     },
     {
       async discoverAgents() {
@@ -332,7 +413,7 @@ export async function startDirectBridge(
           } else {
             delete updated.runtime;
           }
-          await runReconfigure(updated);
+          await runReconfigure(updated, { sendHello: false });
           return projectPublicAgentRuntime(nextRuntime);
         });
       },
@@ -470,38 +551,7 @@ export async function startDirectBridge(
   );
   const bridge = await bridgePromise;
 
-  // Populate dynamic CLI model lists (e.g. `agy models`) asynchronously after startup so
-  // bridge startup never blocks, then re-announce updated schemas over the live /ws/bot socket.
-  const asyncDiscoverTargets = new Map<string, DirectCliAgentConfig[]>();
-  for (const agent of agents) {
-    if (agent.cliId !== 'antigravity') continue;
-    const key = `${agent.cliId}:${agent.executable ?? ''}`;
-    const bucket = asyncDiscoverTargets.get(key) ?? [];
-    bucket.push(agent);
-    asyncDiscoverTargets.set(key, bucket);
-  }
-  for (const bucket of asyncDiscoverTargets.values()) {
-    const sample = bucket[0]!;
-    void discoverLocalModelOptionsAsync(sample.cliId, {
-      executable: sample.executable,
-      signal: discoveryAbort.signal,
-    })
-      .then(async (discovered) => {
-        if (discoveryAbort.signal.aborted || discovered.length === 0) return;
-        for (const item of bucket) {
-          if (discoveryAbort.signal.aborted) return;
-          await enqueueReconfigure(async () => {
-            if (discoveryAbort.signal.aborted) return;
-            const latest = configs.get(item.externalId);
-            if (!latest) return;
-            await bridge.refreshAgent(descriptorFor(latest));
-          });
-        }
-      })
-      .catch(() => {
-        // Best-effort model discovery; fall back to static presets.
-      });
-  }
+  scheduleAsyncModelDiscovery(agents);
 
   return {
     ...bridge,

@@ -29,7 +29,7 @@ import type {
   StartupPayload,
   ThreadPayload,
   WsConnectionState,
-} from './types';
+} from './types.js';
 
 export function normalizeServerUrl(raw: string): string {
   const trimmed = raw.trim();

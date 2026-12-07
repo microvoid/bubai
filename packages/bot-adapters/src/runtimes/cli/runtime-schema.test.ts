@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   applyAgentRuntimePatch,
   buildAgentRuntimeSchema,
   clearDiscoveredModelCache,
+  discoverLocalModelOptions,
+  discoverLocalModelOptionsAsync,
+  getCachedDiscoveredModelOptions,
+  isDiscoveredModelCacheStale,
   parseCodexModelsCache,
   parseTabSeparatedModels,
   projectPublicAgentRuntime,
@@ -67,6 +71,95 @@ describe('AgentRuntimeSchema & runtime helpers', () => {
     expect(parsed).toEqual([
       { value: 'gpt-5.4-pro', label: 'GPT-5.4 Pro', description: 'gpt-5.4-pro' },
     ]);
+  });
+
+  it('prefers CODEX_HOME over default ~/.codex while still honoring explicit homeDir', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bubai-codex-home-'));
+    const codexHome = join(dir, 'custom-codex-home');
+    const explicitHome = join(dir, 'explicit-home');
+    mkdirSync(codexHome, { recursive: true });
+    mkdirSync(join(explicitHome, '.codex'), { recursive: true });
+    writeFileSync(
+      join(codexHome, 'models_cache.json'),
+      JSON.stringify({
+        models: [{ slug: 'gpt-5.4-from-codex-home', display_name: 'GPT-5.4 Codex Home', visibility: 'list' }],
+      }),
+    );
+    writeFileSync(
+      join(explicitHome, '.codex', 'models_cache.json'),
+      JSON.stringify({
+        models: [{ slug: 'gpt-5.4-from-explicit-home', display_name: 'GPT-5.4 Explicit Home', visibility: 'list' }],
+      }),
+    );
+
+    const prevCodexHome = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = codexHome;
+    try {
+      expect(discoverLocalModelOptions('codex')).toEqual([
+        {
+          value: 'gpt-5.4-from-codex-home',
+          label: 'GPT-5.4 Codex Home',
+          description: 'gpt-5.4-from-codex-home',
+        },
+      ]);
+      expect(discoverLocalModelOptions('codex', explicitHome)).toEqual([
+        {
+          value: 'gpt-5.4-from-explicit-home',
+          label: 'GPT-5.4 Explicit Home',
+          description: 'gpt-5.4-from-explicit-home',
+        },
+      ]);
+    } finally {
+      if (prevCodexHome === undefined) {
+        delete process.env.CODEX_HOME;
+      } else {
+        process.env.CODEX_HOME = prevCodexHome;
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('retains discovered agy models after TTL expires unless allowStale is false', async () => {
+    clearDiscoveredModelCache();
+    const dir = mkdtempSync(join(tmpdir(), 'bubai-agy-stale-'));
+    const fakeAgy = join(dir, 'agy');
+    writeFileSync(
+      fakeAgy,
+      `#!/usr/bin/env node
+if (process.argv[2] === 'models') {
+  console.log('gemini-4-neon-xhigh\\tGemini 4 Neon (XHigh)');
+  process.exit(0);
+}
+process.exit(0);
+`,
+      { mode: 0o700 },
+    );
+
+    const realNow = Date.now;
+    try {
+      const discovered = await discoverLocalModelOptionsAsync('antigravity', { executable: fakeAgy });
+      expect(discovered).toEqual([
+        { value: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon (XHigh)', description: 'gemini-4-neon-xhigh' },
+      ]);
+      expect(isDiscoveredModelCacheStale('antigravity', fakeAgy)).toBe(false);
+
+      // Advance clock past 10-minute TTL
+      Date.now = () => realNow() + 11 * 60_000;
+      expect(isDiscoveredModelCacheStale('antigravity', fakeAgy)).toBe(true);
+      expect(getCachedDiscoveredModelOptions('antigravity', fakeAgy)).toEqual(discovered);
+      expect(getCachedDiscoveredModelOptions('antigravity', fakeAgy, { allowStale: false })).toEqual([]);
+
+      const schema = buildAgentRuntimeSchema('antigravity', {
+        mutable: true,
+        includeLocalCache: true,
+        executable: fakeAgy,
+      });
+      expect(schema.fields[0]?.options).toEqual(discovered);
+    } finally {
+      Date.now = realNow;
+      rmSync(dir, { recursive: true, force: true });
+      clearDiscoveredModelCache();
+    }
   });
 
   it('parses agy models TSV output and skips status lines, duplicates, and prefers dynamic models over static fallbacks', () => {
@@ -237,7 +330,7 @@ process.exit(0);
     ).toThrow(/Expected grok reasoning effort/);
   });
 
-  it('handles live WS bot.runtime.update -> persist -> reconfigure -> bot.hello -> bot.runtime.ack', async () => {
+  it('handles live WS bot.runtime.update -> persist -> reconfigure -> bot.runtime.ack without extra bot.hello and updates group.agents', async () => {
     const stateDir = mkdtempSync(join(tmpdir(), 'bubai-rt-test-'));
     const persisted: Array<{ externalId: string; runtime: DirectRuntimeOptions | undefined }> = [];
     const hellos: Array<Record<string, unknown>> = [];
@@ -247,6 +340,10 @@ process.exit(0);
     let resolveInitialHello!: () => void;
     const initialHelloReady = new Promise<void>((r) => {
       resolveInitialHello = r;
+    });
+    let resolveReconnectHello!: () => void;
+    const reconnectHelloReady = new Promise<void>((r) => {
+      resolveReconnectHello = r;
     });
     let resolveAck!: () => void;
     const ackReady = new Promise<void>((r) => {
@@ -282,10 +379,14 @@ process.exit(0);
             ws.send(
               JSON.stringify({
                 type: 'bot.welcome',
-                payload: { connectionId: 'conn_1', agentIds: ['bot_codex_1'] },
+                payload: { connectionId: `conn_${hellos.length}`, agentIds: ['bot_codex_1'] },
               }),
             );
-            resolveInitialHello();
+            if (hellos.length === 1) {
+              resolveInitialHello();
+            } else if (hellos.length === 2) {
+              resolveReconnectHello();
+            }
           } else if (msg.type === 'bot.runtime.ack') {
             acks.push(msg.payload);
             resolveAck();
@@ -354,13 +455,8 @@ process.exit(0);
           },
         },
       ]);
-      expect(hellos.length).toBe(2);
-      const refreshedAgent = (hellos[1]!.agents as Array<Record<string, unknown>>)[0]!;
-      expect(refreshedAgent.runtime).toEqual({
-        model: 'gpt-5.4',
-        reasoningEffort: 'xhigh',
-        serviceTier: 'priority',
-      });
+      // Remote bot.runtime.update must NOT send an extra bot.hello; only bot.runtime.ack.
+      expect(hellos.length).toBe(1);
       expect(acks).toEqual([
         {
           requestId: 'req_123',
@@ -373,6 +469,17 @@ process.exit(0);
           },
         },
       ]);
+
+      // Reconnecting sends bot.hello using the updated internal group.agents entry.
+      bridge.reconnectAll();
+      await reconnectHelloReady;
+      expect(hellos.length).toBe(2);
+      const reconnectedAgent = (hellos[1]!.agents as Array<Record<string, unknown>>)[0]!;
+      expect(reconnectedAgent.runtime).toEqual({
+        model: 'gpt-5.4',
+        reasoningEffort: 'xhigh',
+        serviceTier: 'priority',
+      });
     } finally {
       bridge.stop();
       srv.stop(true);

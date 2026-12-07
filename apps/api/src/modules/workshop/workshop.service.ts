@@ -1,21 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { ChatPrismaClient } from '@buzz-botmux/db';
-import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
 import { SafeOutboundHttpService } from './safe-http.service.js';
 import { SecretVaultService } from './secret-vault.service.js';
 import { WebhookDispatcherService } from './webhook-dispatcher.service.js';
+import { WorkshopAgentSyncService } from './workshop-agent-sync.service.js';
 import { WorkshopCatalogService } from './workshop-catalog.service.js';
 import type {
-  CreateWorkshopInstallationDto,
-  ImportWorkshopPluginDto,
-  UpdateWorkshopInstallationDto,
+  CreateWorkshopInstallationDto, ImportWorkshopPluginDto, UpdateWorkshopInstallationDto,
 } from './workshop.dto.js';
 
 function safeJsonParse<T>(raw: string, fallback: T): T {
@@ -28,6 +22,8 @@ function safeJsonParse<T>(raw: string, fallback: T): T {
 
 @Injectable()
 export class WorkshopService {
+  private readonly agentSync: WorkshopAgentSyncService;
+
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly catalog: WorkshopCatalogService,
@@ -35,7 +31,10 @@ export class WorkshopService {
     private readonly safeHttp: SafeOutboundHttpService,
     private readonly dispatcher: WebhookDispatcherService,
     private readonly imBridge: ImBridgeDispatcherService,
-  ) {}
+    @Optional() agentSync?: WorkshopAgentSyncService,
+  ) {
+    this.agentSync = agentSync ?? new WorkshopAgentSyncService(prisma);
+  }
 
   private partitionSecrets(
     config: Record<string, unknown> | undefined,
@@ -92,24 +91,13 @@ export class WorkshopService {
       this.prisma.workshopDeliveryLog.count({ where: { installationId: row.id } }),
     ]);
     return {
-      id: row.id,
-      pluginId: row.pluginId,
-      version: row.version,
-      kind: row.kind,
-      name: row.name,
-      enabled: row.enabled,
+      id: row.id, pluginId: row.pluginId, version: row.version, kind: row.kind,
+      name: row.name, enabled: row.enabled,
       config: safeJsonParse<Record<string, unknown>>(row.configJson, {}),
-      botId: row.botId,
-      endpointUrl: row.endpointUrl,
-      transportMode: row.transportMode,
-      status: row.status,
-      consecutiveFailures: row.consecutiveFailures,
-      lastError: row.lastError,
-      lastTestedAt: row.lastTestedAt,
-      deliveryCount,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      secrets,
+      botId: row.botId, endpointUrl: row.endpointUrl, transportMode: row.transportMode,
+      status: row.status, consecutiveFailures: row.consecutiveFailures,
+      lastError: row.lastError, lastTestedAt: row.lastTestedAt,
+      deliveryCount, createdAt: row.createdAt, updatedAt: row.updatedAt, secrets,
     };
   }
 
@@ -158,35 +146,25 @@ export class WorkshopService {
           ? 'gateway_ws'
           : 'webhook');
 
+    const explicitExistingBot = Boolean(
+      dto.botId || (typeof dto.config?.botId === 'string' && dto.config.botId.trim()),
+    );
     const botId =
       dto.botId ||
       (typeof dto.config?.botId === 'string' && dto.config.botId.trim()
         ? dto.config.botId.trim()
         : `workshop-${plugin.id.replace(/[^a-z0-9]/gi, '-')}-${randomUUID().slice(0, 8)}`);
-    if (dto.botId || (typeof dto.config?.botId === 'string' && dto.config.botId.trim())) {
+    if (explicitExistingBot) {
       await this.assertBotBelongsToOrg(organizationId, botId);
     }
 
-    const { cleanConfig, extractedSecrets } = this.partitionSecrets(
-      dto.config,
-      dto.secrets,
-      plugin.secretFields,
-    );
+    const { cleanConfig, extractedSecrets } = this.partitionSecrets(dto.config, dto.secrets, plugin.secretFields);
 
     const row = await this.prisma.workshopInstallation.create({
       data: {
-        organizationId,
-        pluginId: plugin.id,
-        version: plugin.version,
-        kind: plugin.kind,
-        name: displayName,
-        enabled: true,
-        configJson: JSON.stringify(cleanConfig),
-        botId,
-        endpointUrl,
-        transportMode,
-        status: 'active',
-        createdBy: userId,
+        organizationId, pluginId: plugin.id, version: plugin.version, kind: plugin.kind,
+        name: displayName, enabled: true, configJson: JSON.stringify(cleanConfig),
+        botId, endpointUrl, transportMode, status: 'active', createdBy: userId,
       },
     });
 
@@ -197,6 +175,19 @@ export class WorkshopService {
     }
 
     await this.persistSecrets(organizationId, row.id, extractedSecrets);
+    await this.agentSync.syncRemoteBot({
+      plugin,
+      organizationId,
+      actorUserId: userId,
+      botId,
+      explicitExistingBot,
+      displayName,
+      config: cleanConfig,
+      endpointUrl,
+      transportMode,
+      signingSecret: extractedSecrets.signingSecret,
+      enabled: true,
+    });
 
     return {
       installation: await this.formatInstallation(row),
@@ -262,6 +253,19 @@ export class WorkshopService {
     });
 
     await this.persistSecrets(organizationId, existing.id, extractedSecrets);
+    await this.agentSync.syncRemoteBot({
+      plugin,
+      organizationId,
+      actorUserId: existing.createdBy,
+      botId: updated.botId,
+      explicitExistingBot: Boolean(dto.config && typeof cleanConfig.botId === 'string' && cleanConfig.botId.trim()),
+      displayName: updated.name,
+      config: safeJsonParse<Record<string, unknown>>(updated.configJson, {}),
+      endpointUrl: updated.endpointUrl,
+      transportMode: updated.transportMode,
+      signingSecret: extractedSecrets.signingSecret,
+      enabled: updated.enabled,
+    });
 
     return { installation: await this.formatInstallation(updated) };
   }
@@ -273,7 +277,9 @@ export class WorkshopService {
     if (!existing) {
       throw new NotFoundException('Workshop installation not found');
     }
+    const plugin = await this.resolvePlugin(organizationId, existing.pluginId);
     await this.prisma.workshopInstallation.delete({ where: { id: existing.id } });
+    await this.agentSync.teardownRemoteBot(organizationId, plugin, existing.botId);
     return { ok: true, id: existing.id };
   }
 
@@ -333,15 +339,10 @@ export class WorkshopService {
     if (!existing) {
       throw new NotFoundException('Workshop installation not found');
     }
-    const { plaintext, summary } = await this.vault.rotateSigningSecret(
-      organizationId,
-      existing.id,
-    );
-    return {
-      ok: true,
-      signingSecret: plaintext,
-      secret: summary,
-    };
+    const { plaintext, summary } = await this.vault.rotateSigningSecret(organizationId, existing.id);
+    const plugin = await this.resolvePlugin(organizationId, existing.pluginId);
+    await this.agentSync.syncRotatedSecret(organizationId, plugin, existing.botId, plaintext);
+    return { ok: true, signingSecret: plaintext, secret: summary };
   }
 
   async listDeliveries(organizationId: string | null, installationId: string) {

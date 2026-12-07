@@ -59,13 +59,17 @@ export class AgentProvisionService {
       throw new ForbiddenException('Forbidden: only admins can issue bot-server keys');
     }
 
-    let validatedWebhookUrl: string | undefined;
-    if (body?.webhookUrl !== undefined && body.webhookUrl.trim()) {
-      const check = this.webhookAdapter.validateWebhookUrl(body.webhookUrl);
-      if (!check.ok) {
-        throw new BadRequestException(check.error);
+    let validatedWebhookUrl: string | null | undefined;
+    if (body?.webhookUrl !== undefined) {
+      if (body.webhookUrl === null || !body.webhookUrl.trim()) {
+        validatedWebhookUrl = null;
+      } else {
+        const check = this.webhookAdapter.validateWebhookUrl(body.webhookUrl);
+        if (!check.ok) {
+          throw new BadRequestException(check.error);
+        }
+        validatedWebhookUrl = check.url;
       }
-      validatedWebhookUrl = check.url;
     }
 
     const rawChannelId = body?.channelId?.trim();
@@ -205,6 +209,7 @@ export class AgentProvisionService {
             capabilities: body?.capabilities,
             webhookUrl: validatedWebhookUrl,
             webhookSecret: body?.webhookSecret,
+            touchLastSeen: Boolean(validatedWebhookUrl),
           },
         ],
         isAdmin ? undefined : { allowNullOrOwnerId: authUserId },

@@ -1540,12 +1540,20 @@ function Workspace() {
       }
     };
 
+    const HEARTBEAT_MS = 25_000;
+    const PONG_TIMEOUT_MS = 50_000;
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    let connectTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectAttempt = 0;
     let hasConnectedOnce = false;
     const stopHeartbeat = () => {
       if (heartbeatTimer) {
         clearInterval(heartbeatTimer);
         heartbeatTimer = null;
+      }
+      if (connectTimer) {
+        clearTimeout(connectTimer);
+        connectTimer = null;
       }
     };
 
@@ -1565,15 +1573,74 @@ function Workspace() {
       stopHeartbeat();
       setWsConnected(false);
       let opened = false;
+      let lastInboundAt = Date.now();
       const ws = new WebSocket(buildAuthenticatedWsUrl(SERVER_HTTP));
       wsRef.current = ws;
 
+      const handleDisconnect = (code?: number) => {
+        if (closed || wsRef.current !== ws) return;
+        const isServiceRestart = code === 1012;
+        const reconnectDelay = isServiceRestart
+          ? 200 + Math.floor(Math.random() * 300)
+          : Math.min(1000 * 2 ** Math.min(reconnectAttempt, 4), 15_000);
+        reconnectAttempt = isServiceRestart ? 0 : reconnectAttempt + 1;
+        wsRef.current = null;
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onclose = null;
+        ws.onerror = null;
+        try {
+          ws.close();
+        } catch {
+          // Ignore close errors on half-open sockets
+        }
+        for (const entry of historyCache.values()) entry.invalidate();
+        setWsConnected(false);
+        setReconnecting(true);
+        stopHeartbeat();
+        if (opened) {
+          for (const send of pendingSends.current.values()) void send.checkDelivery();
+        }
+        if (timer) clearTimeout(timer);
+        if (auth.authRequired && !opened) {
+          // Browser WebSocket hides HTTP 401 on handshake failure; probe session via raw fetch
+          // (without mutating Better Auth's useSession store) so Workspace stays mounted under SessionExpiredOverlay.
+          void desktopAuthFetch(`${SERVER_HTTP}/api/auth/get-session`, { credentials: 'include' })
+            .then(async (res) => {
+              if (closed) return;
+              const data = res.ok
+                ? ((await res.json().catch(() => null)) as { user?: unknown } | null)
+                : null;
+              if (!res.ok || !data?.user) {
+                notifyUnauthorized();
+                return;
+              }
+              timer = setTimeout(connect, reconnectDelay);
+            })
+            .catch(() => {
+              if (!closed) {
+                timer = setTimeout(connect, reconnectDelay);
+              }
+            });
+          return;
+        }
+        timer = setTimeout(connect, reconnectDelay);
+      };
+
+      connectTimer = setTimeout(() => handleDisconnect(), PONG_TIMEOUT_MS);
+
       ws.onopen = () => {
         opened = true;
+        lastInboundAt = Date.now();
+        if (connectTimer) {
+          clearTimeout(connectTimer);
+          connectTimer = null;
+        }
         if (closed || wsRef.current !== ws) {
           ws.close();
           return;
         }
+        reconnectAttempt = 0;
         setWsConnected(true);
         setReconnecting(false);
         const isReconnect = hasConnectedOnce;
@@ -1595,17 +1662,28 @@ function Workspace() {
         if (isReconnect && visibleChannel) setMembersRevision((revision) => revision + 1);
         stopHeartbeat();
         heartbeatTimer = setInterval(() => {
-          if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'ping' }));
+          if (closed || wsRef.current !== ws) return;
+          if (Date.now() - lastInboundAt >= PONG_TIMEOUT_MS) {
+            handleDisconnect();
+            return;
           }
-        }, 25_000);
+          if (ws.readyState === WebSocket.OPEN) {
+            try {
+              ws.send(JSON.stringify({ type: 'ping' }));
+            } catch {
+              handleDisconnect();
+            }
+          }
+        }, HEARTBEAT_MS);
       };
 
       ws.onmessage = (evt) => {
         if (wsRef.current !== ws) return;
+        lastInboundAt = Date.now();
         const activeChannelId = channelRef.current;
         try {
           const event = JSON.parse(evt.data) as { type: string; payload: unknown };
+          if (event.type === 'pong') return;
           if (['message.created', 'message.updated', 'message.deleted'].includes(event.type) || event.type.startsWith('channel.')) {
             invalidateActivity();
           }
@@ -1922,11 +2000,21 @@ function Workspace() {
             };
             setParticipants(next);
           } else if (event.type === 'sessions.updated') {
-            const { sessions: next } = event.payload as { sessions: BotmuxSession[] };
-            setSessions(next);
+            const payload = event.payload as { sessions?: BotmuxSession[] } | BotmuxSession[] | null;
+            const next = Array.isArray(payload)
+              ? payload
+              : Array.isArray(payload?.sessions)
+                ? payload.sessions
+                : null;
+            if (next) setSessions(next);
           } else if (event.type === 'asks.updated') {
-            const { asks: next } = event.payload as { asks: BotmuxPendingAsk[] };
-            setAsks(next);
+            const payload = event.payload as { asks?: BotmuxPendingAsk[] } | BotmuxPendingAsk[] | null;
+            const next = Array.isArray(payload)
+              ? payload
+              : Array.isArray(payload?.asks)
+                ? payload.asks
+                : null;
+            if (next) setAsks(next);
           }
         } catch (err) {
           console.error('[Web] WS parse error:', err);
@@ -1934,40 +2022,7 @@ function Workspace() {
       };
 
       ws.onclose = (evt) => {
-        if (closed || wsRef.current !== ws) return;
-        const reconnectDelay = evt.code === 1012 ? 200 + Math.floor(Math.random() * 300) : 1000;
-        wsRef.current = null;
-        for (const entry of historyCache.values()) entry.invalidate();
-        setWsConnected(false);
-        setReconnecting(true);
-        stopHeartbeat();
-        if (opened) {
-          for (const send of pendingSends.current.values()) void send.checkDelivery();
-        }
-        if (timer) clearTimeout(timer);
-        if (auth.authRequired && !opened) {
-          // Browser WebSocket hides HTTP 401 on handshake failure; probe session via raw fetch
-          // (without mutating Better Auth's useSession store) so Workspace stays mounted under SessionExpiredOverlay.
-          void desktopAuthFetch(`${SERVER_HTTP}/api/auth/get-session`, { credentials: 'include' })
-            .then(async (res) => {
-              if (closed) return;
-              const data = res.ok
-                ? ((await res.json().catch(() => null)) as { user?: unknown } | null)
-                : null;
-              if (!res.ok || !data?.user) {
-                notifyUnauthorized();
-                return;
-              }
-              timer = setTimeout(connect, reconnectDelay);
-            })
-            .catch(() => {
-              if (!closed) {
-                timer = setTimeout(connect, reconnectDelay);
-              }
-            });
-          return;
-        }
-        timer = setTimeout(connect, reconnectDelay);
+        handleDisconnect(evt.code);
       };
 
       ws.onerror = () => {
@@ -1979,6 +2034,7 @@ function Workspace() {
       if (closed) return;
       const current = wsRef.current;
       if (!current || (current.readyState !== WebSocket.OPEN && current.readyState !== WebSocket.CONNECTING)) {
+        reconnectAttempt = 0;
         connect();
       }
     };

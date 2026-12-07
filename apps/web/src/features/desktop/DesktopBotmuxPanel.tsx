@@ -195,44 +195,49 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
         </div>
         {configured.length > 0 ? (
           <ul className={styles.cardList} aria-label="已配置的 Botmux 连接">
-            {configured.map(agent => (
-              <li key={agent.id} className={styles.agentRow}>
-                <div className={styles.agentIdentity}>
-                  <div className={styles.agentIconWell} aria-hidden="true">
-                    <PlugIcon size={16} />
-                  </div>
-                  <div className={styles.agentMain}>
-                    <div className={styles.agentTitleRow}>
-                      <span className={styles.agentName}>{agent.name}</span>
-                      {agent.channel && <span className={styles.tag}>#{agent.channel}</span>}
+            {configured.map(agent => {
+              const channelName = agent.channel
+                ? channels.find(c => c.id === agent.channel)?.name ?? agent.channel
+                : null;
+              return (
+                <li key={agent.id} className={styles.agentRow}>
+                  <div className={styles.agentIdentity}>
+                    <div className={styles.agentIconWell} aria-hidden="true">
+                      <PlugIcon size={16} />
                     </div>
-                    <p className={styles.agentPath} title={`${agent.endpoint} · ${agent.cwd || 'Botmux 工作目录'}`}>
-                      {agent.endpoint} · {agent.cwd || 'Botmux 工作目录'}
-                    </p>
+                    <div className={styles.agentMain}>
+                      <div className={styles.agentTitleRow}>
+                        <span className={styles.agentName}>{agent.name}</span>
+                        {channelName && <span className={styles.tag}>#{channelName}</span>}
+                      </div>
+                      <p className={styles.agentPath} title={`${agent.endpoint} · ${agent.cwd || 'Botmux 工作目录'}`}>
+                        {agent.endpoint} · {agent.cwd || 'Botmux 工作目录'}
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <div className={styles.agentActions}>
-                  <Button
-                    variant="destructive"
-                    size="xs"
-                    loading={busy === agent.id}
-                    disabled={!!busy}
-                    aria-label={`断开 Botmux ${agent.name}`}
-                    onClick={() =>
-                      void run(agent.id, async () => {
-                        if (!(await bridgeRemoveBotmux(agent.id))) {
-                          throw new Error('未能移除连接，请重试');
-                        }
-                        await refreshConfigured();
-                        setNotice('已移除连接，Botmux 中的 Agent 保留。');
-                      })
-                    }
-                  >
-                    断开连接
-                  </Button>
-                </div>
-              </li>
-            ))}
+                  <div className={styles.agentActions}>
+                    <Button
+                      variant="destructive"
+                      size="xs"
+                      loading={busy === agent.id}
+                      disabled={!!busy}
+                      aria-label={`断开 Botmux ${agent.name}`}
+                      onClick={() =>
+                        void run(agent.id, async () => {
+                          if (!(await bridgeRemoveBotmux(agent.id))) {
+                            throw new Error('未能移除连接，请重试');
+                          }
+                          await refreshConfigured();
+                          setNotice('已移除连接，Botmux 中的 Agent 保留。');
+                        })
+                      }
+                    >
+                      断开连接
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <div className={styles.cardList}>

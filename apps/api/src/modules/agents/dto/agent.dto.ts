@@ -7,6 +7,7 @@ export const UpdateAgentProfileSchema = z.object({
   systemPrompt: z.string().nullable().optional(),
   avatarUrl: z.string().nullable().optional(),
   archived: z.boolean().optional(),
+  webhookUrl: z.string().nullable().optional(),
 });
 
 export class UpdateAgentProfileDto extends createZodDto(UpdateAgentProfileSchema) {}

@@ -1,12 +1,24 @@
 #!/usr/bin/env node
 import { dirname } from 'node:path';
-import { waitForProcessGroups } from '@bubx/agent/process';
+import { waitForProcessGroups } from '@bubx/bot-adapters/process';
 import { configurePiAgent, detectedProfiles } from './pi-profiles';
 import { BubaiClient } from '@buzz-botmux/chat-client';
 import { version } from '../package.json';
 import { getConfigPath, loadCliConfig, saveCliConfig, resolvePiModel } from './config';
-import { activateOnDaemon, daemonEntryForRestart, daemonRequest, delegateViaDaemon, drainDaemon, postViaDaemon, restartDaemon, runDaemon, scheduleViaDaemon, startDaemon } from './daemon';
-import { activateLegacyAgents, combinedBridgeStatus, stopBridges } from './legacy-activation';
+import {
+  activateOnDaemon,
+  daemonEntryForRestart,
+  daemonRequest,
+  delegateViaDaemon,
+  drainDaemon,
+  postViaDaemon,
+  restartDaemon,
+  runDaemon,
+  scheduleViaDaemon,
+  signLocalCliDelegateToken,
+  startDaemon,
+  stopDaemonAndWait,
+} from './daemon';
 import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, configureHydratedAgent, selectRuntime, type RuntimeMode } from './direct-config';
 import { effectiveDirectSettings } from './direct-preset';
@@ -31,7 +43,26 @@ interface ParsedArgs {
   flags: Record<string, string | boolean>;
 }
 
-const BOOLEAN_FLAGS = new Set(['json', 'version', 'help', 'auto-reply', 'issue-key', 'include-pi', 'include-desktop-botmux', 'stdin', 'top-level', 'silent']);
+const BOOLEAN_FLAGS = new Set([
+  'json',
+  'version',
+  'help',
+  'auto-reply',
+  'issue-key',
+  'include-pi',
+  'include-desktop-botmux',
+  'stdin',
+  'top-level',
+  'silent',
+  'force',
+  'drain',
+  'list',
+  'confirm',
+  'no-activate',
+  'skip-preflight',
+  'configured-only',
+  'dry-run',
+]);
 
 function parseArgs(argv: string[]): ParsedArgs {
   const positionals: string[] = [];
@@ -131,7 +162,7 @@ Usage:
                 [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--json]
   bub agent remove <externalId|name> [--json]
   bub agent delegate --list [--json]
-  bub agent delegate --agent <name|id> --prompt <task|-> [--session <key>] [--timeout-ms <ms>] [--json]
+  bub agent delegate --agent <name|id> --prompt <task|-> [--session <key>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--channel <id>] [--thread <id>] [--silent] [--timeout-ms <ms>] [--json]
   bub reload [--json]
   bub restart [--force] [--timeout-ms <ms>] [--json]
   bub stop [--drain] [--timeout-ms <ms>] [--json]
@@ -216,7 +247,11 @@ async function runDeviceLogin(serverUrl: string, flags: Record<string, string | 
     };
 
     if (tokenRes.ok && tokenBody.access_token) {
-      const next = saveCliConfig({ serverUrl: baseUrl, token: tokenBody.access_token });
+      const next = saveCliConfig(
+        { serverUrl: baseUrl, token: tokenBody.access_token },
+        undefined,
+        { clearTokenOnServerChange: true },
+      );
       const requestedCommunity = getStringFlag(flags, 'community');
       let communityResult: Awaited<ReturnType<typeof resolveAndActivateCommunity>> | null = null;
       try {
@@ -337,7 +372,7 @@ async function addAgents(flags: ParsedArgs['flags']) {
     }
     let running = await daemonRequest();
     if (!running) {
-      await startDaemon(() => prepareBridgeStart(connectionFlags, args, true), 'main', true);
+      await startDaemon(() => prepareBridgeStart(connectionFlags, args, true), true);
       running = await daemonRequest();
     }
     if (!running) throw new Error('The local bridge is no longer running.');
@@ -345,12 +380,9 @@ async function addAgents(flags: ParsedArgs['flags']) {
       throw new Error('Restart the bridge with the updated bub CLI (bub stop && bub start) to apply the tool configuration.');
     if (hasDirectSettings && !running.supportsDirectPresets)
       throw new Error('Restart the bridge with the updated bub CLI (bub stop && bub start) to apply Direct presets.');
-    if (running.supportsActivation) {
-      await activateOnDaemon(ids);
-    } else {
-      const { serverUrl, token } = resolveConnection(connectionFlags);
-      await activateLegacyAgents(running, ids, args, () => new BubaiClient({ baseUrl: serverUrl, token }).listAgents());
-    }
+    if (!running.supportsActivation)
+      throw new Error('Restart the bridge with the updated bub CLI (bub stop && bub start) to activate added agents.');
+    await activateOnDaemon(ids);
   } catch (error) {
     throw new Error('Agent configuration saved, but activation failed: ' + (error instanceof Error ? error.message : String(error)));
   }
@@ -485,13 +517,13 @@ async function main() {
         const active = res?.activeTurns ?? running.activeTurns ?? 0;
         console.log(
           active > 0
-            ? `Graceful restart scheduled on PID ${running.pid} (draining ${active} active turn(s) before respawning).`
+            ? `Graceful restart scheduled on PID ${running.pid} (new daemon taking over while draining ${active} active turn(s)).`
             : `Restarting bridge PID ${running.pid}…`,
         );
       }
       return;
     }
-    await stopBridges();
+    await stopDaemonAndWait();
     await startDaemon(async () => startArgs);
     if (flags.json) {
       console.log(JSON.stringify({ ok: true, restarted: true, draining: false, forced: force, previousPid: running.pid }, null, 2));
@@ -518,7 +550,7 @@ async function main() {
         return;
       }
     }
-    const bridge = await stopBridges();
+    const bridge = await stopDaemonAndWait();
     if (flags.json) {
       console.log(JSON.stringify({ ok: true, stopped: Boolean(bridge) }, null, 2));
     } else {
@@ -528,10 +560,11 @@ async function main() {
   }
 
   if (cmd === 'agent' && sub === 'wrap') {
-    const wrapped =
+    const wrapped = await withAgentAddLock(async () =>
       flags.adapter && flags.adapter !== 'pi'
         ? configureHydratedAgent(flags)
-        : configurePiAgent(flags, true);
+        : configurePiAgent(flags, true),
+    );
     if (flags.json) {
       const result = 'cliId' in wrapped && wrapped.runtime?.env
         ? { ...wrapped, runtime: { ...wrapped.runtime, env: undefined, envKeys: Object.keys(wrapped.runtime.env) } }
@@ -547,13 +580,24 @@ async function main() {
     return;
   }
   if (cmd === 'agent' && sub === 'remove') {
-    const config = loadCliConfig();
-    const agents = config.localAgents ?? [];
-    const piAgents = config.piAgents ?? [];
-    const matches = [...agents, ...piAgents].filter(agent => agent.externalId === positionals[2] || agent.name === positionals[2]);
-    if (matches.length !== 1) throw new Error('Specify a unique local agent name or external ID');
-    const removed = matches[0]!;
-    saveCliConfig({ localAgents: agents.filter(agent => agent !== removed), piAgents: piAgents.filter(agent => agent !== removed) });
+    const removed = await withAgentAddLock(async () => {
+      const config = loadCliConfig();
+      const agents = config.localAgents ?? [];
+      const piAgents = config.piAgents ?? [];
+      const matches = [...agents, ...piAgents].filter(agent => agent.externalId === positionals[2] || agent.name === positionals[2]);
+      if (matches.length !== 1) throw new Error('Specify a unique local agent name or external ID');
+      const target = matches[0]!;
+      const nextBindings = config.desktopBindings ? { ...config.desktopBindings } : undefined;
+      if (nextBindings && target.externalId in nextBindings) {
+        delete nextBindings[target.externalId];
+      }
+      saveCliConfig({
+        localAgents: agents.filter(agent => agent !== target),
+        piAgents: piAgents.filter(agent => agent !== target),
+        ...(nextBindings ? { desktopBindings: nextBindings } : {}),
+      });
+      return target;
+    });
     if (flags.json) {
       console.log(JSON.stringify({ ok: true, removed }, null, 2));
     } else {
@@ -562,7 +606,8 @@ async function main() {
     return;
   }
   if (cmd === 'agent' && sub === 'delegate') {
-    const token = process.env.BUBAI_POST_TOKEN;
+    const envToken = process.env.BUBAI_POST_TOKEN?.trim();
+    const token = envToken || signLocalCliDelegateToken(dirname(getConfigPath()));
     const ipcSocket = process.env.BUBAI_IPC_SOCKET;
     const depth = Number(process.env.BUBAI_DELEGATE_DEPTH || '0');
     if (flags.list) {
@@ -590,9 +635,17 @@ async function main() {
       prompt = Buffer.concat(chunks).toString('utf8');
     }
     if (!agent || !prompt?.trim()) {
-      throw new Error('Usage: bub agent delegate --agent <name|id> --prompt <task> [--session <key>] [--timeout-ms <ms>] [--json]');
+      throw new Error(
+        'Usage: bub agent delegate --agent <name|id> --prompt <task> [--session <key>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--timeout-ms <ms>] [--json]',
+      );
     }
     const session = getStringFlag(flags, 'session');
+    const reasoningEffort = getStringFlag(flags, 'reasoning-effort') || getStringFlag(flags, 'effort');
+    const model = getStringFlag(flags, 'model');
+    const outputDir = getStringFlag(flags, 'output-dir') || process.env.BUBAI_OUTPUT_DIR;
+    const channelId = getStringFlag(flags, 'channel');
+    const threadId = getStringFlag(flags, 'thread');
+    const silent = Boolean(flags.silent);
     const timeoutRaw = getStringFlag(flags, 'timeout-ms');
     const timeoutMs = timeoutRaw !== undefined ? Number(timeoutRaw) : undefined;
     if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
@@ -605,6 +658,12 @@ async function main() {
         agent,
         prompt: prompt.trim(),
         ...(session ? { session } : {}),
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+        ...(model ? { model } : {}),
+        ...(outputDir ? { outputDir } : {}),
+        ...(channelId ? { channelId } : {}),
+        ...(threadId ? { threadId } : {}),
+        ...(silent ? { silent: true } : {}),
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
         depth: Number.isFinite(depth) ? depth : 0,
       },
@@ -613,7 +672,15 @@ async function main() {
     if (flags.json) {
       console.log(JSON.stringify(res, null, 2));
     } else {
-      console.log(res.content ?? '');
+      const content = res.content ?? '';
+      if (res.artifacts?.length) {
+        const header = outputDir
+          ? '[Delegate artifacts copied to $BUBAI_OUTPUT_DIR]'
+          : '[Delegate artifacts]';
+        console.log(`${content}\n\n${header}\n${res.artifacts.map((p) => `- ${p}`).join('\n')}`.trim());
+      } else {
+        console.log(content);
+      }
     }
     return;
   }
@@ -661,7 +728,7 @@ async function main() {
   const sdk = new BubaiClient({ baseUrl: serverUrl, token });
 
   if (cmd === 'status') {
-    const bridge = await combinedBridgeStatus();
+    const bridge = await daemonRequest();
     if (!flags.json) console.log(`Local bridge: ${bridge?.state ?? 'stopped'}`);
     if (bridge?.piAgents?.length && !flags.json) console.log('Pi agents online: ' + bridge.piAgents.join(', '));
     if (bridge?.mode && !flags.json) console.log(`Mode: ${bridge.mode}; direct agents online: ${bridge.directAgents.join(', ') || 'none'}`);
@@ -975,19 +1042,17 @@ async function main() {
         }
         let running = await daemonRequest();
         if (!running) {
-          await startDaemon(() => prepareBridgeStart(connectionFlags, args, true), 'main', true);
+          await startDaemon(() => prepareBridgeStart(connectionFlags, args, true), true);
           running = await daemonRequest();
         }
         if (!running) throw new Error('The local bridge is no longer running.');
         if (!running.supportsToolHydration) {
           throw new Error('Restart the bridge with the updated bub CLI (bub stop && bub start) to apply the tool configuration.');
         }
-        if (running.supportsActivation) {
-          await activateOnDaemon(ids);
-        } else {
-          const conn = resolveConnection(connectionFlags);
-          await activateLegacyAgents(running, ids, args, () => new BubaiClient({ baseUrl: conn.serverUrl, token: conn.token }).listAgents());
+        if (!running.supportsActivation) {
+          throw new Error('Restart the bridge with the updated bub CLI (bub stop && bub start) to activate added agents.');
         }
+        await activateOnDaemon(ids);
       },
     });
     return;
@@ -1033,8 +1098,6 @@ async function main() {
     if (cmd === '_bridge-daemon') {
       const mode = getStringFlag(flags, 'runtime') as RuntimeMode | undefined;
       if (!mode || !['botmux', 'hybrid', 'pi', 'direct'].includes(mode)) throw new Error('Missing or invalid daemon runtime');
-      const owner = getStringFlag(flags, 'companion-owner');
-      if (owner) return runDaemon(runtimeOptions, mode, concurrency, [], 'companion', Number(owner));
       const selectedFlag = flags['selected-agents'];
       const selected = typeof selectedFlag === 'string'
         ? selectedFlag.split(',').filter(Boolean)

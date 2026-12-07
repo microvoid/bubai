@@ -1,12 +1,78 @@
 import { dirname, isAbsolute } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { getConfigPath, loadCliConfig, saveCliConfig, type DirectCliAgentConfig } from './config';
 import { configureAgents } from './direct-config';
-import { activateOnDaemon, currentCliVersion, daemonEntryForRestart, daemonRequest, restartDaemon, runDaemon, startDaemon, stopDaemonAndWait } from './daemon';
+import {
+  activateOnDaemon,
+  currentCliVersion,
+  daemonEntryForRestart,
+  daemonRequest,
+  restartDaemon,
+  runDaemon,
+  startDaemon,
+  stopDaemonAndWait,
+  type Status,
+} from './daemon';
 import { desktopBotmuxCommand } from './desktop-botmux';
 import { withAgentAddLock } from './agent-add-lock';
 
 type Flags = Record<string, string | boolean>;
 export interface DesktopBinding { channel?: string; autoReply: boolean }
+
+interface ParsedSemver {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string[];
+}
+
+function parseSemver(version: string): ParsedSemver | null {
+  const match = version.trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] ? match[4].split('.') : [],
+  };
+}
+
+function compareSemver(a: ParsedSemver, b: ParsedSemver): number {
+  if (a.major !== b.major) return a.major > b.major ? 1 : -1;
+  if (a.minor !== b.minor) return a.minor > b.minor ? 1 : -1;
+  if (a.patch !== b.patch) return a.patch > b.patch ? 1 : -1;
+  if (a.prerelease.length === 0 && b.prerelease.length === 0) return 0;
+  if (a.prerelease.length === 0) return 1;
+  if (b.prerelease.length === 0) return -1;
+  const len = Math.max(a.prerelease.length, b.prerelease.length);
+  for (let i = 0; i < len; i += 1) {
+    const ai = a.prerelease[i];
+    const bi = b.prerelease[i];
+    if (ai === undefined) return -1;
+    if (bi === undefined) return 1;
+    if (ai === bi) continue;
+    const aNum = /^\d+$/.test(ai);
+    const bNum = /^\d+$/.test(bi);
+    if (aNum && bNum) return Number(ai) > Number(bi) ? 1 : -1;
+    if (aNum) return -1;
+    if (bNum) return 1;
+    return ai > bi ? 1 : -1;
+  }
+  return 0;
+}
+
+/**
+ * Returns true only when the running daemon has an unknown version or is older than `desiredVersion`
+ * (never downgrading a newer user-installed CLI daemon to an older bundled Desktop sidecar).
+ */
+export function shouldReplaceDaemonVersion(runningVersion: string | undefined, desiredVersion: string): boolean {
+  if (runningVersion === desiredVersion) return false;
+  if (!runningVersion) return true;
+  const parsedRunning = parseSemver(runningVersion);
+  const parsedDesired = parseSemver(desiredVersion);
+  if (!parsedRunning || !parsedDesired) return runningVersion !== desiredVersion;
+  return compareSemver(parsedDesired, parsedRunning) > 0;
+}
 
 function localAgent(agent: DirectCliAgentConfig, binding?: DesktopBinding) {
   return {
@@ -19,8 +85,11 @@ function localAgent(agent: DirectCliAgentConfig, binding?: DesktopBinding) {
   };
 }
 
-function desktopDaemonArgs(config: ReturnType<typeof loadCliConfig>): string[] {
+export function desktopDaemonArgs(config: ReturnType<typeof loadCliConfig>): string[] {
   const args = ['--runtime', 'direct', '--include-desktop-botmux'];
+  if ((config.piAgents?.length ?? 0) > 0) {
+    args.push('--include-pi');
+  }
   const selected = (config.localAgents ?? []).map(agent => agent.externalId);
   if (selected.length > 0) {
     args.push('--selected-agents', selected.join(','));
@@ -30,33 +99,59 @@ function desktopDaemonArgs(config: ReturnType<typeof loadCliConfig>): string[] {
   return args;
 }
 
+async function waitForHandoverReplacement(previousPid: number, timeoutMs = 15_000): Promise<Status | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const next = await daemonRequest();
+    if (next && next.pid !== previousPid && next.state === 'online') {
+      return next;
+    }
+    await delay(100);
+  }
+  return null;
+}
+
 /** Private JSON protocol. Delegates lifecycle to the standard detached CLI daemon. */
 export async function desktopCommand(command: string | undefined, args: string[], flags: Flags) {
   if (!process.env.BUBAI_CONFIG_DIR || !isAbsolute(process.env.BUBAI_CONFIG_DIR))
     throw new Error('Desktop commands require an absolute BUBAI_CONFIG_DIR');
   if (command?.startsWith('botmux-')) return desktopBotmuxCommand(command, args, flags);
   if (command === 'status') return daemonRequest();
-  if (command === 'stop') return { stopped: Boolean(await stopDaemonAndWait('main')) };
+  if (command === 'stop') return { stopped: Boolean(await stopDaemonAndWait()) };
   if (command === 'start') {
     const config = loadCliConfig();
     if (!config.serverUrl || !config.token) throw new Error('Sign in before starting the desktop bridge');
     const desiredArgs = desktopDaemonArgs(config);
     const running = await daemonRequest();
-    if (running && running.version !== currentCliVersion()) {
+    if (running && shouldReplaceDaemonVersion(running.version, currentCliVersion())) {
       if ((running.activeTurns ?? 0) > 0 && running.supportsDrain) {
         await restartDaemon({ execPath: process.execPath, entry: daemonEntryForRestart(), args: desiredArgs });
-        return daemonRequest();
+        const replaced = await waitForHandoverReplacement(running.pid);
+        if (replaced) return replaced;
       }
-      await stopDaemonAndWait('main');
+      await stopDaemonAndWait();
     }
-    await startDaemon(async () => desiredArgs, 'main', true);
+    await startDaemon(async () => desiredArgs, true);
     return daemonRequest();
   }
   if (command === 'restart') {
     const config = loadCliConfig();
     if (!config.serverUrl || !config.token) throw new Error('Sign in before starting the desktop bridge');
-    await stopDaemonAndWait('main');
-    await startDaemon(async () => desktopDaemonArgs(config), 'main', true);
+    const desiredArgs = desktopDaemonArgs(config);
+    const running = await daemonRequest();
+    if (running?.supportsDrain) {
+      const scheduled = await restartDaemon({
+        execPath: process.execPath,
+        entry: daemonEntryForRestart(),
+        args: desiredArgs,
+      });
+      if (scheduled) {
+        const replaced = await waitForHandoverReplacement(running.pid);
+        if (replaced) return replaced;
+      }
+    }
+    if (running) await stopDaemonAndWait();
+    await startDaemon(async () => desiredArgs, true);
     return daemonRequest();
   }
   if (command === 'list') {
@@ -67,8 +162,19 @@ export async function desktopCommand(command: string | undefined, args: string[]
     const config = loadCliConfig();
     if (!config.serverUrl || !config.token) throw new Error('Sign in before starting the desktop bridge');
     // An empty daemon still serves its socket, ready for the first GUI addition.
-    await runDaemon({ stateDir: dirname(getConfigPath()), serverUrl: config.serverUrl, token: config.token, botmuxEndpoint: 'http://127.0.0.1:7891', includeDesktopBotmux: true },
-      'direct', 10, (config.localAgents ?? []).map(agent => agent.externalId));
+    await runDaemon(
+      {
+        stateDir: dirname(getConfigPath()),
+        serverUrl: config.serverUrl,
+        token: config.token,
+        botmuxEndpoint: 'http://127.0.0.1:7891',
+        includeDesktopBotmux: true,
+        includePi: (config.piAgents?.length ?? 0) > 0,
+      },
+      'direct',
+      10,
+      (config.localAgents ?? []).map(agent => agent.externalId),
+    );
     return undefined;
   }
   if (command === 'add') return withAgentAddLock(async () => {

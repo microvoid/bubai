@@ -38,13 +38,20 @@ export function findExecutable(bin: string): string | undefined {
   }
 }
 
-const stopping = new Set<Promise<void>>();
+const STOPPING_KEY = Symbol.for('bubai.process.stopping');
+
+function getStoppingSet(): Set<Promise<void>> {
+  const host = globalThis as Record<symbol, Set<Promise<void>> | undefined>;
+  host[STOPPING_KEY] ??= new Set<Promise<void>>();
+  return host[STOPPING_KEY]!;
+}
 
 export function waitForProcessGroups() {
-  return Promise.allSettled([...stopping]);
+  return Promise.allSettled([...getStoppingSet()]);
 }
 
 export function stopProcessGroup(pid: number) {
+  const stopping = getStoppingSet();
   const pending = terminate(pid);
   stopping.add(pending);
   pending.then(

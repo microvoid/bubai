@@ -1,4 +1,4 @@
-import { findExecutable } from '@bubx/agent/process';
+import { findExecutable } from '@bubx/bot-adapters/process';
 import { media, resolveProfile } from '@bubx/agent/profiles';
 export { detectedProfiles } from '@bubx/agent/profiles';
 import fs from 'node:fs';

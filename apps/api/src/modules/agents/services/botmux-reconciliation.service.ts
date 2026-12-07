@@ -127,32 +127,35 @@ export class BotmuxReconciliationService {
     }
 
     const activeTurns = new Map(this.turnState.entries());
-    const scheduledRuns = await this.prisma.agentScheduleRun.findMany({
-      where: { status: 'running', turnId: { not: null } },
-      select: { turnId: true },
-    });
-    for (const run of scheduledRuns) {
-      if (!run.turnId) continue;
-      // Do not cache recovered snapshots: another worker may renew activity
-      // after this sweep, and a restarted process must see it on the next one.
-      const persisted = await this.turnState.loadPersistedAsyncTurn(run.turnId);
-      if (!persisted) continue; // Message-backed turns are handled above.
-      const local = activeTurns.get(run.turnId);
-      activeTurns.set(run.turnId, {
+    const persistedTurns = await this.turnState.listPersistedAsyncTurns();
+    for (const persisted of persistedTurns) {
+      const local = activeTurns.get(persisted.turnId);
+      activeTurns.set(persisted.turnId, {
         ...(local ?? persisted),
         lastActivityAt: Math.max(
-          persisted.lastActivityAt ?? persisted.startedAt,
+          persisted.lastActivityAt ?? persisted.startedAt ?? 0,
           local?.lastActivityAt ?? local?.startedAt ?? 0,
         ),
       });
     }
-    const expiredActiveTurns = [...activeTurns.values()]
-      .filter((turn) => {
-        const lastActivity = turn.lastActivityAt ?? turn.startedAt;
-        const idleExpired = hasIdleCap && now - lastActivity >= idleTimeoutMs;
-        const maxExpired = hasMaxCap && now - turn.startedAt >= maxDurationMs;
-        return idleExpired || maxExpired;
-      });
+    const scheduledRuns =
+      (await this.prisma.agentScheduleRun?.findMany?.({
+        where: { status: 'running', turnId: { not: null } },
+        select: { turnId: true },
+      })) ?? [];
+    for (const run of scheduledRuns) {
+      if (!run.turnId || activeTurns.has(run.turnId)) continue;
+      const persisted = await this.turnState.loadPersistedAsyncTurn(run.turnId);
+      if (!persisted) continue;
+      activeTurns.set(run.turnId, persisted);
+    }
+    const expiredActiveTurns = [...activeTurns.values()].filter((turn) => {
+      const startedAt = typeof turn.startedAt === 'number' ? turn.startedAt : 0;
+      const lastActivity = typeof turn.lastActivityAt === 'number' ? turn.lastActivityAt : startedAt;
+      const idleExpired = hasIdleCap && now - lastActivity >= idleTimeoutMs;
+      const maxExpired = hasMaxCap && now - startedAt >= maxDurationMs;
+      return idleExpired || maxExpired;
+    });
     const activeResults = await Promise.allSettled(
       expiredActiveTurns.map((turn) =>
         this.turnSettlement.completeActiveWorkingTurn(turn, {
@@ -166,6 +169,7 @@ export class BotmuxReconciliationService {
         this.logger.error(`Active working turn timeout writeback failed: ${String(result.reason)}`);
       }
     }
+    await this.turnState.pruneStaleSettledAsyncTurns({ now, idleTimeoutMs, maxDurationMs });
   }
 
   private async reconcileBotmuxTurn(
@@ -322,10 +326,11 @@ export class BotmuxReconciliationService {
     await this.scheduleSettlement.emitUpdated(outcome.schedule);
 
     const reactions = (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
+    const formatted = { ...this.messageMapper.formatMessageRow(updated, 0, reactions), justCompleted: true };
     await this.broadcast.broadcastChannel(
       {
         type: 'message.updated',
-        payload: this.messageMapper.formatMessageRow(updated, 0, reactions),
+        payload: formatted,
       },
       updated.channelId,
     );
@@ -343,7 +348,7 @@ export class BotmuxReconciliationService {
       if (channelRow && !channelRow.archived) {
         this.events.emit(
           EventNames.MessageCreated,
-          new MessageCreatedEvent(channelRow, updated, this.messageMapper.formatMessageRow(updated), {
+          new MessageCreatedEvent(channelRow, updated, formatted, {
             dispatchAgents: true,
             notifyMobile: false,
             broadcast: false,

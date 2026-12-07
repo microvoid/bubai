@@ -8,8 +8,13 @@ import {
   type BotGatewayHandle,
   type BotTurnRequestedEvent,
 } from '@buzz-botmux/chat-client';
-import { progressSnapshotEquals, type AgentProgressSnapshot } from '../../core/progress/index.js';
-import type { PendingTurn, TurnCompletion, TurnJournal } from './turn-journal.js';
+import {
+  normalizeProgressSnapshot,
+  progressSnapshotEquals,
+  type AgentProgressSnapshot,
+  type AgentProgressStep,
+} from '../../core/progress/index.js';
+import { isOwnedByAnotherLiveProcess, type PendingTurn, type TurnCompletion, type TurnJournal } from './turn-journal.js';
 import type { GatewayOptions, LocalAgentDescriptor, LocalRuntimeProvider } from './provider.js';
 
 function isBotCredential(token?: string): boolean {
@@ -189,6 +194,15 @@ export async function startRuntimeBridge(
 
   const gateways: BotGatewayHandle[] = [];
   const activeTurnMeta = new Map<string, { sdk: BubaiClient; agentId: string }>();
+  const activeTurnSubProgress = new Map<
+    string,
+    (
+      subId: string,
+      sourceLabel: string,
+      snapshot: AgentProgressSnapshot | undefined,
+      outcome?: 'done' | 'failed',
+    ) => Promise<void>
+  >();
   const drainWaiters = new Set<() => void>();
   let draining = false;
 
@@ -233,6 +247,11 @@ export async function startRuntimeBridge(
       let deliveredInLimiter = false;
       if (turn.stage !== 'deliver') {
         let lastProgress: AgentProgressSnapshot | undefined;
+        let parentSnapshot: AgentProgressSnapshot | undefined;
+        const subProgress = new Map<
+          string,
+          { sourceLabel: string; steps: AgentProgressStep[]; activeLabel?: string; outcome?: 'done' | 'failed' }
+        >();
         let lastBeatAt = Date.now();
         const event = loaded.event;
         const local = Boolean(event && (turn.stage === 'direct' || turn.stage === 'pi'));
@@ -264,6 +283,63 @@ export async function startRuntimeBridge(
             /* Retry on the next snapshot. */
           }
         };
+        const composeProgressSnapshot = (): AgentProgressSnapshot | undefined => {
+          if (subProgress.size === 0) return parentSnapshot;
+          const mergedSteps: AgentProgressStep[] = [...(parentSnapshot?.steps ?? [])];
+          let activeSubLabel: string | undefined;
+          for (const [subId, entry] of subProgress) {
+            const prefix = `[${entry.sourceLabel}] `;
+            if (entry.steps.length === 0) {
+              const status = entry.outcome ?? 'running';
+              const label = `${prefix}${entry.activeLabel || (status === 'running' ? '执行中…' : status === 'done' ? '已完成' : '执行失败')}`;
+              mergedSteps.push({
+                id: `sub:${subId}:init`,
+                kind: 'task',
+                label,
+                status,
+              });
+              if (status === 'running') activeSubLabel = label;
+              continue;
+            }
+            for (const step of entry.steps) {
+              const status =
+                entry.outcome && step.status === 'running' ? entry.outcome : step.status;
+              const label = step.label.startsWith(prefix) ? step.label : `${prefix}${step.label}`;
+              mergedSteps.push({
+                ...step,
+                id: `sub:${subId}:${step.id}`,
+                label,
+                status,
+              });
+              if (status === 'running') activeSubLabel = label;
+            }
+            if (!entry.outcome && entry.activeLabel) {
+              activeSubLabel = entry.activeLabel.startsWith(prefix)
+                ? entry.activeLabel
+                : `${prefix}${entry.activeLabel}`;
+            }
+          }
+          const parentCount = parentSnapshot?.toolCount ?? parentSnapshot?.steps.length ?? 0;
+          const subCount = mergedSteps.length - (parentSnapshot?.steps.length ?? 0);
+          return normalizeProgressSnapshot({
+            activeLabel: activeSubLabel ?? parentSnapshot?.activeLabel,
+            toolCount: Math.max(parentCount + subCount, mergedSteps.length),
+            steps: mergedSteps,
+            updatedAt: Date.now(),
+          });
+        };
+        activeTurnSubProgress.set(messageId, async (subId, sourceLabel, snapshot, outcome) => {
+          idleGuard.touch();
+          const prev = subProgress.get(subId);
+          subProgress.set(subId, {
+            sourceLabel,
+            steps: snapshot?.steps ?? prev?.steps ?? [],
+            activeLabel: snapshot?.activeLabel ?? (outcome ? undefined : prev?.activeLabel),
+            ...(outcome ? { outcome } : {}),
+          });
+          const composed = composeProgressSnapshot();
+          if (composed) await reportProgress(composed, activeTurnSignal);
+        });
         const execute = (
           files?: TurnFiles,
           execSignal: AbortSignal = activeTurnSignal,
@@ -279,7 +355,9 @@ export async function startRuntimeBridge(
             },
             async progress(snapshot) {
               idleGuard.touch();
-              await reportProgress(snapshot, execSignal);
+              parentSnapshot = snapshot;
+              const composed = composeProgressSnapshot();
+              if (composed) await reportProgress(composed, execSignal);
             },
           });
         };
@@ -346,7 +424,7 @@ export async function startRuntimeBridge(
           }).catch(settleError);
           if (!signal.aborted) {
             stopHeartbeat();
-            turn = { ...turn, stage: 'deliver', completion: result };
+            turn = { ...turn, ownerPid: process.pid, stage: 'deliver', completion: result };
             journal.save(turn);
             await deliverTurn(turn, sdk);
             deliveredInLimiter = true;
@@ -372,7 +450,7 @@ export async function startRuntimeBridge(
         }
         signal.throwIfAborted();
         if (!deliveredInLimiter) {
-          turn = { ...turn, stage: 'deliver', completion };
+          turn = { ...turn, ownerPid: process.pid, stage: 'deliver', completion };
           journal.save(turn);
         }
       }
@@ -386,6 +464,7 @@ export async function startRuntimeBridge(
       .finally(() => {
         activeTurns.delete(messageId);
         activeTurnMeta.delete(messageId);
+        activeTurnSubProgress.delete(messageId);
         notifyDrainWaiters();
       });
   }
@@ -513,7 +592,9 @@ export async function startRuntimeBridge(
         );
         const welcomed = new Set(info.agentIds);
         for (const turn of journal.list().sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity))) {
-          if (welcomed.has(turn.agentId)) trackTurn(turn.messageId, groupSdk, () => ({ turn }));
+          if (welcomed.has(turn.agentId) && !isOwnedByAnotherLiveProcess(turn)) {
+            trackTurn(turn.messageId, groupSdk, () => ({ turn }));
+          }
         }
         options.onReady?.(info);
       },
@@ -521,8 +602,11 @@ export async function startRuntimeBridge(
         if (!group.agents.some((agent) => agent.id === event.botId)) return;
         trackTurn(event.replyTarget.messageId, groupSdk, () => {
           const saved = journal.get(event.replyTarget.messageId);
-          if (saved) return saved.agentId === event.botId ? { turn: saved } : undefined;
-          const turn = provider.prepareTurn(event);
+          if (saved) {
+            if (isOwnedByAnotherLiveProcess(saved)) return undefined;
+            return saved.agentId === event.botId ? { turn: saved } : undefined;
+          }
+          const turn = { ...provider.prepareTurn(event), ownerPid: process.pid };
           journal.save(turn);
           return { turn, event };
         });
@@ -602,6 +686,18 @@ export async function startRuntimeBridge(
     },
     sdkFor(botId: string) {
       return sdksByBotId.get(botId);
+    },
+    async reportSubProgress(
+      messageId: string,
+      subId: string,
+      sourceLabel: string,
+      snapshot: AgentProgressSnapshot | undefined,
+      outcome?: 'done' | 'failed',
+    ): Promise<boolean> {
+      const reporter = activeTurnSubProgress.get(messageId);
+      if (!reporter) return false;
+      await reporter(subId, sourceLabel, snapshot, outcome);
+      return true;
     },
     async refreshAgent(agent: LocalAgentDescriptor) {
       const refresh = refreshers.get(agent.id);

@@ -5,6 +5,7 @@ import {
   progressSnapshotEquals,
 } from '@bubx/bot-adapters/progress';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
+import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import type { MessageRow } from '../../../common/events/domain-events.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { MessageMapper } from '../../messages/mappers/message.mapper.js';
@@ -60,7 +61,8 @@ export class TurnStateService {
     turnId: string,
     includeSettled = false,
   ): Promise<ActiveWorkingTurnRecord | undefined> {
-    const saved = await this.prisma.asyncAgentTurn.findFirst({
+    if (!UUID_REGEX.test(turnId)) return undefined;
+    const saved = await this.prisma.asyncAgentTurn?.findFirst?.({
       where: {
         id: turnId,
         ...(includeSettled ? {} : { settledSilently: false }),
@@ -74,6 +76,49 @@ export class TurnStateService {
       };
     }
     return undefined;
+  }
+
+  async listPersistedAsyncTurns(): Promise<ActiveWorkingTurnRecord[]> {
+    const rows =
+      (await this.prisma.asyncAgentTurn?.findMany?.({
+        where: { settledSilently: false },
+      })) ?? [];
+    return rows.map((saved) => ({
+      ...(saved.context as unknown as AsyncAgentTurnContext),
+      turnId: saved.id,
+      channelId: saved.channelId,
+    }));
+  }
+
+  async pruneStaleSettledAsyncTurns(params: {
+    now: number;
+    idleTimeoutMs?: number;
+    maxDurationMs?: number;
+  }): Promise<number> {
+    const rows =
+      (await this.prisma.asyncAgentTurn?.findMany?.({
+        where: { settledSilently: true },
+        select: { id: true, context: true },
+      })) ?? [];
+    if (!rows.length) return 0;
+    const hasIdleCap = typeof params.idleTimeoutMs === 'number' && params.idleTimeoutMs > 0;
+    const hasMaxCap = typeof params.maxDurationMs === 'number' && params.maxDurationMs > 0;
+    const staleIds = rows
+      .filter((row) => {
+        const ctx = (row.context ?? {}) as Partial<ActiveWorkingTurnRecord>;
+        const startedAt = typeof ctx.startedAt === 'number' ? ctx.startedAt : 0;
+        const lastActivity = typeof ctx.lastActivityAt === 'number' ? ctx.lastActivityAt : startedAt;
+        return (
+          (hasIdleCap && params.now - lastActivity >= params.idleTimeoutMs!) ||
+          (hasMaxCap && params.now - startedAt >= params.maxDurationMs!)
+        );
+      })
+      .map((row) => row.id);
+    if (!staleIds.length) return 0;
+    const res = await this.prisma.asyncAgentTurn.deleteMany({
+      where: { id: { in: staleIds }, settledSilently: true },
+    });
+    return res.count;
   }
 
   toPublicWorkingTurn(turn: ActiveWorkingTurnRecord) {
@@ -134,6 +179,7 @@ export class TurnStateService {
 
   async touchActiveTurn(turn: ActiveWorkingTurnRecord): Promise<void> {
     turn.lastActivityAt = Date.now();
+    if (!UUID_REGEX.test(turn.turnId)) return;
     // Progress and heartbeat requests can land on another worker. Persist only
     // the activity timestamp, without overwriting newer context/progress fields.
     await this.prisma.$executeRaw(Prisma.sql`
@@ -166,6 +212,18 @@ export class TurnStateService {
     if (progressSnapshotEquals(turn.progress, normalized)) return null;
     turn.progress = normalized;
     turn.phase = 'working';
+    this.activeWorkingTurns.set(turn.turnId, turn);
+    if (UUID_REGEX.test(turn.turnId)) {
+      await this.prisma.$executeRaw(Prisma.sql`
+        UPDATE async_agent_turns
+        SET context = jsonb_set(
+          jsonb_set(context, '{phase}', '"working"'::jsonb),
+          '{progress}',
+          ${JSON.stringify(normalized)}::jsonb
+        )
+        WHERE id = ${turn.turnId}::uuid AND settled_silently = false
+      `);
+    }
     const payload = this.toPublicWorkingTurn(turn);
     await this.broadcast.broadcastChannel({ type: 'agent.working', payload }, turn.channelId);
     return payload;

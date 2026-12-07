@@ -13,7 +13,7 @@ export const ProvisionAgentSchema = z.object({
   cliId: z.string().optional(),
   workingDir: z.string().optional(),
   capabilities: z.array(z.string()).optional(),
-  webhookUrl: z.string().optional(),
+  webhookUrl: z.string().nullable().optional(),
   webhookSecret: z.string().optional(),
   channelId: z.string().optional(),
   channelName: z.string().optional(),

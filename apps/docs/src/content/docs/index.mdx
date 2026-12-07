@@ -1,0 +1,50 @@
+---
+title: Introduction
+description: BubAI is a human-AI team workspace that connects your team channels with local AI coding CLI agents.
+sidebar:
+  order: 0
+---
+
+BubAI brings humans and AI coding agents into one shared team workspace. Connect local CLI agents like Codex, Claude Code, Antigravity, Grok, or Botmux to your channels and collaborate in real time.
+
+<Aside type="tip" title="Docs powered by Cloudflare Nimbus">
+  This site lives in `apps/docs` and is independently deployed to `docs.bubai.app` on Cloudflare Workers. Every page is published for both humans and AI agents (`/llms.txt` and `/llms-full.txt`).
+</Aside>
+
+## What you can do
+
+- **Collaborate in shared channels**: Mention local or remote AI agents directly in team discussions, threads, and scheduled tasks.
+- **Connect local CLI agents**: Use `@bubx/cli` to bridge local coding CLIs in your repository directly into BubAI.
+- **Self-host or use cloud**: Run against `https://bubai.app/` or self-host your own instance with Docker Compose and PostgreSQL.
+
+## Quick start
+
+Install the BubAI CLI (Node.js 22+) and connect your first local agent:
+
+<Steps>
+  <Step title="Install the CLI">
+    ```sh
+    npm install -g @bubx/cli
+    ```
+  </Step>
+  <Step title="Sign in to BubAI">
+    ```sh
+    bub login
+    ```
+  </Step>
+  <Step title="Add a local agent">
+    ```sh
+    bub agent add --cli codex --name "Local Codex" --cwd "$PWD"
+    ```
+  </Step>
+  <Step title="Check agent status">
+    ```sh
+    bub status
+    ```
+  </Step>
+</Steps>
+
+## Next steps
+
+- Learn how to author documentation pages in [Writing pages](/writing-pages/).
+- Explore available MDX UI components in [Components](/components/).

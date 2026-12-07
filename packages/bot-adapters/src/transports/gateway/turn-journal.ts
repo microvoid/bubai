@@ -12,6 +12,7 @@ export type PendingTurn = {
   messageId: string;
   agentId: string;
   bindingKey: string;
+  ownerPid?: number;
   deadline?: number;
   timeoutMs?: number;
   createdAt?: number;
@@ -31,7 +32,9 @@ function isPendingTurn(value: unknown): value is PendingTurn {
   if (!value || typeof value !== 'object') return false;
   const turn = value as PendingTurn;
   if (typeof turn.messageId !== 'string' || typeof turn.agentId !== 'string' ||
-      typeof turn.bindingKey !== 'string' || (turn.deadline !== undefined && !Number.isFinite(turn.deadline)) ||
+      typeof turn.bindingKey !== 'string' ||
+      (turn.ownerPid !== undefined && (!Number.isInteger(turn.ownerPid) || turn.ownerPid <= 0)) ||
+      (turn.deadline !== undefined && !Number.isFinite(turn.deadline)) ||
       (turn.timeoutMs !== undefined && !Number.isFinite(turn.timeoutMs)) ||
       (turn.createdAt !== undefined && !Number.isFinite(turn.createdAt))) return false;
   switch (turn.stage) {
@@ -49,6 +52,20 @@ function isPendingTurn(value: unknown): value is PendingTurn {
     default:
       return false;
   }
+}
+
+export function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+export function isOwnedByAnotherLiveProcess(turn: PendingTurn, selfPid = process.pid): boolean {
+  return typeof turn.ownerPid === 'number' && turn.ownerPid !== selfPid && isPidAlive(turn.ownerPid);
 }
 
 export function openTurnJournal(serverUrl: string, backendId: string, stateDir: string) {
@@ -79,7 +96,7 @@ export function openTurnJournal(serverUrl: string, backendId: string, stateDir: 
         .filter((turn): turn is PendingTurn => turn != null);
     },
     save(turn: PendingTurn) {
-      writeJson(filename(turn.messageId), turn);
+      writeJson(filename(turn.messageId), { ...turn, ownerPid: turn.ownerPid ?? process.pid });
     },
     remove(messageId: string) {
       rmSync(filename(messageId), { force: true });

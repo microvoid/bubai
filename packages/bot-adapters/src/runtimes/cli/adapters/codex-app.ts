@@ -3,6 +3,7 @@ import { normalizeProgressSnapshot, type AgentProgressStep } from '../../../core
 import { createDiagnosticReporter } from '../diagnostics.js';
 import { createJsonRpcStdio, type JsonRpcClient } from '../jsonrpc.js';
 import type { CliAdapter, CliAgent, CliDiagnosticEvent, CliInteractionBridge, CliProgress } from '../types.js';
+import type { DirectRuntimeOptions } from '../options.js';
 import {
   codexChromeDeveloperInstructions,
   discoverCodexChromeClientPath,
@@ -13,6 +14,7 @@ import {
 export interface CodexAppTurnInput {
   prompt: string;
   session?: string;
+  runtime?: DirectRuntimeOptions;
   signal: AbortSignal;
   progress: CliProgress;
   onDiagnostic?: (event: CliDiagnosticEvent) => void;
@@ -264,6 +266,9 @@ export function createCodexAppSession(
       const turn = activeTurn;
       if (!turn) return;
       turn.onActivity?.();
+      if (activeThreadId && typeof params.threadId === 'string' && params.threadId !== activeThreadId) {
+        return;
+      }
       if (method === 'item/started' || method === 'item/completed') {
         const item = params.item;
         if (!item || typeof item !== 'object') return;
@@ -347,7 +352,7 @@ export function createCodexAppSession(
         return false;
       }
     },
-    async runTurn({ prompt, session, signal, progress, onDiagnostic, interaction, onActivity }) {
+    async runTurn({ prompt, session, runtime: turnRuntime, signal, progress, onDiagnostic, interaction, onActivity }) {
       if (closed) throw new Error('Codex App session is closed');
       signal.throwIfAborted();
 
@@ -403,7 +408,7 @@ export function createCodexAppSession(
           initialized = true;
         }
 
-        const runtime = agent.runtime;
+        const runtime = turnRuntime ?? agent.runtime;
         const threadConfig: Record<string, unknown> = {
           shell_environment_policy: { inherit: 'all' },
           ...(runtime?.reasoningEffort ? { model_reasoning_effort: runtime.reasoningEffort } : {}),

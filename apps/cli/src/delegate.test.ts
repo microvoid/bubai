@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,22 @@ import { loadOrCreatePostSecret, signPostToken } from '@bubx/bot-adapters/runtim
 import { delegateViaDaemon } from './daemon';
 
 const cliRoot = path.resolve(import.meta.dir, '..');
+
+async function runCli(
+  bin: string,
+  args: string[],
+  env: Record<string, string | undefined>,
+): Promise<{ stdout: string; stderr: string; code: number | null }> {
+  return await new Promise((resolve, reject) => {
+    const child = spawn(bin, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.setEncoding('utf8').on('data', (c) => { stdout += c; });
+    child.stderr?.setEncoding('utf8').on('data', (c) => { stderr += c; });
+    child.once('error', reject);
+    child.once('close', (code) => resolve({ stdout, stderr, code }));
+  });
+}
 
 async function until<T>(fn: () => Promise<T | undefined | false> | T | undefined | false, label: string, timeout = 15_000) {
   const deadline = Date.now() + timeout;
@@ -38,6 +55,9 @@ test('bub agent delegate: lists agents, delegates with session reuse, and enforc
   fs.writeFileSync(
     codexBin,
     `#!/usr/bin/env node
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
 const rl = require('node:readline').createInterface({ input: process.stdin });
 const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
 let turnCount = 0;
@@ -50,32 +70,138 @@ rl.on('line', (line) => {
     turnCount += 1;
     const text = msg.params.input[0].text;
     const depth = process.env.BUBAI_DELEGATE_DEPTH || '';
+    const effort = msg.params.effort || null;
+    const model = msg.params.model || null;
     send({ id: msg.id, result: { turnId: 't-' + turnCount } });
     send({
-      method: 'item/completed',
-      params: {
-        item: {
-          id: 'm-' + turnCount,
-          type: 'agentMessage',
-          phase: 'final_answer',
-          text: JSON.stringify({ pid: process.pid, turnCount, depth, threadId: msg.params.threadId, text }),
-        },
-      },
+      method: 'item/started',
+      params: { item: { id: 'cmd-' + turnCount, type: 'mcpToolCall', tool: 'chrome_open', status: 'in_progress' } },
     });
-    send({ method: 'turn/completed', params: { turn: { id: 't-' + turnCount, status: 'completed' } } });
+    if (text.includes('crash-turn')) {
+      setTimeout(() => process.exit(1), 50);
+      return;
+    }
+    if (text.includes('child-direct-post')) {
+      const childFile = path.join(${JSON.stringify(dir)}, 'child-direct.png');
+      fs.writeFileSync(childFile, 'DIRECT-CHILD-PNG');
+      execFileSync(process.execPath, [${JSON.stringify(bundle)}, 'chat', 'post', '--text', 'child proactive report', '--file', childFile], {
+        env: process.env,
+        stdio: 'pipe',
+      });
+    }
+    if (text.includes('screenshot') && process.env.BUBAI_OUTPUT_DIR) {
+      fs.writeFileSync(path.join(process.env.BUBAI_OUTPUT_DIR, 'shot.png'), 'PNGDATA-' + turnCount);
+    }
+    setTimeout(() => {
+      send({
+        method: 'item/completed',
+        params: { item: { id: 'cmd-' + turnCount, type: 'mcpToolCall', tool: 'chrome_open', status: 'completed' } },
+      });
+      send({
+        method: 'item/completed',
+        params: {
+          item: {
+            id: 'm-' + turnCount,
+            type: 'agentMessage',
+            phase: 'final_answer',
+            text: JSON.stringify({ pid: process.pid, turnCount, depth, effort, model, threadId: msg.params.threadId, text }),
+          },
+        },
+      });
+      send({ method: 'turn/completed', params: { turn: { id: 't-' + turnCount, status: 'completed' } } });
+    }, 60);
   }
 });
 `,
     { mode: 0o700 },
   );
 
-  // Minimal mock BubAI HTTP/WS server so daemon boots cleanly
+  const progressPosts: Array<{ messageId: string; progress: any }> = [];
+  const createdMessages: Array<{ id: string; auth: string | null; body: any }> = [];
+  const patchedMessages: Array<{ id: string; auth: string | null; body: any }> = [];
+  const uploadedFiles: Array<{ auth: string | null; turnHeader: string | null; name: string }> = [];
+  let nextMsgSeq = 1;
+
+  // Minimal mock BubAI HTTP/WS server enforcing TurnUploadAuthGuard + recording live placeholder lifecycle
   const server = Bun.serve({
     port: 0,
-    fetch(req) {
+    async fetch(req) {
       const url = new URL(req.url);
+      const auth = req.headers.get('authorization');
       if (url.pathname === '/api/instance') return Response.json({ name: 'test' });
       if (url.pathname === '/api/agents') return Response.json({ agents: [] });
+      if (url.pathname === '/api/agents/provision' && req.method === 'POST') {
+        const body = (await req.json()) as { externalId?: string; agentId?: string; name?: string };
+        const id = body.externalId || body.agentId || 'ag-1';
+        return Response.json({
+          agent: { id, name: body.name || 'agent' },
+          apiKey: `key:${id}`,
+        });
+      }
+      if (url.pathname === '/api/uploads' && req.method === 'POST') {
+        const turnHeader = req.headers.get('x-bubai-turn');
+        // Simulate TurnUploadAuthGuard: turn-1 belongs ONLY to direct-antigravity-leader!
+        if (turnHeader === 'turn-1' && auth !== 'Bearer key:direct-antigravity-leader') {
+          return new Response(JSON.stringify({ message: 'Forbidden: turn belongs to another bot' }), {
+            status: 403,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        const form = await req.formData();
+        const file = form.get('file') as File | null;
+        const name = file?.name || 'unknown.bin';
+        uploadedFiles.push({ auth, turnHeader, name });
+        return Response.json({
+          attachment: {
+            id: `att-${uploadedFiles.length}`,
+            name,
+            mimeType: file?.type || 'application/octet-stream',
+            size: file?.size ?? 0,
+            url: `/api/uploads/att-${uploadedFiles.length}`,
+          },
+        });
+      }
+      if (url.pathname === '/api/bot/messages' && req.method === 'POST') {
+        const body = (await req.json()) as any;
+        const id = `msg-${nextMsgSeq++}`;
+        createdMessages.push({ id, auth, body });
+        return new Response(
+          JSON.stringify({
+            message: {
+              id,
+              channelId: body.channelId || 'ch-1',
+              threadId: body.threadId ?? null,
+              senderAgentId: body.botId,
+              content: body.content || '',
+              attachments: body.attachments ?? [],
+            },
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      const patchMatch = url.pathname.match(/^\/api\/bot\/messages\/([^/]+)$/);
+      if (patchMatch && req.method === 'PATCH') {
+        const id = decodeURIComponent(patchMatch[1]!);
+        const body = (await req.json()) as any;
+        patchedMessages.push({ id, auth, body });
+        return Response.json({
+          ok: true,
+          message: {
+            id,
+            channelId: 'ch-1',
+            content: body.content ?? '',
+            attachments: body.attachments ?? [],
+          },
+        });
+      }
+      const progMatch = url.pathname.match(/^\/api\/bot\/messages\/([^/]+)\/progress$/);
+      if (progMatch && req.method === 'POST') {
+        const body = (await req.json()) as { progress?: any };
+        if (body.progress) {
+          progressPosts.push({ messageId: decodeURIComponent(progMatch[1]!), progress: body.progress });
+        }
+        return Response.json({ ok: true, updated: true });
+      }
       return Response.json({ ok: true });
     },
   });
@@ -122,18 +248,20 @@ rl.on('line', (line) => {
   daemon.stderr?.on('data', chunk => { daemonStderr += String(chunk); });
 
   try {
-    // Wait for daemon IPC socket to be ready
+    // Wait for daemon IPC socket & bridge provisioning to be ready
     let lastErr = '';
     const listRes = await until(async () => {
+      const res = await runCli(nodeBin, [bundle, 'agent', 'delegate', '--list', '--json'], baseEnv);
+      if (res.code !== 0) {
+        lastErr = res.stderr || `exit ${res.code}`;
+        return undefined;
+      }
       try {
-        const out = execFileSync(nodeBin, [bundle, 'agent', 'delegate', '--list', '--json'], {
-          env: baseEnv,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        return JSON.parse(out);
+        const parsed = JSON.parse(res.stdout);
+        if (!parsed?.agents?.every((a: any) => Boolean(a.agentId))) return undefined;
+        return parsed;
       } catch (e: any) {
-        lastErr = String(e?.stderr || e?.message || e);
+        lastErr = String(e?.message || e);
         return undefined;
       }
     }, 'daemon delegate --list (lastErr: ' + lastErr + ', stderr: ' + daemonStderr + ')');
@@ -148,69 +276,195 @@ rl.on('line', (line) => {
       turnId: 'turn-1',
     });
 
-    // Turn 1 via CLI with explicit session
-    const r1Raw = execFileSync(
+    const parentOutputDir = path.join(dir, 'parent-out');
+    fs.mkdirSync(parentOutputDir, { recursive: true });
+
+    // Turn 1 via CLI with explicit session, --reasoning-effort low, --model, and parent BUBAI_OUTPUT_DIR
+    const r1Proc = await runCli(
       nodeBin,
-      [bundle, 'agent', 'delegate', '--agent', 'CodexApp Worker', '--prompt', 'open chrome', '--session', 'chrome-job', '--json'],
-      {
-        env: { ...baseEnv, BUBAI_POST_TOKEN: leaderToken },
-        encoding: 'utf8',
-      },
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'CodexApp Worker',
+        '--prompt', 'open chrome and screenshot',
+        '--session', 'chrome-job',
+        '--reasoning-effort', 'low',
+        '--model', 'gpt-5.4',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken, BUBAI_OUTPUT_DIR: parentOutputDir },
     );
-    const r1 = JSON.parse(r1Raw);
+    expect(r1Proc.code).toBe(0);
+    const r1 = JSON.parse(r1Proc.stdout);
     expect(r1.ok).toBe(true);
     expect(r1.sessionId).toBe('thr-del-1');
     const p1 = JSON.parse(r1.content);
-    expect(p1).toMatchObject({ turnCount: 1, depth: '1', threadId: 'thr-del-1', text: 'open chrome' });
+    expect(p1).toMatchObject({
+      turnCount: 1,
+      depth: '1',
+      effort: 'low',
+      model: 'gpt-5.4',
+      threadId: 'thr-del-1',
+      text: 'open chrome and screenshot',
+    });
+    // Artifact written to child $BUBAI_OUTPUT_DIR must be copied to parent $BUBAI_OUTPUT_DIR
+    expect(r1.artifacts).toEqual([path.join(parentOutputDir, 'shot.png')]);
+    expect(fs.readFileSync(path.join(parentOutputDir, 'shot.png'), 'utf8')).toBe('PNGDATA-1');
 
-    // Turn 2 reusing same session -> same pooled codex-app PID & turnCount === 2!
-    const r2Raw = execFileSync(
+    // Progress updates must bubble up to parent turn 'turn-1' with '[CodexApp Worker]' prefix
+    expect(progressPosts.some((p) =>
+      p.messageId === 'turn-1' &&
+      Array.isArray(p.progress?.steps) &&
+      p.progress.steps.some((s: any) => typeof s.label === 'string' && s.label.includes('[CodexApp Worker]') && s.label.includes('chrome_open'))
+    )).toBe(true);
+
+    // Verify live Thread placeholder card lifecycle for Turn 1:
+    // 1) Created ONCE upfront under child bot identity in thread 'turn-1'
+    expect(createdMessages.length).toBe(1);
+    const turn1Placeholder = createdMessages[0]!;
+    expect(turn1Placeholder.auth).toBe('Bearer key:direct-codex-app-worker');
+    expect(turn1Placeholder.body.botId).toBe('direct-codex-app-worker');
+    expect(turn1Placeholder.body.threadId).toBe('turn-1');
+    expect(turn1Placeholder.body.content).toContain('⏳');
+    expect(r1.messageId).toBe(turn1Placeholder.id);
+
+    // 2) Live running step streamed onto placeholder + final in-place completion with uploaded attachment
+    const turn1Patches = patchedMessages.filter((m) => m.id === turn1Placeholder.id);
+    expect(turn1Patches.some((m) => m.body.status === 'running' && String(m.body.content).includes('chrome_open'))).toBe(true);
+    const turn1FinalPatch = turn1Patches[turn1Patches.length - 1]!;
+    expect(turn1FinalPatch.body.status).toBe('completed');
+    expect(turn1FinalPatch.body.content).toBe(r1.content);
+    expect(turn1FinalPatch.body.attachments).toHaveLength(1);
+    expect(turn1FinalPatch.body.attachments[0].name).toBe('shot.png');
+    // Upload used leader's turn-owning apiKey so TurnUploadAuthGuard passed without 403
+    expect(uploadedFiles[0]).toEqual({
+      auth: 'Bearer key:direct-antigravity-leader',
+      turnHeader: 'turn-1',
+      name: 'shot.png',
+    });
+
+    // Turn 2 reusing same session -> same pooled codex-app PID, turnCount === 2, per-turn effort override 'high', and non-colliding artifact copy
+    const r2Proc = await runCli(
       nodeBin,
-      [bundle, 'agent', 'delegate', '--agent', 'CodexApp Worker', '--prompt', 'close tab', '--session', 'chrome-job', '--json'],
-      {
-        env: { ...baseEnv, BUBAI_POST_TOKEN: leaderToken },
-        encoding: 'utf8',
-      },
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'CodexApp Worker',
+        '--prompt', 'take second screenshot',
+        '--session', 'chrome-job',
+        '--reasoning-effort', 'high',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken, BUBAI_OUTPUT_DIR: parentOutputDir },
     );
-    const r2 = JSON.parse(r2Raw);
+    expect(r2Proc.code).toBe(0);
+    const r2 = JSON.parse(r2Proc.stdout);
     const p2 = JSON.parse(r2.content);
     expect(p2.pid).toBe(p1.pid);
     expect(p2.turnCount).toBe(2);
-    expect(p2.text).toBe('close tab');
+    expect(p2.effort).toBe('high');
+    expect(p2.text).toBe('take second screenshot');
+    expect(r2.artifacts).toEqual([path.join(parentOutputDir, 'shot-2.png')]);
+    expect(fs.readFileSync(path.join(parentOutputDir, 'shot-2.png'), 'utf8')).toBe('PNGDATA-2');
+
+    // Turn 3: Delegated child directly invokes `bub chat post --file ...` inside its turn
+    // Must upload via leader's uploadBotId SDK (no 403!) and post message as child bot in thread 'turn-1'
+    const r3Proc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'CodexApp Worker',
+        '--prompt', 'run child-direct-post now',
+        '--silent',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken },
+    );
+    expect(r3Proc.code).toBe(0);
+    expect(uploadedFiles.some((u) => u.name === 'child-direct.png' && u.auth === 'Bearer key:direct-antigravity-leader')).toBe(true);
+    expect(createdMessages.some((m) =>
+      m.auth === 'Bearer key:direct-codex-app-worker' &&
+      m.body.threadId === 'turn-1' &&
+      m.body.content === 'child proactive report' &&
+      m.body.attachments?.[0]?.name === 'child-direct.png'
+    )).toBe(true);
+
+    // Turn 4: Failing child turn settles its Thread placeholder card in-place to status='failed'
+    const crashProc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'CodexApp Worker',
+        '--prompt', 'trigger crash-turn',
+        '--session', 'crash-job',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken },
+    );
+    expect(crashProc.code).not.toBe(0);
+    const crashPlaceholder = createdMessages[createdMessages.length - 1]!;
+    expect(crashPlaceholder.body.content).toContain('trigger crash-turn');
+    const crashPatches = patchedMessages.filter((m) => m.id === crashPlaceholder.id);
+    const crashFinalPatch = crashPatches[crashPatches.length - 1]!;
+    expect(crashFinalPatch?.body?.status).toBe('failed');
+    expect(String(crashFinalPatch?.body?.content)).toContain('❌ **委托任务执行失败**');
+
+    // Invalid --reasoning-effort must be rejected
+    const badEffort = await runCli(
+      nodeBin,
+      [bundle, 'agent', 'delegate', '--agent', 'CodexApp Worker', '--prompt', 'bad effort', '--reasoning-effort', 'invalid-level'],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken },
+    );
+    expect(badEffort.code).not.toBe(0);
+    expect(badEffort.stderr).toContain('reasoning effort');
 
     // Self-delegation must be rejected
-    let selfErr = '';
-    try {
-      execFileSync(
-        nodeBin,
-        [bundle, 'agent', 'delegate', '--agent', 'Leader AGY', '--prompt', 'loop myself'],
-        {
-          env: { ...baseEnv, BUBAI_POST_TOKEN: leaderToken },
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-      );
-    } catch (err: any) {
-      selfErr = String(err.stderr || err.message);
-    }
-    expect(selfErr).toContain('Cannot delegate to yourself');
+    const selfProc = await runCli(
+      nodeBin,
+      [bundle, 'agent', 'delegate', '--agent', 'Leader AGY', '--prompt', 'loop myself'],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken },
+    );
+    expect(selfProc.code).not.toBe(0);
+    expect(selfProc.stderr).toContain('Cannot delegate to yourself');
 
     // Depth limit must be rejected
-    let depthErr = '';
-    try {
-      execFileSync(
-        nodeBin,
-        [bundle, 'agent', 'delegate', '--agent', 'CodexApp Worker', '--prompt', 'too deep'],
-        {
-          env: { ...baseEnv, BUBAI_POST_TOKEN: leaderToken, BUBAI_DELEGATE_DEPTH: '3' },
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-      );
-    } catch (err: any) {
-      depthErr = String(err.stderr || err.message);
-    }
-    expect(depthErr).toContain('depth limit');
+    const depthProc = await runCli(
+      nodeBin,
+      [bundle, 'agent', 'delegate', '--agent', 'CodexApp Worker', '--prompt', 'too deep'],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken, BUBAI_DELEGATE_DEPTH: '3' },
+    );
+    expect(depthProc.code).not.toBe(0);
+    expect(depthProc.stderr).toContain('depth limit');
+
+    // Forged BUBAI_POST_TOKEN must be rejected by handleDelegate
+    const forgedProc = await runCli(
+      nodeBin,
+      [bundle, 'agent', 'delegate', '--list', '--json'],
+      { ...baseEnv, BUBAI_POST_TOKEN: 'eyJmb3JnZWQiOnRydWV9.badsig' },
+    );
+    expect(forgedProc.code).not.toBe(0);
+    expect(forgedProc.stderr).toContain('Invalid BUBAI_POST_TOKEN');
+
+    // Unauthenticated raw socket request without token must be rejected
+    const scopeHash = createHash('sha256').update(path.resolve(path.join(configDir, 'config.json'))).digest('hex').slice(0, 24);
+    const daemonSock =
+      process.platform === 'win32'
+        ? `\\\\.\\pipe\\bub-${scopeHash}`
+        : path.join('/tmp', `bub-${os.userInfo().uid}-${scopeHash}`, 'bridge.sock');
+    await expect(delegateViaDaemon({ token: '', action: 'list' }, daemonSock)).rejects.toThrow(
+      'Missing delegate authentication token',
+    );
+
+    // Symlink attachment in `bub chat post --file` must be rejected
+    const targetSecret = path.join(dir, 'secret.txt');
+    const symlinkPath = path.join(dir, 'link.txt');
+    fs.writeFileSync(targetSecret, 'TOP_SECRET');
+    fs.symlinkSync(targetSecret, symlinkPath);
+    const symlinkPostProc = await runCli(
+      nodeBin,
+      [bundle, 'chat', 'post', '--text', 'leak check', '--file', symlinkPath],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken },
+    );
+    expect(symlinkPostProc.code).not.toBe(0);
+    expect(symlinkPostProc.stderr).toContain('regular non-symlink file');
   } finally {
     daemon.kill('SIGTERM');
     server.stop(true);

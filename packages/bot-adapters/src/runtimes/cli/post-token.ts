@@ -17,6 +17,7 @@ export function findStdinAliasPath(paths: readonly string[]): string | null {
 export interface PostTokenPayload {
   v: 1;
   botId: string;
+  uploadBotId?: string;
   channelId: string;
   threadId?: string;
   turnId: string;
@@ -62,6 +63,7 @@ export function signPostToken(
   const payload: PostTokenPayload = {
     v: 1,
     botId: claims.botId,
+    ...(claims.uploadBotId ? { uploadBotId: claims.uploadBotId } : {}),
     channelId: claims.channelId,
     ...(claims.threadId ? { threadId: claims.threadId } : {}),
     turnId: claims.turnId,
@@ -100,6 +102,7 @@ export function verifyPostToken(secret: Buffer, token: string, now = Date.now())
   if (
     claims.v !== 1 ||
     typeof claims.botId !== 'string' || !claims.botId ||
+    (claims.uploadBotId !== undefined && typeof claims.uploadBotId !== 'string') ||
     typeof claims.channelId !== 'string' || !claims.channelId ||
     typeof claims.turnId !== 'string' || !claims.turnId ||
     (claims.threadId !== undefined && typeof claims.threadId !== 'string') ||

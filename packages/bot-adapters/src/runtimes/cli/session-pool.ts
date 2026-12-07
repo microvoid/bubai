@@ -307,15 +307,27 @@ export class DirectSessionPool {
     };
 
     try {
-      const result = await entry.session.runTurn({
-        prompt,
-        session,
-        signal,
-        progress,
-        onDiagnostic,
-        interaction: options.interaction,
-        onActivity: options.onActivity,
-      });
+      const result =
+        entry.cliId === 'codex-app'
+          ? await (entry.session as CodexAppPersistentSession).runTurn({
+              prompt,
+              session,
+              runtime: agent.runtime,
+              signal,
+              progress,
+              onDiagnostic,
+              interaction: options.interaction,
+              onActivity: options.onActivity,
+            })
+          : await entry.session.runTurn({
+              prompt,
+              session,
+              signal,
+              progress,
+              onDiagnostic,
+              interaction: options.interaction,
+              onActivity: options.onActivity,
+            });
       entry.inFlight = false;
       entry.onActivity = undefined;
       entry.lastUsedAt = Date.now();

@@ -1,4 +1,4 @@
-import type { TurnLimiter } from '@bubx/agent/process';
+import type { TurnLimiter } from '../../core/process/index.js';
 import type { TurnFiles } from './attachments.js';
 import type {
   AgentRuntimeConfig,

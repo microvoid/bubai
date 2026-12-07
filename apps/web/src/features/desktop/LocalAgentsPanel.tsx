@@ -71,7 +71,8 @@ export function LocalAgentsPanel({
     const offStatus = onDesktopEvent<BridgeStatus>('bridge:status', next => {
       if (active) setStatus(next);
     });
-    const timer = window.setInterval(() => {
+    const refreshStatusOnFocus = () => {
+      if (document.visibilityState === 'hidden') return;
       void bridgeGetStatus()
         .then(next => {
           if (active && next) setStatus(next);
@@ -79,11 +80,14 @@ export function LocalAgentsPanel({
         .catch(cause => {
           if (active) setError(cause instanceof Error ? cause.message : '无法读取 Bridge 状态');
         });
-    }, 3000);
+    };
+    window.addEventListener('focus', refreshStatusOnFocus);
+    document.addEventListener('visibilitychange', refreshStatusOnFocus);
     return () => {
       active = false;
       offStatus();
-      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshStatusOnFocus);
+      document.removeEventListener('visibilitychange', refreshStatusOnFocus);
     };
   }, []);
 
@@ -286,7 +290,18 @@ export function LocalAgentsPanel({
       </div>
 
       {/* Bridge Logs */}
-      <details className={styles.advanced}>
+      <details
+        className={styles.advanced}
+        onToggle={event => {
+          if (event.currentTarget.open) {
+            void bridgeGetStatus()
+              .then(next => {
+                if (next) setStatus(next);
+              })
+              .catch(() => {});
+          }
+        }}
+      >
         <summary className={styles.advancedSummary}>
           <span className={styles.advancedTitle}>
             <CaretDownIcon size={14} className={styles.advancedChevron} aria-hidden="true" />

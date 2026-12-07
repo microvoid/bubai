@@ -1,4 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { Injectable } from '@nestjs/common';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import type {
@@ -115,12 +117,36 @@ export class WebhookAgentAdapter implements AgentAdapter {
     }
 
     try {
-      const res = await fetch(webhookUrl, {
+      const parsedHost = new URL(validated.url).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      if (!this.config.allowLocalWebhooks && !isIP(parsedHost)) {
+        const resolved = await lookup(parsedHost, { all: true });
+        if (!resolved.length) {
+          return { ok: false, adapterType: 'webhook', error: `Could not resolve webhook host "${parsedHost}"` };
+        }
+        for (const entry of resolved) {
+          if (this.isBlockedWebhookHost(entry.address, false)) {
+            return {
+              ok: false,
+              adapterType: 'webhook',
+              error: `webhookUrl host "${parsedHost}" resolved to blocked IP "${entry.address}"`,
+            };
+          }
+        }
+      }
+      const res = await fetch(validated.url, {
         method: 'POST',
         headers,
         body,
+        redirect: 'manual',
         signal: AbortSignal.timeout(15_000),
       });
+      if (res.status >= 300 && res.status < 400) {
+        return {
+          ok: false,
+          adapterType: 'webhook',
+          error: `Webhook HTTP ${res.status}: redirects are not allowed`,
+        };
+      }
       if (!res.ok) {
         const text = await res.text().catch(() => '');
         return {
@@ -147,32 +173,83 @@ export class WebhookAgentAdapter implements AgentAdapter {
     }
   }
 
-  private isBlockedWebhookHost(hostname: string, allowLocal: boolean): boolean {
-    const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  isBlockedWebhookHost(hostname: string, allowLocal: boolean): boolean {
+    const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    if (!host) return true;
+
     if (
-      host === '169.254.169.254' ||
       host === 'metadata.google.internal' ||
-      host === 'metadata.goog'
+      host.endsWith('.metadata.google.internal') ||
+      host === 'metadata.goog' ||
+      host === 'metadata' ||
+      host === 'fd00:ec2::254'
     ) {
       return true;
     }
-    if (host.startsWith('169.254.') || host.startsWith('fe80:')) {
+
+    const mappedIpv4 = this.extractMappedIpv4(host);
+    const candidateIpv4 = mappedIpv4 ?? (isIP(host) === 4 ? host : null);
+    if (candidateIpv4) {
+      const parts = candidateIpv4.split('.').map(Number);
+      if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+        return true;
+      }
+      const [a, b] = parts as [number, number, number, number];
+      // Cloud metadata / link-local is always blocked regardless of allowLocal
+      if ((a === 169 && b === 254) || candidateIpv4 === '100.100.100.200') {
+        return true;
+      }
+      if (allowLocal) return false;
+      return (
+        a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 100 && b >= 64 && b <= 127) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        (a === 198 && (b === 18 || b === 19)) ||
+        a >= 224
+      );
+    }
+
+    if (/^fe[89ab][0-9a-f]{0,1}:/.test(host)) {
       return true;
     }
     if (allowLocal) return false;
-    if (host === 'localhost' || host === '0.0.0.0' || host === '::1' || host.endsWith('.local')) {
-      return true;
-    }
+
     if (
-      host.startsWith('127.') ||
-      host.startsWith('10.') ||
-      host.startsWith('192.168.') ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-      host.startsWith('fc') ||
-      host.startsWith('fd')
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.endsWith('.home.arpa')
     ) {
       return true;
     }
+
+    if (isIP(host) === 6) {
+      if (
+        host === '::1' ||
+        host === '::' ||
+        /^(?:0+:){7}0*1$/.test(host) ||
+        /^(?:0+:){7}0+$/.test(host) ||
+        /^f[cd][0-9a-f]{0,2}:/.test(host)
+      ) {
+        return true;
+      }
+    }
     return false;
+  }
+
+  private extractMappedIpv4(host: string): string | null {
+    const dotted = /^(?:::ffff:(?:0:)?|(?:0+:){5}ffff:|::)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(host);
+    if (dotted?.[1]) return dotted[1];
+    const hex = /^(?:::ffff:(?:0:)?|(?:0+:){5}ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+    if (hex?.[1] && hex[2]) {
+      const hi = Number.parseInt(hex[1], 16);
+      const lo = Number.parseInt(hex[2], 16);
+      return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    }
+    return null;
   }
 }

@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -21,6 +22,7 @@ import { EventNames } from '../../../common/events/event-names.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { AgentDispatcherService } from '../../agents/adapters/agent-dispatcher.service.js';
+import { BotGatewayAdapter } from '../../agents/adapters/bot-gateway.adapter.js';
 import { BotmuxAgentAdapter } from '../../agents/adapters/botmux-agent.adapter.js';
 import { AgentMentionPolicy } from '../../agents/policies/agent-mention.policy.js';
 import { AgentScheduleSettlementService } from '../../agents/services/agent-schedule-settlement.service.js';
@@ -51,6 +53,7 @@ export class BotMessagesService {
     private readonly mentionPolicy: AgentMentionPolicy,
     private readonly turnReactions: TurnReactionsService,
     private readonly scheduleSettlement: AgentScheduleSettlementService,
+    @Optional() private readonly gatewayAdapter?: BotGatewayAdapter,
   ) {}
 
   async postMessage(botAuth: BotAuthResult, body: BotPostMessageDto) {
@@ -175,6 +178,7 @@ export class BotMessagesService {
       await this.scheduleSettlement.emitUpdated(result.schedule);
 
       if (settled) {
+        await (this.gatewayAdapter ?? this.dispatcher.gateway)?.removeTurnPermissions(settled.id);
         const reactions = (await this.messageMapper.getReactionsForMessages([settled.id])).get(settled.id) || [];
         const dto = { ...this.messageMapper.formatMessageRow(settled, 0, reactions), justCompleted: true };
         await this.broadcast.broadcastChannel({ type: 'message.updated', payload: dto }, channelRow);

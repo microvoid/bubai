@@ -98,13 +98,6 @@ export interface ImportCliBotsResult {
   stoppedCliDaemon: boolean;
 }
 
-export interface DiscoveredLocalProject {
-  name: string;
-  path: string;
-  sources: string[];
-  lastActiveMs: number;
-}
-
 export interface DesktopNotificationRequest {
   title: string;
   body: string;
@@ -442,8 +435,4 @@ export async function bridgeDiscoverCliBots(): Promise<CliBotDiscoveryResult | n
 
 export async function bridgeImportCliBots(req: ImportCliBotsRequest): Promise<ImportCliBotsResult | null> {
   return requiredInvoke<ImportCliBotsResult>('bridge_import_cli_bots', { req });
-}
-
-export async function bridgeDiscoverLocalProjects(): Promise<DiscoveredLocalProject[]> {
-  return (await requiredInvoke<DiscoveredLocalProject[]>('bridge_discover_local_projects')) ?? [];
 }

@@ -2,8 +2,17 @@ use crate::bridge_supervisor::BridgeSupervisor;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
+
+static TMP_WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
+const SERVER_SCOPED_AGENT_KEYS: &[&str] = &[
+    "localAgents",
+    "piAgents",
+    "desktopBindings",
+    "desktopBotmuxAgents",
+];
 
 #[derive(Clone, Debug)]
 pub struct BridgeProfile {
@@ -216,8 +225,75 @@ fn delete_stored_token(path: &Path, server_url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Credentials never overwrite the user's global bub CLI configuration.
-/// Atomic replacement plus private permissions also protects against torn writes.
+pub(crate) fn collect_stored_server_urls(
+    creds_path: Option<&Path>,
+    config_dir: Option<&Path>,
+    active_server_url: Option<&str>,
+) -> Vec<String> {
+    let mut urls = Vec::new();
+    let mut push_normalized = |raw: &str| {
+        if let Ok(norm) = normalize_server_url(raw) {
+            if !urls.contains(&norm) {
+                urls.push(norm);
+            }
+        }
+    };
+
+    if let Some(active) = active_server_url {
+        push_normalized(active);
+    }
+
+    if let Some(path) = creds_path {
+        if let Ok(raw) = std::fs::read_to_string(path) {
+            if let Ok(doc) = serde_json::from_str::<Value>(&raw) {
+                if let Some(tokens) = doc.get("tokens").and_then(Value::as_object) {
+                    for key in tokens.keys() {
+                        push_normalized(key);
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(dir) = config_dir {
+        if let Ok(raw) = std::fs::read_to_string(dir.join("config.json")) {
+            if let Ok(doc) = serde_json::from_str::<Value>(&raw) {
+                if let Some(server_url) = doc.get("serverUrl").and_then(Value::as_str) {
+                    push_normalized(server_url);
+                }
+                if let Some(profiles) = doc.get("serverProfiles").and_then(Value::as_object) {
+                    for key in profiles.keys() {
+                        push_normalized(key);
+                    }
+                }
+            }
+        }
+    }
+
+    urls
+}
+
+pub(crate) fn configured_server_urls(app: &AppHandle, auth: &DesktopAuthState) -> Vec<String> {
+    let active = auth
+        .0
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|p| p.server_url.clone()));
+    let creds = credentials_file(app).ok();
+    let shared_dir = app
+        .path()
+        .app_data_dir()
+        .ok()
+        .map(|base| shared_cli_config_dir(&base));
+    collect_stored_server_urls(
+        creds.as_deref(),
+        shared_dir.as_deref(),
+        active.as_deref(),
+    )
+}
+
+/// Writes JSON atomically via a unique private temporary file (`0600` in a `0700` directory)
+/// so concurrent writers never collide on `.tmp` and readers never observe torn JSON.
 pub fn write_private_json(path: &Path, doc: &Value) -> Result<(), String> {
     use std::io::Write;
     let parent = path.parent().ok_or("Invalid settings path")?;
@@ -228,20 +304,35 @@ pub fn write_private_json(path: &Path, doc: &Value) -> Result<(), String> {
         std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))
             .map_err(|e| e.to_string())?;
     }
-    let tmp = path.with_extension("tmp");
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or("config.json");
+    let pid = std::process::id();
+    let seq = TMP_WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(".{name}.{pid}.{seq}.tmp"));
+
+    let write_result = (|| -> Result<(), String> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&tmp).map_err(|e| e.to_string())?;
+        file.write_all(&serde_json::to_vec_pretty(doc).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        drop(file);
+        std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    })();
+
+    if write_result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    let mut file = options.open(&tmp).map_err(|e| e.to_string())?;
-    file.write_all(&serde_json::to_vec_pretty(doc).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
-    file.sync_all().map_err(|e| e.to_string())?;
-    drop(file);
-    std::fs::rename(tmp, path).map_err(|e| e.to_string())
+    write_result
 }
 
 fn sync_cli_config(profile: &BridgeProfile, token: Option<&str>) -> Result<(), String> {
@@ -255,21 +346,84 @@ fn sync_cli_config(profile: &BridgeProfile, token: Option<&str>) -> Result<(), S
     let obj = doc
         .as_object_mut()
         .ok_or("Desktop bridge configuration must be an object")?;
-    if obj.get("serverUrl").and_then(Value::as_str) == Some(profile.server_url.as_str())
-        && obj.get("token").and_then(Value::as_str) == token
-    {
-        return Ok(());
-    }
-    obj.insert(
-        "serverUrl".into(),
-        Value::String(profile.server_url.clone()),
-    );
+
+    let prev_server_raw = obj
+        .get("serverUrl")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let prev_norm = prev_server_raw
+        .as_deref()
+        .map(|s| normalize_server_url(s).unwrap_or_else(|_| s.to_string()));
+
     match token {
-        Some(value) => {
-            obj.insert("token".into(), Value::String(value.into()));
-        }
         None => {
+            // Sign Out: only clear `"token"` if `config.json` currently targets this server (or had no serverUrl).
+            if let Some(ref prev) = prev_norm {
+                if prev != &profile.server_url {
+                    return Ok(());
+                }
+            }
+            if obj.get("serverUrl").and_then(Value::as_str) == Some(profile.server_url.as_str())
+                && obj.get("token").is_none()
+            {
+                return Ok(());
+            }
+            obj.insert(
+                "serverUrl".into(),
+                Value::String(profile.server_url.clone()),
+            );
             obj.remove("token");
+        }
+        Some(value) => {
+            if obj.get("serverUrl").and_then(Value::as_str) == Some(profile.server_url.as_str())
+                && obj.get("token").and_then(Value::as_str) == Some(value)
+            {
+                return Ok(());
+            }
+
+            if let Some(prev) = prev_norm {
+                if prev != profile.server_url {
+                    let mut stashed = serde_json::Map::new();
+                    for &key in SERVER_SCOPED_AGENT_KEYS {
+                        if let Some(existing_val) = obj.remove(key) {
+                            stashed.insert(key.to_string(), existing_val);
+                        }
+                    }
+
+                    let saved_for_target = obj
+                        .get("serverProfiles")
+                        .and_then(Value::as_object)
+                        .and_then(|profiles| profiles.get(&profile.server_url))
+                        .and_then(Value::as_object)
+                        .cloned();
+
+                    if !obj.get("serverProfiles").is_some_and(Value::is_object) {
+                        obj.insert("serverProfiles".into(), json!({}));
+                    }
+                    if let Some(profiles) = obj
+                        .get_mut("serverProfiles")
+                        .and_then(Value::as_object_mut)
+                    {
+                        profiles.insert(prev, Value::Object(stashed));
+                    }
+
+                    if let Some(restored) = saved_for_target {
+                        for &key in SERVER_SCOPED_AGENT_KEYS {
+                            if let Some(saved_val) = restored.get(key) {
+                                obj.insert(key.to_string(), saved_val.clone());
+                            }
+                        }
+                    }
+                }
+            }
+
+            obj.insert(
+                "serverUrl".into(),
+                Value::String(profile.server_url.clone()),
+            );
+            obj.insert("token".into(), Value::String(value.into()));
         }
     }
     write_private_json(&path, &doc)
@@ -491,6 +645,97 @@ mod tests {
             load_stored_token(&path, "https://b.example").unwrap().as_deref(),
             Some("tok-b")
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn isolates_and_restores_agents_across_server_switches_and_safe_signout() {
+        let root = std::env::temp_dir().join(format!(
+            "bubai-desktop-multiserver-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let shared_dir = root.join(".bubai");
+        let cfg_path = shared_dir.join("config.json");
+
+        let profile_a = BridgeProfile {
+            server_url: "https://a.example".into(),
+            config_dir: shared_dir.clone(),
+        };
+        let profile_b = BridgeProfile {
+            server_url: "https://b.example".into(),
+            config_dir: shared_dir.clone(),
+        };
+
+        // 1. Seed Server A with localAgents & desktopBindings
+        write_private_json(
+            &cfg_path,
+            &json!({
+                "serverUrl": "https://a.example/",
+                "token": "tok-a",
+                "localAgents": [{"externalId": "agent-a", "name": "Bot A"}],
+                "desktopBindings": {"agent-a": {"autoReply": true}}
+            }),
+        )
+        .unwrap();
+
+        // 2. Switch to Server B: Server A's agents must be stashed and cleared from top-level
+        sync_cli_config(&profile_b, Some("tok-b")).unwrap();
+        let doc_b: Value =
+            serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
+        assert_eq!(doc_b["serverUrl"], "https://b.example");
+        assert_eq!(doc_b["token"], "tok-b");
+        assert!(doc_b.get("localAgents").is_none());
+        assert!(doc_b.get("desktopBindings").is_none());
+        assert_eq!(
+            doc_b["serverProfiles"]["https://a.example"]["localAgents"][0]["externalId"],
+            "agent-a"
+        );
+
+        // Signing out of inactive Server A must NOT wipe Server B's token!
+        sync_cli_config(&profile_a, None).unwrap();
+        let doc_b_still: Value =
+            serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
+        assert_eq!(doc_b_still["serverUrl"], "https://b.example");
+        assert_eq!(doc_b_still["token"], "tok-b");
+
+        // Add a Server B agent while connected to Server B
+        let mut doc_b_with_agent = doc_b_still;
+        doc_b_with_agent["localAgents"] = json!([{"externalId": "agent-b", "name": "Bot B"}]);
+        doc_b_with_agent["desktopBindings"] = json!({"agent-b": {"autoReply": false}});
+        write_private_json(&cfg_path, &doc_b_with_agent).unwrap();
+
+        // 3. Switch back to Server A: Server B's agents stashed, Server A's agents restored!
+        sync_cli_config(&profile_a, Some("tok-a-new")).unwrap();
+        let doc_a: Value =
+            serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
+        assert_eq!(doc_a["serverUrl"], "https://a.example");
+        assert_eq!(doc_a["token"], "tok-a-new");
+        assert_eq!(doc_a["localAgents"].as_array().unwrap().len(), 1);
+        assert_eq!(doc_a["localAgents"][0]["externalId"], "agent-a");
+        assert_eq!(doc_a["desktopBindings"]["agent-a"]["autoReply"], true);
+        assert_eq!(
+            doc_a["serverProfiles"]["https://b.example"]["localAgents"][0]["externalId"],
+            "agent-b"
+        );
+
+        // 4. Concurrent atomic writes never collide on .tmp
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let p = root.join("concurrent.json");
+                std::thread::spawn(move || {
+                    write_private_json(&p, &json!({ "seq": i })).unwrap();
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        let final_doc: Value =
+            serde_json::from_str(&std::fs::read_to_string(root.join("concurrent.json")).unwrap())
+                .unwrap();
+        assert!(final_doc["seq"].is_u64());
+
         std::fs::remove_dir_all(root).unwrap();
     }
 }

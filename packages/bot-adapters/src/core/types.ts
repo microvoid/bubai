@@ -1,7 +1,7 @@
 import type { AgentProgressSnapshot } from './progress/index.js';
 
 export type TransportKind = 'gateway' | 'webhook';
-export type RuntimeKind = 'cli' | 'botmux' | 'orca' | 'custom';
+export type RuntimeKind = 'cli' | 'botmux' | 'custom';
 export type TurnTerminalStatus = 'completed' | 'failed' | 'interrupted' | 'timeout';
 
 export interface BotAttachment {

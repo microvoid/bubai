@@ -1,4 +1,4 @@
-import { physicalPath } from '@bubx/agent/process';
+import { physicalPath } from '../../../core/process/index.js';
 import path from 'node:path';
 import type { CliAdapter } from '../types.js';
 

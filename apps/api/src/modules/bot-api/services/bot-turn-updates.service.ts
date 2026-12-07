@@ -1,11 +1,6 @@
 import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Inject,
-  Injectable,
-  InternalServerErrorException,
-  NotFoundException,
+  BadRequestException, ConflictException, ForbiddenException,
+  Inject, Injectable, InternalServerErrorException, NotFoundException, Optional,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
@@ -25,6 +20,7 @@ import {
 import { EventNames } from '../../../common/events/event-names.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { AgentDispatcherService } from '../../agents/adapters/agent-dispatcher.service.js';
+import { BotGatewayAdapter } from '../../agents/adapters/bot-gateway.adapter.js';
 import { AgentMentionPolicy } from '../../agents/policies/agent-mention.policy.js';
 import { AgentScheduleSettlementService } from '../../agents/services/agent-schedule-settlement.service.js';
 import { TurnContextBuilderService } from '../../agents/services/turn-context-builder.service.js';
@@ -61,6 +57,7 @@ export class BotTurnUpdatesService {
     private readonly scheduleSettlement: AgentScheduleSettlementService,
     private readonly contextBuilder: TurnContextBuilderService,
     private readonly dispatcher: AgentDispatcherService,
+    @Optional() private readonly gatewayAdapter?: BotGatewayAdapter,
   ) {}
 
   async getTurnHistory(botAuth: BotAuthResult, messageId: string) {
@@ -384,6 +381,9 @@ export class BotTurnUpdatesService {
       throw new InternalServerErrorException('Message update failed');
     }
 
+    if (isTerminal) {
+      await (this.gatewayAdapter ?? this.dispatcher.gateway)?.removeTurnPermissions(updated.id);
+    }
     const reactions = (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
     const dto = {
       ...this.messageMapper.formatMessageRow(updated, 0, reactions),

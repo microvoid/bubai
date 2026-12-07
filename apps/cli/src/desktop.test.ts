@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { saveCliConfig } from './config';
+import { desktopDaemonArgs, shouldReplaceDaemonVersion } from './desktop';
 
 test('desktop protocol provisions real gateway agents in isolated state and preserves per-agent channels', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'bub-desktop-protocol-'));
@@ -152,6 +153,22 @@ test('desktop start/restart/stop delegates to detached CLI daemon and writes bri
     expect(upgraded.version).toBe('99.99.99-test');
     expect(upgraded.pid).not.toBe(started.pid);
 
+    // Calling start with an OLDER bundled CLI version must NOT downgrade or kill the newer running daemon.
+    const olderProc = Bun.spawn([...cli, '_desktop', 'start'], {
+      env: { ...env, BUBAI_TEST_CLI_VERSION: '0.0.1' },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [oldOut, oldErr, oldCode] = await Promise.all([
+      new Response(olderProc.stdout).text(),
+      new Response(olderProc.stderr).text(),
+      olderProc.exited,
+    ]);
+    expect(oldCode, oldErr).toBe(0);
+    const notDowngraded = JSON.parse(oldOut);
+    expect(notDowngraded.pid).toBe(upgraded.pid);
+    expect(notDowngraded.version).toBe('99.99.99-test');
+
     // Calling restart replaces the detached daemon with a fresh PID.
     const restarted = await command('restart');
     expect(restarted).toMatchObject({ state: 'online', online: 0 });
@@ -165,3 +182,24 @@ test('desktop start/restart/stop delegates to detached CLI daemon and writes bri
     rmSync(directory, { recursive: true, force: true });
   }
 }, 30000);
+
+test('desktopDaemonArgs preserves piAgents and shouldReplaceDaemonVersion prevents semver downgrades', () => {
+  expect(desktopDaemonArgs({})).toEqual(['--runtime', 'direct', '--include-desktop-botmux', '--selected-agents']);
+  expect(
+    desktopDaemonArgs({
+      piAgents: [{ externalId: 'pi-1', name: 'Pi Bot', profile: 'default' }],
+      localAgents: [
+        { externalId: 'dir-1', name: 'Dir', cliId: 'codex', workingDir: '/tmp', permissionMode: 'read-only' },
+      ],
+    }),
+  ).toEqual(['--runtime', 'direct', '--include-desktop-botmux', '--include-pi', '--selected-agents', 'dir-1']);
+
+  expect(shouldReplaceDaemonVersion(undefined, '0.1.20')).toBe(true);
+  expect(shouldReplaceDaemonVersion('0.1.20', '0.1.20')).toBe(false);
+  expect(shouldReplaceDaemonVersion('0.1.20', '0.1.18')).toBe(false);
+  expect(shouldReplaceDaemonVersion('0.1.18', '0.1.20')).toBe(true);
+  expect(shouldReplaceDaemonVersion('0.1.20-rc.1', '0.1.20')).toBe(true);
+  expect(shouldReplaceDaemonVersion('0.1.20', '0.1.20-rc.1')).toBe(false);
+  expect(shouldReplaceDaemonVersion('0.1.20', '99.99.99-test')).toBe(true);
+  expect(shouldReplaceDaemonVersion('99.99.99-test', '0.1.20')).toBe(false);
+});

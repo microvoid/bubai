@@ -10,6 +10,7 @@ import type {
   BotmuxPendingAsk,
   DashboardAskAnswerRequest,
 } from '@bubx/bot-adapters/runtimes/botmux/client';
+import type { MessageAttachment } from '@buzz-botmux/db';
 import { WebSocket } from 'ws';
 import {
   AgentsDisconnectedEvent,
@@ -58,6 +59,7 @@ export interface GatewayTurnHooks {
     content: string;
     status?: 'completed' | 'failed' | 'interrupted' | 'timeout';
     adapterMeta?: Record<string, unknown>;
+    attachments?: MessageAttachment[];
   }): Promise<void>;
 }
 
@@ -300,42 +302,49 @@ export class BotGatewayAdapter implements AgentAdapter, BotGatewaySocketHandler,
 
     if (type === 'bot.turn.complete' && this.hooks) {
       const messageId = typeof payload.messageId === 'string' ? payload.messageId.trim() : '';
-      const botId =
-        typeof payload.botId === 'string' ? payload.botId.trim() : ws.data.botUserId || '';
+      const botId = typeof payload.botId === 'string' ? payload.botId.trim() : ws.data.botUserId || '';
       const content = typeof payload.content === 'string' ? payload.content : '';
       const status =
-        payload.status === 'failed' ||
-        payload.status === 'interrupted' ||
-        payload.status === 'timeout' ||
-        payload.status === 'completed'
+        payload.status === 'failed' || payload.status === 'interrupted' || payload.status === 'timeout' || payload.status === 'completed'
           ? payload.status
           : 'completed';
       const adapterMeta =
-        payload.adapterMeta && typeof payload.adapterMeta === 'object'
-          ? (payload.adapterMeta as Record<string, unknown>)
-          : undefined;
+        payload.adapterMeta && typeof payload.adapterMeta === 'object' ? (payload.adapterMeta as Record<string, unknown>) : undefined;
+      const parsedAttachments = this.runtimeTracker.parseTurnAttachments(payload.attachments);
+      if (parsedAttachments === null) {
+        ws.send(JSON.stringify({ type: 'bot.error', payload: { error: 'Invalid attachments' } }));
+        return;
+      }
       if (messageId && botId && ws.data.boundAgentIds.has(botId)) {
-        await this.hooks.onTurnComplete({ botId, messageId, content, status, adapterMeta });
+        await this.hooks.onTurnComplete({
+          botId,
+          messageId,
+          content,
+          status,
+          adapterMeta,
+          ...(parsedAttachments !== undefined ? { attachments: parsedAttachments } : {}),
+        });
       }
       return;
     }
 
     if (type === 'bot.ask.create') {
-      const agentId =
-        typeof payload.agentId === 'string' ? payload.agentId.trim() : ws.data.botUserId || '';
-      if (!agentId) return;
+      const agentId = typeof payload.agentId === 'string' ? payload.agentId.trim() : ws.data.botUserId || '';
+      if (!agentId || !ws.data.boundAgentIds.has(agentId)) return;
       if (typeof payload.askId === 'string' && this.hasPermissionAsk(payload.askId)) return;
-      await this.createNativeAsk({
-        askId: typeof payload.askId === 'string' ? payload.askId : undefined,
-        larkAppId: agentId,
-        sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : undefined,
-        botName: typeof payload.botName === 'string' ? payload.botName : undefined,
-        title: typeof payload.title === 'string' ? payload.title : undefined,
-        prompt: typeof payload.prompt === 'string' ? payload.prompt : undefined,
-        questions: Array.isArray(payload.questions)
-          ? (payload.questions as BotmuxPendingAsk['questions'])
-          : undefined,
-      });
+      const expiresAt = typeof payload.expiresAt === 'number' && Number.isFinite(payload.expiresAt) ? payload.expiresAt : undefined;
+      await this.createNativeAsk(
+        {
+          askId: typeof payload.askId === 'string' ? payload.askId : undefined,
+          larkAppId: agentId,
+          sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : undefined,
+          botName: typeof payload.botName === 'string' ? payload.botName : undefined,
+          title: typeof payload.title === 'string' ? payload.title : undefined,
+          prompt: typeof payload.prompt === 'string' ? payload.prompt : undefined,
+          questions: Array.isArray(payload.questions) ? (payload.questions as BotmuxPendingAsk['questions']) : undefined,
+        },
+        expiresAt,
+      );
       return;
     }
 

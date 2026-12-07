@@ -98,6 +98,7 @@ export class BotmuxAgentAdapter implements AgentAdapter {
       cliId: b.cliId,
       workingDir: b.workingDir,
       capabilities: BOTMUX_DEFAULT_CAPABILITIES,
+      touchLastSeen: Boolean(b.online),
     }));
     return { owner, registrations };
   }

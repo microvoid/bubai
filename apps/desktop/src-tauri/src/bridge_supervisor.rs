@@ -1,11 +1,12 @@
 use crate::commands::auth::{BridgeProfile, DesktopAuthState};
 use crate::shell_env::ShellEnvCache;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_shell::ShellExt;
 use tokio::sync::Mutex;
@@ -35,6 +36,8 @@ pub struct BridgeStatus {
     pub logs: Vec<String>,
 }
 
+type CachedBridgeLogs = (PathBuf, u64, Option<SystemTime>, Vec<String>);
+
 struct Inner {
     state: BridgeState,
     pid: Option<u32>,
@@ -43,6 +46,7 @@ struct Inner {
     restart_count: u32,
     online_agents: u32,
     poller_started: bool,
+    log_cache: Option<CachedBridgeLogs>,
 }
 
 #[derive(Clone)]
@@ -118,6 +122,114 @@ pub async fn cli_json(
     serde_json::from_slice(&output.stdout).map_err(|e| format!("Invalid local CLI response: {e}"))
 }
 
+fn resolve_lexical_path(path: &Path) -> PathBuf {
+    let base = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("/"))
+            .join(path)
+    };
+    let mut normalized = PathBuf::new();
+    for comp in base.components() {
+        match comp {
+            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
+            Component::RootDir => normalized.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                let _ = normalized.pop();
+            }
+            Component::Normal(part) => normalized.push(part),
+        }
+    }
+    normalized
+}
+
+pub(crate) fn daemon_config_scope(config_dir: &Path) -> String {
+    let resolved_config = resolve_lexical_path(&config_dir.join("config.json"));
+    let digest = Sha256::digest(resolved_config.to_string_lossy().as_bytes());
+    let hex = format!("{digest:x}");
+    hex[..24].to_string()
+}
+
+#[cfg(unix)]
+fn current_euid() -> u32 {
+    extern "C" {
+        fn geteuid() -> u32;
+    }
+    // SAFETY: `geteuid` is a thread-safe POSIX syscall taking no arguments.
+    unsafe { geteuid() }
+}
+
+#[cfg(unix)]
+pub(crate) fn daemon_socket_path(config_dir: &Path) -> PathBuf {
+    let scope = daemon_config_scope(config_dir);
+    PathBuf::from(format!("/tmp/bub-{}-{scope}/bridge.sock", current_euid()))
+}
+
+#[cfg(unix)]
+pub async fn query_daemon_socket(
+    config_dir: &Path,
+    command: &str,
+    timeout: Duration,
+) -> Option<serde_json::Value> {
+    query_daemon_socket_at(&daemon_socket_path(config_dir), command, timeout).await
+}
+
+#[cfg(unix)]
+async fn query_daemon_socket_at(
+    sock_path: &Path,
+    command: &str,
+    timeout: Duration,
+) -> Option<serde_json::Value> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    const MAX_SOCKET_RESPONSE_BYTES: u64 = 512 * 1024;
+
+    let fut = async {
+        let mut stream = tokio::net::UnixStream::connect(sock_path).await.ok()?;
+        let mut payload = String::with_capacity(command.len() + 1);
+        payload.push_str(command);
+        payload.push('\n');
+        stream.write_all(payload.as_bytes()).await.ok()?;
+
+        let mut buf = Vec::with_capacity(512);
+        (&mut stream)
+            .take(MAX_SOCKET_RESPONSE_BYTES)
+            .read_to_end(&mut buf)
+            .await
+            .ok()?;
+        if buf.is_empty() {
+            return None;
+        }
+        let value: serde_json::Value = serde_json::from_slice(&buf).ok()?;
+        if value.get("error").is_some() {
+            return None;
+        }
+        Some(value)
+    };
+    tokio::time::timeout(timeout, fut).await.ok().flatten()
+}
+
+pub async fn query_daemon_status(
+    app: &AppHandle,
+    profile: &BridgeProfile,
+    shell_env: &ShellEnvCache,
+) -> Option<serde_json::Value> {
+    #[cfg(unix)]
+    {
+        let _ = (app, shell_env);
+        query_daemon_socket(&profile.config_dir, "status", Duration::from_secs(2)).await
+    }
+    #[cfg(not(unix))]
+    {
+        let env = shell_env.get().await;
+        cli_json(app, profile, &env, &["_desktop".into(), "status".into()])
+            .await
+            .ok()
+            .filter(|v| v.is_object())
+    }
+}
+
 fn read_recent_logs(config_dir: &Path, max_lines: usize) -> Vec<String> {
     let log_path = config_dir.join("bridge.log");
     let Ok(mut file) = std::fs::File::open(&log_path) else {
@@ -150,6 +262,28 @@ fn read_recent_logs(config_dir: &Path, max_lines: usize) -> Vec<String> {
     lines
 }
 
+fn read_recent_logs_cached(
+    config_dir: &Path,
+    max_lines: usize,
+    cache: &mut Option<CachedBridgeLogs>,
+) -> Vec<String> {
+    let log_path = config_dir.join("bridge.log");
+    let Ok(meta) = std::fs::metadata(&log_path) else {
+        *cache = None;
+        return Vec::new();
+    };
+    let len = meta.len();
+    let modified = meta.modified().ok();
+    if let Some((cached_path, cached_len, cached_modified, cached_lines)) = cache.as_ref() {
+        if cached_path == &log_path && *cached_len == len && *cached_modified == modified {
+            return cached_lines.clone();
+        }
+    }
+    let lines = read_recent_logs(config_dir, max_lines);
+    *cache = Some((log_path, len, modified, lines.clone()));
+    lines
+}
+
 fn apply_daemon_status(guard: &mut Inner, profile: &BridgeProfile, status: &serde_json::Value) {
     guard.profile = Some(profile.clone());
     if status.is_object() {
@@ -162,7 +296,9 @@ fn apply_daemon_status(guard: &mut Inner, profile: &BridgeProfile, status: &serd
         guard.online_agents = status["online"].as_u64().unwrap_or(0) as u32;
         guard.last_error = None;
     } else {
-        guard.state = BridgeState::Stopped;
+        if guard.state != BridgeState::Error {
+            guard.state = BridgeState::Stopped;
+        }
         guard.pid = None;
         guard.online_agents = 0;
     }
@@ -179,13 +315,15 @@ impl BridgeSupervisor {
                 restart_count: 0,
                 online_agents: 0,
                 poller_started: false,
+                log_cache: None,
             })),
             operation: Arc::new(Mutex::new(())),
         }
     }
 
     pub async fn status(&self) -> BridgeStatus {
-        Self::snapshot(&*self.inner.lock().await)
+        let mut guard = self.inner.lock().await;
+        Self::snapshot(&mut guard)
     }
 
     pub async fn refresh_status(
@@ -197,23 +335,21 @@ impl BridgeSupervisor {
             Ok(profile) => profile,
             Err(_) => return self.status().await,
         };
-        let env = shell_env.get().await;
         self.ensure_poller(app);
-        if let Ok(raw) = cli_json(app, &profile, &env, &["_desktop".into(), "status".into()]).await
-        {
-            let (changed, snapshot) = {
-                let mut guard = self.inner.lock().await;
-                let prev = (guard.state.clone(), guard.pid, guard.online_agents);
-                apply_daemon_status(&mut guard, &profile, &raw);
-                let next = (guard.state.clone(), guard.pid, guard.online_agents);
-                (prev != next, Self::snapshot(&guard))
-            };
-            if changed {
-                let _ = app.emit("bridge:status", &snapshot);
-            }
-            return snapshot;
+        let raw = query_daemon_status(app, &profile, shell_env)
+            .await
+            .unwrap_or(serde_json::Value::Null);
+        let (changed, snapshot) = {
+            let mut guard = self.inner.lock().await;
+            let prev = (guard.state.clone(), guard.pid, guard.online_agents);
+            apply_daemon_status(&mut guard, &profile, &raw);
+            let next = (guard.state.clone(), guard.pid, guard.online_agents);
+            (prev != next, Self::snapshot(&mut guard))
+        };
+        if changed {
+            let _ = app.emit("bridge:status", &snapshot);
         }
-        self.status().await
+        snapshot
     }
 
     pub(crate) fn ensure_poller(&self, app: &AppHandle) {
@@ -265,14 +401,14 @@ impl BridgeSupervisor {
             guard.profile = Some(profile.clone());
             guard.state = BridgeState::Starting;
             guard.last_error = None;
-            let _ = app.emit("bridge:status", Self::snapshot(&guard));
+            let _ = app.emit("bridge:status", Self::snapshot(&mut guard));
         }
         match cli_json(app, &profile, &env, &["_desktop".into(), "start".into()]).await {
             Ok(status) => {
                 let snapshot = {
                     let mut guard = self.inner.lock().await;
                     apply_daemon_status(&mut guard, &profile, &status);
-                    Self::snapshot(&guard)
+                    Self::snapshot(&mut guard)
                 };
                 self.ensure_poller(app);
                 let _ = app.emit("bridge:status", &snapshot);
@@ -285,7 +421,7 @@ impl BridgeSupervisor {
                     guard.pid = None;
                     guard.online_agents = 0;
                     guard.last_error = Some(error.clone());
-                    Self::snapshot(&guard)
+                    Self::snapshot(&mut guard)
                 };
                 let _ = app.emit("bridge:status", &snapshot);
                 Err(error)
@@ -319,7 +455,7 @@ impl BridgeSupervisor {
             guard.online_agents = 0;
             guard.state = BridgeState::Stopped;
             guard.last_error = None;
-            Self::snapshot(&guard)
+            Self::snapshot(&mut guard)
         };
         let _ = app.emit("bridge:status", &snapshot);
     }
@@ -346,14 +482,14 @@ impl BridgeSupervisor {
             guard.state = BridgeState::Starting;
             guard.restart_count += 1;
             guard.last_error = None;
-            let _ = app.emit("bridge:status", Self::snapshot(&guard));
+            let _ = app.emit("bridge:status", Self::snapshot(&mut guard));
         }
         match cli_json(app, &profile, &env, &["_desktop".into(), "restart".into()]).await {
             Ok(status) => {
                 let snapshot = {
                     let mut guard = self.inner.lock().await;
                     apply_daemon_status(&mut guard, &profile, &status);
-                    Self::snapshot(&guard)
+                    Self::snapshot(&mut guard)
                 };
                 self.ensure_poller(app);
                 let _ = app.emit("bridge:status", &snapshot);
@@ -366,7 +502,7 @@ impl BridgeSupervisor {
                     guard.pid = None;
                     guard.online_agents = 0;
                     guard.last_error = Some(error.clone());
-                    Self::snapshot(&guard)
+                    Self::snapshot(&mut guard)
                 };
                 let _ = app.emit("bridge:status", &snapshot);
                 Err(error)
@@ -374,12 +510,15 @@ impl BridgeSupervisor {
         }
     }
 
-    fn snapshot(guard: &Inner) -> BridgeStatus {
-        let logs = guard
-            .profile
-            .as_ref()
-            .map(|p| read_recent_logs(&p.config_dir, MAX_LOG_LINES))
-            .unwrap_or_default();
+    fn snapshot(guard: &mut Inner) -> BridgeStatus {
+        let config_dir = guard.profile.as_ref().map(|p| p.config_dir.clone());
+        let logs = match config_dir {
+            Some(dir) => read_recent_logs_cached(&dir, MAX_LOG_LINES, &mut guard.log_cache),
+            None => {
+                guard.log_cache = None;
+                Vec::new()
+            }
+        };
         BridgeStatus {
             state: guard.state.clone(),
             pid: guard.pid,
@@ -480,7 +619,7 @@ mod tests {
     }
 
     #[test]
-    fn read_recent_logs_returns_tail_lines() {
+    fn read_recent_logs_returns_tail_lines_and_caches_by_metadata() {
         let dir = std::env::temp_dir().join(format!(
             "bubai-bridge-log-test-{}",
             std::process::id()
@@ -492,8 +631,87 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         std::fs::write(dir.join("bridge.log"), content).unwrap();
-        let tail = read_recent_logs(&dir, 3);
+        let mut cache = None;
+        let tail = read_recent_logs_cached(&dir, 3, &mut cache);
         assert_eq!(tail, vec!["line-8", "line-9", "line-10"]);
+        assert!(cache.is_some());
+
+        // Second call with unchanged file reuses cache cleanly
+        let tail_cached = read_recent_logs_cached(&dir, 3, &mut cache);
+        assert_eq!(tail_cached, vec!["line-8", "line-9", "line-10"]);
+
+        // Appending invalidates metadata cache (file length changes)
+        std::fs::write(
+            dir.join("bridge.log"),
+            "line-8\nline-9\nline-10\nline-11\n",
+        )
+        .unwrap();
+        let tail_updated = read_recent_logs_cached(&dir, 3, &mut cache);
+        assert_eq!(tail_updated, vec!["line-9", "line-10", "line-11"]);
+
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn daemon_socket_path_matches_cli_sha256_scope() {
+        let dir = Path::new("/Users/alice/.bubai");
+        let expected_hash = Sha256::digest(b"/Users/alice/.bubai/config.json");
+        let expected_hex = format!("{expected_hash:x}");
+        let expected_scope = &expected_hex[..24];
+        assert_eq!(daemon_config_scope(dir), expected_scope);
+        let sock = daemon_socket_path(dir);
+        assert_eq!(
+            sock,
+            PathBuf::from(format!(
+                "/tmp/bub-{}-{expected_scope}/bridge.sock",
+                current_euid()
+            ))
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn query_daemon_socket_queries_live_unix_socket_and_handles_missing_socket() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let sock_dir = std::env::temp_dir().join(format!(
+            "b-sock-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&sock_dir);
+        std::fs::create_dir_all(&sock_dir).unwrap();
+        let sock_path = sock_dir.join("bridge.sock");
+
+        // Missing socket returns None immediately without spawning subprocesses
+        assert!(
+            query_daemon_socket_at(&sock_path, "status", Duration::from_secs(1))
+                .await
+                .is_none()
+        );
+
+        let listener = tokio::net::UnixListener::bind(&sock_path).unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (reader, mut writer) = stream.into_split();
+            let mut line = String::new();
+            BufReader::new(reader).read_line(&mut line).await.unwrap();
+            assert_eq!(line, "status\n");
+            writer
+                .write_all(br#"{"state":"online","pid":4242,"online":3}"#)
+                .await
+                .unwrap();
+            writer.shutdown().await.unwrap();
+        });
+
+        let status = query_daemon_socket_at(&sock_path, "status", Duration::from_secs(2))
+            .await
+            .expect("expected JSON status over Unix socket");
+        assert_eq!(status["state"], "online");
+        assert_eq!(status["pid"], 4242);
+        assert_eq!(status["online"], 3);
+        server.await.unwrap();
+
+        let _ = std::fs::remove_dir_all(&sock_dir);
     }
 }

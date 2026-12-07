@@ -1,10 +1,11 @@
 import type { IncomingMessage } from 'node:http';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { ChatPrismaClient, MessageAttachment } from '@buzz-botmux/db';
 import { WebSocket } from 'ws';
 import { AuthService } from '../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import type { ChannelRow, StructuredMentionPayload } from '../../common/events/domain-events.js';
+import { AppConfigService } from '../../config/app-config.service.js';
 import { BroadcastService } from '../broadcast.service.js';
 import type { ChatWsData, GatewaySocket } from '../interfaces/gateway-socket.interface.js';
 
@@ -35,6 +36,7 @@ export class ChatWsGateway {
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly authService: AuthService,
     private readonly broadcast: BroadcastService,
+    @Optional() private readonly config?: AppConfigService,
   ) {}
 
   registerIngress(ingress: ChatWsMessageIngress): void {
@@ -86,9 +88,17 @@ export class ChatWsGateway {
         return;
       }
 
+      const authRequired = this.config?.authRequired ?? Boolean(this.authService.authRequired);
+
       if (event.type === 'presence.identify') {
         if (!ws.data.authenticated) {
-          ws.data.userId = event.payload.userId;
+          if (authRequired) {
+            return;
+          }
+          const claimedUserId =
+            typeof event.payload?.userId === 'string' ? event.payload.userId.trim() : '';
+          if (!claimedUserId) return;
+          ws.data.userId = claimedUserId;
         }
         await this.broadcast.broadcastPresenceUpdated(ws.data.organizationId ?? null);
         return;
@@ -96,7 +106,11 @@ export class ChatWsGateway {
 
       if (event.type === 'typing.start') {
         const { channelId, userId: payloadUserId } = event.payload || {};
-        const userId = ws.data.authenticated ? ws.data.userId : payloadUserId;
+        const userId = ws.data.authenticated
+          ? ws.data.userId
+          : authRequired
+            ? undefined
+            : payloadUserId;
         if (channelId && userId && this.ingress) {
           const channel = (await this.prisma.channel.findUnique({
             where: { id: channelId },

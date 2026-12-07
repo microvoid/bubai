@@ -529,9 +529,6 @@ importers:
 
   packages/bot-adapters:
     dependencies:
-      '@bubx/agent':
-        specifier: workspace:*
-        version: link:../bub-agent
       '@buzz-botmux/chat-client':
         specifier: workspace:*
         version: link:../chat-client

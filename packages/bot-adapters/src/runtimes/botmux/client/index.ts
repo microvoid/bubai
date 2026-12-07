@@ -115,10 +115,7 @@ export class BotmuxClient {
   constructor(endpoint: string, token?: string, cliPath?: string) {
     this.endpoint = endpoint.replace(/\/+$/, '');
     this.token = token;
-    this.cliPath =
-      cliPath ||
-      process.env.BOTMUX_CLI_PATH ||
-      '/Users/bytedance/Projects/github/botmux/dist/cli.js';
+    this.cliPath = cliPath || process.env.BOTMUX_CLI_PATH || 'botmux';
   }
 
   getEndpoint(): string {
@@ -127,16 +124,10 @@ export class BotmuxClient {
 
   private async resolveTokenFromCli(): Promise<string | undefined> {
     try {
-      let stdout = '';
-      if (fs.existsSync(this.cliPath)) {
-        const res = await execFileAsync('node', [this.cliPath, 'dashboard', 'current'], {
-          timeout: 5000,
-        });
-        stdout = res.stdout;
-      } else {
-        const res = await execFileAsync('botmux', ['dashboard', 'current'], { timeout: 5000 });
-        stdout = res.stdout;
-      }
+      const isJsEntry = /\.(?:c|m)?js$/i.test(this.cliPath) && fs.existsSync(this.cliPath);
+      const { stdout } = isJsEntry
+        ? await execFileAsync('node', [this.cliPath, 'dashboard', 'current'], { timeout: 5000 })
+        : await execFileAsync(this.cliPath, ['dashboard', 'current'], { timeout: 5000 });
       const firstLine = stdout.split(/\r?\n/)[0] || '';
       const match = firstLine.match(/[?&]t=([^&\s]+)/);
       return match?.[1];

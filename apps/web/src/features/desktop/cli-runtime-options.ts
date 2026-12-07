@@ -13,20 +13,51 @@ export interface CliRuntimeDraft {
   serviceTier: string;
 }
 
+export const SUPPORTED_DESKTOP_CLI_LABELS: Readonly<Record<string, string>> = {
+  claude: 'Claude Code',
+  codex: 'Codex CLI',
+  'codex-app': 'Codex App',
+  grok: 'Grok CLI',
+  antigravity: 'Antigravity',
+  opencode: 'OpenCode',
+  opencode2: 'OpenCode 2',
+  mimocode: 'MiMo Code',
+  cursor: 'Cursor Agent',
+  kimi: 'Kimi CLI',
+  copilot: 'GitHub Copilot',
+  pi: 'Pi Coding Agent',
+  'oh-my-pi': 'Oh My Pi',
+  'kiro-cli': 'Kiro CLI',
+  hermes: 'Hermes Agent',
+  minimax: 'MiniMax Code',
+  dsh: 'DSH CLI',
+};
+
+const DEFAULT_CAPABILITIES: CliRuntimeCapabilities = {
+  supportsModel: false,
+  efforts: [],
+  serviceTiers: [],
+};
+
 const CAPABILITIES: Record<string, CliRuntimeCapabilities> = {
-  'codex-app': {
+  claude: {
     supportsModel: true,
-    efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-    serviceTiers: ['default', 'priority', 'ultrafast'],
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    serviceTiers: [],
   },
   codex: {
     supportsModel: true,
     efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     serviceTiers: ['default', 'priority', 'ultrafast'],
   },
-  claude: {
+  'codex-app': {
     supportsModel: true,
-    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+    serviceTiers: ['default', 'priority', 'ultrafast'],
+  },
+  grok: {
+    supportsModel: true,
+    efforts: ['low', 'medium', 'high', 'xhigh'],
     serviceTiers: [],
   },
   antigravity: {
@@ -34,15 +65,22 @@ const CAPABILITIES: Record<string, CliRuntimeCapabilities> = {
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     serviceTiers: [],
   },
-  grok: {
-    supportsModel: true,
-    efforts: ['low', 'medium', 'high', 'xhigh'],
-    serviceTiers: [],
-  },
+  opencode: DEFAULT_CAPABILITIES,
+  opencode2: DEFAULT_CAPABILITIES,
+  mimocode: DEFAULT_CAPABILITIES,
+  cursor: DEFAULT_CAPABILITIES,
+  kimi: DEFAULT_CAPABILITIES,
+  copilot: DEFAULT_CAPABILITIES,
+  pi: DEFAULT_CAPABILITIES,
+  'oh-my-pi': DEFAULT_CAPABILITIES,
+  'kiro-cli': DEFAULT_CAPABILITIES,
+  hermes: DEFAULT_CAPABILITIES,
+  minimax: DEFAULT_CAPABILITIES,
+  dsh: DEFAULT_CAPABILITIES,
 };
 
 export function getCliRuntimeCapabilities(cliId: string): CliRuntimeCapabilities {
-  return CAPABILITIES[cliId] ?? { supportsModel: false, efforts: [], serviceTiers: [] };
+  return CAPABILITIES[cliId] ?? DEFAULT_CAPABILITIES;
 }
 
 export function defaultRuntimeDraft(): CliRuntimeDraft {
@@ -97,15 +135,22 @@ export function markDesktopOnboardingDone(serverUrl: string, userId: string): vo
 export function defaultBotNameForCli(cliId: string, displayName: string): string {
   const map: Record<string, string> = {
     claude: 'Local Claude',
-    'codex-app': 'Local Codex',
     codex: 'Local Codex',
-    antigravity: 'Local AGY',
+    'codex-app': 'Local Codex',
     grok: 'Local Grok',
-    cursor: 'Local Cursor',
-    pi: 'Local Pi',
+    antigravity: 'Local AGY',
     opencode: 'Local OpenCode',
+    opencode2: 'Local OpenCode 2',
+    mimocode: 'Local MiMo',
+    cursor: 'Local Cursor',
     kimi: 'Local Kimi',
     copilot: 'Local Copilot',
+    pi: 'Local Pi',
+    'oh-my-pi': 'Local Oh My Pi',
+    'kiro-cli': 'Local Kiro',
+    hermes: 'Local Hermes',
+    minimax: 'Local MiniMax',
+    dsh: 'Local DSH',
   };
-  return map[cliId] ?? `Local ${displayName}`;
+  return map[cliId] ?? `Local ${SUPPORTED_DESKTOP_CLI_LABELS[cliId] ?? displayName}`;
 }

@@ -1,4 +1,4 @@
-import { TurnLimiter } from '@bubx/agent/process';
+import { TurnLimiter } from '../../core/process/index.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -32,6 +32,8 @@ export type DirectBridgeOptions = GatewayOptions & Pick<CliExecutionOptions, 'wo
   postSocketPath?: string;
   /** Lifetime in ms for each turn's scoped BUBAI_POST_TOKEN (defaults to 2h). */
   postTokenTtlMs?: number;
+  /** Distinct turn journal backend scope when multiple Direct bridges run concurrently with distinct channel bindings. */
+  journalBackendId?: string;
   /** Optional persistence hook invoked before hot-reconfiguring runtime settings on remote update. */
   onPersistAgentRuntime?: (
     externalId: string,
@@ -255,7 +257,7 @@ export async function startDirectBridge(
   timeoutMs?: number,
 ) {
   const scope = normalizeServerUrl(options.serverUrl);
-  const journal = openTurnJournal(scope, 'direct', options.stateDir);
+  const journal = openTurnJournal(scope, options.journalBackendId ?? 'direct', options.stateDir);
   const sessions = openSessions(options.stateDir);
   const asks = createDirectAskRegistry();
   const sessionPool = new DirectSessionPool();

@@ -1,24 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  buildAgentRuntimeSchema,
-  RUNTIME_CONFIG_CAPABILITY,
-  sanitizeReportedRuntimeConfig,
-  type AgentRuntimeConfig,
+  buildAgentRuntimeSchema, RUNTIME_CONFIG_CAPABILITY,
+  sanitizeReportedRuntimeConfig, type AgentRuntimeConfig,
 } from '@bubx/bot-adapters/runtimes/cli/schema';
 import type {
-  BotmuxHealthStatus,
-  BotmuxPendingAsk,
-  BotmuxSession,
-  DashboardAskAnswerRequest,
+  BotmuxHealthStatus, BotmuxPendingAsk, BotmuxSession, DashboardAskAnswerRequest,
 } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type {
-  AgentAdapterType,
-  AgentRegistrationInput,
-  ResolvedAgent,
-  TurnDispatchRequest,
-  TurnDispatchResult,
+  AgentAdapterType, AgentRegistrationInput, ResolvedAgent, TurnDispatchRequest, TurnDispatchResult,
 } from './agent-adapter.interface.js';
 import { BotGatewayAdapter } from './bot-gateway.adapter.js';
 import { BotmuxAgentAdapter } from './botmux-agent.adapter.js';
@@ -26,6 +17,7 @@ import { WebhookAgentAdapter } from './webhook-agent.adapter.js';
 
 @Injectable()
 export class AgentDispatcherService {
+  static readonly DEFAULT_HEARTBEAT_TTL_MS = 90_000;
   private readonly httpHeartbeats = new Map<string, { expiresAt: number; capabilities?: string[] }>();
 
   constructor(
@@ -90,6 +82,7 @@ export class AgentDispatcherService {
       const webhookSecret =
         input.webhookSecret !== undefined ? input.webhookSecret : (existing?.webhookSecret ?? null);
       const archived = existing?.archived ?? false;
+      const lastSeenAt = input.touchLastSeen === false ? null : now;
       const capabilitiesJson = capabilities !== null ? JSON.stringify(capabilities) : null;
       const runtimeConfigJson = runtimeConfig !== null ? JSON.stringify(runtimeConfig) : null;
 
@@ -107,7 +100,7 @@ export class AgentDispatcherService {
           ${agentId}, ${organizationId}, ${ownerUserId}, ${adapterType}, ${externalId},
           ${defaultName}, ${displayName}, ${description}, ${systemPrompt}, ${avatarUrl},
           ${cliId}, ${workingDir}, ${capabilitiesJson}::jsonb, ${runtimeConfigJson}::jsonb, ${webhookUrl}, ${webhookSecret},
-          ${archived}, ${now}, ${now}
+          ${archived}, ${lastSeenAt}, ${now}
         )
         ON CONFLICT (agent_id) DO UPDATE SET
           organization_id = EXCLUDED.organization_id,
@@ -125,15 +118,17 @@ export class AgentDispatcherService {
           runtime_config = EXCLUDED.runtime_config,
           webhook_url = EXCLUDED.webhook_url,
           webhook_secret = EXCLUDED.webhook_secret,
-          last_seen_at = EXCLUDED.last_seen_at,
+          last_seen_at = COALESCE(EXCLUDED.last_seen_at, agent_profiles.last_seen_at),
           updated_at = EXCLUDED.updated_at
         ${updateWhereSql}
         RETURNING agent_id AS id
       `);
       if (!updated.length) throw new Error('Agent registration is owned by another user');
 
-      if (webhookUrl) {
+      if (webhookUrl && !archived) {
         this.webhook.registerWebhookAgent(agentId, webhookUrl, capabilities ?? undefined);
+      } else {
+        this.webhook.unregisterWebhookAgent(agentId);
       }
     }
   }
@@ -143,25 +138,32 @@ export class AgentDispatcherService {
     opts?: { status?: 'online' | 'offline'; capabilities?: string[]; ttlMs?: number },
   ): Promise<void> {
     if (opts?.status === 'offline') {
-      this.httpHeartbeats.delete(agentId);
+      this.httpHeartbeats.set(agentId, { expiresAt: 0 });
+      await this.prisma.agentProfile?.updateMany?.({
+        where: { agentId },
+        data: { lastSeenAt: null, updatedAt: new Date() },
+      });
       return;
     }
-    const ttlMs = Math.min(Math.max(opts?.ttlMs ?? 90_000, 10_000), 600_000);
-    this.httpHeartbeats.set(agentId, {
-      expiresAt: Date.now() + ttlMs,
-      capabilities: opts?.capabilities,
-    });
+    const ttlMs = Math.min(Math.max(opts?.ttlMs ?? AgentDispatcherService.DEFAULT_HEARTBEAT_TTL_MS, 10_000), 600_000);
+    this.httpHeartbeats.set(agentId, { expiresAt: Date.now() + ttlMs, capabilities: opts?.capabilities });
     const now = new Date();
     await this.prisma.agentProfile.updateMany({
       where: { agentId },
       data: {
         lastSeenAt: now,
-        ...(opts?.capabilities
-          ? { capabilities: opts.capabilities as unknown as Prisma.InputJsonValue }
-          : {}),
+        ...(opts?.capabilities ? { capabilities: opts.capabilities as unknown as Prisma.InputJsonValue } : {}),
         updatedAt: now,
       },
     });
+  }
+
+  markAgentsDisconnected(agentIds: string[]): void {
+    for (const id of agentIds) {
+      if (!this.httpHeartbeats.get(id)?.expiresAt) {
+        this.httpHeartbeats.set(id, { expiresAt: 0 });
+      }
+    }
   }
 
   async syncBotmuxAgents() {
@@ -209,16 +211,30 @@ export class AgentDispatcherService {
 
     for (const row of rows) {
       const rowCaps = Array.isArray(row.capabilities) ? (row.capabilities as string[]) : null;
-      if (row.webhookUrl && !this.webhook.isAgentOnline(row.agentId)) {
-        this.webhook.registerWebhookAgent(row.agentId, row.webhookUrl, rowCaps ?? undefined);
+      if (row.webhookUrl && !row.archived) {
+        if (!this.webhook.isAgentOnline(row.agentId)) {
+          this.webhook.registerWebhookAgent(row.agentId, row.webhookUrl, rowCaps ?? undefined);
+        }
+      } else if (this.webhook.isAgentOnline(row.agentId)) {
+        this.webhook.unregisterWebhookAgent(row.agentId);
       }
 
       const gatewayPresence = this.gateway.getAgentPresence(row.agentId);
       const botmuxPresence = this.botmux.getAgentPresence(row.agentId);
-      const webhookPresence = row.webhookUrl ? this.webhook.getAgentPresence(row.agentId) : null;
+      const webhookPresence = row.webhookUrl && !row.archived ? this.webhook.getAgentPresence(row.agentId) : null;
       const heartbeat = this.httpHeartbeats.get(row.agentId);
-      const heartbeatOnline = Boolean(heartbeat && heartbeat.expiresAt > now);
-      if (heartbeat && !heartbeatOnline) this.httpHeartbeats.delete(row.agentId);
+      const lastSeenMs = row.lastSeenAt ? new Date(row.lastSeenAt).getTime() : null;
+      const inMemoryHeartbeat = Boolean(heartbeat && heartbeat.expiresAt > now);
+      if (heartbeat && !inMemoryHeartbeat && heartbeat.expiresAt > 0) this.httpHeartbeats.delete(row.agentId);
+      const dbHeartbeat = Boolean(
+        !heartbeat &&
+          !row.archived &&
+          gatewayPresence?.online !== false &&
+          botmuxPresence?.online !== false &&
+          lastSeenMs !== null &&
+          now - lastSeenMs < AgentDispatcherService.DEFAULT_HEARTBEAT_TTL_MS,
+      );
+      const heartbeatOnline = !row.archived && (inMemoryHeartbeat || dbHeartbeat);
 
       const activePresence =
         (gatewayPresence?.online ? gatewayPresence : null) ??
@@ -228,12 +244,9 @@ export class AgentDispatcherService {
         botmuxPresence ??
         webhookPresence;
 
-      const online = Boolean(
-        gatewayPresence?.online ||
-          webhookPresence?.online ||
-          botmuxPresence?.online ||
-          heartbeatOnline,
-      );
+      const online =
+        !row.archived &&
+        Boolean(gatewayPresence?.online || webhookPresence?.online || botmuxPresence?.online || heartbeatOnline);
 
       const defaultName =
         activePresence?.defaultName?.trim() || row.defaultName?.trim() || row.agentId;
@@ -265,25 +278,13 @@ export class AgentDispatcherService {
       };
 
       resolved.push({
-        id: row.agentId,
-        organizationId: row.organizationId ?? null,
-        ownerUserId: row.ownerUserId ?? null,
-        name,
-        defaultName,
-        adapterType,
-        externalId: row.externalId ?? row.agentId,
-        cliId: effectiveCliId,
-        workingDir: activePresence?.workingDir ?? row.workingDir ?? null,
-        description: row.description ?? null,
-        systemPrompt: row.systemPrompt ?? null,
-        avatarUrl: row.avatarUrl ?? null,
-        capabilities,
-        runtime,
-        runtimeSchema,
-        webhookUrl: row.webhookUrl ?? null,
-        webhookSecret: row.webhookSecret ?? null,
-        archived: row.archived,
-        online,
+        id: row.agentId, organizationId: row.organizationId ?? null, ownerUserId: row.ownerUserId ?? null,
+        name, defaultName, adapterType, externalId: row.externalId ?? row.agentId,
+        cliId: effectiveCliId, workingDir: activePresence?.workingDir ?? row.workingDir ?? null,
+        description: row.description ?? null, systemPrompt: row.systemPrompt ?? null,
+        avatarUrl: row.avatarUrl ?? null, capabilities, runtime, runtimeSchema,
+        webhookUrl: row.webhookUrl ?? null, webhookSecret: row.webhookSecret ?? null,
+        archived: row.archived, online,
         lastSeenAt: row.lastSeenAt ? new Date(row.lastSeenAt).getTime() : null,
         createdAt: row.createdAt ? new Date(row.createdAt).getTime() : null,
         updatedAt: row.updatedAt ? new Date(row.updatedAt).getTime() : null,

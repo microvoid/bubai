@@ -1,9 +1,10 @@
 import { join } from 'node:path';
 import { normalizeDesktopBotmuxEndpoint, type DesktopBotmuxAgentConfig } from './desktop-botmux';
 import { fileURLToPath } from 'node:url';
-import { TurnLimiter } from '@bubx/agent/process';
+import { TurnLimiter } from '@bubx/bot-adapters/process';
 import { startBotmuxBridge, type BotmuxBridgeOptions } from '@bubx/bot-adapters/runtimes/botmux';
 import { startDirectBridge } from '@bubx/bot-adapters/runtimes/cli';
+import type { AgentProgressSnapshot } from '@bubx/bot-adapters/progress';
 import {
   loadCliConfig,
   persistLocalAgentRuntime,
@@ -24,6 +25,13 @@ export async function startRuntime(
     drain?: (timeoutMs?: number) => Promise<{ drained: boolean; remaining: number }>;
     stopAndReportInterrupted?: (reason?: string) => Promise<void>;
     reconnectAll?: () => void;
+    reportSubProgress?: (
+      messageId: string,
+      subId: string,
+      sourceLabel: string,
+      snapshot: AgentProgressSnapshot | undefined,
+      outcome?: 'done' | 'failed',
+    ) => Promise<boolean>;
   };
   const instances: Instance[] = [];
   const localAgents = new Map<string, { id: string; kind: 'direct' | 'pi' | 'botmux' }>();
@@ -59,26 +67,59 @@ export async function startRuntime(
     const workerCommand = compiled ? ['_direct-worker'] : entry ? [entry, '_direct-worker'] : undefined;
     const turnWorkerCommand = compiled ? ['_direct-turn'] : entry ? [entry, '_direct-turn'] : undefined;
     const bindings = loadCliConfig().desktopBindings;
-    // Desktop agents can choose different channels; each registration must retain its binding.
-    const groups = bindings ? agents.map(agent => [agent]) : [agents];
-    for (const group of groups) {
-      const binding = bindings?.[group[0]?.externalId];
+    const defaultChannel = localOptions.channelRef?.trim() || undefined;
+    const defaultAutoReply = Boolean(localOptions.autoReply ?? false);
+    const defaultGroupKey = `${defaultChannel ?? ''}\0${String(defaultAutoReply)}`;
+    // Group Direct agents by effective (channel, autoReply) binding so agents without a custom
+    // channel/autoReply (or sharing the same channel + autoReply) share ONE Direct bridge & WS.
+    const grouped = new Map<
+      string,
+      {
+        channel?: string;
+        autoReply: boolean;
+        explicitBinding: boolean;
+        agents: DirectCliAgentConfig[];
+      }
+    >();
+    for (const agent of agents) {
+      const binding = bindings?.[agent.externalId];
+      const channel = binding ? (binding.channel?.trim() || undefined) : defaultChannel;
+      const autoReply = binding ? Boolean(binding.autoReply ?? false) : defaultAutoReply;
+      const groupKey = `${channel ?? ''}\0${String(autoReply)}`;
+      const existing = grouped.get(groupKey);
+      if (existing) {
+        existing.agents.push(agent);
+        if (binding) existing.explicitBinding = true;
+      } else {
+        grouped.set(groupKey, {
+          channel,
+          autoReply,
+          explicitBinding: Boolean(binding),
+          agents: [agent],
+        });
+      }
+    }
+    for (const [groupKey, group] of grouped) {
+      const journalBackendId = groupKey === defaultGroupKey ? 'direct' : `direct:${groupKey}`;
       const instance = await startDirectBridge(
         {
           ...localOptions,
-          ...(binding ? { channelRef: binding.channel, autoReply: binding.autoReply } : {}),
+          ...(group.explicitBinding || group.channel !== undefined || localOptions.autoReply !== undefined
+            ? { channelRef: group.channel, autoReply: group.autoReply }
+            : {}),
+          journalBackendId,
           workerCommand,
           turnWorkerCommand,
           postSocketPath: options.postSocketPath,
           onPersistAgentRuntime: (externalId, nextRuntime) =>
             persistLocalAgentRuntime(externalId, nextRuntime),
         },
-        group,
+        group.agents,
         concurrency,
         options.turnTimeoutMs,
       );
-      attach('direct', group, instance);
-      for (const agent of group) directBridges.set(agent.externalId, instance);
+      attach('direct', group.agents, instance);
+      for (const agent of group.agents) directBridges.set(agent.externalId, instance);
     }
   }
 
@@ -151,6 +192,20 @@ export async function startRuntime(
           if (sdk) return sdk;
         }
         return undefined;
+      },
+      async reportSubProgress(
+        messageId: string,
+        subId: string,
+        sourceLabel: string,
+        snapshot: AgentProgressSnapshot | undefined,
+        outcome?: 'done' | 'failed',
+      ): Promise<boolean> {
+        for (const inst of instances) {
+          if (await inst.reportSubProgress?.(messageId, subId, sourceLabel, snapshot, outcome)) {
+            return true;
+          }
+        }
+        return false;
       },
       activateAgents(ids: string[]) {
         const pending = activation.then(() => activate(ids));

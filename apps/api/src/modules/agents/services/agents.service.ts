@@ -1,9 +1,5 @@
 import {
-  BadRequestException,
-  ForbiddenException,
-  Inject,
-  Injectable,
-  NotFoundException,
+  BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
@@ -13,9 +9,7 @@ import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js'
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import {
-  PresenceChangedEvent,
-  type ChannelRow,
-  type MessageRow,
+  PresenceChangedEvent, type ChannelRow, type MessageRow,
 } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
@@ -210,19 +204,30 @@ export class AgentsService {
     const nextAvatarUrl =
       body.avatarUrl !== undefined ? body.avatarUrl?.trim() || null : (current?.avatarUrl ?? null);
     const nextArchived = body.archived !== undefined ? Boolean(body.archived) : (current?.archived ?? false);
+    let nextWebhookUrl = current?.webhookUrl ?? null;
+    if (body.webhookUrl !== undefined) {
+      if (!body.webhookUrl?.trim()) {
+        nextWebhookUrl = null;
+      } else {
+        const check = this.dispatcher.webhook.validateWebhookUrl(body.webhookUrl);
+        if (!check.ok) throw new BadRequestException(check.error);
+        nextWebhookUrl = check.url;
+      }
+    }
     const now = new Date();
 
     const updatedAgents = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       INSERT INTO agent_profiles (
-        agent_id, display_name, description, system_prompt, avatar_url, archived, updated_at
+        agent_id, display_name, description, system_prompt, avatar_url, webhook_url, archived, updated_at
       ) VALUES (
-        ${agentId}, ${nextDisplayName}, ${nextDescription}, ${nextSystemPrompt}, ${nextAvatarUrl}, ${nextArchived}, ${now}
+        ${agentId}, ${nextDisplayName}, ${nextDescription}, ${nextSystemPrompt}, ${nextAvatarUrl}, ${nextWebhookUrl}, ${nextArchived}, ${now}
       )
       ON CONFLICT (agent_id) DO UPDATE SET
         display_name = EXCLUDED.display_name,
         description = EXCLUDED.description,
         system_prompt = EXCLUDED.system_prompt,
         avatar_url = EXCLUDED.avatar_url,
+        webhook_url = EXCLUDED.webhook_url,
         archived = EXCLUDED.archived,
         updated_at = EXCLUDED.updated_at
       WHERE agent_profiles.owner_user_id IS NULL
@@ -232,6 +237,12 @@ export class AgentsService {
     `);
     if (!updatedAgents.length) {
       throw new ForbiddenException('Only the agent owner can manage this agent');
+    }
+    if (nextArchived || !nextWebhookUrl) {
+      this.dispatcher.webhook.unregisterWebhookAgent(agentId);
+    } else {
+      const caps = Array.isArray(current?.capabilities) ? (current.capabilities as string[]) : undefined;
+      this.dispatcher.webhook.registerWebhookAgent(agentId, nextWebhookUrl, caps);
     }
 
     if (body.displayName !== undefined || body.avatarUrl !== undefined) {
@@ -391,27 +402,15 @@ export class AgentsService {
     });
 
     return {
-      id: agentId,
-      name: resolvedAgent.name,
-      botName: resolvedAgent.defaultName,
-      cliId: resolvedAgent.cliId || 'agent',
-      adapterType: resolvedAgent.adapterType,
-      capabilities: resolvedAgent.capabilities,
-      webhookUrl: resolvedAgent.webhookUrl,
+      id: agentId, name: resolvedAgent.name, botName: resolvedAgent.defaultName,
+      cliId: resolvedAgent.cliId || 'agent', adapterType: resolvedAgent.adapterType,
+      capabilities: resolvedAgent.capabilities, webhookUrl: resolvedAgent.webhookUrl,
       status: resolvedAgent.online ? ('online' as const) : ('offline' as const),
-      workingDir: resolvedAgent.workingDir,
-      description: resolvedAgent.description ?? '',
-      systemPrompt: resolvedAgent.systemPrompt ?? '',
-      avatarUrl: resolvedAgent.avatarUrl ?? '',
-      archived: resolvedAgent.archived,
-      updatedAt: resolvedAgent.updatedAt,
-      canManage,
-      runtime: resolvedAgent.runtime ?? {},
-      runtimeSchema: resolvedAgent.runtimeSchema,
-      channels: joinedChannels,
-      sessions: agentSessions,
-      pendingAsks,
-      recentMessages,
+      workingDir: resolvedAgent.workingDir, description: resolvedAgent.description ?? '',
+      systemPrompt: resolvedAgent.systemPrompt ?? '', avatarUrl: resolvedAgent.avatarUrl ?? '',
+      archived: resolvedAgent.archived, updatedAt: resolvedAgent.updatedAt, canManage,
+      runtime: resolvedAgent.runtime ?? {}, runtimeSchema: resolvedAgent.runtimeSchema,
+      channels: joinedChannels, sessions: agentSessions, pendingAsks, recentMessages,
     };
   }
 }

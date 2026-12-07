@@ -1,4 +1,4 @@
-import { stopProcessGroup } from '@bubx/agent/process';
+import { stopProcessGroup } from '../../core/process/index.js';
 import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 import { cliExecutable } from './adapters/registry.js';

@@ -1,4 +1,4 @@
-import { waitForProcessGroups } from '@bubx/agent/process';
+import { TurnLimiter, waitForProcessGroups } from '@bubx/bot-adapters/process';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { version as pkgVersion } from '../package.json';
-import { getConfigPath, loadCliConfig } from './config';
+import { getConfigPath, loadCliConfig, shouldSkipSelfConfigReload } from './config';
 import { startRuntime } from './runtime';
 import { configuredAgents, type RuntimeMode } from './direct-config';
 import { type BotmuxBridgeOptions } from '@bubx/bot-adapters/runtimes/botmux';
@@ -20,21 +20,36 @@ import {
   isMissingCliSession,
   loadOrCreatePostSecret,
   signPostToken,
+  validateDirectRuntime,
   verifyPostToken,
 } from '@bubx/bot-adapters/runtimes/cli';
+import { normalizeProgressSnapshot, type AgentProgressSnapshot } from '@bubx/bot-adapters/progress';
 import type { MessageAttachment } from '@buzz-botmux/chat-client';
 
-export type Status = { version?: string; supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; supportsDrain?: boolean; supportsDelegate?: boolean; draining?: boolean; restartScheduled?: boolean; activeTurns?: number; legacyOwnerPid?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
+export type Status = { version?: string; supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; supportsDrain?: boolean; draining?: boolean; restartScheduled?: boolean; activeTurns?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
 
 export function currentCliVersion(): string {
   return process.env.BUBAI_TEST_CLI_VERSION || pkgVersion;
 }
 
-export type DaemonScope = 'main' | 'companion';
+const LOCAL_CLI_AUTH_SENTINEL = '\0bubai-local-cli';
 
-function socketPath(namespace: DaemonScope = 'main') {
+export function signLocalCliDelegateToken(stateDir = path.dirname(getConfigPath())): string {
+  const secret = loadOrCreatePostSecret(stateDir);
+  return signPostToken(
+    secret,
+    {
+      botId: LOCAL_CLI_AUTH_SENTINEL,
+      channelId: LOCAL_CLI_AUTH_SENTINEL,
+      turnId: LOCAL_CLI_AUTH_SENTINEL,
+    },
+    60_000,
+  );
+}
+
+function socketPath() {
   const scope = createHash('sha256').update(path.resolve(getConfigPath())).digest('hex').slice(0, 24);
-  if (process.platform === 'win32') return '\\\\.\\pipe\\bub-' + scope + (namespace === 'companion' ? '-companion' : '');
+  if (process.platform === 'win32') return '\\\\.\\pipe\\bub-' + scope;
   // Unix socket paths have a small platform limit, even for deeply nested configs.
   const dir = path.join('/tmp', `bub-${os.userInfo().uid}-${scope}`);
   fs.mkdirSync(dir, { mode: 0o700, recursive: true });
@@ -42,7 +57,7 @@ function socketPath(namespace: DaemonScope = 'main') {
   if (!st.isDirectory() || st.uid !== os.userInfo().uid || (st.mode & 0o077)) {
     throw new Error(`Unsafe bridge runtime directory: ${dir}`);
   }
-  return path.join(dir, namespace === 'companion' ? 'companion.sock' : 'bridge.sock');
+  return path.join(dir, 'bridge.sock');
 }
 
 function isCompiledBinary() {
@@ -99,6 +114,12 @@ export interface DaemonDelegateRequest {
   session?: string;
   timeoutMs?: number;
   depth?: number;
+  reasoningEffort?: string;
+  model?: string;
+  outputDir?: string;
+  silent?: boolean;
+  channelId?: string;
+  threadId?: string;
 }
 
 export interface DaemonDelegateAgentInfo {
@@ -119,13 +140,45 @@ export interface DaemonDelegateResponse {
   agent?: { externalId: string; agentId?: string; name: string; cliId: string };
   sessionKey?: string;
   sessionId?: string;
+  messageId?: string;
   content?: string;
+  artifacts?: string[];
   durationMs?: number;
 }
 
-const DELEGATE_DEFAULT_TIMEOUT_MS = 300_000;
-const DELEGATE_MAX_TIMEOUT_MS = 600_000;
+const DELEGATE_DEFAULT_TIMEOUT_MS = 360_000;
+const DELEGATE_MAX_TIMEOUT_MS = 900_000;
 const DELEGATE_MAX_DEPTH = 3;
+const CHILD_PLACEHOLDER_THROTTLE_MS = 1_200;
+
+function formatDelegatedPlaceholderMarkdown(
+  prompt: string,
+  startedAt: number,
+  snapshot?: AgentProgressSnapshot,
+): string {
+  const firstLine = (prompt.split(/\r?\n/).find((l) => l.trim().length > 0) ?? '').replace(/\s+/g, ' ').trim();
+  const briefPreview = firstLine.length > 88 ? `${firstLine.slice(0, 88)}…` : firstLine;
+  const elapsedSec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  const steps = snapshot?.steps ?? [];
+  const stepCount = Math.max(snapshot?.toolCount ?? 0, steps.length);
+  const headerMeta = stepCount > 0 ? ` *(${elapsedSec}s · ${stepCount} 步)*` : elapsedSec > 0 ? ` *(${elapsedSec}s)*` : '';
+  const active = snapshot?.activeLabel?.trim();
+  const lines: string[] = [
+    `⏳ **${active || '正在执行委托任务…'}**${headerMeta}`,
+  ];
+  if (briefPreview) {
+    lines.push(`> ${briefPreview}`);
+  }
+  const recentSteps = steps.slice(-6);
+  if (recentSteps.length > 0) {
+    lines.push('');
+    for (const step of recentSteps) {
+      const icon = step.status === 'done' ? '✅' : step.status === 'failed' ? '❌' : '🔄';
+      lines.push(`- ${icon} ${step.label}`);
+    }
+  }
+  return lines.join('\n');
+}
 
 const POST_RATE_LIMIT_MAX = 20;
 const POST_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
@@ -180,15 +233,47 @@ function sendRawDaemonCommand<T>(command: string, sock: string, timeoutMs: numbe
   });
 }
 
-function sendDaemonCommand(command: string, scope: DaemonScope, timeoutMs: number): Promise<Status | null> {
-  return sendRawDaemonCommand<Status>(command, socketPath(scope), timeoutMs);
+async function readSafeRegularFile(filePath: string, maxBytes: number, label = filePath): Promise<Buffer<ArrayBuffer>> {
+  const resolved = path.resolve(filePath);
+  const lstat = await fs.promises.lstat(resolved);
+  if (lstat.isSymbolicLink() || !lstat.isFile() || lstat.nlink > 1) {
+    throw new Error(`Attachment must be a regular non-symlink file without hardlinks: ${label}`);
+  }
+  if (lstat.size > maxBytes) {
+    throw new Error('Attachments exceed 64 MiB limit');
+  }
+  const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+  const fd = await fs.promises.open(resolved, openFlags);
+  try {
+    const fstat = await fd.stat();
+    if (!fstat.isFile() || fstat.nlink > 1 || fstat.ino !== lstat.ino || fstat.dev !== lstat.dev) {
+      throw new Error(`Attachment must be a regular non-symlink file without hardlinks: ${label}`);
+    }
+    if (fstat.size > maxBytes) {
+      throw new Error('Attachments exceed 64 MiB limit');
+    }
+    const bytes = Buffer.alloc(fstat.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await fd.read(bytes, offset, bytes.length - offset, offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    return offset === bytes.length ? bytes : bytes.subarray(0, offset);
+  } finally {
+    await fd.close();
+  }
+}
+
+function sendDaemonCommand(command: string, timeoutMs: number): Promise<Status | null> {
+  return sendRawDaemonCommand<Status>(command, socketPath(), timeoutMs);
 }
 
 export async function postViaDaemon(
   payload: DaemonPostRequest,
   customSocketPath?: string,
 ): Promise<DaemonPostResponse> {
-  const sock = customSocketPath || socketPath('main');
+  const sock = customSocketPath || socketPath();
   const response = await sendRawDaemonCommand<DaemonPostResponse>('post ' + JSON.stringify(payload), sock, 35_000);
   if (!response?.ok) throw new Error('Local bridge is not running or did not accept the post request.');
   return response;
@@ -198,7 +283,7 @@ export async function scheduleViaDaemon(
   payload: DaemonScheduleRequest,
   customSocketPath?: string,
 ): Promise<Record<string, unknown>> {
-  const sock = customSocketPath || socketPath('main');
+  const sock = customSocketPath || socketPath();
   const response = await sendRawDaemonCommand<Record<string, unknown>>('schedule ' + JSON.stringify(payload), sock, 15_000);
   if (!response?.ok) throw new Error('Local bridge is not running or did not accept the schedule request.');
   return response;
@@ -208,7 +293,11 @@ export async function delegateViaDaemon(
   payload: DaemonDelegateRequest,
   customSocketPath?: string,
 ): Promise<DaemonDelegateResponse> {
-  const sock = customSocketPath || socketPath('main');
+  const sock = customSocketPath || socketPath();
+  const authenticatedPayload: DaemonDelegateRequest =
+    payload.token !== undefined
+      ? payload
+      : { ...payload, token: signLocalCliDelegateToken() };
   const timeoutMs =
     typeof payload.timeoutMs === 'number' && Number.isFinite(payload.timeoutMs)
       ? Math.min(Math.max(payload.timeoutMs, 5_000), DELEGATE_MAX_TIMEOUT_MS)
@@ -216,7 +305,7 @@ export async function delegateViaDaemon(
         ? 10_000
         : DELEGATE_DEFAULT_TIMEOUT_MS;
   const response = await sendRawDaemonCommand<DaemonDelegateResponse>(
-    'delegate ' + JSON.stringify(payload),
+    'delegate ' + JSON.stringify(authenticatedPayload),
     sock,
     timeoutMs + 15_000,
   );
@@ -224,49 +313,73 @@ export async function delegateViaDaemon(
   return response;
 }
 
-export function daemonRequest(stop = false, scope: DaemonScope = 'main') {
-  return sendDaemonCommand(stop ? 'stop' : 'status', scope, 3000);
+export function daemonRequest(stop = false) {
+  return sendDaemonCommand(stop ? 'stop' : 'status', 3000);
 }
 
-export function drainDaemon(timeoutMs?: number, scope: DaemonScope = 'main') {
+export function drainDaemon(timeoutMs?: number) {
   const payload = timeoutMs !== undefined ? JSON.stringify({ timeoutMs }) : '{}';
-  return sendDaemonCommand('drain ' + payload, scope, 5000);
+  return sendDaemonCommand('drain ' + payload, 5000);
 }
 
 export function restartDaemon(
   payload: { execPath?: string; entry: string; args: string[]; timeoutMs?: number },
-  scope: DaemonScope = 'main',
 ) {
-  return sendDaemonCommand('restart ' + JSON.stringify(payload), scope, 5000);
+  return sendDaemonCommand('restart ' + JSON.stringify(payload), 5000);
 }
 
-export async function activateOnDaemon(ids: string[], scope: DaemonScope = 'main') {
-  const response = await sendDaemonCommand('activate ' + JSON.stringify(ids), scope, activationTimeoutMs + 5000);
+export async function activateOnDaemon(ids: string[]) {
+  const response = await sendDaemonCommand('activate ' + JSON.stringify(ids), activationTimeoutMs + 5000);
   if (!response?.supportsActivation) throw new Error('The bridge changed during activation. Retry the add command.');
 }
 
-async function clearStaleSocket(scope: DaemonScope) {
+async function clearStaleSocket() {
   if (process.platform === 'win32') return;
-  const socket = socketPath(scope);
+  const socket = socketPath();
   const stale = fs.lstatSync(socket, { throwIfNoEntry: false });
-  if (stale?.isSocket() && !await daemonRequest(false, scope)) {
+  if (stale?.isSocket() && !await daemonRequest(false)) {
     const current = fs.lstatSync(socket, { throwIfNoEntry: false });
     if (current?.ino === stale.ino) fs.rmSync(socket, { force: true });
   }
 }
 
 export async function runDaemon(
-  options: BotmuxBridgeOptions & { includeDesktopBotmux?: boolean }, mode: RuntimeMode, concurrency?: number, selectedAgents?: string[],
-  scope: DaemonScope = 'main', legacyOwnerPid?: number,
+  options: BotmuxBridgeOptions & { includeDesktopBotmux?: boolean; includePi?: boolean },
+  mode: RuntimeMode,
+  concurrency?: number,
+  selectedAgents?: string[],
 ) {
   const online = new Set<string>();
   const postSecret = loadOrCreatePostSecret(options.stateDir);
   const postRateLimits = new Map<string, { count: number; windowStart: number }>();
   const delegatePool = new DirectSessionPool();
-  const delegateSessions = new Map<string, string>();
+  const envSessionIdleMs = Number(process.env.BUBAI_DIRECT_SESSION_IDLE_MS);
+  const delegateSessionTtlMs =
+    Number.isFinite(envSessionIdleMs) && envSessionIdleMs > 0 ? envSessionIdleMs : 15 * 60_000;
+  const delegateSessions = new Map<string, { sessionId: string; updatedAt: number }>();
+  const delegateLimiters = new Map<string, { concurrency: number; limiter: TurnLimiter }>();
   let bridge: Awaited<ReturnType<typeof startRuntime>> | undefined;
   let draining = false;
   let restartScheduled = false;
+
+  function pruneExpiredDelegateSessions(now = Date.now()) {
+    for (const [key, entry] of delegateSessions) {
+      if (now - entry.updatedAt > delegateSessionTtlMs) {
+        delegateSessions.delete(key);
+        delegatePool.evict(key);
+      }
+    }
+  }
+
+  function delegateLimiterFor(agent: { externalId: string; concurrency?: number }): TurnLimiter {
+    const limit = agent.concurrency ?? concurrency ?? 10;
+    const cached = delegateLimiters.get(agent.externalId);
+    if (cached && cached.concurrency === limit) return cached.limiter;
+    const limiter = new TurnLimiter(limit);
+    delegateLimiters.set(agent.externalId, { concurrency: limit, limiter });
+    return limiter;
+  }
+
   function status(): Status {
     return {
       version: currentCliVersion(),
@@ -274,11 +387,9 @@ export async function runDaemon(
       supportsDirectPresets: true,
       supportsToolHydration: true,
       supportsDrain: true,
-      supportsDelegate: true,
       ...(draining ? { draining: true } : {}),
       ...(restartScheduled ? { restartScheduled: true } : {}),
       activeTurns: bridge?.activeTurnCount() ?? 0,
-      ...(legacyOwnerPid ? { legacyOwnerPid } : {}),
       state: bridge && bridge.agentIds.every(id => online.has(id)) ? 'online' : 'connecting',
       mode: bridge?.mode ?? mode,
       pid: process.pid,
@@ -311,6 +422,11 @@ export async function runDaemon(
     }
     const claims = verifyPostToken(postSecret, raw.token);
     const now = Date.now();
+    for (const [turnKey, entry] of postRateLimits) {
+      if (now - entry.windowStart >= POST_RATE_LIMIT_WINDOW_MS) {
+        postRateLimits.delete(turnKey);
+      }
+    }
     const bucket = postRateLimits.get(claims.turnId);
     if (bucket && now - bucket.windowStart < POST_RATE_LIMIT_WINDOW_MS) {
       if (bucket.count >= POST_RATE_LIMIT_MAX) {
@@ -329,21 +445,21 @@ export async function runDaemon(
 
     const sdk = bridge?.sdkFor(claims.botId);
     if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+    const uploadBotId = claims.uploadBotId || claims.botId;
+    const uploadSdk = bridge?.sdkFor(uploadBotId) ?? sdk;
 
     const attachments: MessageAttachment[] = [];
     let totalBytes = 0;
     for (const filePath of filePaths) {
       const resolved = path.resolve(filePath);
-      const stat = await fs.promises.stat(resolved);
-      if (!stat.isFile()) throw new Error(`Attachment is not a regular file: ${filePath}`);
-      totalBytes += stat.size;
+      const bytes = await readSafeRegularFile(resolved, POST_MAX_TOTAL_BYTES - totalBytes, filePath);
+      totalBytes += bytes.length;
       if (totalBytes > POST_MAX_TOTAL_BYTES) throw new Error('Attachments exceed 64 MiB limit');
-      const bytes = await fs.promises.readFile(resolved);
       const ext = path.extname(resolved).toLowerCase();
       const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
       const form = new FormData();
       form.set('file', new File([bytes], path.basename(resolved), { type: mimeType }));
-      attachments.push(await sdk.uploadFile(form, { turnId: claims.turnId, signal: AbortSignal.timeout(30_000) }));
+      attachments.push(await uploadSdk.uploadFile(form, { turnId: claims.turnId, signal: AbortSignal.timeout(30_000) }));
     }
 
     const threadId = raw.topLevel ? null : (claims.threadId ?? null);
@@ -438,7 +554,16 @@ export async function runDaemon(
   async function handleDelegate(command: string, clientSignal: AbortSignal): Promise<DaemonDelegateResponse> {
     const raw = JSON.parse(command.slice('delegate '.length)) as Partial<DaemonDelegateRequest>;
     if (!raw || typeof raw !== 'object') throw new Error('Invalid delegate payload');
-    const claims = raw.token ? verifyPostToken(postSecret, raw.token) : undefined;
+    if (typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing delegate authentication token');
+    }
+    const verified = verifyPostToken(postSecret, raw.token);
+    const isLocalCliAuth =
+      verified.botId === LOCAL_CLI_AUTH_SENTINEL &&
+      verified.channelId === LOCAL_CLI_AUTH_SENTINEL &&
+      verified.turnId === LOCAL_CLI_AUTH_SENTINEL;
+    const claims = isLocalCliAuth ? undefined : verified;
+    pruneExpiredDelegateSessions();
     const depth = typeof raw.depth === 'number' && Number.isFinite(raw.depth) ? Math.max(0, Math.floor(raw.depth)) : 0;
     const agents = configuredAgents();
 
@@ -491,6 +616,27 @@ export async function runDaemon(
       throw new Error(`Cannot delegate to yourself ("${target.name}")`);
     }
 
+    const reasoningEffortOverride =
+      typeof raw.reasoningEffort === 'string' && raw.reasoningEffort.trim()
+        ? raw.reasoningEffort.trim()
+        : undefined;
+    const modelOverride =
+      typeof raw.model === 'string' && raw.model.trim()
+        ? raw.model.trim()
+        : undefined;
+    const effectiveRuntime =
+      reasoningEffortOverride || modelOverride
+        ? {
+            ...target.runtime,
+            ...(modelOverride ? { model: modelOverride } : {}),
+            ...(reasoningEffortOverride ? { reasoningEffort: reasoningEffortOverride } : {}),
+          }
+        : target.runtime;
+    if (effectiveRuntime) {
+      validateDirectRuntime(target.cliId, effectiveRuntime);
+    }
+    const effectiveTarget = effectiveRuntime !== target.runtime ? { ...target, runtime: effectiveRuntime } : target;
+
     const timeoutMs =
       typeof raw.timeoutMs === 'number' && Number.isFinite(raw.timeoutMs)
         ? Math.min(Math.max(Math.floor(raw.timeoutMs), 5_000), DELEGATE_MAX_TIMEOUT_MS)
@@ -499,7 +645,6 @@ export async function runDaemon(
     const persistSession = Boolean(explicitSession || claims?.turnId);
     const sessionKey = explicitSession || (claims?.turnId ? `turn:${claims.turnId}` : `oneshot:${randomUUID()}`);
     const sessionPoolKey = JSON.stringify(['delegate', target.externalId, sessionKey]);
-    const existingSessionId = persistSession ? delegateSessions.get(sessionPoolKey) : undefined;
 
     const compiled = isCompiledBinary();
     const bundled = !import.meta.url.endsWith('.ts');
@@ -507,20 +652,32 @@ export async function runDaemon(
     const workerCommand = compiled ? ['_direct-worker'] : entry ? [entry, '_direct-worker'] : undefined;
     const turnWorkerCommand = compiled ? ['_direct-turn'] : entry ? [entry, '_direct-turn'] : undefined;
 
+    const parentOutputDir =
+      typeof raw.outputDir === 'string' && raw.outputDir.trim()
+        ? path.resolve(raw.outputDir.trim())
+        : undefined;
+    const childOutputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-del-out-'));
+    const childFiles = { inputs: [] as string[], output: childOutputDir };
+
+    const rootUploadBotId = claims?.uploadBotId || claims?.botId;
+    const mirrorChannelId = raw.channelId?.trim() || claims?.channelId;
+    const mirrorThreadId = raw.threadId?.trim() || claims?.threadId || claims?.turnId;
+
     const turnEnv: Record<string, string> = {
       BUBAI_DELEGATE_DEPTH: String(depth + 1),
       ...(claims
         ? {
-            BUBAI_CHANNEL_ID: claims.channelId,
-            ...(claims.threadId ? { BUBAI_THREAD_ID: claims.threadId } : {}),
+            BUBAI_CHANNEL_ID: mirrorChannelId || claims.channelId,
+            ...(mirrorThreadId ? { BUBAI_THREAD_ID: mirrorThreadId } : {}),
             BUBAI_IPC_SOCKET: socket,
             ...(targetAgentId
               ? {
                   BUBAI_BOT_ID: targetAgentId,
                   BUBAI_POST_TOKEN: signPostToken(postSecret, {
                     botId: targetAgentId,
-                    channelId: claims.channelId,
-                    ...(claims.threadId ? { threadId: claims.threadId } : {}),
+                    ...(rootUploadBotId ? { uploadBotId: rootUploadBotId } : {}),
+                    channelId: mirrorChannelId || claims.channelId,
+                    ...(mirrorThreadId ? { threadId: mirrorThreadId } : {}),
                     turnId: claims.turnId,
                   }),
                 }
@@ -537,24 +694,274 @@ export async function runDaemon(
     timer.unref?.();
 
     const startedAt = Date.now();
-    try {
-      const invoke = (sessionId?: string) =>
-        executeCli(target, prompt, sessionId, controller.signal, () => {}, undefined, {
-          workerCommand,
-          turnWorkerCommand,
-          turnEnv,
-          sessionPool: delegatePool,
-          sessionPoolKey,
-        });
-      const reply = await invoke(existingSessionId).catch(err => {
-        if (!existingSessionId || (!isMissingCliSession(target, err) && !isBusyCliSession(target, err))) throw err;
-        delegatePool.evict(sessionPoolKey);
-        delegateSessions.delete(sessionPoolKey);
-        return invoke();
-      });
-      if (reply.sessionId && persistSession) {
-        delegateSessions.set(sessionPoolKey, reply.sessionId);
+    const subId = randomUUID().slice(0, 8);
+    let lastChildSnapshot: AgentProgressSnapshot | undefined;
+
+    const targetSdk = !raw.silent && mirrorChannelId && targetAgentId ? bridge?.sdkFor(targetAgentId) : undefined;
+    const uploadSdk = (rootUploadBotId ? bridge?.sdkFor(rootUploadBotId) : undefined) ?? targetSdk;
+    let placeholderMessageId: string | undefined;
+    let placeholderSettled = false;
+    let hasPushedFirstStep = false;
+    let lastPlaceholderPatchAt = 0;
+    let pendingPlaceholderTimer: ReturnType<typeof setTimeout> | undefined;
+    let placeholderChain: Promise<void> = Promise.resolve();
+
+    const queuePlaceholderProgress = (snap: AgentProgressSnapshot | undefined, force = false) => {
+      if (!targetSdk || !placeholderMessageId || placeholderSettled) return;
+      const isFirstStep = !hasPushedFirstStep && (snap?.steps?.length ?? 0) > 0;
+      const runPatch = () => {
+        if (!targetSdk || !placeholderMessageId || placeholderSettled) return;
+        const msgId = placeholderMessageId;
+        const effectiveSnap = snap ?? lastChildSnapshot;
+        if ((effectiveSnap?.steps?.length ?? 0) > 0) hasPushedFirstStep = true;
+        lastPlaceholderPatchAt = Date.now();
+        const content = formatDelegatedPlaceholderMarkdown(prompt, startedAt, effectiveSnap);
+        placeholderChain = placeholderChain
+          .then(async () => {
+            if (placeholderSettled) return;
+            await targetSdk.updateBotMessage(msgId, {
+              content,
+              status: 'running',
+              ...(effectiveSnap ? { progress: effectiveSnap } : {}),
+            });
+          })
+          .catch(() => {});
+      };
+      if (force || isFirstStep || Date.now() - lastPlaceholderPatchAt >= CHILD_PLACEHOLDER_THROTTLE_MS) {
+        if (pendingPlaceholderTimer) {
+          clearTimeout(pendingPlaceholderTimer);
+          pendingPlaceholderTimer = undefined;
+        }
+        runPatch();
+      } else if (!pendingPlaceholderTimer) {
+        const waitMs = Math.max(50, CHILD_PLACEHOLDER_THROTTLE_MS - (Date.now() - lastPlaceholderPatchAt));
+        pendingPlaceholderTimer = setTimeout(() => {
+          pendingPlaceholderTimer = undefined;
+          runPatch();
+        }, waitMs);
+        pendingPlaceholderTimer.unref?.();
       }
+    };
+
+    const bubbleProgress = async (
+      snapshot: AgentProgressSnapshot | undefined,
+      outcome?: 'done' | 'failed',
+    ) => {
+      if (snapshot) lastChildSnapshot = snapshot;
+      if (!outcome && snapshot) {
+        queuePlaceholderProgress(snapshot);
+      }
+      if (!claims?.turnId) return;
+      const reported = await bridge?.reportSubProgress(
+        claims.turnId,
+        subId,
+        target.name,
+        snapshot ?? lastChildSnapshot,
+        outcome,
+      );
+      if (!reported) {
+        const parentSdk = bridge?.sdkFor(claims.botId);
+        if (!parentSdk) return;
+        const prefix = `[${target.name}] `;
+        const src = snapshot ?? lastChildSnapshot;
+        const steps = (src?.steps ?? []).map((step) => ({
+          ...step,
+          id: `sub:${subId}:${step.id}`,
+          label: step.label.startsWith(prefix) ? step.label : `${prefix}${step.label}`,
+          status: outcome && step.status === 'running' ? outcome : step.status,
+        }));
+        const fallback = normalizeProgressSnapshot({
+          activeLabel: src?.activeLabel
+            ? (src.activeLabel.startsWith(prefix) ? src.activeLabel : `${prefix}${src.activeLabel}`)
+            : outcome
+              ? undefined
+              : `${prefix}执行中…`,
+          toolCount: Math.max(src?.toolCount ?? 0, steps.length),
+          steps: steps.length
+            ? steps
+            : [{ id: `sub:${subId}:init`, kind: 'task', label: `${prefix}${outcome === 'done' ? '已完成' : outcome === 'failed' ? '执行失败' : '执行中…'}`, status: outcome ?? 'running' }],
+          updatedAt: Date.now(),
+        });
+        if (fallback) {
+          await parentSdk.sendBotProgress(claims.turnId, fallback, AbortSignal.timeout(3_000)).catch(() => {});
+        }
+      }
+    };
+
+    let keepChildOutputDir = false;
+    let settledMessageId: string | undefined;
+    try {
+      if (targetSdk && mirrorChannelId && targetAgentId) {
+        try {
+          const created = await targetSdk.sendBotMessage(
+            {
+              botId: targetAgentId,
+              channelId: mirrorChannelId,
+              threadId: mirrorThreadId ?? null,
+              content: formatDelegatedPlaceholderMarkdown(prompt, startedAt),
+              standalone: true,
+            },
+            AbortSignal.timeout(8_000),
+          );
+          placeholderMessageId = created?.message?.id || undefined;
+          settledMessageId = placeholderMessageId;
+          lastPlaceholderPatchAt = Date.now();
+        } catch {
+          placeholderMessageId = undefined;
+        }
+      }
+
+      void bubbleProgress(undefined);
+      const limiter = delegateLimiterFor(effectiveTarget);
+      const reply = await limiter.run(sessionPoolKey, controller.signal, async () => {
+        const existingEntry = persistSession ? delegateSessions.get(sessionPoolKey) : undefined;
+        if (existingEntry) existingEntry.updatedAt = Date.now();
+        const existingSessionId = existingEntry?.sessionId;
+        const invoke = (sessionId?: string) =>
+          executeCli(
+            effectiveTarget,
+            prompt,
+            sessionId,
+            controller.signal,
+            (snapshot) => bubbleProgress(snapshot),
+            childFiles,
+            {
+              workerCommand,
+              turnWorkerCommand,
+              turnEnv,
+              sessionPool: delegatePool,
+              sessionPoolKey,
+            },
+          );
+        const out = await invoke(existingSessionId).catch(err => {
+          if (!existingSessionId || (!isMissingCliSession(effectiveTarget, err) && !isBusyCliSession(effectiveTarget, err))) throw err;
+          delegatePool.evict(sessionPoolKey);
+          delegateSessions.delete(sessionPoolKey);
+          return invoke();
+        });
+        if (out.sessionId && persistSession) {
+          delegateSessions.set(sessionPoolKey, { sessionId: out.sessionId, updatedAt: Date.now() });
+        }
+        return out;
+      });
+      placeholderSettled = true;
+      if (pendingPlaceholderTimer) {
+        clearTimeout(pendingPlaceholderTimer);
+        pendingPlaceholderTimer = undefined;
+      }
+      await bubbleProgress(lastChildSnapshot, 'done');
+
+      const artifacts: string[] = [];
+      const entries = await fs.promises.readdir(childOutputDir, { withFileTypes: true }).catch(() => []);
+      const safeChildFiles: Array<{ name: string; bytes: Buffer<ArrayBuffer> }> = [];
+      let totalChildBytes = 0;
+      for (const entry of entries) {
+        if (safeChildFiles.length >= POST_MAX_FILES) break;
+        if (entry.isSymbolicLink() || !entry.isFile()) continue;
+        const srcPath = path.join(childOutputDir, entry.name);
+        try {
+          const bytes = await readSafeRegularFile(srcPath, POST_MAX_TOTAL_BYTES - totalChildBytes, entry.name);
+          totalChildBytes += bytes.length;
+          safeChildFiles.push({ name: entry.name, bytes });
+        } catch {
+          /* Skip unsafe symlink/hardlink or oversized files in child output dir */
+        }
+      }
+      if (safeChildFiles.length > 0) {
+        let canCopyToParent = false;
+        if (parentOutputDir) {
+          try {
+            const st = await fs.promises.stat(parentOutputDir);
+            canCopyToParent = st.isDirectory();
+          } catch {
+            canCopyToParent = false;
+          }
+        }
+        if (canCopyToParent && parentOutputDir) {
+          for (const item of safeChildFiles) {
+            const ext = path.extname(item.name);
+            const base = path.basename(item.name, ext);
+            let destPath = path.join(parentOutputDir, item.name);
+            let suffix = 2;
+            for (;;) {
+              try {
+                await fs.promises.writeFile(destPath, item.bytes, { flag: 'wx', mode: 0o600 });
+                break;
+              } catch (copyErr) {
+                if ((copyErr as NodeJS.ErrnoException).code !== 'EEXIST') throw copyErr;
+                destPath = path.join(parentOutputDir, `${base}-${suffix}${ext}`);
+                suffix += 1;
+              }
+            }
+            artifacts.push(destPath);
+          }
+        } else {
+          keepChildOutputDir = true;
+          for (const item of safeChildFiles) {
+            artifacts.push(path.join(childOutputDir, item.name));
+          }
+        }
+      }
+
+      // Settle the live Thread placeholder card in-place (or post standalone fallback)
+      // under the delegated bot's own identity unless --silent was passed.
+      if (!raw.silent && mirrorChannelId && targetAgentId && targetSdk && uploadSdk) {
+        try {
+          const uploadedAttachments: MessageAttachment[] = [];
+          for (const item of safeChildFiles) {
+            try {
+              const ext = path.extname(item.name).toLowerCase();
+              const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
+              const form = new FormData();
+              form.set('file', new File([item.bytes], item.name, { type: mimeType }));
+              uploadedAttachments.push(
+                await uploadSdk.uploadFile(form, {
+                  ...(claims?.turnId ? { turnId: claims.turnId } : {}),
+                  signal: AbortSignal.timeout(30_000),
+                }),
+              );
+            } catch {
+              /* Best-effort per-file upload; still settle the placeholder card text */
+            }
+          }
+          const finalContent = reply.content.trim() || (uploadedAttachments.length ? '' : '*(已完成，无文本输出)*');
+          await placeholderChain;
+          if (placeholderMessageId) {
+            const updated = await targetSdk
+              .updateBotMessage(placeholderMessageId, {
+                content: finalContent,
+                status: 'completed',
+                ...(lastChildSnapshot ? { progress: lastChildSnapshot } : {}),
+                ...(uploadedAttachments.length ? { attachments: uploadedAttachments } : {}),
+              })
+              .catch(() => null);
+            if (!updated) {
+              const fallbackPosted = await targetSdk.sendBotMessage({
+                botId: targetAgentId,
+                channelId: mirrorChannelId,
+                threadId: mirrorThreadId ?? null,
+                content: finalContent,
+                standalone: true,
+                ...(uploadedAttachments.length ? { attachments: uploadedAttachments } : {}),
+              });
+              settledMessageId = fallbackPosted?.message?.id || settledMessageId;
+            }
+          } else {
+            const posted = await targetSdk.sendBotMessage({
+              botId: targetAgentId,
+              channelId: mirrorChannelId,
+              threadId: mirrorThreadId ?? null,
+              content: finalContent,
+              standalone: true,
+              ...(uploadedAttachments.length ? { attachments: uploadedAttachments } : {}),
+            });
+            settledMessageId = posted?.message?.id;
+          }
+        } catch {
+          /* Best-effort chat stream mirror; never fail the delegation result */
+        }
+      }
+
       return {
         ok: true,
         agent: {
@@ -565,17 +972,54 @@ export async function runDaemon(
         },
         sessionKey,
         ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
+        ...(settledMessageId ? { messageId: settledMessageId } : {}),
         content: reply.content,
+        ...(artifacts.length ? { artifacts } : {}),
         durationMs: Date.now() - startedAt,
       };
+    } catch (err) {
+      placeholderSettled = true;
+      if (pendingPlaceholderTimer) {
+        clearTimeout(pendingPlaceholderTimer);
+        pendingPlaceholderTimer = undefined;
+      }
+      await bubbleProgress(lastChildSnapshot, 'failed').catch(() => {});
+      if (targetSdk && placeholderMessageId) {
+        const errText = (err instanceof Error ? err.message : String(err)).trim() || 'Unknown error';
+        const quoted = errText.replace(/\r?\n/g, '\n> ');
+        await placeholderChain;
+        await targetSdk
+          .updateBotMessage(placeholderMessageId, {
+            status: 'failed',
+            summary: errText.slice(0, 240),
+            content: `❌ **委托任务执行失败**\n\n> ${quoted}`,
+            ...(lastChildSnapshot ? { progress: lastChildSnapshot } : {}),
+          })
+          .catch(() => {});
+      }
+      throw err;
     } finally {
+      if (pendingPlaceholderTimer) {
+        clearTimeout(pendingPlaceholderTimer);
+        pendingPlaceholderTimer = undefined;
+      }
       clearTimeout(timer);
       clientSignal.removeEventListener('abort', onClientAbort);
       if (!persistSession) delegatePool.evict(sessionPoolKey);
+      if (!keepChildOutputDir) {
+        fs.rmSync(childOutputDir, { recursive: true, force: true });
+      }
     }
   }
 
+  const activeIpcSockets = new Set<net.Socket>();
+  const busyIpcSockets = new Set<net.Socket>();
   const server = net.createServer(client => {
+    activeIpcSockets.add(client);
+    client.once('close', () => {
+      activeIpcSockets.delete(client);
+      busyIpcSockets.delete(client);
+    });
     client.on('error', () => client.destroy());
     client.setTimeout(3000, () => client.destroy());
     let input = '';
@@ -587,30 +1031,46 @@ export async function runDaemon(
       client.off('data', read);
       const command = input.slice(0, end).trim();
       if (command.startsWith('activate ')) {
+        busyIpcSockets.add(client);
         client.setTimeout(activationTimeoutMs + 5000);
-        void activate(command).then(
-          () => client.end(JSON.stringify(status())),
-          error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
-        );
+        void activate(command)
+          .then(
+            () => client.end(JSON.stringify(status())),
+            error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
         return;
       }
       if (command.startsWith('post ')) {
+        busyIpcSockets.add(client);
         client.setTimeout(35_000);
-        void handlePost(command).then(
-          result => client.end(JSON.stringify(result)),
-          error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
-        );
+        void handlePost(command)
+          .then(
+            result => client.end(JSON.stringify(result)),
+            error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
         return;
       }
       if (command.startsWith('schedule ')) {
+        busyIpcSockets.add(client);
         client.setTimeout(15_000);
-        void handleSchedule(command).then(
-          result => client.end(JSON.stringify(result)),
-          error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
-        );
+        void handleSchedule(command)
+          .then(
+            result => client.end(JSON.stringify(result)),
+            error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
         return;
       }
       if (command.startsWith('delegate ')) {
+        busyIpcSockets.add(client);
         let reqTimeoutMs = DELEGATE_DEFAULT_TIMEOUT_MS;
         try {
           const parsed = JSON.parse(command.slice('delegate '.length)) as Partial<DaemonDelegateRequest>;
@@ -625,16 +1085,20 @@ export async function runDaemon(
         client.once('close', () => {
           if (!responded) delegateAbort.abort(new Error('Delegate client disconnected'));
         });
-        void handleDelegate(command, delegateAbort.signal).then(
-          result => {
-            responded = true;
-            client.end(JSON.stringify(result));
-          },
-          error => {
-            responded = true;
-            client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
-          },
-        );
+        void handleDelegate(command, delegateAbort.signal)
+          .then(
+            result => {
+              responded = true;
+              client.end(JSON.stringify(result));
+            },
+            error => {
+              responded = true;
+              client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+            },
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
         return;
       }
       if (command.startsWith('drain')) {
@@ -647,8 +1111,9 @@ export async function runDaemon(
           } catch { /* ignore */ }
         }
         draining = true;
-        client.end(JSON.stringify(status()));
-        void gracefulShutdown({ timeoutMs });
+        client.end(JSON.stringify(status()), () => {
+          void gracefulShutdown({ timeoutMs });
+        });
         return;
       }
       if (command.startsWith('restart ')) {
@@ -665,8 +1130,9 @@ export async function runDaemon(
         const timeoutMs = typeof parsed.timeoutMs === 'number' && parsed.timeoutMs >= 0 ? parsed.timeoutMs : undefined;
         draining = true;
         restartScheduled = true;
-        client.end(JSON.stringify(status()));
-        void gracefulShutdown({ timeoutMs, respawn: { execPath, entry, args } });
+        client.end(JSON.stringify(status()), () => {
+          void gracefulShutdown({ timeoutMs, respawn: { execPath, entry, args } });
+        });
         return;
       }
       if (command === 'stop') {
@@ -679,13 +1145,14 @@ export async function runDaemon(
     }
     client.setEncoding('utf8').on('data', read);
   });
-  let ownerWatch: NodeJS.Timeout | undefined;
   let configWatcher: fs.FSWatcher | undefined;
   let configReloadTimer: NodeJS.Timeout | undefined;
   let keepaliveTimer: NodeJS.Timeout | undefined;
   let disconnectedSince: number | null = null;
   let lastWatchdogReconnectAt = 0;
   let closing = false;
+  let socketIno: number | undefined;
+  let socketHandedOver = false;
   const logDaemonEvent = (event: string, extra?: Record<string, unknown>) => {
     try {
       console.error(JSON.stringify({
@@ -723,41 +1190,109 @@ export async function runDaemon(
     process.off('SIGHUP', onSighup);
     process.off('exit', onExit);
   };
-  async function finalizeShutdown(respawn?: { execPath?: string; entry: string; args: string[] }) {
-    cleanupProcessHooks();
-    clearInterval(ownerWatch);
+  async function releaseSocketForHandover() {
+    if (socketHandedOver) return;
+    socketHandedOver = true;
+    clearInterval(keepaliveTimer);
     clearTimeout(configReloadTimer);
     configWatcher?.close();
-    delegatePool.closeAll();
-    await new Promise<void>((resolve) => {
+    server.unref();
+    for (const ipcClient of [...activeIpcSockets]) {
+      if (!busyIpcSockets.has(ipcClient)) {
+        ipcClient.destroy();
+      }
+    }
+    const closePromise = new Promise<void>((resolve) => {
       try {
         server.close(() => resolve());
       } catch {
         resolve();
       }
     });
-    await clearStaleSocket(scope).catch(() => {});
-    await waitForProcessGroups();
-    if (respawn) {
-      const dir = path.dirname(getConfigPath());
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const log = path.join(dir, scope === 'companion' ? 'bridge-companion.log' : 'bridge.log');
-      const fd = fs.openSync(log, 'a', 0o600);
+    await Promise.race([closePromise, delay(250)]);
+    if (process.platform !== 'win32') {
       try {
-        const nextChild = spawn(respawn.execPath || process.execPath, daemonSpawnArgs(respawn.entry, respawn.args), {
-          detached: true,
-          stdio: ['ignore', fd, fd],
-        });
-        nextChild.unref();
-      } finally {
-        fs.closeSync(fd);
+        const current = fs.lstatSync(socket, { throwIfNoEntry: false });
+        if (current?.isSocket() && (socketIno === undefined || current.ino === socketIno)) {
+          fs.rmSync(socket, { force: true });
+        }
+      } catch {
+        /* ignore unlink errors */
       }
     }
+  }
+  async function spawnReplacementAndWait(respawn: { execPath?: string; entry: string; args: string[] }) {
+    const dir = path.dirname(getConfigPath());
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const log = path.join(dir, 'bridge.log');
+    const fd = fs.openSync(log, 'a', 0o600);
+    let nextChild: ReturnType<typeof spawn>;
+    try {
+      nextChild = spawn(respawn.execPath || process.execPath, daemonSpawnArgs(respawn.entry, respawn.args), {
+        detached: true,
+        stdio: ['ignore', fd, fd],
+      });
+      nextChild.unref();
+    } finally {
+      fs.closeSync(fd);
+    }
+    logDaemonEvent('bridge.handover_start', {
+      nextPid: nextChild.pid,
+      activeTurns: bridge?.activeTurnCount() ?? 0,
+    });
+    const envWaitMs = Number(process.env.BUBAI_HANDOVER_WAIT_MS);
+    const handoverWaitMs = Number.isFinite(envWaitMs) && envWaitMs >= 0 ? envWaitMs : 15_000;
+    const startedAt = Date.now();
+    const deadline = startedAt + handoverWaitMs;
+    while (Date.now() < deadline) {
+      const nextStatus = await daemonRequest(false);
+      if (nextStatus && nextStatus.pid !== process.pid && nextStatus.state === 'online') {
+        logDaemonEvent('bridge.handover_ready', {
+          nextPid: nextStatus.pid,
+          elapsedMs: Date.now() - startedAt,
+        });
+        return;
+      }
+      if (nextChild.exitCode !== null || nextChild.signalCode) {
+        logDaemonEvent('bridge.handover_failed', {
+          nextPid: nextChild.pid,
+          exitCode: nextChild.exitCode,
+          signal: nextChild.signalCode,
+        });
+        return;
+      }
+      await delay(150);
+    }
+    logDaemonEvent('bridge.handover_timeout', {
+      nextPid: nextChild.pid,
+      waitMs: handoverWaitMs,
+    });
+  }
+  async function finalizeShutdown() {
+    cleanupProcessHooks();
+    clearTimeout(configReloadTimer);
+    configWatcher?.close();
+    delegatePool.closeAll();
+    if (!socketHandedOver) {
+      server.unref();
+      for (const ipcClient of [...activeIpcSockets]) ipcClient.destroy();
+      await new Promise<void>((resolve) => {
+        try {
+          server.close(() => resolve());
+        } catch {
+          resolve();
+        }
+      });
+      await clearStaleSocket().catch(() => {});
+    }
+    await waitForProcessGroups();
+    logDaemonEvent('bridge.stopped', { socketHandedOver });
     process.exit(0);
   }
   async function shutdown() {
     if (closing) return;
     closing = true;
+    logDaemonEvent('bridge.stopping', { activeTurns: bridge?.activeTurnCount() ?? 0 });
     await bridge?.stopAndReportInterrupted().catch(() => bridge?.stop());
     await finalizeShutdown();
   }
@@ -765,20 +1300,45 @@ export async function runDaemon(
     if (closing) return;
     closing = true;
     draining = true;
+    const drainTimeoutMs = opts.timeoutMs ?? 300_000;
+    logDaemonEvent('bridge.draining', {
+      activeTurns: bridge?.activeTurnCount() ?? 0,
+      timeoutMs: drainTimeoutMs,
+      respawn: Boolean(opts.respawn),
+    });
+    if (opts.respawn) {
+      // Hand over bridge.sock and /ws/bot connections to the new daemon before closing
+      // our own WebSockets so agents stay online while in-flight turns finish draining.
+      await releaseSocketForHandover();
+      await spawnReplacementAndWait(opts.respawn);
+    }
+    let drainResult: { drained: boolean; remaining: number } | undefined;
     try {
-      await bridge?.drain(opts.timeoutMs ?? 300_000);
+      drainResult = await bridge?.drain(drainTimeoutMs);
     } catch {
       /* proceed to stop remaining */
     }
+    logDaemonEvent('bridge.drain_complete', {
+      drained: drainResult?.drained ?? true,
+      remaining: drainResult?.remaining ?? bridge?.activeTurnCount() ?? 0,
+      respawned: Boolean(opts.respawn),
+    });
     await bridge?.stopAndReportInterrupted('本地 bub 排空超时已重启，本次回复已中断').catch(() => bridge?.stop());
-    await finalizeShutdown(opts.respawn);
+    await finalizeShutdown();
   }
-  const socket = socketPath(scope);
-  await clearStaleSocket(scope);
+  const socket = socketPath();
+  await clearStaleSocket();
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(socket, resolve);
   });
+  if (process.platform !== 'win32') {
+    try {
+      socketIno = fs.lstatSync(socket).ino;
+    } catch {
+      socketIno = undefined;
+    }
+  }
   server.on('error', (err) => {
     logDaemonEvent('bridge.ipc_error', {
       error: err instanceof Error ? err.message : String(err),
@@ -797,17 +1357,6 @@ export async function runDaemon(
     void shutdown();
   });
   try {
-    if (scope === 'companion') {
-      const isOwnerRunning = async () => (await daemonRequest())?.pid === legacyOwnerPid;
-      if (!legacyOwnerPid || !await isOwnerRunning()) throw new Error('The previous bridge is no longer running.');
-      // The replacement daemon takes over registrations on the next full start.
-      ownerWatch = setInterval(() => {
-        void isOwnerRunning().then(running => { if (!running) shutdown(); }).catch(() => {});
-      }, 2_000);
-      ownerWatch.unref();
-    } else {
-      await stopDaemonAndWait('companion');
-    }
     bridge = await startRuntime({
       ...options,
       postSocketPath: socket,
@@ -827,6 +1376,7 @@ export async function runDaemon(
     // if all agents remain offline for 60s (e.g. after a server restart / 502).
     const RECONNECT_WATCHDOG_MS = 60_000;
     keepaliveTimer = setInterval(() => {
+      pruneExpiredDelegateSessions();
       if (closing || draining || !bridge) return;
       const expectedAgents = bridge.directIds.length + bridge.piIds.length;
       if (expectedAgents === 0) return;
@@ -854,6 +1404,7 @@ export async function runDaemon(
         clearTimeout(configReloadTimer);
         configReloadTimer = setTimeout(() => {
           if (closing || !bridge) return;
+          if (shouldSkipSelfConfigReload(configPath)) return;
           try {
             const hosted = new Set(bridge.directExternalIds);
             const configured = (loadCliConfig().localAgents ?? [])
@@ -893,7 +1444,6 @@ export async function runDaemon(
     }
   } catch (err) {
     cleanupProcessHooks();
-    clearInterval(ownerWatch);
     clearTimeout(configReloadTimer);
     configWatcher?.close();
     server.close();
@@ -901,37 +1451,37 @@ export async function runDaemon(
   }
 }
 
-export async function stopDaemonAndWait(scope: DaemonScope) {
-  const stopped = await daemonRequest(true, scope);
+export async function stopDaemonAndWait() {
+  const stopped = await daemonRequest(true);
   if (!stopped) return null;
   const deadline = Date.now() + 10_000;
-  while ((await daemonRequest(false, scope))?.pid === stopped.pid) {
+  while ((await daemonRequest(false))?.pid === stopped.pid) {
     if (Date.now() >= deadline) throw new Error('The local bridge did not stop in time.');
     await delay(50);
   }
   return stopped;
 }
 
-export async function startDaemon(prepareArgs: () => Promise<string[]>, scope: DaemonScope = 'main', quiet = false) {
-  let status = await daemonRequest(false, scope);
+export async function startDaemon(prepareArgs: () => Promise<string[]>, quiet = false) {
+  let status = await daemonRequest(false);
   if (status) {
     const deadline = Date.now() + 10_000;
     while (status?.state === 'connecting' && Date.now() < deadline) {
       await delay(150);
-      status = await daemonRequest(false, scope);
+      status = await daemonRequest(false);
     }
     if (status?.state === 'online') {
       if (!quiet) console.log(`Bridge already running (${status.state}, PID ${status.pid}).`);
       return;
     }
     if (status) {
-      await stopDaemonAndWait(scope);
+      await stopDaemonAndWait();
     }
   }
   const args = await prepareArgs();
   const dir = path.dirname(getConfigPath());
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const log = path.join(dir, scope === 'companion' ? 'bridge-companion.log' : 'bridge.log');
+  const log = path.join(dir, 'bridge.log');
   const fd = fs.openSync(log, 'a', 0o600);
   const child = (() => {
     try {
@@ -946,7 +1496,7 @@ export async function startDaemon(prepareArgs: () => Promise<string[]>, scope: D
   try {
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
-      status = await daemonRequest(false, scope);
+      status = await daemonRequest(false);
       if (status?.state === 'online') {
         if (!quiet) console.log(`Bridge online: ${status.online} bot(s), PID ${status.pid}.`);
         return;

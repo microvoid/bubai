@@ -3,6 +3,8 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { WebSocket } from 'ws';
 import { RUNTIME_CONFIG_CAPABILITY } from '@bubx/bot-adapters/runtimes/cli/schema';
 import { BotGatewayAdapter } from './bot-gateway.adapter.js';
+import { AgentDispatchListener } from '../listeners/agent-dispatch.listener.js';
+import { TurnStateService } from '../services/turn-state.service.js';
 import type { BotWsGateway } from '../../../realtime/gateways/bot-ws.gateway.js';
 import type { WebhookAgentAdapter } from './webhook-agent.adapter.js';
 import type {
@@ -154,5 +156,203 @@ describe('BotGatewayAdapter runtime configuration protocol', () => {
     await adapter.handleClose(ws);
 
     await expect(pending).rejects.toThrow(/disconnected/i);
+  });
+
+  it('enforces boundAgentIds ownership and expiresAt on bot.ask.create', async () => {
+    vi.useFakeTimers();
+    try {
+      const adapter = new BotGatewayAdapter(
+        { registerHandler: vi.fn() } as unknown as BotWsGateway,
+        {} as unknown as WebhookAgentAdapter,
+        new EventEmitter2(),
+      );
+      const ws = createMockSocket('conn_ask_1');
+      ws.data.isServerKey = false;
+      ws.data.botUserId = 'bot_owned';
+      adapter.handleOpen(ws);
+
+      // Spoof attempt for another agent must be rejected
+      await adapter.handleMessage(
+        ws,
+        JSON.stringify({
+          type: 'bot.ask.create',
+          payload: { askId: 'ask_spoof', agentId: 'bot_victim', title: 'Spoofed' },
+        }),
+      );
+      expect(await adapter.getPendingAsks()).toHaveLength(0);
+
+      // Valid ask for bound agent with expiresAt
+      const expiresAt = Date.now() + 5_000;
+      await adapter.handleMessage(
+        ws,
+        JSON.stringify({
+          type: 'bot.ask.create',
+          payload: {
+            askId: 'ask_valid',
+            agentId: 'bot_owned',
+            title: 'Confirm deploy',
+            expiresAt,
+          },
+        }),
+      );
+      expect(await adapter.getPendingAsks()).toHaveLength(1);
+
+      vi.advanceTimersByTime(5_100);
+      expect(await adapter.getPendingAsks()).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('parses and forwards attachments on bot.turn.complete and recovers DB async turns on bot.turn.progress', async () => {
+    const gateway = new BotGatewayAdapter(
+      { registerHandler: vi.fn() } as unknown as BotWsGateway,
+      {} as unknown as WebhookAgentAdapter,
+      new EventEmitter2(),
+    );
+
+    const turnId = '11111111-1111-4111-8111-111111111111';
+    const broadcasted: Array<{ event: unknown; channel: unknown }> = [];
+    const executedSql: unknown[] = [];
+    const prisma = {
+      channel: {
+        findUnique: vi.fn(async () => ({ id: '22222222-2222-4222-8222-222222222222', kind: 'channel', visibility: 'public' })),
+      },
+      asyncAgentTurn: {
+        findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
+          where.id === turnId
+            ? {
+                id: turnId,
+                channelId: '22222222-2222-4222-8222-222222222222',
+                settledSilently: false,
+                context: {
+                  threadId: null,
+                  agentRequestId: null,
+                  botId: 'bot_ws_1',
+                  botName: 'WS Bot',
+                  startedAt: Date.now() - 1000,
+                  phase: 'thinking',
+                  initialAdapterMeta: null,
+                  nextHop: 0,
+                },
+              }
+            : null,
+        ),
+      },
+      message: { findFirst: vi.fn(async () => null) },
+      $executeRaw: vi.fn(async (sql: unknown) => {
+        executedSql.push(sql);
+        return 1;
+      }),
+    };
+    const broadcast = {
+      broadcastChannel: vi.fn(async (event: unknown, channel: unknown) => {
+        broadcasted.push({ event, channel });
+      }),
+    };
+    const turnState = new TurnStateService(
+      prisma as never,
+      broadcast as never,
+      {} as never,
+      {} as never,
+    );
+    const completeActiveWorkingTurn = vi.fn(async () => ({ settled: true, message: null }));
+    const listener = new AgentDispatchListener(
+      prisma as never,
+      {
+        requiresAgentMembership: () => false,
+        isBotChannelMember: async () => true,
+      } as never,
+      { registerRuntimeProvider: vi.fn() } as never,
+      { upsertAgents: vi.fn() } as never,
+      gateway,
+      { isEnabled: () => false, checkHealth: async () => ({}) } as never,
+      turnState,
+      { completeActiveWorkingTurn, settleBotTurn: vi.fn() } as never,
+      {} as never,
+    );
+    listener.onModuleInit();
+
+    const ws = createMockSocket('conn_parity_1');
+    ws.data.isServerKey = false;
+    ws.data.botUserId = 'bot_ws_1';
+    gateway.handleOpen(ws);
+
+    // 1. In-memory turnState is empty (simulating API restart), progress must recover from async_agent_turns
+    await gateway.handleMessage(
+      ws,
+      JSON.stringify({
+        type: 'bot.turn.progress',
+        payload: {
+          botId: 'bot_ws_1',
+          messageId: turnId,
+          progress: {
+            activeLabel: 'Running tests',
+            toolCount: 1,
+            steps: [{ id: 's1', kind: 'shell', label: 'vitest', status: 'running' }],
+          },
+        },
+      }),
+    );
+
+    expect(broadcasted).toHaveLength(1);
+    expect(broadcasted[0]?.event).toMatchObject({
+      type: 'agent.working',
+      payload: {
+        turnId,
+        botId: 'bot_ws_1',
+        phase: 'working',
+      },
+    });
+    expect(executedSql.length).toBeGreaterThanOrEqual(2);
+
+    // 2. Unsafe attachment URL on bot.turn.complete is rejected
+    await gateway.handleMessage(
+      ws,
+      JSON.stringify({
+        type: 'bot.turn.complete',
+        payload: {
+          botId: 'bot_ws_1',
+          messageId: turnId,
+          content: 'done',
+          attachments: [{ id: 'a1', name: 'x', mimeType: 'text/html', size: 1, url: 'javascript:alert(1)' }],
+        },
+      }),
+    );
+    expect(completeActiveWorkingTurn).not.toHaveBeenCalled();
+    expect(ws.sent.some((m) => m.type === 'bot.error')).toBe(true);
+
+    // 3. Valid attachments on bot.turn.complete are forwarded to TurnSettlementService
+    const validAttachment = {
+      id: 'att_1',
+      name: 'report.png',
+      mimeType: 'image/png',
+      size: 2048,
+      url: '/api/uploads/report.png',
+      width: 800,
+      height: 600,
+    };
+    await gateway.handleMessage(
+      ws,
+      JSON.stringify({
+        type: 'bot.turn.complete',
+        payload: {
+          botId: 'bot_ws_1',
+          messageId: turnId,
+          content: 'Screenshot attached',
+          status: 'completed',
+          attachments: [validAttachment],
+        },
+      }),
+    );
+    expect(completeActiveWorkingTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ turnId, botId: 'bot_ws_1' }),
+      expect.objectContaining({
+        content: 'Screenshot attached',
+        status: 'completed',
+        attachments: [validAttachment],
+      }),
+      expect.any(Object),
+    );
   });
 });

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
+  claudeProgressAdapter,
+  codexProgressAdapter,
   parseAntigravityProgress,
   parseClaudeProgress,
   parseCodexProgress,
@@ -170,5 +175,91 @@ describe('Botmux progress adapters', () => {
       { id: 'tu_1', kind: 'read', label: '读取 SKILL.md', status: 'done' },
       { id: 'tu_2', kind: 'shell', label: '查看该 Codex 座位可用模型', status: 'running' },
     ]);
+  });
+
+  it('caches Claude and Codex JSONL progress by (mtimeMs, size) and refreshes on append', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'botmux-prog-cache-'));
+    try {
+      const claudeDir = path.join(dir, 'claude');
+      const codexDir = path.join(dir, 'codex');
+      fs.mkdirSync(claudeDir, { recursive: true });
+      fs.mkdirSync(codexDir, { recursive: true });
+
+      const createdAt = new Date();
+      const claudeFile = path.join(claudeDir, 'session.jsonl');
+      const codexFile = path.join(codexDir, 'rollout.jsonl');
+      fs.writeFileSync(
+        claudeFile,
+        [
+          JSON.stringify({ message: { role: 'user', content: 'run trg-cache-claude' } }),
+          JSON.stringify({
+            message: {
+              role: 'assistant',
+              content: [{ type: 'tool_use', id: 'tu_c1', name: 'Read', input: { file_path: '/a.ts' } }],
+            },
+          }),
+        ].join('\n') + '\n',
+      );
+      fs.writeFileSync(
+        codexFile,
+        [
+          JSON.stringify({ payload: { type: 'message', role: 'user', content: 'triggerId=trg-cache-codex' } }),
+          JSON.stringify({
+            payload: { type: 'function_call', call_id: 'c_1', name: 'read_file', arguments: JSON.stringify({ path: '/b.ts' }) },
+          }),
+        ].join('\n') + '\n',
+      );
+
+      const claudeQuery = {
+        cliId: 'claude',
+        triggerId: 'trg-cache-claude',
+        botId: 'b1',
+        channelId: 'ch1',
+        createdAt,
+        roots: { claude: claudeDir, codex: codexDir },
+      };
+      const codexQuery = {
+        cliId: 'codex',
+        triggerId: 'trg-cache-codex',
+        botId: 'b2',
+        channelId: 'ch1',
+        createdAt,
+        roots: { claude: claudeDir, codex: codexDir },
+      };
+
+      const p1Claude = await claudeProgressAdapter.readProgress(claudeQuery);
+      const p2Claude = await claudeProgressAdapter.readProgress(claudeQuery);
+      assert.ok(p1Claude);
+      // Same cached snapshot object returned when mtimeMs and size are unchanged
+      assert.equal(p2Claude, p1Claude);
+      assert.equal(p1Claude.steps[0]?.status, 'running');
+
+      const p1Codex = await codexProgressAdapter.readProgress(codexQuery);
+      const p2Codex = await codexProgressAdapter.readProgress(codexQuery);
+      assert.ok(p1Codex);
+      assert.equal(p2Codex, p1Codex);
+      assert.equal(p1Codex.steps[0]?.status, 'running');
+
+      // Appending changes size -> cache invalidates and reflects new tool settlement
+      fs.appendFileSync(
+        claudeFile,
+        JSON.stringify({
+          message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu_c1', content: 'done' }] },
+        }) + '\n',
+      );
+      fs.appendFileSync(
+        codexFile,
+        JSON.stringify({ payload: { type: 'function_call_output', call_id: 'c_1', output: 'done' } }) + '\n',
+      );
+
+      const p3Claude = await claudeProgressAdapter.readProgress(claudeQuery);
+      const p3Codex = await codexProgressAdapter.readProgress(codexQuery);
+      assert.notEqual(p3Claude, p1Claude);
+      assert.equal(p3Claude?.steps[0]?.status, 'done');
+      assert.notEqual(p3Codex, p1Codex);
+      assert.equal(p3Codex?.steps[0]?.status, 'done');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

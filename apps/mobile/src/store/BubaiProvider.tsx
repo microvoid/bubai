@@ -277,17 +277,31 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
   });
 
   const refreshWorkspaceSoon = useRef<() => void>(() => {});
+  const refreshActivitySoon = useRef<() => void>(() => {});
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let workspaceTimer: ReturnType<typeof setTimeout> | undefined;
+    let activityTimer: ReturnType<typeof setTimeout> | undefined;
     refreshWorkspaceSoon.current = () => {
-      if (timer) return;
-      timer = setTimeout(() => {
-        timer = undefined;
-        void queryClient.invalidateQueries({queryKey: bootstrapQueryKey});
-        void queryClient.invalidateQueries({queryKey: ['activity', serverUrl, activeOrgId, currentUserId]});
+      if (workspaceTimer) return;
+      workspaceTimer = setTimeout(() => {
+        workspaceTimer = undefined;
+        void queryClient.invalidateQueries({ queryKey: bootstrapQueryKey });
+        void queryClient.invalidateQueries({ queryKey: ['activity', serverUrl, activeOrgId, currentUserId] });
       }, 350);
     };
-    return () => { clearTimeout(timer); refreshWorkspaceSoon.current = () => {}; };
+    refreshActivitySoon.current = () => {
+      if (activityTimer) return;
+      activityTimer = setTimeout(() => {
+        activityTimer = undefined;
+        void queryClient.invalidateQueries({ queryKey: ['activity', serverUrl, activeOrgId, currentUserId] });
+      }, 350);
+    };
+    return () => {
+      clearTimeout(workspaceTimer);
+      clearTimeout(activityTimer);
+      refreshWorkspaceSoon.current = () => {};
+      refreshActivitySoon.current = () => {};
+    };
   }, [queryClient, bootstrapQueryKey, serverUrl, activeOrgId, currentUserId]);
 
   const outboxKey = JSON.stringify(['outbox', serverUrl, currentUserId, activeOrgId]);
@@ -316,9 +330,132 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
           settleQueued(key, item.messageId, { delivery: 'failed' });
         }
       }
-      if (event.type === 'message.created' || event.type === 'channel.created' || event.type === 'channel.members.updated') {
+
+      let needsBootstrapRefresh = false;
+      queryClient.setQueryData<BootstrapPayload>(bootstrapQueryKey, (prev) => {
+        if (!prev) {
+          if (
+            event.type === 'message.created' ||
+            event.type === 'channel.created' ||
+            event.type === 'channel.members.updated'
+          ) {
+            needsBootstrapRefresh = true;
+          }
+          return prev;
+        }
+        switch (event.type) {
+          case 'presence.updated':
+            return Array.isArray(event.payload?.participants)
+              ? { ...prev, participants: event.payload.participants }
+              : prev;
+          case 'sessions.updated': {
+            const raw = event.payload as { sessions?: BotmuxSession[] } | BotmuxSession[] | null;
+            const nextSessions = Array.isArray(raw)
+              ? raw
+              : Array.isArray(raw?.sessions)
+                ? raw.sessions
+                : null;
+            return nextSessions ? { ...prev, sessions: nextSessions } : prev;
+          }
+          case 'asks.updated': {
+            const raw = event.payload as { asks?: BotmuxPendingAsk[] } | BotmuxPendingAsk[] | null;
+            const nextAsks = Array.isArray(raw)
+              ? raw
+              : Array.isArray(raw?.asks)
+                ? raw.asks
+                : null;
+            return nextAsks ? { ...prev, asks: nextAsks } : prev;
+          }
+          case 'message.created': {
+            const msg = event.payload;
+            if (!prev.channels.some((c) => c.id === msg.channelId)) {
+              needsBootstrapRefresh = true;
+              return prev;
+            }
+            const isOwnHumanMessage =
+              msg.senderRole === 'human' && msg.senderId === currentUserId;
+            return {
+              ...prev,
+              channels: prev.channels.map((c) => {
+                if (c.id !== msg.channelId) return c;
+                const lastMessageAt = Math.max(c.lastMessageAt ?? 0, msg.createdAt);
+                if (isOwnHumanMessage) {
+                  return c.lastMessageAt === lastMessageAt ? c : { ...c, lastMessageAt };
+                }
+                if (msg.threadId) {
+                  return {
+                    ...c,
+                    lastMessageAt,
+                    threadUnreadCount: (c.threadUnreadCount || 0) + 1,
+                  };
+                }
+                return {
+                  ...c,
+                  lastMessageAt,
+                  unreadCount: (c.unreadCount || 0) + 1,
+                  firstUnreadMessageId: c.unreadCount ? c.firstUnreadMessageId : msg.id,
+                };
+              }),
+            };
+          }
+          case 'channel.created': {
+            if (prev.channels.some((c) => c.id === event.payload.id)) return prev;
+            return { ...prev, channels: [...prev.channels, event.payload] };
+          }
+          case 'channel.members.updated': {
+            if (!prev.channels.some((c) => c.id === event.payload.channelId)) {
+              needsBootstrapRefresh = true;
+              return prev;
+            }
+            const ids = new Set<string>();
+            for (const m of event.payload.members || []) {
+              if (m.userId) ids.add(m.userId);
+              if (m.agentId) ids.add(m.agentId);
+            }
+            if (event.payload.ownerId) ids.add(event.payload.ownerId);
+            return {
+              ...prev,
+              channels: prev.channels.map((c) =>
+                c.id === event.payload.channelId ? { ...c, memberIds: Array.from(ids) } : c,
+              ),
+            };
+          }
+          case 'channel.updated': {
+            if (prev.channels.some((c) => c.id === event.payload.id)) {
+              return {
+                ...prev,
+                channels: prev.channels.map((c) =>
+                  c.id === event.payload.id ? { ...c, ...event.payload } : c,
+                ),
+              };
+            }
+            if (
+              event.payload.kind === 'dm' &&
+              event.payload.dmKey?.split('|').includes(`u:${currentUserId}`)
+            ) {
+              return {
+                ...prev,
+                channels: [
+                  ...prev.channels,
+                  { ...event.payload, unreadCount: event.payload.unreadCount || 0 },
+                ],
+              };
+            }
+            return prev;
+          }
+          case 'channel.deleted':
+            return { ...prev, channels: prev.channels.filter(c => c.id !== event.payload.id) };
+          default:
+            return prev;
+        }
+      });
+
+      if (needsBootstrapRefresh) {
         refreshWorkspaceSoon.current();
+      } else if (event.type === 'message.created') {
+        refreshActivitySoon.current();
       }
+
       for (const listener of wsListenersRef.current) {
         try {
           listener(event);
@@ -326,32 +463,6 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
           // ignore listener errors
         }
       }
-      queryClient.setQueryData<BootstrapPayload>(bootstrapQueryKey, (prev) => {
-        if (!prev) return prev;
-        switch (event.type) {
-          case 'presence.updated':
-            return { ...prev, participants: event.payload.participants };
-          case 'sessions.updated':
-            return { ...prev, sessions: event.payload.sessions };
-          case 'asks.updated':
-            return { ...prev, asks: event.payload.asks };
-          case 'channel.created': {
-            if (prev.channels.some((c) => c.id === event.payload.id)) return prev;
-            return { ...prev, channels: [...prev.channels, event.payload] };
-          }
-          case 'channel.updated':
-            return {
-              ...prev,
-              channels: prev.channels.map((c) =>
-                c.id === event.payload.id ? { ...c, ...event.payload } : c,
-              ),
-            };
-          case 'channel.deleted':
-            return { ...prev, channels: prev.channels.filter(c => c.id !== event.payload.id) };
-          default:
-            return prev;
-        }
-      });
     };
 
     const handle = client.connectWebSocket({

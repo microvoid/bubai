@@ -68,6 +68,10 @@ export class AuthService {
     return this.authInstance;
   }
 
+  get authRequired(): boolean {
+    return this.config.authRequired;
+  }
+
   get trustedOrigins(): string[] {
     return this.trustedOriginList;
   }

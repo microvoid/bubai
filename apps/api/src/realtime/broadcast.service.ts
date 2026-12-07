@@ -170,7 +170,12 @@ export class BroadcastService {
         const key = `${orgId ?? ''}\0${viewerId ?? ''}`;
         let payload = payloads.get(key);
         if (!payload) {
-          payload = load(orgId, viewerId).then((items) => JSON.stringify({ type, payload: items }));
+          payload = load(orgId, viewerId).then((items) =>
+            JSON.stringify({
+              type,
+              payload: type === 'sessions.updated' ? { sessions: items } : { asks: items },
+            }),
+          );
           payloads.set(key, payload);
         }
         try {

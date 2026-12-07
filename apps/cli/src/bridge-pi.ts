@@ -1,5 +1,5 @@
 import { createBubAgentRunner, resolveProfile } from '@bubx/agent';
-import { TurnLimiter } from '@bubx/agent/process';
+import { TurnLimiter } from '@bubx/bot-adapters/process';
 import { askRegistry, turnHost } from './pi-host';
 import { normalizeServerUrl } from '@buzz-botmux/chat-client';
 import { randomUUID } from 'node:crypto';

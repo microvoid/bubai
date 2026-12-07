@@ -14,6 +14,62 @@ import type { TurnProgressAdapter, TurnProgressQuery } from './types.js';
 const CLOCK_SKEW_MS = 2_000;
 const MAX_RECENT_FILES = 20;
 const MAX_FILE_BYTES = 24 * 1024 * 1024;
+const MAX_STAT_CACHE_ENTRIES = 64;
+const MAX_TRIGGERS_PER_FILE = 16;
+
+interface CodexRolloutFileMeta {
+  path: string;
+  mtimeMs: number;
+  size: number;
+}
+
+interface CachedCodexRolloutEntry {
+  mtimeMs: number;
+  size: number;
+  byTrigger: Map<string, AgentProgressSnapshot | null>;
+}
+
+const codexRolloutStatCache = new Map<string, CachedCodexRolloutEntry>();
+
+function getCachedCodexProgress(
+  file: CodexRolloutFileMeta,
+  triggerId: string,
+): { hit: true; snapshot: AgentProgressSnapshot | null } | { hit: false } {
+  const entry = codexRolloutStatCache.get(file.path);
+  if (!entry || entry.mtimeMs !== file.mtimeMs || entry.size !== file.size) {
+    return { hit: false };
+  }
+  codexRolloutStatCache.delete(file.path);
+  codexRolloutStatCache.set(file.path, entry);
+  if (!entry.byTrigger.has(triggerId)) {
+    return { hit: false };
+  }
+  return { hit: true, snapshot: entry.byTrigger.get(triggerId) ?? null };
+}
+
+function setCachedCodexProgress(
+  file: CodexRolloutFileMeta,
+  triggerId: string,
+  snapshot: AgentProgressSnapshot | undefined,
+): void {
+  let entry = codexRolloutStatCache.get(file.path);
+  if (!entry || entry.mtimeMs !== file.mtimeMs || entry.size !== file.size) {
+    entry = { mtimeMs: file.mtimeMs, size: file.size, byTrigger: new Map() };
+  } else {
+    codexRolloutStatCache.delete(file.path);
+  }
+  if (entry.byTrigger.size >= MAX_TRIGGERS_PER_FILE && !entry.byTrigger.has(triggerId)) {
+    const oldestTrigger = entry.byTrigger.keys().next().value;
+    if (oldestTrigger !== undefined) entry.byTrigger.delete(oldestTrigger);
+  }
+  entry.byTrigger.set(triggerId, snapshot ?? null);
+  codexRolloutStatCache.set(file.path, entry);
+  while (codexRolloutStatCache.size > MAX_STAT_CACHE_ENTRIES) {
+    const oldestPath = codexRolloutStatCache.keys().next().value;
+    if (oldestPath === undefined) break;
+    codexRolloutStatCache.delete(oldestPath);
+  }
+}
 
 function parseArgs(raw: unknown): Record<string, unknown> {
   if (!raw) return {};
@@ -143,10 +199,10 @@ export function parseCodexProgress(
   });
 }
 
-async function collectRecentRollouts(dir: string, earliest: number, depth = 0): Promise<Array<{ path: string; mtimeMs: number }>> {
+async function collectRecentRollouts(dir: string, earliest: number, depth = 0): Promise<CodexRolloutFileMeta[]> {
   if (depth > 4) return [];
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const results: Array<{ path: string; mtimeMs: number }> = [];
+  const results: CodexRolloutFileMeta[] = [];
 
   for (const entry of entries) {
     const full = join(dir, entry.name);
@@ -155,7 +211,7 @@ async function collectRecentRollouts(dir: string, earliest: number, depth = 0): 
     } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
       const info = await stat(full).catch(() => null);
       if (info && info.mtimeMs >= earliest && info.size <= MAX_FILE_BYTES) {
-        results.push({ path: full, mtimeMs: info.mtimeMs });
+        results.push({ path: full, mtimeMs: info.mtimeMs, size: info.size });
       }
     }
   }
@@ -179,10 +235,19 @@ export const codexProgressAdapter: TurnProgressAdapter = {
     const files = await listRecentCodexRollouts(query.createdAt, query.roots?.codex);
 
     for (const file of files) {
+      const cached = getCachedCodexProgress(file, query.triggerId);
+      if (cached.hit) {
+        if (cached.snapshot) return cached.snapshot;
+        continue;
+      }
       try {
         const content = await readFile(file.path, 'utf8');
-        if (!content.includes(query.triggerId)) continue;
+        if (!content.includes(query.triggerId)) {
+          setCachedCodexProgress(file, query.triggerId, undefined);
+          continue;
+        }
         const progress = parseCodexProgress(content, query);
+        setCachedCodexProgress(file, query.triggerId, progress);
         if (progress) return progress;
       } catch {
         // Ignore transient read errors while CLI is appending.

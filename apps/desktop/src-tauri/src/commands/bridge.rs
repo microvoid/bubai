@@ -1,9 +1,35 @@
-use crate::bridge_supervisor::{cli_json, BridgeState, BridgeStatus, BridgeSupervisor};
+use crate::bridge_supervisor::{
+    cli_json, query_daemon_status, BridgeState, BridgeStatus, BridgeSupervisor,
+};
 use crate::commands::auth::DesktopAuthState;
 use crate::shell_env::ShellEnvCache;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
 use tauri::{AppHandle, Manager, State};
 use tokio::process::Command;
+
+/// Canonical 17 Direct CLI runtimes (`(id, display_name, executable)`), kept in sync
+/// with `packages/bot-adapters/src/runtimes/cli/types.ts` & `adapters/registry.ts`.
+pub(crate) const SUPPORTED_CLIS: &[(&str, &str, &str)] = &[
+    ("claude", "Claude Code", "claude"),
+    ("codex", "Codex CLI", "codex"),
+    ("codex-app", "Codex App", "codex"),
+    ("grok", "Grok CLI", "grok"),
+    ("antigravity", "Antigravity", "agy"),
+    ("opencode", "OpenCode", "opencode"),
+    ("opencode2", "OpenCode 2", "opencode2"),
+    ("mimocode", "MiMo Code", "mimo"),
+    ("cursor", "Cursor Agent", "cursor-agent"),
+    ("kimi", "Kimi CLI", "kimi"),
+    ("copilot", "GitHub Copilot", "copilot"),
+    ("pi", "Pi Coding Agent", "pi"),
+    ("oh-my-pi", "Oh My Pi", "omp"),
+    ("kiro-cli", "Kiro CLI", "kiro-cli"),
+    ("hermes", "Hermes Agent", "hermes"),
+    ("minimax", "MiniMax Code", "mcode"),
+    ("dsh", "DSH CLI", "dsh"),
+];
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -88,43 +114,43 @@ pub async fn bridge_detect_clis(
 ) -> Result<Vec<DetectedCli>, String> {
     // Botmux is an HTTP bridge, not a Direct CLI. Do not offer a nonfunctional add action.
     // Expose both `codex-app` (JSON-RPC app-server) and `codex` (codex exec) when `codex` is installed.
-    let candidates: &[(&str, &str, &str)] = &[
-        ("claude", "Claude Code", "claude"),
-        ("codex-app", "Codex App", "codex"),
-        ("codex", "Codex CLI", "codex"),
-        ("antigravity", "Antigravity (AGY)", "agy"),
-        ("grok", "Grok CLI", "grok"),
-        ("cursor", "Cursor Agent", "cursor-agent"),
-        ("pi", "Pi Agent", "pi"),
-        ("opencode", "OpenCode", "opencode"),
-        ("kimi", "Kimi CLI", "kimi"),
-        ("copilot", "GitHub Copilot", "copilot"),
-        ("botmux", "Botmux", "botmux"),
-    ];
     let env_map = shell_env.get().await;
-    let mut results = Vec::with_capacity(candidates.len());
-    for &(id, name, bin_name) in candidates {
-        let found = shell_env.find_binary(bin_name).await;
-        let version = if let Some(ref bin_path) = found {
-            let mut command = Command::new(bin_path);
-            command.arg("--version").envs(&env_map).kill_on_drop(true);
-            tokio::time::timeout(std::time::Duration::from_secs(3), command.output())
-                .await
-                .ok()
-                .and_then(Result::ok)
-                .filter(|o| o.status.success())
-                .map(|o| {
-                    String::from_utf8_lossy(&o.stdout)
-                        .trim()
-                        .lines()
-                        .next()
-                        .unwrap_or("")
-                        .to_string()
-                })
-                .filter(|s| !s.is_empty())
+    let mut probed_bins: HashMap<&'static str, (Option<PathBuf>, Option<String>)> = HashMap::new();
+    let mut results = Vec::with_capacity(SUPPORTED_CLIS.len() + 1);
+
+    for &(id, name, bin_name) in SUPPORTED_CLIS
+        .iter()
+        .chain(std::iter::once(&("botmux", "Botmux", "botmux")))
+    {
+        let (found, version) = if let Some(cached) = probed_bins.get(bin_name) {
+            cached.clone()
         } else {
-            None
+            let found = shell_env.find_binary(bin_name).await;
+            let version = if let Some(ref bin_path) = found {
+                let mut command = Command::new(bin_path);
+                command.arg("--version").envs(&env_map).kill_on_drop(true);
+                tokio::time::timeout(std::time::Duration::from_secs(3), command.output())
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .filter(|o| o.status.success())
+                    .map(|o| {
+                        String::from_utf8_lossy(&o.stdout)
+                            .trim()
+                            .lines()
+                            .next()
+                            .unwrap_or("")
+                            .to_string()
+                    })
+                    .filter(|s| !s.is_empty())
+            } else {
+                None
+            };
+            let entry = (found, version);
+            probed_bins.insert(bin_name, entry.clone());
+            entry
         };
+
         results.push(DetectedCli {
             id: id.into(),
             name: name.into(),
@@ -163,19 +189,8 @@ pub async fn bridge_add_agent(
     req: AddLocalAgentRequest,
 ) -> Result<LocalAgentConfig, String> {
     let _operation = supervisor.lock_operation().await;
-    let supported_clis = [
-        "claude",
-        "codex-app",
-        "codex",
-        "antigravity",
-        "grok",
-        "cursor",
-        "pi",
-        "opencode",
-        "kimi",
-        "copilot",
-    ];
-    if req.name.trim().is_empty() || !supported_clis.contains(&req.cli.as_str()) {
+    let is_supported = SUPPORTED_CLIS.iter().any(|&(id, _, _)| id == req.cli);
+    if req.name.trim().is_empty() || !is_supported {
         return Err("Choose a supported CLI and enter an agent name".into());
     }
     if !std::path::Path::new(&req.cwd).is_absolute() || !std::path::Path::new(&req.cwd).is_dir() {
@@ -330,9 +345,11 @@ pub async fn bridge_connect_botmux(
     .await?;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
     while tokio::time::Instant::now() < deadline {
-        let status = cli_json(&app, &profile, &env, &["_desktop".into(), "status".into()]).await?;
-        if status["state"] == "online" && status["online"].as_u64().unwrap_or(0) > 0 {
-            return Ok(agent);
+        if let Some(status) = query_daemon_status(&app, &profile, &shell_env).await {
+            if status["state"] == "online" && status["online"].as_u64().unwrap_or(0) > 0 {
+                let _ = supervisor.refresh_status(&app, &shell_env).await;
+                return Ok(agent);
+            }
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
@@ -530,5 +547,34 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn supported_clis_cover_all_17_canonical_runtimes() {
+        assert_eq!(SUPPORTED_CLIS.len(), 17);
+        let expected = [
+            ("claude", "claude"),
+            ("codex", "codex"),
+            ("codex-app", "codex"),
+            ("grok", "grok"),
+            ("antigravity", "agy"),
+            ("opencode", "opencode"),
+            ("opencode2", "opencode2"),
+            ("mimocode", "mimo"),
+            ("cursor", "cursor-agent"),
+            ("kimi", "kimi"),
+            ("copilot", "copilot"),
+            ("pi", "pi"),
+            ("oh-my-pi", "omp"),
+            ("kiro-cli", "kiro-cli"),
+            ("hermes", "hermes"),
+            ("minimax", "mcode"),
+            ("dsh", "dsh"),
+        ];
+        for (i, &(id, bin)) in expected.iter().enumerate() {
+            assert_eq!(SUPPORTED_CLIS[i].0, id);
+            assert_eq!(SUPPORTED_CLIS[i].2, bin);
+            assert!(!SUPPORTED_CLIS[i].1.is_empty());
+        }
     }
 }

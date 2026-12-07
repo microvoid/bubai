@@ -48,7 +48,7 @@ export class AgentDispatchListener implements OnModuleInit {
         await this.dispatcher.upsertAgents(agents);
       },
       onTurnProgress: async (botId, messageId, progress) => {
-        const activeTurn = this.turnState.getActiveTurn(messageId);
+        const activeTurn = await this.turnState.findAsyncTurn(messageId);
         if (
           activeTurn &&
           activeTurn.botId === botId &&
@@ -58,6 +58,7 @@ export class AgentDispatchListener implements OnModuleInit {
           await this.turnState.applyActiveTurnProgress(activeTurn, progress);
           return;
         }
+        if (!UUID_REGEX.test(messageId)) return;
         const row = (await this.prisma.message.findFirst({
           where: { id: messageId, deletedAt: null },
         })) as unknown as MessageRow | null;
@@ -70,13 +71,13 @@ export class AgentDispatchListener implements OnModuleInit {
           await this.turnState.applyMessageProgress(row, progress);
         }
       },
-      onTurnComplete: async ({ botId, messageId, content, status, adapterMeta }) => {
+      onTurnComplete: async ({ botId, messageId, content, status, adapterMeta, attachments }) => {
         if (!UUID_REGEX.test(messageId)) return;
         const activeTurn = await this.turnState.findAsyncTurn(messageId, true);
         if (activeTurn && activeTurn.botId === botId) {
           await this.turnSettlement.completeActiveWorkingTurn(
             activeTurn,
-            { content, status: status ?? 'completed', adapterMeta },
+            { content, status: status ?? 'completed', adapterMeta, attachments },
             { requireChannelMembership: await this.gatewayRequiresMembership(activeTurn.channelId) },
           );
           return;
@@ -85,7 +86,7 @@ export class AgentDispatchListener implements OnModuleInit {
         if (!row || row.senderAgentId !== botId) return;
         await this.turnSettlement.settleBotTurn(
           row,
-          { content, status: status ?? 'completed', adapterMeta },
+          { content, status: status ?? 'completed', adapterMeta, attachments },
           { requireChannelMembership: await this.gatewayRequiresMembership(row.channelId) },
         );
       },
@@ -109,6 +110,7 @@ export class AgentDispatchListener implements OnModuleInit {
 
   @OnEvent(EventNames.AgentsDisconnected)
   async handleAgentsDisconnected(event: AgentsDisconnectedEvent): Promise<void> {
+    this.dispatcher.markAgentsDisconnected(event.agentIds);
     await this.turnState.clearWorkingTurnsForAgents(event.agentIds);
   }
 

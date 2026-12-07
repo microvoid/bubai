@@ -156,7 +156,6 @@ pub fn run() {
             commands::bridge::bridge_remove_botmux,
             commands::onboarding::bridge_discover_cli_bots,
             commands::onboarding::bridge_import_cli_bots,
-            commands::onboarding::bridge_discover_local_projects,
             navigation::app_take_pending_route,
             commands::app::app_set_badge,
             commands::app::app_notify,

@@ -38,6 +38,7 @@ export interface AgentRegistrationInput {
   runtimeConfig?: AgentRuntimeConfig | null;
   webhookUrl?: string | null;
   webhookSecret?: string | null;
+  touchLastSeen?: boolean;
 }
 
 export interface AgentRuntimePresence {

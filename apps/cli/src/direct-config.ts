@@ -2,7 +2,7 @@ import { cliExecutable, resolveCliId, supportedCliIds, type PermissionMode, type
 import { validateDirectRuntime } from '@bubx/bot-adapters/runtimes/cli';
 import { media } from '@bubx/agent/profiles';
 import { resolveDirectPreset, runtimeOverrides } from './direct-preset';
-import { findExecutable, physicalPath } from '@bubx/agent/process';
+import { findExecutable, physicalPath } from '@bubx/bot-adapters/process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -29,7 +29,12 @@ function resolveCliBinary(cliId: Parameters<typeof cliExecutable>[0], explicit?:
   const bin = cliExecutable(cliId);
   const onPath = findExecutable(bin);
   if (onPath) return onPath;
-  if (process.platform === 'darwin' && bin === 'codex') {
+  const pathDirs = (process.env.PATH || '').split(path.delimiter);
+  if (
+    process.platform === 'darwin' &&
+    bin === 'codex' &&
+    (pathDirs.includes('/usr/bin') || pathDirs.includes('/bin'))
+  ) {
     return findExecutable(MACOS_BUNDLED_CODEX);
   }
   return undefined;

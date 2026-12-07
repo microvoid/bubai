@@ -14,6 +14,63 @@ import type { TurnProgressAdapter, TurnProgressQuery } from './types.js';
 const CLOCK_SKEW_MS = 2_000;
 const MAX_RECENT_FILES = 20;
 const MAX_FILE_BYTES = 24 * 1024 * 1024;
+const MAX_STAT_CACHE_ENTRIES = 64;
+const MAX_TRIGGERS_PER_FILE = 16;
+
+interface ClaudeLogFileMeta {
+  path: string;
+  mtimeMs: number;
+  size: number;
+}
+
+interface CachedClaudeLogEntry {
+  mtimeMs: number;
+  size: number;
+  byTrigger: Map<string, AgentProgressSnapshot | null>;
+}
+
+const claudeLogStatCache = new Map<string, CachedClaudeLogEntry>();
+
+function getCachedClaudeProgress(
+  file: ClaudeLogFileMeta,
+  triggerId: string,
+): { hit: true; snapshot: AgentProgressSnapshot | null } | { hit: false } {
+  const entry = claudeLogStatCache.get(file.path);
+  if (!entry || entry.mtimeMs !== file.mtimeMs || entry.size !== file.size) {
+    return { hit: false };
+  }
+  // Touch LRU position
+  claudeLogStatCache.delete(file.path);
+  claudeLogStatCache.set(file.path, entry);
+  if (!entry.byTrigger.has(triggerId)) {
+    return { hit: false };
+  }
+  return { hit: true, snapshot: entry.byTrigger.get(triggerId) ?? null };
+}
+
+function setCachedClaudeProgress(
+  file: ClaudeLogFileMeta,
+  triggerId: string,
+  snapshot: AgentProgressSnapshot | undefined,
+): void {
+  let entry = claudeLogStatCache.get(file.path);
+  if (!entry || entry.mtimeMs !== file.mtimeMs || entry.size !== file.size) {
+    entry = { mtimeMs: file.mtimeMs, size: file.size, byTrigger: new Map() };
+  } else {
+    claudeLogStatCache.delete(file.path);
+  }
+  if (entry.byTrigger.size >= MAX_TRIGGERS_PER_FILE && !entry.byTrigger.has(triggerId)) {
+    const oldestTrigger = entry.byTrigger.keys().next().value;
+    if (oldestTrigger !== undefined) entry.byTrigger.delete(oldestTrigger);
+  }
+  entry.byTrigger.set(triggerId, snapshot ?? null);
+  claudeLogStatCache.set(file.path, entry);
+  while (claudeLogStatCache.size > MAX_STAT_CACHE_ENTRIES) {
+    const oldestPath = claudeLogStatCache.keys().next().value;
+    if (oldestPath === undefined) break;
+    claudeLogStatCache.delete(oldestPath);
+  }
+}
 
 function mapClaudeTool(name: string, input: Record<string, unknown>): { kind: AgentProgressStepKind; label: string } {
   const desc = typeof input.description === 'string' && input.description.trim() ? input.description.trim() : undefined;
@@ -139,10 +196,10 @@ export function parseClaudeProgress(
   });
 }
 
-async function collectRecentClaudeLogs(dir: string, earliest: number, depth = 0): Promise<Array<{ path: string; mtimeMs: number }>> {
+async function collectRecentClaudeLogs(dir: string, earliest: number, depth = 0): Promise<ClaudeLogFileMeta[]> {
   if (depth > 3) return [];
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const results: Array<{ path: string; mtimeMs: number }> = [];
+  const results: ClaudeLogFileMeta[] = [];
 
   for (const entry of entries) {
     const full = join(dir, entry.name);
@@ -151,7 +208,7 @@ async function collectRecentClaudeLogs(dir: string, earliest: number, depth = 0)
     } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
       const info = await stat(full).catch(() => null);
       if (info && info.mtimeMs >= earliest && info.size <= MAX_FILE_BYTES) {
-        results.push({ path: full, mtimeMs: info.mtimeMs });
+        results.push({ path: full, mtimeMs: info.mtimeMs, size: info.size });
       }
     }
   }
@@ -173,10 +230,19 @@ export const claudeProgressAdapter: TurnProgressAdapter = {
       .slice(0, MAX_RECENT_FILES);
 
     for (const file of files) {
+      const cached = getCachedClaudeProgress(file, query.triggerId);
+      if (cached.hit) {
+        if (cached.snapshot) return cached.snapshot;
+        continue;
+      }
       try {
         const content = await readFile(file.path, 'utf8');
-        if (!content.includes(query.triggerId)) continue;
+        if (!content.includes(query.triggerId)) {
+          setCachedClaudeProgress(file, query.triggerId, undefined);
+          continue;
+        }
         const progress = parseClaudeProgress(content, query);
+        setCachedClaudeProgress(file, query.triggerId, progress);
         if (progress) return progress;
       } catch {
         // Ignore transient read errors while CLI is appending.

@@ -55,6 +55,29 @@ test('signPostToken and verifyPostToken roundtrip and reject tampering or expiry
 
     // Expired token
     expect(() => verifyPostToken(secret, token, now + 60_001)).toThrow('expired');
+
+    // Delegated token carrying uploadBotId roundtrips cleanly
+    const delegated = signPostToken(
+      secret,
+      {
+        botId: 'child-bot-2',
+        uploadBotId: 'leader-bot-1',
+        channelId: 'ch-1',
+        threadId: 'turn-1',
+        turnId: 'turn-1',
+      },
+      60_000,
+      now,
+    );
+    expect(verifyPostToken(secret, delegated, now + 500)).toEqual({
+      v: 1,
+      botId: 'child-bot-2',
+      uploadBotId: 'leader-bot-1',
+      channelId: 'ch-1',
+      threadId: 'turn-1',
+      turnId: 'turn-1',
+      exp: now + 60_000,
+    });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

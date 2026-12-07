@@ -23,7 +23,7 @@ export function HarnessIcon({
   if (id.includes('claude')) return <ClaudeLogoIcon size={size} aria-hidden="true" />;
   if (id.includes('codex')) return <CodexLogoIcon size={size} aria-hidden="true" />;
   if (id.includes('goose')) return <GooseLogoIcon size={size} aria-hidden="true" />;
-  if (id === 'pi' || id.includes('pi-')) return <PiLogoIcon size={size} aria-hidden="true" />;
+  if (id === 'pi' || id.includes('pi-') || id.includes('-pi')) return <PiLogoIcon size={size} aria-hidden="true" />;
   if (id.includes('hermes')) return <HermesLogoIcon size={size} aria-hidden="true" />;
   if (id.includes('kimi')) return <KimiLogoIcon size={size} aria-hidden="true" />;
   if (id.includes('deepseek')) return <DeepSeekLogoIcon size={size} aria-hidden="true" />;

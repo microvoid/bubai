@@ -277,7 +277,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
         Object.assign(window.WebSocket, OrigWS);
       })();`,
     });
-    await cdp.send('Page.navigate', { url: WEB_URL });
+    await cdp.send('Page.navigate', { url: `${WEB_URL}/login` });
   }, 210_000);
 
   afterAll(async () => {

@@ -35,6 +35,12 @@ import { parseWorkspaceRoute } from '../channel-navigation/workspace-route';
 import { ServerSettings } from './ServerSettings';
 import { isTauriDesktop } from '../../shared/desktop-bridge';
 import { SessionExpiredOverlay } from './SessionExpiredOverlay';
+import { HomePage } from '../home/HomePage';
+import {
+  isHomePathname,
+  isLoginPathname,
+  WORKSPACE_ENTRY_PATH,
+} from '../home/home-route';
 
 export { useBubaiAuth, type AuthContextValue, type AuthOrgSummary, type AuthUserSummary };
 
@@ -91,7 +97,32 @@ export function AuthGate({ children }: { children: ReactNode }) {
     () => parseDeviceRouteFromLocation().active,
   );
   const [deviceInitialCode] = useState<string>(() => parseDeviceRouteFromLocation().userCode);
+  const [pathname, setPathname] = useState<string>(() => window.location.pathname);
   const [authFormMode, setAuthFormMode] = useState<'otp' | 'password'>('otp');
+
+  useEffect(() => {
+    const syncLocation = () => {
+      setPathname(window.location.pathname);
+      setInviteId(parseInviteIdFromLocation());
+      setDeviceRouteActive(parseDeviceRouteFromLocation().active);
+    };
+    window.addEventListener('popstate', syncLocation);
+    return () => window.removeEventListener('popstate', syncLocation);
+  }, []);
+
+  const navigatePath = useCallback((nextPath: string, replace = false) => {
+    const current = window.location.pathname + window.location.search;
+    if (current !== nextPath) {
+      if (replace) {
+        window.history.replaceState({}, '', nextPath);
+      } else {
+        window.history.pushState({}, '', nextPath);
+      }
+    }
+    setPathname(window.location.pathname);
+    setInviteId(parseInviteIdFromLocation());
+    setDeviceRouteActive(parseDeviceRouteFromLocation().active);
+  }, []);
 
   // Track last focused element before SessionExpiredOverlay (ported from Buzz LaunchSignIn)
   const savedFocusRef = useRef<HTMLElement | null>(null);
@@ -343,6 +374,30 @@ export function AuthGate({ children }: { children: ReactNode }) {
     ],
   );
 
+  useEffect(() => {
+    if (!isLoginPathname(pathname)) return;
+    if (instanceInfo && !instanceInfo.authRequired) {
+      navigatePath(WORKSPACE_ENTRY_PATH, true);
+      return;
+    }
+    if (user && !sessionExpired && activeOrgId && organizations.length > 0) {
+      navigatePath(WORKSPACE_ENTRY_PATH, true);
+    }
+  }, [pathname, instanceInfo, user, sessionExpired, activeOrgId, organizations.length, navigatePath]);
+
+  if (!isTauriDesktop() && isHomePathname(pathname) && !deviceRouteActive && !inviteId && !signingOut) {
+    const canEnterDirectly = Boolean(user) || instanceInfo?.authRequired === false;
+    return (
+      <AuthContext.Provider value={contextValue}>
+        <HomePage
+          isAuthenticated={canEnterDirectly}
+          onEnterWorkspace={() => navigatePath(canEnterDirectly ? WORKSPACE_ENTRY_PATH : '/login')}
+          onSignIn={() => navigatePath('/login')}
+        />
+      </AuthContext.Provider>
+    );
+  }
+
   if (!instanceInfo || signingOut || (!hasResolvedSession && sessionPending)) {
     return (
       <AuthContext.Provider value={contextValue}>
@@ -434,7 +489,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           initialUserCode={deviceInitialCode}
           onContinue={() => {
             setDeviceRouteActive(false);
-            window.history.replaceState({}, '', '/');
+            navigatePath(WORKSPACE_ENTRY_PATH, true);
           }}
         />
       </AuthContext.Provider>
@@ -449,13 +504,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
           user={user}
           onAccepted={async () => {
             await refreshOrganizations();
-            window.history.replaceState({}, '', '/');
-            setInviteId(null);
+            navigatePath(WORKSPACE_ENTRY_PATH, true);
             setOrgRevision((r) => r + 1);
           }}
           onRejected={() => {
-            window.history.replaceState({}, '', '/');
-            setInviteId(null);
+            navigatePath(WORKSPACE_ENTRY_PATH, true);
           }}
         />
       </AuthContext.Provider>
@@ -470,6 +523,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
           onCompleted={async () => {
             await refetchSession();
             await refreshOrganizations();
+            if (isLoginPathname(window.location.pathname)) {
+              navigatePath(WORKSPACE_ENTRY_PATH, true);
+            }
             setOrgRevision((r) => r + 1);
           }}
           onSignOut={signOut}

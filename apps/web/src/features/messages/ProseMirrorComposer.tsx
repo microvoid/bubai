@@ -28,7 +28,7 @@ import {
   type MarkType,
   type Node as PMNode,
 } from 'prosemirror-model';
-import { EditorState, Selection, TextSelection, type Command } from 'prosemirror-state';
+import { EditorState, Selection, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { history, undo, redo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
@@ -36,6 +36,7 @@ import { baseKeymap, toggleMark } from 'prosemirror-commands';
 import {
   createMarkdownInputRulesPlugin,
   exitEmptyBlockOnBackspace,
+  insertBlockBreak,
   isHttpUrl,
   looksLikeMarkdown,
   parseMarkdownToSlice,
@@ -284,19 +285,6 @@ export const composerSchema = new Schema({
     },
   },
 });
-
-const insertLineBreak: Command = (state, dispatch) => {
-  if (dispatch) {
-    const tr = state.tr;
-    if (state.selection.$from.parent.type.spec.code) {
-      tr.insertText('\n');
-    } else {
-      tr.replaceSelectionWith(state.schema.nodes.hard_break.create());
-    }
-    dispatch(tr.scrollIntoView());
-  }
-  return true;
-};
 
 function serializeInline(block: PMNode): string {
   let out = '';
@@ -964,12 +952,12 @@ export function ProseMirrorComposer({
         return true;
       },
       Backspace: exitEmptyBlockOnBackspace,
-      'Shift-Enter': insertLineBreak,
+      'Shift-Enter': insertBlockBreak,
       Enter: (state, dispatch) => {
         if (formatActionRef.current.acceptActiveMention()) return true;
         // ProseMirror also invokes this binding for native mobile keyboard edits.
         if (window.matchMedia('(pointer: coarse)').matches) {
-          return insertLineBreak(state, dispatch);
+          return insertBlockBreak(state, dispatch);
         }
         void formatActionRef.current.triggerSend();
         return true;

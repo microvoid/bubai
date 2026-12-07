@@ -55,6 +55,11 @@
 .spike-editor {
   outline: none;
   min-height: 3lh;
+  counter-reset: list-item 0;
+}
+
+.spike-editor > :not([data-list='ordered']) {
+  counter-set: list-item 0;
 }
 
 .spike-editor p {

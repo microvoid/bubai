@@ -1,5 +1,5 @@
 import { Fragment, Slice, type Mark, type Node as PMNode, type Schema } from 'prosemirror-model';
-import { Plugin, type Command } from 'prosemirror-state';
+import { Plugin, TextSelection, type Command } from 'prosemirror-state';
 
 const HTTP_URL_RE = /^https?:\/\/[^\s<>()]+$/i;
 
@@ -182,6 +182,72 @@ export const exitEmptyBlockOnBackspace: Command = (state, dispatch) => {
     const start = $from.before($from.depth);
     const end = $from.after($from.depth);
     const tr = state.tr.setBlockType(start, end, state.schema.nodes.paragraph);
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
+};
+
+export const insertBlockBreak: Command = (state, dispatch) => {
+  const paragraphType = state.schema.nodes.paragraph;
+  const { $from, empty } = state.selection;
+  if (!paragraphType || $from.depth === 0) return false;
+
+  const parent = $from.parent;
+  const parentName = parent.type.name;
+
+  if (parentName === 'code_block') {
+    if (empty && parent.content.size === 0) {
+      if (dispatch) {
+        const start = $from.before($from.depth);
+        const end = $from.after($from.depth);
+        dispatch(state.tr.setBlockType(start, end, paragraphType).scrollIntoView());
+      }
+      return true;
+    }
+
+    if (empty && $from.parentOffset === parent.content.size && parent.textContent.endsWith('\n')) {
+      if (dispatch) {
+        const tr = state.tr.delete($from.pos - 1, $from.pos);
+        const afterBlock = tr.mapping.map($from.after($from.depth));
+        tr.insert(afterBlock, paragraphType.create());
+        tr.setSelection(TextSelection.create(tr.doc, afterBlock + 1));
+        dispatch(tr.scrollIntoView());
+      }
+      return true;
+    }
+
+    if (dispatch) {
+      dispatch(state.tr.insertText('\n').scrollIntoView());
+    }
+    return true;
+  }
+
+  if (
+    parentName === 'ordered_list_item' ||
+    parentName === 'bullet_list_item' ||
+    parentName === 'blockquote'
+  ) {
+    if (empty && parent.content.size === 0) {
+      if (dispatch) {
+        const start = $from.before($from.depth);
+        const end = $from.after($from.depth);
+        dispatch(state.tr.setBlockType(start, end, paragraphType).scrollIntoView());
+      }
+      return true;
+    }
+
+    if (dispatch) {
+      const tr = state.tr.deleteSelection();
+      const targetType = tr.selection.$from.parent.type;
+      tr.split(tr.selection.from, 1, [{ type: targetType }]);
+      dispatch(tr.scrollIntoView());
+    }
+    return true;
+  }
+
+  if (dispatch) {
+    const tr = state.tr.deleteSelection();
+    tr.split(tr.selection.from, 1, [{ type: paragraphType }]);
     dispatch(tr.scrollIntoView());
   }
   return true;

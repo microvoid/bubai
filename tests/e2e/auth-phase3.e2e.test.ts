@@ -98,6 +98,7 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
       cwd: tempDir,
       env: {
         ...process.env,
+        NODE_ENV: 'test',
         PORT: String(PORT),
         STATIC_DIR: path.join(tempDir, 'web'),
         EXPO_PUSH_ENDPOINT: pushRelay.url.href,
@@ -426,7 +427,7 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
 
     await runCommand('node', ['node_modules/vite/bin/vite.js', 'build', '--outDir', path.join(tempDir, 'web')], {
       cwd: path.resolve(import.meta.dirname, '../../apps/web'),
-      env: { ...process.env, VITE_SERVER_URL: '' },
+      env: { ...process.env, VITE_SERVER_URL: '', VITE_CDN_BASE: '' },
     });
     // Spawn `bun apps/cli/src/index.ts login --server <BASE_URL> --json`
     const loginOutput = path.join(tempDir, 'login.jsonl');

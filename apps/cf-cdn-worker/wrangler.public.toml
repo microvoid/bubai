@@ -8,6 +8,7 @@ workers_dev = true
 [vars]
 PUBLIC_PREFIXES = "bubai/public/"
 SIGNED_PREFIXES = ""
+PUBLIC_PROBE = "true"
 
 [[r2_buckets]]
 binding = "R2_BUCKET"

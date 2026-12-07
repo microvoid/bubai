@@ -302,17 +302,17 @@ describe('Web Workshop E2E', () => {
     await new Promise((r) => setTimeout(r, 250));
     await saveShot('01-workshop-discover.png');
 
-    // 2. Click Cloudflare Worker Bot card to open config drawer
+    // 2. Click Cloudflare Worker Bot card to open inspector drawer (Step 1 of install wizard)
     await page.eval(
       `document.querySelector('[data-workshop-plugin="bub.remote-cf-worker"]')?.click()`,
     );
     await until('config drawer open', async () => {
       return page.eval<boolean>(
-        `Boolean(document.querySelector('aside[aria-label*="configuration"]'))`,
+        `Boolean(document.querySelector('aside[aria-label*="inspector"]'))`,
       );
     }, 5_000);
 
-    // Fill endpointUrl & click Install (separate ticks so React flushes controlled input state before click)
+    // Fill endpointUrl & click Save & continue (separate ticks so React flushes controlled input state before click)
     await page.eval(`(() => {
       const input = document.getElementById('ws-field-endpointUrl') || document.getElementById('ws-field-endpoint');
       if (input) {
@@ -323,7 +323,7 @@ describe('Web Workshop E2E', () => {
     })()`);
     await new Promise((r) => setTimeout(r, 50));
     await page.eval(`(() => {
-      const installBtn = Array.from(document.querySelectorAll('aside button')).find(b => b.textContent?.trim() === 'Install');
+      const installBtn = Array.from(document.querySelectorAll('aside button')).find(b => b.textContent?.includes('Save & continue'));
       installBtn?.click();
     })()`);
 
@@ -333,15 +333,35 @@ describe('Web Workshop E2E', () => {
       );
     }, 5_000);
 
-    // 3. Click Send Test Ping and verify Delivery Inspector updates
+    // 3. Click Send test ping and verify ping succeeded
     await page.eval(`(() => {
-      const pingBtn = Array.from(document.querySelectorAll('aside button')).find(b => b.textContent?.includes('Send Test Ping'));
+      const pingBtn = Array.from(document.querySelectorAll('aside button')).find(b => /send test ping/i.test(b.textContent ?? ''));
       pingBtn?.click();
     })()`);
 
-    await until('ping succeeded and delivery log shown', async () => {
+    await until('ping succeeded', async () => {
       return page.eval<boolean>(
-        `document.body.innerText.includes('Ping succeeded') && document.body.innerText.includes('workshop.ping')`,
+        `document.body.innerText.includes('Ping succeeded')`,
+      );
+    }, 5_000);
+
+    // Exit activation wizard into 3-tab inspector and verify Delivery Log in Diagnostics tab
+    await page.eval(`(() => {
+      const finishBtn = Array.from(document.querySelectorAll('aside button')).find(b => b.textContent?.includes('Finish later'));
+      finishBtn?.click();
+    })()`);
+    await until('inspector tabs visible', async () => {
+      return page.eval<boolean>(
+        `Boolean(Array.from(document.querySelectorAll('aside [role="tab"]')).find(t => t.textContent?.includes('Diagnostics')))`,
+      );
+    }, 5_000);
+    await page.eval(`(() => {
+      const diagTab = Array.from(document.querySelectorAll('aside [role="tab"]')).find(t => t.textContent?.includes('Diagnostics'));
+      diagTab?.click();
+    })()`);
+    await until('delivery log shown', async () => {
+      return page.eval<boolean>(
+        `document.body.innerText.includes('workshop.ping')`,
       );
     }, 5_000);
 

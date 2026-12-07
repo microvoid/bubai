@@ -1042,7 +1042,16 @@ export function ProseMirrorComposer({
         focus(view) {
           if (restoreCaretOnFocus.current) {
             restoreCaretOnFocus.current = false;
-            view.focus(); // Apply the restored ProseMirror selection to the newly focused DOM.
+            const applyEnd = () => {
+              if (!view.hasFocus()) return;
+              const end = Selection.atEnd(view.state.doc);
+              if (!view.state.selection.eq(end)) {
+                view.dispatch(view.state.tr.setSelection(end));
+              }
+              view.focus(); // Apply the restored ProseMirror selection to the newly focused DOM.
+            };
+            applyEnd();
+            queueMicrotask(applyEnd);
           }
           return false;
         },

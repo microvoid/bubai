@@ -157,17 +157,19 @@ export class TurnSettlementService {
     this.turnState.deleteActiveTurn(turn.turnId);
     await this.gatewayAdapter.removeTurnPermissions(turn.turnId);
     const clearedTurns: ActiveWorkingTurnRecord[] = [turn];
-    for (const [otherId, other] of this.turnState.entries()) {
-      if (
-        status === 'completed' &&
-        !other.initialAdapterMeta?.scheduleId &&
-        other.threadId === turn.threadId &&
-        other.channelId === turn.channelId &&
-        other.botId === turn.botId &&
-        other.startedAt <= turn.startedAt
-      ) {
-        this.turnState.deleteActiveTurn(otherId);
-        clearedTurns.push(other);
+    if (status === 'completed' && !turn.parallel) {
+      for (const [otherId, other] of this.turnState.entries()) {
+        if (
+          !other.initialAdapterMeta?.scheduleId &&
+          !other.parallel &&
+          other.threadId === turn.threadId &&
+          other.channelId === turn.channelId &&
+          other.botId === turn.botId &&
+          other.startedAt <= turn.startedAt
+        ) {
+          this.turnState.deleteActiveTurn(otherId);
+          clearedTurns.push(other);
+        }
       }
     }
     for (const cleared of clearedTurns) {
@@ -293,7 +295,17 @@ export class TurnSettlementService {
       useAsyncPush: false,
     });
 
-    if (status === 'completed' && settled.senderAgentId) {
+    const settledAdapter =
+      (settled.adapterMeta as Record<string, unknown> | null)?.adapter ??
+      (settled.botmuxSessionId ? 'botmux' : undefined);
+    // Only serial Botmux turns can coalesce earlier overlapping placeholders into one reply.
+    // Gateway, webhook, and overflow-parallel turns run independently and may finish out of order.
+    if (
+      status === 'completed' &&
+      settled.senderAgentId &&
+      settledAdapter === 'botmux' &&
+      !row.card?.parallel
+    ) {
       const pendingSchedules = await this.prisma.agentScheduleRun.findMany({
         where: {
           status: 'running',
@@ -306,18 +318,38 @@ export class TurnSettlementService {
         },
         select: { turnId: true },
       });
-      const stalePlaceholders = (await this.prisma.message.updateManyAndReturn({
+      const excludedIds = [settled.id, ...pendingSchedules.map((run) => run.turnId!)];
+      const runningCandidates = (await this.prisma.message.findMany({
         where: {
           channelId: settled.channelId,
           threadId: settled.threadId ?? null,
           senderAgentId: settled.senderAgentId,
-          id: { not: settled.id, notIn: pendingSchedules.map((run) => run.turnId!) },
+          id: { notIn: excludedIds },
           createdAt: { lte: settled.createdAt },
           deletedAt: null,
           card: { path: ['status'], equals: 'running' },
         },
-        data: { deletedAt: new Date(finishedAt), updatedAt: new Date(finishedAt) },
       })) as unknown as MessageRow[];
+      const staleIds = runningCandidates
+        .filter((candidate) => {
+          if (candidate.card?.parallel) return false;
+          const candidateAdapter =
+            (candidate.adapterMeta as Record<string, unknown> | null)?.adapter ??
+            (candidate.botmuxSessionId ? 'botmux' : undefined);
+          return candidateAdapter === 'botmux';
+        })
+        .map((candidate) => candidate.id);
+      const stalePlaceholders =
+        staleIds.length > 0
+          ? ((await this.prisma.message.updateManyAndReturn({
+              where: {
+                id: { in: staleIds },
+                deletedAt: null,
+                card: { path: ['status'], equals: 'running' },
+              },
+              data: { deletedAt: new Date(finishedAt), updatedAt: new Date(finishedAt) },
+            })) as unknown as MessageRow[])
+          : [];
       for (const stale of stalePlaceholders) {
         await this.gatewayAdapter.removeTurnPermissions(stale.id);
         await this.broadcast.broadcastChannel(

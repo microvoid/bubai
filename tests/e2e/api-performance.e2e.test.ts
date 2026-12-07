@@ -100,6 +100,7 @@ describe('API Performance & Query Optimization E2E', () => {
       cwd: tempDir,
       env: {
         ...process.env,
+        NODE_ENV: 'test',
         PORT: String(port),
         BUBAI_BIND_HOST: '127.0.0.1',
         DATABASE_URL: '',

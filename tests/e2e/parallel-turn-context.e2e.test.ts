@@ -50,8 +50,9 @@ const emit = (v) => console.log(JSON.stringify(v));
 emit({ type: 'system', session_id: sessionId });
 emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read' }] } });
 
-// Keep 测试 1 and 测试 2 running long enough for overlap & queueing to be deterministic
-const delayMs = lastLine.includes('测试 1') ? 700 : lastLine.includes('测试 2') ? 1300 : 120;
+// Keep 测试 1 and 测试 2 running long enough for overlap & queueing; 测试 3 finishes in 120ms
+// (out-of-order, BEFORE 测试 2 finishes) to also verify parallel turns are never deleted as stale.
+const delayMs = lastLine.includes('测试 1') ? 800 : lastLine.includes('测试 2') ? 1600 : 120;
 setTimeout(() => {
   emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1' }] } });
   emit({
@@ -186,8 +187,8 @@ test('E2E: parallel in-flight hints, queued late history hydration, and thread r
         return lines.length >= 2;
       }, 'agenta 测试 2 started in parallel');
 
-      // 3. While both slots are busy, send @agentb 测试 3 -> queues until slot 1 finishes, then refreshes history!
-      sendUserMsg('@agentb 测试 3');
+      // 3. While both of agenta's per-bot slots are busy, send @agenta 测试 3 -> queues until slot 1 finishes, then refreshes history!
+      sendUserMsg('@agenta 测试 3');
 
       // Wait for all 3 replies to complete
       const settledMessages = await until(async () => {

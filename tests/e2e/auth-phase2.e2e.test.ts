@@ -208,6 +208,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
         cwd: tempDir,
         env: {
           ...process.env,
+          NODE_ENV: 'test',
           PORT: String(SERVER_PORT),
           CLOUDFLARE_ACCOUNT_ID: '', CLOUDFLARE_EMAIL_API_TOKEN: '', EMAIL_FROM: '',
           DATABASE_URL: '',
@@ -235,6 +236,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
         env: {
           ...process.env,
           VITE_SERVER_URL: SERVER_URL,
+          VITE_CDN_BASE: '',
         },
         stdio: 'ignore',
       },

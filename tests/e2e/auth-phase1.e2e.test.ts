@@ -91,6 +91,7 @@ describe('Phase 1 Auth & Tenant Isolation E2E (isolated server with BUBAI_AUTH_R
       cwd: tempDir,
       env: {
         ...process.env,
+        NODE_ENV: 'test',
         PORT: String(PORT),
         BUBAI_BIND_HOST: '127.0.0.1',
         CLOUDFLARE_ACCOUNT_ID: '', CLOUDFLARE_EMAIL_API_TOKEN: '', EMAIL_FROM: '',

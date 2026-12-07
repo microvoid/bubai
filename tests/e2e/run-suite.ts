@@ -42,20 +42,20 @@ try {
     web = 'http://127.0.0.1:' + webPort;
     const serverCmd = resolveServerCommand();
     await start('server', api + '/healthz', [serverCmd.command, ...serverCmd.args], directory, {
-      PORT: String(port), BUBAI_BIND_HOST: '127.0.0.1', DATABASE_URL: '', UPLOAD_DIR: join(directory, 'uploads'),
+      PORT: String(port), NODE_ENV: 'test', BUBAI_BIND_HOST: '127.0.0.1', DATABASE_URL: '', UPLOAD_DIR: join(directory, 'uploads'),
       S3_BUCKET: '', BOTMUX_DISABLED: 'true', BUBAI_BOT_TOKEN: '', BUBAI_AUTH_REQUIRED: 'false',
       BUBAI_ALLOW_LOCAL_WEBHOOKS: 'true', BETTER_AUTH_URL: api, BETTER_AUTH_TRUSTED_ORIGINS: web,
-      BETTER_AUTH_SECRET: crypto.randomUUID(), EMAIL_FROM: '', CLOUDFLARE_EMAIL_API_TOKEN: '',
+      BETTER_AUTH_SECRET: crypto.randomUUID(), CLOUDFLARE_ACCOUNT_ID: '', EMAIL_FROM: '', CLOUDFLARE_EMAIL_API_TOKEN: '',
     });
     const client = new BubaiClient({ baseUrl: api });
     const { agent } = await client.provisionAgent({ name: 'Local Browser Fixture', adapterType: 'gateway', channelName: 'general', autoReply: false });
     await client.sendBotMessage({ botId: agent.id, channelName: 'general', content: 'General discussion' });
     await start('web', web, viteCommand(webPort, join(directory, 'vite-cache')),
-      join(root, 'apps/web'), { VITE_SERVER_URL: api });
+      join(root, 'apps/web'), { VITE_SERVER_URL: api, VITE_CDN_BASE: '' });
   }
   const targets = process.argv.slice(2);
   const suite = Bun.spawn([process.execPath, 'test', '--parallel=1', '--timeout', '95000', ...(targets.length ? targets : ['./tests/e2e'])], {
-    cwd: root, env: { ...process.env, ...(api && { E2E_API_URL: api }), ...(web && { E2E_WEB_URL: web }) }, stdout: 'inherit', stderr: 'inherit',
+    cwd: root, env: { ...process.env, NODE_ENV: 'test', VITE_CDN_BASE: '', ...(api && { E2E_API_URL: api }), ...(web && { E2E_WEB_URL: web }) }, stdout: 'inherit', stderr: 'inherit',
   });
   processes.push(suite);
   process.exitCode = await suite.exited;

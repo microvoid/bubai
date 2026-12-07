@@ -45,6 +45,7 @@ export interface WorkerEnv {
   PUBLIC_PREFIXES?: string;
   SIGNED_PREFIXES?: string;
   PROBE_TOKEN?: string;
+  PUBLIC_PROBE?: string;
   CDN_ANALYTICS?: AnalyticsEngineDatasetLike;
 }
 

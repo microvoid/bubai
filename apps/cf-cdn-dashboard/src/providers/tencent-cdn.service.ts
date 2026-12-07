@@ -33,8 +33,10 @@ export class TencentCdnService {
 
     const end = new Date();
     const start = new Date(end.getTime() - hours * 3600 * 1000);
-    const fmt = (d: Date) =>
-      `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')} ${String(d.getUTCHours()).padStart(2, '0')}:00:00`;
+    const fmt = (d: Date) => {
+      const bj = new Date(d.getTime() + 8 * 3600 * 1000);
+      return `${bj.getUTCFullYear()}-${String(bj.getUTCMonth() + 1).padStart(2, '0')}-${String(bj.getUTCDate()).padStart(2, '0')} ${String(bj.getUTCHours()).padStart(2, '0')}:00:00`;
+    };
 
     const metrics = ['flux', 'request', 'fluxCache', 'bandwidth'] as const;
     const byHour = new Map<

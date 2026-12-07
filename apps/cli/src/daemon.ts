@@ -1,20 +1,30 @@
 import { waitForProcessGroups } from '@bubx/agent/process';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { version as pkgVersion } from '../package.json';
 import { getConfigPath, loadCliConfig } from './config';
 import { startRuntime } from './runtime';
-import type { RuntimeMode } from './direct-config';
+import { configuredAgents, type RuntimeMode } from './direct-config';
 import { type BotmuxBridgeOptions } from '@bubx/bot-adapters/runtimes/botmux';
-import { findStdinAliasPath, loadOrCreatePostSecret, verifyPostToken } from '@bubx/bot-adapters/runtimes/cli';
+import {
+  DirectSessionPool,
+  executeCli,
+  findStdinAliasPath,
+  isBusyCliSession,
+  isMissingCliSession,
+  loadOrCreatePostSecret,
+  signPostToken,
+  verifyPostToken,
+} from '@bubx/bot-adapters/runtimes/cli';
 import type { MessageAttachment } from '@buzz-botmux/chat-client';
 
-export type Status = { version?: string; supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; supportsDrain?: boolean; draining?: boolean; restartScheduled?: boolean; activeTurns?: number; legacyOwnerPid?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
+export type Status = { version?: string; supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; supportsDrain?: boolean; supportsDelegate?: boolean; draining?: boolean; restartScheduled?: boolean; activeTurns?: number; legacyOwnerPid?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
 
 export function currentCliVersion(): string {
   return process.env.BUBAI_TEST_CLI_VERSION || pkgVersion;
@@ -80,6 +90,42 @@ export interface DaemonScheduleRequest {
   topLevel?: boolean;
   maxRuns?: number;
 }
+
+export interface DaemonDelegateRequest {
+  token?: string;
+  action?: 'run' | 'list';
+  agent?: string;
+  prompt?: string;
+  session?: string;
+  timeoutMs?: number;
+  depth?: number;
+}
+
+export interface DaemonDelegateAgentInfo {
+  externalId: string;
+  agentId?: string;
+  name: string;
+  cliId: string;
+  workingDir: string;
+  permissionMode: string;
+  model?: string;
+  reasoningEffort?: string;
+  online: boolean;
+}
+
+export interface DaemonDelegateResponse {
+  ok: true;
+  agents?: DaemonDelegateAgentInfo[];
+  agent?: { externalId: string; agentId?: string; name: string; cliId: string };
+  sessionKey?: string;
+  sessionId?: string;
+  content?: string;
+  durationMs?: number;
+}
+
+const DELEGATE_DEFAULT_TIMEOUT_MS = 300_000;
+const DELEGATE_MAX_TIMEOUT_MS = 600_000;
+const DELEGATE_MAX_DEPTH = 3;
 
 const POST_RATE_LIMIT_MAX = 20;
 const POST_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
@@ -158,6 +204,26 @@ export async function scheduleViaDaemon(
   return response;
 }
 
+export async function delegateViaDaemon(
+  payload: DaemonDelegateRequest,
+  customSocketPath?: string,
+): Promise<DaemonDelegateResponse> {
+  const sock = customSocketPath || socketPath('main');
+  const timeoutMs =
+    typeof payload.timeoutMs === 'number' && Number.isFinite(payload.timeoutMs)
+      ? Math.min(Math.max(payload.timeoutMs, 5_000), DELEGATE_MAX_TIMEOUT_MS)
+      : payload.action === 'list'
+        ? 10_000
+        : DELEGATE_DEFAULT_TIMEOUT_MS;
+  const response = await sendRawDaemonCommand<DaemonDelegateResponse>(
+    'delegate ' + JSON.stringify(payload),
+    sock,
+    timeoutMs + 15_000,
+  );
+  if (!response?.ok) throw new Error('Local bridge is not running or did not accept the delegate request.');
+  return response;
+}
+
 export function daemonRequest(stop = false, scope: DaemonScope = 'main') {
   return sendDaemonCommand(stop ? 'stop' : 'status', scope, 3000);
 }
@@ -196,6 +262,8 @@ export async function runDaemon(
   const online = new Set<string>();
   const postSecret = loadOrCreatePostSecret(options.stateDir);
   const postRateLimits = new Map<string, { count: number; windowStart: number }>();
+  const delegatePool = new DirectSessionPool();
+  const delegateSessions = new Map<string, string>();
   let bridge: Awaited<ReturnType<typeof startRuntime>> | undefined;
   let draining = false;
   let restartScheduled = false;
@@ -206,6 +274,7 @@ export async function runDaemon(
       supportsDirectPresets: true,
       supportsToolHydration: true,
       supportsDrain: true,
+      supportsDelegate: true,
       ...(draining ? { draining: true } : {}),
       ...(restartScheduled ? { restartScheduled: true } : {}),
       activeTurns: bridge?.activeTurnCount() ?? 0,
@@ -366,6 +435,146 @@ export async function runDaemon(
     }
   }
 
+  async function handleDelegate(command: string, clientSignal: AbortSignal): Promise<DaemonDelegateResponse> {
+    const raw = JSON.parse(command.slice('delegate '.length)) as Partial<DaemonDelegateRequest>;
+    if (!raw || typeof raw !== 'object') throw new Error('Invalid delegate payload');
+    const claims = raw.token ? verifyPostToken(postSecret, raw.token) : undefined;
+    const depth = typeof raw.depth === 'number' && Number.isFinite(raw.depth) ? Math.max(0, Math.floor(raw.depth)) : 0;
+    const agents = configuredAgents();
+
+    if (raw.action === 'list') {
+      return {
+        ok: true,
+        agents: agents.map(agent => {
+          const agentId = bridge?.agentIdFor(agent.externalId);
+          return {
+            externalId: agent.externalId,
+            ...(agentId ? { agentId } : {}),
+            name: agent.name,
+            cliId: agent.cliId,
+            workingDir: agent.workingDir,
+            permissionMode: agent.permissionMode,
+            ...(agent.runtime?.model ? { model: agent.runtime.model } : {}),
+            ...(agent.runtime?.reasoningEffort ? { reasoningEffort: agent.runtime.reasoningEffort } : {}),
+            online: Boolean(agentId && online.has(agentId)),
+          };
+        }),
+      };
+    }
+
+    if (depth >= DELEGATE_MAX_DEPTH) {
+      throw new Error(`Delegate recursion depth limit exceeded (max ${DELEGATE_MAX_DEPTH})`);
+    }
+    const targetRef = typeof raw.agent === 'string' ? raw.agent.trim() : '';
+    const prompt = typeof raw.prompt === 'string' ? raw.prompt.trim() : '';
+    if (!targetRef) throw new Error('Delegate --agent <name|id> is required');
+    if (!prompt) throw new Error('Delegate --prompt <task> is required');
+
+    const refLower = targetRef.toLowerCase();
+    const exactMatches = agents.filter(agent => {
+      const agentId = bridge?.agentIdFor(agent.externalId);
+      return agent.externalId === targetRef || agentId === targetRef || agent.name === targetRef;
+    });
+    const matches = exactMatches.length
+      ? exactMatches
+      : agents.filter(agent => agent.name.toLowerCase() === refLower);
+    if (matches.length === 0) {
+      const available = agents.map(a => `"${a.name}" (${a.externalId})`).join(', ');
+      throw new Error(`Local agent "${targetRef}" not found. Available: ${available || 'none'}`);
+    }
+    if (matches.length > 1) {
+      throw new Error(`Ambiguous local agent "${targetRef}". Specify its externalId.`);
+    }
+    const target = matches[0]!;
+    const targetAgentId = bridge?.agentIdFor(target.externalId);
+    if (claims && (claims.botId === target.externalId || (targetAgentId && claims.botId === targetAgentId))) {
+      throw new Error(`Cannot delegate to yourself ("${target.name}")`);
+    }
+
+    const timeoutMs =
+      typeof raw.timeoutMs === 'number' && Number.isFinite(raw.timeoutMs)
+        ? Math.min(Math.max(Math.floor(raw.timeoutMs), 5_000), DELEGATE_MAX_TIMEOUT_MS)
+        : DELEGATE_DEFAULT_TIMEOUT_MS;
+    const explicitSession = typeof raw.session === 'string' ? raw.session.trim() : '';
+    const persistSession = Boolean(explicitSession || claims?.turnId);
+    const sessionKey = explicitSession || (claims?.turnId ? `turn:${claims.turnId}` : `oneshot:${randomUUID()}`);
+    const sessionPoolKey = JSON.stringify(['delegate', target.externalId, sessionKey]);
+    const existingSessionId = persistSession ? delegateSessions.get(sessionPoolKey) : undefined;
+
+    const compiled = isCompiledBinary();
+    const bundled = !import.meta.url.endsWith('.ts');
+    const entry = bundled && !compiled ? fileURLToPath(import.meta.url) : undefined;
+    const workerCommand = compiled ? ['_direct-worker'] : entry ? [entry, '_direct-worker'] : undefined;
+    const turnWorkerCommand = compiled ? ['_direct-turn'] : entry ? [entry, '_direct-turn'] : undefined;
+
+    const turnEnv: Record<string, string> = {
+      BUBAI_DELEGATE_DEPTH: String(depth + 1),
+      ...(claims
+        ? {
+            BUBAI_CHANNEL_ID: claims.channelId,
+            ...(claims.threadId ? { BUBAI_THREAD_ID: claims.threadId } : {}),
+            BUBAI_IPC_SOCKET: socket,
+            ...(targetAgentId
+              ? {
+                  BUBAI_BOT_ID: targetAgentId,
+                  BUBAI_POST_TOKEN: signPostToken(postSecret, {
+                    botId: targetAgentId,
+                    channelId: claims.channelId,
+                    ...(claims.threadId ? { threadId: claims.threadId } : {}),
+                    turnId: claims.turnId,
+                  }),
+                }
+              : {}),
+          }
+        : {}),
+    };
+
+    const controller = new AbortController();
+    const onClientAbort = () => controller.abort(clientSignal.reason ?? new Error('Delegate aborted'));
+    if (clientSignal.aborted) onClientAbort();
+    else clientSignal.addEventListener('abort', onClientAbort, { once: true });
+    const timer = setTimeout(() => controller.abort(new Error(`Delegate timed out after ${timeoutMs}ms`)), timeoutMs);
+    timer.unref?.();
+
+    const startedAt = Date.now();
+    try {
+      const invoke = (sessionId?: string) =>
+        executeCli(target, prompt, sessionId, controller.signal, () => {}, undefined, {
+          workerCommand,
+          turnWorkerCommand,
+          turnEnv,
+          sessionPool: delegatePool,
+          sessionPoolKey,
+        });
+      const reply = await invoke(existingSessionId).catch(err => {
+        if (!existingSessionId || (!isMissingCliSession(target, err) && !isBusyCliSession(target, err))) throw err;
+        delegatePool.evict(sessionPoolKey);
+        delegateSessions.delete(sessionPoolKey);
+        return invoke();
+      });
+      if (reply.sessionId && persistSession) {
+        delegateSessions.set(sessionPoolKey, reply.sessionId);
+      }
+      return {
+        ok: true,
+        agent: {
+          externalId: target.externalId,
+          ...(targetAgentId ? { agentId: targetAgentId } : {}),
+          name: target.name,
+          cliId: target.cliId,
+        },
+        sessionKey,
+        ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
+        content: reply.content,
+        durationMs: Date.now() - startedAt,
+      };
+    } finally {
+      clearTimeout(timer);
+      clientSignal.removeEventListener('abort', onClientAbort);
+      if (!persistSession) delegatePool.evict(sessionPoolKey);
+    }
+  }
+
   const server = net.createServer(client => {
     client.on('error', () => client.destroy());
     client.setTimeout(3000, () => client.destroy());
@@ -398,6 +607,33 @@ export async function runDaemon(
         void handleSchedule(command).then(
           result => client.end(JSON.stringify(result)),
           error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+        );
+        return;
+      }
+      if (command.startsWith('delegate ')) {
+        let reqTimeoutMs = DELEGATE_DEFAULT_TIMEOUT_MS;
+        try {
+          const parsed = JSON.parse(command.slice('delegate '.length)) as Partial<DaemonDelegateRequest>;
+          if (parsed.action === 'list') reqTimeoutMs = 10_000;
+          else if (typeof parsed.timeoutMs === 'number' && Number.isFinite(parsed.timeoutMs)) {
+            reqTimeoutMs = Math.min(Math.max(Math.floor(parsed.timeoutMs), 5_000), DELEGATE_MAX_TIMEOUT_MS);
+          }
+        } catch { /* handleDelegate will report parse error */ }
+        client.setTimeout(reqTimeoutMs + 15_000);
+        const delegateAbort = new AbortController();
+        let responded = false;
+        client.once('close', () => {
+          if (!responded) delegateAbort.abort(new Error('Delegate client disconnected'));
+        });
+        void handleDelegate(command, delegateAbort.signal).then(
+          result => {
+            responded = true;
+            client.end(JSON.stringify(result));
+          },
+          error => {
+            responded = true;
+            client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+          },
         );
         return;
       }
@@ -492,6 +728,7 @@ export async function runDaemon(
     clearInterval(ownerWatch);
     clearTimeout(configReloadTimer);
     configWatcher?.close();
+    delegatePool.closeAll();
     await new Promise<void>((resolve) => {
       try {
         server.close(() => resolve());

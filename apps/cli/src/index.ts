@@ -5,7 +5,7 @@ import { configurePiAgent, detectedProfiles } from './pi-profiles';
 import { BubaiClient } from '@buzz-botmux/chat-client';
 import { version } from '../package.json';
 import { getConfigPath, loadCliConfig, saveCliConfig, resolvePiModel } from './config';
-import { activateOnDaemon, daemonEntryForRestart, daemonRequest, drainDaemon, postViaDaemon, restartDaemon, runDaemon, scheduleViaDaemon, startDaemon } from './daemon';
+import { activateOnDaemon, daemonEntryForRestart, daemonRequest, delegateViaDaemon, drainDaemon, postViaDaemon, restartDaemon, runDaemon, scheduleViaDaemon, startDaemon } from './daemon';
 import { activateLegacyAgents, combinedBridgeStatus, stopBridges } from './legacy-activation';
 import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, configureHydratedAgent, selectRuntime, type RuntimeMode } from './direct-config';
@@ -130,6 +130,8 @@ Usage:
   bub agent add --preset <codex-review|codex-dev|file.json> [--name <name>] [--cwd <dir>] [--permission read-only|workspace-write] [--turn-mode serial|parallel] [--concurrency <n>]
                 [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--json]
   bub agent remove <externalId|name> [--json]
+  bub agent delegate --list [--json]
+  bub agent delegate --agent <name|id> --prompt <task|-> [--session <key>] [--timeout-ms <ms>] [--json]
   bub reload [--json]
   bub restart [--force] [--timeout-ms <ms>] [--json]
   bub stop [--drain] [--timeout-ms <ms>] [--json]
@@ -556,6 +558,62 @@ async function main() {
       console.log(JSON.stringify({ ok: true, removed }, null, 2));
     } else {
       console.log(`Removed local agent "${removed.name}" (${removed.externalId}). Restart the bridge to apply.`);
+    }
+    return;
+  }
+  if (cmd === 'agent' && sub === 'delegate') {
+    const token = process.env.BUBAI_POST_TOKEN;
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET;
+    const depth = Number(process.env.BUBAI_DELEGATE_DEPTH || '0');
+    if (flags.list) {
+      const res = await delegateViaDaemon({ token, action: 'list', depth }, ipcSocket);
+      if (flags.json) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        const list = res.agents ?? [];
+        if (!list.length) {
+          console.log('No local agents configured.');
+        } else {
+          for (const a of list) {
+            const meta = [a.cliId, a.permissionMode, a.model, a.reasoningEffort].filter(Boolean).join(' · ');
+            console.log(`${a.online ? '●' : '○'} ${a.name} (${a.externalId}) [${meta}]`);
+          }
+        }
+      }
+      return;
+    }
+    const agent = getStringFlag(flags, 'agent') || positionals[2];
+    let prompt = getStringFlag(flags, 'prompt') || getStringFlag(flags, 'text');
+    if (prompt === '-') {
+      const chunks: Buffer[] = [];
+      for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      prompt = Buffer.concat(chunks).toString('utf8');
+    }
+    if (!agent || !prompt?.trim()) {
+      throw new Error('Usage: bub agent delegate --agent <name|id> --prompt <task> [--session <key>] [--timeout-ms <ms>] [--json]');
+    }
+    const session = getStringFlag(flags, 'session');
+    const timeoutRaw = getStringFlag(flags, 'timeout-ms');
+    const timeoutMs = timeoutRaw !== undefined ? Number(timeoutRaw) : undefined;
+    if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
+      throw new Error('Invalid --timeout-ms');
+    }
+    const res = await delegateViaDaemon(
+      {
+        token,
+        action: 'run',
+        agent,
+        prompt: prompt.trim(),
+        ...(session ? { session } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        depth: Number.isFinite(depth) ? depth : 0,
+      },
+      ipcSocket,
+    );
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(res.content ?? '');
     }
     return;
   }

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from '../../design-system/ui/Button';
 import { Input } from '../../design-system/ui/Input';
+import { Tabs } from '../../design-system/ui/Tabs';
 import type { AuthUserSummary } from './AuthContext';
 import { authClient, resolveDisplayName } from './auth-client';
 import styles from './IdentitySetup.module.css';
@@ -151,34 +152,28 @@ export function OnboardingSetup({
       }
     >
       <div className={styles.form}>
-        <div className={styles.modeTabs} role="tablist" aria-label="Onboarding mode">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={onboardingTab === 'create'}
-            className={styles.modeTab}
-            data-auth-action="onboarding-tab-create"
-            onClick={() => {
-              setOnboardingTab('create');
-              setOnboardingError(null);
-            }}
-          >
-            创建工作区
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={onboardingTab === 'join'}
-            className={styles.modeTab}
-            data-auth-action="onboarding-tab-join"
-            onClick={() => {
-              setOnboardingTab('join');
-              setOnboardingError(null);
-            }}
-          >
-            加入已有
-          </button>
-        </div>
+        <Tabs
+          variant="segmented"
+          size="sm"
+          label="Onboarding mode"
+          value={onboardingTab}
+          onValueChange={(next) => {
+            setOnboardingTab(next);
+            setOnboardingError(null);
+          }}
+          items={[
+            {
+              value: 'create',
+              label: '创建工作区',
+              tabAttributes: { 'data-auth-action': 'onboarding-tab-create' },
+            },
+            {
+              value: 'join',
+              label: '加入已有',
+              tabAttributes: { 'data-auth-action': 'onboarding-tab-join' },
+            },
+          ]}
+        />
 
         {onboardingTab === 'create' ? (
           <form className={styles.form} onSubmit={(e) => void handleCreateOrg(e)}>

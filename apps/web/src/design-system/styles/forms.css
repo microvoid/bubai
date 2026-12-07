@@ -710,4 +710,57 @@
     color: var(--text-unavailable);
     cursor: not-allowed;
   }
+
+  /* Single-value slider backed by @base-ui/react/slider. */
+  .buzz-slider {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .buzz-slider-control {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding-block: var(--space-2);
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+  }
+  .buzz-slider[data-disabled] .buzz-slider-control {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  .buzz-slider-track {
+    position: relative;
+    width: 100%;
+    height: 4px;
+    border-radius: var(--radius-pill);
+    background: var(--border-standard);
+  }
+  .buzz-slider-indicator {
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: var(--affordance-prominent);
+  }
+  .buzz-slider-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-panel);
+    border: 1.5px solid var(--affordance-prominent);
+    box-shadow: var(--shadow-xs);
+    transition: transform var(--duration-state) var(--easing-settle),
+      box-shadow var(--duration-state) var(--easing-settle);
+  }
+  .buzz-slider-thumb:hover {
+    transform: scale(1.08);
+  }
+  .buzz-slider-thumb[data-dragging] {
+    transform: scale(1.12);
+  }
+  .buzz-slider-thumb:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+  }
 }

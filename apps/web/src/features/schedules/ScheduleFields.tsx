@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
+import { Select } from '../../design-system/ui/Select';
 import { Switch } from '../../design-system/ui/Switch';
 import { CronExpressionInput } from './CronExpressionInput';
 import {
@@ -55,29 +56,25 @@ export function ScheduleFields({
 
   return (
     <div className={styles.formStack}>
-      <Field label="执行频率">
-        <select
-          value={value.frequency}
-          disabled={disabled}
-          onChange={(e) => onChange({ ...value, frequency: e.target.value as ScheduleFrequency })}
-          style={{
-            width: '100%',
-            height: 34,
-            borderRadius: 8,
-            padding: '0 10px',
-            border: '1px solid var(--border-subtle, rgba(128,128,128,0.3))',
-            background: 'var(--surface-primary, transparent)',
-            color: 'var(--text-primary, inherit)',
-            fontSize: 13,
-          }}
-        >
-          {SCHEDULE_FREQUENCIES.map((freq) => (
-            <option key={freq} value={freq}>
-              {SCHEDULE_FREQUENCY_LABELS[freq]}
-            </option>
-          ))}
-        </select>
-      </Field>
+      <Select
+        variant="field"
+        label="执行频率"
+        disabled={disabled}
+        value={value.frequency}
+        triggerAttributes={{ 'data-schedule-field': 'frequency' }}
+        groups={[
+          {
+            label: '',
+            options: SCHEDULE_FREQUENCIES.map((freq) => ({
+              value: freq,
+              label: SCHEDULE_FREQUENCY_LABELS[freq],
+            })),
+          },
+        ]}
+        onValueChange={(next) =>
+          onChange({ ...value, frequency: next as ScheduleFrequency })
+        }
+      />
 
       {value.frequency === 'once' && (
         <div className={styles.formRow}>

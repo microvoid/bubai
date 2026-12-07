@@ -55,49 +55,6 @@
   flex-wrap: wrap;
 }
 
-.segmented {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--surface-inset);
-  border: 1px solid var(--border-standard);
-  gap: 2px;
-}
-
-.segmentBtn {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--text-subtle);
-  border-radius: 7px;
-  height: 28px;
-  padding: 0 11px;
-  font-size: 13px;
-  font-weight: 400;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-variant-numeric: tabular-nums;
-  transition: background-color 150ms ease, color 150ms ease;
-}
-
-.segmentBtn:hover {
-  color: var(--text-standard);
-}
-
-.segmentBtn:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: -2px;
-}
-
-.segmentBtn[data-active='true'] {
-  background: var(--surface-panel);
-  color: var(--text-standard);
-  font-weight: 500;
-}
-
 .segmentCount {
   font-size: 12px;
   color: var(--text-metadata);
@@ -105,45 +62,8 @@
 }
 
 .searchWrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  width: 248px;
+  width: 276px;
   max-width: 100%;
-}
-
-.searchIcon {
-  position: absolute;
-  left: 10px;
-  color: var(--text-metadata);
-  pointer-events: none;
-  display: inline-flex;
-}
-
-.searchInput {
-  width: 100%;
-  height: 34px;
-  padding: 0 12px 0 32px;
-  border-radius: 10px;
-  border: 1px solid var(--border-standard);
-  background: var(--surface-inset);
-  color: var(--text-standard);
-  font-size: 13px;
-  outline: none;
-  transition: border-color 150ms ease, background-color 150ms ease;
-}
-
-.searchInput::placeholder {
-  color: var(--text-metadata);
-}
-
-.searchInput:hover {
-  border-color: var(--border-prominent);
-}
-
-.searchInput:focus {
-  border-color: var(--border-focus);
-  background: var(--surface-panel);
 }
 
 /* Single-line attention strip (only shown when pending/degraded installations exist) */
@@ -477,23 +397,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-}
-
-.instanceSelect {
-  height: 30px;
-  flex: 1;
-  min-width: 0;
-  border-radius: 8px;
-  border: 1px solid var(--border-standard);
-  background: var(--surface-inset);
-  color: var(--text-standard);
-  padding: 0 8px;
-  font-size: 12.5px;
-  outline: none;
-}
-
-.instanceSelect:focus {
-  border-color: var(--border-focus);
 }
 
 .drawerBody {
@@ -878,26 +781,6 @@
   line-height: 1.45;
 }
 
-.select {
-  height: 36px;
-  border-radius: 9px;
-  border: 1px solid var(--border-standard);
-  background: var(--surface-panel);
-  color: var(--text-standard);
-  padding: 0 10px;
-  font-size: 13px;
-  outline: none;
-  transition: border-color 150ms ease;
-}
-
-.select:hover {
-  border-color: var(--border-prominent);
-}
-
-.select:focus {
-  border-color: var(--border-focus);
-}
-
 .checkboxRow {
   display: flex;
   align-items: center;
@@ -907,7 +790,6 @@
   border-radius: 10px;
   border: 1px solid var(--border-standard);
   background: var(--surface-inset);
-  cursor: pointer;
   transition: border-color 150ms ease;
 }
 
@@ -1071,27 +953,6 @@
   gap: 14px;
 }
 
-.textarea {
-  width: 100%;
-  min-height: 220px;
-  border-radius: 10px;
-  border: 1px solid var(--border-standard);
-  background: var(--surface-panel);
-  color: var(--text-standard);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  padding: 12px;
-  resize: vertical;
-  box-sizing: border-box;
-  outline: none;
-  transition: border-color 150ms ease;
-}
-
-.textarea:focus {
-  border-color: var(--border-focus);
-}
-
 .emptyWrap {
   padding: 48px 16px;
 }
@@ -1110,16 +971,6 @@
   }
   .commandLeft {
     width: 100%;
-  }
-  .segmented {
-    width: 100%;
-    display: flex;
-  }
-  .segmentBtn {
-    flex: 1;
-    justify-content: center;
-    padding: 0 8px;
-    white-space: nowrap;
   }
   .commandRight {
     width: 100%;

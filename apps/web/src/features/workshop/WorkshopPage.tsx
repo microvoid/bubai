@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRightIcon,
-  MagnifyingGlassIcon,
   PlusIcon,
   SparklesIcon,
 } from '../../design-system/icons';
 import { Button } from '../../design-system/ui/Button';
 import { EmptyState } from '../../design-system/ui/EmptyState';
 import { IconButton } from '../../design-system/ui/IconButton';
+import { SearchField } from '../../design-system/ui/SearchField';
+import { Tabs } from '../../design-system/ui/Tabs';
 import type { Participant } from '../messages/types';
 import {
   getWorkshopKindAdapter,
@@ -297,68 +298,54 @@ export function WorkshopPage({
           <div className={styles.canvas}>
             <div className={styles.commandBar}>
               <div className={styles.commandLeft}>
-                <div className={styles.segmented} role="tablist" aria-label="Workshop sections">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === 'discover'}
-                    className={styles.segmentBtn}
-                    data-active={tab === 'discover' ? 'true' : undefined}
-                    onClick={() => setTab('discover')}
-                  >
-                    <span>Discover</span>
-                    <span className={styles.segmentCount}>{catalog.length}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === 'installed'}
-                    className={styles.segmentBtn}
-                    data-active={tab === 'installed' ? 'true' : undefined}
-                    onClick={() => setTab('installed')}
-                  >
-                    <span>Installed</span>
-                    <span className={styles.segmentCount}>{installations.length}</span>
-                  </button>
-                </div>
+                <Tabs
+                  variant="segmented"
+                  size="sm"
+                  fitContent
+                  label="Workshop sections"
+                  value={tab}
+                  onValueChange={setTab}
+                  items={[
+                    {
+                      value: 'discover',
+                      label: 'Discover',
+                      trailing: <span className={styles.segmentCount}>{catalog.length}</span>,
+                    },
+                    {
+                      value: 'installed',
+                      label: 'Installed',
+                      trailing: <span className={styles.segmentCount}>{installations.length}</span>,
+                    },
+                  ]}
+                />
 
-                <div className={styles.segmented} role="group" aria-label="Filter by plugin type">
-                  <button
-                    type="button"
-                    className={styles.segmentBtn}
-                    data-active={kindFilter === 'all' ? 'true' : undefined}
-                    onClick={() => setKindFilter('all')}
-                  >
-                    All
-                  </button>
-                  {registeredAdapters.map((adapter) => (
-                    <button
-                      key={adapter.kind}
-                      type="button"
-                      className={styles.segmentBtn}
-                      data-active={kindFilter === adapter.kind ? 'true' : undefined}
-                      onClick={() => setKindFilter(adapter.kind)}
-                    >
-                      {adapter.filterLabel}
-                    </button>
-                  ))}
-                </div>
+                <Tabs
+                  variant="segmented"
+                  size="sm"
+                  fitContent
+                  label="Filter by plugin type"
+                  value={kindFilter}
+                  onValueChange={setKindFilter}
+                  items={[
+                    { value: 'all', label: 'All' },
+                    ...registeredAdapters.map((adapter) => ({
+                      value: adapter.kind,
+                      label: adapter.filterLabel,
+                    })),
+                  ]}
+                />
               </div>
 
               <div className={styles.commandRight}>
-                <label className={styles.searchWrap}>
-                  <span className={styles.searchIcon} aria-hidden="true">
-                    <MagnifyingGlassIcon size={14} />
-                  </span>
-                  <input
-                    type="search"
-                    className={styles.searchInput}
-                    aria-label="Search Workshop plugins"
+                <div className={styles.searchWrap}>
+                  <SearchField
+                    variant="default"
+                    label="Search Workshop plugins"
                     placeholder="Search templates & bridges…"
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onValueChange={setQuery}
                   />
-                </label>
+                </div>
                 <IconButton
                   aria-label="Import JSON"
                   title="Import workshop.json"

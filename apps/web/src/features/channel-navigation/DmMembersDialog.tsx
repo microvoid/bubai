@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertDialog } from '../../design-system/ui/AlertDialog';
 import { Button } from '../../design-system/ui/Button';
+import { Checkbox } from '../../design-system/ui/Checkbox';
 import { Input } from '../../design-system/ui/Input';
 import type { Participant } from '../messages/types';
 
@@ -33,10 +34,16 @@ export function DmMembersDialog({ participants, dmKey, submit, close }: {
   const matches = participants.flatMap(person => {
     const key = (person.role === 'agent' ? 'a:' : 'u:') + person.id;
     if (person.archived || existing.has(key) || !person.name.toLowerCase().includes(query.trim().toLowerCase())) return [];
-    return [<label key={key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 6 }}>
-      <input type="checkbox" checked={selected.includes(key)} disabled={pending}
-        onChange={event => setSelected(prev => event.target.checked ? [...prev, key] : prev.filter(id => id !== key))} />{person.name}
-    </label>];
+    return [<div key={key} style={{ padding: '4px 6px' }}>
+      <Checkbox
+        checked={selected.includes(key)}
+        disabled={pending}
+        onCheckedChange={(checked) =>
+          setSelected(prev => checked ? [...prev, key] : prev.filter(id => id !== key))
+        }
+        label={person.name}
+      />
+    </div>];
   });
   return <AlertDialog title={choosing ? 'Share earlier messages?' : 'Add people and agents'}
     description={choosing ? 'Include the existing conversation history or open a new group DM.' : 'Choose who to add to this direct conversation.'}

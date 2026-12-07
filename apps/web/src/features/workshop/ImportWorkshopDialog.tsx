@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Button } from '../../design-system/ui/Button';
 import { Dialog } from '../../design-system/ui/Dialog';
+import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
+import { Textarea } from '../../design-system/ui/Textarea';
 import type { WorkshopPluginManifest } from './types';
 import { importWorkshopPlugin } from './workshop-api';
 import styles from './WorkshopPage.module.css';
@@ -117,29 +119,23 @@ export function ImportWorkshopDialog({
       }
     >
       <div className={styles.dialogStack}>
-        <div className={styles.field}>
-          <label className={styles.fieldLabel} htmlFor="workshop-import-source-url">
-            Source Repository URL (optional)
-          </label>
+        <Field label="Source Repository URL" optional>
           <Input
             id="workshop-import-source-url"
             placeholder="https://github.com/org/my-bub-plugin"
             value={sourceUrl}
             onChange={(e) => setSourceUrl(e.target.value)}
           />
-        </div>
-        <div className={styles.field}>
-          <label className={styles.fieldLabel} htmlFor="workshop-import-manifest">
-            workshop.json Manifest
-          </label>
-          <textarea
+        </Field>
+        <Field label="workshop.json Manifest">
+          <Textarea
             id="workshop-import-manifest"
-            className={styles.textarea}
+            variant="code"
+            rows={11}
             value={manifestText}
             onChange={(e) => setManifestText(e.target.value)}
-            spellCheck={false}
           />
-        </div>
+        </Field>
         {error && (
           <div className={styles.statusBanner} data-tone="error">
             {error}

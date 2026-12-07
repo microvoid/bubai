@@ -583,11 +583,6 @@
   color: var(--text-secondary, var(--text-subtle));
 }
 
-.avatarCropSlider {
-  flex: 1;
-  accent-color: var(--affordance-prominent);
-}
-
 .avatarPreviewActions {
   display: flex;
   align-items: center;

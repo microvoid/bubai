@@ -46,6 +46,8 @@ export type TabItem<Value extends string> = {
   onRename?: ((name: string) => void) | undefined;
   /** Listed first in the tab's menu. */
   actions?: readonly TabAction[] | undefined;
+  /** Optional DOM attributes (e.g. data-*) forwarded to the tab button. */
+  tabAttributes?: Record<string, string | undefined>;
 };
 
 /**
@@ -84,6 +86,7 @@ export function Tabs<Value extends string>({
   variant = "chrome",
   orientation = "horizontal",
   size = "md",
+  fitContent = false,
   showSelection = true,
   previewValue,
   arrivalValue,
@@ -112,6 +115,8 @@ export function Tabs<Value extends string>({
   orientation?: "horizontal" | "vertical";
   /** Segmented filter track size; other variants retain their own geometry. */
   size?: "sm" | "md";
+  /** Size segmented tabs to their labels instead of stretching equally across the row. */
+  fitContent?: boolean;
   /** Hide the visual selection for a single-view header; tab semantics remain. */
   showSelection?: boolean;
   /** Incoming tab being previewed before a workspace drop is committed. */
@@ -215,6 +220,7 @@ export function Tabs<Value extends string>({
               data-preview={item.value === previewValue || undefined}
               data-draggable={item.draggable || undefined}
               data-tab-value={item.value}
+              {...item.tabAttributes}
             >
               {variant === "workspace" && item.value === arrivalValue ? (
                 <span className="buzz-tabs-arrival" aria-hidden="true" />
@@ -298,6 +304,7 @@ export function Tabs<Value extends string>({
       className={renderPanel ? "buzz-tab-panels" : "buzz-tabs"}
       data-variant={variant}
       data-size={size}
+      data-fit-content={fitContent || undefined}
       data-selection-hidden={!showSelection || undefined}
       value={value}
       onValueChange={(nextValue) => onValueChange(nextValue as Value)}
@@ -307,6 +314,7 @@ export function Tabs<Value extends string>({
           className="buzz-tabs"
           data-variant={variant}
           data-size={size}
+          data-fit-content={fitContent || undefined}
           data-selection-hidden={!showSelection || undefined}
         >
           {strip}

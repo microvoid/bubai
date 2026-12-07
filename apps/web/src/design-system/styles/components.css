@@ -1432,6 +1432,20 @@
   .buzz-tabs-indicator:not([data-selection-change]) {
     transition: none;
   }
+  .buzz-tabs:is([data-variant="segmented"], [data-variant="segmented-icons"])[data-fit-content] {
+    display: inline-flex;
+    width: auto;
+    max-width: 100%;
+  }
+  .buzz-tabs:is([data-variant="segmented"], [data-variant="segmented-icons"])[data-fit-content]
+    .buzz-tabs-list {
+    width: auto;
+  }
+  .buzz-tabs:is([data-variant="segmented"], [data-variant="segmented-icons"])[data-fit-content]
+    .buzz-tabs-tab {
+    flex: 0 0 auto;
+    padding-inline: var(--space-3);
+  }
 
   /* --- panel: an underline on a plain surface ---------------- */
 

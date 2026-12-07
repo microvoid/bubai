@@ -4,6 +4,7 @@ import { Button } from '../../design-system/ui/Button';
 import { Dialog } from '../../design-system/ui/Dialog';
 import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
+import { Select } from '../../design-system/ui/Select';
 import { Textarea } from '../../design-system/ui/Textarea';
 import { ScheduleFields } from './ScheduleFields';
 import {
@@ -141,51 +142,43 @@ export function ScheduleEditorDialog({
     >
       <form onSubmit={handleSave} className={styles.formStack}>
         {!fixedChannelId && !editing && channels.length > 0 && (
-          <Field label="目标频道">
-            <select
-              value={channelId}
-              disabled={saving}
-              onChange={(e) => setChannelId(e.target.value)}
-              style={{
-                width: '100%',
-                height: 34,
-                borderRadius: 8,
-                padding: '0 10px',
-                border: '1px solid var(--border-subtle, rgba(128,128,128,0.3))',
-                background: 'var(--surface-primary, transparent)',
-                color: 'var(--text-primary, inherit)',
-                fontSize: 13,
-              }}
-            >
-              {channels.map((ch) => (
-                <option key={ch.id} value={ch.id}>#{ch.name}</option>
-              ))}
-            </select>
-          </Field>
+          <Select
+            variant="field"
+            label="目标频道"
+            disabled={saving}
+            value={channelId}
+            triggerAttributes={{ 'data-schedule-field': 'channel' }}
+            groups={[
+              {
+                label: '',
+                options: channels.map((ch) => ({
+                  value: ch.id,
+                  label: `#${ch.name}`,
+                })),
+              },
+            ]}
+            onValueChange={setChannelId}
+          />
         )}
 
         {!fixedBotId && !editing && bots.length > 0 && (
-          <Field label="执行 Bot">
-            <select
-              value={botId}
-              disabled={saving}
-              onChange={(e) => setBotId(e.target.value)}
-              style={{
-                width: '100%',
-                height: 34,
-                borderRadius: 8,
-                padding: '0 10px',
-                border: '1px solid var(--border-subtle, rgba(128,128,128,0.3))',
-                background: 'var(--surface-primary, transparent)',
-                color: 'var(--text-primary, inherit)',
-                fontSize: 13,
-              }}
-            >
-              {bots.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </select>
-          </Field>
+          <Select
+            variant="field"
+            label="执行 Bot"
+            disabled={saving}
+            value={botId}
+            triggerAttributes={{ 'data-schedule-field': 'bot' }}
+            groups={[
+              {
+                label: '',
+                options: bots.map((b) => ({
+                  value: b.id,
+                  label: b.name,
+                })),
+              },
+            ]}
+            onValueChange={setBotId}
+          />
         )}
 
         <Field label="任务名称（可选）">

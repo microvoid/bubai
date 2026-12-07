@@ -10,6 +10,7 @@ import { Button } from '../../design-system/ui/Button';
 import { Dialog } from '../../design-system/ui/Dialog';
 import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
+import { Slider } from '../../design-system/ui/Slider';
 import { Tabs } from '../../design-system/ui/Tabs';
 import { ImageIcon, SmileyIcon } from '../../design-system/icons';
 import { ProfileBackdrop } from './ProfileBackdrop';
@@ -428,23 +429,20 @@ export function AgentAvatarDialog({
           <>
             {localCropSrc && (
               <div className={styles.avatarCropControls}>
-                <label
-                  htmlFor="agent-avatar-zoom"
+                <span
+                  id="agent-avatar-zoom-label"
                   className={styles.avatarCropLabel}
                 >
                   Zoom ({cropZoom.toFixed(1)}x)
-                </label>
-                <input
+                </span>
+                <Slider
                   id="agent-avatar-zoom"
-                  type="range"
+                  aria-labelledby="agent-avatar-zoom-label"
                   min={1}
                   max={3}
                   step={0.05}
                   value={cropZoom}
-                  onChange={(event) =>
-                    handleZoomChange(Number(event.target.value))
-                  }
-                  className={styles.avatarCropSlider}
+                  onValueChange={handleZoomChange}
                 />
               </div>
             )}

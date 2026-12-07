@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MessageMention } from '@buzz-botmux/chat-client';
 import { XIcon } from '../../design-system/icons/index';
+import { Checkbox } from '../../design-system/ui/Checkbox';
 import { calendarDay, toUnixSeconds } from '../../shared/datetime';
 import { BuzzMessageRow } from './BuzzMessageRow';
 import { ResizableThreadPanel } from './ResizableThreadPanel';
@@ -529,8 +530,14 @@ export function BuzzInlineThreadSheet({
                 replyTarget ? `Reply to ${targetAuthor}...` : `Reply to “${excerpt.slice(0, 52)}”…`
               }
             />
-            <label className={styles.shareReply}><input type="checkbox" checked={share}
-              onChange={(event) => setShare(event.target.checked)} /> Also send to {channelName}</label>
+            <div className={styles.shareReply}>
+              <Checkbox
+                size="sm"
+                checked={share}
+                onCheckedChange={(checked) => setShare(Boolean(checked))}
+                label={`Also send to ${channelName}`}
+              />
+            </div>
           </div>
     </ResizableThreadPanel>
   );

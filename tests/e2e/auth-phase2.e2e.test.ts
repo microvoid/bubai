@@ -428,13 +428,19 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
       `Boolean(document.querySelector('[data-auth-input="invite-role"]'))`,
     );
     assert.ok(hasRoleSelect, 'Expected CommunityMembersDialog to render [data-auth-input="invite-role"]');
-    await cdp.eval<void>(`(() => {
-      const sel = document.querySelector('[data-auth-input="invite-role"]');
-      if (sel) {
-        sel.value = 'admin';
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    })()`);
+    await cdp.click('[data-auth-input="invite-role"]');
+    await cdp.waitFor(
+      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-option-value="admin"]'))`),
+      'Invite role admin option',
+    );
+    await cdp.click('[data-option-value="admin"]');
+    await cdp.waitFor(
+      () =>
+        cdp!.eval<boolean>(
+          `document.querySelector('[data-auth-input="invite-role"]')?.getAttribute('data-value') === 'admin'`,
+        ),
+      'Invite role switched to admin',
+    );
     await cdp.setInputValue('[data-auth-input="invite-email"]', 'bob@example.com');
     await cdp.click('[data-auth-action="send-invite"]');
     const inviteUrl = await cdp.waitFor(
@@ -762,21 +768,26 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
       'Charlie row in CommunityMembersDialog',
     );
     const roleSelector = '[data-member-row="charlie@example.com"] [data-member-role-select]';
-    assert.equal(await cdp.eval(`document.querySelector(${JSON.stringify(roleSelector)}).value`), 'admin');
-    await cdp.eval(`document.querySelector(${JSON.stringify(roleSelector)}).focus()`);
-    // Use the native select's type-ahead to choose "member".
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'm', code: 'KeyM', text: 'm', windowsVirtualKeyCode: 77 });
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'm', code: 'KeyM', windowsVirtualKeyCode: 77 });
+    assert.equal(
+      await cdp.eval(`document.querySelector(${JSON.stringify(roleSelector)})?.getAttribute('data-value')`),
+      'admin',
+    );
+    await cdp.click(roleSelector);
+    await cdp.waitFor(
+      () => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-option-value="member"]'))`),
+      'Member role option',
+    );
+    await cdp.click('[data-option-value="member"]');
     await cdp.waitFor(() => cdp!.eval(`(() => {
       const select = document.querySelector(${JSON.stringify(roleSelector)});
-      return select?.value === 'member' && !select.disabled;
+      return select?.getAttribute('data-value') === 'member' && !select.disabled && select.getAttribute('aria-disabled') !== 'true';
     })()`), 'Role update finished');
     await cdp.send('Page.reload');
     await cdp.waitFor(() => cdp!.eval(`Boolean(document.querySelector('[data-profile-trigger]'))`), 'Workspace reloaded');
     await cdp.click('[data-profile-trigger]');
     await cdp.waitFor(() => cdp!.eval(`Boolean(document.querySelector('[data-profile-action="open-community-members"]'))`), 'Members menu item');
     await cdp.click('[data-profile-action="open-community-members"]');
-    await cdp.waitFor(() => cdp!.eval(`document.querySelector(${JSON.stringify(roleSelector)})?.value === 'member'`), 'Saved role after reload');
+    await cdp.waitFor(() => cdp!.eval(`document.querySelector(${JSON.stringify(roleSelector)})?.getAttribute('data-value') === 'member'`), 'Saved role after reload');
     await cdp.click('[data-member-row="charlie@example.com"] [data-member-remove]');
     await cdp.waitFor(
       () =>

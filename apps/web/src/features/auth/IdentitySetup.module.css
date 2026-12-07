@@ -166,32 +166,6 @@
   color: var(--text-standard);
 }
 
-.modeTabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border-radius: var(--radius-control, 10px);
-  background: var(--surface-inset);
-}
-
-.modeTab {
-  border: none;
-  background: transparent;
-  color: var(--text-subtle);
-  font-size: var(--text-body-sm);
-  font-weight: 500;
-  padding: var(--space-1h) var(--space-2);
-  border-radius: var(--radius-chip, 7px);
-  cursor: pointer;
-}
-
-.modeTab[aria-selected='true'] {
-  background: var(--surface-panel);
-  color: var(--text-standard);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-}
-
 .otpInput {
   font-family: var(--font-mono, monospace);
   font-size: 1.25rem;

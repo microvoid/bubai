@@ -4,6 +4,8 @@ import { Badge } from '../../design-system/ui/Badge';
 import { Button } from '../../design-system/ui/Button';
 import { Dialog } from '../../design-system/ui/Dialog';
 import { Input } from '../../design-system/ui/Input';
+import { Select } from '../../design-system/ui/Select';
+import { Tabs } from '../../design-system/ui/Tabs';
 import { writeClipboardText } from '../../shared/clipboard';
 import type { AuthOrgSummary, AuthUserSummary } from './AuthContext';
 import { AUTH_SERVER_HTTP, apiFetch, authClient, resolveDisplayName } from './auth-client';
@@ -410,27 +412,26 @@ export function CommunityMembersDialog({
         </div>
         {canEditRow ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <select
-              aria-label="Member role"
+            <Select
+              variant="compact"
+              size="xs"
+              label="Member role"
               value={m.role === 'admin' ? 'admin' : 'member'}
               disabled={busy}
-              data-member-role-select=""
-              onChange={(e) =>
-                void handleUpdateMemberRole(m.id, e.target.value as 'member' | 'admin')
+              triggerAttributes={{ 'data-member-role-select': '' }}
+              groups={[
+                {
+                  label: '',
+                  options: [
+                    { value: 'member', label: 'member' },
+                    { value: 'admin', label: 'admin' },
+                  ],
+                },
+              ]}
+              onValueChange={(next) =>
+                void handleUpdateMemberRole(m.id, next as 'member' | 'admin')
               }
-              style={{
-                height: 28,
-                padding: '0 8px',
-                borderRadius: 6,
-                border: '1px solid var(--border-standard)',
-                background: 'var(--surface-panel)',
-                color: 'var(--text-standard)',
-                fontSize: 12,
-              }}
-            >
-              <option value="member">member</option>
-              <option value="admin">admin</option>
-            </select>
+            />
             <Button
               type="button"
               size="xs"
@@ -470,24 +471,23 @@ export function CommunityMembersDialog({
               data-auth-input="invite-email"
             />
           </div>
-          <select
-            aria-label="Invite role"
+          <Select
+            variant="compact"
+            size="md"
+            label="Invite role"
             value={inviteRole}
-            onChange={(e) => setInviteRole(e.target.value as 'member' | 'admin')}
-            data-auth-input="invite-role"
-            style={{
-              height: 36,
-              padding: '0 10px',
-              borderRadius: 8,
-              border: '1px solid var(--border-standard)',
-              background: 'var(--surface-panel)',
-              color: 'var(--text-standard)',
-              fontSize: 13,
-            }}
-          >
-            <option value="member">Member</option>
-            <option value="admin">Admin</option>
-          </select>
+            triggerAttributes={{ 'data-auth-input': 'invite-role' }}
+            groups={[
+              {
+                label: '',
+                options: [
+                  { value: 'member', label: 'Member' },
+                  { value: 'admin', label: 'Admin' },
+                ],
+              },
+            ]}
+            onValueChange={(next) => setInviteRole(next as 'member' | 'admin')}
+          />
           <Button
             type="submit"
             variant="primary"
@@ -526,27 +526,21 @@ export function CommunityMembersDialog({
           </p>
         )}
 
-        <div className={styles.modeTabs} role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'members'}
-            className={styles.modeTab}
-            onClick={() => setTab('members')}
-          >
-            成员 ({members.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'invites'}
-            className={styles.modeTab}
-            data-community-tab="invites"
-            onClick={() => setTab('invites')}
-          >
-            待处理邀请 ({invitations.length})
-          </button>
-        </div>
+        <Tabs
+          variant="segmented"
+          size="sm"
+          label="Community sections"
+          value={tab}
+          onValueChange={setTab}
+          items={[
+            { value: 'members', label: `成员 (${members.length})` },
+            {
+              value: 'invites',
+              label: `待处理邀请 (${invitations.length})`,
+              tabAttributes: { 'data-community-tab': 'invites' },
+            },
+          ]}
+        />
 
         {tab === 'members' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxHeight: 280, overflowY: 'auto' }}>

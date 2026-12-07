@@ -11,6 +11,9 @@ import { Button } from '../../design-system/ui/Button';
 import { IconButton } from '../../design-system/ui/IconButton';
 import { Input } from '../../design-system/ui/Input';
 import { PanelHeader } from '../../design-system/ui/PanelHeader';
+import { Select } from '../../design-system/ui/Select';
+import { Switch } from '../../design-system/ui/Switch';
+import { Tabs } from '../../design-system/ui/Tabs';
 import { writeClipboardText } from '../../shared/clipboard';
 import type { Participant } from '../messages/types';
 import { getWorkshopKindAdapter, type WorkshopAdapterContext } from './adapters';
@@ -394,74 +397,71 @@ export function WorkshopConfigPanel({
 
     if (prop['x-widget'] === 'bot-picker') {
       return (
-        <div className={styles.field} key={key}>
-          <label className={styles.fieldLabel} htmlFor={`ws-field-${key}`}>
-            {label}
-          </label>
-          <select
-            id={`ws-field-${key}`}
-            className={styles.select}
-            value={String(config[key] ?? botId ?? '')}
-            onChange={(e) => {
-              setConfig((prev) => ({ ...prev, [key]: e.target.value }));
-              setBotId(e.target.value);
-            }}
-          >
-            <option value="">Select an agent…</option>
-            {agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-          {prop.description && <span className={styles.fieldHint}>{prop.description}</span>}
-        </div>
+        <Select
+          key={key}
+          variant="field"
+          id={`ws-field-${key}`}
+          label={label}
+          description={prop.description}
+          placeholder="Select an agent…"
+          value={String(config[key] ?? botId ?? '')}
+          groups={[
+            {
+              label: '',
+              options: agents.map((a) => ({ value: a.id, label: a.name })),
+            },
+          ]}
+          onValueChange={(next) => {
+            setConfig((prev) => ({ ...prev, [key]: next }));
+            setBotId(next);
+          }}
+        />
       );
     }
 
     if (prop.type === 'boolean') {
       const checked = Boolean(config[key]);
       return (
-        <label className={styles.checkboxRow} key={key}>
+        <div className={styles.checkboxRow} key={key}>
           <span>
             <span className={styles.fieldLabel}>{label}</span>
             {prop.description && (
               <span className={styles.fieldHint}>{prop.description}</span>
             )}
           </span>
-          <input
-            type="checkbox"
+          <Switch
+            aria-label={label}
             checked={checked}
-            onChange={(e) =>
-              setConfig((prev) => ({ ...prev, [key]: e.target.checked }))
+            onCheckedChange={(next) =>
+              setConfig((prev) => ({ ...prev, [key]: next }))
             }
           />
-        </label>
+        </div>
       );
     }
 
     if (Array.isArray(prop.enum) && prop.enum.length > 0) {
       return (
-        <div className={styles.field} key={key}>
-          <label className={styles.fieldLabel} htmlFor={`ws-field-${key}`}>
-            {label}
-          </label>
-          <select
-            id={`ws-field-${key}`}
-            className={styles.select}
-            value={String(config[key] ?? '')}
-            onChange={(e) =>
-              setConfig((prev) => ({ ...prev, [key]: e.target.value }))
-            }
-          >
-            {prop.enum.map((opt) => (
-              <option key={String(opt)} value={String(opt)}>
-                {String(opt)}
-              </option>
-            ))}
-          </select>
-          {prop.description && <span className={styles.fieldHint}>{prop.description}</span>}
-        </div>
+        <Select
+          key={key}
+          variant="field"
+          id={`ws-field-${key}`}
+          label={label}
+          description={prop.description}
+          value={String(config[key] ?? '')}
+          groups={[
+            {
+              label: '',
+              options: prop.enum.map((opt) => ({
+                value: String(opt),
+                label: String(opt),
+              })),
+            },
+          ]}
+          onValueChange={(next) =>
+            setConfig((prev) => ({ ...prev, [key]: next }))
+          }
+        />
       );
     }
 
@@ -581,61 +581,50 @@ export function WorkshopConfigPanel({
 
       {installation && !isInstallWizardStep2 && (
         <div className={styles.drawerTabs}>
-          <div className={styles.segmented} role="tablist" aria-label="Installation inspector">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={drawerTab === 'overview'}
-              className={styles.segmentBtn}
-              data-active={drawerTab === 'overview' ? 'true' : undefined}
-              onClick={() => setDrawerTab('overview')}
-            >
-              Overview
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={drawerTab === 'config'}
-              className={styles.segmentBtn}
-              data-active={drawerTab === 'config' ? 'true' : undefined}
-              onClick={() => setDrawerTab('config')}
-            >
-              Config
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={drawerTab === 'diagnostics'}
-              className={styles.segmentBtn}
-              data-active={drawerTab === 'diagnostics' ? 'true' : undefined}
-              onClick={() => setDrawerTab('diagnostics')}
-            >
-              <span>Diagnostics</span>
-              {diagnosticsCount !== null && (
-                <span className={styles.segmentCount}>{diagnosticsCount}</span>
-              )}
-            </button>
-          </div>
+          <Tabs
+            variant="segmented"
+            size="sm"
+            label="Installation inspector"
+            value={drawerTab}
+            onValueChange={setDrawerTab}
+            items={[
+              { value: 'overview', label: 'Overview' },
+              { value: 'config', label: 'Config' },
+              {
+                value: 'diagnostics',
+                label: 'Diagnostics',
+                trailing:
+                  diagnosticsCount !== null ? (
+                    <span className={styles.segmentCount}>{diagnosticsCount}</span>
+                  ) : undefined,
+              },
+            ]}
+          />
         </div>
       )}
 
       {installation && !isInstallWizardStep2 && pluginInstallations.length > 1 && onSelectInstallation && (
         <div className={styles.instanceBar}>
-          <label className={styles.fieldHint} htmlFor="ws-instance-switcher">
+          <span className={styles.fieldHint}>
             Instance ({pluginInstallations.length})
-          </label>
-          <select
+          </span>
+          <Select
+            variant="compact"
+            size="sm"
             id="ws-instance-switcher"
-            className={styles.instanceSelect}
+            label={`Instance (${pluginInstallations.length})`}
             value={installation.id}
-            onChange={(e) => onSelectInstallation(e.target.value)}
-          >
-            {pluginInstallations.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
+            groups={[
+              {
+                label: '',
+                options: pluginInstallations.map((item) => ({
+                  value: item.id,
+                  label: item.name,
+                })),
+              },
+            ]}
+            onValueChange={onSelectInstallation}
+          />
         </div>
       )}
 

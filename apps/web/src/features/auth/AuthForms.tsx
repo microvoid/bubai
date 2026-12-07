@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from '../../design-system/ui/Button';
 import { Input } from '../../design-system/ui/Input';
+import { Tabs } from '../../design-system/ui/Tabs';
 import { authClient } from './auth-client';
 import { AccountEmailForm, accountCallback } from './AccountEmailForm';
 import styles from './IdentitySetup.module.css';
@@ -182,34 +183,28 @@ export function AuthForm({
     return (
       <form className={styles.form} onSubmit={(e) => void handlePasswordSubmit(e)} data-auth-step="password">
         {!lockedEmail && (
-          <div className={styles.modeTabs} role="tablist" aria-label="Password auth mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={passwordSubmode === 'signin'}
-              className={styles.modeTab}
-              data-auth-action="switch-to-signin"
-              onClick={() => {
-                setPasswordSubmode('signin');
-                setError(null);
-              }}
-            >
-              登录
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={passwordSubmode === 'signup'}
-              className={styles.modeTab}
-              data-auth-action="switch-to-signup"
-              onClick={() => {
-                setPasswordSubmode('signup');
-                setError(null);
-              }}
-            >
-              注册
-            </button>
-          </div>
+          <Tabs
+            variant="segmented"
+            size="sm"
+            label="Password auth mode"
+            value={passwordSubmode}
+            onValueChange={(next) => {
+              setPasswordSubmode(next);
+              setError(null);
+            }}
+            items={[
+              {
+                value: 'signin',
+                label: '登录',
+                tabAttributes: { 'data-auth-action': 'switch-to-signin' },
+              },
+              {
+                value: 'signup',
+                label: '注册',
+                tabAttributes: { 'data-auth-action': 'switch-to-signup' },
+              },
+            ]}
+          />
         )}
 
         {passwordSubmode === 'signup' && !lockedEmail && (

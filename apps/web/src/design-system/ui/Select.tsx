@@ -35,6 +35,7 @@ export function Select({
   disabled = false,
   description,
   error,
+  id,
   name,
   required,
   readOnly,
@@ -47,7 +48,9 @@ export function Select({
   size,
   appearance = "outlined",
   describedBy,
+  triggerAttributes,
 }: {
+  id?: string;
   label: string;
   description?: ReactNode;
   error?: ReactNode;
@@ -70,6 +73,8 @@ export function Select({
   appearance?: "outlined" | "subtle" | "glass-ghost" | "inverted" | "link";
   /** Text the trigger is described by, such as its row's subtitle. */
   describedBy?: string | undefined;
+  /** Optional DOM attributes (e.g. data-testid / data-*) forwarded to the trigger. */
+  triggerAttributes?: Record<string, string | undefined>;
   disabled?: boolean;
   value: string;
   groups: readonly SelectGroup[];
@@ -124,7 +129,10 @@ export function Select({
         )}
         {variant === "field" ? (
           <BaseSelect.Trigger
+            {...triggerAttributes}
+            id={id}
             data-buzz-ui=""
+            data-value={value}
             className="buzz-input buzz-select-trigger"
           >
             <span className="buzz-select-value-content">
@@ -151,6 +159,9 @@ export function Select({
           </BaseSelect.Trigger>
         ) : (
           <BaseSelect.Trigger
+            {...triggerAttributes}
+            id={id}
+            data-value={value}
             // Base UI adds aria-labelledby after the commit that inserts the
             // trigger, so it can be unnamed until a later task. Name it now.
             aria-label={label}
@@ -247,6 +258,7 @@ export function Select({
                             aria-describedby={
                               option.description ? descriptionId : undefined
                             }
+                            data-option-value={option.value}
                             className="buzz-select-option"
                           >
                             <span className="buzz-select-option-main">

@@ -100,6 +100,81 @@ function isAbnormalStatus(status: MessageCardStatus): boolean {
   );
 }
 
+export interface AgentProgressDisplay {
+  steps: AgentProgressStep[];
+  toolCount: number;
+  hasSteps: boolean;
+  hasTools: boolean;
+  primaryText: string;
+  tone: 'running' | 'connecting' | 'completed' | 'danger' | 'warning' | 'muted';
+  canExpand: boolean;
+}
+
+export function deriveAgentProgressDisplay(card: MessageCard): AgentProgressDisplay {
+  const status = card.status;
+  const isRunning = status === 'running';
+  const progress = card.progress;
+  const rawSteps: AgentProgressStep[] = progress?.steps ?? [];
+  // Filter out legacy synthetic queued placeholder steps so queued turns never show "1 次工具" or a duplicate sub-task row.
+  const steps = rawSteps.filter((s) => s.id !== 'queued');
+  const removedQueuedSteps = rawSteps.length - steps.length;
+  const rawToolCount = progress?.toolCount ?? rawSteps.length;
+  const toolCount = Math.max(0, rawToolCount - removedQueuedSteps, steps.length);
+  const hasSteps = steps.length > 0;
+  const hasTools = toolCount > 0 || hasSteps;
+
+  const activeStep =
+    [...steps].reverse().find((s) => s.status === 'running') ?? steps[steps.length - 1];
+  const activeLabel = progress?.activeLabel?.trim();
+
+  let primaryText = '';
+  let tone: AgentProgressDisplay['tone'] = 'completed';
+
+  if (isRunning) {
+    if (activeLabel) {
+      primaryText = activeLabel;
+      tone = 'running';
+    } else if (hasTools) {
+      primaryText = runningVerbForStep(activeStep);
+      tone = 'running';
+    } else if (card.phase === 'connecting') {
+      primaryText = '连接中';
+      tone = 'connecting';
+    } else {
+      primaryText = '思考中';
+      tone = 'running';
+    }
+  } else if (status === 'completed') {
+    primaryText = '已完成';
+    tone = 'completed';
+  } else if (status === 'dispatch_failed') {
+    primaryText = '派发失败';
+    tone = 'danger';
+  } else if (status === 'failed') {
+    primaryText = '执行失败';
+    tone = 'danger';
+  } else if (status === 'interrupted') {
+    primaryText = '已中断';
+    tone = 'warning';
+  } else if (status === 'timeout') {
+    primaryText = '响应超时';
+    tone = 'warning';
+  } else if (status === 'waiting_approval') {
+    primaryText = '等待确认';
+    tone = 'warning';
+  }
+
+  return {
+    steps,
+    toolCount,
+    hasSteps,
+    hasTools,
+    primaryText,
+    tone,
+    canExpand: status !== 'dispatch_failed' && hasSteps,
+  };
+}
+
 export interface AgentProgressCardProps {
   card: MessageCard;
   createdAt?: number;
@@ -118,10 +193,8 @@ export const AgentProgressCard = memo(function AgentProgressCard({
   const status = card.status;
   const isRunning = status === 'running';
   const progress = card.progress;
-  const steps: AgentProgressStep[] = progress?.steps ?? [];
-  const toolCount = progress?.toolCount ?? steps.length;
-  const hasSteps = steps.length > 0;
-  const hasTools = toolCount > 0 || hasSteps;
+  const { steps, toolCount, hasTools, primaryText, tone, canExpand } =
+    deriveAgentProgressDisplay(card);
 
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -151,43 +224,6 @@ export const AgentProgressCard = memo(function AgentProgressCard({
   const elapsedText =
     startedAt && endedAt ? formatElapsed(Math.max(0, endedAt - startedAt)) : undefined;
 
-  const activeStep =
-    [...steps].reverse().find((s) => s.status === 'running') ?? steps[steps.length - 1];
-
-  let primaryText = '';
-  let tone: 'running' | 'connecting' | 'completed' | 'danger' | 'warning' | 'muted' = 'completed';
-
-  if (isRunning) {
-    if (hasTools) {
-      primaryText = progress?.activeLabel?.trim() || runningVerbForStep(activeStep);
-      tone = 'running';
-    } else if (card.phase === 'connecting') {
-      primaryText = '连接中';
-      tone = 'connecting';
-    } else {
-      primaryText = '思考中';
-      tone = 'running';
-    }
-  } else if (status === 'completed') {
-    primaryText = '已完成';
-    tone = 'completed';
-  } else if (status === 'dispatch_failed') {
-    primaryText = '派发失败';
-    tone = 'danger';
-  } else if (status === 'failed') {
-    primaryText = '执行失败';
-    tone = 'danger';
-  } else if (status === 'interrupted') {
-    primaryText = '已中断';
-    tone = 'warning';
-  } else if (status === 'timeout') {
-    primaryText = '响应超时';
-    tone = 'warning';
-  } else if (status === 'waiting_approval') {
-    primaryText = '等待确认';
-    tone = 'warning';
-  }
-
   const metaParts: string[] = [];
   if (status !== 'dispatch_failed' && hasTools) {
     metaParts.push(`${toolCount} 次工具`);
@@ -199,7 +235,6 @@ export const AgentProgressCard = memo(function AgentProgressCard({
     metaParts.push('并行会话');
   }
 
-  const canExpand = status !== 'dispatch_failed' && hasSteps;
   const showTerminalAction = status === 'timeout' && Boolean(sessionId && onOpenTerminal);
 
   const renderStatusGlyph = () => {

@@ -62,6 +62,22 @@ export function createIdleStallGuard(
   };
 }
 
+export function buildQueuedProgressSnapshot(
+  position: number,
+  updatedAt = Date.now(),
+): AgentProgressSnapshot {
+  const activeLabel =
+    position > 1
+      ? `排队中（前方 ${position - 1} 个任务）`
+      : '排队中，等待前序任务完成…';
+  return {
+    activeLabel,
+    toolCount: 0,
+    steps: [],
+    updatedAt,
+  };
+}
+
 export function startTurnHeartbeat(
   intervalMs: number,
   signal: AbortSignal,
@@ -346,19 +362,7 @@ export async function startRuntimeBridge(
             ? limiter!.run(key, signal, runLocal, {
                 onQueued(position) {
                   wasQueued = true;
-                  const activeLabel =
-                    position > 1
-                      ? `排队中（前方 ${position - 1} 个任务）`
-                      : '排队中，等待前序任务完成…';
-                  void reportProgress(
-                    {
-                      activeLabel,
-                      toolCount: 0,
-                      steps: [{ id: 'queued', kind: 'task', label: activeLabel, status: 'running' }],
-                      updatedAt: Date.now(),
-                    },
-                    signal,
-                  );
+                  void reportProgress(buildQueuedProgressSnapshot(position), signal);
                 },
               })
             : execute();

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { createIdleStallGuard, startTurnHeartbeat } from './gateway.js';
+import {
+  buildQueuedProgressSnapshot,
+  createIdleStallGuard,
+  startTurnHeartbeat,
+} from './gateway.js';
 
 describe('startTurnHeartbeat', () => {
   it('fires periodically while active and stops cleanly when stopped', async () => {
@@ -105,5 +109,27 @@ describe('createIdleStallGuard', () => {
     expect((controller.signal.reason as Error)?.name).toBe('TimeoutError');
     expect(guard.isStalled()).toBe(true);
     expect(beats).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('buildQueuedProgressSnapshot', () => {
+  it('emits activeLabel with zero tools and no synthetic step when queued behind one turn', () => {
+    const snap = buildQueuedProgressSnapshot(1, 12345);
+    expect(snap).toEqual({
+      activeLabel: '排队中，等待前序任务完成…',
+      toolCount: 0,
+      steps: [],
+      updatedAt: 12345,
+    });
+  });
+
+  it('includes ahead count when queued behind multiple turns', () => {
+    const snap = buildQueuedProgressSnapshot(3, 67890);
+    expect(snap).toEqual({
+      activeLabel: '排队中（前方 2 个任务）',
+      toolCount: 0,
+      steps: [],
+      updatedAt: 67890,
+    });
   });
 });

@@ -33,8 +33,11 @@ export function AgentProgressCard({ card, textColor }: AgentProgressCardProps) {
   const { colors, accent } = useBuzzTheme();
   const isRunning = card.status === 'running';
   const progress = card.progress;
-  const steps: AgentProgressStep[] = progress?.steps ?? [];
-  const toolCount = progress?.toolCount ?? steps.length;
+  const rawSteps: AgentProgressStep[] = progress?.steps ?? [];
+  const steps = rawSteps.filter((s) => s.id !== 'queued');
+  const removedQueuedSteps = rawSteps.length - steps.length;
+  const rawToolCount = progress?.toolCount ?? rawSteps.length;
+  const toolCount = Math.max(0, rawToolCount - removedQueuedSteps, steps.length);
   const hasSteps = steps.length > 0 || toolCount > 0;
 
   const [now, setNow] = useState(Date.now);

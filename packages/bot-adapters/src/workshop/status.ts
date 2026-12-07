@@ -59,15 +59,15 @@ export function resolveBotTemplateStatus<TAgent extends WorkshopStatusAgent>(
     return {
       state: 'offline',
       label: 'Offline',
-      detail: 'Local CLI process is not running',
+      detail: 'Open BubAI Desktop to reconnect',
       matchedAgent: matched,
     };
   }
 
   return {
     state: 'pending',
-    label: 'Needs local CLI',
-    detail: 'Run activation command on your computer',
+    label: 'Needs Desktop',
+    detail: 'Open in BubAI Desktop to activate',
     matchedAgent: null,
   };
 }

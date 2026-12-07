@@ -436,3 +436,62 @@ export async function bridgeDiscoverCliBots(): Promise<CliBotDiscoveryResult | n
 export async function bridgeImportCliBots(req: ImportCliBotsRequest): Promise<ImportCliBotsResult | null> {
   return requiredInvoke<ImportCliBotsResult>('bridge_import_cli_bots', { req });
 }
+
+export const BUBAI_DESKTOP_DOWNLOAD_URL = 'https://github.com/microvoid/bubai/releases/latest';
+
+export interface WorkshopPreflightResult {
+  id: string;
+  type: 'binary' | 'command' | 'env';
+  target: string;
+  label: string;
+  required: boolean;
+  ok: boolean;
+  output: string;
+  hint: string;
+}
+
+export interface WorkshopApplyResult {
+  ok: boolean;
+  installationId: string;
+  pluginId: string;
+  name: string;
+  driver: string;
+  bin: string | null;
+  workingDir: string;
+  skills?: string[];
+  hydrationSpecPath?: string;
+  preflight: WorkshopPreflightResult[];
+  registeredAgent: {
+    externalId: string;
+    name: string;
+    cliId: string;
+    workingDir: string;
+    hydration?: Record<string, unknown>;
+  } | null;
+  activated: boolean;
+  activationError: string | null;
+  nextCommand?: string;
+}
+
+export function buildDesktopWorkshopDeepLink(params: {
+  installationId?: string | null;
+  pluginId?: string | null;
+}): string {
+  const query = new URLSearchParams();
+  const installationId = params.installationId?.trim();
+  const pluginId = params.pluginId?.trim();
+  if (installationId) query.set('installation', installationId);
+  if (pluginId) query.set('plugin', pluginId);
+  const qs = query.toString();
+  return qs ? `bubai://workshop?${qs}` : 'bubai://workshop';
+}
+
+export async function bridgeWorkshopApply(
+  installationId: string,
+  options?: { dryRun?: boolean },
+): Promise<WorkshopApplyResult | null> {
+  return requiredInvoke<WorkshopApplyResult>('bridge_workshop_apply', {
+    installationId,
+    dryRun: options?.dryRun ?? false,
+  });
+}

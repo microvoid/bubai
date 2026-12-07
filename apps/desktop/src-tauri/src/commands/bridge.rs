@@ -389,6 +389,72 @@ pub async fn bridge_remove_botmux(
     Ok(removed)
 }
 
+fn validate_workshop_installation_id(raw: &str) -> Result<&str, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('-')
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err("Invalid Workshop installation ID".into());
+    }
+    Ok(trimmed)
+}
+
+fn parse_workshop_apply_error_payload(err: &str) -> Option<serde_json::Value> {
+    let parsed = serde_json::from_str::<serde_json::Value>(err).ok()?;
+    if parsed.is_object()
+        && parsed
+            .get("installationId")
+            .and_then(|v| v.as_str())
+            .is_some()
+        && parsed.get("ok").and_then(|v| v.as_bool()).is_some()
+    {
+        Some(parsed)
+    } else {
+        None
+    }
+}
+
+#[tauri::command]
+pub async fn bridge_workshop_apply(
+    app: AppHandle,
+    supervisor: State<'_, BridgeSupervisor>,
+    shell_env: State<'_, ShellEnvCache>,
+    installation_id: String,
+    dry_run: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let trimmed_id = validate_workshop_installation_id(&installation_id)?.to_string();
+    let is_dry_run = dry_run == Some(true);
+    let _operation = supervisor.lock_operation().await;
+    if !is_dry_run {
+        let _state = supervisor.start_locked(&app, &shell_env).await?;
+    }
+    let profile = app.state::<DesktopAuthState>().profile()?;
+    let env = shell_env.get().await;
+    let mut args = vec![
+        "workshop".into(),
+        "apply".into(),
+        trimmed_id,
+        "--json".into(),
+    ];
+    if is_dry_run {
+        args.push("--dry-run".into());
+    }
+    let result = match cli_json(&app, &profile, &env, &args).await {
+        Ok(value) => value,
+        Err(err) => match parse_workshop_apply_error_payload(&err) {
+            Some(structured) => structured,
+            None => return Err(err),
+        },
+    };
+    if !is_dry_run {
+        let _ = supervisor.refresh_status(&app, &shell_env).await;
+    }
+    Ok(result)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CliModelOption {
@@ -576,5 +642,26 @@ mod tests {
             assert_eq!(SUPPORTED_CLIS[i].2, bin);
             assert!(!SUPPORTED_CLIS[i].1.is_empty());
         }
+    }
+
+    #[test]
+    fn validates_workshop_installation_ids() {
+        assert_eq!(
+            validate_workshop_installation_id("  inst_abc-123  ").unwrap(),
+            "inst_abc-123"
+        );
+        for invalid in ["", "   ", "-flag", "inst 1", "inst/1", "inst;rm", "inst\n1"] {
+            assert!(validate_workshop_installation_id(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn recovers_structured_workshop_apply_json_from_nonzero_exit() {
+        let payload = r#"{"ok":false,"installationId":"inst_1","preflight":[]}"#;
+        let parsed = parse_workshop_apply_error_payload(payload).expect("should parse");
+        assert_eq!(parsed["ok"], serde_json::json!(false));
+        assert_eq!(parsed["installationId"], serde_json::json!("inst_1"));
+        assert!(parse_workshop_apply_error_payload("Installation not found").is_none());
+        assert!(parse_workshop_apply_error_payload(r#"{"error":"boom"}"#).is_none());
     }
 }

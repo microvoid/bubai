@@ -911,6 +911,16 @@ function Workspace() {
   const [selectedAgentProfileId, setSelectedAgentProfileId] = useState<string | null>(() => {
     return parseWorkspaceRoute(window.location).agentId;
   });
+  const [workshopRouteTarget, setWorkshopRouteTarget] = useState<{
+    installationId: string | null;
+    pluginId: string | null;
+  }>(() => {
+    const initial = parseWorkspaceRoute(window.location);
+    return {
+      installationId: initial.workshopInstallationId ?? null,
+      pluginId: initial.workshopPluginId ?? null,
+    };
+  });
   const [agentPanelDirty, setAgentPanelDirty] = useState(false);
   const [pendingAgentLeave, setPendingAgentLeave] = useState<{ proceed: () => void } | null>(null);
   const [agentPanelWidth, setAgentPanelWidth] = useState<number>(() => {
@@ -1098,7 +1108,19 @@ function Workspace() {
       if (disposed || typeof raw !== 'string') return;
       const parsed = parseRouteString(raw);
       if (!parsed) return;
-      visit(parsed.page, parsed.channelId ?? undefined, parsed.messageId ?? undefined, false, parsed.agentId);
+      visit(
+        parsed.page,
+        parsed.channelId ?? undefined,
+        parsed.messageId ?? undefined,
+        false,
+        parsed.agentId,
+        parsed.page === 'workshop'
+          ? {
+              installationId: parsed.workshopInstallationId ?? null,
+              pluginId: parsed.workshopPluginId ?? null,
+            }
+          : null,
+      );
       window.dispatchEvent(new PopStateEvent('popstate'));
     };
     const offDeepLink = onDesktopEvent<string>('deeplink:navigate', route => { void drainRoute(route); });
@@ -2207,6 +2229,10 @@ function Workspace() {
       const route = parseWorkspaceRoute(window.location);
       setMobileNavOpen(false);
       setSelectedAgentProfileId(route.agentId);
+      setWorkshopRouteTarget({
+        installationId: route.workshopInstallationId ?? null,
+        pluginId: route.workshopPluginId ?? null,
+      });
       setTerminalSessionId(null);
       setShowPinsPanel(false);
       setShowSchedulesPanel(false);
@@ -3588,6 +3614,8 @@ function Workspace() {
                 <WorkshopPage
                   serverHttp={SERVER_HTTP}
                   agents={activeAgents}
+                  initialInstallationId={workshopRouteTarget.installationId}
+                  initialPluginId={workshopRouteTarget.pluginId}
                   onTryAgent={(agent, draftPrompt) => void handleOpenDm(agent, draftPrompt)}
                 />
               ) : showActivityPanel ? (

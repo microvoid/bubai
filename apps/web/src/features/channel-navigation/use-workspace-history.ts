@@ -36,8 +36,15 @@ export function useWorkspaceHistory() {
     };
   }, [sync]);
 
-  const visit = useCallback((nextPage: WorkspacePage, channel?: string, message?: string, replace = false, agent?: string | null) => {
-    const target = buildWorkspaceUrl(nextPage, channel, message, agent);
+  const visit = useCallback((
+    nextPage: WorkspacePage,
+    channel?: string,
+    message?: string,
+    replace = false,
+    agent?: string | null,
+    workshop?: { installationId?: string | null; pluginId?: string | null } | null,
+  ) => {
+    const target = buildWorkspaceUrl(nextPage, channel, message, agent, workshop);
     const current = location.pathname + location.search;
     if (current !== target) {
       if (replace) {

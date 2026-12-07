@@ -304,12 +304,14 @@ export async function runWorkshopCommand(params: {
       typeof config.workingDir === 'string' && config.workingDir.trim()
         ? config.workingDir.trim()
         : undefined;
+    const defaultCwd = process.cwd() === '/' ? homedir() : process.cwd();
     const rawCwd =
       (typeof flags.cwd === 'string' && flags.cwd.trim()) ||
       configWorkingDir ||
-      process.cwd();
+      defaultCwd;
     const workingDir = expandHomePath(rawCwd);
-    if (!existsSync(workingDir)) {
+    const isDryRun = Boolean(flags['dry-run']);
+    if (!isDryRun && !existsSync(workingDir)) {
       mkdirSync(workingDir, { recursive: true });
     }
 
@@ -338,30 +340,32 @@ export async function runWorkshopCommand(params: {
     const preflightResults = runPreflightChecks(spec.preflight ?? []);
     const failedRequired = preflightResults.filter((c) => c.required && !c.ok);
     const skipPreflight = Boolean(flags['skip-preflight']);
-    const shouldActivate = !flags['no-activate'] && !flags['dry-run'];
+    const shouldActivate = !flags['no-activate'] && !isDryRun;
 
     // Write hydrated spec snapshot for inspection and local tooling
     const targetDir = join(workingDir, '.bub-workshop', installation.id);
-    if (!existsSync(targetDir)) {
-      mkdirSync(targetDir, { recursive: true });
-    }
-    const hydratedSpec = {
-      installationId: installation.id,
-      pluginId: plugin.id,
-      name: agentName,
-      version: plugin.version,
-      driver,
-      bin: bin ?? null,
-      workingDir,
-      recommendedDrivers: spec.recommendedDrivers ?? ['codex', 'claude'],
-      config,
-      skills: resolvedSkills,
-      instructions,
-      timeoutMs: timeoutMs ?? null,
-      appliedAt: new Date().toISOString(),
-    };
     const specPath = join(targetDir, 'hydration.json');
-    writeFileSync(specPath, JSON.stringify(hydratedSpec, null, 2), 'utf8');
+    if (!isDryRun) {
+      if (!existsSync(targetDir)) {
+        mkdirSync(targetDir, { recursive: true });
+      }
+      const hydratedSpec = {
+        installationId: installation.id,
+        pluginId: plugin.id,
+        name: agentName,
+        version: plugin.version,
+        driver,
+        bin: bin ?? null,
+        workingDir,
+        recommendedDrivers: spec.recommendedDrivers ?? ['codex', 'claude'],
+        config,
+        skills: resolvedSkills,
+        instructions,
+        timeoutMs: timeoutMs ?? null,
+        appliedAt: new Date().toISOString(),
+      };
+      writeFileSync(specPath, JSON.stringify(hydratedSpec, null, 2), 'utf8');
+    }
 
     const fallbackCommand = bin
       ? [

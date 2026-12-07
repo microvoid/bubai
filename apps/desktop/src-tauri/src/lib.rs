@@ -30,6 +30,41 @@ fn map_deeplink_to_hash(raw_url: &str) -> Option<String> {
         "thread" if segments.len() >= 2 => {
             Some(format!("/channel/{}?message={}", segments[0], segments[1]))
         }
+        "workshop" if segments.is_empty() => {
+            let mut installation: Option<String> = None;
+            let mut plugin: Option<String> = None;
+            for (key, value) in parsed.query_pairs() {
+                let val = value.trim();
+                if val.is_empty() || val.chars().any(char::is_control) {
+                    if matches!(key.as_ref(), "installation" | "plugin") {
+                        return None;
+                    }
+                    continue;
+                }
+                match key.as_ref() {
+                    "installation" if installation.is_none() => {
+                        installation = Some(val.to_string());
+                    }
+                    "plugin" if plugin.is_none() => {
+                        plugin = Some(val.to_string());
+                    }
+                    _ => {}
+                }
+            }
+            let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+            if let Some(inst) = installation {
+                serializer.append_pair("installation", &inst);
+            }
+            if let Some(plug) = plugin {
+                serializer.append_pair("plugin", &plug);
+            }
+            let qs = serializer.finish();
+            if qs.is_empty() {
+                Some("/workshop".to_string())
+            } else {
+                Some(format!("/workshop?{qs}"))
+            }
+        }
         _ => None,
     };
     route.filter(|value| tray::valid_route(value))
@@ -154,6 +189,7 @@ pub fn run() {
             commands::bridge::bridge_list_botmux_agents,
             commands::bridge::bridge_connect_botmux,
             commands::bridge::bridge_remove_botmux,
+            commands::bridge::bridge_workshop_apply,
             commands::onboarding::bridge_discover_cli_bots,
             commands::onboarding::bridge_import_cli_bots,
             navigation::app_take_pending_route,
@@ -175,4 +211,38 @@ pub fn run() {
             // The local bridge runs as a detached CLI daemon (shared with `bub` CLI),
             // so quitting Desktop intentionally leaves active agents online.
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_workshop_deeplinks_and_filters_query_params() {
+        assert_eq!(
+            map_deeplink_to_hash("bubai://workshop"),
+            Some("/workshop".into())
+        );
+        assert_eq!(
+            map_deeplink_to_hash(
+                "bubai://workshop?installation=inst_1&plugin=bub.dreamina-canvas&ignored=1"
+            ),
+            Some("/workshop?installation=inst_1&plugin=bub.dreamina-canvas".into())
+        );
+        assert_eq!(
+            map_deeplink_to_hash("bubai://workshop?plugin=bub.dreamina-canvas"),
+            Some("/workshop?plugin=bub.dreamina-canvas".into())
+        );
+        assert_eq!(
+            map_deeplink_to_hash("bubai://workshop?installation=inst%201&plugin=a%2Fb"),
+            Some("/workshop?installation=inst+1&plugin=a%2Fb".into())
+        );
+        assert_eq!(map_deeplink_to_hash("bubai://workshop/extra"), None);
+        assert_eq!(map_deeplink_to_hash("bubai://workshop?installation="), None);
+        assert_eq!(
+            map_deeplink_to_hash("bubai://workshop?installation=bad%0aid"),
+            None
+        );
+        assert_eq!(map_deeplink_to_hash("https://bubai.app/workshop"), None);
+    }
 }

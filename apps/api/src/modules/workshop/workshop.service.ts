@@ -325,7 +325,7 @@ export class WorkshopService {
           status: 'pass',
           detail:
             existing.kind === 'bot-template'
-              ? `Run "bub workshop apply ${existing.id}" on your host machine to run local CLI preflight.`
+              ? 'Open this plugin in BubAI Desktop to run local environment checks and activate.'
               : 'Gateway WS mode ready. Connect with your issued bot token.',
         },
       ],

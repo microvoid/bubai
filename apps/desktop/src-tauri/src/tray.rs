@@ -34,8 +34,20 @@ pub fn valid_route(route: &str) -> bool {
     if route.len() > 2048 || route.chars().any(char::is_control) {
         return false;
     }
-    if route == "/agents" {
+    if route == "/agents" || route == "/workshop" {
         return true;
+    }
+    if let Some(qs) = route.strip_prefix("/workshop?") {
+        if qs.contains('#') {
+            return false;
+        }
+        let pairs: Vec<_> = url::form_urlencoded::parse(qs.as_bytes()).collect();
+        return !pairs.is_empty()
+            && pairs.iter().all(|(key, value)| {
+                matches!(key.as_ref(), "installation" | "plugin")
+                    && !value.is_empty()
+                    && !value.chars().any(char::is_control)
+            });
     }
     let Some(rest) = route.strip_prefix("/channel/") else {
         return false;
@@ -190,6 +202,11 @@ mod tests {
         assert!(valid_route("/channel/abc"));
         assert!(valid_route("/channel/abc?message=def"));
         assert!(valid_route("/agents"));
+        assert!(valid_route("/workshop"));
+        assert!(valid_route("/workshop?installation=inst_1"));
+        assert!(valid_route(
+            "/workshop?installation=inst_1&plugin=bub.dreamina-canvas"
+        ));
         for raw in [
             "https://evil.test",
             "javascript:alert(1)",
@@ -197,6 +214,12 @@ mod tests {
             "/channel/a/b",
             "/channel/x?url=evil",
             "/channel/x?message=%0a",
+            "/workshop/",
+            "/workshop?",
+            "/workshop?url=evil",
+            "/workshop?installation=",
+            "/workshop?installation=inst_1%0a",
+            "/workshop?installation=inst_1#frag",
             "#channel=abc",
             "#page=agents",
         ] {

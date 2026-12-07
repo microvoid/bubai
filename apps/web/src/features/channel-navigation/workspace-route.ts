@@ -5,6 +5,8 @@ export interface WorkspaceRoute {
   channelId: string | null;
   messageId: string | null;
   agentId: string | null;
+  workshopInstallationId?: string | null;
+  workshopPluginId?: string | null;
 }
 
 export interface LocationLike {
@@ -50,6 +52,8 @@ export function parseWorkspaceRoute(loc: LocationLike = window.location): Worksp
       channelId: searchParams.get('channel') || null,
       messageId: null,
       agentId: null,
+      workshopInstallationId: searchParams.get('installation') || null,
+      workshopPluginId: searchParams.get('plugin') || null,
     };
   }
 
@@ -86,12 +90,17 @@ export function buildWorkspaceUrl(
   channelId?: string | null,
   messageId?: string | null,
   agentId?: string | null,
+  workshop?: { installationId?: string | null; pluginId?: string | null } | null,
 ): string {
   if (page === 'agents') {
     return agentId ? `/agents/${encodeURIComponent(agentId)}` : '/agents';
   }
   if (page === 'workshop') {
-    return '/workshop';
+    const query = new URLSearchParams();
+    if (workshop?.installationId) query.set('installation', workshop.installationId);
+    if (workshop?.pluginId) query.set('plugin', workshop.pluginId);
+    const qs = query.toString();
+    return qs ? `/workshop?${qs}` : '/workshop';
   }
   if (page === 'activity') {
     return '/activity';

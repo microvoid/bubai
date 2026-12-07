@@ -43,21 +43,27 @@ function statusPriority(state: WorkshopResolvedStatus['state']): number {
 export function WorkshopPage({
   serverHttp,
   agents,
+  initialInstallationId,
+  initialPluginId,
   onTryAgent,
 }: {
   serverHttp: string;
   agents: readonly Participant[];
+  initialInstallationId?: string | null;
+  initialPluginId?: string | null;
   onTryAgent?: (agent: Participant, draftPrompt?: string) => void;
 }) {
-  const [tab, setTab] = useState<WorkshopTab>('discover');
+  const [tab, setTab] = useState<WorkshopTab>(() => (initialInstallationId ? 'installed' : 'discover'));
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [query, setQuery] = useState('');
   const [catalog, setCatalog] = useState<WorkshopPluginManifest[]>([]);
   const [installations, setInstallations] = useState<WorkshopInstallation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedPluginId, setSelectedPluginId] = useState<string | null>(null);
-  const [selectedInstallationId, setSelectedInstallationId] = useState<string | null>(null);
+  const [selectedPluginId, setSelectedPluginId] = useState<string | null>(initialPluginId ?? null);
+  const [selectedInstallationId, setSelectedInstallationId] = useState<string | null>(
+    initialInstallationId ?? null,
+  );
   const [importOpen, setImportOpen] = useState(false);
 
   const registeredAdapters = useMemo(() => listWorkshopKindAdapters(), []);
@@ -91,6 +97,17 @@ export function WorkshopPage({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (initialInstallationId) {
+      setSelectedInstallationId(initialInstallationId);
+      setSelectedPluginId(initialPluginId ?? null);
+      setTab('installed');
+    } else if (initialPluginId) {
+      setSelectedInstallationId(null);
+      setSelectedPluginId(initialPluginId);
+    }
+  }, [initialInstallationId, initialPluginId]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -439,7 +456,7 @@ export function WorkshopPage({
                 <EmptyState
                   icon={<SparklesIcon size={24} />}
                   title="No installed plugins yet"
-                  description="Install a CLI Bot Template or connect a Remote Bot / IM Bridge from Discover."
+                  description="Install a Desktop Bot Template or connect a Remote Bot / IM Bridge from Discover."
                   action={
                     <Button variant="primary" onClick={() => setTab('discover')}>
                       Browse Discover

@@ -70,6 +70,8 @@ describe('Workshop status resolution', () => {
   test('bot-template returns pending when no matching agent exists', () => {
     const res = resolveBotTemplateStatus(makeInstallation(), []);
     expect(res.state).toBe('pending');
+    expect(res.label).toBe('Needs Desktop');
+    expect(res.detail).toBe('Open in BubAI Desktop to activate');
     expect(res.matchedAgent).toBeNull();
   });
 
@@ -86,6 +88,8 @@ describe('Workshop status resolution', () => {
       { id: 'bot_1', name: '即梦创作助手', status: 'offline' },
     ]);
     expect(res.state).toBe('offline');
+    expect(res.label).toBe('Offline');
+    expect(res.detail).toBe('Open BubAI Desktop to reconnect');
     expect(res.matchedAgent?.id).toBe('bot_1');
   });
 

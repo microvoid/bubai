@@ -92,7 +92,7 @@ async function runBrowserTurn(mode: Mode) {
       const equals = pair.indexOf('=');
       await browser.send('Network.setCookie', { url: api, name: pair.slice(0, equals), value: pair.slice(equals + 1), path: '/' });
     }
-    await browser.send('Page.navigate', { url: web + '/#channel=' + channel.id });
+    await browser.send('Page.navigate', { url: web + '/channel/' + channel.id });
     await browser.waitFor(() => browser!.eval("document.querySelector('.spike-editor')?.isContentEditable"), 30000);
     await browser.clearComposer();
     await browser.send('Input.insertText', { text: '@' });

@@ -148,7 +148,7 @@ test('build a Todo app through BubAI chat and the Grok Direct bridge', async () 
       await browser.send('Network.setCookie', { url: api, name: pair.slice(0, equals), value: pair.slice(equals + 1), path: '/' });
     }
     console.log('Opening the Todo project channel.');
-    await browser.send('Page.navigate', { url: web + '/#channel=' + channel.id });
+    await browser.send('Page.navigate', { url: web + '/channel/' + channel.id });
     const replies = await runGrokTodoUi({ browser, sdk, channelId: channel.id, agentId: agent!.id, ownerId,
       workspace, attachmentPath, prompts, replyMarkers: [seed, 'TODO-CREATED', 'TODO-UPDATED'] });
     expect(replies[0].content).toContain(title);

@@ -253,7 +253,7 @@ describe('Timeline & Thread Message Positioning E2E', () => {
         '--window-size=1440,900',
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${userDataDir}`,
-        `${WEB_URL}/#channel=${primaryChannelId}`,
+        `${WEB_URL}/channel/${primaryChannelId}`,
       ],
       { stdio: 'ignore' },
     );
@@ -310,12 +310,12 @@ describe('Timeline & Thread Message Positioning E2E', () => {
     }, 5000);
 
     // Switch to secondaryChannel, then switch back to primaryChannel via hash navigation
-    await cdp!.eval(`window.location.hash = '#channel=${secondaryChannelId}'`);
+    await cdp!.eval(`window.history.pushState(null, '', '/channel/${secondaryChannelId}'); window.dispatchEvent(new PopStateEvent('popstate'))`);
     await cdp!.waitFor(async () => {
       return cdp!.eval<boolean>(`document.body.innerText.includes('Secondary channel marker')`);
     }, 6000);
 
-    await cdp!.eval(`window.location.hash = '#channel=${primaryChannelId}'`);
+    await cdp!.eval(`window.history.pushState(null, '', '/channel/${primaryChannelId}'); window.dispatchEvent(new PopStateEvent('popstate'))`);
     const afterSwitchBack = await cdp!.waitFor(async () => {
       const m = await getScrollerMetrics();
       if (!m || m.scrollHeight <= m.clientHeight + 200) return false;
@@ -461,7 +461,7 @@ describe('Timeline & Thread Message Positioning E2E', () => {
 
   it('4. URL #message= jump and Pin panel jump center & highlight the target message without being hijacked', async () => {
     const urlTargetId = seededIds[2]; // message #3
-    await cdp!.eval(`window.location.hash = '#channel=${primaryChannelId}&message=${urlTargetId}'`);
+    await cdp!.eval(`window.history.pushState(null, '', '/channel/${primaryChannelId}?message=${urlTargetId}'); window.dispatchEvent(new PopStateEvent('popstate'))`);
 
     const urlPositioned = await cdp!.waitFor(async () => {
       return cdp!.eval<{ inView: boolean; jumpVisible: boolean } | null>(`(() => {
@@ -544,7 +544,7 @@ describe('Timeline & Thread Message Positioning E2E', () => {
 
   it('5. Opening BuzzInlineThreadSheet directly defaults to scrolling to the latest bottom reply', async () => {
     // Jump back to latest so threadRootId (#24) is in view
-    await cdp!.eval(`window.location.hash = '#channel=${primaryChannelId}&message=${threadRootId}'`);
+    await cdp!.eval(`window.history.pushState(null, '', '/channel/${primaryChannelId}?message=${threadRootId}'); window.dispatchEvent(new PopStateEvent('popstate'))`);
     await cdp!.waitFor(async () => {
       return cdp!.eval<boolean>(
         `Boolean(document.querySelector('[data-message-id="${threadRootId}"]'))`,
@@ -702,7 +702,7 @@ describe('Timeline & Thread Message Positioning E2E', () => {
 
   it('7. Reopening a thread normally after a deep-linked reply jump clears stale replyFocus and scrolls to bottom', async () => {
     const oldReplyId = threadReplyIds[1]; // 2nd reply near top of thread
-    await cdp!.eval(`window.location.hash = '#channel=${primaryChannelId}&message=${oldReplyId}'`);
+    await cdp!.eval(`window.history.pushState(null, '', '/channel/${primaryChannelId}?message=${oldReplyId}'); window.dispatchEvent(new PopStateEvent('popstate'))`);
 
     // Wait until deep-linked reply is highlighted inside the thread sheet
     await cdp!.waitFor(async () => {

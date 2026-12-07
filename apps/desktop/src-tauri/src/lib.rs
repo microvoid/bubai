@@ -26,9 +26,9 @@ fn map_deeplink_to_hash(raw_url: &str) -> Option<String> {
         .unwrap_or_default();
 
     let route = match host {
-        "channel" if !segments.is_empty() => Some(format!("#channel={}", segments[0])),
+        "channel" if !segments.is_empty() => Some(format!("/channel/{}", segments[0])),
         "thread" if segments.len() >= 2 => {
-            Some(format!("#channel={}&message={}", segments[0], segments[1]))
+            Some(format!("/channel/{}?message={}", segments[0], segments[1]))
         }
         _ => None,
     };

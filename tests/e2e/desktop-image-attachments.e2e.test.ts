@@ -87,7 +87,7 @@ describe('Message image attachments', () => {
     const { tab, close } = await browser.newTab();
     try {
       await installDesktopBridge(tab, token);
-      await tab.send('Page.navigate', { url: browser.url + '#channel=images' });
+      await tab.send('Page.navigate', { url: browser.url + 'channel/images' });
       // The three thumbnails can exceed the available timeline height. Visit each
       // attachment like a reader; off-screen thumbnails intentionally load lazily.
       await scrollToPreview(tab, preview);
@@ -113,7 +113,7 @@ describe('Message image attachments', () => {
     const { tab, close } = await browser.newTab();
     try {
       await installDesktopBridge(tab, token);
-      await tab.send('Page.navigate', { url: browser.url + '#channel=markdown' });
+      await tab.send('Page.navigate', { url: browser.url + 'channel/markdown' });
       await waitForPixels(tab, 'img[alt="embedded preview"]');
       const { root } = await tab.send('DOM.getDocument');
       const { nodeId } = await tab.send('DOM.querySelector', {
@@ -129,7 +129,7 @@ describe('Message image attachments', () => {
     const { tab, close } = await browser.newTab();
     try {
       await installDesktopBridge(tab, token);
-      await tab.send('Page.navigate', { url: browser.url + '#channel=history' });
+      await tab.send('Page.navigate', { url: browser.url + 'channel/history' });
       await until('timeline positioned at the end of the long message', () => tab.eval(`
         document.querySelector('[data-message-scroller]')?.scrollTop > 1800
       `));
@@ -166,7 +166,7 @@ describe('Message image attachments', () => {
   it('still decodes the thumbnail and opens the full-size image with a browser session cookie', async () => {
     const page = browser.page;
     await page.send('Network.setCookie', { name: 'attachment_session', value: 'web-test', url: api.origin + upload, path: '/api/uploads' });
-    await page.send('Page.navigate', { url: browser.url + '#channel=images' });
+    await page.send('Page.navigate', { url: browser.url + 'channel/images' });
     await waitForPixels(page, preview + ' img');
     assert.ok(attempts.some(r => r.path === upload && r.cookie === cookie && !r.bearer));
     await page.clickElement(preview);

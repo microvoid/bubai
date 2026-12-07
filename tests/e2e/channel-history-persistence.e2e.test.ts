@@ -97,7 +97,7 @@ describe('Persistent web channel history', () => {
   });
 
   const open = async (channel: string) => {
-    await navigate(browser.page, browser.url + '#channel=' + channel);
+    await navigate(browser.page, browser.url + 'channel/' + channel);
     await until('online history in ' + channel, () => has(browser.page, row(api.data.get(channel)!.at(-1)!.id)), 30000);
     await until('connected socket', () => api.connected);
   };
@@ -188,7 +188,7 @@ describe('Persistent web channel history', () => {
       await until('successful retry', async () => !(await has(browser.page, '[data-history-error]')));
     } finally { hold(503); api.resume('general'); }
     await navigate(browser.page, 'about:blank');
-    await navigate(browser.page, browser.url + '#channel=design&message=design-3');
+    await navigate(browser.page, browser.url + 'channel/design?message=design-3');
     await until('explicit message target in the other channel', () => has(browser.page, row('design-3') + '[data-message-highlighted]'));
   }, 45000);
 
@@ -215,7 +215,7 @@ describe('Persistent web channel history', () => {
       const history = api.delay('design');
       try {
         api.startupRequests.length = 0;
-        await navigate(browser.page, browser.url + '#channel=design');
+        await navigate(browser.page, browser.url + 'channel/design');
         await until('pending authorization', () => api.startupRequests.includes('design'));
         assert.equal(await browser.page.eval('window.seenPreviousBody'), false);
         startup(); bootstrap();
@@ -225,7 +225,7 @@ describe('Persistent web channel history', () => {
           // Regaining access must fetch fresh history after revocation purged this entry.
           api.denied.delete('design');
           await navigate(browser.page, 'about:blank');
-          await navigate(browser.page, browser.url + '#channel=design');
+          await navigate(browser.page, browser.url + 'channel/design');
         }
         await until('new history request', () => has(browser.page, '[data-history-loading]'));
         assert.equal(await browser.page.eval('window.seenPreviousBody'), false);
@@ -245,7 +245,7 @@ describe('Persistent web channel history', () => {
     const peer = await browser.newTab();
     try {
       api.denied.add('design');
-      await navigate(peer.tab, browser.url + '#channel=design');
+      await navigate(peer.tab, browser.url + 'channel/design');
       await until('peer discovered the revocation', () => has(peer.tab, row('general-4')));
       await browser.page.send('Page.bringToFront');
       await until('original tab switched away from the revoked channel', () => has(browser.page, row('general-4')));
@@ -307,7 +307,7 @@ describe('Persistent web channel history', () => {
     ` });
     try {
       // Exercise a write failure after a successful read, even on a cold Chrome profile.
-      await navigate(browser.page, browser.url + '#channel=design');
+      await navigate(browser.page, browser.url + 'channel/design');
       await until('initial design history request', () => api.requests.some(r => r.channel === 'design'), 30000);
       await until('history cache read completed', () => browser.page.eval('window.historyStoreReady === true'));
       releaseHistory();
@@ -339,7 +339,7 @@ describe('Persistent web channel history', () => {
     try {
       await open('design');
       await until('storage access was refused', () => browser.page.eval('window.deniedHistoryOpens > 0'));
-      await browser.page.eval("location.hash = '#channel=general'");
+      await browser.page.eval("history.pushState(null, '', '/channel/general'); window.dispatchEvent(new PopStateEvent('popstate'))");
       await until('other channel opens from network', () => has(browser.page, row('general-4')));
       await reload(browser.page);
       await until('channel still opens after refresh', () => has(browser.page, row('general-4')));
@@ -355,7 +355,7 @@ describe('Persistent web channel history', () => {
     const first = [...api.sockets][0]!;
     const second = await browser.newTab();
     try {
-      await navigate(second.tab, browser.url + '#channel=general');
+      await navigate(second.tab, browser.url + 'channel/general');
       await until('both tabs have the old history', () => has(second.tab, row('general-4')));
       await until('second socket', () => api.sockets.size === 2);
       const secondSocket = [...api.sockets].find(socket => socket !== first)!;

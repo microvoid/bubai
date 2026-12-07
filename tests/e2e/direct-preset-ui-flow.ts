@@ -61,7 +61,7 @@ export async function createChannel(browser: CdpSession, name: string, onStep?: 
       const selected = document.querySelector('[data-channel-id] button[aria-current="page"]');
       if (selected?.querySelector('.navigation-item-label')?.textContent !== ${q(name)}) return null;
       const id = selected.closest('[data-channel-id]').dataset.channelId;
-      return document.querySelector(${q(editor)}) && new URLSearchParams(location.hash.slice(1)).get('channel') === id ? id : null;
+      return document.querySelector(${q(editor)}) && location.pathname === '/channel/' + encodeURIComponent(id) ? id : null;
     })()`), 30000);
   }, channelId => ({ name, channelId }));
 }

@@ -22,7 +22,7 @@ describe('Web composer', () => {
     await page.send('Emulation.setUserAgentOverride', { userAgent: mobile ? iPhone : '', platform: mobile ? 'iPhone' : 'MacIntel' });
     await page.send('Page.navigate', { url: 'about:blank' });
     await page.waitFor(() => page.eval("location.href === 'about:blank'"));
-    await page.send('Page.navigate', { url: browser.url + '#channel=' + channel });
+    await page.send('Page.navigate', { url: browser.url + 'channel/' + channel });
     await until('channel ready', () => api.connected && page.eval("Boolean(document.querySelector('[data-message-id]'))"), 60000);
   }
 
@@ -456,7 +456,7 @@ describe('Web composer', () => {
       const peer = await browser.newTab();
       let releaseHistory: (() => void) | undefined;
       try {
-        await peer.tab.send('Page.navigate', { url: browser.url + '#channel=' + channel });
+        await peer.tab.send('Page.navigate', { url: browser.url + 'channel/' + channel });
         await until('the other tab loads its history and restores the outgoing message', async () =>
           (await delivery(queuedId, peer.tab)) === 'queued' && await peer.tab.eval<boolean>(
             `Boolean(document.querySelector(${JSON.stringify(rowSelector(channel + '-1'))}))`));

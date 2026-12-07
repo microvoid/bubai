@@ -488,7 +488,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
     );
     await until('Claude detail panel open', () =>
       page.eval(
-        `location.hash.includes('agent=agent-claude') && document.querySelector('aside[aria-label="Agent details"] h2')?.textContent === 'Claude Architect'`,
+        `location.pathname === '/agents/agent-claude' && document.querySelector('aside[aria-label="Agent details"] h2')?.textContent === 'Claude Architect'`,
       ),
     );
 
@@ -498,7 +498,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
     );
     await until('Codex detail panel open', () =>
       page.eval(
-        `location.hash.includes('agent=agent-codex') && document.querySelector('aside[aria-label="Agent details"] h2')?.textContent === 'Codex Builder'`,
+        `location.pathname === '/agents/agent-codex' && document.querySelector('aside[aria-label="Agent details"] h2')?.textContent === 'Codex Builder'`,
       ),
     );
 
@@ -506,7 +506,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
     await page.eval(`history.back()`);
     await until('Back restored Claude Architect', () =>
       page.eval(
-        `location.hash.includes('agent=agent-claude') && document.querySelector('aside[aria-label="Agent details"] h2')?.textContent === 'Claude Architect'`,
+        `location.pathname === '/agents/agent-claude' && document.querySelector('aside[aria-label="Agent details"] h2')?.textContent === 'Claude Architect'`,
       ),
     );
 

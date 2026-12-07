@@ -44,7 +44,7 @@ describe('Desktop server and local Agent management', () => {
           return invoke(command, args);
         };
       ` });
-      await tab.send('Page.navigate', { url: browser.url + '#channel=general' });
+      await tab.send('Page.navigate', { url: browser.url + 'channel/general' });
       await until('desktop session bridge started', () => tab.eval("window.desktopCalls.some(call => call.command === 'bridge_start')"), 30000);
       const calls = await tab.eval<string[]>('window.desktopCalls.map(call => call.command)');
       assert.ok(calls.indexOf('auth_save_token') < calls.indexOf('bridge_start'));

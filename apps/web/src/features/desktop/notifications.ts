@@ -2,10 +2,10 @@ import type { BotmuxPendingAsk, BotmuxSession } from '@buzz-botmux/chat-client';
 import type { ChatMessage } from '../messages/types';
 import type { DesktopNotificationRequest } from '../../shared/desktop-bridge';
 
+import { buildWorkspaceUrl } from '../channel-navigation/workspace-route';
+
 export function desktopRoute(channelId: string, messageId?: string): string {
-  const params = new URLSearchParams({ channel: channelId });
-  if (messageId) params.set('message', messageId);
-  return `#${params}`;
+  return buildWorkspaceUrl('messages', channelId, messageId);
 }
 
 export function messageAlert(

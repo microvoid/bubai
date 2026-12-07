@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  buildWorkspaceUrl,
+  parseWorkspaceRoute,
+  type WorkspacePage,
+} from './workspace-route';
 
-export type WorkspacePage = 'messages' | 'agents' | 'workshop' | 'activity';
+export type { WorkspacePage };
 
 function currentPage(): WorkspacePage {
-  const page = new URLSearchParams(location.hash.slice(1)).get('page');
-  return page === 'agents' || page === 'workshop' || page === 'activity' ? page : 'messages';
+  return parseWorkspaceRoute(window.location).page;
 }
 
 export function useWorkspaceHistory() {
@@ -27,27 +31,21 @@ export function useWorkspaceHistory() {
   useEffect(() => {
     sync();
     window.addEventListener('popstate', sync);
-    window.addEventListener('hashchange', sync);
     return () => {
       window.removeEventListener('popstate', sync);
-      window.removeEventListener('hashchange', sync);
     };
   }, [sync]);
 
   const visit = useCallback((nextPage: WorkspacePage, channel?: string, message?: string, replace = false, agent?: string | null) => {
-    const query = new URLSearchParams();
-    if (channel) query.set('channel', channel);
-    if (message) query.set('message', message);
-    if (nextPage !== 'messages') query.set('page', nextPage);
-    if (agent) query.set('agent', agent);
-    const hash = query.size ? '#' + query.toString() : '';
-    if (location.hash !== hash) {
+    const target = buildWorkspaceUrl(nextPage, channel, message, agent);
+    const current = location.pathname + location.search;
+    if (current !== target) {
       if (replace) {
-        history.replaceState(history.state, '', location.pathname + location.search + hash);
+        history.replaceState(history.state, '', target);
       } else {
         const index = (history.state?.bubaiNavigation?.index ?? 0) + 1;
         stack.current.end = index;
-        history.pushState({ bubaiNavigation: { id: stack.current.id, index } }, '', location.pathname + location.search + hash);
+        history.pushState({ bubaiNavigation: { id: stack.current.id, index } }, '', target);
       }
     }
     sync();

@@ -38,7 +38,7 @@ describe('Workspace titlebar', () => {
     const { tab, close } = await browser.newTab();
     try {
       await installDesktopBridge(tab);
-      await tab.send('Page.navigate', { url: browser.url + '#channel=general' });
+      await tab.send('Page.navigate', { url: browser.url + 'channel/general' });
       await until('desktop workspace', () => tab.eval(`Boolean(document.querySelector('${activity}'))`), 30000);
       const hit = await tab.eval<{ top: number; blankDrags: boolean; controlsBlockDragging: boolean }>(`(() => {
         const header = document.querySelector('${search}').closest('header');
@@ -122,7 +122,7 @@ describe('Workspace titlebar', () => {
 
   it('keeps the web toolbar interactive without a native drag region', async () => {
     const page = browser.page;
-    await page.send('Page.navigate', { url: browser.url + '#channel=general' });
+    await page.send('Page.navigate', { url: browser.url + 'channel/general' });
     await until('web workspace', () => page.eval(`Boolean(document.querySelector('${activity}'))`));
     assert.equal(await page.eval("document.querySelector('[data-tauri-drag-region]') === null"), true);
     await openControls(page);

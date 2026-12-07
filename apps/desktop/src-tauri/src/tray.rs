@@ -31,19 +31,32 @@ pub fn show_main(app: &AppHandle) {
 }
 
 pub fn valid_route(route: &str) -> bool {
-    if route == "#page=agents" {
-        return true;
-    }
-    if !route.starts_with("#channel=") || route.len() > 2048 {
+    if route.len() > 2048 || route.chars().any(char::is_control) {
         return false;
     }
-    let pairs: Vec<_> = url::form_urlencoded::parse(route[1..].as_bytes()).collect();
-    !pairs.is_empty()
-        && pairs.iter().all(|(key, value)| {
-            matches!(key.as_ref(), "channel" | "message")
-                && !value.is_empty()
-                && !value.chars().any(char::is_control)
-        })
+    if route == "/agents" {
+        return true;
+    }
+    let Some(rest) = route.strip_prefix("/channel/") else {
+        return false;
+    };
+    let (channel_part, query_part) = match rest.split_once('?') {
+        Some((ch, qs)) => (ch, Some(qs)),
+        None => (rest, None),
+    };
+    if channel_part.is_empty() || channel_part.contains('/') || channel_part.contains('#') {
+        return false;
+    }
+    if let Some(qs) = query_part {
+        let pairs: Vec<_> = url::form_urlencoded::parse(qs.as_bytes()).collect();
+        return !pairs.is_empty()
+            && pairs.iter().all(|(key, value)| {
+                matches!(key.as_ref(), "message" | "agent")
+                    && !value.is_empty()
+                    && !value.chars().any(char::is_control)
+            });
+    }
+    true
 }
 
 pub fn navigate(app: &AppHandle, event: &str, route: &str) {
@@ -145,7 +158,7 @@ pub fn install_tray(app: &AppHandle) -> Result<()> {
                     .lock()
                     .ok()
                     .and_then(|route| route.clone())
-                    .unwrap_or_else(|| "#page=agents".into());
+                    .unwrap_or_else(|| "/agents".into());
                 navigate(app, "deeplink:navigate", &route);
             }
             "tray_restart_bridge" => {
@@ -174,14 +187,18 @@ mod tests {
     use super::*;
     #[test]
     fn only_internal_notification_routes_are_accepted() {
-        assert!(valid_route("#channel=abc&message=def"));
-        assert!(valid_route("#page=agents"));
+        assert!(valid_route("/channel/abc"));
+        assert!(valid_route("/channel/abc?message=def"));
+        assert!(valid_route("/agents"));
         for raw in [
             "https://evil.test",
             "javascript:alert(1)",
-            "#channel=",
-            "#channel=x&url=evil",
-            "#channel=%0a",
+            "/channel/",
+            "/channel/a/b",
+            "/channel/x?url=evil",
+            "/channel/x?message=%0a",
+            "#channel=abc",
+            "#page=agents",
         ] {
             assert!(!valid_route(raw));
         }

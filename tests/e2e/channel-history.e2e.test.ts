@@ -21,7 +21,7 @@ describe('Web channel history', () => {
   const row = (id: string) => '[data-message-id="' + id + '"]';
   const switchTo = (channel: string) => browser.page.clickElement('[data-channel-id="' + channel + '"] button');
   const start = async () => {
-    await browser.page.send('Page.navigate', { url: browser.url + '#channel=general' });
+    await browser.page.send('Page.navigate', { url: browser.url + 'channel/general' });
     await until('history request and live connection', () => api.requests.length && api.connected, 30000);
   };
   const settle = () => browser.page.eval('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
@@ -58,7 +58,7 @@ describe('Web channel history', () => {
       api.push('message.created', item);
     }
     await switchTo('general');
-    await until('selected general', () => browser.page.eval('location.hash.includes("general")'));
+    await until('selected general', () => browser.page.eval('location.pathname === "/channel/general"'));
     await settle();
     assert.equal(api.requests.filter(r => r.channel === 'general').length, requestsBeforeSwitch, 'fresh A→B→A should make zero extra history requests');
     const atSavedPosition = async () => {

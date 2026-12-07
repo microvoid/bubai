@@ -141,7 +141,7 @@ describe('Workspace shell', () => {
     const { tab, close } = await browser.newTab();
     try {
       await tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 500 });
-      await tab.send('Page.navigate', { url: browser.url + '#channel=general' });
+      await tab.send('Page.navigate', { url: browser.url + 'channel/general' });
       await visible(tab, '[data-message-id="general-2"]', true, 30000);
       return { tab, close };
     } catch (error) { await close(); throw error; }

@@ -68,6 +68,7 @@ import { NotificationSettingsDialog } from './features/settings/NotificationSett
 import { AgentsPage } from './features/agent-profile/AgentsPage';
 import { WorkshopPage } from './features/workshop/WorkshopPage';
 import { useWorkspaceHistory, type WorkspacePage } from './features/channel-navigation/use-workspace-history';
+import { buildChannelLink, parseRouteString, parseWorkspaceRoute } from './features/channel-navigation/workspace-route';
 import { readView, writeView } from './shared/view-state';
 import workspaceStyles from './Workspace.module.css';
 import messageStyles from './features/messages/Messages.module.css';
@@ -749,7 +750,7 @@ function Workspace() {
   }, [auth.user?.id, sidebarReady]);
   const [workspaceError, setWorkspaceError] = useState('');
   const [startupAttempt, setStartupAttempt] = useState(0);
-  const [resolvingLink, setResolvingLink] = useState(() => new URLSearchParams(location.hash.slice(1)).has('message'));
+  const [resolvingLink, setResolvingLink] = useState(() => Boolean(parseWorkspaceRoute(window.location).messageId));
   const currentUserIdRef = useRef(currentUserId);
   currentUserIdRef.current = currentUserId;
 
@@ -905,10 +906,9 @@ function Workspace() {
   const navButton = useRef<HTMLButtonElement>(null);
   const navigationVisible = isNarrow ? mobileNavOpen : sidebarOpen;
   const drawerOpen = isNarrow && mobileNavOpen;
-  // Agent Profile Panel (initialized from URL hash `#...&agent=<id>` if present)
+  // Agent Profile Panel (initialized from URL route `/agents/:id` if present)
   const [selectedAgentProfileId, setSelectedAgentProfileId] = useState<string | null>(() => {
-    const agent = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('agent');
-    return agent || null;
+    return parseWorkspaceRoute(window.location).agentId;
   });
   const [agentPanelDirty, setAgentPanelDirty] = useState(false);
   const [pendingAgentLeave, setPendingAgentLeave] = useState<{ proceed: () => void } | null>(null);
@@ -1093,10 +1093,12 @@ function Workspace() {
     if (!isTauriDesktop() || !sidebarReady) return;
     let disposed = false;
     const drainRoute = async (fallback?: string) => {
-      const route = await appTakePendingRoute().catch(() => null) || fallback;
-      if (!disposed && typeof route === 'string' && route.startsWith('#')) {
-        window.location.hash = route;
-      }
+      const raw = await appTakePendingRoute().catch(() => null) || fallback;
+      if (disposed || typeof raw !== 'string') return;
+      const parsed = parseRouteString(raw);
+      if (!parsed) return;
+      visit(parsed.page, parsed.channelId ?? undefined, parsed.messageId ?? undefined, false, parsed.agentId);
+      window.dispatchEvent(new PopStateEvent('popstate'));
     };
     const offDeepLink = onDesktopEvent<string>('deeplink:navigate', route => { void drainRoute(route); });
     const offNotify = onDesktopEvent<string>('notification:clicked', route => { void drainRoute(route); });
@@ -1114,10 +1116,10 @@ function Workspace() {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const hash = new URLSearchParams(window.location.hash.slice(1));
+    const initialRoute = parseWorkspaceRoute(window.location);
     setWorkspaceError('');
-    const linkedMessage = hash.get('message');
-    const preferred = hash.get('channel') || (currentUserId && lastChannelId(currentUserId, workspaceId));
+    const linkedMessage = initialRoute.messageId;
+    const preferred = initialRoute.channelId || (currentUserId && lastChannelId(currentUserId, workspaceId));
     const initialNavigation = jumpSequence.current;
     let completeList: Channel[] | undefined;
     let verifiedId = '';
@@ -1171,7 +1173,7 @@ function Workspace() {
       focusLink();
     };
 
-    if (preferred && (hash.has('channel') || !linkedMessage)) void checkTarget(preferred).catch(() => {});
+    if (preferred && (Boolean(initialRoute.channelId) || !linkedMessage)) void checkTarget(preferred).catch(() => {});
     if (linkedMessage) {
       void apiFetch(`${SERVER_HTTP}/api/messages/${encodeURIComponent(linkedMessage)}?userId=${encodeURIComponent(currentUserId)}`, { signal })
         .then(response => response.ok ? response.json() : null)
@@ -1179,7 +1181,7 @@ function Workspace() {
           if (signal.aborted || scopeDenied) return;
           if (!data?.message) { setResolvingLink(false); return; }
           targetMessage = data.message as Message;
-          if (targetMessage.channelId !== hash.get('channel') && !completeList) {
+          if (targetMessage.channelId !== initialRoute.channelId && !completeList) {
             void checkTarget(targetMessage.channelId).catch(() => {});
           }
           focusLink();
@@ -2128,9 +2130,9 @@ function Workspace() {
   useEffect(() => {
     if (!activeChannelId) return;
     if (currentUserId) rememberChannel(currentUserId, workspaceId, activeChannelId);
-    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-    if (hashParams.get('channel') === activeChannelId) return;
-    if (hashParams.has('page') || hashParams.has('message')) return;
+    const route = parseWorkspaceRoute(window.location);
+    if (route.page !== 'messages' || route.messageId) return;
+    if (route.channelId === activeChannelId) return;
     visit('messages', activeChannelId, undefined, true);
   }, [activeChannelId, currentUserId, workspaceId, visit]);
 
@@ -2143,44 +2145,38 @@ function Workspace() {
   }, []);
 
   useEffect(() => {
-    const onHashChange = () => {
-      const hashRaw = window.location.hash.replace(/^#/, '');
-      const hashParams = new URLSearchParams(hashRaw);
-      const hashAgentId = hashParams.get('agent') || null;
+    const onRouteChange = () => {
+      const route = parseWorkspaceRoute(window.location);
       setMobileNavOpen(false);
-      setSelectedAgentProfileId(hashAgentId);
+      setSelectedAgentProfileId(route.agentId);
       setTerminalSessionId(null);
       setShowPinsPanel(false);
       setShowSchedulesPanel(false);
-      const hashChannelId = hashParams.get('channel') || '';
-      if (hashParams.get('page') === 'agents' || hashParams.get('page') === 'activity') {
-        if (hashChannelId && channelsRef.current.some(channel => channel.id === hashChannelId)) {
-          openChannel(hashChannelId, { syncUrl: false, preserveAgent: Boolean(hashAgentId) });
+      if (route.page === 'agents' || route.page === 'activity' || route.page === 'workshop') {
+        if (route.channelId && channelsRef.current.some(channel => channel.id === route.channelId)) {
+          openChannel(route.channelId, { syncUrl: false, preserveAgent: Boolean(route.agentId) });
         } else {
           closeThread();
         }
         return;
       }
-      const hashMessageId = hashParams.get('message') || '';
-      if (hashMessageId) {
+      if (route.messageId) {
         const navigation = ++jumpSequence.current;
         void apiFetch(
-          `${SERVER_HTTP}/api/messages/${encodeURIComponent(hashMessageId)}?userId=${encodeURIComponent(currentUserIdRef.current)}`,
+          `${SERVER_HTTP}/api/messages/${encodeURIComponent(route.messageId)}?userId=${encodeURIComponent(currentUserIdRef.current)}`,
         )
           .then((r) => (r.ok ? r.json() : null))
           .then((d: { message?: Message } | null) => {
             if (d?.message && navigation === jumpSequence.current) openMessage(d.message);
           })
           .catch(() => undefined);
-      } else if (hashChannelId && channelsRef.current.some((c) => c.id === hashChannelId)) {
-        openChannel(hashChannelId, { syncUrl: false });
+      } else if (route.channelId && channelsRef.current.some((c) => c.id === route.channelId)) {
+        openChannel(route.channelId, { syncUrl: false });
       }
     };
-    window.addEventListener('hashchange', onHashChange);
-    window.addEventListener('popstate', onHashChange);
+    window.addEventListener('popstate', onRouteChange);
     return () => {
-      window.removeEventListener('hashchange', onHashChange);
-      window.removeEventListener('popstate', onHashChange);
+      window.removeEventListener('popstate', onRouteChange);
     };
   }, []);
 
@@ -2320,7 +2316,7 @@ function Workspace() {
   };
 
   const handleCopyChannelLink = (channel: Channel) => {
-    const url = `${window.location.origin}${window.location.pathname}#channel=${encodeURIComponent(channel.id)}`;
+    const url = buildChannelLink(channel.id);
     void writeClipboardText(url).catch(() => undefined);
   };
 

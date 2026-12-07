@@ -56,7 +56,7 @@ describe('Web thread message layout', () => {
     await page.send('Emulation.setDeviceMetricsOverride', {
       width: 390, height: 844, deviceScaleFactor: 3, mobile: true,
     });
-    await page.send('Page.navigate', { url: browser.url + '#channel=general' });
+    await page.send('Page.navigate', { url: browser.url + 'channel/general' });
     const summary = `[data-message-id="${root.id}"] [data-thread-summary]`;
     await until('thread summary', () => page.eval(`Boolean(document.querySelector('${summary}'))`), 30000);
     await page.clickElement(summary);

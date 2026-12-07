@@ -353,12 +353,43 @@ function MarkdownTable({ node: _node, ...props }: ComponentPropsWithoutRef<'tabl
   return <table ref={observeTableOverflow} {...props} />;
 }
 
-function MarkdownLink({ node: _node, href, ...props }: ComponentPropsWithoutRef<'a'> & { node?: unknown }) {
+function isInternalChannelHref(href: string | undefined): boolean {
+  if (!href) return false;
+  if (href.startsWith('/channel/')) return true;
+  try {
+    const parsed = new URL(href, window.location.origin);
+    return parsed.origin === window.location.origin && parsed.pathname.startsWith('/channel/');
+  } catch {
+    return false;
+  }
+}
+
+function MarkdownLink({ node: _node, href, onClick, ...props }: ComponentPropsWithoutRef<'a'> & { node?: unknown }) {
+  const internal = isInternalChannelHref(href);
   return (
     <a
       href={href}
-      target={href?.startsWith('#channel=') ? undefined : '_blank'}
+      target={internal ? undefined : '_blank'}
       rel="noreferrer noopener"
+      onClick={(event) => {
+        onClick?.(event);
+        if (
+          event.defaultPrevented ||
+          !internal ||
+          !href ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey ||
+          event.button !== 0
+        ) {
+          return;
+        }
+        const parsed = new URL(href, window.location.origin);
+        event.preventDefault();
+        window.history.pushState(null, '', parsed.pathname + parsed.search);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }}
       {...props}
     />
   );

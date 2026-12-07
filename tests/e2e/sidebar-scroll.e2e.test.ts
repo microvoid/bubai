@@ -30,7 +30,7 @@ describe('Workspace navigation in short and narrow viewports', () => {
     await page.send('Emulation.setDeviceMetricsOverride', {
       width: 1024, height: 450, deviceScaleFactor: 1, mobile: false,
     });
-    await page.send('Page.navigate', { url: browser.url + '#channel=general' });
+    await page.send('Page.navigate', { url: browser.url + 'channel/general' });
     const read = () => page.eval<{
       scrollTop: number; max: number; headerY: number; avatarY: number;
       x: number; y: number; lastHit: boolean;
@@ -79,7 +79,7 @@ describe('Workspace navigation in short and narrow viewports', () => {
     const page = browser.page;
     for (const [width, target] of [[320, 'design'], [390, 'general']] as const) {
       await page.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: true });
-      await page.send('Page.navigate', { url: browser.url + '#channel=' + (target === 'design' ? 'general' : 'design') });
+      await page.send('Page.navigate', { url: browser.url + 'channel/' + (target === 'design' ? 'general' : 'design') });
       await page.clickElement('button[aria-label="Show navigation"]');
       await page.clickElement(`[data-channel-id="${target}"] button`);
       await until('latest message visible without a scroll gesture at width ' + width, () => page.eval(`(() => {

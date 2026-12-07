@@ -23,6 +23,7 @@ import {
   useUploadImage,
 } from './upload-image';
 import { writeClipboardText } from '../../shared/clipboard';
+import { buildMessageLink } from '../channel-navigation/workspace-route';
 import { FileTypeIcon } from './FileTypeIcon';
 import { MessageActionBar } from './MessageActionBar';
 import { MessageReactions } from './MessageReactions';
@@ -445,7 +446,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                       : undefined
                   }
                   onCopyLink={() => {
-                    const url = `${window.location.origin}${window.location.pathname}#channel=${encodeURIComponent(msg.channelId)}&message=${encodeURIComponent(msg.id)}`;
+                    const url = buildMessageLink(msg.channelId, msg.id);
                     void writeClipboardText(url).catch(() => undefined);
                   }}
                   onReact={(emoji) => onToggleReaction(msg.id, emoji)}

@@ -7,7 +7,7 @@ const viewer = { userId: 'reader', enabled: true, focused: false, mentioned: tru
 
 describe('desktop alerts', () => {
   test('only alerts for background mentions or direct messages', () => {
-    expect(messageAlert(message, channel, viewer)?.route).toBe('#channel=general&message=reply');
+    expect(messageAlert(message, channel, viewer)?.route).toBe('/channel/general?message=reply');
     expect(messageAlert(message, channel, { ...viewer, mentioned: false })).toBeNull();
     expect(messageAlert(message, { ...channel, kind: 'dm' }, { ...viewer, mentioned: false })).not.toBeNull();
     for (const patch of [{ focused: true }, { enabled: false }, { userId: 'agent' }])
@@ -27,11 +27,14 @@ describe('desktop alerts', () => {
     ];
     const result = approvalAlerts(asks, [{ sessionId: 'session', channelId: 'general' }], 'reader', new Set(['general']));
     expect(result.map(alert => alert.id)).toEqual(['mine', 'legacy']);
-    expect(result[0]?.route).toBe('#channel=general&message=root');
+    expect(result[0]?.route).toBe('/channel/general?message=root');
   });
 
   test('encodes route identifiers and suppresses replayed events', () => {
-    expect(new URLSearchParams(desktopRoute('channel&other', 'message#x').slice(1)).get('channel')).toBe('channel&other');
+    const encoded = desktopRoute('channel&other', 'message#x');
+    const parsed = new URL(encoded, 'https://bubai.app');
+    expect(decodeURIComponent(parsed.pathname.replace('/channel/', ''))).toBe('channel&other');
+    expect(parsed.searchParams.get('message')).toBe('message#x');
     const history = new AlertHistory();
     expect(history.take('message:1')).toBe(true);
     expect(history.take('message:1')).toBe(false);

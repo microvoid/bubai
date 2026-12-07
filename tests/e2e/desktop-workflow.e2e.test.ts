@@ -42,7 +42,7 @@ describe('Desktop native workflow integration', () => {
         };
         window.emitDesktopEvent = (event, payload) => callbacks.get(listeners.get(event))?.({ payload });
       ` });
-      await tab.send('Page.navigate', { url: browser.url + '#channel=general' });
+      await tab.send('Page.navigate', { url: browser.url + 'channel/general' });
       try {
         await until('desktop workspace and socket', () => tab.eval("desktopCalls.some(call => call.command === 'app_update_tray' && call.args.req.connectionState === 'connected' && call.args.req.onlineAgents === 1)"), 30000);
       } catch (error) {
@@ -63,9 +63,9 @@ describe('Desktop native workflow integration', () => {
       ] });
       await until('native approval notification', () => tab.eval("desktopCalls.filter(call => call.command === 'app_notify').length === 2"));
       assert.equal(await tab.eval("desktopCalls.filter(call => call.command === 'app_update_tray').at(-1).args.req.pendingAsks"), 1);
-      await tab.eval("emitDesktopEvent('notification:clicked', '#channel=other&message=other-3')");
+      await tab.eval("emitDesktopEvent('notification:clicked', '/channel/other?message=other-3')");
       await until('native route target loaded', () => api.messageLookups.includes('other-3'));
-      assert.equal(await tab.eval('location.hash'), '#channel=other&message=other-3');
+      assert.equal(await tab.eval('location.pathname + location.search'), '/channel/other?message=other-3');
       await until('update pill in top bar', () => tab.eval("Boolean(document.querySelector('[data-desktop-update-trigger]'))"));
       await tab.clickElement('[data-desktop-update-trigger]');
       await until('update popover opened', () => tab.eval("Boolean(document.querySelector('[data-desktop-update-popover] [data-desktop-update-install]'))"));
@@ -82,14 +82,14 @@ describe('Desktop native workflow integration', () => {
       await installDesktopBridge(tab, 'desktop-fixture');
       await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: `
         const original = window.__TAURI_INTERNALS__.invoke;
-        let pending = '#channel=other&message=other-1';
+        let pending = '/channel/other?message=other-1';
         window.__TAURI_INTERNALS__.invoke = async (command, args) => {
           if (command === 'app_take_pending_route') { const route = pending; pending = null; return route; }
           return original(command, args);
         };
       ` });
-      await tab.send('Page.navigate', { url: browser.url + '#channel=general' });
-      await until('queued native route', () => tab.eval("location.hash.includes('message=other-1')"));
+      await tab.send('Page.navigate', { url: browser.url + 'channel/general' });
+      await until('queued native route', () => tab.eval("location.pathname === '/channel/other' && new URLSearchParams(location.search).get('message') === 'other-1'"));
       await until('queued message loaded', () => api.messageLookups.includes('other-1'));
     } finally { await close(); }
   }, 30000);

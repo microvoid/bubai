@@ -142,7 +142,7 @@ describe('Desktop first-launch onboarding wizard', () => {
         `,
       });
 
-      await tab.send('Page.navigate', { url: browser.url + '#channel=general' });
+      await tab.send('Page.navigate', { url: browser.url + 'channel/general' });
 
       await until(
         'cli-bots step rendered',
@@ -204,7 +204,7 @@ describe('Desktop first-launch onboarding wizard', () => {
         `,
       });
 
-      await tab.send('Page.navigate', { url: browser.url + '#channel=general' });
+      await tab.send('Page.navigate', { url: browser.url + 'channel/general' });
 
       await until(
         'visible welcome step',
@@ -282,7 +282,7 @@ describe('Desktop first-launch onboarding wizard', () => {
           };
         `,
       });
-      await tab.send('Page.navigate', { url: browser.url + '#page=agents' });
+      await tab.send('Page.navigate', { url: browser.url + 'agents' });
       await until('desktop empty state', () => tab.eval("Boolean(document.querySelector('main[aria-label=\"Agents\"] [data-agent-action=\"new\"]'))"), 30000);
       assert.equal(await tab.eval("document.querySelector('main[aria-label=\"Agents\"]').textContent.includes('Use BubAI CLI')"), false);
       await saveScreenshot(tab, 'desktop-agents-empty.png');
@@ -359,7 +359,7 @@ describe('Desktop first-launch onboarding wizard', () => {
           };
         `,
       });
-      await tab.send('Page.navigate', { url: browser.url + '#page=agents' });
+      await tab.send('Page.navigate', { url: browser.url + 'agents' });
       await until('agents empty state', () => tab.eval("Boolean(document.querySelector('main[aria-label=\"Agents\"] [data-agent-action=\"new\"]'))"), 30000);
       await tab.clickElement('[data-agent-action="new"]');
       await until('AGY form ready with model selector', () =>

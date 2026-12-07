@@ -41,20 +41,20 @@ mod tests {
     #[test]
     fn startup_navigation_survives_until_consumed_once() {
         let pending = PendingNavigation::default();
-        pending.remember("#channel=startup").unwrap();
-        assert_eq!(pending.take().unwrap().as_deref(), Some("#channel=startup"));
+        pending.remember("/channel/startup").unwrap();
+        assert_eq!(pending.take().unwrap().as_deref(), Some("/channel/startup"));
         assert_eq!(pending.take().unwrap(), None);
     }
 
     #[test]
     fn latest_intent_wins_and_invalid_routes_do_not_replace_it() {
         let pending = PendingNavigation::default();
-        pending.remember("#channel=one").unwrap();
-        pending.remember("#channel=two&message=thread").unwrap();
+        pending.remember("/channel/one").unwrap();
+        pending.remember("/channel/two?message=thread").unwrap();
         assert!(pending.remember("https://external.test").is_err());
         assert_eq!(
             pending.take().unwrap().as_deref(),
-            Some("#channel=two&message=thread")
+            Some("/channel/two?message=thread")
         );
     }
 }

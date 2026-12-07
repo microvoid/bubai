@@ -257,7 +257,7 @@ if (latest.includes('长任务强停')) {
       return res.ok;
     })()`);
     expect(signedIn).toBe(true);
-    await page.send('Page.navigate', { url: `${browser.url}#channel=${channel.id}` });
+    await page.send('Page.navigate', { url: `${browser.url}channel/${channel.id}` });
     await page.send('Page.reload');
 
     // Wait for composer to be mounted in the real Web UI (click channel if needed)

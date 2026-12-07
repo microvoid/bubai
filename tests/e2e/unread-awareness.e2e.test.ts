@@ -189,7 +189,7 @@ describe('Channel & Thread Unread Awareness E2E', () => {
         '--window-size=1440,900',
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${userDataDir}`,
-        `${WEB_URL}/#channel=${channelAId}`,
+        `${WEB_URL}/channel/${channelAId}`,
       ],
       { stdio: 'ignore' },
     );
@@ -265,8 +265,8 @@ describe('Channel & Thread Unread Awareness E2E', () => {
       const row = document.querySelector('[data-channel-id="${channelBId}"] .navigation-item');
       row?.click();
     })()`);
-    const hashAfterClick = await cdp!.eval<string>(`window.location.hash`);
-    assert.equal(hashAfterClick, `#channel=${channelBId}`, 'Switching channel should update address bar hash');
+    const pathAfterClick = await cdp!.eval<string>(`window.location.pathname`);
+    assert.equal(pathAfterClick, `/channel/${channelBId}`, 'Switching channel should update address bar path');
 
     const threadSummaryState = await cdp!.waitFor(async () => {
       return cdp!.eval<{
@@ -580,7 +580,7 @@ describe('Channel & Thread Unread Awareness E2E', () => {
       assert.ok(previewBotId, 'Expected provisioned preview bot id');
 
       // Navigate browser to Channel B so channelBRootId is visible in main timeline
-      await cdp!.eval(`window.location.hash = '#channel=${channelBId}';`);
+      await cdp!.eval(`window.history.pushState(null, '', '/channel/${channelBId}'); window.dispatchEvent(new PopStateEvent('popstate'));`);
       await cdp!.waitFor(async () => {
         return cdp!.eval<boolean>(
           `Boolean(document.querySelector('[data-message-id="${channelBRootId}"]'))`,
@@ -737,8 +737,8 @@ describe('Channel & Thread Unread Awareness E2E', () => {
     })()`));
     await cdp!.eval(`document.querySelector('[data-activity-message-id="${replyId}"]').click()`);
     await cdp!.waitFor(() => cdp!.eval(`(() => {
-      const route = new URLSearchParams(location.hash.slice(1));
-      return route.get('channel') === '${dmId}' && route.get('message') === '${replyId}'
+      const params = new URLSearchParams(location.search);
+      return location.pathname === '/channel/${dmId}' && params.get('message') === '${replyId}'
         && Boolean(document.querySelector('[data-thread-rows] [data-message-id="${replyId}"]'));
     })()`));
   });

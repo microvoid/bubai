@@ -31,6 +31,7 @@ import { OnboardingScreen } from './OnboardingScreen';
 import { OnboardingSetup } from './OnboardingSetup';
 import { clearAccountHistory } from '../messages/channel-history-storage';
 import { forgetLastChannels } from '../channel-navigation/last-channel';
+import { parseWorkspaceRoute } from '../channel-navigation/workspace-route';
 import { ServerSettings } from './ServerSettings';
 import { isTauriDesktop } from '../../shared/desktop-bridge';
 import { SessionExpiredOverlay } from './SessionExpiredOverlay';
@@ -242,7 +243,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       }
       setExpiredScope(scope => scope?.userId === user.id ? scope : {
         userId: user.id, organizationId: activeOrgId,
-        channelId: new URLSearchParams(window.location.hash.slice(1)).get('channel'),
+        channelId: parseWorkspaceRoute(window.location).channelId,
       });
     };
     window.addEventListener('bubai:unauthorized', onUnauthorized);

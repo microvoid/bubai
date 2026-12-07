@@ -34,7 +34,7 @@ describe('Activity unread badge', () => {
     api.unread.set('ordinary', 1);
   });
   const start = async () => {
-    await browser.page.send('Page.navigate', { url: browser.url + '#channel=general' });
+    await browser.page.send('Page.navigate', { url: browser.url + 'channel/general' });
     await until('initial channel list', () => browser.page.eval(`Boolean(document.querySelector('[data-channel-id="ordinary"]'))`), 45000);
     assert.equal(await textOf(ordinary), '1', 'the ordinary channel starts unread');
   };

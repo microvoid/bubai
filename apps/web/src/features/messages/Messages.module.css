@@ -5159,7 +5159,10 @@ html[data-keyboard-navigation]
   border-inline-start: 2px solid var(--border-standard);
   border-inline-end: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
+  min-width: 0;
+  max-width: calc(100% - 2px);
 }
 
 .message[data-viewer-message] > .messageBody > .threadPreviews {
@@ -5168,13 +5171,21 @@ html[data-keyboard-navigation]
   padding: 2px 12px 2px 0;
   border-inline-start: 0;
   border-inline-end: 2px solid var(--border-standard);
+  max-width: calc(100% - 2px);
 }
 
 .message[data-thread-open] > .messageBody > .threadPreviews {
   border-inline-start-color: var(--border-standard);
 }
 
+.threadPreviews > li {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .threadPreviews > li > button {
+  min-width: 0;
+  max-width: 100%;
   min-height: 26px;
   padding: 3px 8px;
   border-radius: 7px;

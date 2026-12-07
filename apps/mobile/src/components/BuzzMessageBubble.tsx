@@ -997,14 +997,21 @@ export function BuzzMessageBubble({
             )}
 
             {message.delivery &&
-              message.stagedAttachments?.map((file) => (
-                <View key={file.id} style={[styles.fileChip, { borderColor: colors.outline }]}>
-                  <Ionicons name="attach" size={14} color={colors.onSurfaceVariant} />
-                  <Text style={[buzzTypography.caption, { color: colors.onSurface }]} numberOfLines={1}>
-                    {file.name}
-                  </Text>
-                </View>
-              ))}
+              message.stagedAttachments?.map((file) => {
+                const iconName = file.mimeType.startsWith('video/')
+                  ? 'videocam-outline'
+                  : file.mimeType.startsWith('image/')
+                    ? 'image-outline'
+                    : 'attach';
+                return (
+                  <View key={file.id} style={[styles.fileChip, { borderColor: colors.outline }]}>
+                    <Ionicons name={iconName} size={14} color={colors.onSurfaceVariant} />
+                    <Text style={[buzzTypography.caption, { color: colors.onSurface }]} numberOfLines={1}>
+                      {file.name}
+                    </Text>
+                  </View>
+                );
+              })}
 
             {rootActions && !message.delivery && (
               <Pressable

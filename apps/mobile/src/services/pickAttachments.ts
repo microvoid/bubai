@@ -4,6 +4,13 @@ import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system';
 import type { BubaiClient } from '@buzz-botmux/chat-client';
 import type { StagedAttachment } from '../store/reconcileTimeline';
+import {
+  MAX_ATTACHMENT_BYTES,
+  resolvePickedAssetMeta,
+  type PickedAssetInput,
+} from './attachmentMeta';
+
+export { MAX_ATTACHMENT_BYTES, resolvePickedAssetMeta, type PickedAssetInput };
 
 function stagingDirectory() {
   if (!FileSystem.documentDirectory) throw new Error('无法访问本地附件存储');
@@ -36,7 +43,7 @@ export async function pickAttachments() {
       '添加附件',
       undefined,
       [
-        { text: '照片', onPress: () => resolve('images') },
+        { text: '照片与视频', onPress: () => resolve('images') },
         { text: '文件', onPress: () => resolve('files') },
         { text: '取消', style: 'cancel', onPress: () => resolve(null) },
       ],
@@ -47,8 +54,9 @@ export async function pickAttachments() {
   const picked =
     source === 'images'
       ? await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ['images'],
+          mediaTypes: ['images', 'videos'],
           allowsMultipleSelection: true,
+          videoExportPreset: ImagePicker.VideoExportPreset.Passthrough,
         })
       : await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
   if (picked.canceled) return [];
@@ -56,10 +64,11 @@ export async function pickAttachments() {
   const files: StagedAttachment[] = [];
   try {
     for (const asset of picked.assets) {
+      const { name, mimeType } = resolvePickedAssetMeta(asset);
       const file = {
         id: globalThis.expo.uuidv4(),
-        name: ('name' in asset ? asset.name : asset.fileName) || asset.uri.split('/').pop() || 'attachment',
-        mimeType: asset.mimeType || 'application/octet-stream',
+        name,
+        mimeType,
       };
       files.push(file);
       await FileSystem.copyAsync({ from: asset.uri, to: stagedUri(file.id) });

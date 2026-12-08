@@ -8,6 +8,11 @@ import type { BotTurnRequestedEvent, BubaiClient } from '@bubai/chat-client';
 const MAX_BYTES = 64 * 1024 * 1024;
 const DOWNLOAD_MAX_ATTEMPTS = 3;
 const DOWNLOAD_RETRY_BASE_MS = 250;
+export {
+  rewriteInlineMarkdownImageUrls,
+  type InlineImageAttachmentLike,
+} from './inline-markdown-images.js';
+
 export type LocalArtifact = { path: string; name?: string; mimeType?: string };
 export type TurnFiles = { root: string; inputs: string[]; output: string; artifacts: LocalArtifact[] };
 

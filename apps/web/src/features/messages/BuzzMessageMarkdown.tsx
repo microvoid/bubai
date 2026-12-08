@@ -3,14 +3,19 @@
  * CodeFence, observeTableOverflow, rehypeMarkupNewlines, and pre-Markdown
  * nonce-protected @mention pill restoration.
  */
-import { type ComponentPropsWithoutRef, memo, useMemo, useRef } from 'react';
+import { type ComponentPropsWithoutRef, memo, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import Markdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import type { MessageMention } from '@bubai/chat-client';
+import { ImageIcon } from '../../design-system/icons/index';
 import messageStyles from './Messages.module.css';
 import { CodeFence, observeTableOverflow } from '../markdown/CodeFence';
-import { UploadImage } from './upload-image';
+import { isUnresolvedLocalImageUrl } from './inline-markdown-images';
+import { resolveAttachmentSource, useUploadImage } from './upload-image';
+import { AUTH_SERVER_HTTP } from '../auth/auth-client';
+import type { UploadedAttachment } from './ProseMirrorComposer';
 import type { Participant } from './types';
 
 type HtmlNode = {
@@ -345,8 +350,102 @@ function createRehypeRestoreMentionPills(tokens: readonly ProtectedMentionToken[
   };
 }
 
-function MarkdownImage({ node: _node, ...props }: ComponentPropsWithoutRef<'img'> & { node?: unknown }) {
-  return <UploadImage {...props} />;
+interface InlineImageContext {
+  attachments?: readonly UploadedAttachment[];
+  serverHttp: string;
+  urlToAttachmentId?: ReadonlyMap<string, string>;
+  unresolvedLocalTargets?: ReadonlyMap<string, string>;
+  onOpenMedia?: (attachments: readonly UploadedAttachment[], selectedId: string) => void;
+}
+
+function MarkdownImage({
+  node: _node,
+  src,
+  alt,
+  title,
+  className,
+  onError,
+  ctx,
+  ...props
+}: ComponentPropsWithoutRef<'img'> & { node?: unknown; ctx: InlineImageContext }) {
+  const { t } = useTranslation();
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const rawSrc = typeof src === 'string' ? src : '';
+  const loadError = failedSrc === rawSrc;
+  const unresolvedLabel =
+    ctx.unresolvedLocalTargets?.get(rawSrc) ??
+    (isUnresolvedLocalImageUrl(rawSrc) ? alt || rawSrc : undefined);
+
+  const normalizedSrc =
+    !unresolvedLabel && rawSrc.startsWith('/api/uploads/')
+      ? resolveAttachmentSource(rawSrc, ctx.serverHttp)
+      : rawSrc;
+  const image = useUploadImage(!unresolvedLabel && normalizedSrc ? normalizedSrc : undefined);
+  const imageAltFallback = t('chat:message.imageAlt', 'Image');
+
+  if (unresolvedLabel || !rawSrc || image.failed || loadError) {
+    const displayName = alt?.trim() || unresolvedLabel || imageAltFallback;
+    const failedHint = t('chat:message.imageLoadFailed', 'Failed to load image');
+    const showHint = failedHint.trim().toLowerCase() !== displayName.trim().toLowerCase();
+    const ariaLabel = showHint ? `${displayName} — ${failedHint}` : displayName;
+    return (
+      <span
+        className={messageStyles.inlineImageFallback}
+        data-inline-image-fallback={unresolvedLabel ? 'unresolved' : 'error'}
+        role="img"
+        aria-label={ariaLabel}
+        title={title || ariaLabel}
+      >
+        <span className={messageStyles.inlineImageFallbackIcon} aria-hidden="true">
+          <ImageIcon size={15} />
+        </span>
+        <span className={messageStyles.inlineImageFallbackLabel}>{displayName}</span>
+        {showHint && (
+          <span className={messageStyles.inlineImageFallbackHint}>{failedHint}</span>
+        )}
+      </span>
+    );
+  }
+
+  const matchedAttachmentId =
+    ctx.urlToAttachmentId?.get(rawSrc) ?? ctx.urlToAttachmentId?.get(normalizedSrc);
+  const imgElement = (
+    <img
+      {...props}
+      className={className ? `${messageStyles.inlineImage} ${className}` : messageStyles.inlineImage}
+      data-inline-markdown-image=""
+      src={image.src}
+      alt={alt ?? ''}
+      title={title}
+      loading="lazy"
+      onError={(event) => {
+        setFailedSrc(rawSrc);
+        onError?.(event);
+      }}
+    />
+  );
+
+  if (matchedAttachmentId && ctx.onOpenMedia && ctx.attachments?.length) {
+    const attachments = ctx.attachments;
+    const onOpenMedia = ctx.onOpenMedia;
+    const openLabel = t('chat:attachment.openFullscreen', 'Open {name} in fullscreen viewer', {
+      name: alt?.trim() || imageAltFallback,
+    });
+    return (
+      <button
+        type="button"
+        className={messageStyles.inlineImageTrigger}
+        data-inline-image-trigger=""
+        aria-label={openLabel}
+        title={openLabel}
+        onClick={() => onOpenMedia(attachments, matchedAttachmentId)}
+      >
+        {imgElement}
+      </button>
+    );
+  }
+
+  return imgElement;
 }
 
 function MarkdownTable({ node: _node, ...props }: ComponentPropsWithoutRef<'table'> & { node?: unknown }) {
@@ -401,6 +500,11 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
   mentions,
   participantMap,
   currentUserId,
+  attachments,
+  serverHttp = AUTH_SERVER_HTTP,
+  urlToAttachmentId,
+  unresolvedLocalTargets,
+  onOpenMedia,
   onOpenAgentProfile,
   onMentionParticipant,
 }: {
@@ -409,6 +513,11 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
   mentions?: readonly MessageMention[];
   participantMap?: ReadonlyMap<string, Participant>;
   currentUserId?: string;
+  attachments?: readonly UploadedAttachment[];
+  serverHttp?: string;
+  urlToAttachmentId?: ReadonlyMap<string, string>;
+  unresolvedLocalTargets?: ReadonlyMap<string, string>;
+  onOpenMedia?: (attachments: readonly UploadedAttachment[], selectedId: string) => void;
   onOpenAgentProfile?: (agentId: string) => void;
   onMentionParticipant?: (participant: { id: string; name: string; role: 'human' | 'agent' }) => void;
 }) {
@@ -427,13 +536,43 @@ export const BuzzMessageMarkdown = memo(function BuzzMessageMarkdown({
     [prepared.tokens],
   );
 
-  const callbacksRef = useRef({ onOpenAgentProfile, onMentionParticipant });
-  callbacksRef.current = { onOpenAgentProfile, onMentionParticipant };
+  const callbacksRef = useRef({
+    onOpenAgentProfile,
+    onMentionParticipant,
+    attachments,
+    serverHttp,
+    urlToAttachmentId,
+    unresolvedLocalTargets,
+    onOpenMedia,
+  });
+  callbacksRef.current = {
+    onOpenAgentProfile,
+    onMentionParticipant,
+    attachments,
+    serverHttp,
+    urlToAttachmentId,
+    unresolvedLocalTargets,
+    onOpenMedia,
+  };
 
   const markdownComponents = useMemo<Components>(
     () => ({
       pre: CodeFence,
-      img: MarkdownImage,
+      img(props) {
+        const current = callbacksRef.current;
+        return (
+          <MarkdownImage
+            {...props}
+            ctx={{
+              attachments: current.attachments,
+              serverHttp: current.serverHttp,
+              urlToAttachmentId: current.urlToAttachmentId,
+              unresolvedLocalTargets: current.unresolvedLocalTargets,
+              onOpenMedia: current.onOpenMedia,
+            }}
+          />
+        );
+      },
       table: MarkdownTable,
       a: MarkdownLink,
       span({ node: _node, children, ...props }) {

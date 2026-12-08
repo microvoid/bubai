@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'bun:test';
 import type { BotTurnRequestedEvent } from '@bubai/chat-client';
-import { withTurnFiles } from './attachments.js';
+import { rewriteInlineMarkdownImageUrls, withTurnFiles } from './attachments.js';
 import { formatErrorWithCause } from './gateway.js';
 
 function makeEventWithAttachment(): BotTurnRequestedEvent {
@@ -143,5 +143,119 @@ describe('formatErrorWithCause', () => {
     );
     const err = new TypeError('fetch failed', { cause: agg });
     expect(formatErrorWithCause(err)).toBe('fetch failed: AggregateError: connect ETIMEDOUT 1.2.3.4:443');
+  });
+});
+
+describe('rewriteInlineMarkdownImageUrls', () => {
+  test('rewrites absolute, file://, angle-bracketed with spaces, relative, and titled image links', () => {
+    const attachments = [
+      {
+        name: 'shot.png',
+        url: '/api/uploads/att-1-shot.png',
+        mimeType: 'image/png',
+        localPath: '/var/folders/ab/shot.png',
+      },
+      {
+        name: 'my chart.png',
+        url: '/api/uploads/att-2-chart.png',
+        mimeType: 'image/png',
+        localPath: '/tmp/out/my chart.png',
+      },
+      {
+        name: 'report.pdf',
+        url: '/api/uploads/att-3-report.pdf',
+        mimeType: 'application/pdf',
+        localPath: '/tmp/out/report.pdf',
+      },
+    ];
+
+    const input = [
+      'A: ![首页 \\[v1\\]](/var/folders/ab/shot.png "Home")',
+      'B: ![文件协议](file:///var/folders/ab/shot.png?v=1#top)',
+      'C: ![本地主机](file://localhost/tmp/out/my%20chart.png)',
+      'D: ![空格路径](</tmp/out/my chart.png> "Chart Title")',
+      'E: ![相对路径](./shot.png)',
+      'F: ![纯文件名](SHOT.PNG)',
+      'G: ![Windows](C:\\Users\\me\\shot.png)',
+      'H: ![非图片](/tmp/out/report.pdf)',
+    ].join('\n');
+
+    const output = rewriteInlineMarkdownImageUrls(input, attachments);
+    expect(output).toBe(
+      [
+        'A: ![首页 \\[v1\\]](/api/uploads/att-1-shot.png "Home")',
+        'B: ![文件协议](/api/uploads/att-1-shot.png)',
+        'C: ![本地主机](/api/uploads/att-2-chart.png)',
+        'D: ![空格路径](/api/uploads/att-2-chart.png "Chart Title")',
+        'E: ![相对路径](/api/uploads/att-1-shot.png)',
+        'F: ![纯文件名](/api/uploads/att-1-shot.png)',
+        'G: ![Windows](/api/uploads/att-1-shot.png)',
+        'H: ![非图片](/tmp/out/report.pdf)',
+      ].join('\n'),
+    );
+  });
+
+  test('prefers exact localPath match over basename match', () => {
+    const attachments = [
+      {
+        name: 'shot.png',
+        url: '/api/uploads/att-first.png',
+        mimeType: 'image/png',
+        localPath: '/tmp/dir-a/shot.png',
+      },
+      {
+        name: 'shot.png',
+        url: '/api/uploads/att-second.png',
+        mimeType: 'image/png',
+        localPath: '/tmp/dir-b/shot.png',
+      },
+    ];
+
+    const input = '![b](/tmp/dir-b/shot.png) and ![a](/tmp/dir-a/shot.png)';
+    expect(rewriteInlineMarkdownImageUrls(input, attachments)).toBe(
+      '![b](/api/uploads/att-second.png) and ![a](/api/uploads/att-first.png)',
+    );
+  });
+
+  test('skips fenced code blocks, indented code lines, inline code, external URLs, and /api/uploads/', () => {
+    const attachments = [
+      {
+        name: 'shot.png',
+        url: '/api/uploads/att-1.png',
+        mimeType: 'image/png',
+        localPath: '/tmp/shot.png',
+      },
+    ];
+
+    const input = [
+      '```md',
+      '![fenced-bt](/tmp/shot.png)',
+      '```',
+      '~~~md',
+      '![fenced-tilde](/tmp/shot.png)',
+      '~~~',
+      '    ![indented-spaces](/tmp/shot.png)',
+      '\t![indented-tab](/tmp/shot.png)',
+      'Inline `![inline-code](/tmp/shot.png)` and ``![double-tick](/tmp/shot.png)``.',
+      'External ![ext](https://example.com/shot.png) ![http](http://example.com/shot.png) ![proto](//cdn.example.com/shot.png)',
+      'Data ![data](data:image/png;base64,AAAA) ![blob](blob:https://example.com/1)',
+      'Already uploaded ![up](/api/uploads/existing-shot.png)',
+      'Real ![real](/tmp/shot.png)',
+    ].join('\n');
+
+    const output = rewriteInlineMarkdownImageUrls(input, attachments);
+    expect(output).toContain('![fenced-bt](/tmp/shot.png)');
+    expect(output).toContain('![fenced-tilde](/tmp/shot.png)');
+    expect(output).toContain('    ![indented-spaces](/tmp/shot.png)');
+    expect(output).toContain('\t![indented-tab](/tmp/shot.png)');
+    expect(output).toContain('`![inline-code](/tmp/shot.png)`');
+    expect(output).toContain('``![double-tick](/tmp/shot.png)``');
+    expect(output).toContain('![ext](https://example.com/shot.png)');
+    expect(output).toContain('![http](http://example.com/shot.png)');
+    expect(output).toContain('![proto](//cdn.example.com/shot.png)');
+    expect(output).toContain('![data](data:image/png;base64,AAAA)');
+    expect(output).toContain('![blob](blob:https://example.com/1)');
+    expect(output).toContain('![up](/api/uploads/existing-shot.png)');
+    expect(output).toContain('Real ![real](/api/uploads/att-1.png)');
   });
 });

@@ -139,9 +139,17 @@ export function useUploadMedia(src: string | undefined, lazyTarget?: RefObject<H
 
 export const useUploadImage = useUploadMedia;
 
-export function UploadImage({ src, ...props }: ComponentProps<'img'>) {
-  const image = useUploadMedia(typeof src === 'string' ? src : undefined);
-  return <img {...props} src={typeof src === 'string' ? image.src : src} />;
+export function UploadImage({
+  src,
+  serverHttp = AUTH_SERVER_HTTP,
+  ...props
+}: ComponentProps<'img'> & { serverHttp?: string }) {
+  const normalizedSrc =
+    typeof src === 'string' && src.startsWith('/api/uploads/')
+      ? resolveAttachmentSource(src, serverHttp)
+      : src;
+  const image = useUploadMedia(typeof normalizedSrc === 'string' ? normalizedSrc : undefined);
+  return <img {...props} src={typeof normalizedSrc === 'string' ? image.src : normalizedSrc} />;
 }
 
 export function UploadVideo({ src, lazy = false, ...props }: ComponentProps<'video'> & { lazy?: boolean }) {

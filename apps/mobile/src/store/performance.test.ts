@@ -380,6 +380,67 @@ describe('messageContent plain-text fast path & LRU cache', () => {
     });
     expect(first[2]).toEqual({ kind: 'markdown', text: 'Outro paragraph' });
   });
+
+  test('splitMessageSegments supports /api/uploads/ and resolves historical local image paths against attachments', () => {
+    const attachments = [
+      {
+        id: 'att-1',
+        name: 'shot.png',
+        mimeType: 'image/png',
+        size: 512,
+        url: '/api/uploads/att-1',
+      },
+      {
+        id: 'att-2',
+        name: 'chart view.png',
+        mimeType: 'image/png',
+        size: 1024,
+        url: '/api/uploads/att-2',
+      },
+    ];
+
+    const content = [
+      'Summary above',
+      '![uploaded](/api/uploads/att-1)',
+      '![legacy](file:///var/folders/xx/shot.png)',
+      '![spaced](</tmp/out/chart view.png> "Chart")',
+      '![unmatched](/tmp/not-attached.png)',
+      'Footer below',
+    ].join('\n');
+
+    const segs = splitMessageSegments(content, attachments);
+    const cachedAgain = splitMessageSegments(content, attachments);
+    expect(cachedAgain).toBe(segs);
+
+    expect(segs).toEqual([
+      { kind: 'markdown', text: 'Summary above' },
+      {
+        kind: 'image',
+        text: '![uploaded](/api/uploads/att-1)',
+        alt: 'uploaded',
+        url: '/api/uploads/att-1',
+        attachmentId: 'att-1',
+      },
+      {
+        kind: 'image',
+        text: '![legacy](file:///var/folders/xx/shot.png)',
+        alt: 'legacy',
+        url: '/api/uploads/att-1',
+        attachmentId: 'att-1',
+      },
+      {
+        kind: 'image',
+        text: '![spaced](</tmp/out/chart view.png> "Chart")',
+        alt: 'spaced',
+        url: '/api/uploads/att-2',
+        attachmentId: 'att-2',
+      },
+      {
+        kind: 'markdown',
+        text: '![unmatched](/tmp/not-attached.png)\nFooter below',
+      },
+    ]);
+  });
 });
 
 describe('messageUpdateBatcher high-frequency streaming coalescing', () => {

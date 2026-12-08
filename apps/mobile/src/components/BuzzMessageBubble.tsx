@@ -732,8 +732,8 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
     Boolean(message.content) &&
     !(isAgent && isRunning && message.card?.progress && message.card.progress.steps.length > 0);
   const contentSegments = useMemo(
-    () => (shouldRenderText ? splitMessageSegments(message.content) : EMPTY_SEGMENTS),
-    [message.content, shouldRenderText],
+    () => (shouldRenderText ? splitMessageSegments(message.content, message.attachments) : EMPTY_SEGMENTS),
+    [message.attachments, message.content, shouldRenderText],
   );
   const { markdownSegments, inlineImageSegments } = useMemo(() => {
     if (contentSegments.length === 0) return EMPTY_GROUPED_SEGMENTS;
@@ -746,6 +746,22 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
     return { markdownSegments: markdowns, inlineImageSegments: images };
   }, [contentSegments]);
 
+  const visibleImageAttachments = useMemo(() => {
+    if (inlineImageSegments.length === 0 || imageAttachments.length === 0) {
+      return imageAttachments;
+    }
+    const embeddedIds = new Set<string>();
+    const embeddedUrls = new Set<string>();
+    for (const seg of inlineImageSegments) {
+      if (seg.attachmentId) embeddedIds.add(seg.attachmentId);
+      if (seg.url) embeddedUrls.add(seg.url);
+    }
+    const filtered = imageAttachments.filter(
+      (att) => !embeddedIds.has(att.id) && !embeddedUrls.has(att.url),
+    );
+    return filtered.length === imageAttachments.length ? imageAttachments : filtered;
+  }, [imageAttachments, inlineImageSegments]);
+
   const hasBubbleContent =
     Boolean(isAgent && message.card) ||
     markdownSegments.length > 0 ||
@@ -756,7 +772,7 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
     !hasBubbleContent &&
     Boolean(
       fileAttachments.length ||
-        imageAttachments.length ||
+        visibleImageAttachments.length ||
         videoAttachments.length ||
         inlineImageSegments.length,
     );
@@ -772,12 +788,18 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
   }, [blockSwipeShared]);
 
   const inlineImageSources = useMemo<ResolvedMediaSource[]>(
-    () => inlineImageSegments.map((seg) => ({ uri: seg.url! })),
-    [inlineImageSegments],
+    () =>
+      inlineImageSegments.map((seg) =>
+        attachmentSource(serverBaseUrl, seg.url!, authToken),
+      ),
+    [authToken, inlineImageSegments, serverBaseUrl],
   );
   const imageAttachmentSources = useMemo<ResolvedMediaSource[]>(
-    () => imageAttachments.map((att) => attachmentSource(serverBaseUrl, att.url, authToken)),
-    [authToken, imageAttachments, serverBaseUrl],
+    () =>
+      visibleImageAttachments.map((att) =>
+        attachmentSource(serverBaseUrl, att.url, authToken),
+      ),
+    [authToken, serverBaseUrl, visibleImageAttachments],
   );
   const gallerySources = useMemo<ImageSourcePropType[]>(
     () => [...inlineImageSources, ...imageAttachmentSources],
@@ -1163,11 +1185,11 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
             )}
 
             {/* Image Attachments */}
-            {imageAttachments.length > 0 && (
+            {visibleImageAttachments.length > 0 && (
               <View style={styles.imageGrid}>
-                {imageAttachments.map((att, idx) => {
+                {visibleImageAttachments.map((att, idx) => {
                   const thumbSize =
-                    imageAttachments.length > 1
+                    visibleImageAttachments.length > 1
                       ? { width: multiThumbWidth, height: multiThumbHeight }
                       : resolveSingleImageThumbSize(att.width, att.height, Math.min(224, columnMaxWidth));
                   return (

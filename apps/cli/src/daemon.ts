@@ -1,3 +1,4 @@
+import { rewriteInlineMarkdownImageUrls, type InlineImageAttachmentLike } from '@bubx/bot-adapters';
 import { TurnLimiter, waitForProcessGroups } from '@bubx/bot-adapters/process';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -531,6 +532,7 @@ export async function runDaemon(
     const uploadSdk = bridge?.sdkFor(uploadBotId) ?? sdk;
 
     const attachments: MessageAttachment[] = [];
+    const uploadedWithLocalPath: InlineImageAttachmentLike[] = [];
     let totalBytes = 0;
     for (const filePath of filePaths) {
       const resolved = path.resolve(filePath);
@@ -541,15 +543,27 @@ export async function runDaemon(
       const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
       const form = new FormData();
       form.set('file', new File([bytes], path.basename(resolved), { type: mimeType }));
-      attachments.push(await uploadSdk.uploadFile(form, { turnId: claims.turnId, signal: AbortSignal.timeout(30_000) }));
+      const uploaded = await uploadSdk.uploadFile(form, { turnId: claims.turnId, signal: AbortSignal.timeout(30_000) });
+      attachments.push(uploaded);
+      uploadedWithLocalPath.push({
+        name: uploaded.name,
+        url: uploaded.url,
+        mimeType: uploaded.mimeType,
+        localPath: resolved,
+      });
     }
+
+    const finalContent =
+      text && attachments.length
+        ? rewriteInlineMarkdownImageUrls(text, uploadedWithLocalPath)
+        : text;
 
     const threadId = raw.topLevel ? null : (claims.threadId ?? null);
     const res = await sdk.sendBotMessage({
       botId: claims.botId,
       channelId: claims.channelId,
       threadId,
-      content: text,
+      content: finalContent,
       standalone: true,
       ...(attachments.length ? { attachments } : {}),
     });
@@ -1090,23 +1104,33 @@ export async function runDaemon(
       if (!raw.silent && mirrorChannelId && targetAgentId && targetSdk && uploadSdk) {
         try {
           const uploadedAttachments: MessageAttachment[] = [];
+          const uploadedWithLocalPath: InlineImageAttachmentLike[] = [];
           for (const item of safeChildFiles) {
             try {
               const ext = path.extname(item.name).toLowerCase();
               const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
               const form = new FormData();
               form.set('file', new File([item.bytes], item.name, { type: mimeType }));
-              uploadedAttachments.push(
-                await uploadSdk.uploadFile(form, {
-                  ...(claims?.turnId ? { turnId: claims.turnId } : {}),
-                  signal: AbortSignal.timeout(30_000),
-                }),
-              );
+              const uploaded = await uploadSdk.uploadFile(form, {
+                ...(claims?.turnId ? { turnId: claims.turnId } : {}),
+                signal: AbortSignal.timeout(30_000),
+              });
+              uploadedAttachments.push(uploaded);
+              uploadedWithLocalPath.push({
+                name: uploaded.name,
+                url: uploaded.url,
+                mimeType: uploaded.mimeType,
+                localPath: path.join(childOutputDir, item.name),
+              });
             } catch {
               /* Best-effort per-file upload; still settle the placeholder card text */
             }
           }
-          const finalContent = reply.content.trim() || (uploadedAttachments.length ? '' : '*(已完成，无文本输出)*');
+          const rewrittenReply =
+            reply.content && uploadedWithLocalPath.length
+              ? rewriteInlineMarkdownImageUrls(reply.content, uploadedWithLocalPath)
+              : reply.content;
+          const finalContent = rewrittenReply.trim() || (uploadedAttachments.length ? '' : '*(已完成，无文本输出)*');
           await placeholderChain;
           if (placeholderMessageId) {
             const updated = await targetSdk

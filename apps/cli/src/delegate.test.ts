@@ -102,7 +102,11 @@ rl.on('line', (line) => {
         stdio: 'pipe',
       });
     }
-    if (text.includes('screenshot') && process.env.BUBAI_OUTPUT_DIR) {
+    let inlineShotPath = '';
+    if (text.includes('inline-image-md') && process.env.BUBAI_OUTPUT_DIR) {
+      inlineShotPath = path.join(process.env.BUBAI_OUTPUT_DIR, 'shot.png');
+      fs.writeFileSync(inlineShotPath, 'INLINE-PNG-' + turnCount);
+    } else if (text.includes('screenshot') && process.env.BUBAI_OUTPUT_DIR) {
       fs.writeFileSync(path.join(process.env.BUBAI_OUTPUT_DIR, 'shot.png'), 'PNGDATA-' + turnCount);
     }
     setTimeout(() => {
@@ -117,7 +121,9 @@ rl.on('line', (line) => {
             id: 'm-' + turnCount,
             type: 'agentMessage',
             phase: 'final_answer',
-            text: JSON.stringify({ pid: process.pid, turnCount, depth, effort, model, threadId: msg.params.threadId, text }),
+            text: inlineShotPath
+              ? '验收截图如下：\\n\\n![截图](' + inlineShotPath + ')'
+              : JSON.stringify({ pid: process.pid, turnCount, depth, effort, model, threadId: msg.params.threadId, text }),
           },
         },
       });
@@ -412,6 +418,29 @@ rl.on('line', (line) => {
       m.body.content === 'child proactive report' &&
       m.body.attachments?.[0]?.name === 'child-direct.png'
     )).toBe(true);
+
+    // Turn 3b: Delegated child outputs Markdown with local image path `![截图](<childOutputDir>/shot.png)`
+    // Settled Thread card content must automatically rewrite the local path to `/api/uploads/...`
+    const r3bProc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'CodexApp Worker',
+        '--prompt', 'render inline-image-md',
+        '--session', 'inline-img-job',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken, BUBAI_OUTPUT_DIR: parentOutputDir },
+    );
+    expect(r3bProc.code).toBe(0);
+    const r3b = JSON.parse(r3bProc.stdout);
+    const inlinePatches = patchedMessages.filter((m) => m.id === r3b.messageId);
+    const inlineFinalPatch = inlinePatches[inlinePatches.length - 1]!;
+    expect(inlineFinalPatch.body.status).toBe('completed');
+    expect(inlineFinalPatch.body.attachments).toHaveLength(1);
+    const inlineUploadedUrl = inlineFinalPatch.body.attachments[0].url as string;
+    expect(inlineUploadedUrl).toMatch(/^\/api\/uploads\/att-\d+$/);
+    expect(inlineFinalPatch.body.content).toBe(`验收截图如下：\n\n![截图](${inlineUploadedUrl})`);
 
     // Turn 4: Failing child turn settles its Thread placeholder card in-place to status='failed'
     const crashProc = await runCli(

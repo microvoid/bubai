@@ -1,11 +1,12 @@
 import { getActiveLocale, mobileI18n } from '@/i18n';
-import type { Channel, ChatMessage, Participant } from '@bubai/chat-client';
+import type { Channel, ChatMessage, MessageAttachment, Participant } from '@bubai/chat-client';
 
 export interface MessageSegment {
   kind: 'markdown' | 'image';
   text: string;
   alt?: string;
   url?: string;
+  attachmentId?: string;
 }
 
 const LRU_MAX_ENTRIES = 300;
@@ -68,16 +69,60 @@ export function isPlainTextMessage(content: string): boolean {
   return true;
 }
 
-const STANDALONE_IMAGE_RE = /^!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)$/;
+const STANDALONE_IMAGE_RE =
+  /^!\[((?:\\.|[^\]\\])*)\]\((?:<([^>\n]+)>|([^\s)]+))(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))?\s*\)$/;
+const REMOTE_OR_UPLOAD_IMAGE_RE = /^(?:https?:\/\/|\/api\/uploads\/)/i;
+
+function extractImageBasename(rawTarget: string): string {
+  let target = rawTarget.trim();
+  if (/^file:\/\//i.test(target)) {
+    target = target.replace(/^file:\/\/(?:localhost)?/i, '');
+  }
+  const qIdx = target.search(/[?#]/);
+  if (qIdx >= 0) target = target.slice(0, qIdx);
+  try {
+    target = decodeURIComponent(target);
+  } catch {
+    // Keep raw target when percent-encoding is malformed
+  }
+  target = target.replace(/\\/g, '/').replace(/\/+$/, '');
+  const slash = target.lastIndexOf('/');
+  return slash >= 0 ? target.slice(slash + 1) : target;
+}
 
 /**
  * Splits standalone top-level Markdown images out of text bubbles without
  * breaking fenced code blocks, lists, or blockquotes (aligned with Buzz bubble_segments.dart).
  */
-export function splitMessageSegments(content: string): MessageSegment[] {
-  const cacheKey = `${getActiveLocale()}\0${content}`;
+export function splitMessageSegments(
+  content: string,
+  attachments?: readonly MessageAttachment[],
+): MessageSegment[] {
+  const hasAttachments = Boolean(attachments && attachments.length > 0);
+  const cacheKey = hasAttachments
+    ? `${getActiveLocale()}\0${getRefId(attachments!)}\0${content}`
+    : `${getActiveLocale()}\0${content}`;
   const cached = segmentsCache.get(cacheKey);
   if (cached) return cached;
+
+  let byUrl: Map<string, MessageAttachment> | undefined;
+  let byNameExact: Map<string, MessageAttachment> | undefined;
+  let byNameLower: Map<string, MessageAttachment> | undefined;
+  if (hasAttachments) {
+    byUrl = new Map();
+    byNameExact = new Map();
+    byNameLower = new Map();
+    for (const att of attachments!) {
+      if (!att.mimeType.startsWith('image/')) continue;
+      if (!byUrl.has(att.url)) byUrl.set(att.url, att);
+      const baseName = extractImageBasename(att.name);
+      if (baseName) {
+        if (!byNameExact.has(baseName)) byNameExact.set(baseName, att);
+        const lower = baseName.toLowerCase();
+        if (!byNameLower.has(lower)) byNameLower.set(lower, att);
+      }
+    }
+  }
 
   const result: MessageSegment[] = [];
   const lines: string[] = [];
@@ -110,18 +155,43 @@ export function splitMessageSegments(content: string): MessageSegment[] {
     }
 
     const topLevel = line === trimmed && !nestedBlock;
-    const imageMatch = !inFence && topLevel ? STANDALONE_IMAGE_RE.exec(line.trim()) : null;
+    const trimmedBoth = line.trim();
+    const imageMatch = !inFence && topLevel ? STANDALONE_IMAGE_RE.exec(trimmedBoth) : null;
     if (imageMatch) {
-      flushText();
-      result.push({
-        kind: 'image',
-        text: line.trim(),
-        alt: imageMatch[1] || mobileI18n.t('chat:message.imageAlt', 'Image'),
-        url: imageMatch[2],
-      });
-    } else {
-      lines.push(line);
+      const altText = imageMatch[1] || mobileI18n.t('chat:message.imageAlt', 'Image');
+      const rawTarget = (imageMatch[2] ?? imageMatch[3] ?? '').trim();
+      let resolvedUrl: string | undefined;
+      let attachmentId: string | undefined;
+
+      if (REMOTE_OR_UPLOAD_IMAGE_RE.test(rawTarget)) {
+        resolvedUrl = rawTarget;
+        const matched = byUrl?.get(rawTarget);
+        if (matched) attachmentId = matched.id;
+      } else if (hasAttachments && rawTarget) {
+        const baseName = extractImageBasename(rawTarget);
+        const matched =
+          (baseName ? byNameExact?.get(baseName) : undefined) ??
+          (baseName ? byNameLower?.get(baseName.toLowerCase()) : undefined);
+        if (matched) {
+          resolvedUrl = matched.url;
+          attachmentId = matched.id;
+        }
+      }
+
+      if (resolvedUrl) {
+        flushText();
+        const seg: MessageSegment = {
+          kind: 'image',
+          text: trimmedBoth,
+          alt: altText,
+          url: resolvedUrl,
+        };
+        if (attachmentId) seg.attachmentId = attachmentId;
+        result.push(seg);
+        continue;
+      }
     }
+    lines.push(line);
   }
   flushText();
   segmentsCache.set(cacheKey, result);

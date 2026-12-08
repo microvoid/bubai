@@ -1,5 +1,11 @@
+import path from 'node:path';
 import { turnAbortSignal } from './provider.js';
-import { withTurnFiles, uploadArtifacts, type TurnFiles } from './attachments.js';
+import {
+  rewriteInlineMarkdownImageUrls,
+  uploadArtifacts,
+  withTurnFiles,
+  type TurnFiles,
+} from './attachments.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   BubaiClient,
@@ -488,7 +494,19 @@ export async function startRuntimeBridge(
             result = await withTurnFiles(effectiveEvent, sdk, execSignal, async (files) => {
               const out = await execute(files, execSignal, effectiveEvent);
               if (out.status === 'completed' && files.artifacts.length) {
-                out.attachments = await uploadArtifacts(files, sdk, messageId, execSignal);
+                const uploaded = await uploadArtifacts(files, sdk, messageId, execSignal);
+                out.attachments = uploaded;
+                if (out.content && uploaded.length) {
+                  const paired = uploaded.map((att, index) => ({
+                    name: att.name,
+                    url: att.url,
+                    mimeType: att.mimeType,
+                    localPath: files.artifacts[index]
+                      ? path.resolve(files.output, files.artifacts[index].path)
+                      : undefined,
+                  }));
+                  out.content = rewriteInlineMarkdownImageUrls(out.content, paired);
+                }
               }
               return out;
             }).catch(settleError);

@@ -380,6 +380,94 @@ html[data-keyboard-navigation] .authorLink:focus-visible {
   font-size: var(--size-emoji-display);
   line-height: var(--size-emoji-line);
 }
+.inlineImageTrigger {
+  display: inline-block;
+  max-width: 100%;
+  margin: 8px 0 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: zoom-in;
+  vertical-align: top;
+  line-height: 0;
+}
+.inlineImageTrigger:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.inlineImage {
+  display: block;
+  max-width: min(100%, 480px);
+  max-height: 360px;
+  width: auto;
+  height: auto;
+  margin: 8px 0 4px;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--border-standard) 72%, transparent);
+  background: var(--affordance-subtle);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.inlineImageTrigger .inlineImage {
+  margin: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .inlineImageTrigger:hover .inlineImage {
+    border-color: color-mix(in srgb, var(--border-focus) 36%, var(--border-standard));
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--border-focus) 10%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inlineImage {
+    transition: none;
+  }
+}
+@container messages (max-width: 30rem) {
+  .inlineImage {
+    max-width: 100%;
+    max-height: 300px;
+  }
+}
+@media (max-width: 650px) {
+  .inlineImage {
+    max-width: 100%;
+    max-height: 300px;
+  }
+}
+.inlineImageFallback {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0 2px;
+  padding: 6px 10px;
+  border: 1px dashed var(--border-standard);
+  border-radius: 8px;
+  background: var(--affordance-subtle);
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 1.4;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.inlineImageFallbackIcon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  opacity: 0.72;
+}
+.inlineImageFallbackLabel {
+  color: var(--text-standard);
+  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.inlineImageFallbackHint {
+  color: var(--text-metadata);
+  flex-shrink: 0;
+}
 .reactions {
   min-inline-size: 0;
   border: 0;

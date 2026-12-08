@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
@@ -14,6 +14,7 @@ import {
   ThreadIcon,
 } from '../../design-system/icons/index';
 import { BuzzMessageMarkdown } from './BuzzMessageMarkdown';
+import { resolveInlineMarkdownImages } from './inline-markdown-images';
 import { isMarkdownAttachment, MarkdownAttachmentDialog } from './MarkdownAttachmentDialog';
 import { AgentProgressCard } from './AgentProgressCard';
 import { hasStructuredProgress } from './progress-narrative';
@@ -320,6 +321,22 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   );
   const showMarkdownContent =
     !(isAgent && cardStatus === 'running') && Boolean(msg.content.trim());
+  const inlineImages = useMemo(
+    () =>
+      showMarkdownContent
+        ? resolveInlineMarkdownImages(msg.content, attachments, serverHttp)
+        : null,
+    [showMarkdownContent, msg.content, attachments, serverHttp],
+  );
+  const visibleImageAttachments =
+    inlineImages && inlineImages.embeddedAttachmentIds.size > 0
+      ? imageAttachments.filter((a) => !inlineImages.embeddedAttachmentIds.has(a.id))
+      : imageAttachments;
+  const hasVisibleAttachments =
+    visibleImageAttachments.length > 0 ||
+    videoAttachments.length > 0 ||
+    audioAttachments.length > 0 ||
+    fileAttachments.length > 0;
   const hasBubble = Boolean(showMarkdownContent || hasProgressCard || isEditing);
   const attachmentOnly = !hasBubble && hasAttachments;
   const ownBubble = isViewer && alignViewer && !attachmentOnly;
@@ -496,7 +513,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
 
             <MessageTimestampHint
               createdAt={stackPrevious ? msg.createdAt : undefined}
-              attachments={hasAttachments}
+              attachments={hasVisibleAttachments}
             >
               {replyQuote}
               {hasBubble && (
@@ -543,11 +560,16 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                       )}
                       {showMarkdownContent && (
                         <BuzzMessageMarkdown
-                          content={msg.content}
+                          content={inlineImages ? inlineImages.content : msg.content}
                           edited={Boolean(msg.updatedAt) && !(isAgent && msg.card)}
                           mentions={msg.mentions}
                           participantMap={participantMap}
                           currentUserId={currentUserId}
+                          attachments={attachments}
+                          serverHttp={serverHttp}
+                          urlToAttachmentId={inlineImages?.urlToAttachmentId}
+                          unresolvedLocalTargets={inlineImages?.unresolvedLocalTargets}
+                          onOpenMedia={onOpenMedia}
                           onOpenAgentProfile={onOpenAgentProfile}
                           onMentionParticipant={onMentionParticipant}
                         />
@@ -566,29 +588,29 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                 </div>
               )}
 
-              {hasAttachments && (
+              {hasVisibleAttachments && (
                 <div className={styles.messageAttachments} data-message-attachments="">
-                  {imageAttachments.length > 0 && (
+                  {visibleImageAttachments.length > 0 && (
                     <div className={styles.imageGroup}>
                       <div
-                        className={`${styles.imageList} ${imageAttachments.length >= 2 ? styles.imageGrid : ''}`}
-                        data-image-grid={imageAttachments.length >= 2 || undefined}
-                        data-image-count={imageAttachments.length >= 3 ? (imageAttachments.length === 3 ? '3' : '4+') : imageAttachments.length === 2 ? '2' : undefined}
+                        className={`${styles.imageList} ${visibleImageAttachments.length >= 2 ? styles.imageGrid : ''}`}
+                        data-image-grid={visibleImageAttachments.length >= 2 || undefined}
+                        data-image-count={visibleImageAttachments.length >= 3 ? (visibleImageAttachments.length === 3 ? '3' : '4+') : visibleImageAttachments.length === 2 ? '2' : undefined}
                         role="group"
                         aria-label={t(
                           'chat:attachment.imageCount',
                           '{count, plural, one {# image} other {# images}}',
-                          { count: imageAttachments.length },
+                          { count: visibleImageAttachments.length },
                         )}
                       >
-                        {imageAttachments.map((att) => {
+                        {visibleImageAttachments.map((att) => {
                           const fullUrl = resolveAttachmentSource(att.url, serverHttp);
                           return (
                             <BuzzAttachmentImage
                               key={att.id}
                               src={fullUrl}
                               alt={att.name}
-                              compact={imageAttachments.length >= 2}
+                              compact={visibleImageAttachments.length >= 2}
                               intrinsicWidth={att.width}
                               intrinsicHeight={att.height}
                               onClick={() => onOpenMedia?.(attachments, att.id)}

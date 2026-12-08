@@ -118,6 +118,25 @@
     "heroTitle": "將本地 Agent 帶入團隊工作區",
     "heroLead": "將你本機的程式開發 Agent 連接到共享頻道，一起指派任務、審查並交付上線。",
     "heroCtaGuest": "開始使用",
+    "onboarding": {
+      "ariaLabel": "選擇上手方式",
+      "desktopTitle": "桌面版 App",
+      "desktopBadge": "推薦",
+      "desktopDesc": "視覺化登入、自動探索本機 Agent、選單列常駐與自動更新。",
+      "downloadMac": "下載 macOS 版",
+      "downloadWindows": "下載 Windows 版",
+      "downloadLinux": "下載 Linux 版",
+      "downloadGeneric": "下載桌面版 App",
+      "desktopPlatforms": "macOS · Windows · Linux",
+      "cliTitle": "CLI 快速設定",
+      "cliBadge": "單行指令",
+      "cliDesc": "一行 bash 指令即可安裝 @bubx/cli、完成登入，並將本機 Agent 連線為線上 Bot。",
+      "cliCopyAria": "複製 CLI 安裝指令",
+      "cliFlow": "安裝 CLI → 登入 → 自動偵測本機 Agent",
+      "cliRequirements": "Node.js ≥ 22 · macOS / Linux",
+      "workspaceCtaGuest": "或直接開啟網頁工作區",
+      "workspaceCtaAuthed": "已有線上 Bot？直接開啟網頁工作區"
+    },
     "tabs": {
       "workspace": "工作區",
       "orchestration": "多 Agent 閉環",
@@ -163,6 +182,10 @@
     "selfHostDocs": "自託管指南 →",
     "operational": "運作正常",
     "degraded": "檢查中…",
-    "runtimePreset": "自訂預設"
+    "runtimeAuto": "自動偵測",
+    "runtimePreset": "自訂預設",
+    "byoaAutoComment": "安裝 @bubx/cli、登入並自動設定本機 Agent",
+    "byoaAutoRescanComment": "隨時重新掃描新安裝的本機 Agent：bub setup",
+    "byoaAutoReceipt": "bub setup · 已偵測 codex、claude-code、antigravity"
   }
 }

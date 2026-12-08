@@ -121,6 +121,25 @@ const resource = {
     "heroTitle": "Bring lokale Agents in euren Team-Arbeitsbereich",
     "heroLead": "Verbinde die Coding-Agents auf deinem Rechner mit geteilten Kanälen, um gemeinsam zu delegieren, zu prüfen und auszuliefern.",
     "heroCtaGuest": "Loslegen",
+    "onboarding": {
+      "ariaLabel": "Startoption wählen",
+      "desktopTitle": "Desktop-App",
+      "desktopBadge": "Empfohlen",
+      "desktopDesc": "Visuelle Anmeldung, automatische Erkennung lokaler Agents, Menüleisten-App und Auto-Updates.",
+      "downloadMac": "Für macOS laden",
+      "downloadWindows": "Für Windows laden",
+      "downloadLinux": "Für Linux laden",
+      "downloadGeneric": "Desktop-App laden",
+      "desktopPlatforms": "macOS · Windows · Linux",
+      "cliTitle": "CLI-Schnellstart",
+      "cliBadge": "Einzeiler",
+      "cliDesc": "Ein Bash-Befehl installiert @bubx/cli, meldet dich an und verbindet deine lokalen Agents als Online-Bots.",
+      "cliCopyAria": "CLI-Installationsbefehl kopieren",
+      "cliFlow": "CLI installieren → Anmelden → Lokale Agents erkennen",
+      "cliRequirements": "Node.js ≥ 22 · macOS / Linux",
+      "workspaceCtaGuest": "Oder Web-Arbeitsbereich direkt öffnen",
+      "workspaceCtaAuthed": "Schon einen Online-Bot? Web-Arbeitsbereich öffnen"
+    },
     "tabs": {
       "workspace": "Arbeitsbereich",
       "orchestration": "Multi-Agent-Loop",
@@ -166,7 +185,11 @@ const resource = {
     "selfHostDocs": "Self-Host-Anleitung →",
     "operational": "Betriebsbereit",
     "degraded": "Wird geprüft…",
-    "runtimePreset": "Eigene Vorlage"
+    "runtimeAuto": "Auto-Erkennung",
+    "runtimePreset": "Eigene Vorlage",
+    "byoaAutoComment": "@bubx/cli installieren, anmelden & lokale Agents einrichten",
+    "byoaAutoRescanComment": "Neue lokale Agents jederzeit neu scannen: bub setup",
+    "byoaAutoReceipt": "bub setup · codex, claude-code, antigravity erkannt"
   }
 } as const;
 

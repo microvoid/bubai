@@ -118,6 +118,25 @@
     "heroTitle": "将本地 Agent 接入团队工作区",
     "heroLead": "将你本机的编程 Agent 接入共享频道，一起委派任务、评审并交付发布。",
     "heroCtaGuest": "开始使用",
+    "onboarding": {
+      "ariaLabel": "选择上手方式",
+      "desktopTitle": "使用客户端",
+      "desktopBadge": "推荐",
+      "desktopDesc": "可视化登录、自动发现本机 Agent、菜单栏常驻与自动更新。",
+      "downloadMac": "下载 macOS 客户端",
+      "downloadWindows": "下载 Windows 客户端",
+      "downloadLinux": "下载 Linux 客户端",
+      "downloadGeneric": "下载桌面客户端",
+      "desktopPlatforms": "macOS · Windows · Linux",
+      "cliTitle": "使用 CLI",
+      "cliBadge": "一键命令",
+      "cliDesc": "一行 bash 命令自动安装 @bubx/cli、完成登录，并将本机 Agent 一键配置为在线 Bot。",
+      "cliCopyAria": "复制 CLI 一键安装命令",
+      "cliFlow": "安装 CLI → 登录 → 自动扫描本机 Agent 上线",
+      "cliRequirements": "Node.js ≥ 22 · macOS / Linux",
+      "workspaceCtaGuest": "或直接打开网页工作区",
+      "workspaceCtaAuthed": "已有在线 Bot？直接进入工作区"
+    },
     "tabs": {
       "workspace": "工作区",
       "orchestration": "多 Agent 闭环",
@@ -163,6 +182,10 @@
     "selfHostDocs": "私有化部署指南 →",
     "operational": "运行正常",
     "degraded": "检测中…",
-    "runtimePreset": "自定义预设"
+    "runtimeAuto": "一键扫描",
+    "runtimePreset": "自定义预设",
+    "byoaAutoComment": "自动安装 @bubx/cli、登录并配置本机 Agent",
+    "byoaAutoRescanComment": "后续随时重新扫描本机 Agent：bub setup",
+    "byoaAutoReceipt": "bub setup · 已探测 codex、claude-code、antigravity"
   }
 }

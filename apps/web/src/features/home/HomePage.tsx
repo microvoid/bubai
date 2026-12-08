@@ -1,8 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { writeClipboardText } from '../../shared/clipboard';
-import { LanguageSelect } from '../../shared/i18n';
+import { BUBAI_DESKTOP_DOWNLOAD_URL } from '../../shared/desktop-bridge';
+import { LanguageSelect, useLocale } from '../../shared/i18n';
 import { appearance, useAppearance } from '../../shared/theme/service';
+import {
+  buildCliInstallCommand,
+  detectDesktopPlatform,
+  getBubaiDocsUrl,
+  type DesktopPlatform,
+} from './home-route';
 import styles from './HomePage.module.css';
 
 export interface HomePageProps {
@@ -12,7 +19,7 @@ export interface HomePageProps {
 }
 
 type StageTabId = 'workspace' | 'orchestration' | 'anywhere' | 'multiplayer';
-type RuntimeTabId = 'codex' | 'claude' | 'antigravity' | 'grok' | 'preset';
+type RuntimeTabId = 'auto' | 'codex' | 'claude' | 'antigravity' | 'grok' | 'preset';
 
 interface RuntimeSpec {
   id: RuntimeTabId;
@@ -23,6 +30,13 @@ interface RuntimeSpec {
 }
 
 const RUNTIME_SPECS: readonly RuntimeSpec[] = [
+  {
+    id: 'auto',
+    label: 'Auto-detect',
+    addCmd: 'bub setup',
+    addArgs: '',
+    receipt: 'bub setup · codex, claude-code, antigravity detected',
+  },
   {
     id: 'codex',
     label: 'Codex',
@@ -76,6 +90,8 @@ function CopyIcon() {
       fill="none"
       stroke="currentColor"
       strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden="true"
     >
       <rect x="9" y="9" width="13" height="13" rx="2" />
@@ -84,22 +100,174 @@ function CopyIcon() {
   );
 }
 
+function CheckIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
+function DesktopIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="2" y="3" width="20" height="14" rx="2" />
+      <path d="M8 21h8" />
+      <path d="M12 17v4" />
+    </svg>
+  );
+}
+
+function TerminalIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="2" y="4" width="20" height="16" rx="2" />
+      <path d="m7 9 3 3-3 3" />
+      <path d="M13 15h4" />
+    </svg>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3v12" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 20h14" />
+    </svg>
+  );
+}
+
+function ArrowRightIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5 12h14" />
+      <path d="m13 6 6 6-6 6" />
+    </svg>
+  );
+}
+
 export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
   const { t: tr } = useTranslation(['common', 'settings', 'chat']);
+  const { locale } = useLocale();
+  const docsUrl = getBubaiDocsUrl(locale);
   const { mode } = useAppearance();
   const [stageTab, setStageTab] = useState<StageTabId>('workspace');
-  const [runtimeTab, setRuntimeTab] = useState<RuntimeTabId>('codex');
+  const [runtimeTab, setRuntimeTab] = useState<RuntimeTabId>('auto');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [healthy, setHealthy] = useState<boolean>(true);
+  const copyTimerRef = useRef<number | null>(null);
+
+  const desktopPlatform = useMemo<DesktopPlatform>(
+    () =>
+      typeof navigator !== 'undefined'
+        ? detectDesktopPlatform(navigator.userAgent, navigator.platform)
+        : 'unknown',
+    [],
+  );
+
+  const cliInstallCmd = useMemo(
+    () => buildCliInstallCommand(typeof window !== 'undefined' ? window.location.origin : undefined),
+    [],
+  );
+
+  const desktopDownloadLabels: Record<DesktopPlatform, string> = {
+    macos: tr('common:home.onboarding.downloadMac', 'Download for macOS'),
+    windows: tr('common:home.onboarding.downloadWindows', 'Download for Windows'),
+    linux: tr('common:home.onboarding.downloadLinux', 'Download for Linux'),
+    unknown: tr('common:home.onboarding.downloadGeneric', 'Download Desktop App'),
+  };
 
   const t = {
     docs: tr('common:home.docs', 'Docs'),
     github: tr('common:home.github', 'GitHub'),
     enterWorkspace: tr('common:home.enterWorkspace', 'Open Workspace'),
     heroTitle: tr('common:home.heroTitle', 'Bring local agents into your team workspace'),
-    heroLead: tr('common:home.heroLead', 'Connect the coding agents on your machine to shared channels to delegate, review, and ship together.'),
-    heroCtaGuest: tr('common:home.heroCtaGuest', 'Get started'),
-    heroCtaAuthed: tr('common:home.enterWorkspace', 'Open Workspace'),
+    heroLead: tr(
+      'common:home.heroLead',
+      'Connect the coding agents on your machine to shared channels to delegate, review, and ship together.',
+    ),
+    onboarding: {
+      ariaLabel: tr('common:home.onboarding.ariaLabel', 'Choose how to get started'),
+      desktopTitle: tr('common:home.onboarding.desktopTitle', 'Desktop App'),
+      desktopBadge: tr('common:home.onboarding.desktopBadge', 'Recommended'),
+      desktopDesc: tr(
+        'common:home.onboarding.desktopDesc',
+        'Visual sign-in, automatic local agent discovery, menu bar presence, and auto-updates.',
+      ),
+      desktopDownload: desktopDownloadLabels[desktopPlatform],
+      desktopPlatforms: tr('common:home.onboarding.desktopPlatforms', 'macOS · Windows · Linux'),
+      cliTitle: tr('common:home.onboarding.cliTitle', 'CLI Quick Setup'),
+      cliBadge: tr('common:home.onboarding.cliBadge', 'One-liner'),
+      cliDesc: tr(
+        'common:home.onboarding.cliDesc',
+        'One bash command installs @bubx/cli, signs you in, and connects your local agents as online bots.',
+      ),
+      cliCopyAria: tr('common:home.onboarding.cliCopyAria', 'Copy CLI install command'),
+      cliFlow: tr(
+        'common:home.onboarding.cliFlow',
+        'Install CLI → Sign in → Auto-detect local agents',
+      ),
+      cliRequirements: tr('common:home.onboarding.cliRequirements', 'Node.js ≥ 22 · macOS / Linux'),
+      workspaceCtaGuest: tr(
+        'common:home.onboarding.workspaceCtaGuest',
+        'Or open the Web Workspace directly',
+      ),
+      workspaceCtaAuthed: tr(
+        'common:home.onboarding.workspaceCtaAuthed',
+        'Already have an online bot? Open Web Workspace',
+      ),
+    },
     copied: tr('common:actions.copied'),
     copy: tr('common:actions.copy'),
     tabs: {
@@ -137,7 +305,20 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
       mpMsg3: tr('common:home.stage.mpMsg3', 'Normalized empty string and passed 12 unit tests. Ready to merge.'),
       mpMsg4: tr('common:home.stage.mpMsg4', 'Diff looks clean — ship it.'),
     },
+    runtimeAuto: tr('common:home.runtimeAuto', 'Auto-detect'),
     runtimePreset: tr('common:home.runtimePreset', 'Custom Preset'),
+    byoaAutoComment: tr(
+      'common:home.byoaAutoComment',
+      'Install @bubx/cli, sign in, and auto-configure local agents',
+    ),
+    byoaAutoRescanComment: tr(
+      'common:home.byoaAutoRescanComment',
+      'Re-scan newly installed local agents anytime: bub setup',
+    ),
+    byoaAutoReceipt: tr(
+      'common:home.byoaAutoReceipt',
+      'bub setup · codex, claude-code, antigravity detected',
+    ),
     byoaTitle: tr('common:home.byoaTitle', 'Work with Your Own Agent'),
     byoaLead: tr('common:home.byoaLead', 'Plug in the CLI agents you already use. Your code, secrets, and runtime stay on your machine.'),
     byoaPoints: [
@@ -168,19 +349,36 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
     };
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleCopy = (key: string, text: string) => {
-    void writeClipboardText(text);
+    void writeClipboardText(text).catch(() => {});
     setCopiedKey(key);
-    window.setTimeout(() => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
       setCopiedKey((current) => (current === key ? null : current));
+      copyTimerRef.current = null;
     }, 1800);
   };
 
-  const byoaFullSnippet = [
-    'npm i -g @bubx/cli',
-    'bub login',
-    `${activeRuntime.addCmd} ${activeRuntime.addArgs}`,
-  ].join('\n');
+  const byoaFullSnippet =
+    activeRuntime.id === 'auto'
+      ? cliInstallCmd
+      : [
+          'npm i -g @bubx/cli',
+          'bub login',
+          `${activeRuntime.addCmd} ${activeRuntime.addArgs}`,
+        ].join('\n');
+
+  const isHeroCliCopied = copiedKey === 'hero-cli';
 
   const selfHostSnippet = [
     'docker compose up -d --wait bubai',
@@ -205,9 +403,10 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
           <nav className={styles.navRight} aria-label="Primary">
             <a
               className={`${styles.navLink} ${styles.navHideMobile}`}
-              href="https://github.com/microvoid/bubai#readme"
+              href={docsUrl}
+              data-testid="home-nav-docs"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
             >
               {t.docs}
             </a>
@@ -238,27 +437,118 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
             </h1>
             <p className={styles.heroLead}>{t.heroLead}</p>
 
-            <div className={styles.heroActions}>
+            <div
+              className={styles.onboardingChoices}
+              data-testid="home-onboarding-choices"
+              role="group"
+              aria-label={t.onboarding.ariaLabel}
+            >
+              {/* Choice 1: Desktop App */}
+              <article className={styles.choiceCard} data-testid="home-choice-desktop">
+                <div className={styles.choiceHeader}>
+                  <div className={styles.choiceTitleGroup}>
+                    <span className={styles.choiceIcon} aria-hidden="true">
+                      <DesktopIcon />
+                    </span>
+                    <h2 className={styles.choiceTitle}>{t.onboarding.desktopTitle}</h2>
+                  </div>
+                  <span className={`${styles.choiceBadge} ${styles.choiceBadgeRecommended}`}>
+                    {t.onboarding.desktopBadge}
+                  </span>
+                </div>
+
+                <p className={styles.choiceDesc}>{t.onboarding.desktopDesc}</p>
+
+                <div className={styles.choiceAction}>
+                  <a
+                    href={BUBAI_DESKTOP_DOWNLOAD_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.choicePrimaryBtn}
+                    data-testid="home-desktop-download"
+                  >
+                    <DownloadIcon />
+                    <span>{t.onboarding.desktopDownload}</span>
+                  </a>
+                </div>
+
+                <div className={styles.choiceMeta}>
+                  <span>{t.onboarding.desktopPlatforms}</span>
+                </div>
+              </article>
+
+              {/* Choice 2: CLI Quick Setup */}
+              <article className={styles.choiceCard} data-testid="home-choice-cli">
+                <div className={styles.choiceHeader}>
+                  <div className={styles.choiceTitleGroup}>
+                    <span className={styles.choiceIcon} aria-hidden="true">
+                      <TerminalIcon />
+                    </span>
+                    <h2 className={styles.choiceTitle}>{t.onboarding.cliTitle}</h2>
+                  </div>
+                  <span className={styles.choiceBadge}>{t.onboarding.cliBadge}</span>
+                </div>
+
+                <p className={styles.choiceDesc}>{t.onboarding.cliDesc}</p>
+
+                <div className={styles.choiceAction}>
+                  <div className={styles.cliCommandBox}>
+                    <div className={styles.cliCommandScroll}>
+                      <span className={styles.cliPrompt} aria-hidden="true">
+                        $
+                      </span>
+                      <code
+                        className={styles.cliCommandText}
+                        data-testid="home-cli-install-cmd"
+                      >
+                        {cliInstallCmd}
+                      </code>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.cliCopyAction}
+                      data-testid="home-cli-install-copy"
+                      data-copied={isHeroCliCopied ? 'true' : 'false'}
+                      aria-label={isHeroCliCopied ? t.copied : t.onboarding.cliCopyAria}
+                      title={isHeroCliCopied ? t.copied : t.onboarding.cliCopyAria}
+                      onClick={() => handleCopy('hero-cli', cliInstallCmd)}
+                    >
+                      {isHeroCliCopied ? (
+                        <>
+                          <CheckIcon />
+                          <span className={styles.copiedLabel}>{t.copied}</span>
+                        </>
+                      ) : (
+                        <CopyIcon />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className={styles.choiceMeta}>
+                  <span>{t.onboarding.cliFlow}</span>
+                  <span className={`${styles.choiceMetaSub} ${styles.tabular}`}>
+                    {t.onboarding.cliRequirements}
+                  </span>
+                </div>
+              </article>
+            </div>
+
+            <div className={styles.heroAuxRow}>
               <button
                 type="button"
-                className={styles.btnPrimary}
+                className={styles.heroWorkspaceLink}
                 data-testid="home-hero-cta"
                 onClick={onEnterWorkspace}
               >
-                {isAuthenticated ? t.heroCtaAuthed : t.heroCtaGuest}
-              </button>
-              <button
-                type="button"
-                className={styles.cliCopyBtn}
-                data-testid="home-hero-cli-copy"
-                onClick={() => handleCopy('hero-cli', 'npm i -g @bubx/cli')}
-              >
-                <span className={styles.cliCmdText}>npm i -g @bubx/cli</span>
-                {copiedKey === 'hero-cli' ? (
-                  <span className={styles.copiedLabel}>{t.copied}</span>
-                ) : (
-                  <CopyIcon />
-                )}
+                <span>
+                  {isAuthenticated
+                    ? t.onboarding.workspaceCtaAuthed
+                    : t.onboarding.workspaceCtaGuest}
+                </span>
+                <span className={styles.heroWorkspaceArrow} aria-hidden="true">
+                  <ArrowRightIcon />
+                </span>
               </button>
             </div>
 
@@ -507,7 +797,11 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                       data-testid={`home-byoa-tab-${spec.id}`}
                       onClick={() => setRuntimeTab(spec.id)}
                     >
-                      {spec.id === 'preset' ? t.runtimePreset : spec.label}
+                      {spec.id === 'auto'
+                        ? t.runtimeAuto
+                        : spec.id === 'preset'
+                          ? t.runtimePreset
+                          : spec.label}
                     </button>
                   ))}
                 </div>
@@ -529,23 +823,42 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
               </div>
 
               <div className={styles.codeLinesWrap} data-testid="home-byoa-code">
-                <div className={styles.codeLine}>
-                  <span className={styles.prompt}>$</span>npm i -g @bubx/cli
-                </div>
-                <div className={styles.codeLine}>
-                  <span className={styles.prompt}>$</span>bub login
-                </div>
-                <div className={styles.codeLine}>
-                  <span className={styles.prompt}>$</span>
-                  {activeRuntime.addCmd}{' '}
-                  <span className={styles.arg}>{activeRuntime.addArgs}</span>
-                </div>
+                {activeRuntime.id === 'auto' ? (
+                  <>
+                    <div className={`${styles.codeLine} ${styles.codeComment}`}>
+                      # {t.byoaAutoComment}
+                    </div>
+                    <div className={styles.codeLine}>
+                      <span className={styles.prompt}>$</span>
+                      {cliInstallCmd}
+                    </div>
+                    <div className={`${styles.codeLine} ${styles.codeComment}`}>
+                      # {t.byoaAutoRescanComment}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className={styles.codeLine}>
+                      <span className={styles.prompt}>$</span>npm i -g @bubx/cli
+                    </div>
+                    <div className={styles.codeLine}>
+                      <span className={styles.prompt}>$</span>bub login
+                    </div>
+                    <div className={styles.codeLine}>
+                      <span className={styles.prompt}>$</span>
+                      {activeRuntime.addCmd}{' '}
+                      <span className={styles.arg}>{activeRuntime.addArgs}</span>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className={styles.codeFoot}>
                 <span className={styles.codeFootLeft}>
                   <i className={styles.dotLive} />
-                  <span>{activeRuntime.receipt}</span>
+                  <span>
+                    {activeRuntime.id === 'auto' ? t.byoaAutoReceipt : activeRuntime.receipt}
+                  </span>
                 </span>
                 <span>{tr('common:status.connected')}</span>
               </div>
@@ -619,8 +932,9 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
               <a
                 className={styles.linkQuiet}
                 href="https://github.com/microvoid/bubai/blob/main/DEPLOY.md"
+                data-testid="home-selfhost-docs"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
               >
                 {t.selfHostDocs}
               </a>
@@ -636,9 +950,10 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
           <div className={styles.footerRight}>
             <a
               className={styles.navLink}
-              href="https://github.com/microvoid/bubai#readme"
+              href={docsUrl}
+              data-testid="home-footer-docs"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
             >
               {t.docs}
             </a>

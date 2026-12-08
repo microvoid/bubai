@@ -118,6 +118,25 @@
     "heroTitle": "ローカルエージェントをチームのワークスペースへ",
     "heroLead": "手元のコーディングエージェントを共有チャンネルに接続し、タスク委任・レビュー・リリースを一緒に進めましょう。",
     "heroCtaGuest": "はじめる",
+    "onboarding": {
+      "ariaLabel": "開始方法を選択",
+      "desktopTitle": "デスクトップアプリ",
+      "desktopBadge": "推奨",
+      "desktopDesc": "GUI でサインイン、ローカルエージェントの自動検出、メニューバー常駐、自動アップデートに対応。",
+      "downloadMac": "macOS 版をダウンロード",
+      "downloadWindows": "Windows 版をダウンロード",
+      "downloadLinux": "Linux 版をダウンロード",
+      "downloadGeneric": "デスクトップアプリをダウンロード",
+      "desktopPlatforms": "macOS · Windows · Linux",
+      "cliTitle": "CLI セットアップ",
+      "cliBadge": "ワンライナー",
+      "cliDesc": "1 行の bash コマンドで @bubx/cli をインストールし、サインインからローカルエージェントのオンラインボット化まで完了します。",
+      "cliCopyAria": "CLI インストールコマンドをコピー",
+      "cliFlow": "CLI 導入 → サインイン → ローカルエージェント自動検出",
+      "cliRequirements": "Node.js ≥ 22 · macOS / Linux",
+      "workspaceCtaGuest": "または Web ワークスペースを直接開く",
+      "workspaceCtaAuthed": "オンラインボットをお持ちですか？Web ワークスペースを開く"
+    },
     "tabs": {
       "workspace": "ワークスペース",
       "orchestration": "マルチエージェント連携",
@@ -163,6 +182,10 @@
     "selfHostDocs": "セルフホストガイド →",
     "operational": "正常稼働中",
     "degraded": "確認中…",
-    "runtimePreset": "カスタムプリセット"
+    "runtimeAuto": "自動検出",
+    "runtimePreset": "カスタムプリセット",
+    "byoaAutoComment": "@bubx/cli を導入・サインインし、ローカルエージェントを自動設定",
+    "byoaAutoRescanComment": "新しく追加したローカルエージェントをいつでも再スキャン: bub setup",
+    "byoaAutoReceipt": "bub setup · codex, claude-code, antigravity を検出"
   }
 }

@@ -118,6 +118,25 @@
     "heroTitle": "Traga agentes locais para o espaço de trabalho da equipe",
     "heroLead": "Conecte os agentes de código da sua máquina a canais compartilhados para delegar, revisar e publicar juntos.",
     "heroCtaGuest": "Começar",
+    "onboarding": {
+      "ariaLabel": "Escolha como começar",
+      "desktopTitle": "App Desktop",
+      "desktopBadge": "Recomendado",
+      "desktopDesc": "Login visual, detecção automática de agentes locais, ícone na barra de menus e atualizações automáticas.",
+      "downloadMac": "Baixar para macOS",
+      "downloadWindows": "Baixar para Windows",
+      "downloadLinux": "Baixar para Linux",
+      "downloadGeneric": "Baixar App Desktop",
+      "desktopPlatforms": "macOS · Windows · Linux",
+      "cliTitle": "Início via CLI",
+      "cliBadge": "1 comando",
+      "cliDesc": "Um comando bash instala @bubx/cli, faz login e conecta seus agentes locais como bots online.",
+      "cliCopyAria": "Copiar comando de instalação CLI",
+      "cliFlow": "Instalar CLI → Entrar → Detectar agentes locais",
+      "cliRequirements": "Node.js ≥ 22 · macOS / Linux",
+      "workspaceCtaGuest": "Ou abra o espaço de trabalho web diretamente",
+      "workspaceCtaAuthed": "Já tem um bot online? Abrir espaço de trabalho web"
+    },
     "tabs": {
       "workspace": "Espaço de trabalho",
       "orchestration": "Ciclo multiagente",
@@ -163,6 +182,10 @@
     "selfHostDocs": "Guia de auto-hospedagem →",
     "operational": "Operacional",
     "degraded": "Verificando…",
-    "runtimePreset": "Predefinição personalizada"
+    "runtimeAuto": "Autodetectar",
+    "runtimePreset": "Predefinição personalizada",
+    "byoaAutoComment": "Instale @bubx/cli, faça login e configure agentes locais",
+    "byoaAutoRescanComment": "Reescaneie novos agentes locais quando quiser: bub setup",
+    "byoaAutoReceipt": "bub setup · codex, claude-code, antigravity detectados"
   }
 }

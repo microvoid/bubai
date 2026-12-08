@@ -118,6 +118,25 @@
     "heroTitle": "Подключите локальных агентов к рабочему пространству команды",
     "heroLead": "Объедините локальных код-агентов в общих каналах, чтобы вместе делегировать задачи, проводить ревью и выпускать релизы.",
     "heroCtaGuest": "Начать",
+    "onboarding": {
+      "ariaLabel": "Выберите способ запуска",
+      "desktopTitle": "Десктоп-клиент",
+      "desktopBadge": "Рекомендуем",
+      "desktopDesc": "Визуальный вход, автопоиск локальных агентов, иконка в строке меню и автообновления.",
+      "downloadMac": "Скачать для macOS",
+      "downloadWindows": "Скачать для Windows",
+      "downloadLinux": "Скачать для Linux",
+      "downloadGeneric": "Скачать десктоп-клиент",
+      "desktopPlatforms": "macOS · Windows · Linux",
+      "cliTitle": "Настройка CLI",
+      "cliBadge": "1 команда",
+      "cliDesc": "Одна bash-команда установит @bubx/cli, выполнит вход и подключит локальных агентов как ботов в сети.",
+      "cliCopyAria": "Скопировать команду установки CLI",
+      "cliFlow": "Установка CLI → Вход → Автопоиск локальных агентов",
+      "cliRequirements": "Node.js ≥ 22 · macOS / Linux",
+      "workspaceCtaGuest": "Или открыть рабочее пространство в браузере",
+      "workspaceCtaAuthed": "Уже есть бот в сети? Открыть рабочее пространство"
+    },
     "tabs": {
       "workspace": "Рабочее пространство",
       "orchestration": "Мультиагентный цикл",
@@ -163,6 +182,10 @@
     "selfHostDocs": "Руководство по Self-Host →",
     "operational": "Работает штатно",
     "degraded": "Проверка…",
-    "runtimePreset": "Свой пресет"
+    "runtimeAuto": "Автопоиск",
+    "runtimePreset": "Свой пресет",
+    "byoaAutoComment": "Установка @bubx/cli, вход и автонастройка локальных агентов",
+    "byoaAutoRescanComment": "Пересканировать новых локальных агентов: bub setup",
+    "byoaAutoReceipt": "bub setup · найдены codex, claude-code, antigravity"
   }
 }

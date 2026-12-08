@@ -6,13 +6,16 @@
   --home-surface-foot: rgba(255, 255, 255, 0.72);
   --home-border: #eaeaef;
   --home-border-soft: #e2e2e8;
+  --home-border-hover: #cfcfe0;
   --home-ink: #18181b;
   --home-ink-secondary: #5c5c66;
-  --home-ink-muted: #767682;
+  --home-ink-muted: #62626e;
   --home-btn-bg: #18181b;
   --home-btn-bg-hover: #27272c;
   --home-btn-ink: #ffffff;
   --home-live: #16a34a;
+  --home-live-ink: #146c34;
+  --home-live-border: rgba(20, 108, 52, 0.34);
   --home-stage-shadow: 0 24px 48px -36px rgba(24, 24, 27, 0.16);
   --home-focus-ring: #18181b;
 
@@ -44,13 +47,16 @@
   --home-surface-foot: rgba(18, 18, 21, 0.72);
   --home-border: #23232a;
   --home-border-soft: #2c2c35;
+  --home-border-hover: #3f3f4c;
   --home-ink: #f4f4f5;
   --home-ink-secondary: #a1a1aa;
-  --home-ink-muted: #84848f;
+  --home-ink-muted: #9696a3;
   --home-btn-bg: #f4f4f5;
   --home-btn-bg-hover: #e4e4e7;
   --home-btn-ink: #111114;
   --home-live: #22c55e;
+  --home-live-ink: #22c55e;
+  --home-live-border: rgba(34, 197, 94, 0.38);
   --home-stage-shadow: 0 28px 56px -34px rgba(0, 0, 0, 0.55);
   --home-focus-ring: #f4f4f5;
 }
@@ -158,9 +164,9 @@
   background: var(--home-btn-bg-hover);
 }
 
-/* Section 1 — Hero + 4-Tab Quiet Stage */
+/* Section 1 — Hero + Dual Onboarding Choices + 4-Tab Quiet Stage */
 .hero {
-  padding-top: 84px;
+  padding-top: 68px;
   text-align: center;
 }
 
@@ -175,7 +181,7 @@
 }
 
 .heroLead {
-  margin: 18px auto 0;
+  margin: 16px auto 0;
   max-width: 640px;
   font-size: 16.5px;
   line-height: 1.65;
@@ -183,13 +189,307 @@
   color: var(--home-ink-secondary);
 }
 
-.heroActions {
-  margin-top: 32px;
-  display: inline-flex;
+.onboardingChoices {
+  margin-top: 36px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+  row-gap: 0;
+  align-items: stretch;
+  text-align: left;
+}
+
+.choiceCard {
+  min-width: 0;
+  padding: 24px;
+  border-radius: 14px;
+  background: var(--home-surface);
+  border: 1px solid var(--home-border-soft);
+  display: flex;
+  flex-direction: column;
+  transition: border-color 160ms ease-out;
+}
+
+.choiceCard:hover {
+  border-color: var(--home-border-hover);
+}
+
+@media (min-width: 769px) {
+  @supports (grid-template-rows: subgrid) {
+    .choiceCard {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: subgrid;
+      grid-row: 1 / span 4;
+      row-gap: 0;
+      align-items: start;
+    }
+
+    .choiceCard:first-child {
+      grid-column: 1;
+    }
+
+    .choiceCard:last-child {
+      grid-column: 2;
+    }
+  }
+}
+
+.choiceHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.choiceTitleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.choiceIcon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--home-surface-quiet);
+  border: 1px solid var(--home-border);
+  color: var(--home-ink);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  flex-shrink: 0;
+}
+
+.choiceTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--home-ink);
+}
+
+.choiceBadge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--home-border-soft);
+  background: transparent;
+  color: var(--home-ink-secondary);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.35;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.choiceBadgeRecommended {
+  background: var(--home-surface-pill);
+  border-color: var(--home-border-soft);
+  color: var(--home-ink);
+}
+
+.choiceDesc {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--home-ink-secondary);
+  flex: 1;
+}
+
+.choiceAction {
+  margin-top: 20px;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+}
+
+.choicePrimaryBtn {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--home-btn-bg);
+  color: var(--home-btn-ink);
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.35;
+  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    transform 120ms ease-out;
+}
+
+.choicePrimaryBtn:hover {
+  background: var(--home-btn-bg-hover);
+}
+
+.choicePrimaryBtn:active {
+  transform: scale(0.992);
+}
+
+.choicePrimaryBtn svg {
+  flex-shrink: 0;
+}
+
+.cliCommandBox {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 5px 5px 5px 14px;
+  border-radius: 10px;
+  background: var(--home-surface-quiet);
+  border: 1px solid var(--home-border-soft);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: border-color 140ms ease-out;
+}
+
+.cliCommandBox:hover,
+.cliCommandBox:focus-within {
+  border-color: var(--home-border-hover);
+}
+
+.cliCommandScroll {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px 4px 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--home-border-soft) transparent;
+}
+
+.cliCommandScroll::-webkit-scrollbar {
+  height: 4px;
+}
+
+.cliCommandScroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cliCommandScroll::-webkit-scrollbar-thumb {
+  background: var(--home-border-soft);
+  border-radius: 999px;
+}
+
+.cliPrompt {
+  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--home-ink-secondary);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.cliCommandText {
+  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--home-ink);
+  white-space: nowrap;
+  user-select: all;
+}
+
+.cliCopyAction {
+  height: 34px;
+  min-width: 34px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--home-border-soft);
+  background: var(--home-surface);
+  color: var(--home-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition:
+    border-color 140ms ease-out,
+    color 140ms ease-out,
+    background-color 140ms ease-out;
+}
+
+.cliCopyAction:hover {
+  border-color: var(--home-border-hover);
+  color: var(--home-ink);
+}
+
+.cliCopyAction[data-copied='true'] {
+  border-color: var(--home-live-border);
+  color: var(--home-live-ink);
+}
+
+.choiceMeta {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--home-ink-secondary);
+}
+
+.choiceMetaSub {
+  font-size: 12px;
+  color: var(--home-ink-muted);
+}
+
+.heroAuxRow {
+  margin-top: 18px;
+  display: flex;
+  justify-content: center;
+}
+
+.heroWorkspaceLink {
+  background: transparent;
+  border: 0;
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--home-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  cursor: pointer;
+  transition:
+    color 140ms ease-out,
+    background-color 140ms ease-out;
+}
+
+.heroWorkspaceLink:hover {
+  color: var(--home-ink);
+  background: var(--home-surface-quiet);
+}
+
+.heroWorkspaceArrow {
+  display: inline-flex;
+  align-items: center;
+  transition: transform 140ms ease-out;
+}
+
+.heroWorkspaceLink:hover .heroWorkspaceArrow {
+  transform: translateX(2px);
 }
 
 .btnPrimary {
@@ -213,33 +513,6 @@
   background: var(--home-btn-bg-hover);
 }
 
-.cliCopyBtn {
-  height: 44px;
-  padding: 0 16px;
-  border: 1px solid var(--home-border);
-  border-radius: 9px;
-  background: var(--home-surface-quiet);
-  color: var(--home-ink-secondary);
-  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
-  font-size: 13px;
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  cursor: pointer;
-  transition:
-    border-color 140ms ease-out,
-    color 140ms ease-out;
-}
-
-.cliCopyBtn:hover {
-  border-color: var(--home-border-soft);
-  color: var(--home-ink);
-}
-
-.cliCmdText {
-  color: var(--home-ink);
-}
-
 .copiedLabel {
   font-family:
     'Inter Variable',
@@ -248,13 +521,13 @@
     -apple-system,
     sans-serif;
   font-size: 12px;
-  color: var(--home-live);
+  color: var(--home-live-ink);
   font-weight: 550;
 }
 
 /* 4 Quiet Text-Only Tabs */
 .tabsNav {
-  margin-top: 64px;
+  margin-top: 52px;
   display: flex;
   justify-content: center;
   gap: 36px;
@@ -465,7 +738,7 @@
 .liveStatus {
   font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
   font-size: 11.5px;
-  color: var(--home-live);
+  color: var(--home-live-ink);
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -813,6 +1086,10 @@
   white-space: nowrap;
 }
 
+.codeComment {
+  color: var(--home-ink-secondary);
+}
+
 .prompt {
   color: var(--home-ink-muted);
   margin-right: 12px;
@@ -960,14 +1237,29 @@
     font-size: 14.5px;
   }
 
-  .heroActions {
-    width: 100%;
-    flex-direction: column;
-    align-items: stretch;
+  .onboardingChoices {
+    margin-top: 28px;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 14px;
   }
 
-  .btnPrimary,
-  .cliCopyBtn {
+  .choiceCard {
+    padding: 20px;
+  }
+
+  .choiceDesc {
+    font-size: 13.5px;
+  }
+
+  .choiceMeta {
+    font-size: 12px;
+  }
+
+  .heroAuxRow {
+    margin-top: 14px;
+  }
+
+  .btnPrimary {
     width: 100%;
     justify-content: center;
   }
@@ -1043,7 +1335,15 @@
 @media (prefers-reduced-motion: reduce) {
   .homeRoot,
   .homeRoot button,
-  .homeRoot a {
+  .homeRoot a,
+  .choiceCard,
+  .cliCommandBox,
+  .heroWorkspaceArrow {
     transition: none;
+  }
+
+  .choicePrimaryBtn:active,
+  .heroWorkspaceLink:hover .heroWorkspaceArrow {
+    transform: none;
   }
 }

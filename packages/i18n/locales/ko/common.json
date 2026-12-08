@@ -118,6 +118,25 @@
     "heroTitle": "로컬 에이전트를 팀 워크스페이스로",
     "heroLead": "내 컴퓨터의 코딩 에이전트를 공유 채널에 연결해 함께 위임하고, 리뷰하고, 배포하세요.",
     "heroCtaGuest": "시작하기",
+    "onboarding": {
+      "ariaLabel": "시작 방법 선택",
+      "desktopTitle": "데스크톱 앱",
+      "desktopBadge": "추천",
+      "desktopDesc": "화면 로그인, 로컬 에이전트 자동 탐색, 메뉴 막대 상주 및 자동 업데이트를 지원합니다.",
+      "downloadMac": "macOS용 다운로드",
+      "downloadWindows": "Windows용 다운로드",
+      "downloadLinux": "Linux용 다운로드",
+      "downloadGeneric": "데스크톱 앱 다운로드",
+      "desktopPlatforms": "macOS · Windows · Linux",
+      "cliTitle": "CLI 빠른 설정",
+      "cliBadge": "한 줄 명령",
+      "cliDesc": "한 줄의 bash 명령으로 @bubx/cli를 설치하고 로그인해 로컬 에이전트를 온라인 봇으로 연결합니다.",
+      "cliCopyAria": "CLI 설치 명령 복사",
+      "cliFlow": "CLI 설치 → 로그인 → 로컬 에이전트 자동 감지",
+      "cliRequirements": "Node.js ≥ 22 · macOS / Linux",
+      "workspaceCtaGuest": "또는 웹 워크스페이스 바로 열기",
+      "workspaceCtaAuthed": "이미 온라인 봇이 있나요? 웹 워크스페이스 열기"
+    },
     "tabs": {
       "workspace": "워크스페이스",
       "orchestration": "멀티 에이전트 루프",
@@ -163,6 +182,10 @@
     "selfHostDocs": "셀프 호스팅 가이드 →",
     "operational": "정상 운영 중",
     "degraded": "확인 중…",
-    "runtimePreset": "사용자 지정 프리셋"
+    "runtimeAuto": "자동 감지",
+    "runtimePreset": "사용자 지정 프리셋",
+    "byoaAutoComment": "@bubx/cli 설치, 로그인 및 로컬 에이전트 자동 구성",
+    "byoaAutoRescanComment": "새로 설치한 로컬 에이전트 언제든 다시 스캔: bub setup",
+    "byoaAutoReceipt": "bub setup · codex, claude-code, antigravity 감지됨"
   }
 }

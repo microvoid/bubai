@@ -118,6 +118,25 @@
     "heroTitle": "Bring local agents into your team workspace",
     "heroLead": "Connect the coding agents on your machine to shared channels to delegate, review, and ship together.",
     "heroCtaGuest": "Get started",
+    "onboarding": {
+      "ariaLabel": "Choose how to get started",
+      "desktopTitle": "Desktop App",
+      "desktopBadge": "Recommended",
+      "desktopDesc": "Visual sign-in, automatic local agent discovery, menu bar presence, and auto-updates.",
+      "downloadMac": "Download for macOS",
+      "downloadWindows": "Download for Windows",
+      "downloadLinux": "Download for Linux",
+      "downloadGeneric": "Download Desktop App",
+      "desktopPlatforms": "macOS · Windows · Linux",
+      "cliTitle": "CLI Quick Setup",
+      "cliBadge": "One-liner",
+      "cliDesc": "One bash command installs @bubx/cli, signs you in, and connects your local agents as online bots.",
+      "cliCopyAria": "Copy CLI install command",
+      "cliFlow": "Install CLI → Sign in → Auto-detect local agents",
+      "cliRequirements": "Node.js ≥ 22 · macOS / Linux",
+      "workspaceCtaGuest": "Or open the Web Workspace directly",
+      "workspaceCtaAuthed": "Already have an online bot? Open Web Workspace"
+    },
     "tabs": {
       "workspace": "Workspace",
       "orchestration": "Multi-Agent Loop",
@@ -163,6 +182,10 @@
     "selfHostDocs": "Self-Host guide →",
     "operational": "Operational",
     "degraded": "Checking…",
-    "runtimePreset": "Custom Preset"
+    "runtimeAuto": "Auto-detect",
+    "runtimePreset": "Custom Preset",
+    "byoaAutoComment": "Install @bubx/cli, sign in, and auto-configure local agents",
+    "byoaAutoRescanComment": "Re-scan newly installed local agents anytime: bub setup",
+    "byoaAutoReceipt": "bub setup · codex, claude-code, antigravity detected"
   }
 }

@@ -1,4 +1,4 @@
-import * as SecureStore from 'expo-secure-store';
+import Storage from 'expo-sqlite/kv-store';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useColorScheme } from 'react-native';
 import {
@@ -33,8 +33,8 @@ export function BuzzThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void Promise.all([
-      SecureStore.getItemAsync(THEME_PREF_KEY).catch(() => null),
-      SecureStore.getItemAsync(ACCENT_PREF_KEY).catch(() => null),
+      Storage.getItem(THEME_PREF_KEY).catch(() => null),
+      Storage.getItem(ACCENT_PREF_KEY).catch(() => null),
     ]).then(([savedMode, savedAccent]) => {
       if (savedMode === 'light' || savedMode === 'dark' || savedMode === 'system') {
         setPreferenceState(savedMode);
@@ -47,12 +47,12 @@ export function BuzzThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setPreference = useCallback((next: ThemePreference) => {
     setPreferenceState(next);
-    void SecureStore.setItemAsync(THEME_PREF_KEY, next).catch(() => {});
+    void Storage.setItem(THEME_PREF_KEY, next).catch(() => {});
   }, []);
 
   const setAccentId = useCallback((next: string) => {
     setAccentIdState(next);
-    void SecureStore.setItemAsync(ACCENT_PREF_KEY, next).catch(() => {});
+    void Storage.setItem(ACCENT_PREF_KEY, next).catch(() => {});
   }, []);
 
   const mode: ThemeMode =

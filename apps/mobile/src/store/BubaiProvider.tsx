@@ -65,7 +65,7 @@ import {
 } from '@bubai/chat-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Network from 'expo-network';
-import * as SecureStore from 'expo-secure-store';
+import Storage from 'expo-sqlite/kv-store';
 import React, {
   createContext,
   useCallback,
@@ -110,7 +110,7 @@ function tokenKey(url: string) {
 }
 async function clearSavedSession(url: string) {
   const key = tokenKey(url);
-  await Promise.all([key, key + '.identity'].map(item => SecureStore.deleteItemAsync(item)));
+  await Promise.all([key, key + '.identity'].map(item => Storage.removeItem(item)));
 }
 export const PRODUCTION_SERVER_URL = 'https://bubai.app';
 export const DEFAULT_SERVER_URL =
@@ -242,7 +242,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     }
     if (revision !== authRevision.current) return null;
     setOrganizations(orgs.length > 0 ? orgs : EMPTY_ORGANIZATIONS);
-    void SecureStore.setItemAsync(
+    void Storage.setItem(
       tokenKey(url) + '.identity',
       JSON.stringify({ token, user: session.user, orgs, orgId: resolvedOrgId }),
     ).catch(() => {});
@@ -251,7 +251,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void SecureStore.getItemAsync(SERVER_URL_KEY).catch(() => null).then(async (savedUrl) => {
+    void Storage.getItem(SERVER_URL_KEY).catch(() => null).then(async (savedUrl) => {
       let resolvedUrl = DEFAULT_SERVER_URL;
       if (savedUrl) {
         try {
@@ -260,7 +260,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
           resolvedUrl = DEFAULT_SERVER_URL;
         }
       }
-      const savedToken = await SecureStore.getItemAsync(tokenKey(resolvedUrl));
+      const savedToken = await Storage.getItem(tokenKey(resolvedUrl));
       const localInstance = cached<InstanceInfo>(JSON.stringify(['instance', resolvedUrl]));
       // Always default to DEFAULT_SERVER_URL (https://bubai.app) on launch so first-time users
       // go straight to login without entering a server link or scanning a QR code.
@@ -268,7 +268,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       setServerUrl(resolvedUrl);
       if (localInstance) setInstance(localInstance);
       if (savedToken) {
-        const identity = await SecureStore.getItemAsync(tokenKey(resolvedUrl) + '.identity').catch(() => null);
+        const identity = await Storage.getItem(tokenKey(resolvedUrl) + '.identity').catch(() => null);
         if (identity) {
           try {
             const prior = JSON.parse(identity);
@@ -659,10 +659,10 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     const revision = ++authRevision.current;
     const probeClient = new BubaiClient({ baseUrl: normalized });
     const info = await probeClient.getInstance();
-    const token = await SecureStore.getItemAsync(tokenKey(normalized));
+    const token = await Storage.getItem(tokenKey(normalized));
     if (authRevision.current !== revision) throw new Error(mobileI18n.t('auth:errors.serverChanged', 'Server selection changed'));
     selectedUrl.current = normalized;
-    void SecureStore.setItemAsync(SERVER_URL_KEY, normalized).catch(() => {});
+    void Storage.setItem(SERVER_URL_KEY, normalized).catch(() => {});
     setAuthToken(token);
     setAuthUser(null);
     setOrganizations(EMPTY_ORGANIZATIONS);
@@ -679,7 +679,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     const currentServerUrl = latestRef.current.serverUrl;
     ++authRevision.current;
     await Promise.all([
-      SecureStore.deleteItemAsync(SERVER_URL_KEY).catch(() => {}),
+      Storage.removeItem(SERVER_URL_KEY).catch(() => {}),
       currentServerUrl && clearSavedSession(currentServerUrl),
     ]);
     selectedUrl.current = null;
@@ -704,8 +704,8 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
         throw new Error(mobileI18n.t('auth:errors.serverChanged', 'Server selection changed'));
       }
       await Promise.all([
-        SecureStore.setItemAsync(SERVER_URL_KEY, currentServerUrl).catch(() => {}),
-        SecureStore.setItemAsync(tokenKey(currentServerUrl), token).catch(() => {}),
+        Storage.setItem(SERVER_URL_KEY, currentServerUrl).catch(() => {}),
+        Storage.setItem(tokenKey(currentServerUrl), token).catch(() => {}),
       ]);
       await hydrateSessionAndOrgs(currentServerUrl, token);
       await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
@@ -774,11 +774,11 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
         // An older cold-start session lookup must not restore the previous workspace.
         ++authRevision.current;
         const identityKey = tokenKey(capturedServerUrl) + '.identity';
-        const identity = await SecureStore.getItemAsync(identityKey).catch(() => null);
+        const identity = await Storage.getItem(identityKey).catch(() => null);
         if (identity) {
           try {
             const parsed = JSON.parse(identity);
-            await SecureStore.setItemAsync(
+            await Storage.setItem(
               identityKey,
               JSON.stringify({ ...parsed, orgId }),
             ).catch(() => {});

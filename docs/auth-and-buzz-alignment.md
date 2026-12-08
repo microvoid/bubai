@@ -67,4 +67,4 @@ erDiagram
 1. **挂载 `/api/auth/*`**：在 `apps/server/src/main.ts` 的 Hono 实例上挂载 `app.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw))`，并在数据库初始化时同步 `packages/auth/src/schema.ts`。
 2. **业务表对齐迁移**：为 `channels` 增加 `organization_id`，将现有用户与 Botmux Bot 同步到 `user`（`HUMAN` / `BOT`）与 `member`，并逐步统一 `channel_members.user_id`、`messages.sender_user_id`。
 3. **鉴权中间件**：REST 与 WebSocket 握手通过 `auth.api.getSession({ headers })` 和 `botCredentials(auth.api).verifyBotKey(...)` 解析身份与当前 `organizationId`。
-4. **前端与移动端接入**：Web 与 Mobile 引入 `createAuthClient`（Mobile 叠加 `expoClient` + `SecureStore`），`connect.tsx` 升级为「选择/扫码服务器地址 → 登录/配对 → 选择 Community」。
+4. **前端与移动端接入**：Web 与 Mobile 引入 `createAuthClient`（Mobile 使用应用私有 `expo-sqlite/kv-store` 持久化凭据，全端禁用操作系统钥匙串），`connect.tsx` 升级为「选择/扫码服务器地址 → 登录/配对 → 选择 Community」。

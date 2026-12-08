@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { CHROME_NO_KEYCHAIN_ARGS } from './browser-cdp';
 import { freePort } from './local-services';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -186,6 +187,7 @@ describe('Channel & Thread Unread Awareness E2E', () => {
         '--headless=new',
         '--disable-gpu',
         '--no-sandbox',
+        ...CHROME_NO_KEYCHAIN_ARGS,
         '--window-size=1440,900',
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${userDataDir}`,

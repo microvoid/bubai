@@ -39,7 +39,6 @@
     "expo-network": "~7.1.5",
     "expo-notifications": "~0.31.5",
     "expo-router": "~5.0.7",
-    "expo-secure-store": "~14.2.3",
     "expo-sharing": "~13.1.5",
     "expo-sqlite": "~15.2.14",
     "expo-status-bar": "~2.2.3",

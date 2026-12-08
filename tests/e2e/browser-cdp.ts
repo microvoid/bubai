@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 
+export const CHROME_NO_KEYCHAIN_ARGS = ['--use-mock-keychain', '--password-store=basic'] as const;
+
 export function findChromeBinary(): string | null {
   const candidates = [
     process.env.CHROME_PATH,

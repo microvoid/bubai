@@ -23,8 +23,19 @@ Set `EXPO_PUBLIC_SERVER_URL` to point to your Bubai server (defaults to `http://
 ## Release & Distribution Notes
 
 - **Local builds** (`expo prebuild --platform ios` / `expo prebuild --platform android`, simulator/emulator runs, and Hermes bundle export) require **zero** external credentials.
-- **TestFlight / App Store (`eas build --profile production --platform ios`)** requires an Apple Developer Team ID and App Store Connect API Key (external credentials, not stored in repo).
+- **TestFlight / App Store** has separate build/signing and upload steps: producing a distribution IPA requires Apple signing credentials; uploading an already signed IPA can use an App Store Connect API Key without an Xcode account session.
 - **Play Store / Signed Release APK (`eas build --profile preview --platform android`)** requires an Android upload keystore when distributing outside local debug builds.
+
+### Existing local TestFlight upload workflow
+
+The previously successful uploader uses the shared team configuration at `~/Projects/github/snapmemos/.release/signing/app-store-connect.json`, outside this repository. Its fields are `keyId`, `issuerId`, `privateKeyPath`, `role`, and `teamId`; keep their values and the private key out of logs and source control. A missing Xcode account session does not establish that this API configuration is missing or invalid.
+
+1. Inspect the signed IPA's bundle ID, version, and build number, then query App Store Connect for that exact build before uploading. If it already exists, inspect its processing status instead of uploading a duplicate.
+2. The known local reference scripts are `upload.py` and `asc-build.py` in `~/Library/Caches/Codex/BubaiTestFlight/build-23-0b9ceb2/`. They contain fixed build/version guards and previous-build references: copy and adapt them to the intended release before use; do not run the Build 23 scripts unchanged for another build.
+3. Set `API_PRIVATE_KEYS_DIR` to the parent directory of `privateKeyPath` (the file must be named `AuthKey_<keyId>.p8`). The uploader runs `xcrun altool --upload-package <IPA> --api-key <keyId> --api-issuer <issuerId> --output-format json`, using values loaded from the configuration. It can first validate the IPA with `--validate-app`.
+4. Confirm Apple's upload receipt, then wait for the exact build to report `processingState=VALID`. Verify membership in the intended **Bub AI Internal** group and `internalBuildState=IN_BETA_TESTING` before reporting that testers can install it. An exported IPA or an upload receipt alone is not that verification.
+
+Uploading a pre-signed IPA through this API workflow requires no OS keychain inspection or modification. The repository's [no-keychain restriction](../../docs/team/PROJECT_CONTEXT.md) still applies; this upload workflow does not authorize keychain access for building or signing. Report archive/signing failures separately from upload authentication failures.
 
 ### Native E2E
 

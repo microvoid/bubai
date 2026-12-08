@@ -59,7 +59,6 @@ const config: ExpoConfig = {
     ['expo-camera', { cameraPermission: 'Allow BubAI to use the camera to scan workspace QR codes.', recordAudioAndroid: false }],
     ['expo-image-picker', { photosPermission: 'Allow BubAI to access your photo library to send images and videos.' }],
     'expo-router',
-    'expo-secure-store',
     'expo-notifications',
     ['expo-audio', { microphonePermission: 'Allow BubAI to record voice messages to send to agents.' }],
     './plugins/withXcode26FmtFix',

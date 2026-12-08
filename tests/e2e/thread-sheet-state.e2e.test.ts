@@ -1,3 +1,4 @@
+import { CHROME_NO_KEYCHAIN_ARGS } from './browser-cdp';
 import { freePort } from './local-services';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -135,6 +136,7 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
         '--headless=new',
         '--disable-gpu',
         '--no-sandbox',
+        ...CHROME_NO_KEYCHAIN_ARGS,
         '--window-size=1440,900',
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${userDataDir}`,

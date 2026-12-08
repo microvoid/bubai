@@ -1,7 +1,7 @@
 import { freePort } from './local-services';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { CdpSession, findChromeBinary } from './browser-cdp.ts';
+import { CHROME_NO_KEYCHAIN_ARGS, CdpSession, findChromeBinary } from './browser-cdp.ts';
 import { after, before, describe, it } from 'node:test';
 
 const WEB_URL = process.env.E2E_WEB_URL || 'http://localhost:5173';
@@ -24,6 +24,7 @@ describe('Web composer @ mention E2E (real headless Chrome)', () => {
         '--headless=new',
         '--disable-gpu',
         '--no-sandbox',
+        ...CHROME_NO_KEYCHAIN_ARGS,
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=/tmp/bubai-e2e-mention-${Date.now()}`,
         '--no-first-run',

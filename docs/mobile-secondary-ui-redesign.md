@@ -208,7 +208,7 @@
    - 严禁 `.runOnJS(true)`（手势 worklet 内按需调用 `runOnJS(fn)()`）。
    - 严禁 `useNativeDriver: false`。
    - 严禁 `TouchableOpacity`（全部替换为 `Pressable`）。
-   - 严禁同步存储写热路径（禁止 `Storage.setItemSync`、`SecureStore.setItem`；统一走异步 `SecureStore.setItemAsync` 或 `saveSnapshot` 异步防抖落盘）。
+   - 严禁同步存储写热路径（禁止 `Storage.setItemSync`；统一走应用私有 `expo-sqlite/kv-store` 异步 `Storage.setItem` 或 `saveSnapshot` 异步防抖落盘，全端禁用操作系统钥匙串）。
 3. **列表虚拟化与动画规范**
    - `members.tsx`、`agents.tsx`、`activity.tsx`、`agent/activity/[id].tsx`、`search.tsx` 必须使用 `FlatList` / `SectionList`，严禁在 `ScrollView` 内 `.map()` 渲染无界列表；统一配置 `keyExtractor`（模块级或 `useCallback`）、`initialNumToRender`、`maxToRenderPerBatch`、`windowSize`、`removeClippedSubviews={Platform.OS === 'android'}`。
    - 全部底部弹层统一走 120Hz Reanimated `BuzzBottomSheet`（遵循 `useReduceMotion()`），严禁手写无动画假遮罩。

@@ -25,7 +25,8 @@
 
 ## 安全红线
 - 未收到明确 `STAGE: RELEASE` 指令，严禁触发任何线上生产部署；
-- 严禁输出或提交任何密钥 / Token / `.bubai/config.json` 敏感字段。
+- 严禁输出或提交任何密钥 / Token / `.bubai/config.json` 敏感字段；
+- **严禁访问操作系统钥匙串（永久红线）**：严禁在 BubAI 桌面端、CLI、E2E 测试或本机脚本中访问/创建/修改操作系统钥匙串（macOS Keychain / `keyring` / `keytar` / `security` 钥匙串命令 / 残留自定义 `.keychain-db`），本地桌面端构建脚本默认禁用钥匙串签名透传，且所有 Chrome 自动化启动必须携带 `--use-mock-keychain --password-store=basic`。
 
 ## 返回给 Leader 的固定格式
 - **执行阶段**：`STAGE: PREVIEW` 或 `STAGE: RELEASE`

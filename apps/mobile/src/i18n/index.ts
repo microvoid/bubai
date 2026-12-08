@@ -12,7 +12,7 @@ import {
   type SupportedLocale,
 } from '@bubai/i18n';
 import * as Localization from 'expo-localization';
-import * as SecureStore from 'expo-secure-store';
+import Storage from 'expo-sqlite/kv-store';
 import React, {
   createContext,
   useCallback,
@@ -59,7 +59,7 @@ export function detectSystemLocale(): SupportedLocale {
 
 function readStoredPreference(): LocalePreference | null {
   try {
-    const raw = SecureStore.getItem(LOCALE_STORAGE_KEY);
+    const raw = Storage.getItemSync(LOCALE_STORAGE_KEY);
     if (!raw) return null;
     if (raw === 'system') return 'system';
     if (isSupportedLocale(raw)) return raw;
@@ -71,13 +71,9 @@ function readStoredPreference(): LocalePreference | null {
 
 async function writeStoredPreference(pref: LocalePreference): Promise<void> {
   try {
-    await SecureStore.setItemAsync(LOCALE_STORAGE_KEY, pref);
+    await Storage.setItem(LOCALE_STORAGE_KEY, pref);
   } catch {
-    try {
-      SecureStore.setItem(LOCALE_STORAGE_KEY, pref);
-    } catch {
-      // Ignore secure store errors in restricted environments.
-    }
+    // Ignore storage errors in restricted environments.
   }
 }
 

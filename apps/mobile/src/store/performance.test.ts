@@ -520,7 +520,7 @@ describe('static performance regression guards', () => {
 
   test('synchronous storage write hot paths are eliminated', () => {
     const useDraft = readFileSync(join(mobileRoot, 'src/store/useDraft.ts'), 'utf8');
-    expect(useDraft).not.toContain('SecureStore.setItem(');
+    expect(useDraft).not.toContain('Storage.setItemSync(');
 
     const localTimeline = readFileSync(join(mobileRoot, 'src/store/localTimeline.ts'), 'utf8');
     expect(localTimeline).not.toContain('Storage.setItemSync(');

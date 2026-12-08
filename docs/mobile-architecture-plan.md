@@ -55,7 +55,7 @@ App 与 Web 走**完全同一套连接方式**：
    - 改造：在 `apps/server` 增加 `/api/terminal-proxy/:sessionId/*`（同时代理 HTTP 与 WebSocket），`write-link` 统一返回基于当前服务 Origin 的代理 URL。公网只需暴露 `apps/server` 一个域名即可同时支持聊天和终端接管。
 2. **实例探测与鉴权准备**
    - 新增 `GET /api/instance` 返回服务名称、版本与认证方式；
-   - 预留 Bearer Token / Session Cookie 鉴权中间件（为后续公网多用户登录做准备），移动端凭据存放在 `expo-secure-store`。
+   - 预留 Bearer Token / Session Cookie 鉴权中间件（为后续公网多用户登录做准备），移动端凭据统一存放在应用私有 `expo-sqlite/kv-store`（全端禁用操作系统钥匙串）。
 3. **前后台断线恢复**
    - 客户端监听 `AppState`（`background → active`）和 `expo-network` 网络变化：回到前台时自动重连 WebSocket，并拉取当前频道增量消息、未读数与最新 `pendingAsks`。
 

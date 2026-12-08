@@ -1,4 +1,4 @@
-import { CdpSession, findChromeBinary } from './browser-cdp';
+import { CHROME_NO_KEYCHAIN_ARGS, CdpSession, findChromeBinary } from './browser-cdp';
 import { registerTestUser } from './account-mailbox';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -456,7 +456,7 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
       const binary = findChromeBinary();
       assert.ok(binary, 'Chrome is required for device approval');
       const profile = path.join(tempDir, 'chrome');
-      chrome = spawn(binary, ['--headless=new', '--remote-debugging-port=0', '--no-first-run',
+      chrome = spawn(binary, ['--headless=new', '--remote-debugging-port=0', '--no-first-run', ...CHROME_NO_KEYCHAIN_ARGS,
         '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
       const portFile = path.join(profile, 'DevToolsActivePort');
       for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await Bun.sleep(100);

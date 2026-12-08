@@ -9,7 +9,7 @@
 
 ## 1. 背景与目标
 
-BubAI Desktop 已经具备内置 `@bubx/cli` Sidecar、Keychain 凭证管理、本地 Agent / Botmux 托管面板等底座能力，但新用户或老 BubCLI 用户**首次安装并登录 Desktop** 时仍面临冷启动断层：
+BubAI Desktop 已经具备内置 `@bubx/cli` Sidecar、私有凭据文件 `credentials.json`（0600 权限，禁止访问操作系统钥匙串）凭证管理、本地 Agent / Botmux 托管面板等底座能力，但新用户或老 BubCLI 用户**首次安装并登录 Desktop** 时仍面临冷启动断层：
 
 1. **老 BubCLI 用户**：终端里已经通过 `bub agent add` 创建过 Bot，安装 Desktop 后不知道该如何衔接，容易重复创建或与终端 `bub` 进程冲突；
 2. **新用户**：不知道本机已安装了哪些 BubAI 支持的 Adapter（Codex / Claude Code / Antigravity (AGY) / Grok / Pi / Cursor / OpenCode / Botmux 等），需要手动进设置逐个摸索配置；

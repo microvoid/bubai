@@ -1,5 +1,4 @@
 import Storage from 'expo-sqlite/kv-store';
-import * as SecureStore from 'expo-secure-store';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import {
@@ -24,13 +23,6 @@ const draftWriteChains = new Map<string, Promise<void>>();
 
 function sqlDraftKey(scope: DraftScope): string {
   return JSON.stringify(['draft', ...scope]);
-}
-
-function legacyDraftKey(scope: DraftScope): string {
-  return (
-    'bubai.draft.' +
-    Array.from(JSON.stringify(scope), (c) => c.codePointAt(0)!.toString(16)).join('.')
-  );
 }
 
 function indexKey(account: DraftScope): string {
@@ -140,26 +132,6 @@ function readDraft(scope: DraftScope): string {
     return sqlValue;
   }
 
-  // One-time fallback to legacy SecureStore entry, followed by async migration & cleanup
-  const legacyKey = legacyDraftKey(scope);
-  let legacyValue: string | null = null;
-  try {
-    legacyValue = SecureStore.getItem(legacyKey);
-  } catch {
-    legacyValue = null;
-  }
-  if (legacyValue != null && legacyValue !== '') {
-    draftMemory.set(sqlKey, legacyValue);
-    void enqueueDiskWrite(sqlKey, async () => {
-      await Storage.setItem(sqlKey, legacyValue!);
-      await SecureStore.deleteItemAsync(legacyKey).catch(() => {});
-    });
-    if (legacyValue.trim()) {
-      track(scope, true);
-    }
-    return legacyValue;
-  }
-
   draftMemory.set(sqlKey, '');
   return '';
 }
@@ -237,11 +209,9 @@ export function discardDraft(account: DraftScope, target: DraftTarget): void {
     ...(target.thread ? [target.thread] : []),
   ];
   const sqlKey = sqlDraftKey(scope);
-  const legacyKey = legacyDraftKey(scope);
   draftMemory.set(sqlKey, '');
   pendingDraftWrites.set(sqlKey, '');
   void persistDraftKeyNow(sqlKey);
-  void SecureStore.deleteItemAsync(legacyKey).catch(() => {});
   track(scope, false, true);
   notifyListeners(sqlKey);
 }

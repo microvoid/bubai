@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { CdpSession, findChromeBinary } from './browser-cdp';
+import { CHROME_NO_KEYCHAIN_ARGS, CdpSession, findChromeBinary } from './browser-cdp';
 
 const root = path.resolve(import.meta.dir, '../..');
 
@@ -84,7 +84,7 @@ async function runBrowserTurn(mode: Mode) {
     await ready(web, processes.at(-1)!);
     const chrome = findChromeBinary();
     if (!chrome) throw new Error('Set CHROME_PATH for the live browser test');
-    processes.push(Bun.spawn([chrome, '--headless=new', '--disable-gpu', '--no-first-run', '--no-sandbox',
+    processes.push(Bun.spawn([chrome, '--headless=new', '--disable-gpu', '--no-first-run', '--no-sandbox', ...CHROME_NO_KEYCHAIN_ARGS,
       '--remote-debugging-port=' + chromePort, '--user-data-dir=' + path.join(dir, 'chrome'), 'about:blank'], { stdout: 'ignore', stderr: 'ignore' }));
     browser = await CdpSession.connect(chromePort);
     for (const cookie of signedIn.headers.getSetCookie()) {

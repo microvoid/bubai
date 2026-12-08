@@ -13,7 +13,7 @@
 | `apps/web` | Web 前端（React 19 + Vite + Tailwind，默认 `http://localhost:5173`） |
 | `apps/cli` | `@bubx/cli`（`bub` 命令行、本地 bridge daemon、`bub agent delegate`） |
 | `apps/desktop` | macOS Tauri v2 桌面端（WebView 复用 `apps/web/dist` + Rust 托盘/菜单/Bridge） |
-| `apps/mobile` | React Native / Expo 移动端 |
+| `apps/mobile` | React Native / Expo 移动端（本地凭据与缓存统一使用应用私有 `expo-sqlite/kv-store`） |
 | `apps/docs` | 文档站（Cloudflare Nimbus / Astro 7，独立部署至 `https://docs.bubai.app`，中英双语） |
 | `apps/cf-cdn-worker` | Cloudflare Edge CDN Worker |
 | `packages/i18n` | `@bubai/i18n` 全端共享多语言内核与 10 语种词典（`en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `pt-BR` / `ru`） |
@@ -46,3 +46,4 @@
 - 绝不在公开消息或 git 提交中泄露 `.env`、`~/.bubai/config.json`、`COOLIFY_TOKEN`、`DATABASE_URL` 等凭证。
 - 未经 `bubai-team-leader` 明确指令，`bubai-team-运维` 不得擅自触发生产部署。
 - 所有验收截图与交付文件写入 `$BUBAI_OUTPUT_DIR`。
+- **严禁访问操作系统钥匙串（永久红线）**：严禁在 BubAI 全端（桌面端、移动端、CLI、E2E 测试或本机脚本）中访问/创建/修改操作系统钥匙串（macOS Keychain / iOS Keychain / Android Keystore / `keyring` / `keytar` / `security` 钥匙串命令 / 残留自定义 `.keychain-db`）；移动端统一使用应用私有 `expo-sqlite/kv-store` 存储凭据与状态，且所有 Chrome 自动化启动必须携带 `--use-mock-keychain --password-store=basic`（受 `tests/unit/no-keychain-access.test.ts` 自动化门禁约束）。

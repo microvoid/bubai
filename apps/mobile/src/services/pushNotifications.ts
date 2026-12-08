@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications';
-import * as SecureStore from 'expo-secure-store';
+import Storage from 'expo-sqlite/kv-store';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import type { BubaiClient } from '@bubai/chat-client';
@@ -21,17 +21,23 @@ function readDevice(value: string | null): PushDevice | null {
 }
 
 export function migrateLegacyDevice(storageKey: string, owner: string) {
-  const device = readDevice(SecureStore.getItem(storageKey));
+  let raw: string | null = null;
+  try {
+    raw = Storage.getItemSync(storageKey);
+  } catch {
+    raw = null;
+  }
+  const device = readDevice(raw);
   if (device && device.owner === null) {
-    SecureStore.setItem(
+    void Storage.setItem(
       storageKey,
       JSON.stringify({ token: device.token, owner }),
-    );
+    ).catch(() => {});
   }
 }
 
 export async function deviceIsRegistered(storageKey: string, owner: string) {
-  const device = readDevice(await SecureStore.getItemAsync(storageKey));
+  const device = readDevice(await Storage.getItem(storageKey));
   if (!device || device.owner !== owner) return false;
   return (await Notifications.getPermissionsAsync()).granted;
 }
@@ -83,7 +89,7 @@ export async function registerPushDevice(
     platform: Platform.OS,
     locale: activeLocale,
   });
-  await SecureStore.setItemAsync(
+  await Storage.setItem(
     storageKey,
     JSON.stringify({ token: String(device.data), owner }),
   );
@@ -98,7 +104,7 @@ export async function syncPushDeviceLocale(
   locale?: string | null,
 ) {
   if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
-  const device = readDevice(await SecureStore.getItemAsync(storageKey));
+  const device = readDevice(await Storage.getItem(storageKey));
   if (!device || device.owner !== owner) return;
   const permission = await Notifications.getPermissionsAsync();
   if (!permission.granted) return;
@@ -114,10 +120,10 @@ export async function unregisterDevice(
   storageKey: string,
   owner: string,
 ) {
-  const stored = await SecureStore.getItemAsync(storageKey);
+  const stored = await Storage.getItem(storageKey);
   const device = readDevice(stored);
   if (!device || (device.owner && device.owner !== owner)) return;
   await client.unregisterPush(device.token);
-  if (SecureStore.getItem(storageKey) === stored)
-    await SecureStore.deleteItemAsync(storageKey);
+  if ((await Storage.getItem(storageKey)) === stored)
+    await Storage.removeItem(storageKey);
 }

@@ -5,6 +5,11 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DESKTOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$DESKTOP_DIR/../.." && pwd)"
 
+# Guard against stale Apple signing env vars triggering codesign/macOS Keychain access on local builds.
+if [[ "${BUBAI_LOCAL_SIGN:-0}" != "1" ]]; then
+  unset APPLE_SIGNING_IDENTITY APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+fi
+
 echo "[install-local] Building BubAI Desktop (sidecar + web + Tauri bundle)..."
 cd "$REPO_ROOT"
 pnpm --filter @bubai/desktop build

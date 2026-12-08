@@ -52,7 +52,7 @@ BubAI 的解法是 **「官方客户端 SDK（精简配置） + 自建极薄无�
 ### 2.1 为什么要独立新开 `apps/telemetry`（而不是塞进 `apps/api`）
 
 1. **故障隔离（核心价值）**：当 `apps/api` 发版重启、OOM、数据库连接池打满或返回 502 时，独立的 `apps/telemetry` 依然 100% 在线，前端 502 / WS 断连报错不会丢失。
-2. **零数据库、纯无状态、超低资源**：不依赖 Prisma/PostgreSQL，内存占用 `< 60 MB`，作为独立容器部署在现有 **GCP GCE `bubai-app`（Docker Compose + Caddy，独立镜像与零停机滚动发布）**，域名挂 `telemetry.bubai.app`。
+2. **零数据库、纯无状态、超低资源**：不依赖 Prisma/PostgreSQL，主生产形态为 **Cloudflare Worker（`bubai-telemetry-worker`，纯 Web 标准、零 Node 依赖、直绑私有 R2 `cyber-express`，配置位于 `apps/deploy-cloudflare/bubai-telemetry-worker.toml`）+ GCE `bubai-app` Caddy 反向代理入口（`telemetry.bubai.app` + `X-Origin-Secret` 防绕过）**；同时完整保留现有 NestJS 11 Node 服务与 `apps/deploy-docker/telemetry/Dockerfile` 作为可选自托管兼容模式。
 3. **安全与流控隔离**：埋点网关面向未登录匿名客户端高频写入，独立限流、独立体积校验与**日流量软熔断**，即使某版本客户端死循环狂刷也不会拖垮主业务 API。
 4. **单点 Sink 解耦 + 在线 SourceMap 反解**：所有存储/转发策略收口在 `apps/telemetry`，未来从 GCP Logging 切到腾讯云 CLS / ClickHouse / 真 Sentry / 真 PostHog，四端代码一行不改。
 
@@ -67,7 +67,7 @@ flowchart TD
     Cli["CLI Daemon (apps/cli)<br/>posthog-node + ~/.bubai/logs"]
   end
 
-  subgraph Telemetry["独立无状态网关 apps/telemetry (telemetry.bubai.app · Port 4100)"]
+  subgraph Telemetry["独立无状态网关 apps/telemetry (telemetry.bubai.app → GCE Caddy → CF Worker)"]
     SentryEp["POST /api/:projectId/envelope/<br/>(Sentry Envelope · 仅保留 event)"]
     PhEp["POST /e/ · /i/v0/e/ · /batch/ · /capture/<br/>(PostHog Ingest · /decide 返回空配置)"]
     DiagEp["POST /v1/diagnostics · /v1/sourcemaps<br/>(诊断包 & CI SourceMap 上传)"]
@@ -106,39 +106,49 @@ flowchart TD
 
 ---
 
-## 3. `apps/telemetry` 服务设计（独立无状态 NestJS 11 应用）
+## 3. `apps/telemetry` 服务设计（Cloudflare Worker 主生产形态 + NestJS 11 自托管兼容）
 
-与仓库现有 `apps/api`、`apps/cf-cdn-dashboard` 保持一致的工程栈（**NestJS 11 + Zod + Vitest + Node 22**），不引入 Prisma/DB，独立 `Dockerfile` 经 GHCR 滚动部署到 GCE `bubai-app`（Caddy 反代 `telemetry.bubai.app`）。详细全仓库目录结构见 [telemetry-acceptance-checklist.md](./telemetry-acceptance-checklist.md#二全仓库目录结构划分)。
+`apps/telemetry` 采用**双形态共享同一协议契约**的设计：
+- **主生产形态（Cloudflare Worker · `bubai-telemetry-worker`）**：位于 `apps/telemetry/src/worker/`，100% 纯 Web 标准（首选 **GCP Workload Identity Federation（Direct JWKS + STS + IAM Credentials）** 纯 WebCrypto RS256 两跳换票，零静态 GCP SA 私钥且不触碰 `constraints/iam.disableServiceAccountKeyCreation`，同时向下兼容 `GCP_SERVICE_ACCOUNT_JSON` 与 `GCP_ACCESS_TOKEN`；`DecompressionStream`/`CompressionStream` 防 zip-bomb 流式解压；原生 R2 Binding `R2_BUCKET`；`ctx.waitUntil` 异步刷写 GCP Cloud Logging `entries:write`），通过 `wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml` 发布，由 GCE `bubai-app` Caddy 挂 `telemetry.bubai.app` 反代并携带 `X-Origin-Secret` 防直刷 `*.workers.dev`。
+- **可选自托管兼容形态（NestJS 11 + Node 22）**：保留现有 `apps/telemetry/src/main.ts`、`apps/deploy-docker/telemetry/Dockerfile` 与 `apps/deploy-docker/telemetry/docker-compose.telemetry.yml` 不破坏，便于离线/私有化 Docker 自托管。详细全仓库目录结构见 [telemetry-acceptance-checklist.md](./telemetry-acceptance-checklist.md#二全仓库目录结构划分)。
 
 ### 3.1 目录结构
 
 ```text
 apps/telemetry/
-├── Dockerfile                        # 独立多阶段轻量镜像，端口 4100，内置 /healthz
-├── package.json                      # @bubai/telemetry-server
+├── package.json                      # @bubai/telemetry-server（含 worker:dev / worker:dry-run / worker:deploy / worker:test）
 ├── tsconfig.json
 └── src/
-    ├── main.ts                       # rawBody + gzip 解压中间件 + CORS + 端口 4100
+    ├── worker/                       # [主生产] 100% 纯 Web 标准 Cloudflare Worker（零 Node 专有依赖）
+    │   ├── index.ts                  # 全协议路由、CORS、ORIGIN_SECRET 校验、ctx.waitUntil 异步刷盘
+    │   ├── types.ts                  # 内联 R2BucketLike / ExecutionContextLike / TelemetryWorkerEnv
+    │   ├── crypto-utils.ts           # 纯 WebCrypto RS256 WIF 两跳换票（OIDC JWT → STS → IAM Credentials，零静态 GCP SA 私钥）与 SA JSON 兼容、DecompressionStream 防 zip-bomb、常量时间比较
+    │   ├── sentry-envelope.ts        # 纯 Uint8Array Sentry Envelope 解析与 14 类噪音过滤
+    │   ├── posthog-decoder.ts        # PostHog v0 / Capture V1 解码（gzip-js/base64/form/Bearer）与脱敏剥离
+    │   ├── gcp-mapper.ts             # Sentry → GCP ReportedErrorEvent；PostHog → posthog_event
+    │   ├── symbolicate.ts            # R2 Binding 拉取 .map + 小容量 LRU（max=3 / 16 MiB 上限防 OOM）在线反解
+    │   ├── budget-guard.ts           # 滑窗限流 + 日写入字节软熔断（丢埋点保报错）
+    │   ├── gcp-logging.ts            # GCP Cloud Logging entries:write 批量写入（首选 WIF，兼容 SA JSON / 静态 Token）与 console Sink
+    │   └── worker.spec.ts            # Worker 全协议与安全护栏单测
+    ├── main.ts                       # [自托管兼容] NestJS 11 + rawBody + gzip 解压 + 端口 4100
     ├── app.module.ts
     ├── config/
-    │   └── env.ts                    # Zod 环境变量校验（DSN keys / PostHog keys / R2 / Sink / 熔断阈值）
-    ├── ingest/
-    │   ├── sentry.controller.ts      # POST /api/:projectId/envelope/ & /store/
-    │   ├── sentry-envelope.parser.ts # 标准 Sentry Envelope NDJSON 解析器（含字节长度帧）
-    │   ├── posthog.controller.ts     # POST /e/ /i/v0/e/ /batch/ /capture/ /decide/ /flags/ /s/
-    │   ├── diagnostics.controller.ts # POST /v1/diagnostics（PC/CLI 诊断包 → R2）
-    │   ├── sourcemaps.controller.ts  # POST /v1/sourcemaps（CI 上传 .map → R2）
-    │   └── health.controller.ts      # GET /healthz（含 Sink 与熔断状态）
-    ├── pipeline/
-    │   ├── sanitize.service.ts       # 二次脱敏（Token/Cookie/路径/聊天正文防泄漏）
-    │   ├── symbolicate.service.ts    # R2 拉取 .map + LRU 缓存 + @jridgewell/trace-mapping 反解
-    │   ├── budget-guard.service.ts   # IP/Project 限流 + 日写入字节软熔断（防打爆 50 GiB）
-    │   └── gcp-mapper.ts             # Sentry Event → GCP ReportedErrorEvent 映射
-    └── sinks/
-        ├── sink.interface.ts         # TelemetrySink 接口（write(record) / flush()）
-        ├── gcp-stdout.sink.ts        # GCE 宿主机直出结构化 JSON 到 stdout（gcplogs / Ops Agent）
-        ├── gcp-api.sink.ts           # 非 GCE 宿主机（如独立香港 Coolify）批量直写 GCP Cloud Logging API
-        └── console.sink.ts           # 本地开发模式输出
+    │   └── env.schema.ts             # Zod 环境变量校验
+    ├── ingest/                       # NestJS Controller 层（Sentry / PostHog / Diagnostics / Sourcemaps / Health）
+    ├── pipeline/                     # NestJS 管道（Sanitize / Symbolicate / BudgetGuard / GcpMapper）
+    ├── storage/                      # NestJS S3/R2 适配器
+    └── sinks/                        # NestJS Sink（gcp-stdout / gcp-api / console）
+
+apps/deploy-cloudflare/
+└── bubai-telemetry-worker.toml       # Cloudflare Worker 主生产配置（bubai-telemetry-worker + R2_BUCKET 绑定）
+
+apps/deploy-docker/
+├── telemetry/
+│   ├── Dockerfile                    # 可选自托管多阶段轻量镜像，端口 4100，内置 /healthz
+│   └── docker-compose.telemetry.yml  # 可选自托管 Compose 编排
+└── gce/
+    ├── Caddyfile.telemetry.snippet   # GCE Caddy 反代配置（telemetry.bubai.app）
+    └── gcp-guardrails.md             # GCP Cloud Logging 成本护栏与 Log Analytics SQL
 ```
 
 ### 3.2 API 路由与协议兼容清单
@@ -235,7 +245,9 @@ apps/telemetry/
 
 #### 4) 双模式 GCP Sink（兼顾 GCE 线上零凭证与本地 Preview 真连 GCP）
 - `TELEMETRY_SINK=gcp-stdout`：生产容器运行在 **GCP GCE `bubai-app`** 且配置 Docker `gcplogs` 或 GCE Ops Agent 时，直接将结构化 JSON 打到 `stdout`，零网络开销、零凭证。
-- `TELEMETRY_SINK=gcp-api`：本地 Preview 验收或非 GCE 宿主机运行时，使用 `@google-cloud/logging` 内存批处理（每 2s 或 50 条批量调用 `log.write`）直写目标 GCP Cloud Logging，直接享受 **50 GiB/月免费额度 + Error Reporting + Log Analytics**。
+- `TELEMETRY_SINK=gcp-api`：
+  - **Cloudflare Worker 生产默认鉴权**：首选 **GCP Workload Identity Federation（Direct JWKS + STS + IAM Credentials）** —— Worker 仅持有自签 OIDC RSA-2048 私钥（`GCP_WIF_SIGNING_KEY`），通过纯 WebCrypto 签发 5 分钟短期 OIDC JWT → 经 `sts.googleapis.com/v1/token` 换取联邦令牌 → 经 `iamcredentials.googleapis.com` `:generateAccessToken` 换取 `logging.write` 短期访问令牌（内存缓存并预留 5 分钟刷新余量），**零静态 GCP SA 私钥、无需放开组织策略 `constraints/iam.disableServiceAccountKeyCreation`**；同时保留 `GCP_ACCESS_TOKEN` 与 `GCP_SERVICE_ACCOUNT_JSON` 向下兼容（优先级：`GCP_ACCESS_TOKEN` → WIF `GCP_WIF_*` → `GCP_SERVICE_ACCOUNT_JSON`）。
+  - **NestJS 本地 Preview / 非 GCE 宿主机**：使用 `@google-cloud/logging` 内存批处理（每 2s 或 50 条批量调用 `log.write`）直写目标 GCP Cloud Logging，直接享受 **50 GiB/月免费额度 + Error Reporting + Log Analytics**。
 - `TELEMETRY_SINK=console`：仅限离线本地开发调试（严禁用于验收）。
 - 未来如需切腾讯云 CLS / ClickHouse / 真 Sentry / 真 PostHog，仅需新增一个 `TelemetrySink` 实现类。
 
@@ -355,12 +367,12 @@ ORDER BY timestamp ASC;
 
 ### Phase 1：搭建独立 `apps/telemetry` + 极薄 `packages/telemetry`
 - [x] 新建 `packages/telemetry`（强类型业务事件字典、双端复用脱敏器、W3C `traceparent` 工具、官方 SDK 精简配置预设）。
-- [x] 新建 `apps/telemetry`（NestJS 11 无状态服务 + `Dockerfile`）：
+- [x] 新建 `apps/telemetry`（NestJS 11 无状态服务 + `apps/deploy-docker/telemetry/Dockerfile`）：
   - `POST /api/:projectId/envelope/`（标准 Sentry Envelope 解析 + 过滤 + R2 SourceMap 反解 + GCP `ReportedErrorEvent` 映射）；
   - `POST /e/` · `/i/v0/e/` · `/batch/` · `/capture/` · `/i/v1/analytics/events` · `/decide/` · `/flags/`（标准 PostHog v0/v1 协议兼容）；
   - `POST /v1/diagnostics` & `POST /v1/sourcemaps`（R2 接入）；
   - 双模式 Sink（`gcp-stdout` / `gcp-api` / `console`）+ 限流与日流量软熔断 + 单测（23/23 PASS）。
-- [ ] 在 GCE `bubai-app` 独立容器上线 `apps/telemetry`（Caddy 挂 `telemetry.bubai.app`，待 Release 门禁确认后由 `bubai-team-运维` 执行）。
+- [ ] 上线 `bubai-telemetry-worker` 到 Cloudflare Workers，并在 GCE `bubai-app` Caddy 挂 `telemetry.bubai.app` 反代（携带 `X-Origin-Secret`，待 Release 门禁确认后由 `bubai-team-运维` 执行）。
 
 ### Phase 2：`apps/api` 结构化日志 + Web / Desktop / CLI 接入
 - [x] `apps/api` 接入 `nestjs-pino` + `X-Request-Id` / `traceparent` / `bubai.turn_id` + 5xx `ReportedErrorEvent` + Prisma 慢 SQL 日志（99/99 测试通过 + Preview 真入库 GCP）。

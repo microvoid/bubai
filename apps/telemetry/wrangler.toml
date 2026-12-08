@@ -1,0 +1,24 @@
+name = "bubai-telemetry-worker"
+main = "src/worker/index.ts"
+compatibility_date = "2025-05-01"
+keep_vars = true
+
+[[r2_buckets]]
+binding = "R2_BUCKET"
+bucket_name = "cyber-express"
+
+[vars]
+TELEMETRY_ENV = "production"
+TELEMETRY_SINK = "gcp-api"
+GCP_PROJECT_ID = "project-32b300ea-2c6c-47eb-8d3"
+GCP_LOG_NAME = "bubai-telemetry"
+GCP_WIF_AUDIENCE = "//iam.googleapis.com/projects/804831850424/locations/global/workloadIdentityPools/bubai-telemetry-pool/providers/cf-worker-oidc"
+GCP_WIF_ISSUER = "https://telemetry.bubai.app/oidc"
+GCP_WIF_SUBJECT = "bubai-telemetry-worker"
+GCP_WIF_KEY_ID = "cf-worker-v1"
+GCP_WIF_SERVICE_ACCOUNT_EMAIL = "bubai-telemetry-writer@project-32b300ea-2c6c-47eb-8d3.iam.gserviceaccount.com"
+R2_PREFIX = "bubai/telemetry"
+CORS_ORIGINS = "https://bubai.app,tauri://localhost,http://tauri.localhost"
+TELEMETRY_DAILY_BYTE_BUDGET = "1288490188"
+TELEMETRY_RATE_LIMIT_PER_MIN = "120"
+SOURCEMAP_MAX_PARSE_BYTES = "16777216"

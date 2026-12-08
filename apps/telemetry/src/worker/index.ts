@@ -1,0 +1,888 @@
+import {
+  GCP_SPAN_ID_FIELD,
+  GCP_TRACE_FIELD,
+  GCP_TRACE_SAMPLED_FIELD,
+  type GcpDiagnosticIndexRecord,
+  type GcpTelemetryLogRecord,
+  REQUEST_ID_HEADER,
+  type SentryEventLike,
+  TRACEPARENT_HEADER,
+  TURN_ID_HEADER,
+  type TelemetryApp,
+  type TelemetryProjectId,
+  formatGcpTrace,
+  parseTelemetryProjectId,
+  parseTraceparent,
+  sanitizePosthogEvent,
+  sanitizeRecord,
+  sanitizeSentryEvent,
+  sanitizeString,
+} from '@bubai/telemetry';
+import { WorkerBudgetGuard } from './budget-guard.js';
+import {
+  InvalidEncodingError,
+  PayloadTooLargeError,
+  decompressWithLimit,
+  generateTicketId,
+  gzipCompress,
+  isGzipMagic,
+  randomHex,
+  readBodyWithLimit,
+  timingSafeEqual,
+  toArrayBuffer,
+  utf8ByteLength,
+  utf8Decode,
+  utf8Encode,
+} from './crypto-utils.js';
+import { WorkerLogSink } from './gcp-logging.js';
+import { mapPosthogEventToGcp, mapSentryEventToGcp } from './gcp-mapper.js';
+import {
+  PosthogDecodeError,
+  STATIC_DECIDE_RESPONSE,
+  decodePosthogPayload,
+} from './posthog-decoder.js';
+import { extractSentryKeyFromAuthHeader, parseSentryEnvelope } from './sentry-envelope.js';
+import {
+  WorkerSymbolicator,
+  buildDiagnosticKey,
+  buildSourceMapKey,
+  normalizeR2Prefix,
+} from './symbolicate.js';
+import {
+  DEFAULT_CORS_ORIGINS,
+  DEFAULT_DAILY_BYTE_BUDGET,
+  DEFAULT_RATE_LIMIT_PER_MIN,
+  DEFAULT_SOURCEMAP_MAX_PARSE_BYTES,
+  DIAGNOSTICS_MAX_BODY_BYTES,
+  type ExecutionContextLike,
+  INGEST_MAX_BODY_BYTES,
+  SOURCEMAPS_MAX_BODY_BYTES,
+  type TelemetryWorkerEnv,
+  parsePositiveInt,
+} from './types.js';
+
+const ALLOWED_CORS_HEADERS = [
+  'X-Sentry-Auth',
+  'Content-Type',
+  'Authorization',
+  'X-Request-Id',
+  'traceparent',
+  'X-Telemetry-Release',
+  'X-Telemetry-Filename',
+  'X-Diagnostics-Key',
+  'X-Bubai-Diagnostics-Token',
+  'X-Telemetry-App',
+  'X-Telemetry-Platform',
+  'X-Bubai-Turn-Id',
+  'X-Telemetry-Sync',
+].join(', ');
+
+const VALID_APPS = new Set<TelemetryApp>(['web', 'mobile', 'desktop', 'cli', 'api']);
+
+export interface TelemetryWorkerOptions {
+  fetchFn?: typeof fetch;
+  budgetGuard?: WorkerBudgetGuard;
+  symbolicator?: WorkerSymbolicator;
+  sink?: WorkerLogSink;
+}
+
+function normalizePathname(pathname: string): string {
+  const trimmed = pathname.replace(/\/+$/, '');
+  return trimmed || '/';
+}
+
+function parseCsvSet(raw: string | undefined): Set<string> {
+  const set = new Set<string>();
+  if (!raw) return set;
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (trimmed) set.add(trimmed);
+  }
+  return set;
+}
+
+function isOriginAllowed(origin: string, env: TelemetryWorkerEnv): boolean {
+  const allowed = parseCsvSet(env.CORS_ORIGINS ?? DEFAULT_CORS_ORIGINS);
+  return allowed.has('*') || allowed.has(origin);
+}
+
+function buildCorsHeaders(request: Request, env: TelemetryWorkerEnv): Record<string, string> {
+  const origin = request.headers.get('origin');
+  const headers: Record<string, string> = {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+  };
+  if (origin && isOriginAllowed(origin, env)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Vary'] = 'Origin';
+    headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
+    headers['Access-Control-Allow-Headers'] = ALLOWED_CORS_HEADERS;
+    headers['Access-Control-Max-Age'] = '86400';
+  } else if (!origin) {
+    headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
+    headers['Access-Control-Allow-Headers'] = ALLOWED_CORS_HEADERS;
+  }
+  return headers;
+}
+
+function jsonResponse(
+  status: number,
+  body: unknown,
+  corsHeaders: Record<string, string>,
+  extraHeaders?: Record<string, string>,
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...corsHeaders,
+      ...(extraHeaders ?? {}),
+    },
+  });
+}
+
+function extractClientIp(request: Request): string {
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) {
+    const first = xff.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  return 'unknown';
+}
+
+function extractBearerToken(request: Request): string | undefined {
+  const auth = request.headers.get('authorization');
+  if (!auth) return undefined;
+  const match = /^Bearer\s+(.+)$/i.exec(auth.trim());
+  return match?.[1]?.trim() || undefined;
+}
+
+function readHeader(request: Request, name: string): string | undefined {
+  const val = request.headers.get(name)?.trim();
+  return val || undefined;
+}
+
+function getSentryKeyForProject(
+  env: TelemetryWorkerEnv,
+  projectId: TelemetryProjectId,
+): string | undefined {
+  switch (projectId) {
+    case 1:
+      return env.SENTRY_WEB_KEY?.trim() || undefined;
+    case 2:
+      return env.SENTRY_MOBILE_KEY?.trim() || undefined;
+    case 3:
+      return env.SENTRY_DESKTOP_KEY?.trim() || undefined;
+    case 4:
+      return env.SENTRY_CLI_KEY?.trim() || undefined;
+  }
+}
+
+function resolveMaxBodyBytes(normalizedPath: string): number {
+  if (normalizedPath === '/v1/sourcemaps') return SOURCEMAPS_MAX_BODY_BYTES;
+  if (normalizedPath === '/v1/diagnostics') return DIAGNOSTICS_MAX_BODY_BYTES;
+  return INGEST_MAX_BODY_BYTES;
+}
+
+function isSafePathValue(value: string, allowSlash: boolean): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.includes('\0') || trimmed.includes('\\')) return false;
+  const parts = trimmed.replace(/^\/+|\/+$/g, '').split('/');
+  if (!allowSlash && parts.length > 1) return false;
+  return parts.every((p) => p.length > 0 && p !== '.' && p !== '..');
+}
+
+function validateSourceMapJson(raw: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('SourceMap body is not valid JSON');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('SourceMap must be a JSON object');
+  }
+  const obj = parsed as Record<string, unknown>;
+  if (obj.version !== 3 || typeof obj.mappings !== 'string') {
+    throw new Error('SourceMap must be a valid v3 SourceMap with "version": 3 and "mappings"');
+  }
+  return raw;
+}
+
+async function scheduleFlush(
+  ctx: ExecutionContextLike | undefined,
+  request: Request,
+  promise: Promise<void>,
+): Promise<void> {
+  const forceSync = request.headers.get('x-telemetry-sync') === '1';
+  if (forceSync || !ctx?.waitUntil) {
+    await promise;
+  } else {
+    ctx.waitUntil(promise);
+  }
+}
+
+async function readAndDecompressBody(
+  request: Request,
+  maxBytes: number,
+  corsHeaders: Record<string, string>,
+): Promise<{ ok: true; body: Uint8Array } | { ok: false; response: Response }> {
+  const encodingHeader = (request.headers.get('content-encoding') ?? '').trim().toLowerCase();
+  try {
+    const rawWire = await readBodyWithLimit(request, maxBytes);
+    if (encodingHeader === 'gzip' || encodingHeader === 'x-gzip') {
+      const body = await decompressWithLimit(rawWire, 'gzip', maxBytes);
+      return { ok: true, body };
+    }
+    if (encodingHeader === 'deflate') {
+      const body = await decompressWithLimit(rawWire, 'deflate', maxBytes);
+      return { ok: true, body };
+    }
+    if (encodingHeader && encodingHeader !== 'identity') {
+      return {
+        ok: false,
+        response: jsonResponse(
+          415,
+          { error: `Unsupported Content-Encoding: ${encodingHeader}` },
+          corsHeaders,
+        ),
+      };
+    }
+    return { ok: true, body: rawWire };
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      return {
+        ok: false,
+        response: jsonResponse(
+          413,
+          { error: 'Payload Too Large', limitBytes: err.limitBytes },
+          corsHeaders,
+        ),
+      };
+    }
+    if (err instanceof InvalidEncodingError) {
+      return {
+        ok: false,
+        response: jsonResponse(400, { error: err.message }, corsHeaders),
+      };
+    }
+    return {
+      ok: false,
+      response: jsonResponse(
+        400,
+        { error: err instanceof Error ? err.message : 'Failed to read request body' },
+        corsHeaders,
+      ),
+    };
+  }
+}
+
+export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
+  const budgetGuard = options?.budgetGuard ?? new WorkerBudgetGuard();
+  const symbolicator = options?.symbolicator ?? new WorkerSymbolicator();
+  const sink = options?.sink ?? new WorkerLogSink(options?.fetchFn);
+
+  async function fetch(
+    request: Request,
+    env: TelemetryWorkerEnv,
+    ctx?: ExecutionContextLike,
+  ): Promise<Response> {
+    const corsHeaders = buildCorsHeaders(request, env);
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsHeaders });
+    }
+
+    const url = new URL(request.url);
+    const rawPath = url.pathname;
+    const normalizedPath = normalizePathname(rawPath);
+
+    // Explicitly block any GET/HEAD request for *.map files
+    if ((request.method === 'GET' || request.method === 'HEAD') && /\.map$/i.test(rawPath)) {
+      return jsonResponse(404, { error: 'Not Found' }, corsHeaders);
+    }
+
+    // Optional ORIGIN_SECRET guard (prevents bypassing GCE Caddy to hit *.workers.dev directly)
+    const originSecret = env.ORIGIN_SECRET?.trim();
+    if (originSecret) {
+      const providedOriginSecret = request.headers.get('x-origin-secret');
+      if (!timingSafeEqual(providedOriginSecret, originSecret)) {
+        return jsonResponse(403, { error: 'Forbidden' }, corsHeaders);
+      }
+    }
+
+    const dailyByteBudget = parsePositiveInt(
+      env.TELEMETRY_DAILY_BYTE_BUDGET,
+      DEFAULT_DAILY_BYTE_BUDGET,
+    );
+    const rateLimitPerMin = parsePositiveInt(
+      env.TELEMETRY_RATE_LIMIT_PER_MIN,
+      DEFAULT_RATE_LIMIT_PER_MIN,
+    );
+    const maxParseBytes = parsePositiveInt(
+      env.SOURCEMAP_MAX_PARSE_BYTES,
+      DEFAULT_SOURCEMAP_MAX_PARSE_BYTES,
+    );
+    const r2Prefix = normalizeR2Prefix(env.R2_PREFIX);
+
+    // 1) Health check
+    if (request.method === 'GET' && normalizedPath === '/healthz') {
+      const sinkHealth = sink.getHealth(env);
+      const budget = budgetGuard.getMetrics(dailyByteBudget);
+      return jsonResponse(
+        200,
+        {
+          ok: true,
+          service: 'bubai-telemetry',
+          runtime: 'cloudflare-worker',
+          env: env.TELEMETRY_ENV?.trim() || 'production',
+          sink: sinkHealth.sink,
+          sinkHealthy: sinkHealth.healthy,
+          ...(sinkHealth.lastError ? { sinkLastError: sinkHealth.lastError } : {}),
+          storage: 'r2-binding',
+          storageConfigured: Boolean(env.R2_BUCKET),
+          dailyBytesUsed: budget.dailyBytesUsed,
+          dailyByteBudget: budget.dailyByteBudget,
+          circuitOpen: budget.circuitOpen,
+          droppedEventsCount: budget.droppedEventsCount,
+        },
+        corsHeaders,
+      );
+    }
+
+    if (request.method !== 'POST') {
+      return jsonResponse(404, { error: 'Not Found' }, corsHeaders);
+    }
+
+    // 2) Static PostHog fallback endpoints (no body needed)
+    if (normalizedPath === '/decide' || normalizedPath === '/flags') {
+      return jsonResponse(200, STATIC_DECIDE_RESPONSE, corsHeaders);
+    }
+    if (normalizedPath === '/s') {
+      return jsonResponse(200, { status: 1 }, corsHeaders);
+    }
+
+    const clientIp = extractClientIp(request);
+
+    // 3) Sentry Envelope / Store: POST /api/:projectId/(envelope|store)
+    const sentryMatch = /^\/api\/([^/]+)\/(envelope|store)$/.exec(normalizedPath);
+    if (sentryMatch) {
+      const projectId = parseTelemetryProjectId(sentryMatch[1]);
+      if (!projectId) {
+        return jsonResponse(401, { error: 'Invalid Sentry projectId' }, corsHeaders);
+      }
+      const expectedKey = getSentryKeyForProject(env, projectId);
+      if (!expectedKey) {
+        return jsonResponse(
+          401,
+          { error: `Sentry project ${projectId} is not configured` },
+          corsHeaders,
+        );
+      }
+      const providedKey =
+        extractSentryKeyFromAuthHeader(request.headers.get('x-sentry-auth')) ??
+        url.searchParams.get('sentry_key')?.trim();
+      if (!timingSafeEqual(providedKey, expectedKey)) {
+        return jsonResponse(401, { error: 'Invalid Sentry DSN key' }, corsHeaders);
+      }
+
+      const rl = budgetGuard.checkRateLimit(clientIp, `sentry:${projectId}`, rateLimitPerMin);
+      if (!rl.allowed) {
+        return jsonResponse(
+          429,
+          { error: 'Too Many Requests', retryAfterSec: rl.retryAfterSec },
+          corsHeaders,
+          { 'Retry-After': String(rl.retryAfterSec) },
+        );
+      }
+
+      const readRes = await readAndDecompressBody(
+        request,
+        resolveMaxBodyBytes(normalizedPath),
+        corsHeaders,
+      );
+      if (!readRes.ok) return readRes.response;
+
+      const rawBody = readRes.body;
+      if (rawBody.byteLength === 0) {
+        return jsonResponse(400, { error: 'Empty Sentry payload' }, corsHeaders);
+      }
+
+      const mode = sentryMatch[2];
+      let eventId: string;
+      let events: SentryEventLike[];
+
+      if (mode === 'envelope') {
+        try {
+          const parsed = parseSentryEnvelope(rawBody);
+          eventId = parsed.eventId;
+          events = parsed.events;
+        } catch (err) {
+          return jsonResponse(
+            400,
+            { error: err instanceof Error ? err.message : 'Malformed Sentry envelope' },
+            corsHeaders,
+          );
+        }
+      } else {
+        try {
+          const parsed = JSON.parse(utf8Decode(rawBody));
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('Store payload must be a JSON object');
+          }
+          const ev = parsed as SentryEventLike;
+          if (!ev.event_id) {
+            ev.event_id = randomHex(16);
+          }
+          eventId = ev.event_id;
+          events = [ev];
+        } catch (err) {
+          return jsonResponse(
+            400,
+            { error: err instanceof Error ? err.message : 'Invalid Sentry store JSON' },
+            corsHeaders,
+          );
+        }
+      }
+
+      const traceparent = readHeader(request, TRACEPARENT_HEADER);
+      const requestId = readHeader(request, REQUEST_ID_HEADER);
+      const turnId = readHeader(request, TURN_ID_HEADER);
+      const userAgent = readHeader(request, 'user-agent');
+      const records: GcpTelemetryLogRecord[] = [];
+
+      for (const ev of events) {
+        const sanitized = sanitizeSentryEvent(ev);
+        const { event: symbolicatedEvent, symbolicated } = await symbolicator.symbolicate(
+          sanitized,
+          env.R2_BUCKET,
+          r2Prefix,
+          maxParseBytes,
+        );
+        const record = mapSentryEventToGcp(
+          symbolicatedEvent,
+          {
+            projectId,
+            symbolicated,
+            traceparent,
+            requestId,
+            turnId,
+            userAgent,
+          },
+          env.GCP_PROJECT_ID?.trim(),
+        );
+        const byteLength = utf8ByteLength(JSON.stringify(record));
+        // client_error is ALWAYS accepted even when daily budget circuit breaker is open
+        budgetGuard.checkAndRecordBytes('client_error', byteLength, dailyByteBudget);
+        records.push(record);
+      }
+
+      if (records.length > 0) {
+        await scheduleFlush(ctx, request, sink.writeRecords(records, env));
+      }
+
+      return jsonResponse(200, { id: eventId }, corsHeaders);
+    }
+
+    // 4) PostHog v0 & Capture V1 Ingest
+    const isPosthogV0 =
+      normalizedPath === '/e' ||
+      normalizedPath === '/i/v0/e' ||
+      normalizedPath === '/batch' ||
+      normalizedPath === '/capture';
+    const isPosthogV1 = normalizedPath === '/i/v1/analytics/events';
+
+    if (isPosthogV0 || isPosthogV1) {
+      const rl = budgetGuard.checkRateLimit(clientIp, 'posthog', rateLimitPerMin);
+      if (!rl.allowed) {
+        return jsonResponse(
+          429,
+          { error: 'Too Many Requests', retryAfterSec: rl.retryAfterSec },
+          corsHeaders,
+          { 'Retry-After': String(rl.retryAfterSec) },
+        );
+      }
+
+      const readRes = await readAndDecompressBody(
+        request,
+        resolveMaxBodyBytes(normalizedPath),
+        corsHeaders,
+      );
+      if (!readRes.ok) return readRes.response;
+
+      const allowedKeys = parseCsvSet(env.POSTHOG_API_KEYS);
+      let decoded;
+      try {
+        decoded = await decodePosthogPayload(
+          {
+            rawBody: readRes.body,
+            contentType: request.headers.get('content-type') ?? undefined,
+            authorization: request.headers.get('authorization') ?? undefined,
+            searchParams: url.searchParams,
+          },
+          allowedKeys,
+          INGEST_MAX_BODY_BYTES,
+        );
+      } catch (err) {
+        if (err instanceof PosthogDecodeError) {
+          return jsonResponse(
+            err.status,
+            err.limitBytes
+              ? { error: err.message, limitBytes: err.limitBytes }
+              : { error: err.message },
+            corsHeaders,
+          );
+        }
+        return jsonResponse(
+          400,
+          { error: err instanceof Error ? err.message : 'Failed to decode PostHog payload' },
+          corsHeaders,
+        );
+      }
+
+      const traceparent = readHeader(request, TRACEPARENT_HEADER);
+      const requestId = readHeader(request, REQUEST_ID_HEADER);
+      const turnId = readHeader(request, TURN_ID_HEADER);
+      const acceptedRecords: GcpTelemetryLogRecord[] = [];
+
+      for (const ev of decoded.events) {
+        const sanitized = sanitizePosthogEvent(ev);
+        const record = mapPosthogEventToGcp(
+          sanitized,
+          { traceparent, requestId, turnId },
+          env.GCP_PROJECT_ID?.trim(),
+        );
+        const byteLength = utf8ByteLength(JSON.stringify(record));
+        const budget = budgetGuard.checkAndRecordBytes('posthog_event', byteLength, dailyByteBudget);
+        if (budget.accepted) {
+          acceptedRecords.push(record);
+        }
+      }
+
+      if (acceptedRecords.length > 0) {
+        await scheduleFlush(ctx, request, sink.writeRecords(acceptedRecords, env));
+      }
+
+      if (isPosthogV1) {
+        const results: Record<string, { result: 'ok' }> = {};
+        for (const ev of decoded.events) {
+          if (typeof ev.uuid === 'string' && ev.uuid.trim()) {
+            results[ev.uuid.trim()] = { result: 'ok' };
+          }
+        }
+        return jsonResponse(200, { results }, corsHeaders);
+      }
+
+      return jsonResponse(200, { status: 1 }, corsHeaders);
+    }
+
+    // 5) CI SourceMap Upload: POST /v1/sourcemaps
+    if (normalizedPath === '/v1/sourcemaps') {
+      const token = extractBearerToken(request);
+      if (!timingSafeEqual(token, env.TELEMETRY_CI_TOKEN?.trim())) {
+        return jsonResponse(401, { error: 'Invalid CI token for sourcemap upload' }, corsHeaders);
+      }
+
+      if (!env.R2_BUCKET) {
+        return jsonResponse(503, { error: 'R2_BUCKET binding is not configured' }, corsHeaders);
+      }
+
+      const readRes = await readAndDecompressBody(
+        request,
+        resolveMaxBodyBytes(normalizedPath),
+        corsHeaders,
+      );
+      if (!readRes.ok) return readRes.response;
+
+      const rawBody = readRes.body;
+      if (rawBody.byteLength === 0) {
+        return jsonResponse(400, { error: 'Empty sourcemap payload' }, corsHeaders);
+      }
+
+      const contentType = (request.headers.get('content-type') ?? '').trim();
+      const headerRelease =
+        readHeader(request, 'x-telemetry-release') ?? url.searchParams.get('release')?.trim();
+      const headerFilename =
+        readHeader(request, 'x-telemetry-filename') ?? url.searchParams.get('filename')?.trim();
+
+      let release: string;
+      let filename: string;
+      let mapJson: string;
+
+      try {
+        if (contentType.toLowerCase().includes('multipart/form-data')) {
+          const form = await new Response(toArrayBuffer(rawBody), {
+            headers: { 'content-type': contentType },
+          }).formData();
+          const formRelease = form.get('release');
+          const formFilename = form.get('filename');
+          const formMap = form.get('map') ?? form.get('file');
+
+          release =
+            (typeof formRelease === 'string' && formRelease.trim()) || headerRelease || '';
+          if (typeof formFilename === 'string' && formFilename.trim()) {
+            filename = formFilename.trim();
+          } else if (formMap && typeof formMap !== 'string' && formMap.name) {
+            filename = formMap.name;
+          } else {
+            filename = headerFilename || '';
+          }
+
+          if (!release || !filename) {
+            throw new Error('Missing required "release" or "filename" in multipart upload');
+          }
+          if (typeof formMap === 'string') {
+            mapJson = validateSourceMapJson(formMap);
+          } else if (formMap) {
+            mapJson = validateSourceMapJson(await formMap.text());
+          } else {
+            throw new Error('Missing required "map" or "file" field in multipart upload');
+          }
+        } else if (headerRelease && headerFilename) {
+          release = headerRelease;
+          filename = headerFilename;
+          mapJson = validateSourceMapJson(utf8Decode(rawBody));
+        } else {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(utf8Decode(rawBody));
+          } catch {
+            throw new Error(
+              'Expected JSON body { release, filename, map } or raw map with X-Telemetry-Release and X-Telemetry-Filename headers',
+            );
+          }
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('SourceMap upload JSON body must be an object');
+          }
+          const body = parsed as Record<string, unknown>;
+          if (typeof body.release !== 'string' || typeof body.filename !== 'string') {
+            throw new Error('Missing required "release" or "filename"');
+          }
+          release = body.release.trim();
+          filename = body.filename.trim();
+          if (typeof body.map === 'string') {
+            mapJson = validateSourceMapJson(body.map);
+          } else if (body.map && typeof body.map === 'object' && !Array.isArray(body.map)) {
+            mapJson = validateSourceMapJson(JSON.stringify(body.map));
+          } else {
+            throw new Error('Missing required "map" field');
+          }
+        }
+      } catch (err) {
+        return jsonResponse(
+          400,
+          { error: err instanceof Error ? err.message : 'Invalid sourcemap upload payload' },
+          corsHeaders,
+        );
+      }
+
+      if (!isSafePathValue(release, false)) {
+        return jsonResponse(
+          400,
+          { error: 'Invalid "release" value (path traversal or slash not allowed)' },
+          corsHeaders,
+        );
+      }
+      if (!isSafePathValue(filename, true)) {
+        return jsonResponse(
+          400,
+          { error: 'Invalid "filename" value (path traversal not allowed)' },
+          corsHeaders,
+        );
+      }
+
+      const key = buildSourceMapKey(r2Prefix, release, filename);
+      const mapBytes = utf8Encode(mapJson);
+      await env.R2_BUCKET.put(key, toArrayBuffer(mapBytes), {
+        httpMetadata: {
+          contentType: 'application/json; charset=utf-8',
+          cacheControl: 'private, no-store',
+        },
+      });
+      symbolicator.invalidate(release, filename);
+
+      return jsonResponse(
+        201,
+        {
+          ok: true,
+          key,
+          bytes: mapBytes.byteLength,
+        },
+        corsHeaders,
+      );
+    }
+
+    // 6) Diagnostics Bundle Upload: POST /v1/diagnostics
+    if (normalizedPath === '/v1/diagnostics') {
+      const providedToken =
+        extractBearerToken(request) ??
+        readHeader(request, 'x-bubai-diagnostics-token') ??
+        readHeader(request, 'x-diagnostics-key');
+      if (!timingSafeEqual(providedToken, env.TELEMETRY_DIAGNOSTICS_TOKEN?.trim())) {
+        return jsonResponse(
+          401,
+          { error: 'Invalid diagnostics upload credentials' },
+          corsHeaders,
+        );
+      }
+
+      const rl = budgetGuard.checkRateLimit(clientIp, 'diagnostics', rateLimitPerMin);
+      if (!rl.allowed) {
+        return jsonResponse(
+          429,
+          { error: 'Too Many Requests', retryAfterSec: rl.retryAfterSec },
+          corsHeaders,
+          { 'Retry-After': String(rl.retryAfterSec) },
+        );
+      }
+
+      if (!env.R2_BUCKET) {
+        return jsonResponse(503, { error: 'R2_BUCKET binding is not configured' }, corsHeaders);
+      }
+
+      const readRes = await readAndDecompressBody(
+        request,
+        resolveMaxBodyBytes(normalizedPath),
+        corsHeaders,
+      );
+      if (!readRes.ok) return readRes.response;
+
+      const rawBody = readRes.body;
+      if (rawBody.byteLength === 0) {
+        return jsonResponse(400, { error: 'Empty diagnostics payload' }, corsHeaders);
+      }
+
+      const contentType = (request.headers.get('content-type') ?? '').toLowerCase();
+      const rawAsText = isGzipMagic(rawBody) ? '' : utf8Decode(rawBody);
+      const isJson =
+        contentType.includes('application/json') ||
+        (!isGzipMagic(rawBody) && rawAsText.trim().startsWith('{'));
+
+      let uploadBytes: Uint8Array;
+      let extension = 'tar.gz';
+      let rawMetadata: Record<string, unknown> = {
+        app: readHeader(request, 'x-telemetry-app'),
+        release: readHeader(request, 'x-telemetry-release'),
+        platform: readHeader(request, 'x-telemetry-platform'),
+      };
+
+      if (isJson) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(rawAsText);
+        } catch {
+          return jsonResponse(400, { error: 'Invalid JSON diagnostics payload' }, corsHeaders);
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return jsonResponse(
+            400,
+            { error: 'Diagnostics JSON payload must be an object' },
+            corsHeaders,
+          );
+        }
+        const sanitizedPayload = sanitizeRecord(parsed as Record<string, unknown>);
+        if (
+          sanitizedPayload.metadata &&
+          typeof sanitizedPayload.metadata === 'object' &&
+          !Array.isArray(sanitizedPayload.metadata)
+        ) {
+          rawMetadata = {
+            ...rawMetadata,
+            ...(sanitizedPayload.metadata as Record<string, unknown>),
+          };
+        }
+        for (const field of ['app', 'release', 'platform', 'user_id', 'org_id', 'turn_id']) {
+          if (sanitizedPayload[field] !== undefined && rawMetadata[field] === undefined) {
+            rawMetadata[field] = sanitizedPayload[field];
+          }
+        }
+        uploadBytes = await gzipCompress(utf8Encode(JSON.stringify(sanitizedPayload)));
+        extension = 'json.gz';
+      } else if (isGzipMagic(rawBody)) {
+        uploadBytes = rawBody;
+        extension = 'tar.gz';
+      } else {
+        const sanitizedText = sanitizeString(rawAsText, rawBody.byteLength);
+        uploadBytes = await gzipCompress(utf8Encode(sanitizedText));
+        extension = 'gz';
+      }
+
+      const sanitizedMeta = sanitizeRecord(rawMetadata);
+      const ticketId = generateTicketId(6);
+      const uploadedAt = new Date().toISOString();
+      const dateStr = uploadedAt.slice(0, 10);
+      const key = buildDiagnosticKey(r2Prefix, ticketId, dateStr, extension);
+
+      await env.R2_BUCKET.put(key, toArrayBuffer(uploadBytes), {
+        httpMetadata: {
+          contentType: 'application/gzip',
+          cacheControl: 'private, no-store',
+        },
+      });
+
+      const appCandidate = typeof sanitizedMeta.app === 'string' ? sanitizedMeta.app : undefined;
+      const app =
+        appCandidate && VALID_APPS.has(appCandidate as TelemetryApp)
+          ? (appCandidate as TelemetryApp)
+          : undefined;
+
+      const reqId = readHeader(request, REQUEST_ID_HEADER);
+      const turnId =
+        readHeader(request, TURN_ID_HEADER) ??
+        (typeof sanitizedMeta.turn_id === 'string' ? sanitizedMeta.turn_id : undefined);
+      const traceparent = readHeader(request, TRACEPARENT_HEADER);
+      const parsedTrace = parseTraceparent(traceparent);
+      const gcpProjectId = env.GCP_PROJECT_ID?.trim();
+      const gcpTrace =
+        parsedTrace && gcpProjectId ? formatGcpTrace(gcpProjectId, parsedTrace.traceId) : undefined;
+
+      const indexRecord: GcpDiagnosticIndexRecord = {
+        severity: 'INFO',
+        stream: 'diagnostic_index',
+        timestamp: uploadedAt,
+        ticket_id: ticketId,
+        object_key: key,
+        uploaded_bytes: uploadBytes.byteLength,
+        uploaded_at: uploadedAt,
+        ...(app ? { app } : {}),
+        ...(typeof sanitizedMeta.release === 'string' ? { release: sanitizedMeta.release } : {}),
+        ...(typeof sanitizedMeta.platform === 'string' ? { platform: sanitizedMeta.platform } : {}),
+        ...(typeof sanitizedMeta.user_id === 'string' ? { user_id: sanitizedMeta.user_id } : {}),
+        ...(typeof sanitizedMeta.org_id === 'string' ? { org_id: sanitizedMeta.org_id } : {}),
+        ...(reqId ? { req_id: reqId } : {}),
+        ...(turnId ? { 'bubai.turn_id': turnId } : {}),
+        ...(gcpTrace ? { [GCP_TRACE_FIELD]: gcpTrace } : {}),
+        ...(parsedTrace ? { [GCP_SPAN_ID_FIELD]: parsedTrace.parentSpanId } : {}),
+        ...(parsedTrace ? { [GCP_TRACE_SAMPLED_FIELD]: parsedTrace.sampled } : {}),
+        metadata: sanitizedMeta,
+      };
+
+      const indexBytes = utf8ByteLength(JSON.stringify(indexRecord));
+      // diagnostic_index is ALWAYS accepted even when daily budget circuit is open
+      budgetGuard.checkAndRecordBytes('diagnostic_index', indexBytes, dailyByteBudget);
+      await scheduleFlush(ctx, request, sink.writeRecords([indexRecord], env));
+
+      return jsonResponse(
+        201,
+        {
+          ok: true,
+          ticketId,
+          key,
+          uploadedBytes: uploadBytes.byteLength,
+          uploadedAt,
+        },
+        corsHeaders,
+      );
+    }
+
+    return jsonResponse(404, { error: 'Not Found' }, corsHeaders);
+  }
+
+  return { fetch, budgetGuard, symbolicator, sink };
+}
+
+export default createTelemetryWorker();

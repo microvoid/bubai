@@ -12,7 +12,11 @@
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "lint": "echo 'ok'",
-    "test": "vitest run"
+    "test": "vitest run",
+    "worker:dev": "npx --yes wrangler@4 dev --config ../deploy-cloudflare/bubai-telemetry-worker.toml",
+    "worker:dry-run": "npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --dry-run --outdir /tmp/bubai-telemetry-worker-dryrun",
+    "worker:deploy": "npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --keep-vars",
+    "worker:test": "vitest run src/worker/worker.spec.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.782.0",

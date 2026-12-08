@@ -1,4 +1,4 @@
-name: Deploy Telemetry Gateway (Production)
+name: Deploy Telemetry Gateway Worker (Production)
 
 on:
   push:
@@ -11,10 +11,10 @@ on:
         required: false
         default: ''
         type: string
-      deploy:
-        description: 'Deploy built telemetry image to GCE bubai-app after pushing to GHCR'
+      sync_secrets:
+        description: 'Sync telemetry Worker secrets from GitHub Secrets to Cloudflare Worker'
         required: false
-        default: true
+        default: false
         type: boolean
 
 permissions: {}
@@ -23,21 +23,12 @@ concurrency:
   group: deploy-telemetry
   cancel-in-progress: false
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: microvoid/bubai-telemetry
-
 jobs:
-  build:
+  deploy:
     if: github.repository == 'microvoid/bubai' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
-    outputs:
-      image_tag: ${{ steps.vars.outputs.image_tag }}
-      image_ref: ${{ steps.vars.outputs.image_ref }}
-      release_tag: ${{ steps.vars.outputs.release_tag }}
     steps:
       - name: Resolve checkout ref
         id: ref
@@ -60,8 +51,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Validate release tag and compute image tags
-        id: vars
+      - name: Validate release tag
         env:
           RELEASE_TAG: ${{ steps.ref.outputs.release_tag }}
         run: |
@@ -76,172 +66,70 @@ jobs:
             }
           fi
 
-          SHORT_SHA=$(git rev-parse --short=12 HEAD)
-          IMAGE_TAG="sha-${SHORT_SHA}"
-          IMAGE_REF="${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
-          {
-            echo "short_sha=${SHORT_SHA}"
-            echo "image_tag=${IMAGE_TAG}"
-            echo "image_ref=${IMAGE_REF}"
-            echo "release_tag=${RELEASE_TAG}"
-          } >> "$GITHUB_OUTPUT"
-
-          TAGS="${IMAGE_REF}"$'\n'"${REGISTRY}/${IMAGE_NAME}:latest"
-          if [ -n "$RELEASE_TAG" ]; then
-            TAGS="${TAGS}"$'\n'"${REGISTRY}/${IMAGE_NAME}:${RELEASE_TAG}"
-          fi
-          {
-            echo "tags<<EOF"
-            echo "${TAGS}"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-          echo "Resolved telemetry build target: ${RELEASE_TAG:-main} -> ${SHORT_SHA}"
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          version: 11.13.0
 
-      - name: Build and push telemetry image
-        uses: docker/build-push-action@v6
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          context: .
-          file: ./apps/telemetry/Dockerfile
-          target: runner
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.vars.outputs.tags }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/microvoid/bubai
-            org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          node-version: '24'
+          cache: 'pnpm'
 
-  deploy:
-    needs: build
-    if: github.repository == 'microvoid/bubai' && (github.event_name != 'workflow_dispatch' || inputs.deploy == true)
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - name: Configure SSH
-        env:
-          GCE_SSH_KEY: ${{ secrets.GCE_SSH_KEY }}
-          GCE_SSH_KNOWN_HOSTS: ${{ secrets.GCE_SSH_KNOWN_HOSTS }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @bubai/telemetry, typecheck, test, and dry-run bundle Worker
         run: |
-          if [ -z "${GCE_SSH_KEY:-}" ] || [ -z "${GCE_SSH_KNOWN_HOSTS:-}" ]; then
-            echo "Error: configure GCE_SSH_KEY and GCE_SSH_KNOWN_HOSTS in the production environment."
-            exit 1
-          fi
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "$GCE_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          printf '%s\n' "$GCE_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
+          pnpm --filter @bubai/telemetry build
+          pnpm --filter @bubai/telemetry-server typecheck
+          pnpm --filter @bubai/telemetry-server test
+          (cd apps/telemetry && npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --dry-run --outdir /tmp/bubai-telemetry-worker-dryrun)
 
-      - name: Rolling deploy telemetry container to GCE bubai-app
+      - name: Deploy bubai-telemetry-worker to Cloudflare Workers
+        working-directory: apps/telemetry
         env:
-          GCE_HOST: ${{ secrets.GCE_HOST }}
-          GCE_USER: ${{ secrets.GCE_USER }}
-          GHCR_USER: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TELEMETRY_IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
-          IMAGE_REF: ${{ needs.build.outputs.image_ref }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -z "${GCE_HOST:-}" ] || [ -z "${GCE_USER:-}" ]; then
-            echo "Error: configure GCE_HOST and GCE_USER in the production environment."
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "Error: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets must be configured."
             exit 1
           fi
-          printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes "${GCE_USER}@${GCE_HOST}" \
-            "docker login ghcr.io -u '${GHCR_USER}' --password-stdin"
-          trap 'ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes "${GCE_USER}@${GCE_HOST}" "docker logout ghcr.io >/dev/null 2>&1 || true"' EXIT
-          ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes "${GCE_USER}@${GCE_HOST}" \
-            "TELEMETRY_IMAGE_TAG='${TELEMETRY_IMAGE_TAG}' IMAGE_REF='${IMAGE_REF}' bash -s" <<'EOF'
-          set -euo pipefail
-          cd /opt/bubai
+          npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --keep-vars
 
-          COMPOSE_FILE="/opt/bubai/docker-compose.telemetry.yml"
-          if [ ! -f "$COMPOSE_FILE" ]; then
-            echo "Error: $COMPOSE_FILE is missing. Copy infra/telemetry/docker-compose.telemetry.yml to /opt/bubai/."
-            exit 1
-          fi
-          if [ ! -f /opt/bubai/telemetry.env ]; then
-            echo "Error: /opt/bubai/telemetry.env is missing. Create /opt/bubai/telemetry.env before deploying."
-            exit 1
-          fi
-
-          echo "Pulling ${IMAGE_REF}..."
-          docker pull "${IMAGE_REF}"
-
-          export TELEMETRY_IMAGE_TAG
-
-          OLD_CONTAINERS=$(docker compose -f "$COMPOSE_FILE" ps -q telemetry || true)
-          OLD_COUNT=$(printf '%s\n' "$OLD_CONTAINERS" | sed '/^$/d' | wc -l | tr -d ' ')
-
-          if [ "$OLD_COUNT" -eq 0 ]; then
-            echo "No existing telemetry container; starting fresh instance..."
-            docker compose -f "$COMPOSE_FILE" up -d --no-deps --scale telemetry=1 telemetry
-            NEW_CONTAINER=$(docker compose -f "$COMPOSE_FILE" ps -q telemetry | head -n 1)
-          else
-            TARGET_SCALE=$((OLD_COUNT + 1))
-            echo "Zero-downtime rolling deploy: scaling telemetry ${OLD_COUNT} -> ${TARGET_SCALE}..."
-            docker compose -f "$COMPOSE_FILE" up -d --no-deps --scale "telemetry=${TARGET_SCALE}" --no-recreate telemetry
-            ALL_CONTAINERS=$(docker compose -f "$COMPOSE_FILE" ps -q telemetry)
-            NEW_CONTAINER=""
-            for cid in $ALL_CONTAINERS; do
-              if ! printf '%s\n' "$OLD_CONTAINERS" | grep -qx "$cid"; then
-                NEW_CONTAINER="$cid"
-                break
-              fi
-            done
-            if [ -z "$NEW_CONTAINER" ]; then
-              echo "Error: failed to identify newly created telemetry container."
-              exit 1
+      - name: Optionally sync Worker secrets
+        if: github.event_name == 'workflow_dispatch' && inputs.sync_secrets == true
+        working-directory: apps/telemetry
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GCP_WIF_SIGNING_KEY: ${{ secrets.TELEMETRY_GCP_WIF_SIGNING_KEY }}
+          GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.TELEMETRY_GCP_SERVICE_ACCOUNT_JSON }}
+          SENTRY_WEB_KEY: ${{ secrets.TELEMETRY_SENTRY_WEB_KEY }}
+          SENTRY_MOBILE_KEY: ${{ secrets.TELEMETRY_SENTRY_MOBILE_KEY }}
+          SENTRY_DESKTOP_KEY: ${{ secrets.TELEMETRY_SENTRY_DESKTOP_KEY }}
+          SENTRY_CLI_KEY: ${{ secrets.TELEMETRY_SENTRY_CLI_KEY }}
+          POSTHOG_API_KEYS: ${{ secrets.TELEMETRY_POSTHOG_API_KEYS }}
+          TELEMETRY_CI_TOKEN: ${{ secrets.TELEMETRY_CI_TOKEN }}
+          TELEMETRY_DIAGNOSTICS_TOKEN: ${{ secrets.TELEMETRY_DIAGNOSTICS_TOKEN }}
+          ORIGIN_SECRET: ${{ secrets.TELEMETRY_ORIGIN_SECRET }}
+        run: |
+          put_secret() {
+            local name="$1"
+            local value="$2"
+            if [ -n "$value" ]; then
+              printf '%s' "$value" | npx --yes wrangler@4 secret put "$name" --config ../deploy-cloudflare/bubai-telemetry-worker.toml
             fi
-          fi
-
-          echo "Waiting for new telemetry container ${NEW_CONTAINER} to become healthy..."
-          HEALTHY=false
-          for i in $(seq 1 30); do
-            STATUS=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$NEW_CONTAINER" 2>/dev/null || echo "unknown")
-            echo "  attempt ${i}/30: ${STATUS}"
-            if [ "$STATUS" = "healthy" ]; then
-              HEALTHY=true
-              break
-            fi
-            if [ "$STATUS" = "unhealthy" ] || [ "$STATUS" = "exited" ]; then
-              echo "New telemetry container failed health check (${STATUS}). Recent logs:"
-              docker logs --tail=80 "$NEW_CONTAINER" || true
-              break
-            fi
-            sleep 2
-          done
-
-          if [ "$HEALTHY" != "true" ]; then
-            echo "Rolling back: removing failed new container ${NEW_CONTAINER} (old container remains online)."
-            docker stop "$NEW_CONTAINER" >/dev/null 2>&1 || true
-            docker rm "$NEW_CONTAINER" >/dev/null 2>&1 || true
-            exit 1
-          fi
-
-          if [ -n "$OLD_CONTAINERS" ]; then
-            echo "New telemetry container healthy; waiting 4s for Caddy dynamic upstream discovery..."
-            sleep 4
-            for old_cid in $OLD_CONTAINERS; do
-              echo "Draining and removing old telemetry container ${old_cid}..."
-              docker stop --time 15 "$old_cid" >/dev/null 2>&1 || true
-              docker rm "$old_cid" >/dev/null 2>&1 || true
-            done
-            docker compose -f "$COMPOSE_FILE" up -d --no-deps --scale telemetry=1 --no-recreate telemetry >/dev/null 2>&1 || true
-          fi
-
-          echo "Zero-downtime telemetry deployment succeeded with ${IMAGE_REF}"
-          EOF
+          }
+          put_secret GCP_WIF_SIGNING_KEY "$GCP_WIF_SIGNING_KEY"
+          put_secret GCP_SERVICE_ACCOUNT_JSON "$GCP_SERVICE_ACCOUNT_JSON"
+          put_secret SENTRY_WEB_KEY "$SENTRY_WEB_KEY"
+          put_secret SENTRY_MOBILE_KEY "$SENTRY_MOBILE_KEY"
+          put_secret SENTRY_DESKTOP_KEY "$SENTRY_DESKTOP_KEY"
+          put_secret SENTRY_CLI_KEY "$SENTRY_CLI_KEY"
+          put_secret POSTHOG_API_KEYS "$POSTHOG_API_KEYS"
+          put_secret TELEMETRY_CI_TOKEN "$TELEMETRY_CI_TOKEN"
+          put_secret TELEMETRY_DIAGNOSTICS_TOKEN "$TELEMETRY_DIAGNOSTICS_TOKEN"
+          put_secret ORIGIN_SECRET "$ORIGIN_SECRET"

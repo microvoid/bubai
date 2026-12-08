@@ -159,6 +159,51 @@ function scanHardcodedLocaleFormats() {
   return findings;
 }
 
+function scanMissingNamespacedKeys(enLeavesByNs) {
+  const targetDirs = [
+    join(repoRoot, 'apps', 'web', 'src'),
+    join(repoRoot, 'apps', 'mobile', 'src'),
+    join(repoRoot, 'apps', 'mobile', 'app'),
+    join(repoRoot, 'apps', 'api', 'src'),
+    join(repoRoot, 'packages', 'chat-client', 'src'),
+  ];
+
+  const nsPattern = I18N_NAMESPACES.join('|');
+  const pattern = new RegExp(
+    `(?:^|[^A-Za-z0-9_$.])(?:i18n\\.t|translate|tr|t)\\s*\\(\\s*(['"])(${nsPattern}):([A-Za-z0-9_.-]+)\\1`,
+    'g',
+  );
+
+  const missing = [];
+  let totalRefs = 0;
+
+  for (const dir of targetDirs) {
+    const files = walkSourceFiles(dir);
+    for (const filePath of files) {
+      const content = readFileSync(filePath, 'utf8');
+      pattern.lastIndex = 0;
+      let match;
+      while ((match = pattern.exec(content)) !== null) {
+        totalRefs += 1;
+        const ns = match[2];
+        const key = match[3];
+        const enLeaves = enLeavesByNs.get(ns);
+        if (!enLeaves || !enLeaves.has(key)) {
+          const line = content.slice(0, match.index).split('\n').length;
+          missing.push({
+            file: relative(repoRoot, filePath),
+            line,
+            ns,
+            key,
+          });
+        }
+      }
+    }
+  }
+
+  return { totalRefs, missing };
+}
+
 function collectDocSlugs(rootDir, currentDir = rootDir, slugs = new Set()) {
   if (!existsSync(currentDir)) return slugs;
   const entries = readdirSync(currentDir, { withFileTypes: true });
@@ -322,7 +367,16 @@ async function main() {
     }
   }
 
-  // 4. Optional docs / docs-zh slug symmetry check (read-only)
+  // 4. Scan static namespaced translation calls against en baseline
+  const { totalRefs: totalStaticKeyRefs, missing: missingStaticKeys } =
+    scanMissingNamespacedKeys(enLeavesByNs);
+  for (const item of missingStaticKeys) {
+    errors.push(
+      `Missing i18n key referenced at ${item.file}:${item.line} -> "${item.ns}:${item.key}" (not found in en/${item.ns}.json)`,
+    );
+  }
+
+  // 5. Optional docs / docs-zh slug symmetry check (read-only)
   const docsEnDir = join(repoRoot, 'apps', 'docs', 'src', 'content', 'docs');
   const docsZhDir = join(repoRoot, 'apps', 'docs', 'src', 'content', 'docs-zh');
   if (existsSync(docsZhDir) && statSync(docsZhDir).isDirectory()) {
@@ -344,7 +398,7 @@ async function main() {
 
   // Output summary
   console.log(
-    `[i18n:check] Checked ${totalFilesChecked} locale files (${SUPPORTED_LOCALES.length} locales × ${I18N_NAMESPACES.length} namespaces), ${totalEntriesChecked} ICU entries.`,
+    `[i18n:check] Checked ${totalFilesChecked} locale files (${SUPPORTED_LOCALES.length} locales × ${I18N_NAMESPACES.length} namespaces), ${totalEntriesChecked} ICU entries, ${totalStaticKeyRefs} static ns:key references.`,
   );
 
   if (warnings.length > 0) {

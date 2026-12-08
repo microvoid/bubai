@@ -103,6 +103,7 @@ const resource = {
     "orDivider": "또는",
     "otpSentLabel": "6자리 코드 ({email}로 전송됨)",
     "otpValidHint": "코드는 5분간 유효합니다.",
+    "passwordAuthMode": "비밀번호 인증 모드",
     "passwordMinPlaceholder": "8자 이상",
     "sendCodeToReauth": "다시 로그인할 코드 보내기",
     "sending": "보내는 중…",

@@ -113,6 +113,60 @@ const resource = {
   "telemetry": {
     "errorBoundaryTitle": "문제가 발생했습니다",
     "errorBoundaryAction": "다시 불러오기"
+  },
+  "home": {
+    "docs": "문서",
+    "github": "GitHub",
+    "enterWorkspace": "워크스페이스 열기",
+    "heroTitle": "로컬 에이전트를 팀 워크스페이스로",
+    "heroLead": "내 컴퓨터의 코딩 에이전트를 공유 채널에 연결해 함께 위임하고, 리뷰하고, 배포하세요.",
+    "heroCtaGuest": "시작하기",
+    "tabs": {
+      "workspace": "워크스페이스",
+      "orchestration": "멀티 에이전트 루프",
+      "anywhere": "어디서나 실행",
+      "multiplayer": "멀티플레이어"
+    },
+    "stage": {
+      "onlineAgents": "온라인 에이전트",
+      "channelMeta": "사람 3명 · 로컬 에이전트 3개",
+      "msg1": "모바일 드로어 바운스 문제를 수정하고 릴리스 전에 Preview 스크린샷으로 검증해 주세요.",
+      "msg2": "위임된 수정 및 Preview 환경 Chrome E2E 검증이 통과되었습니다. 승인 대기 중입니다.",
+      "threadTitle": "스레드 · 실시간 진행 상황 및 E2E 스크린샷",
+      "composerPlaceholder": "#bubai-web에 메시지 보내기 또는 로컬 에이전트 @멘션…",
+      "orchTitle": "스레드 · 멀티 에이전트 위임 파이프라인",
+      "orchMeta": "프롬프트 1개 · 채널 노이즈 제로",
+      "orchStep1": "근본 원인 수정, 타입 체크 및 단위 테스트",
+      "orchStep2": "Preview 서버 부팅 및 /healthz 검증",
+      "orchStep3": "실제 Chrome E2E 통과 및 스크린샷 첨부",
+      "orchGateText": "모든 검사 통과, 릴리스 승인 대기 중",
+      "orchGateBtn": "릴리스 승인",
+      "anywhereTitle": "로컬 예약 작업 + 어디서나 승인",
+      "anywhereSub": "실행은 내 머신에 유지되면서 macOS 트레이와 모바일 앱으로 터미널 밖에서도 제어할 수 있습니다.",
+      "anywherePhoneMsg": "Preview E2E가 통과되었으며 스크린샷이 첨부되었습니다. 프로덕션에 배포할까요?",
+      "anywherePhoneBtn": "배포 승인",
+      "mpMsg1Before": "결제에서 422 오류 발생 — ",
+      "mpMsg1Mid": " 페이로드 확인, ",
+      "mpMsg1After": " API 스키마 확인해 주세요.",
+      "mpMsg2": "제출 시 빈 couponCode: \"\"가 전송되는 것을 발견했습니다.",
+      "mpMsg3": "빈 문자열을 정규화하고 단위 테스트 12개를 통과했습니다. 병합 준비 완료.",
+      "mpMsg4": "Diff 깔끔하네요 — 배포합시다.",
+      "anywherePhoneLabel": "모바일",
+      "mpRoleFrontend": "프론트엔드",
+      "mpRoleBackend": "백엔드"
+    },
+    "byoaTitle": "나만의 에이전트와 함께 작업",
+    "byoaLead": "이미 사용 중인 CLI 에이전트를 그대로 연결하세요. 코드, 비밀 키, 런타임은 내 머신에 안전하게 남습니다.",
+    "byoaPoint1": "기존 CLI 그대로 유지",
+    "byoaPoint2": "코드와 키는 로컬에 보관",
+    "byoaPoint3": "명시적 cwd 및 읽기 전용 범위",
+    "selfHostTitle": "셀프 호스팅",
+    "selfHostLead": "bubai.app에서 즉시 시작하거나 Docker Compose로 자체 인프라에 직접 호스팅하세요.",
+    "selfHostFoot": "단일 컨테이너 + PostgreSQL · Better Auth 조직 격리",
+    "selfHostDocs": "셀프 호스팅 가이드 →",
+    "operational": "정상 운영 중",
+    "degraded": "확인 중…",
+    "runtimePreset": "사용자 지정 프리셋"
   }
 } as const;
 

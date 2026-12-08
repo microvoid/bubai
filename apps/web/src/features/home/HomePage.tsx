@@ -125,8 +125,11 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
       orchGateBtn: tr('common:home.stage.orchGateBtn', 'Approve release'),
       anywhereTitle: tr('common:home.stage.anywhereTitle', 'Local schedules + approvals from anywhere'),
       anywhereSub: tr('common:home.stage.anywhereSub', 'Execution stays on your machine while macOS tray and mobile apps keep you in control away from the terminal.'),
+      anywherePhoneLabel: tr('common:home.stage.anywherePhoneLabel', 'Mobile'),
       anywherePhoneMsg: tr('common:home.stage.anywherePhoneMsg', 'Preview E2E passed with screenshots attached. Deploy to production?'),
       anywherePhoneBtn: tr('common:home.stage.anywherePhoneBtn', 'Approve deploy'),
+      mpRoleFrontend: tr('common:home.stage.mpRoleFrontend', 'Frontend'),
+      mpRoleBackend: tr('common:home.stage.mpRoleBackend', 'Backend'),
       mpMsg1Before: tr('common:home.stage.mpMsg1Before', 'Checkout returned 422 — '),
       mpMsg1Mid: tr('common:home.stage.mpMsg1Mid', ' inspect payload, '),
       mpMsg1After: tr('common:home.stage.mpMsg1After', ' check API schema.'),
@@ -134,6 +137,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
       mpMsg3: tr('common:home.stage.mpMsg3', 'Normalized empty string and passed 12 unit tests. Ready to merge.'),
       mpMsg4: tr('common:home.stage.mpMsg4', 'Diff looks clean — ship it.'),
     },
+    runtimePreset: tr('common:home.runtimePreset', 'Custom Preset'),
     byoaTitle: tr('common:home.byoaTitle', 'Work with Your Own Agent'),
     byoaLead: tr('common:home.byoaLead', 'Plug in the CLI agents you already use. Your code, secrets, and runtime stay on your machine.'),
     byoaPoints: [
@@ -426,7 +430,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
 
                   <div className={styles.phoneQuiet}>
                     <div className={`${styles.phoneTop} ${styles.tabular}`}>
-                      <span>Mobile</span>
+                      <span>{t.stage.anywherePhoneLabel}</span>
                       <span>21:14</span>
                     </div>
                     <div className={styles.phoneMsg}>
@@ -443,7 +447,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                   <div className={styles.mpRow}>
                     <div className={styles.mpWho}>
                       alice
-                      <span className={styles.mpHost}>Frontend</span>
+                      <span className={styles.mpHost}>{t.stage.mpRoleFrontend}</span>
                     </div>
                     <div className={styles.mpText}>
                       {t.stage.mpMsg1Before}
@@ -470,7 +474,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                   <div className={`${styles.mpRow} ${styles.mpDivider}`}>
                     <div className={styles.mpWho}>
                       bob
-                      <span className={styles.mpHost}>Backend</span>
+                      <span className={styles.mpHost}>{t.stage.mpRoleBackend}</span>
                     </div>
                     <div className={styles.mpText}>{t.stage.mpMsg4}</div>
                   </div>
@@ -503,7 +507,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                       data-testid={`home-byoa-tab-${spec.id}`}
                       onClick={() => setRuntimeTab(spec.id)}
                     >
-                      {spec.label}
+                      {spec.id === 'preset' ? t.runtimePreset : spec.label}
                     </button>
                   ))}
                 </div>
@@ -543,7 +547,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                   <i className={styles.dotLive} />
                   <span>{activeRuntime.receipt}</span>
                 </span>
-                <span>Connected</span>
+                <span>{tr('common:status.connected')}</span>
               </div>
             </div>
 

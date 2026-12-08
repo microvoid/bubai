@@ -103,6 +103,7 @@ const resource = {
     "orDivider": "ou",
     "otpSentLabel": "Code à 6 chiffres (envoyé à {email})",
     "otpValidHint": "Le code est valide pendant 5 minutes.",
+    "passwordAuthMode": "Mode d'authentification par mot de passe",
     "passwordMinPlaceholder": "Au moins 8 caractères",
     "sendCodeToReauth": "Envoyer un code pour se reconnecter",
     "sending": "Envoi…",

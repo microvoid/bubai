@@ -103,6 +103,7 @@ const resource = {
     "orDivider": "或",
     "otpSentLabel": "6 位數驗證碼（已寄送至 {email}）",
     "otpValidHint": "驗證碼有效時間為 5 分鐘。",
+    "passwordAuthMode": "密碼驗證模式",
     "passwordMinPlaceholder": "至少 8 個字元",
     "sendCodeToReauth": "寄送驗證碼以重新登入",
     "sending": "寄送中…",

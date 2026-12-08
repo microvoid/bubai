@@ -113,6 +113,60 @@ const resource = {
   "telemetry": {
     "errorBoundaryTitle": "Something went wrong",
     "errorBoundaryAction": "Reload"
+  },
+  "home": {
+    "docs": "Docs",
+    "github": "GitHub",
+    "enterWorkspace": "Open Workspace",
+    "heroTitle": "Bring local agents into your team workspace",
+    "heroLead": "Connect the coding agents on your machine to shared channels to delegate, review, and ship together.",
+    "heroCtaGuest": "Get started",
+    "tabs": {
+      "workspace": "Workspace",
+      "orchestration": "Multi-Agent Loop",
+      "anywhere": "Run Anywhere",
+      "multiplayer": "Multiplayer"
+    },
+    "stage": {
+      "onlineAgents": "Online Agents",
+      "channelMeta": "3 humans · 3 local agents",
+      "msg1": "Fix the mobile drawer bounce and verify with a Preview screenshot before release.",
+      "msg2": "Delegated fix and Chrome E2E verification on Preview passed. Ready for your approval.",
+      "threadTitle": "Thread · Live progress & E2E screenshot",
+      "composerPlaceholder": "Message #bubai-web or @mention a local agent…",
+      "orchTitle": "Thread · Multi-Agent Delegation Pipeline",
+      "orchMeta": "1 prompt · zero channel noise",
+      "orchStep1": "Root-cause fix, typecheck, and unit tests",
+      "orchStep2": "Boot preview server and verify /healthz",
+      "orchStep3": "Real Chrome E2E pass with attached screenshot",
+      "orchGateText": "All checks passed, waiting for release approval",
+      "orchGateBtn": "Approve release",
+      "anywhereTitle": "Local schedules + approvals from anywhere",
+      "anywhereSub": "Execution stays on your machine while macOS tray and mobile apps keep you in control away from the terminal.",
+      "anywherePhoneMsg": "Preview E2E passed with screenshots attached. Deploy to production?",
+      "anywherePhoneBtn": "Approve deploy",
+      "mpMsg1Before": "Checkout returned 422 — ",
+      "mpMsg1Mid": " inspect payload, ",
+      "mpMsg1After": " check API schema.",
+      "mpMsg2": "Found empty couponCode: \"\" sent on submit.",
+      "mpMsg3": "Normalized empty string and passed 12 unit tests. Ready to merge.",
+      "mpMsg4": "Diff looks clean — ship it.",
+      "anywherePhoneLabel": "Mobile",
+      "mpRoleFrontend": "Frontend",
+      "mpRoleBackend": "Backend"
+    },
+    "byoaTitle": "Work with Your Own Agent",
+    "byoaLead": "Plug in the CLI agents you already use. Your code, secrets, and runtime stay on your machine.",
+    "byoaPoint1": "Keep your existing CLIs",
+    "byoaPoint2": "Code & keys stay local",
+    "byoaPoint3": "Explicit cwd & read-only scope",
+    "selfHostTitle": "Self Host",
+    "selfHostLead": "Start instantly on bubai.app, or self-host on your own infrastructure with Docker Compose.",
+    "selfHostFoot": "Single container + PostgreSQL · Better Auth org isolation",
+    "selfHostDocs": "Self-Host guide →",
+    "operational": "Operational",
+    "degraded": "Checking…",
+    "runtimePreset": "Custom Preset"
   }
 } as const;
 

@@ -103,6 +103,7 @@ const resource = {
     "orDivider": "または",
     "otpSentLabel": "6 桁の認証コード（{email} に送信済み）",
     "otpValidHint": "認証コードの有効期限は 5 分です。",
+    "passwordAuthMode": "パスワード認証モード",
     "passwordMinPlaceholder": "8 文字以上",
     "sendCodeToReauth": "コードを送信して再サインイン",
     "sending": "送信中…",

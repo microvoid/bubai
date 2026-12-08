@@ -113,6 +113,60 @@ const resource = {
   "telemetry": {
     "errorBoundaryTitle": "問題が発生しました",
     "errorBoundaryAction": "再読み込み"
+  },
+  "home": {
+    "docs": "ドキュメント",
+    "github": "GitHub",
+    "enterWorkspace": "ワークスペースを開く",
+    "heroTitle": "ローカルエージェントをチームのワークスペースへ",
+    "heroLead": "手元のコーディングエージェントを共有チャンネルに接続し、タスク委任・レビュー・リリースを一緒に進めましょう。",
+    "heroCtaGuest": "はじめる",
+    "tabs": {
+      "workspace": "ワークスペース",
+      "orchestration": "マルチエージェント連携",
+      "anywhere": "どこからでも操作",
+      "multiplayer": "マルチプレイヤー"
+    },
+    "stage": {
+      "onlineAgents": "オンラインエージェント",
+      "channelMeta": "メンバー 3 名 · ローカルエージェント 3 台",
+      "msg1": "モバイルドロワーの跳ね返りを修正し、リリース前に Preview のスクリーンショットで確認してください。",
+      "msg2": "委任された修正と Preview での Chrome E2E 検証に合格しました。承認待ちです。",
+      "threadTitle": "スレッド · リアルタイム進捗と E2E スクリーンショット",
+      "composerPlaceholder": "#bubai-web にメッセージを送るか、ローカルエージェントを @メンション…",
+      "orchTitle": "スレッド · マルチエージェント委任パイプライン",
+      "orchMeta": "プロンプト 1 つ · チャンネルノイズなし",
+      "orchStep1": "根本原因の修正、型チェック、ユニットテスト",
+      "orchStep2": "Preview サーバーを起動し /healthz を検証",
+      "orchStep3": "実 Chrome での E2E 合格とスクリーンショット添付",
+      "orchGateText": "すべてのチェックに合格しました。リリース承認を待機中",
+      "orchGateBtn": "リリースを承認",
+      "anywhereTitle": "ローカルスケジュール + どこからでも承認",
+      "anywhereSub": "実行は手元のマシンにとどまり、macOS トレイやモバイルアプリからターミナルを離れても管理できます。",
+      "anywherePhoneMsg": "Preview E2E に合格しスクリーンショットを添付しました。本番環境へデプロイしますか？",
+      "anywherePhoneBtn": "デプロイを承認",
+      "mpMsg1Before": "決済が 422 を返しました — ",
+      "mpMsg1Mid": " ペイロードを確認、",
+      "mpMsg1After": " API スキーマを確認して。",
+      "mpMsg2": "送信時に空の couponCode: \"\" が送られているのを確認しました。",
+      "mpMsg3": "空文字を正規化し、12 件のユニットテストに合格しました。マージ可能です。",
+      "mpMsg4": "差分は問題なし — リリースしよう。",
+      "anywherePhoneLabel": "モバイル",
+      "mpRoleFrontend": "フロントエンド",
+      "mpRoleBackend": "バックエンド"
+    },
+    "byoaTitle": "自分のエージェントをそのまま接続",
+    "byoaLead": "普段使っている CLI エージェントを接続するだけ。コード、シークレット、実行環境はすべてローカルに残ります。",
+    "byoaPoint1": "既存の CLI をそのまま利用",
+    "byoaPoint2": "コードと鍵はローカルに保持",
+    "byoaPoint3": "明示的な cwd と読み取り専用スコープ",
+    "selfHostTitle": "セルフホスト",
+    "selfHostLead": "bubai.app ですぐに始めることも、Docker Compose で自社インフラにセルフホストすることもできます。",
+    "selfHostFoot": "単一コンテナ + PostgreSQL · Better Auth 組織分離",
+    "selfHostDocs": "セルフホストガイド →",
+    "operational": "正常稼働中",
+    "degraded": "確認中…",
+    "runtimePreset": "カスタムプリセット"
   }
 } as const;
 

@@ -8,6 +8,8 @@ function createHarness() {
   const broadcasts: Array<{ event: any; channel: any }> = [];
   const deletedPermissions: string[] = [];
   const settledReactions: any[] = [];
+  const createdMessages: any[] = [];
+  const scheduleSettlementCalls: any[] = [];
   const runningPlaceholders = new Map<string, MessageRow>();
 
   const prisma = {
@@ -19,18 +21,22 @@ function createHarness() {
         },
         message: {
           createManyAndReturn: async ({ data }: any) =>
-            data.map((row: any) => ({
-              id: row.id ?? 'msg-created',
-              channelId: row.channelId,
-              threadId: row.threadId ?? null,
-              senderAgentId: row.senderAgentId,
-              content: row.content,
-              card: row.card,
-              adapterMeta: row.adapterMeta,
-              createdAt: new Date(),
-              updatedAt: new Date(),
-              deletedAt: null,
-            })),
+            data.map((row: any) => {
+              const created = {
+                id: row.id ?? 'msg-created',
+                channelId: row.channelId,
+                threadId: row.threadId ?? null,
+                senderAgentId: row.senderAgentId,
+                content: row.content,
+                card: row.card,
+                adapterMeta: row.adapterMeta,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+                deletedAt: null,
+              };
+              createdMessages.push(created);
+              return created;
+            }),
           updateManyAndReturn: async ({ where, data }: any) => {
             const row = runningPlaceholders.get(where.id);
             if (!row || row.deletedAt || row.card?.status !== 'running') return [];
@@ -104,10 +110,24 @@ function createHarness() {
     turnState as any,
     { mergeAgentMentionHop: (a: any, b: any) => a ?? b } as any,
     { removeTurnPermissions: async (id: string) => deletedPermissions.push(id) } as any,
-    { settleRunInTransaction: async () => null, emitUpdated: async () => {} } as any,
+    {
+      settleRunInTransaction: async (_tx: any, params: any) => {
+        scheduleSettlementCalls.push(params);
+        return null;
+      },
+      emitUpdated: async () => {},
+    } as any,
   );
 
-  return { service, activeTurns, runningPlaceholders, broadcasts, deletedPermissions };
+  return {
+    service,
+    activeTurns,
+    runningPlaceholders,
+    broadcasts,
+    deletedPermissions,
+    createdMessages,
+    scheduleSettlementCalls,
+  };
 }
 
 function makePlaceholder(overrides: Partial<MessageRow> & { id: string; createdAt: Date }): MessageRow {
@@ -211,5 +231,101 @@ describe('TurnSettlementService concurrent turn isolation', () => {
       .filter((b) => b.event.type === 'agent.idle')
       .map((b) => b.event.payload.turnId);
     expect(idleIds).toEqual(['async-serial-newer']);
+  });
+});
+
+describe('TurnSettlementService silent schedule settlement', () => {
+  test('completeActiveWorkingTurn silently settles non-empty plain text when turn.silent is true', async () => {
+    const { service, activeTurns, broadcasts, createdMessages, scheduleSettlementCalls } = createHarness();
+    const silentTurn: ActiveWorkingTurnRecord = {
+      turnId: 'async-silent-1',
+      channelId: 'ch-1',
+      threadId: null,
+      triggerMessageId: 'trig-silent-1',
+      agentRequestId: null,
+      botId: 'bot-1',
+      botName: 'Bot',
+      startedAt: 1000,
+      phase: 'working',
+      initialAdapterMeta: { scheduleId: 'sched-1', silent: true },
+      nextHop: 0,
+      silent: true,
+    };
+    activeTurns.set(silentTurn.turnId, silentTurn);
+
+    const outcome = await service.completeActiveWorkingTurn(silentTurn, {
+      content: 'All systems nominal; routine silent check completed.',
+      status: 'completed',
+    });
+
+    expect(outcome).toEqual({ settled: true, message: null });
+    expect(activeTurns.has(silentTurn.turnId)).toBe(false);
+    expect(createdMessages).toHaveLength(0);
+    expect(broadcasts).toHaveLength(0);
+    expect(scheduleSettlementCalls).toHaveLength(1);
+    expect(scheduleSettlementCalls[0]).toMatchObject({
+      turnId: silentTurn.turnId,
+      status: 'completed',
+      messageId: null,
+    });
+  });
+
+  test('completeActiveWorkingTurn also honors initialAdapterMeta.silent even when top-level silent is absent', async () => {
+    const { service, activeTurns, broadcasts, createdMessages, scheduleSettlementCalls } = createHarness();
+    const silentMetaTurn: ActiveWorkingTurnRecord = {
+      turnId: 'async-silent-meta-1',
+      channelId: 'ch-1',
+      threadId: null,
+      triggerMessageId: 'trig-silent-meta-1',
+      agentRequestId: null,
+      botId: 'bot-1',
+      botName: 'Bot',
+      startedAt: 1000,
+      phase: 'working',
+      initialAdapterMeta: { scheduleId: 'sched-2', silent: true },
+      nextHop: 0,
+    };
+    activeTurns.set(silentMetaTurn.turnId, silentMetaTurn);
+
+    const outcome = await service.completeActiveWorkingTurn(silentMetaTurn, {
+      content: 'Completed with summary text',
+      status: 'completed',
+    });
+
+    expect(outcome).toEqual({ settled: true, message: null });
+    expect(createdMessages).toHaveLength(0);
+    expect(broadcasts).toHaveLength(0);
+    expect(scheduleSettlementCalls[0]).toMatchObject({
+      turnId: silentMetaTurn.turnId,
+      status: 'completed',
+      messageId: null,
+    });
+  });
+
+  test('settleBotTurn silently soft-deletes placeholder and suppresses broadcasts for non-empty text when adapterMeta.silent is true', async () => {
+    const { service, runningPlaceholders, broadcasts, scheduleSettlementCalls } = createHarness();
+    const silentPlaceholder = makePlaceholder({
+      id: 'placeholder-silent-1',
+      createdAt: new Date(1000),
+      adapterMeta: { scheduleId: 'sched-3', silent: true },
+      card: { title: 'Bot', status: 'running', triggerMessageId: 'trig-ph-1' },
+    });
+    runningPlaceholders.set(silentPlaceholder.id, silentPlaceholder);
+
+    const settled = await service.settleBotTurn(silentPlaceholder, {
+      content: 'Everything looks healthy',
+      status: 'completed',
+    });
+
+    expect(settled).toBeNull();
+    expect(runningPlaceholders.get(silentPlaceholder.id)?.deletedAt).not.toBeNull();
+    expect(runningPlaceholders.get(silentPlaceholder.id)?.content).toBe('');
+    expect(broadcasts).toHaveLength(0);
+    expect(scheduleSettlementCalls).toHaveLength(1);
+    expect(scheduleSettlementCalls[0]).toMatchObject({
+      turnId: silentPlaceholder.id,
+      status: 'completed',
+      messageId: null,
+    });
   });
 });

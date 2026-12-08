@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { botCredentials, createAuth } from '@bubai/auth';
-import { openChatDatabase } from '@buzz-botmux/db';
+import { openChatDatabase } from '@bubai/db';
 import { resolveServerCommand } from '../helpers/spawn-server';
 
 const PORT = freePort();

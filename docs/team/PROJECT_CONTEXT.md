@@ -1,6 +1,6 @@
 # BubAI 项目画像（Team Context）
 
-> 供 `bubai-team-leader`、`bubai-team-dev`、`bubai-team-ui`、`bubai-team-test`、`bubai-team-运维` 共享的项目事实基准。
+> 供 `bubai-team-leader`、`bubai-team-dev`、`bubai-team-ui`、`bubai-team-i18n`、`bubai-team-test`、`bubai-team-运维` 共享的项目事实基准。
 
 ## 1. 仓库与架构速查
 - **仓库根目录**：`/Users/bytedance/Projects/github/bubai`
@@ -9,18 +9,22 @@
 
 | 目录 | 职责 |
 |---|---|
-| `apps/api` | 后端 API + WebSocket Gateway（NestJS / PostgreSQL / Drizzle） |
+| `apps/api` | 后端 API + WebSocket Gateway（NestJS / PostgreSQL / PGlite / Prisma） |
 | `apps/web` | Web 前端（React 19 + Vite + Tailwind，默认 `http://localhost:5173`） |
 | `apps/cli` | `@bubx/cli`（`bub` 命令行、本地 bridge daemon、`bub agent delegate`） |
-| `apps/desktop` | macOS Tauri v2 桌面端 |
+| `apps/desktop` | macOS Tauri v2 桌面端（WebView 复用 `apps/web/dist` + Rust 托盘/菜单/Bridge） |
 | `apps/mobile` | React Native / Expo 移动端 |
+| `apps/docs` | 文档站（Cloudflare Nimbus / Astro 7，独立部署至 `https://docs.bubai.app`，中英双语） |
 | `apps/cf-cdn-worker` | Cloudflare Edge CDN Worker |
+| `packages/i18n` | `@bubai/i18n` 全端共享多语言内核与 10 语种词典（`en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `pt-BR` / `ru`） |
 | `packages/bot-adapters` | Direct CLI / Botmux / Gateway / Webhook 运行时与适配器（含 `codex-app` Chrome 集成与 `DirectSessionPool`） |
-| `packages/chat-client` | BubAI HTTP/WS SDK |
-| `packages/db` | 数据库 Schema 与迁移 |
+| `packages/chat-client` | `@bubai/chat-client` BubAI HTTP/WS SDK |
+| `packages/db` | `@bubai/db` 数据库 Schema 与迁移 |
 
 ## 2. 常用研发与验证命令
 - **全量开发启动**：`pnpm dev`（Web `5173`，API `4000`）
+- **多语言校验门禁**：
+  - `pnpm i18n:check`（词典完整性、占位符/ICU 合法性、硬编码扫描、Docs 中英双语对称性；权威术语表见 `docs/i18n/GLOSSARY.md`）
 - **类型检查**：
   - `pnpm --filter @bubx/bot-adapters typecheck`
   - `pnpm --filter @bubx/cli typecheck`

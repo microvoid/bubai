@@ -25,6 +25,15 @@ jobs:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       BUBAI_UPDATER_PUBLIC_KEY: ${{ vars.BUBAI_UPDATER_PUBLIC_KEY }}
       BUBAI_UPDATER_ENDPOINT: ${{ vars.BUBAI_UPDATER_ENDPOINT }}
+      VITE_TELEMETRY_ENDPOINT: ${{ vars.TELEMETRY_ENDPOINT }}
+      VITE_TELEMETRY_SENTRY_KEY: ${{ vars.VITE_TELEMETRY_SENTRY_KEY_DESKTOP }}
+      VITE_TELEMETRY_POSTHOG_KEY: ${{ vars.VITE_TELEMETRY_POSTHOG_KEY }}
+      VITE_TELEMETRY_RELEASE: bubai-desktop@${{ inputs.tag || github.ref_name }}
+      VITE_TELEMETRY_ENV: production
+      BUBAI_TELEMETRY_ENDPOINT: ${{ vars.TELEMETRY_ENDPOINT }}
+      BUBAI_TELEMETRY_SENTRY_KEY: ${{ vars.VITE_TELEMETRY_SENTRY_KEY_DESKTOP }}
+      BUBAI_TELEMETRY_RELEASE: bubai-desktop@${{ inputs.tag || github.ref_name }}
+      BUBAI_TELEMETRY_ENV: production
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -71,6 +80,7 @@ jobs:
         run: |
           npm install --global "$(node -p 'require("./package.json").packageManager')"
           pnpm install --frozen-lockfile
+          pnpm --filter '@bubai/web^...' --filter '@bubx/cli^...' build
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.3.14'
@@ -109,6 +119,16 @@ jobs:
       - name: Verify signatures, notarization, packaged sidecar and updater assets
         run: |
           node apps/desktop/scripts/smoke.mjs --universal --release --bundle-dir apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
+      - name: Upload hidden Desktop WebView SourceMaps to Telemetry Gateway (private R2)
+        env:
+          TELEMETRY_URL: ${{ vars.TELEMETRY_ENDPOINT }}
+          TELEMETRY_CI_TOKEN: ${{ secrets.TELEMETRY_CI_TOKEN }}
+        run: |
+          if [ -n "${TELEMETRY_URL:-}" ] && [ -n "${TELEMETRY_CI_TOKEN:-}" ] && [ -d apps/web/dist ] && find apps/web/dist -name '*.map' -print -quit | grep -q .; then
+            node scripts/upload-sourcemaps.mjs --dir apps/web/dist --release "bubai-desktop@${RELEASE_TAG}" --delete-after-upload
+          else
+            echo "Skipping Desktop WebView SourceMap upload (telemetry env not configured or no *.map files found)."
+          fi
       - name: Upload macOS release assets
         uses: actions/upload-artifact@v4
         with:
@@ -127,6 +147,15 @@ jobs:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       BUBAI_UPDATER_PUBLIC_KEY: ${{ vars.BUBAI_UPDATER_PUBLIC_KEY }}
       BUBAI_UPDATER_ENDPOINT: ${{ vars.BUBAI_UPDATER_ENDPOINT }}
+      VITE_TELEMETRY_ENDPOINT: ${{ vars.TELEMETRY_ENDPOINT }}
+      VITE_TELEMETRY_SENTRY_KEY: ${{ vars.VITE_TELEMETRY_SENTRY_KEY_DESKTOP }}
+      VITE_TELEMETRY_POSTHOG_KEY: ${{ vars.VITE_TELEMETRY_POSTHOG_KEY }}
+      VITE_TELEMETRY_RELEASE: bubai-desktop@${{ inputs.tag || github.ref_name }}
+      VITE_TELEMETRY_ENV: production
+      BUBAI_TELEMETRY_ENDPOINT: ${{ vars.TELEMETRY_ENDPOINT }}
+      BUBAI_TELEMETRY_SENTRY_KEY: ${{ vars.VITE_TELEMETRY_SENTRY_KEY_DESKTOP }}
+      BUBAI_TELEMETRY_RELEASE: bubai-desktop@${{ inputs.tag || github.ref_name }}
+      BUBAI_TELEMETRY_ENV: production
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -153,6 +182,7 @@ jobs:
         run: |
           npm install --global "$(node -p 'require("./package.json").packageManager')"
           pnpm install --frozen-lockfile
+          pnpm --filter '@bubai/web^...' --filter '@bubx/cli^...' build
       - uses: oven-sh/setup-bun@v2
         id: windows_bun
         with:
@@ -198,6 +228,15 @@ jobs:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       BUBAI_UPDATER_PUBLIC_KEY: ${{ vars.BUBAI_UPDATER_PUBLIC_KEY }}
       BUBAI_UPDATER_ENDPOINT: ${{ vars.BUBAI_UPDATER_ENDPOINT }}
+      VITE_TELEMETRY_ENDPOINT: ${{ vars.TELEMETRY_ENDPOINT }}
+      VITE_TELEMETRY_SENTRY_KEY: ${{ vars.VITE_TELEMETRY_SENTRY_KEY_DESKTOP }}
+      VITE_TELEMETRY_POSTHOG_KEY: ${{ vars.VITE_TELEMETRY_POSTHOG_KEY }}
+      VITE_TELEMETRY_RELEASE: bubai-desktop@${{ inputs.tag || github.ref_name }}
+      VITE_TELEMETRY_ENV: production
+      BUBAI_TELEMETRY_ENDPOINT: ${{ vars.TELEMETRY_ENDPOINT }}
+      BUBAI_TELEMETRY_SENTRY_KEY: ${{ vars.VITE_TELEMETRY_SENTRY_KEY_DESKTOP }}
+      BUBAI_TELEMETRY_RELEASE: bubai-desktop@${{ inputs.tag || github.ref_name }}
+      BUBAI_TELEMETRY_ENV: production
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -233,6 +272,7 @@ jobs:
         run: |
           npm install --global "$(node -p 'require("./package.json").packageManager')"
           pnpm install --frozen-lockfile
+          pnpm --filter '@bubai/web^...' --filter '@bubx/cli^...' build
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.3.14'

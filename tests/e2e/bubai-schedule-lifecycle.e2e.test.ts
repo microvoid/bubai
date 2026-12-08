@@ -86,6 +86,10 @@ test('schedule runs settle with their real turns, claim once, and retry offline 
     const requests: BotTurnRequestedEvent[] = [];
     const placeholderRequests: BotTurnRequestedEvent[] = [];
     const updates: AgentSchedule[] = [];
+    const workingEvents: Array<{ turnId: string; channelId: string }> = [];
+    const idleEvents: Array<{ turnId: string; channelId: string }> = [];
+    const createdMessageIds: string[] = [];
+    const updatedMessageIds: string[] = [];
 
     async function connectAsyncBot() {
       let registered = false;
@@ -110,8 +114,28 @@ test('schedule runs settle with their real turns, claim once, and retry offline 
       onStateChange: (state) => { chatOpen = state === 'open'; },
       onEvent: (event) => {
         // The wire payload carries the complete schedule under `schedule`.
-        const update = event as unknown as { type: string; payload?: { schedule?: AgentSchedule } };
+        const update = event as unknown as {
+          type: string;
+          payload?: {
+            schedule?: AgentSchedule;
+            turnId?: string;
+            channelId?: string;
+            id?: string;
+          };
+        };
         if (update.type === 'schedule.updated' && update.payload?.schedule) updates.push(update.payload.schedule);
+        if (update.type === 'agent.working' && update.payload?.turnId && update.payload?.channelId) {
+          workingEvents.push({ turnId: update.payload.turnId, channelId: update.payload.channelId });
+        }
+        if (update.type === 'agent.idle' && update.payload?.turnId && update.payload?.channelId) {
+          idleEvents.push({ turnId: update.payload.turnId, channelId: update.payload.channelId });
+        }
+        if (update.type === 'message.created' && update.payload?.id) {
+          createdMessageIds.push(update.payload.id);
+        }
+        if (update.type === 'message.updated' && update.payload?.id) {
+          updatedMessageIds.push(update.payload.id);
+        }
       },
     });
     await until(() => chatOpen || undefined, 'chat websocket');
@@ -139,6 +163,10 @@ test('schedule runs settle with their real turns, claim once, and retry offline 
     expect(dispatched.status).toBe('dispatched');
     const pendingTurn = await requested(dispatched.turnId);
     expect(pendingTurn.outboundApi.asyncPush).toBe(true);
+    await until(
+      () => workingEvents.find((item) => item.turnId === pendingTurn.turnId),
+      'non-silent agent.working broadcast',
+    );
     const pendingRuns = (await owner.listScheduleRuns(pending.id)).runs;
     expect(pendingRuns).toHaveLength(1);
     expect(pendingRuns[0]).toMatchObject({ status: 'running', finishedAt: null, turnId: pendingTurn.turnId });
@@ -207,13 +235,46 @@ test('schedule runs settle with their real turns, claim once, and retry offline 
     expect(failedRuns).toHaveLength(3);
     expect(failedRuns.every((run) => run.status === 'failed' && run.finishedAt !== null)).toBe(true);
 
-    // Silent success still settles its run but must not link to an absent message.
+    // Silent success still settles its run but must not link to an absent message,
+    // and non-empty plain text replies must also stay unpersisted without agent.working broadcasts.
     const silent = await createInterval('Silent completion', asyncAgent.agent.id, true);
     const silentDispatch = await owner.runScheduleNow(silent.id);
     const silentTurn = await requested(silentDispatch.turnId);
     await bot.completeBotTurn(silentTurn.replyTarget.messageId, { content: '', status: 'completed' });
+    await until(
+      () => updates.find((item) => item.id === silent.id && item.lastTurnId === silentTurn.turnId && item.lastRunStatus === 'completed'),
+      'silent empty completion schedule broadcast',
+    );
     expect((await owner.listScheduleRuns(silent.id)).runs[0]).toMatchObject({ status: 'completed', messageId: null });
     expect((await owner.getChannelMessages(channel.id)).messages.some((message) => message.id === silentTurn.turnId)).toBe(false);
+    expect(workingEvents.some((item) => item.turnId === silentTurn.turnId)).toBe(false);
+
+    const silentTextDispatch = await owner.runScheduleNow(silent.id);
+    const silentTextTurn = await requested(silentTextDispatch.turnId);
+    await bot.sendBotProgress(silentTextTurn.replyTarget.messageId, {
+      activeLabel: 'Running silent check',
+      toolCount: 1,
+      steps: [{ id: 'silent-step-1', kind: 'tool', label: 'Check status', status: 'running' }],
+    });
+    const silentTextCompletion = await bot.completeBotTurn(silentTextTurn.replyTarget.messageId, {
+      content: 'Silent check finished with non-empty plain text',
+      status: 'completed',
+    });
+    expect(silentTextCompletion).toMatchObject({ ok: true, settled: true, message: null });
+    await until(
+      () => updates.find((item) => item.id === silent.id && item.lastTurnId === silentTextTurn.turnId && item.lastRunStatus === 'completed'),
+      'silent non-empty completion schedule broadcast',
+    );
+    expect((await owner.listScheduleRuns(silent.id)).runs[0]).toMatchObject({ status: 'completed', messageId: null });
+    const messagesAfterSilentText = (await owner.getChannelMessages(channel.id)).messages;
+    expect(messagesAfterSilentText.some((message) => message.id === silentTextTurn.turnId)).toBe(false);
+    expect(
+      messagesAfterSilentText.some((message) => message.content.includes('Silent check finished with non-empty plain text')),
+    ).toBe(false);
+    expect(workingEvents.some((item) => item.turnId === silentTextTurn.turnId)).toBe(false);
+    expect(idleEvents.some((item) => item.turnId === silentTextTurn.turnId)).toBe(false);
+    expect(createdMessageIds).not.toContain(silentTextTurn.turnId);
+    expect(updatedMessageIds).not.toContain(silentTextTurn.turnId);
 
     // The placeholder adapter also settles only on completion, not on dispatch.
     const placeholder = await createInterval('Placeholder completion', placeholderAgent.agent.id);

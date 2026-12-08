@@ -48,6 +48,7 @@ jobs:
       - name: Install pnpm
         run: npm install --global "$(node -p 'require("./package.json").packageManager')"
       - run: pnpm --filter '@bubx/cli...' install --frozen-lockfile
+      - run: pnpm --filter '@bubx/cli^...' build
       - run: pnpm --filter @bubx/cli typecheck
       - name: Pack and check the CLI
         working-directory: apps/cli

@@ -117,6 +117,20 @@ jobs:
             echo "Web CDN secrets not configured; falling back to container-served web assets."
           fi
 
+      - name: Determine Telemetry SourceMap upload configuration
+        id: telemetry
+        env:
+          TELEMETRY_ENDPOINT: ${{ vars.TELEMETRY_ENDPOINT }}
+          TELEMETRY_CI_TOKEN: ${{ secrets.TELEMETRY_CI_TOKEN }}
+        run: |
+          if [ -n "${TELEMETRY_ENDPOINT:-}" ] && [ -n "${TELEMETRY_CI_TOKEN:-}" ]; then
+            echo "upload_sourcemaps=true" >> "$GITHUB_OUTPUT"
+            echo "Telemetry SourceMap upload enabled: ${TELEMETRY_ENDPOINT}"
+          else
+            echo "upload_sourcemaps=false" >> "$GITHUB_OUTPUT"
+            echo "Telemetry SourceMap upload disabled (TELEMETRY_ENDPOINT or TELEMETRY_CI_TOKEN not configured)."
+          fi
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -138,6 +152,11 @@ jobs:
           tags: ${{ steps.vars.outputs.tags }}
           build-args: |
             VITE_CDN_BASE=${{ steps.cdn.outputs.vite_cdn_base }}
+            VITE_TELEMETRY_ENDPOINT=${{ vars.TELEMETRY_ENDPOINT }}
+            VITE_TELEMETRY_SENTRY_KEY=${{ vars.VITE_TELEMETRY_SENTRY_KEY_WEB }}
+            VITE_TELEMETRY_POSTHOG_KEY=${{ vars.VITE_TELEMETRY_POSTHOG_KEY }}
+            VITE_TELEMETRY_RELEASE=bubai-web@${{ steps.vars.outputs.release_tag || steps.vars.outputs.image_tag }}
+            VITE_TELEMETRY_ENV=production
           labels: |
             org.opencontainers.image.source=https://github.com/microvoid/bubai
             org.opencontainers.image.revision=${{ github.sha }}
@@ -145,7 +164,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Export exact Web dist from Docker builder
-        if: steps.cdn.outputs.enabled == 'true'
+        if: steps.cdn.outputs.enabled == 'true' || steps.telemetry.outputs.upload_sourcemaps == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -156,10 +175,15 @@ jobs:
           outputs: type=local,dest=apps/web/dist
           build-args: |
             VITE_CDN_BASE=${{ steps.cdn.outputs.vite_cdn_base }}
+            VITE_TELEMETRY_ENDPOINT=${{ vars.TELEMETRY_ENDPOINT }}
+            VITE_TELEMETRY_SENTRY_KEY=${{ vars.VITE_TELEMETRY_SENTRY_KEY_WEB }}
+            VITE_TELEMETRY_POSTHOG_KEY=${{ vars.VITE_TELEMETRY_POSTHOG_KEY }}
+            VITE_TELEMETRY_RELEASE=bubai-web@${{ steps.vars.outputs.release_tag || steps.vars.outputs.image_tag }}
+            VITE_TELEMETRY_ENV=production
           cache-from: type=gha
 
       - name: Setup Node.js for Web CDN asset upload
-        if: steps.cdn.outputs.enabled == 'true'
+        if: steps.cdn.outputs.enabled == 'true' || steps.telemetry.outputs.upload_sourcemaps == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -206,6 +230,20 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Upload hidden Web SourceMaps to Telemetry Gateway (private R2)
+        if: steps.telemetry.outputs.upload_sourcemaps == 'true'
+        env:
+          TELEMETRY_URL: ${{ vars.TELEMETRY_ENDPOINT }}
+          TELEMETRY_CI_TOKEN: ${{ secrets.TELEMETRY_CI_TOKEN }}
+          RELEASE_TAG: ${{ steps.vars.outputs.release_tag }}
+          SHORT_SHA: ${{ steps.vars.outputs.short_sha }}
+        run: |
+          if [ -n "${TELEMETRY_URL:-}" ] && [ -n "${TELEMETRY_CI_TOKEN:-}" ] && find apps/web/dist -name '*.map' -print -quit | grep -q .; then
+            node scripts/upload-sourcemaps.mjs --dir apps/web/dist --release "bubai-web@${RELEASE_TAG:-sha-${SHORT_SHA}}"
+          else
+            echo "Skipping Web SourceMap upload (no *.map files found under apps/web/dist)."
+          fi
 
   deploy:
     needs: build

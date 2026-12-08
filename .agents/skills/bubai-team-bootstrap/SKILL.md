@@ -1,6 +1,6 @@
 ---
 name: bubai-team-bootstrap
-description: 学习目标项目（如 bubai、dreamina 等），落盘项目画像与 5 角色团队手册（leader / dev / ui / test / 运维），并在本地 BubAI 中创建和装载对应的 5 个协作 Bot，使其通过 `bub agent delegate` 形成「复现 → 修复/UI打磨（强制 impeccable + 会话热复用）→ 运维 Preview → E2E 截图验收 → 门禁确认后运维 Release」闭环。
+description: 学习目标项目（如 bubai、dreamina 等），落盘项目画像与 6 角色团队手册（leader / dev / ui / i18n / test / 运维），并在本地 BubAI 中创建和装载对应的 6 个协作 Bot，使其通过 `bub agent delegate` 形成「复现 → 修复/UI打磨（强制 impeccable + 会话热复用）→ 多语言审查补齐（i18n）→ 运维 Preview → E2E 截图验收 → 门禁确认后运维 Release」闭环。
 ---
 
 # BubAI Project Team Bootstrap Skill
@@ -39,12 +39,13 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
         - 逻辑 / 接口 / CLI 类任务：`bub agent delegate --agent "<prefix>-team-dev" --prompt "<契约/复现上下文 + 修复要求 + 必跑单测>"`；
         - 界面 / 交互 / 视觉 / 引导类任务（**必须绑定项目固定 `--session "<prefix>-ui-impeccable"` 缓存 `impeccable` 上下文**，冷启动传 `--timeout-ms 360000`）：
           `bub agent delegate --agent "<prefix>-team-ui" --session "<prefix>-ui-impeccable" --timeout-ms 360000 --prompt "<契约/复现上下文 + UI目标，要求调用 impeccable skill（已加载核心规范时直接会话热复用 + edit_file 增量修改）>"`；
-     4. **运维 Stage A — Preview 预览环境部署（验收前）**：`bub agent delegate --agent "<prefix>-team-运维" --prompt "STAGE: PREVIEW — <拉起/更新本地或预发预览服务并校验 /healthz，返回 Preview URL，严禁推生产>"`；
-     5. **E2E 截图验收**：`bub agent delegate --agent "<prefix>-team-test" --session "<issue-key>" --timeout-ms 360000 --prompt "<基于 Preview URL 的验收步骤 + 截图写入 $BUBAI_OUTPUT_DIR + 返回 VERDICT: PASS/FAIL>"` → 若 `FAIL` 则打回 `dev`/`ui` 修复并更新 Preview 后再验，直至 `VERDICT: PASS`；
-     6. **发布确认门禁 + 运维 Stage B — Release 生产上线（验收 PASS 后）**：仅当 `test` 返回 `VERDICT: PASS` **且**经过人类/Leader 明确发布门禁确认后，才执行 `bub agent delegate --agent "<prefix>-team-运维" --prompt "STAGE: RELEASE — <生产发布范围 + 线上健康检查 + Workflow Run ID + 回滚点>"`；
-     7. **发布后自动跟踪与线上闭环复核（强制默认行为，严禁反问人类）**：若 `STAGE: RELEASE` 触发的 CI/CD 部署流水线仍处于 `pending`/`queued`/`in_progress`，Leader 必须立即用 `bub schedule add --every 3m --silent --max-runs 10` 挂起静默轮询，直至 Workflow 完成（`completed`）后自动移除该定时任务：成功则复核线上 `/healthz` 与必要线上冒烟并通过 `bub chat post` 主动回报最终生效结果，失败则抓日志第一时间告警并附回滚方案；
-     8. **面向人类汇报**：简洁清晰总结「原因/需求 → 核心改动 → Preview E2E 验收结论（Thread 内含完整进度卡与截图证据链）→ Release 状态与自动跟踪/线上复核闭环结论」。
-   - 效率技巧：简单页面查询可给 `test` 传 `--reasoning-effort low` 提速；跨次复用 Chrome 标签页传相同 `--session "<issue-key>"`；跨次复用 `impeccable` 设计上下文给 `ui` 传固定 `--session "<prefix>-ui-impeccable"`。
+     4. **【强制卡点】多语言审查与词条同步（`dev`/`ui` 完成后串行必跑）**：`bub agent delegate --agent "<prefix>-team-i18n" --session "<prefix>-i18n-glossary" --timeout-ms 360000 --prompt "<审校本次 diff 消除硬编码与写死 locale、补齐多语言词典与双语文档、跑通 pnpm i18n:check，返回 I18N_VERDICT: PASS/FAIL>"`（仅纯基础设施且无任何面向用户文案时可显式豁免）；
+     5. **运维 Stage A — Preview 预览环境部署（验收前）**：`bub agent delegate --agent "<prefix>-team-运维" --prompt "STAGE: PREVIEW — <拉起/更新本地或预发预览服务并校验 /healthz，返回 Preview URL，严禁推生产>"`；
+     6. **E2E 截图验收**：`bub agent delegate --agent "<prefix>-team-test" --session "<issue-key>" --timeout-ms 360000 --prompt "<基于 Preview URL 的验收步骤（含多语种切换抽查） + 截图写入 $BUBAI_OUTPUT_DIR + 返回 VERDICT: PASS/FAIL>"` → 若 `FAIL` 则打回 `dev`/`ui`/`i18n` 修复并更新 Preview 后再验，直至 `VERDICT: PASS`；
+     7. **发布确认门禁 + 运维 Stage B — Release 生产上线（验收 PASS 后）**：仅当 `test` 返回 `VERDICT: PASS` **且**经过人类/Leader 明确发布门禁确认后，才执行 `bub agent delegate --agent "<prefix>-team-运维" --prompt "STAGE: RELEASE — <生产发布范围 + 线上健康检查 + Workflow Run ID + 回滚点>"`；
+     8. **发布后自动跟踪与线上闭环复核（强制默认行为，严禁反问人类）**：若 `STAGE: RELEASE` 触发的 CI/CD 部署流水线仍处于 `pending`/`queued`/`in_progress`，Leader 必须立即用 `bub schedule add --every 3m --silent --max-runs 10` 挂起静默轮询，直至 Workflow 完成（`completed`）后自动移除该定时任务：成功则复核线上 `/healthz` 与必要线上冒烟并通过 `bub chat post` 主动回报最终生效结果，失败则抓日志第一时间告警并附回滚方案；
+     9. **面向人类汇报**：简洁清晰总结「原因/需求 → 核心改动 → 多语言审查结论 → Preview E2E 验收结论（Thread 内含完整进度卡与截图证据链）→ Release 状态与自动跟踪/线上复核闭环结论」。
+   - 效率技巧：简单页面查询可给 `test` 传 `--reasoning-effort low` 提速；跨次复用 Chrome 标签页传相同 `--session "<issue-key>"`；跨次复用 `impeccable` 设计上下文给 `ui` 传固定 `--session "<prefix>-ui-impeccable"`；跨次复用术语表给 `i18n` 传固定 `--session "<prefix>-i18n-glossary"`。
 
 2. **`<repo>/docs/team/dev.md`**（`<prefix>-team-dev`）
    - 职责：根据 Leader 给出的契约或复现上下文定位根因、最小化精准修改代码、补充/运行类型检查与单元测试。
@@ -54,7 +55,10 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
    - 职责：所有前端 UI/UX 设计、界面重构、新用户引导、视觉层级/排版/动效打磨与组件样式修复。
    - **硬性约束（必须调用 `impeccable` Skill + 支持会话热复用）**：会话首次冷启动必读 `impeccable/SKILL.md`、`.impeccable.md`、运行 `impeccable context`、读取 `reference/craft-floor.md` 及匹配的单份 playbook；同一 `--session` 后续增量任务直接复用已驻留上下文并用 `edit_file` 精准局部迭代，返回时附上 `Impeccable 执行记录`（冷启动/热复用、所用 playbook 与 Surface Mode）。
 
-4. **`<repo>/docs/team/test.md`**（`<prefix>-team-test`）
+4. **`<repo>/docs/team/i18n.md`**（`<prefix>-team-i18n`）
+   - 职责：每次需求开发与 Bugfix 的多语言守门人，审查 diff 消除硬编码与写死地区格式、遵循 `docs/i18n/GLOSSARY.md` 同步补齐全语种词典与双语文档、跑通 `pnpm i18n:check` 并返回 `I18N_VERDICT: PASS/FAIL`（固定 `--session "<prefix>-i18n-glossary"` 热复用术语表）。
+
+5. **`<repo>/docs/team/test.md`**（`<prefix>-team-test`）
    - 职责：使用 Chrome 浏览器自动化（`mcp__node_repl__js` + Codex Chrome 插件）和项目 E2E 套件进行 BUG 复现与 Preview 环境截图验收。
    - 约束：把复现/验收截图直接写入 `$BUBAI_OUTPUT_DIR`（`delegate` 会自动挂载到子 Bot 的 Thread 卡片；若手动调 `bub chat post --file` 也会通过父 Turn 凭证安全代传），并明确返回 `VERDICT: PASS` 或 `VERDICT: FAIL`。
 
@@ -72,6 +76,7 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
 | `<prefix>-team-leader` | `antigravity` | `full-access` | 默认 | 强沟通与契约编排，通过 `bub agent delegate` 调度下游 |
 | `<prefix>-team-dev` | `antigravity` | `full-access` | 默认 | 强代码理解、重构与单测 |
 | `<prefix>-team-ui` | `antigravity` | `full-access` | 默认 | **强制调用 `impeccable` Skill**，固定 `--session` 热复用上下文 |
+| `<prefix>-team-i18n` | `antigravity` | `full-access` | 默认 | **每次需求/Bugfix 必过**，固定 `--session` 热复用术语表，输出 `I18N_VERDICT` |
 | `<prefix>-team-test` | `codex-app` | `full-access` | `gpt-6-astra` / `ultra` | 原生 Chrome 浏览器控制 + Computer Use + 截图验收 |
 | `<prefix>-team-运维` | `antigravity` | `full-access` | 默认 | `STAGE: PREVIEW` 预览环境与 `STAGE: RELEASE` 生产发布双阶段运维 |
 

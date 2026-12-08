@@ -9,7 +9,7 @@ import type {
   AgentRuntimePatch,
   AgentRuntimeSchema,
   RuntimeFieldOption,
-} from '@buzz-botmux/chat-client';
+} from '@bubai/chat-client';
 import { cliExecutable, resolveCliId } from './adapters/registry.js';
 import {
   directRuntimeValues,

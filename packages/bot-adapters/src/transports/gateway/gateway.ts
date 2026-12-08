@@ -7,7 +7,7 @@ import {
   type BotGatewayAgentDescriptor,
   type BotGatewayHandle,
   type BotTurnRequestedEvent,
-} from '@buzz-botmux/chat-client';
+} from '@bubai/chat-client';
 import {
   normalizeProgressSnapshot,
   progressSnapshotEquals,

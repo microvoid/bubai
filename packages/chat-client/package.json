@@ -1,5 +1,5 @@
 {
-  "name": "@buzz-botmux/chat-client",
+  "name": "@bubai/chat-client",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,6 +12,9 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit",
     "test": "bun test"
+  },
+  "dependencies": {
+    "@bubai/i18n": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "^1.2.15",

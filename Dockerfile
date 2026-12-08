@@ -14,10 +14,12 @@ COPY packages/bub-agent/package.json ./packages/bub-agent/
 COPY packages/bot-adapters/package.json ./packages/bot-adapters/
 COPY packages/chat-client/package.json ./packages/chat-client/
 COPY packages/design-tokens/package.json ./packages/design-tokens/
+COPY packages/i18n/package.json ./packages/i18n/
+COPY packages/telemetry/package.json ./packages/telemetry/
 COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 
-RUN pnpm install --filter @bubai/api... --filter @buzz-botmux/web... --frozen-lockfile
+RUN pnpm install --filter @bubai/api... --filter @bubai/web... --frozen-lockfile
 
 # Copy source code
 COPY packages ./packages
@@ -30,8 +32,18 @@ RUN pnpm --filter @bubai/api... run build
 # Build web frontend (defaults to window.location.origin and local '/' assets)
 ARG VITE_SERVER_URL=""
 ARG VITE_CDN_BASE=""
+ARG VITE_TELEMETRY_ENDPOINT=""
+ARG VITE_TELEMETRY_SENTRY_KEY=""
+ARG VITE_TELEMETRY_POSTHOG_KEY=""
+ARG VITE_TELEMETRY_RELEASE=""
+ARG VITE_TELEMETRY_ENV=""
 ENV VITE_SERVER_URL=${VITE_SERVER_URL}
 ENV VITE_CDN_BASE=${VITE_CDN_BASE}
+ENV VITE_TELEMETRY_ENDPOINT=${VITE_TELEMETRY_ENDPOINT}
+ENV VITE_TELEMETRY_SENTRY_KEY=${VITE_TELEMETRY_SENTRY_KEY}
+ENV VITE_TELEMETRY_POSTHOG_KEY=${VITE_TELEMETRY_POSTHOG_KEY}
+ENV VITE_TELEMETRY_RELEASE=${VITE_TELEMETRY_RELEASE}
+ENV VITE_TELEMETRY_ENV=${VITE_TELEMETRY_ENV}
 RUN cd apps/web && ./node_modules/.bin/vite build
 
 # Export stage for CI so the exact dist/ baked into the image is uploaded to R2 CDN
@@ -53,6 +65,7 @@ COPY --from=builder /app/apps/api/package.json ./apps/api/package.json
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
 COPY --from=builder /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=builder /app/apps/web/dist ./apps/web/dist
+RUN find /app/apps/web/dist -name '*.map' -delete
 COPY --from=builder /app/scripts ./scripts
 
 EXPOSE 4000

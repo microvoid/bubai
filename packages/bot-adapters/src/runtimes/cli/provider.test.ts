@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { TurnLimiter } from '../../core/process/index.js';
-import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
+import type { BotTurnRequestedEvent } from '@bubai/chat-client';
 import { buildDirectTurnPrompt, directInstructions, directTurnBindingKey } from './provider.js';
 import { isBusyCliSession } from './execute.js';
 import { openSessions } from './sessions.js';

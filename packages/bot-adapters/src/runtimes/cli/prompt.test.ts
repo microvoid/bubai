@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
+import type { BotTurnRequestedEvent } from '@bubai/chat-client';
 import { buildDirectTurnPrompt, directInstructions } from './provider.js';
 import { buildHydrationPrompt } from './hydration.js';
 

@@ -72,6 +72,10 @@ export interface ProfileStatus {
   expiresAt: number;
 }
 
+export interface ProfilePreferences {
+  locale: string | null;
+}
+
 export interface Participant {
   customStatus?: ProfileStatus;
   id: string;
@@ -277,7 +281,13 @@ export interface ActiveWorkingTurn {
 
 export interface BootstrapPayload {
   sidebarGroups?: { id: string; name: string }[];
-  auth?: { required: boolean; authenticated: boolean; userId: string; organizationId?: string | null };
+  auth?: {
+    required: boolean;
+    authenticated: boolean;
+    userId: string;
+    organizationId?: string | null;
+    locale?: string | null;
+  };
   channels: Channel[];
   participants: Participant[];
   sessions: BotmuxSession[];

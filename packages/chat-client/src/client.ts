@@ -24,6 +24,7 @@ import type {
   MessageMention,
   MessageReminder,
   Participant,
+  ProfilePreferences,
   ProfileStatus,
   ServerWsEvent,
   StartupPayload,
@@ -56,6 +57,7 @@ export function toBotGatewayWebSocketUrl(baseUrl: string, token?: string): strin
 export interface BubaiClientOptions {
   baseUrl: string;
   token?: string;
+  locale?: string | null;
   fetchImpl?: typeof fetch;
 }
 
@@ -131,11 +133,13 @@ function extractWsEventDetails(evt: unknown): { code?: number; message?: string 
 export class BubaiClient {
   readonly baseUrl: string;
   private token?: string;
+  private locale?: string | null;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: BubaiClientOptions) {
     this.baseUrl = normalizeServerUrl(options.baseUrl);
     this.token = options.token;
+    this.locale = options.locale?.trim() || null;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   }
 
@@ -143,9 +147,26 @@ export class BubaiClient {
     this.token = token;
   }
 
+  setLocale(locale?: string | null): void {
+    this.locale = locale?.trim() || null;
+  }
+
+  getLocale(): string | null {
+    return this.locale ?? null;
+  }
+
+  private localeHeaders(): Record<string, string> {
+    if (!this.locale) return {};
+    return {
+      'Accept-Language': this.locale,
+      'X-Bubai-Locale': this.locale,
+    };
+  }
+
   private async requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
+      ...this.localeHeaders(),
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
       ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
       ...(init.headers as Record<string, string> | undefined),
@@ -167,17 +188,38 @@ export class BubaiClient {
     }
 
     if (!res.ok) {
+      const record = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
       const msg =
-        typeof parsed === 'object' && parsed !== null && 'error' in parsed
-          ? String((parsed as { error: unknown }).error)
+        record && 'error' in record
+          ? String(record.error)
           : `HTTP ${res.status}`;
-      throw Object.assign(new Error(msg), { status: res.status });
+      throw Object.assign(new Error(msg), {
+        status: res.status,
+        ...(record && typeof record.code === 'string' ? { code: record.code } : {}),
+        ...(record && record.params && typeof record.params === 'object'
+          ? { params: record.params as Record<string, unknown> }
+          : {}),
+      });
     }
     return parsed as T;
   }
 
-  registerPush(token: string, platform: 'ios' | 'android'): Promise<{ ok: boolean }> {
-    return this.requestJson('/api/push/register', { method: 'POST', body: JSON.stringify({ token, platform }) });
+  registerPush(token: string, platform: 'ios' | 'android', locale?: string | null): Promise<{ ok: boolean }> {
+    const resolvedLocale = locale !== undefined ? (locale?.trim() || undefined) : (this.locale ?? undefined);
+    return this.requestJson('/api/push/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        token,
+        platform,
+        ...(resolvedLocale ? { locale: resolvedLocale } : {}),
+      }),
+    });
+  }
+
+  registerPushDevice(
+    input: { token: string; platform: 'ios' | 'android'; locale?: string | null },
+  ): Promise<{ ok: boolean }> {
+    return this.registerPush(input.token, input.platform, input.locale);
   }
 
   unregisterPush(token: string): Promise<{ ok: boolean }> {
@@ -316,6 +358,17 @@ export class BubaiClient {
     return this.requestJson('/api/profile/status', status
       ? { method: 'PUT', body: JSON.stringify(status) }
       : { method: 'DELETE' });
+  }
+
+  getProfilePreferences(): Promise<ProfilePreferences> {
+    return this.requestJson('/api/profile/preferences');
+  }
+
+  updateProfilePreferences(input: { locale: string | null }): Promise<ProfilePreferences> {
+    return this.requestJson('/api/profile/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
   }
 
   addDmMembers(channelId: string, participantKeys: string[], history: 'ask' | 'include' | 'start-new' = 'ask') {
@@ -558,6 +611,7 @@ export class BubaiClient {
   async uploadFile(formData: FormData, options?: { turnId?: string; signal?: AbortSignal }): Promise<MessageAttachment> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
+      ...this.localeHeaders(),
       ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
     };
     const res = await this.fetchImpl(`${this.baseUrl}/api/uploads`, {

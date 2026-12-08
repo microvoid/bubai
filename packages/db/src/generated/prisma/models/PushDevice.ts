@@ -28,18 +28,21 @@ export type PushDeviceMinAggregateOutputType = {
   token: string | null
   userId: string | null
   platform: string | null
+  locale: string | null
 }
 
 export type PushDeviceMaxAggregateOutputType = {
   token: string | null
   userId: string | null
   platform: string | null
+  locale: string | null
 }
 
 export type PushDeviceCountAggregateOutputType = {
   token: number
   userId: number
   platform: number
+  locale: number
   _all: number
 }
 
@@ -48,18 +51,21 @@ export type PushDeviceMinAggregateInputType = {
   token?: true
   userId?: true
   platform?: true
+  locale?: true
 }
 
 export type PushDeviceMaxAggregateInputType = {
   token?: true
   userId?: true
   platform?: true
+  locale?: true
 }
 
 export type PushDeviceCountAggregateInputType = {
   token?: true
   userId?: true
   platform?: true
+  locale?: true
   _all?: true
 }
 
@@ -139,6 +145,7 @@ export type PushDeviceGroupByOutputType = {
   token: string
   userId: string
   platform: string
+  locale: string | null
   _count: PushDeviceCountAggregateOutputType | null
   _min: PushDeviceMinAggregateOutputType | null
   _max: PushDeviceMaxAggregateOutputType | null
@@ -166,12 +173,14 @@ export type PushDeviceWhereInput = {
   token?: Prisma.StringFilter<"PushDevice"> | string
   userId?: Prisma.StringFilter<"PushDevice"> | string
   platform?: Prisma.StringFilter<"PushDevice"> | string
+  locale?: Prisma.StringNullableFilter<"PushDevice"> | string | null
 }
 
 export type PushDeviceOrderByWithRelationInput = {
   token?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   platform?: Prisma.SortOrder
+  locale?: Prisma.SortOrderInput | Prisma.SortOrder
 }
 
 export type PushDeviceWhereUniqueInput = Prisma.AtLeast<{
@@ -181,12 +190,14 @@ export type PushDeviceWhereUniqueInput = Prisma.AtLeast<{
   NOT?: Prisma.PushDeviceWhereInput | Prisma.PushDeviceWhereInput[]
   userId?: Prisma.StringFilter<"PushDevice"> | string
   platform?: Prisma.StringFilter<"PushDevice"> | string
+  locale?: Prisma.StringNullableFilter<"PushDevice"> | string | null
 }, "token">
 
 export type PushDeviceOrderByWithAggregationInput = {
   token?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   platform?: Prisma.SortOrder
+  locale?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.PushDeviceCountOrderByAggregateInput
   _max?: Prisma.PushDeviceMaxOrderByAggregateInput
   _min?: Prisma.PushDeviceMinOrderByAggregateInput
@@ -199,66 +210,77 @@ export type PushDeviceScalarWhereWithAggregatesInput = {
   token?: Prisma.StringWithAggregatesFilter<"PushDevice"> | string
   userId?: Prisma.StringWithAggregatesFilter<"PushDevice"> | string
   platform?: Prisma.StringWithAggregatesFilter<"PushDevice"> | string
+  locale?: Prisma.StringNullableWithAggregatesFilter<"PushDevice"> | string | null
 }
 
 export type PushDeviceCreateInput = {
   token: string
   userId: string
   platform: string
+  locale?: string | null
 }
 
 export type PushDeviceUncheckedCreateInput = {
   token: string
   userId: string
   platform: string
+  locale?: string | null
 }
 
 export type PushDeviceUpdateInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   platform?: Prisma.StringFieldUpdateOperationsInput | string
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type PushDeviceUncheckedUpdateInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   platform?: Prisma.StringFieldUpdateOperationsInput | string
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type PushDeviceCreateManyInput = {
   token: string
   userId: string
   platform: string
+  locale?: string | null
 }
 
 export type PushDeviceUpdateManyMutationInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   platform?: Prisma.StringFieldUpdateOperationsInput | string
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type PushDeviceUncheckedUpdateManyInput = {
   token?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   platform?: Prisma.StringFieldUpdateOperationsInput | string
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type PushDeviceCountOrderByAggregateInput = {
   token?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   platform?: Prisma.SortOrder
+  locale?: Prisma.SortOrder
 }
 
 export type PushDeviceMaxOrderByAggregateInput = {
   token?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   platform?: Prisma.SortOrder
+  locale?: Prisma.SortOrder
 }
 
 export type PushDeviceMinOrderByAggregateInput = {
   token?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   platform?: Prisma.SortOrder
+  locale?: Prisma.SortOrder
 }
 
 
@@ -267,27 +289,31 @@ export type PushDeviceSelect<ExtArgs extends runtime.Types.Extensions.InternalAr
   token?: boolean
   userId?: boolean
   platform?: boolean
+  locale?: boolean
 }, ExtArgs["result"]["pushDevice"]>
 
 export type PushDeviceSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   token?: boolean
   userId?: boolean
   platform?: boolean
+  locale?: boolean
 }, ExtArgs["result"]["pushDevice"]>
 
 export type PushDeviceSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   token?: boolean
   userId?: boolean
   platform?: boolean
+  locale?: boolean
 }, ExtArgs["result"]["pushDevice"]>
 
 export type PushDeviceSelectScalar = {
   token?: boolean
   userId?: boolean
   platform?: boolean
+  locale?: boolean
 }
 
-export type PushDeviceOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"token" | "userId" | "platform", ExtArgs["result"]["pushDevice"]>
+export type PushDeviceOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"token" | "userId" | "platform" | "locale", ExtArgs["result"]["pushDevice"]>
 
 export type $PushDevicePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "PushDevice"
@@ -296,6 +322,7 @@ export type $PushDevicePayload<ExtArgs extends runtime.Types.Extensions.Internal
     token: string
     userId: string
     platform: string
+    locale: string | null
   }, ExtArgs["result"]["pushDevice"]>
   composites: {}
 }
@@ -722,6 +749,7 @@ export interface PushDeviceFieldRefs {
   readonly token: Prisma.FieldRef<"PushDevice", 'String'>
   readonly userId: Prisma.FieldRef<"PushDevice", 'String'>
   readonly platform: Prisma.FieldRef<"PushDevice", 'String'>
+  readonly locale: Prisma.FieldRef<"PushDevice", 'String'>
 }
     
 

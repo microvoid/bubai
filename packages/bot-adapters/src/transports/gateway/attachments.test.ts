@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'bun:test';
-import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
+import type { BotTurnRequestedEvent } from '@bubai/chat-client';
 import { withTurnFiles } from './attachments.js';
 import { formatErrorWithCause } from './gateway.js';
 

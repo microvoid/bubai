@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, resolveLocale, translateServer } from '@bubai/i18n';
 import type { AgentSchedule } from './types.js';
 
 export type ScheduleStatusKind = 'failing' | 'expired' | 'done' | 'paused' | 'active';
@@ -7,15 +8,31 @@ export interface ScheduleStatusInfo {
   label: string;
 }
 
-export const SCHEDULE_WEEKDAYS = [
-  { value: '1', short: '一', label: '周一' },
-  { value: '2', short: '二', label: '周二' },
-  { value: '3', short: '三', label: '周三' },
-  { value: '4', short: '四', label: '周四' },
-  { value: '5', short: '五', label: '周五' },
-  { value: '6', short: '六', label: '周六' },
-  { value: '0', short: '日', label: '周日' },
+export interface ScheduleWeekdayItem {
+  value: '1' | '2' | '3' | '4' | '5' | '6' | '0';
+  short: string;
+  label: string;
+}
+
+const WEEKDAY_DEFS = [
+  { value: '1', key: 'mon' },
+  { value: '2', key: 'tue' },
+  { value: '3', key: 'wed' },
+  { value: '4', key: 'thu' },
+  { value: '5', key: 'fri' },
+  { value: '6', key: 'sat' },
+  { value: '0', key: 'sun' },
 ] as const;
+
+export function getScheduleWeekdays(locale?: string): ScheduleWeekdayItem[] {
+  return WEEKDAY_DEFS.map(({ value, key }) => ({
+    value,
+    short: translateServer(locale, `agents:schedule.weekdays.short.${key}`),
+    label: translateServer(locale, `agents:schedule.weekdays.full.${key}`),
+  }));
+}
+
+export const SCHEDULE_WEEKDAYS: readonly ScheduleWeekdayItem[] = getScheduleWeekdays(DEFAULT_LOCALE);
 
 export function isScheduleExpired(
   schedule: Pick<AgentSchedule, 'enabled' | 'expiresAt' | 'lastRunStatus'>,
@@ -35,40 +52,52 @@ export function getScheduleStatus(
     'enabled' | 'consecutiveFailures' | 'maxRuns' | 'runCount' | 'expiresAt' | 'lastRunStatus' | 'scheduleKind'
   >,
   nowMs = Date.now(),
+  locale?: string,
 ): ScheduleStatusInfo {
+  let kind: ScheduleStatusKind = 'active';
   if (schedule.consecutiveFailures >= 3 && !schedule.enabled) {
-    return { kind: 'failing', label: '连续失败已熔断' };
-  }
-  if (isScheduleExpired(schedule, nowMs)) {
-    return { kind: 'expired', label: '已到期' };
-  }
-  if (
+    kind = 'failing';
+  } else if (isScheduleExpired(schedule, nowMs)) {
+    kind = 'expired';
+  } else if (
     !schedule.enabled &&
     ((schedule.maxRuns !== null && schedule.runCount >= schedule.maxRuns) ||
       (schedule.scheduleKind === 'once' && schedule.runCount >= 1))
   ) {
-    return { kind: 'done', label: '已完成' };
+    kind = 'done';
+  } else if (!schedule.enabled) {
+    kind = 'paused';
   }
-  if (!schedule.enabled) {
-    return { kind: 'paused', label: '已暂停' };
-  }
-  return { kind: 'active', label: '运行中' };
+  return { kind, label: translateServer(locale, `agents:schedule.status.${kind}`) };
 }
 
-export function formatIntervalLabel(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '自定义间隔';
-  if (seconds % 86400 === 0) return `每 ${seconds / 86400} 天`;
-  if (seconds % 3600 === 0) return `每 ${seconds / 3600} 小时`;
-  if (seconds % 60 === 0) return `每 ${seconds / 60} 分钟`;
-  return `每 ${seconds} 秒`;
+export function formatIntervalLabel(seconds: number, locale?: string): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return translateServer(locale, 'agents:schedule.interval.custom');
+  }
+  if (seconds % 86400 === 0) {
+    return translateServer(locale, 'agents:schedule.interval.days', { count: seconds / 86400 });
+  }
+  if (seconds % 3600 === 0) {
+    return translateServer(locale, 'agents:schedule.interval.hours', { count: seconds / 3600 });
+  }
+  if (seconds % 60 === 0) {
+    return translateServer(locale, 'agents:schedule.interval.minutes', { count: seconds / 60 });
+  }
+  return translateServer(locale, 'agents:schedule.interval.seconds', { count: seconds });
 }
 
-export function formatScheduleDateTime(iso: string | null | undefined, timezone?: string | null): string {
+export function formatScheduleDateTime(
+  iso: string | null | undefined,
+  timezone?: string | null,
+  locale?: string,
+): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
+  const resolvedLocale = resolveLocale(locale, DEFAULT_LOCALE);
   try {
-    return d.toLocaleString('zh-CN', {
+    return d.toLocaleString(resolvedLocale, {
       month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
@@ -76,7 +105,7 @@ export function formatScheduleDateTime(iso: string | null | undefined, timezone?
       ...(timezone ? { timeZone: timezone } : {}),
     });
   } catch {
-    return d.toLocaleString('zh-CN', {
+    return d.toLocaleString(resolvedLocale, {
       month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
@@ -85,10 +114,16 @@ export function formatScheduleDateTime(iso: string | null | undefined, timezone?
   }
 }
 
-export function formatNextRunLabel(iso: string | null, timezone?: string | null): string {
-  if (!iso) return '无下次执行';
-  const formatted = formatScheduleDateTime(iso, timezone);
-  return formatted ? `下次 ${formatted}` : '无下次执行';
+export function formatNextRunLabel(
+  iso: string | null,
+  timezone?: string | null,
+  locale?: string,
+): string {
+  if (!iso) return translateServer(locale, 'agents:schedule.nextRun.none');
+  const formatted = formatScheduleDateTime(iso, timezone, locale);
+  return formatted
+    ? translateServer(locale, 'agents:schedule.nextRun.at', { time: formatted })
+    : translateServer(locale, 'agents:schedule.nextRun.none');
 }
 
 export function formatRunDuration(startedAt: string, finishedAt: string | null): string | null {
@@ -105,16 +140,28 @@ export function formatRunDuration(startedAt: string, finishedAt: string | null):
   return sec > 0 ? `${min}m ${sec}s` : `${min}m`;
 }
 
+function appendTimezone(description: string, timezone: string, locale?: string): string {
+  if (!timezone) return description;
+  return translateServer(locale, 'agents:schedule.describe.withTimezone', {
+    description,
+    timezone,
+  });
+}
+
 export function describeSchedule(
   schedule: Pick<AgentSchedule, 'scheduleKind' | 'intervalSec' | 'cronExpr' | 'timezone' | 'runAt' | 'nextRunAt'>,
+  locale?: string,
 ): string {
   const tz = schedule.timezone?.trim() || '';
-  const tzSuffix = tz ? ` (${tz})` : '';
 
   if (schedule.scheduleKind === 'once') {
     const targetIso = schedule.runAt || schedule.nextRunAt;
-    const formatted = formatScheduleDateTime(targetIso, tz || undefined);
-    return formatted ? `单次 ${formatted}${tzSuffix}` : '一次性任务';
+    const formatted = formatScheduleDateTime(targetIso, tz || undefined, locale);
+    if (!formatted) {
+      return translateServer(locale, 'agents:schedule.describe.onceFallback');
+    }
+    const base = translateServer(locale, 'agents:schedule.describe.onceAt', { time: formatted });
+    return appendTimezone(base, tz, locale);
   }
 
   if (schedule.scheduleKind === 'cron' && schedule.cronExpr) {
@@ -124,25 +171,40 @@ export function describeSchedule(
       if (/^\d+$/.test(min) && /^\d+$/.test(hour) && month === '*') {
         const hh = hour.padStart(2, '0');
         const mm = min.padStart(2, '0');
+        const time = `${hh}:${mm}`;
         if (dom === '*' && dow === '*') {
-          return `每天 ${hh}:${mm}${tzSuffix}`;
+          const base = translateServer(locale, 'agents:schedule.describe.daily', { time });
+          return appendTimezone(base, tz, locale);
         }
         if (dom === '*' && /^[0-7,]+$/.test(dow)) {
           const days = [...new Set(dow.split(',').map((d) => (d === '7' ? '0' : d)))];
-          const labels = SCHEDULE_WEEKDAYS.filter((w) => days.includes(w.value)).map((w) => w.short);
+          const weekdays = getScheduleWeekdays(locale);
+          const labels = weekdays.filter((w) => days.includes(w.value)).map((w) => w.short);
           if (labels.length > 0) {
-            return `每周${labels.join('、')} ${hh}:${mm}${tzSuffix}`;
+            const sep = translateServer(locale, 'agents:schedule.weekdays.separator');
+            const base = translateServer(locale, 'agents:schedule.describe.weekly', {
+              days: labels.join(sep),
+              time,
+            });
+            return appendTimezone(base, tz, locale);
           }
         }
         if (/^\d+$/.test(dom) && dow === '*') {
-          return `每月 ${dom} 日 ${hh}:${mm}${tzSuffix}`;
+          const base = translateServer(locale, 'agents:schedule.describe.monthly', {
+            day: dom,
+            time,
+          });
+          return appendTimezone(base, tz, locale);
         }
       }
     }
-    return `Cron ${schedule.cronExpr}${tzSuffix}`;
+    const base = translateServer(locale, 'agents:schedule.describe.cron', {
+      expr: schedule.cronExpr,
+    });
+    return appendTimezone(base, tz, locale);
   }
 
-  return formatIntervalLabel(schedule.intervalSec);
+  return formatIntervalLabel(schedule.intervalSec, locale);
 }
 
 // --- Client-safe 5-field Cron next-N preview using native Intl.DateTimeFormat ---

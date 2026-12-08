@@ -89,7 +89,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@buzz-botmux/chat-client": "workspace:*"
+    "@bubai/chat-client": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "^1.2.15",

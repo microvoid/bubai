@@ -1,5 +1,5 @@
 {
-  "name": "buzz-botmux",
+  "name": "bubai",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -18,6 +18,7 @@
     "test:e2e:direct-presets": "bun tests/e2e/direct-preset-live.ts",
     "test:e2e:direct": "BUBAI_LIVE_DIRECT=${BUBAI_LIVE_DIRECT:-codex,claude} bun test tests/e2e/live-agent-relay.e2e.test.ts",
     "buzz:send": "node scripts/buzz-send.mjs",
+    "i18n:check": "node scripts/i18n-check.mjs",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
     "prepare": "node -e \"if (require('node:fs').existsSync('scripts/install-git-hooks.mjs')) import('./scripts/install-git-hooks.mjs')\""
   },

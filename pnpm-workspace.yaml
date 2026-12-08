@@ -2,6 +2,7 @@ packages:
   - "apps/*"
   - "!apps/docs"
   - "packages/*"
+  - "tests/e2e/telemetry-preview-harness"
 
 allowBuilds:
   esbuild: true
@@ -12,6 +13,11 @@ allowBuilds:
   '@swc/core': true
   '@prisma/engines': true
   prisma: true
+  core-js: false
+  '@sentry/cli': false
+
+minimumReleaseAgeExclude:
+  - posthog-node@6.8.0
 
 packageExtensions:
   expo-router@5.0.7:

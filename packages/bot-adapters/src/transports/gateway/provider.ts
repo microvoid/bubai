@@ -6,7 +6,7 @@ import type {
   BotGatewayAgentDescriptor,
   BotTurnRequestedEvent,
   BubaiClient,
-} from '@buzz-botmux/chat-client';
+} from '@bubai/chat-client';
 import type { AgentProgressSnapshot } from '../../core/progress/index.js';
 import type { PendingTurn, TurnCompletion } from './turn-journal.js';
 

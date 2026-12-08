@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { PrismaClient, PrismaPGlite } from '@buzz-botmux/db';
+import { PrismaClient, PrismaPGlite } from '@bubai/db';
 import { AUTH_DDL, botCredentials, createAuth } from '../src/index.js';
 
 async function openDatabase() {

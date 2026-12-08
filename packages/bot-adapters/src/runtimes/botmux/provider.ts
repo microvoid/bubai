@@ -1,4 +1,4 @@
-import { normalizeServerUrl } from '@buzz-botmux/chat-client';
+import { normalizeServerUrl } from '@bubai/chat-client';
 import { startRuntimeBridge } from '../../transports/gateway/gateway.js';
 import type { GatewayOptions } from '../../transports/gateway/provider.js';
 import { openTurnJournal } from '../../transports/gateway/turn-journal.js';

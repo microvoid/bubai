@@ -119,7 +119,8 @@ export const UserScalarFieldEnum = {
   banExpires: 'banExpires',
   kind: 'kind',
   botCreatedByUserId: 'botCreatedByUserId',
-  botDisabledAt: 'botDisabledAt'
+  botDisabledAt: 'botDisabledAt',
+  locale: 'locale'
 } as const
 
 export type UserScalarFieldEnum = (typeof UserScalarFieldEnum)[keyof typeof UserScalarFieldEnum]
@@ -320,7 +321,8 @@ export type ProfileStatusScalarFieldEnum = (typeof ProfileStatusScalarFieldEnum)
 export const PushDeviceScalarFieldEnum = {
   token: 'token',
   userId: 'userId',
-  platform: 'platform'
+  platform: 'platform',
+  locale: 'locale'
 } as const
 
 export type PushDeviceScalarFieldEnum = (typeof PushDeviceScalarFieldEnum)[keyof typeof PushDeviceScalarFieldEnum]

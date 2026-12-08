@@ -2,8 +2,8 @@ import { TurnLimiter } from '../../core/process/index.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { normalizeServerUrl } from '@buzz-botmux/chat-client';
-import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
+import { normalizeServerUrl } from '@bubai/chat-client';
+import type { BotTurnRequestedEvent } from '@bubai/chat-client';
 import {
   buildHydrationPrompt, DirectSessionPool, executeCli, initialCliInstructions, isBusyCliSession, isMissingCliSession,
 } from './execute.js';

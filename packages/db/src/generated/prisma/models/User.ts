@@ -39,6 +39,7 @@ export type UserMinAggregateOutputType = {
   kind: string | null
   botCreatedByUserId: string | null
   botDisabledAt: Date | null
+  locale: string | null
 }
 
 export type UserMaxAggregateOutputType = {
@@ -56,6 +57,7 @@ export type UserMaxAggregateOutputType = {
   kind: string | null
   botCreatedByUserId: string | null
   botDisabledAt: Date | null
+  locale: string | null
 }
 
 export type UserCountAggregateOutputType = {
@@ -73,6 +75,7 @@ export type UserCountAggregateOutputType = {
   kind: number
   botCreatedByUserId: number
   botDisabledAt: number
+  locale: number
   _all: number
 }
 
@@ -92,6 +95,7 @@ export type UserMinAggregateInputType = {
   kind?: true
   botCreatedByUserId?: true
   botDisabledAt?: true
+  locale?: true
 }
 
 export type UserMaxAggregateInputType = {
@@ -109,6 +113,7 @@ export type UserMaxAggregateInputType = {
   kind?: true
   botCreatedByUserId?: true
   botDisabledAt?: true
+  locale?: true
 }
 
 export type UserCountAggregateInputType = {
@@ -126,6 +131,7 @@ export type UserCountAggregateInputType = {
   kind?: true
   botCreatedByUserId?: true
   botDisabledAt?: true
+  locale?: true
   _all?: true
 }
 
@@ -216,6 +222,7 @@ export type UserGroupByOutputType = {
   kind: string
   botCreatedByUserId: string | null
   botDisabledAt: Date | null
+  locale: string | null
   _count: UserCountAggregateOutputType | null
   _min: UserMinAggregateOutputType | null
   _max: UserMaxAggregateOutputType | null
@@ -254,6 +261,7 @@ export type UserWhereInput = {
   kind?: Prisma.StringFilter<"User"> | string
   botCreatedByUserId?: Prisma.StringNullableFilter<"User"> | string | null
   botDisabledAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  locale?: Prisma.StringNullableFilter<"User"> | string | null
   botCreator?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   createdBots?: Prisma.UserListRelationFilter
   sessions?: Prisma.SessionListRelationFilter
@@ -289,6 +297,7 @@ export type UserOrderByWithRelationInput = {
   kind?: Prisma.SortOrder
   botCreatedByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   botDisabledAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  locale?: Prisma.SortOrderInput | Prisma.SortOrder
   botCreator?: Prisma.UserOrderByWithRelationInput
   createdBots?: Prisma.UserOrderByRelationAggregateInput
   sessions?: Prisma.SessionOrderByRelationAggregateInput
@@ -327,6 +336,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   kind?: Prisma.StringFilter<"User"> | string
   botCreatedByUserId?: Prisma.StringNullableFilter<"User"> | string | null
   botDisabledAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  locale?: Prisma.StringNullableFilter<"User"> | string | null
   botCreator?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   createdBots?: Prisma.UserListRelationFilter
   sessions?: Prisma.SessionListRelationFilter
@@ -362,6 +372,7 @@ export type UserOrderByWithAggregationInput = {
   kind?: Prisma.SortOrder
   botCreatedByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   botDisabledAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  locale?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.UserCountOrderByAggregateInput
   _max?: Prisma.UserMaxOrderByAggregateInput
   _min?: Prisma.UserMinOrderByAggregateInput
@@ -385,6 +396,7 @@ export type UserScalarWhereWithAggregatesInput = {
   kind?: Prisma.StringWithAggregatesFilter<"User"> | string
   botCreatedByUserId?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
   botDisabledAt?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
+  locale?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
 }
 
 export type UserCreateInput = {
@@ -401,6 +413,7 @@ export type UserCreateInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -436,6 +449,7 @@ export type UserUncheckedCreateInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -469,6 +483,7 @@ export type UserUpdateInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -504,6 +519,7 @@ export type UserUncheckedUpdateInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -538,6 +554,7 @@ export type UserCreateManyInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
 }
 
 export type UserUpdateManyMutationInput = {
@@ -554,6 +571,7 @@ export type UserUpdateManyMutationInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type UserUncheckedUpdateManyInput = {
@@ -571,6 +589,7 @@ export type UserUncheckedUpdateManyInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type UserNullableScalarRelationFilter = {
@@ -603,6 +622,7 @@ export type UserCountOrderByAggregateInput = {
   kind?: Prisma.SortOrder
   botCreatedByUserId?: Prisma.SortOrder
   botDisabledAt?: Prisma.SortOrder
+  locale?: Prisma.SortOrder
 }
 
 export type UserMaxOrderByAggregateInput = {
@@ -620,6 +640,7 @@ export type UserMaxOrderByAggregateInput = {
   kind?: Prisma.SortOrder
   botCreatedByUserId?: Prisma.SortOrder
   botDisabledAt?: Prisma.SortOrder
+  locale?: Prisma.SortOrder
 }
 
 export type UserMinOrderByAggregateInput = {
@@ -637,6 +658,7 @@ export type UserMinOrderByAggregateInput = {
   kind?: Prisma.SortOrder
   botCreatedByUserId?: Prisma.SortOrder
   botDisabledAt?: Prisma.SortOrder
+  locale?: Prisma.SortOrder
 }
 
 export type UserScalarRelationFilter = {
@@ -972,6 +994,7 @@ export type UserCreateWithoutCreatedBotsInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
@@ -1006,6 +1029,7 @@ export type UserUncheckedCreateWithoutCreatedBotsInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
@@ -1043,6 +1067,7 @@ export type UserCreateWithoutBotCreatorInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
@@ -1076,6 +1101,7 @@ export type UserUncheckedCreateWithoutBotCreatorInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -1130,6 +1156,7 @@ export type UserUpdateWithoutCreatedBotsInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
@@ -1164,6 +1191,7 @@ export type UserUncheckedUpdateWithoutCreatedBotsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
@@ -1216,6 +1244,7 @@ export type UserScalarWhereInput = {
   kind?: Prisma.StringFilter<"User"> | string
   botCreatedByUserId?: Prisma.StringNullableFilter<"User"> | string | null
   botDisabledAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  locale?: Prisma.StringNullableFilter<"User"> | string | null
 }
 
 export type UserCreateWithoutSessionsInput = {
@@ -1232,6 +1261,7 @@ export type UserCreateWithoutSessionsInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
@@ -1266,6 +1296,7 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
@@ -1314,6 +1345,7 @@ export type UserUpdateWithoutSessionsInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
@@ -1348,6 +1380,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
@@ -1380,6 +1413,7 @@ export type UserCreateWithoutAccountsInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1414,6 +1448,7 @@ export type UserUncheckedCreateWithoutAccountsInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   teamMembers?: Prisma.TeamMemberUncheckedCreateNestedManyWithoutUserInput
@@ -1462,6 +1497,7 @@ export type UserUpdateWithoutAccountsInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1496,6 +1532,7 @@ export type UserUncheckedUpdateWithoutAccountsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   teamMembers?: Prisma.TeamMemberUncheckedUpdateManyWithoutUserNestedInput
@@ -1528,6 +1565,7 @@ export type UserCreateWithoutTeamMembersInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1562,6 +1600,7 @@ export type UserUncheckedCreateWithoutTeamMembersInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -1610,6 +1649,7 @@ export type UserUpdateWithoutTeamMembersInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1644,6 +1684,7 @@ export type UserUncheckedUpdateWithoutTeamMembersInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -1676,6 +1717,7 @@ export type UserCreateWithoutMembersInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1710,6 +1752,7 @@ export type UserUncheckedCreateWithoutMembersInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -1758,6 +1801,7 @@ export type UserUpdateWithoutMembersInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1792,6 +1836,7 @@ export type UserUncheckedUpdateWithoutMembersInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -1824,6 +1869,7 @@ export type UserCreateWithoutInvitationsInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1858,6 +1904,7 @@ export type UserUncheckedCreateWithoutInvitationsInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -1906,6 +1953,7 @@ export type UserUpdateWithoutInvitationsInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1940,6 +1988,7 @@ export type UserUncheckedUpdateWithoutInvitationsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -1972,6 +2021,7 @@ export type UserCreateWithoutCreatedChannelsInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2006,6 +2056,7 @@ export type UserUncheckedCreateWithoutCreatedChannelsInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -2054,6 +2105,7 @@ export type UserUpdateWithoutCreatedChannelsInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2088,6 +2140,7 @@ export type UserUncheckedUpdateWithoutCreatedChannelsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -2120,6 +2173,7 @@ export type UserCreateWithoutProfileStatusInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2154,6 +2208,7 @@ export type UserUncheckedCreateWithoutProfileStatusInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -2202,6 +2257,7 @@ export type UserUpdateWithoutProfileStatusInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2236,6 +2292,7 @@ export type UserUncheckedUpdateWithoutProfileStatusInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -2268,6 +2325,7 @@ export type UserCreateWithoutChannelReadsInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2302,6 +2360,7 @@ export type UserUncheckedCreateWithoutChannelReadsInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -2350,6 +2409,7 @@ export type UserUpdateWithoutChannelReadsInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2384,6 +2444,7 @@ export type UserUncheckedUpdateWithoutChannelReadsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -2416,6 +2477,7 @@ export type UserCreateWithoutSidebarGroupsInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2450,6 +2512,7 @@ export type UserUncheckedCreateWithoutSidebarGroupsInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -2498,6 +2561,7 @@ export type UserUpdateWithoutSidebarGroupsInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2532,6 +2596,7 @@ export type UserUncheckedUpdateWithoutSidebarGroupsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -2564,6 +2629,7 @@ export type UserCreateWithoutThreadReadsInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2598,6 +2664,7 @@ export type UserUncheckedCreateWithoutThreadReadsInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -2646,6 +2713,7 @@ export type UserUpdateWithoutThreadReadsInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2680,6 +2748,7 @@ export type UserUncheckedUpdateWithoutThreadReadsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -2712,6 +2781,7 @@ export type UserCreateWithoutChannelMembersInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2746,6 +2816,7 @@ export type UserUncheckedCreateWithoutChannelMembersInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -2794,6 +2865,7 @@ export type UserUpdateWithoutChannelMembersInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2828,6 +2900,7 @@ export type UserUncheckedUpdateWithoutChannelMembersInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -2860,6 +2933,7 @@ export type UserCreateWithoutMessagesInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2894,6 +2968,7 @@ export type UserUncheckedCreateWithoutMessagesInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -2942,6 +3017,7 @@ export type UserUpdateWithoutMessagesInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2976,6 +3052,7 @@ export type UserUncheckedUpdateWithoutMessagesInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -3008,6 +3085,7 @@ export type UserCreateWithoutMessageRemindersInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -3042,6 +3120,7 @@ export type UserUncheckedCreateWithoutMessageRemindersInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -3090,6 +3169,7 @@ export type UserUpdateWithoutMessageRemindersInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -3124,6 +3204,7 @@ export type UserUncheckedUpdateWithoutMessageRemindersInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -3156,6 +3237,7 @@ export type UserCreateWithoutVisibleRootReadsInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -3190,6 +3272,7 @@ export type UserUncheckedCreateWithoutVisibleRootReadsInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -3238,6 +3321,7 @@ export type UserUpdateWithoutVisibleRootReadsInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -3272,6 +3356,7 @@ export type UserUncheckedUpdateWithoutVisibleRootReadsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -3304,6 +3389,7 @@ export type UserCreateWithoutActivityReadMarksInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -3338,6 +3424,7 @@ export type UserUncheckedCreateWithoutActivityReadMarksInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -3386,6 +3473,7 @@ export type UserUpdateWithoutActivityReadMarksInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -3420,6 +3508,7 @@ export type UserUncheckedUpdateWithoutActivityReadMarksInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -3452,6 +3541,7 @@ export type UserCreateWithoutUploadsInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
   botCreator?: Prisma.UserCreateNestedOneWithoutCreatedBotsInput
   createdBots?: Prisma.UserCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -3486,6 +3576,7 @@ export type UserUncheckedCreateWithoutUploadsInput = {
   kind?: string
   botCreatedByUserId?: string | null
   botDisabledAt?: Date | string | null
+  locale?: string | null
   createdBots?: Prisma.UserUncheckedCreateNestedManyWithoutBotCreatorInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
@@ -3534,6 +3625,7 @@ export type UserUpdateWithoutUploadsInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botCreator?: Prisma.UserUpdateOneWithoutCreatedBotsNestedInput
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -3568,6 +3660,7 @@ export type UserUncheckedUpdateWithoutUploadsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botCreatedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -3600,6 +3693,7 @@ export type UserCreateManyBotCreatorInput = {
   banExpires?: Date | string | null
   kind?: string
   botDisabledAt?: Date | string | null
+  locale?: string | null
 }
 
 export type UserUpdateWithoutBotCreatorInput = {
@@ -3616,6 +3710,7 @@ export type UserUpdateWithoutBotCreatorInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
@@ -3649,6 +3744,7 @@ export type UserUncheckedUpdateWithoutBotCreatorInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdBots?: Prisma.UserUncheckedUpdateManyWithoutBotCreatorNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
@@ -3682,6 +3778,7 @@ export type UserUncheckedUpdateManyWithoutBotCreatorInput = {
   banExpires?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   botDisabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  locale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 
@@ -3865,6 +3962,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   kind?: boolean
   botCreatedByUserId?: boolean
   botDisabledAt?: boolean
+  locale?: boolean
   botCreator?: boolean | Prisma.User$botCreatorArgs<ExtArgs>
   createdBots?: boolean | Prisma.User$createdBotsArgs<ExtArgs>
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
@@ -3901,6 +3999,7 @@ export type UserSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   kind?: boolean
   botCreatedByUserId?: boolean
   botDisabledAt?: boolean
+  locale?: boolean
   botCreator?: boolean | Prisma.User$botCreatorArgs<ExtArgs>
 }, ExtArgs["result"]["user"]>
 
@@ -3919,6 +4018,7 @@ export type UserSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   kind?: boolean
   botCreatedByUserId?: boolean
   botDisabledAt?: boolean
+  locale?: boolean
   botCreator?: boolean | Prisma.User$botCreatorArgs<ExtArgs>
 }, ExtArgs["result"]["user"]>
 
@@ -3937,9 +4037,10 @@ export type UserSelectScalar = {
   kind?: boolean
   botCreatedByUserId?: boolean
   botDisabledAt?: boolean
+  locale?: boolean
 }
 
-export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "email" | "emailVerified" | "image" | "createdAt" | "updatedAt" | "role" | "banned" | "banReason" | "banExpires" | "kind" | "botCreatedByUserId" | "botDisabledAt", ExtArgs["result"]["user"]>
+export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "email" | "emailVerified" | "image" | "createdAt" | "updatedAt" | "role" | "banned" | "banReason" | "banExpires" | "kind" | "botCreatedByUserId" | "botDisabledAt" | "locale", ExtArgs["result"]["user"]>
 export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   botCreator?: boolean | Prisma.User$botCreatorArgs<ExtArgs>
   createdBots?: boolean | Prisma.User$createdBotsArgs<ExtArgs>
@@ -4005,6 +4106,7 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     kind: string
     botCreatedByUserId: string | null
     botDisabledAt: Date | null
+    locale: string | null
   }, ExtArgs["result"]["user"]>
   composites: {}
 }
@@ -4460,6 +4562,7 @@ export interface UserFieldRefs {
   readonly kind: Prisma.FieldRef<"User", 'String'>
   readonly botCreatedByUserId: Prisma.FieldRef<"User", 'String'>
   readonly botDisabledAt: Prisma.FieldRef<"User", 'DateTime'>
+  readonly locale: Prisma.FieldRef<"User", 'String'>
 }
     
 

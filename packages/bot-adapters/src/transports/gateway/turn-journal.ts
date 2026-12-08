@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { writeJson } from './state-file.js';
 import type { TriggerRequest } from '../../runtimes/botmux/client/index.js';
-import type { BubaiClient } from '@buzz-botmux/chat-client';
+import type { BubaiClient } from '@bubai/chat-client';
 
 export type TurnJournal = ReturnType<typeof openTurnJournal>;
 export type TurnCompletion = Parameters<BubaiClient['completeBotTurn']>[1];

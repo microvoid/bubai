@@ -1,7 +1,13 @@
+import { translateServer } from '@bubai/i18n';
 import type { Participant } from './types.js';
 
 /** Buzz previews up to three other people, falling back to agents in agent-only conversations. */
-export function groupDmLabel(dmKey: string | undefined, currentUserId: string, directory: Pick<Participant, 'id' | 'role' | 'name'>[]) {
+export function groupDmLabel(
+  dmKey: string | undefined,
+  currentUserId: string,
+  directory: Pick<Participant, 'id' | 'role' | 'name'>[],
+  locale?: string,
+) {
   const keys = dmKey?.split('|') ?? [];
   if (keys.length < 3) return undefined;
   const others = keys.filter(key => key !== 'u:' + currentUserId);
@@ -13,5 +19,6 @@ export function groupDmLabel(dmKey: string | undefined, currentUserId: string, d
     return directory.find(person => person.role === role && person.id === id)?.name || id;
   });
   if (display.length > 3) names.push('+' + (display.length - 3));
-  return names.join('、');
+  const separator = translateServer(locale, 'agents:schedule.weekdays.separator');
+  return names.join(separator);
 }

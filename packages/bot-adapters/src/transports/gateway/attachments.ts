@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, open, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { BotTurnRequestedEvent, BubaiClient } from '@buzz-botmux/chat-client';
+import type { BotTurnRequestedEvent, BubaiClient } from '@bubai/chat-client';
 
 const MAX_BYTES = 64 * 1024 * 1024;
 const DOWNLOAD_MAX_ATTEMPTS = 3;

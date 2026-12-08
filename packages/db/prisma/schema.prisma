@@ -27,6 +27,7 @@ model User {
   kind               String    @default("HUMAN")
   botCreatedByUserId String?   @map("bot_created_by_user_id")
   botDisabledAt      DateTime? @map("bot_disabled_at") @db.Timestamp(6)
+  locale             String?
 
   botCreator        User?              @relation("UserBotCreator", fields: [botCreatedByUserId], references: [id], onDelete: SetNull)
   createdBots       User[]             @relation("UserBotCreator")
@@ -283,9 +284,10 @@ model ProfileStatus {
 }
 
 model PushDevice {
-  token    String @id
-  userId   String @map("user_id")
+  token    String  @id
+  userId   String  @map("user_id")
   platform String
+  locale   String?
 
   @@map("push_devices")
 }

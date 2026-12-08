@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
+import type { BotTurnRequestedEvent } from '@bubai/chat-client';
 import { isRetryable } from '../../transports/gateway/gateway.js';
 import type { TurnContext } from '../../transports/gateway/provider.js';
 import type { PendingTurn, TurnCompletion, TurnJournal } from '../../transports/gateway/turn-journal.js';

@@ -92,6 +92,7 @@ export interface AsyncAgentTurnContext {
   initialAdapterMeta: Record<string, unknown> | null;
   nextHop: number;
   parallel?: boolean;
+  silent?: boolean;
 }
 
 export type TriggerMode = 'mention' | 'always' | 'smart';

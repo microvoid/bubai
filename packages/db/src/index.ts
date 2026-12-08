@@ -95,8 +95,10 @@ CREATE TABLE IF NOT EXISTS "user" (
   ban_reason text,
   ban_expires timestamp,
   kind text NOT NULL DEFAULT 'HUMAN',
-  bot_created_by_user_id text
+  bot_created_by_user_id text,
+  locale text
 );
+ALTER TABLE "user" ADD COLUMN IF NOT EXISTS locale text;
 
 CREATE TABLE IF NOT EXISTS channels (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -142,8 +144,10 @@ CREATE TABLE IF NOT EXISTS profile_statuses (
 CREATE TABLE IF NOT EXISTS push_devices (
   token text PRIMARY KEY,
   user_id text NOT NULL,
-  platform text NOT NULL
+  platform text NOT NULL,
+  locale text
 );
+ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS locale text;
 CREATE TABLE IF NOT EXISTS channel_reads (
   channel_id uuid NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
   user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
@@ -637,29 +641,90 @@ function isTxControlSql(sqlText: string): boolean {
   return /^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE\s+SAVEPOINT|SET\s+TRANSACTION)\b/.test(head);
 }
 
+export interface SlowQueryInfo {
+  sqlOperation: string;
+  table?: string;
+  durationMs: number;
+  driver: 'postgres' | 'pglite';
+}
+
+const SQL_LEADING_COMMENTS_RE = /^(?:\s*(?:--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/))+/;
+const SQL_FIRST_VERB_RE = /^([A-Za-z]+)/;
+const SQL_TABLE_RE =
+  /\b(?:FROM|INTO|UPDATE|JOIN)\s+(?:ONLY\s+)?(?:(?:"?[a-zA-Z0-9_]+"?)\.)?"?([a-zA-Z0-9_]+)"?/i;
+
+export function extractSafeSqlMetadata(sqlText: string): {
+  sqlOperation: string;
+  table?: string;
+} {
+  const stripped = sqlText.replace(SQL_LEADING_COMMENTS_RE, '').trimStart();
+  const verbMatch = SQL_FIRST_VERB_RE.exec(stripped);
+  const sqlOperation = verbMatch?.[1] ? verbMatch[1].toUpperCase() : 'UNKNOWN';
+  const tableMatch = SQL_TABLE_RE.exec(stripped);
+  const table = tableMatch?.[1] || undefined;
+  return table ? { sqlOperation, table } : { sqlOperation };
+}
+
+interface InstrumentationConfig {
+  recordMetrics: boolean;
+  onQuery: () => void;
+  slowQueryThresholdMs: number;
+  onSlowQuery?: (info: SlowQueryInfo) => void;
+  driver: 'postgres' | 'pglite';
+}
+
 function wrapQueryableWithMetrics<T extends SqlQueryable>(
   target: T,
-  onQuery: () => void,
+  cfg: InstrumentationConfig,
 ): T {
+  const reportIfSlow = (sqlText: string, startedAt: number) => {
+    if (!cfg.onSlowQuery) return;
+    const durationMs = performance.now() - startedAt;
+    if (durationMs < cfg.slowQueryThresholdMs) return;
+    const { sqlOperation, table } = extractSafeSqlMetadata(sqlText);
+    try {
+      cfg.onSlowQuery({
+        sqlOperation,
+        ...(table ? { table } : {}),
+        durationMs: Math.round(durationMs * 100) / 100,
+        driver: cfg.driver,
+      });
+    } catch {
+      // Never allow telemetry/logging callbacks to break database execution.
+    }
+  };
+
   return new Proxy(target, {
     get(obj, prop, receiver) {
       if (prop === 'queryRaw') {
-        return (query: SqlQuery) => {
-          if (!isTxControlSql(query.sql)) onQuery();
-          return obj.queryRaw(query);
+        return async (query: SqlQuery) => {
+          if (cfg.recordMetrics && !isTxControlSql(query.sql)) cfg.onQuery();
+          if (!cfg.onSlowQuery) return obj.queryRaw(query);
+          const startedAt = performance.now();
+          try {
+            return await obj.queryRaw(query);
+          } finally {
+            reportIfSlow(query.sql, startedAt);
+          }
         };
       }
       if (prop === 'executeRaw') {
-        return (query: SqlQuery) => {
-          if (!isTxControlSql(query.sql)) onQuery();
-          return obj.executeRaw(query);
+        return async (query: SqlQuery) => {
+          if (cfg.recordMetrics && !isTxControlSql(query.sql)) cfg.onQuery();
+          if (!cfg.onSlowQuery) return obj.executeRaw(query);
+          const startedAt = performance.now();
+          try {
+            return await obj.executeRaw(query);
+          } finally {
+            reportIfSlow(query.sql, startedAt);
+          }
         };
       }
       if (prop === 'startTransaction') {
         const adapter = obj as unknown as SqlDriverAdapter;
         return async (...args: Parameters<SqlDriverAdapter['startTransaction']>) => {
           const tx: Transaction = await adapter.startTransaction(...args);
-          return wrapQueryableWithMetrics(tx, onQuery);
+          return wrapQueryableWithMetrics(tx, cfg);
         };
       }
       const value = Reflect.get(obj, prop, receiver);
@@ -670,14 +735,14 @@ function wrapQueryableWithMetrics<T extends SqlQueryable>(
 
 function instrumentAdapterFactory(
   factory: SqlDriverAdapterFactory,
-  onQuery: () => void,
+  cfg: InstrumentationConfig,
 ): SqlDriverAdapterFactory {
   return {
     provider: factory.provider,
     adapterName: factory.adapterName,
     async connect() {
       const adapter = await factory.connect();
-      return wrapQueryableWithMetrics(adapter, onQuery);
+      return wrapQueryableWithMetrics(adapter, cfg);
     },
   };
 }
@@ -689,6 +754,10 @@ export interface OpenChatDatabaseOptions {
   beforeDdl?: string;
   /** Enable per-request SQL query counting via AsyncLocalStorage (defaults to BUBAI_DB_METRICS=1). */
   enableMetrics?: boolean;
+  /** Threshold in milliseconds above which `onSlowQuery` is invoked (defaults to 200). */
+  slowQueryThresholdMs?: number;
+  /** Safe slow-query callback receiving only SQL operation, optional table name, durationMs, and driver. */
+  onSlowQuery?: (info: SlowQueryInfo) => void;
 }
 
 export async function openChatDatabase(
@@ -705,6 +774,13 @@ export async function openChatDatabase(
   const databaseUrl = opts.databaseUrl ?? process.env.DATABASE_URL?.trim();
   const fullDdl = opts.beforeDdl ? `${opts.beforeDdl}\n${DDL}` : DDL;
   const metricsEnabled = opts.enableMetrics ?? process.env.BUBAI_DB_METRICS === '1';
+  const slowQueryThresholdMs =
+    typeof opts.slowQueryThresholdMs === 'number' &&
+    Number.isFinite(opts.slowQueryThresholdMs) &&
+    opts.slowQueryThresholdMs >= 0
+      ? opts.slowQueryThresholdMs
+      : 200;
+  const shouldInstrument = metricsEnabled || Boolean(opts.onSlowQuery);
   const readDelayMs = Number(process.env.BUBAI_DB_FAULT_READ_MS || 0);
   const writeDelayMs = Number(process.env.BUBAI_DB_FAULT_WRITE_MS || 0);
   const recordQuery = () => {
@@ -717,7 +793,15 @@ export async function openChatDatabase(
     await pool.query(fullDdl);
     attachFaultInjection(pool, readDelayMs, writeDelayMs);
     const rawAdapter = new PrismaPg(pool);
-    const adapter = metricsEnabled ? instrumentAdapterFactory(rawAdapter, recordQuery) : rawAdapter;
+    const adapter = shouldInstrument
+      ? instrumentAdapterFactory(rawAdapter, {
+          recordMetrics: metricsEnabled,
+          onQuery: recordQuery,
+          slowQueryThresholdMs,
+          onSlowQuery: opts.onSlowQuery,
+          driver: 'postgres',
+        })
+      : rawAdapter;
     const prisma = new PrismaClient({ adapter });
     return {
       driver: 'postgres',
@@ -737,7 +821,15 @@ export async function openChatDatabase(
   await pglite.exec(fullDdl);
   attachFaultInjection(pglite, readDelayMs, writeDelayMs);
   const rawAdapter = new PrismaPGlite(pglite);
-  const adapter = metricsEnabled ? instrumentAdapterFactory(rawAdapter, recordQuery) : rawAdapter;
+  const adapter = shouldInstrument
+    ? instrumentAdapterFactory(rawAdapter, {
+        recordMetrics: metricsEnabled,
+        onQuery: recordQuery,
+        slowQueryThresholdMs,
+        onSlowQuery: opts.onSlowQuery,
+        driver: 'pglite',
+      })
+    : rawAdapter;
   const prisma = new PrismaClient({ adapter });
   return {
     driver: 'pglite',

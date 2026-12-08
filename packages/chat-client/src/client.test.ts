@@ -127,13 +127,59 @@ describe('BubaiClient REST', () => {
 
   test('surfaces server error message on non-2xx responses', async () => {
     const fakeFetch = (async () =>
-      new Response(JSON.stringify({ error: 'Agent not found' }), {
+      new Response(JSON.stringify({ error: 'Agent not found', code: 'AGENT_NOT_FOUND' }), {
         status: 404,
         headers: { 'content-type': 'application/json' },
       })) as unknown as typeof fetch;
 
     const client = new BubaiClient({ baseUrl: 'http://localhost:4000', fetchImpl: fakeFetch });
     await expect(client.getAgentDetail('missing', 'u-owner')).rejects.toThrow('Agent not found');
+  });
+
+  test('sends locale headers, updates profile preferences, and passes locale on push registration', async () => {
+    const calls: Array<{ url: string; method: string; headers: Headers; body?: string }> = [];
+    const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calls.push({
+        url,
+        method: init?.method ?? 'GET',
+        headers: new Headers(init?.headers),
+        body: typeof init?.body === 'string' ? init.body : undefined,
+      });
+      if (url.endsWith('/api/profile/preferences')) {
+        return Response.json({ locale: 'ja' });
+      }
+      return Response.json({ ok: true });
+    }) as unknown as typeof fetch;
+
+    const client = new BubaiClient({
+      baseUrl: 'https://chat.bubai.dev',
+      token: 'tok',
+      locale: 'zh-CN',
+      fetchImpl: fakeFetch,
+    });
+
+    await client.updateProfilePreferences({ locale: 'ja' });
+    expect(calls[0]).toMatchObject({
+      url: 'https://chat.bubai.dev/api/profile/preferences',
+      method: 'PATCH',
+      body: JSON.stringify({ locale: 'ja' }),
+    });
+    expect(calls[0].headers.get('accept-language')).toBe('zh-CN');
+    expect(calls[0].headers.get('x-bubai-locale')).toBe('zh-CN');
+
+    client.setLocale('ja');
+    await client.registerPush('ExponentPushToken[abc]', 'ios');
+    expect(calls[1].headers.get('accept-language')).toBe('ja');
+    expect(calls[1].headers.get('x-bubai-locale')).toBe('ja');
+    expect(calls[1].body).toBe(
+      JSON.stringify({ token: 'ExponentPushToken[abc]', platform: 'ios', locale: 'ja' }),
+    );
+
+    await client.registerPushDevice({ token: 'ExponentPushToken[def]', platform: 'android', locale: 'ru' });
+    expect(calls[2].body).toBe(
+      JSON.stringify({ token: 'ExponentPushToken[def]', platform: 'android', locale: 'ru' }),
+    );
   });
 });
 

@@ -45,6 +45,28 @@ git tag "cli-v$VERSION" origin/main && git push git@github.com:microvoid/bubai.g
 git tag desktop-v0.1.0 origin/main && git push git@github.com:microvoid/bubai.git desktop-v0.1.0
 ```
 
+### 4. Mobile iOS TestFlight 发布（`ios-v*`）
+
+标签格式为 `ios-v<version>-<build>`（例如 `ios-v1.0.0-26`，其中 `<version>` 为三位语义化版本、`<build>` 为正整数构建号）。从 `origin/main` 打标签并通过 SSH 推送后，会自动触发 GitHub Actions `macos-latest` 云端完成 Expo Prebuild、CocoaPods、Apple Distribution 手动签名归档、`xcrun altool` 上传，并轮询 App Store Connect 直至 `VALID` 且绑定至 **Bub AI Internal**（`IN_BETA_TESTING`），全程不触碰本机钥匙串：
+
+```sh
+# 1) 先确保代码已推送到 origin/main
+git push git@github.com:microvoid/bubai.git main
+
+# 2) 从 origin/main 打 ios-v<version>-<build> 标签并用 SSH 推送
+TAG="ios-v1.0.0-26"
+git tag "$TAG" origin/main && git push git@github.com:microvoid/bubai.git "$TAG"
+
+# 3) 查询触发的工作流 Run 状态
+gh run list --repo microvoid/bubai --workflow mobile-ios-testflight.yml --limit 3
+```
+
+需预先在 GitHub `mobile-ios-release` 环境配置以下 **Secrets** 与 **Variables**（仅列出名称，严禁将密钥值写入仓库或日志）：
+
+- **必需 Secrets**：`IOS_DIST_CERT_P12_BASE64`、`IOS_DIST_CERT_PASSWORD`、`IOS_PROVISIONING_PROFILE_BASE64`、`ASC_API_KEY_ID`、`ASC_API_ISSUER_ID`、`ASC_API_KEY_P8`
+- **必需 Variables**（亦支持作为同名 Secret 回退读取）：`IOS_TEAM_ID`、`IOS_PROFILE_NAME`、`ASC_APP_ID`、`ASC_BETA_GROUP_ID`
+- **可选 Variables**（生产遥测配置）：`TELEMETRY_ENDPOINT`、`EXPO_PUBLIC_TELEMETRY_SENTRY_KEY_MOBILE`、`VITE_TELEMETRY_POSTHOG_KEY`
+
 ### 标签与工作流总览
 
 | 发布目标 | 标签格式 | 自动触发的工作流 | 所需 GitHub Secrets / 配置 |
@@ -52,6 +74,7 @@ git tag desktop-v0.1.0 origin/main && git push git@github.com:microvoid/bubai.gi
 | **Web + Server 生产部署** | `deploy-v*` | [.github/workflows/deploy-production.yml](.github/workflows/deploy-production.yml) | `production` 环境 Secrets：`COOLIFY_DEPLOY_WEBHOOK`、`COOLIFY_TOKEN`（已配置） |
 | **CLI (`@bubx/cli`)** | `cli-v*` | [.github/workflows/publish-cli.yml](.github/workflows/publish-cli.yml) | npm OIDC Trusted Publishing（标签需匹配 `apps/cli/package.json` 版本） |
 | **Desktop (macOS Universal)** | `desktop-v*` | [.github/workflows/desktop-release.yml](.github/workflows/desktop-release.yml) | `desktop-release` 环境 Secrets（Apple 签名/公证 + Tauri Updater 密钥） |
+| **Mobile iOS TestFlight** | `ios-v<version>-<build>` | [.github/workflows/mobile-ios-testflight.yml](.github/workflows/mobile-ios-testflight.yml) | `mobile-ios-release` 环境 Secrets（签名证书 / Profile / ASC API Key）与 Variables（`IOS_TEAM_ID`、`IOS_PROFILE_NAME`、`ASC_APP_ID`、`ASC_BETA_GROUP_ID` 等） |
 
 > 也支持在 GitHub Actions 页面通过 `workflow_dispatch` 手动输入已有标签重放发布。
 

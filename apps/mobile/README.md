@@ -22,6 +22,12 @@ Set `EXPO_PUBLIC_SERVER_URL` to point to your Bubai server (defaults to `http://
 
 ## Release & Distribution Notes
 
+### GitHub Actions CI TestFlight release（推荐）
+
+Push an `ios-v<version>-<build>` tag pointing to `origin/main` (for example `ios-v1.0.0-26`) via SSH to automatically trigger [.github/workflows/mobile-ios-testflight.yml](../../.github/workflows/mobile-ios-testflight.yml) under the `mobile-ios-release` GitHub Environment. The `macos-latest` runner performs Expo iOS prebuild, CocoaPods install, manual Apple Distribution signing & Xcode archive/IPA export, IPA verification, `xcrun altool` upload, and App Store Connect polling until the build reaches `processingState=VALID` and is assigned to **Bub AI Internal** (`internalBuildState=IN_BETA_TESTING`), without touching any local OS keychain. See [DEPLOY.md](../../DEPLOY.md) for the exact tag/push commands, `gh run list` lookup, and the list of required `mobile-ios-release` environment Secrets and Variables.
+
+### General build & signing notes
+
 - **Local builds** (`expo prebuild --platform ios` / `expo prebuild --platform android`, simulator/emulator runs, and Hermes bundle export) require **zero** external credentials.
 - **TestFlight / App Store** has separate build/signing and upload steps: producing a distribution IPA requires Apple signing credentials; uploading an already signed IPA can use an App Store Connect API Key without an Xcode account session.
 - **Play Store / Signed Release APK (`eas build --profile preview --platform android`)** requires an Android upload keystore when distributing outside local debug builds.

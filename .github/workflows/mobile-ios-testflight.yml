@@ -1,0 +1,294 @@
+name: Mobile iOS TestFlight Release
+
+on:
+  push:
+    tags:
+      - 'ios-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag (ios-vX.Y.Z-N) on main'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: mobile-ios-testflight-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  ios-testflight:
+    if: github.repository == 'microvoid/bubai' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: macos-latest
+    timeout-minutes: 60
+    environment: mobile-ios-release
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Validate release tag, main ancestry, credentials and runner toolchain
+        id: meta
+        env:
+          IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          IOS_TEAM_ID: ${{ vars.IOS_TEAM_ID || secrets.IOS_TEAM_ID }}
+          IOS_PROFILE_NAME: ${{ vars.IOS_PROFILE_NAME || secrets.IOS_PROFILE_NAME }}
+          ASC_APP_ID: ${{ vars.ASC_APP_ID || secrets.ASC_APP_ID }}
+          ASC_BETA_GROUP_ID: ${{ vars.ASC_BETA_GROUP_ID || secrets.ASC_BETA_GROUP_ID }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "Error: release tag ${RELEASE_TAG} must point to a commit on origin/main." >&2
+            exit 1
+          }
+          node scripts/ios-testflight.mjs parse-tag "$RELEASE_TAG" --github-output "$GITHUB_OUTPUT"
+          node <<'NODE'
+          const required = [
+            'IOS_DIST_CERT_P12_BASE64',
+            'IOS_DIST_CERT_PASSWORD',
+            'IOS_PROVISIONING_PROFILE_BASE64',
+            'ASC_API_KEY_ID',
+            'ASC_API_ISSUER_ID',
+            'ASC_API_KEY_P8',
+            'IOS_TEAM_ID',
+            'IOS_PROFILE_NAME',
+            'ASC_APP_ID',
+            'ASC_BETA_GROUP_ID',
+          ];
+          const missing = required.filter((name) => !process.env[name]?.trim());
+          if (missing.length > 0) {
+            throw new Error(
+              `Missing required mobile-ios-release environment secrets/vars: ${missing.join(', ')}`,
+            );
+          }
+          NODE
+          xcodebuild -version
+          pod --version
+
+      - name: Install pnpm and resolve store path
+        id: pnpm
+        run: |
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          echo "store_path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm.outputs.store_path }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies, build workspace packages and typecheck mobile
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter '@bubai/mobile^...' build
+          pnpm --filter @bubai/mobile typecheck
+
+      - name: Check App Store Connect for existing build
+        id: asc_check
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_APP_ID: ${{ vars.ASC_APP_ID || secrets.ASC_APP_ID }}
+        run: |
+          FAIL_FLAG=""
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.run_attempt }}" = "1" ]; then
+            FAIL_FLAG="--fail-if-exists"
+          fi
+          node scripts/ios-testflight.mjs asc-check \
+            --app-id "$ASC_APP_ID" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --build "${{ steps.meta.outputs.build }}" \
+            --github-output "$GITHUB_OUTPUT" \
+            $FAIL_FLAG
+
+      - name: Run Expo prebuild for iOS
+        if: steps.asc_check.outputs.already_uploaded != 'true'
+        env:
+          CI: '1'
+          EXPO_NO_DOTENV: '1'
+          EXPO_NO_TELEMETRY: '1'
+          APP_VARIANT: production
+          EXPO_PUBLIC_SERVER_URL: https://bubai.app
+        run: pnpm --filter @bubai/mobile exec expo prebuild --platform ios --clean --no-install
+
+      - name: Configure Xcode Node binary and mobile bin PATH
+        if: steps.asc_check.outputs.already_uploaded != 'true'
+        run: |
+          NODE_BIN="$(command -v node)"
+          cat > apps/mobile/ios/.xcode.env.local <<EOF
+          export NODE_BINARY="${NODE_BIN}"
+          export PATH="$(dirname "${NODE_BIN}"):${GITHUB_WORKSPACE}/apps/mobile/node_modules/.bin:\$PATH"
+          EOF
+          echo "${GITHUB_WORKSPACE}/apps/mobile/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Cache CocoaPods
+        if: steps.asc_check.outputs.already_uploaded != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            apps/mobile/ios/Pods
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods
+          key: ${{ runner.os }}-pods-${{ hashFiles('apps/mobile/package.json', 'pnpm-lock.yaml', 'apps/mobile/app.config.ts', 'apps/mobile/ios/Podfile') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-${{ hashFiles('apps/mobile/package.json', 'pnpm-lock.yaml', 'apps/mobile/app.config.ts') }}
+            ${{ runner.os }}-pods-
+
+      - name: Install CocoaPods dependencies
+        if: steps.asc_check.outputs.already_uploaded != 'true'
+        working-directory: apps/mobile/ios
+        run: pod install --deployment || pod install
+
+      - name: Import Apple Distribution signing certificate
+        if: steps.asc_check.outputs.already_uploaded != 'true'
+        uses: apple-actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7.2.0
+        with:
+          p12-file-base64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          p12-password: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+
+      - name: Install provisioning profile and configure iOS Release build
+        id: ios_signing
+        if: steps.asc_check.outputs.already_uploaded != 'true'
+        env:
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_TEAM_ID: ${{ vars.IOS_TEAM_ID || secrets.IOS_TEAM_ID }}
+          IOS_PROFILE_NAME: ${{ vars.IOS_PROFILE_NAME || secrets.IOS_PROFILE_NAME }}
+        run: |
+          node scripts/ios-testflight.mjs install-profile \
+            --base64-env IOS_PROVISIONING_PROFILE_BASE64 \
+            --expected-name "$IOS_PROFILE_NAME" \
+            --expected-team "$IOS_TEAM_ID" \
+            --github-output "$GITHUB_OUTPUT"
+          node scripts/ios-testflight.mjs configure-ios \
+            --ios-dir apps/mobile/ios \
+            --version "${{ steps.meta.outputs.version }}" \
+            --build "${{ steps.meta.outputs.build }}" \
+            --team-id "$IOS_TEAM_ID" \
+            --profile-name "$IOS_PROFILE_NAME" \
+            --export-options "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Archive iOS Release build
+        if: steps.asc_check.outputs.already_uploaded != 'true'
+        env:
+          CI: '1'
+          EXPO_NO_DOTENV: '1'
+          EXPO_NO_TELEMETRY: '1'
+          APP_VARIANT: production
+          EXPO_PUBLIC_SERVER_URL: https://bubai.app
+          EXPO_PUBLIC_TELEMETRY_ENDPOINT: ${{ vars.TELEMETRY_ENDPOINT }}
+          EXPO_PUBLIC_TELEMETRY_SENTRY_KEY: ${{ vars.EXPO_PUBLIC_TELEMETRY_SENTRY_KEY_MOBILE }}
+          EXPO_PUBLIC_TELEMETRY_POSTHOG_KEY: ${{ vars.VITE_TELEMETRY_POSTHOG_KEY }}
+          EXPO_PUBLIC_TELEMETRY_RELEASE: bubai-mobile@${{ steps.meta.outputs.version }}+${{ steps.meta.outputs.build }}
+          EXPO_PUBLIC_TELEMETRY_ENV: production
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -workspace apps/mobile/ios/Bubai.xcworkspace \
+            -scheme Bubai \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Bubai.xcarchive"
+
+      - name: Export and verify signed IPA
+        if: steps.asc_check.outputs.already_uploaded != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/export"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Bubai.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+          test -f "$RUNNER_TEMP/export/Bubai.ipa"
+          node scripts/ios-testflight.mjs verify-ipa \
+            --ipa "$RUNNER_TEMP/export/Bubai.ipa" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --build "${{ steps.meta.outputs.build }}"
+
+      - name: Upload signed IPA to App Store Connect
+        if: steps.asc_check.outputs.already_uploaded != 'true'
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_APP_ID: ${{ vars.ASC_APP_ID || secrets.ASC_APP_ID }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc-keys"
+          chmod 700 "$RUNNER_TEMP/asc-keys"
+          (
+            umask 077
+            node -e '
+              const fs = require("node:fs");
+              let raw = (process.env.ASC_API_KEY_P8 || "").trim();
+              if (!raw.includes("\n") && raw.includes("\\n")) raw = raw.replace(/\\n/g, "\n").trim();
+              if (!raw.includes("-----BEGIN")) {
+                const dec = Buffer.from(raw.replace(/\s+/g, ""), "base64").toString("utf8").trim();
+                if (dec.includes("-----BEGIN")) raw = dec;
+              }
+              fs.writeFileSync(process.argv[1], raw + "\n", { mode: 0o600 });
+            ' "$RUNNER_TEMP/asc-keys/AuthKey_${ASC_API_KEY_ID}.p8"
+          )
+          API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/asc-keys" \
+            xcrun altool --upload-package "$RUNNER_TEMP/export/Bubai.ipa" \
+            --platform ios \
+            --apple-id "$ASC_APP_ID" \
+            --bundle-id com.bubai.app \
+            --bundle-version "${{ steps.meta.outputs.build }}" \
+            --bundle-short-version-string "${{ steps.meta.outputs.version }}" \
+            --api-key "$ASC_API_KEY_ID" \
+            --api-issuer "$ASC_API_ISSUER_ID" \
+            --output-format json
+
+      - name: Wait for App Store Connect processing and assign Bub AI Internal group
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_APP_ID: ${{ vars.ASC_APP_ID || secrets.ASC_APP_ID }}
+          ASC_BETA_GROUP_ID: ${{ vars.ASC_BETA_GROUP_ID || secrets.ASC_BETA_GROUP_ID }}
+        run: |
+          node scripts/ios-testflight.mjs asc-publish \
+            --app-id "$ASC_APP_ID" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --build "${{ steps.meta.outputs.build }}" \
+            --group-id "$ASC_BETA_GROUP_ID" \
+            --group-name "Bub AI Internal" \
+            --summary-file "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload signed IPA artifact
+        if: steps.asc_check.outputs.already_uploaded != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-testflight-${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.build }}
+          path: ${{ runner.temp }}/export/Bubai.ipa
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Clean up temporary ASC keys and provisioning profile
+        if: always()
+        env:
+          INSTALLED_PROFILE_PATH: ${{ steps.ios_signing.outputs.profile_path }}
+        run: |
+          rm -rf "$RUNNER_TEMP/asc-keys"
+          if [ -n "${INSTALLED_PROFILE_PATH:-}" ] && [ -f "$INSTALLED_PROFILE_PATH" ]; then
+            rm -f "$INSTALLED_PROFILE_PATH"
+          fi

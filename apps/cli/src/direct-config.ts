@@ -1,4 +1,4 @@
-import { cliExecutable, resolveCliId, supportedCliIds, type PermissionMode, type ToolHydrationSpec, type TurnMode } from '@bubx/bot-adapters/runtimes/cli';
+import { cliExecutable, resolveCliId, supportedCliIds, type CliId, type PermissionMode, type ToolHydrationSpec, type TurnMode } from '@bubx/bot-adapters/runtimes/cli';
 import { validateDirectRuntime } from '@bubx/bot-adapters/runtimes/cli';
 import { media } from '@bubx/agent/profiles';
 import { resolveDirectPreset, runtimeOverrides } from './direct-preset';
@@ -21,7 +21,53 @@ export type RuntimeMode = 'botmux' | 'direct' | 'hybrid' | 'pi';
 
 const MACOS_BUNDLED_CODEX = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
 
-function resolveCliBinary(cliId: Parameters<typeof cliExecutable>[0], explicit?: string): string | undefined {
+export interface SupportedCliMeta {
+  id: CliId;
+  displayName: string;
+  executable: string;
+  defaultBotName: string;
+  /** Excluded from default auto-scan when another CLI shares the same binary (codex -> codex-app). */
+  autoScanHidden?: boolean;
+}
+
+/**
+ * Authoritative metadata for all supported Direct Agent CLIs, kept in sync with
+ * `apps/desktop/src-tauri/src/commands/bridge.rs` (SUPPORTED_CLIS) and
+ * `apps/web/src/features/desktop/cli-runtime-options.ts` (defaultBotNameForCli).
+ */
+export const SUPPORTED_CLI_METADATA: readonly SupportedCliMeta[] = [
+  { id: 'claude', displayName: 'Claude Code', executable: 'claude', defaultBotName: 'Local Claude' },
+  { id: 'codex-app', displayName: 'Codex App', executable: 'codex', defaultBotName: 'Local Codex' },
+  { id: 'codex', displayName: 'Codex CLI', executable: 'codex', defaultBotName: 'Local Codex', autoScanHidden: true },
+  { id: 'grok', displayName: 'Grok CLI', executable: 'grok', defaultBotName: 'Local Grok' },
+  { id: 'antigravity', displayName: 'Antigravity', executable: 'agy', defaultBotName: 'Local AGY' },
+  { id: 'opencode', displayName: 'OpenCode', executable: 'opencode', defaultBotName: 'Local OpenCode' },
+  { id: 'opencode2', displayName: 'OpenCode 2', executable: 'opencode2', defaultBotName: 'Local OpenCode 2' },
+  { id: 'mimocode', displayName: 'MiMo Code', executable: 'mimo', defaultBotName: 'Local MiMo' },
+  { id: 'cursor', displayName: 'Cursor Agent', executable: 'cursor-agent', defaultBotName: 'Local Cursor' },
+  { id: 'kimi', displayName: 'Kimi CLI', executable: 'kimi', defaultBotName: 'Local Kimi' },
+  { id: 'copilot', displayName: 'GitHub Copilot', executable: 'copilot', defaultBotName: 'Local Copilot' },
+  { id: 'pi', displayName: 'Pi Coding Agent', executable: 'pi', defaultBotName: 'Local Pi' },
+  { id: 'oh-my-pi', displayName: 'Oh My Pi', executable: 'omp', defaultBotName: 'Local Oh My Pi' },
+  { id: 'kiro-cli', displayName: 'Kiro CLI', executable: 'kiro-cli', defaultBotName: 'Local Kiro' },
+  { id: 'hermes', displayName: 'Hermes Agent', executable: 'hermes', defaultBotName: 'Local Hermes' },
+  { id: 'minimax', displayName: 'MiniMax Code', executable: 'mcode', defaultBotName: 'Local MiniMax' },
+  { id: 'dsh', displayName: 'DSH CLI', executable: 'dsh', defaultBotName: 'Local DSH' },
+] as const;
+
+const CLI_METADATA_BY_ID: ReadonlyMap<CliId, SupportedCliMeta> = new Map(
+  SUPPORTED_CLI_METADATA.map((item) => [item.id, item]),
+);
+
+export function getCliMetadata(cliId: CliId): SupportedCliMeta | undefined {
+  return CLI_METADATA_BY_ID.get(cliId);
+}
+
+export function defaultBotNameForCli(cliId: CliId): string {
+  return CLI_METADATA_BY_ID.get(cliId)?.defaultBotName ?? `Local ${cliId}`;
+}
+
+export function resolveCliBinary(cliId: Parameters<typeof cliExecutable>[0], explicit?: string): string | undefined {
   if (explicit) {
     const found = findExecutable(explicit);
     if (found) return found;

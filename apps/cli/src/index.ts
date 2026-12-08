@@ -35,6 +35,8 @@ import {
 } from '@bubx/bot-adapters/runtimes/cli';
 import { listCommunities, resolveAndActivateCommunity } from './community';
 import { desktopCommand } from './desktop';
+import { runDeviceLogin } from './device-login';
+import { runSetup } from './setup';
 import { runWorkshopCommand } from './workshop';
 import {
   formatAddedAgents,
@@ -74,6 +76,8 @@ const BOOLEAN_FLAGS = new Set([
   'skip-preflight',
   'configured-only',
   'dry-run',
+  'yes',
+  'no-start',
 ]);
 
 function parseArgs(argv: string[]): ParsedArgs {
@@ -90,6 +94,8 @@ function parseArgs(argv: string[]): ParsedArgs {
       } else {
         flags[key] = true;
       }
+    } else if (arg === '-y') {
+      flags.yes = true;
     } else {
       positionals.push(arg);
     }
@@ -157,6 +163,7 @@ Running “bub agent add” saves and connects the agent. “bub start” defaul
 Pass --json to print raw JSON output for scripting.
 
 Usage:
+  bub setup [--server <url>] [--cwd <dir>] [--cli <id1,id2>] [--permission read-only|workspace-write|full-access] [--community <name|slug|id>] [--yes|-y] [--no-start] [--dry-run] [--json]
   bub --version
   bub login [--server <url>] [--client-id <id>] [--community <name|slug|id>] [--json]
   bub community list [--server <url>] [--token <token>] [--json]
@@ -190,141 +197,6 @@ Usage:
   bub chat send --channel <name|id> --text <text> [--bot <agentId>] [--thread <threadId>] [--json]
   bub diagnostics upload [--endpoint <url>] [--token <token>] [--dry-run] [--json]
 `);
-}
-
-async function runDeviceLogin(serverUrl: string, flags: Record<string, string | boolean>) {
-  const baseUrl = serverUrl.replace(/\/+$/, '');
-  const clientId = getStringFlag(flags, 'client-id') || 'bubai-cli';
-  const jsonMode = Boolean(flags.json);
-
-  const codeRes = await fetch(`${baseUrl}/api/auth/device/code`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ client_id: clientId }),
-  });
-  const codeBody = (await codeRes.json().catch(() => ({}))) as {
-    device_code?: string;
-    user_code?: string;
-    verification_uri?: string;
-    verification_uri_complete?: string;
-    expires_in?: number;
-    interval?: number;
-    error_description?: string;
-    message?: string;
-  };
-  if (!codeRes.ok || !codeBody.device_code || !codeBody.user_code) {
-    throw new Error(
-      codeBody.error_description || codeBody.message || `Device authorization failed (HTTP ${codeRes.status})`,
-    );
-  }
-
-  const verificationUri = codeBody.verification_uri || `${baseUrl}/device`;
-  const verificationUriComplete =
-    codeBody.verification_uri_complete ||
-    `${verificationUri}${verificationUri.includes('?') ? '&' : '?'}user_code=${encodeURIComponent(codeBody.user_code)}`;
-
-  if (jsonMode) {
-    console.log(
-      JSON.stringify({
-        event: 'device_code',
-        userCode: codeBody.user_code,
-        verificationUri,
-        verificationUriComplete,
-        expiresIn: codeBody.expires_in ?? 600,
-        interval: codeBody.interval ?? 5,
-      }),
-    );
-  } else {
-    console.log(`Open this URL in your browser to authorize BubaiCLI:`);
-    console.log(`  ${verificationUriComplete}`);
-    console.log(`Verification code: ${codeBody.user_code}`);
-    console.log(`Waiting for approval...`);
-  }
-
-  const deadline = Date.now() + (codeBody.expires_in ?? 600) * 1000;
-  let pollMs = Math.max(500, Math.min((codeBody.interval ?? 5) * 1000, 1500));
-
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, pollMs));
-    const tokenRes = await fetch(`${baseUrl}/api/auth/device/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-        device_code: codeBody.device_code,
-        client_id: clientId,
-      }),
-    });
-    const tokenBody = (await tokenRes.json().catch(() => ({}))) as {
-      access_token?: string;
-      error?: string;
-      error_description?: string;
-    };
-
-    if (tokenRes.ok && tokenBody.access_token) {
-      const next = saveCliConfig(
-        { serverUrl: baseUrl, token: tokenBody.access_token },
-        undefined,
-        { clearTokenOnServerChange: true },
-      );
-      const requestedCommunity = getStringFlag(flags, 'community');
-      let communityResult: Awaited<ReturnType<typeof resolveAndActivateCommunity>> | null = null;
-      try {
-        communityResult = await resolveAndActivateCommunity(
-          baseUrl,
-          tokenBody.access_token,
-          requestedCommunity,
-        );
-      } catch (err) {
-        if (requestedCommunity) throw err;
-      }
-
-      if (jsonMode) {
-        console.log(
-          JSON.stringify({
-            event: 'authenticated',
-            ok: true,
-            serverUrl: next.serverUrl,
-            ...(communityResult?.status === 'activated'
-              ? { community: communityResult.community }
-              : communityResult?.status === 'multiple'
-                ? { communities: communityResult.communities }
-                : {}),
-          }),
-        );
-      } else {
-        console.log(`Authenticated with ${next.serverUrl}. Token saved to CLI config.`);
-        if (communityResult?.status === 'activated') {
-          console.log(
-            `Active community: ${communityResult.community.name} (${communityResult.community.slug})`,
-          );
-        } else if (communityResult?.status === 'multiple') {
-          const list = communityResult.communities.map((c) => `${c.name} (${c.slug})`).join(', ');
-          console.log(
-            `Multiple communities found: ${list}. Run "bub community use <name|slug|id>" to select one.`,
-          );
-        }
-      }
-      return;
-    }
-
-    if (tokenBody.error === 'authorization_pending') {
-      continue;
-    }
-    if (tokenBody.error === 'slow_down') {
-      pollMs = Math.min(pollMs + 2000, 10000);
-      continue;
-    }
-    if (tokenBody.error === 'access_denied') {
-      throw new Error('Device authorization was denied by the user');
-    }
-    if (tokenBody.error === 'expired_token') {
-      throw new Error('Device authorization code expired');
-    }
-    throw new Error(tokenBody.error_description || tokenBody.error || `Token poll failed (HTTP ${tokenRes.status})`);
-  }
-
-  throw new Error('Device authorization timed out');
 }
 
 async function resolveChannelId(sdk: BubaiClient, channelRef: string): Promise<string> {
@@ -430,6 +302,16 @@ async function main() {
 
   if (!cmd || cmd === 'help' || flags.help) {
     printHelp();
+    return;
+  }
+
+  if (cmd === 'setup') {
+    const outcome = await runSetup(flags, {}, (connectionFlags, args) =>
+      prepareBridgeStart(connectionFlags, args, true),
+    );
+    if (outcome.exitCode !== 0) {
+      process.exitCode = outcome.exitCode;
+    }
     return;
   }
 

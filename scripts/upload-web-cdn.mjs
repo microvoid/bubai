@@ -47,6 +47,7 @@ const MIME_BY_EXT = {
   '.otf': 'font/otf',
   '.map': 'application/json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
+  '.sh': 'text/x-shellscript; charset=utf-8',
   '.wasm': 'application/wasm',
 };
 
@@ -113,7 +114,9 @@ async function main() {
     const isHashedAsset = file.rel.startsWith('assets/');
     const cacheControl = isHashedAsset
       ? 'public, max-age=31536000, immutable'
-      : 'public, max-age=3600';
+      : file.rel.toLowerCase().endsWith('.sh')
+        ? 'no-cache'
+        : 'public, max-age=3600';
     const contentType = getContentType(file.rel);
     const body = await fs.readFile(file.full);
     totalBytes += body.length;

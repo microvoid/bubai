@@ -132,6 +132,9 @@ class ServerBootstrap {
           const rel = path.relative(staticDir, filePath);
           if (rel.startsWith(`assets${path.sep}`) || rel.startsWith('assets/')) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (path.extname(filePath).toLowerCase() === '.sh') {
+            res.setHeader('Content-Type', 'text/x-shellscript; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
           }
         },
       }),
@@ -145,7 +148,8 @@ class ServerBootstrap {
         req.path === '/healthz' ||
         req.path === '/health' ||
         req.path === '/ws' ||
-        req.path === '/ws/bot'
+        req.path === '/ws/bot' ||
+        /\.sh$/i.test(req.path)
       ) {
         next();
         return;

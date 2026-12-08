@@ -3,12 +3,14 @@
  * Includes Shiki syntax highlighting (github-dark / github-light), language badge,
  * table overflow observer, and CopyIcon button.
  */
-import { useEffect, useState, type ComponentProps } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ExtraProps } from 'react-markdown';
 import { codeToHtml } from 'shiki';
 import { labelText } from '../messages/label-text';
 import { CheckIcon, CopyIcon } from '../../design-system/icons/index';
 import { IconButton } from '../../design-system/ui/IconButton';
+import { useToastNotification } from '../../design-system/ui/Toast';
 import { writeClipboardText } from '../../shared/clipboard';
 import styles from './Markdown.module.css';
 
@@ -57,7 +59,10 @@ function rememberCodeHtml(key: string, html: string): void {
 }
 
 export function CodeFence({ node, children, ...props }: ComponentProps<'pre'> & ExtraProps) {
+  const { t } = useTranslation(['chat', 'common']);
+  const notify = useToastNotification();
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const code = labelText(children).replace(/\n$/, '');
   const lang = codeLanguage(node);
   const theme =
@@ -96,11 +101,27 @@ export function CodeFence({ node, children, ...props }: ComponentProps<'pre'> & 
     };
   }, [cacheKey, code, lang, theme]);
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   const handleCopy = () => {
-    void writeClipboardText(code).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    });
+    void writeClipboardText(code)
+      .then(() => {
+        setCopied(true);
+        notify(t('common:feedback.copySuccess', 'Copied to clipboard'), 'success');
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => {
+          setCopied(false);
+          copyTimerRef.current = null;
+        }, 1600);
+      })
+      .catch(() => {
+        setCopied(false);
+        notify(t('common:feedback.copyFailed', 'Failed to copy'), 'error');
+      });
   };
 
   return (
@@ -117,8 +138,8 @@ export function CodeFence({ node, children, ...props }: ComponentProps<'pre'> & 
         <IconButton
           hint="familiar"
           size="xs"
-          aria-label={copied ? 'Copied' : 'Copy code'}
-          title={copied ? 'Copied' : 'Copy code'}
+          aria-label={copied ? t('common:actions.copied', 'Copied') : t('chat:message.copyCodeBlock', 'Copy code block')}
+          title={copied ? t('common:actions.copied', 'Copied') : t('chat:message.copyCodeBlock', 'Copy code block')}
           icon={copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
           onClick={handleCopy}
         />

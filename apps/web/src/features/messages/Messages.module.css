@@ -5504,6 +5504,16 @@ html[data-keyboard-navigation]
 }
 
 @media (hover: none), (max-width: 650px) {
+  .messageHeader[data-continuation] {
+    margin-bottom: 2px;
+  }
+  .messageHeader[data-continuation] .messageActionsSlot,
+  .message[data-viewer-message] .messageHeader[data-continuation] .messageActionsSlot {
+    position: static;
+    top: auto;
+    inset-inline-start: auto;
+    inset-inline-end: auto;
+  }
   .messageActions {
     background: transparent;
     backdrop-filter: none;

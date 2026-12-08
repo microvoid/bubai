@@ -5,6 +5,7 @@ import '@fontsource-variable/inter/wght-italic.css';
 import '@fontsource/jetbrains-mono/400.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ToastProvider } from './design-system/ui/Toast';
 import { TooltipProvider } from './design-system/ui/Tooltip';
 import { useKeyboardFocusVisibility } from './design-system/useKeyboardFocusVisibility';
 import { AuthGate } from './features/auth/AuthGate';
@@ -21,14 +22,16 @@ function RootApp() {
   const action = new URLSearchParams(window.location.search).get('account-email');
   return (
     <TooltipProvider>
-      {isTauriDesktop() && <div className="desktop-titlebar-fallback" data-tauri-drag-region="" aria-hidden="true" />}
-      {action === 'verify' || action === 'reset' ? (
-        <AccountEmailLanding action={action} />
-      ) : (
-        <AuthGate>
-          <App />
-        </AuthGate>
-      )}
+      <ToastProvider>
+        {isTauriDesktop() && <div className="desktop-titlebar-fallback" data-tauri-drag-region="" aria-hidden="true" />}
+        {action === 'verify' || action === 'reset' ? (
+          <AccountEmailLanding action={action} />
+        ) : (
+          <AuthGate>
+            <App />
+          </AuthGate>
+        )}
+      </ToastProvider>
     </TooltipProvider>
   );
 }

@@ -116,14 +116,48 @@ export function buildWorkspaceUrl(
   return qs ? `${base}?${qs}` : base;
 }
 
-export function buildChannelLink(channelId: string, origin = window.location.origin): string {
-  return `${origin}${buildWorkspaceUrl('messages', channelId)}`;
+function normalizeShareableHttpOrigin(raw?: string): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname || parsed.hostname.toLowerCase() === 'tauri.localhost') return null;
+    return trimmed.replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
+
+export function resolveShareableOrigin(origin?: string, fallbackOrigin?: string): string {
+  const primary = normalizeShareableHttpOrigin(origin);
+  if (primary) return primary;
+  const fallback = normalizeShareableHttpOrigin(fallbackOrigin);
+  if (fallback) return fallback;
+  return origin ?? '';
+}
+
+export function buildChannelLink(
+  channelId: string,
+  origin?: string,
+  fallbackOrigin?: string,
+): string {
+  const resolvedOrigin = resolveShareableOrigin(
+    origin ?? (typeof window !== 'undefined' ? window.location.origin : ''),
+    fallbackOrigin,
+  );
+  return `${resolvedOrigin}${buildWorkspaceUrl('messages', channelId)}`;
 }
 
 export function buildMessageLink(
   channelId: string,
   messageId: string,
-  origin = window.location.origin,
+  origin?: string,
+  fallbackOrigin?: string,
 ): string {
-  return `${origin}${buildWorkspaceUrl('messages', channelId, messageId)}`;
+  const resolvedOrigin = resolveShareableOrigin(
+    origin ?? (typeof window !== 'undefined' ? window.location.origin : ''),
+    fallbackOrigin,
+  );
+  return `${resolvedOrigin}${buildWorkspaceUrl('messages', channelId, messageId)}`;
 }

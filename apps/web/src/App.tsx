@@ -38,6 +38,7 @@ import {
   MenuTrigger,
 } from './design-system/ui/Menu';
 import { Select } from './design-system/ui/Select';
+import { useToastNotification } from './design-system/ui/Toast';
 import { ChannelHistoryCache, applyMessageEdit, type HistoryPage, type ReadPage } from './features/messages/channel-history';
 import { subscribeHistoryRevocations } from './features/messages/channel-history-storage';
 import { MessageOutbox, type OutboxMessage, type OutboxStatus } from './features/messages/message-outbox';
@@ -637,6 +638,7 @@ function Workspace() {
   // Initialize Buzz appearance service (theme mode, accent color, bubble contrast / vibe level)
   const appearanceSnapshot = useAppearance();
   const { t } = useTranslation(['common', 'chat', 'agents', 'settings', 'desktop']);
+  const notify = useToastNotification();
   const { locale: activeLocale } = useLocale();
   const tracedApiFetch = useMemo(
     () => createTracedFetch(SERVER_HTTP, apiFetch),
@@ -2483,9 +2485,13 @@ function Workspace() {
     );
   };
 
-  const handleCopyChannelLink = (channel: Channel) => {
-    const url = buildChannelLink(channel.id);
-    void writeClipboardText(url).catch(() => undefined);
+  const handleCopyChannelLink = (channel: Channel): Promise<void> => {
+    const url = buildChannelLink(
+      channel.id,
+      isTauriDesktop() ? AUTH_SERVER_HTTP : window.location.origin,
+      SERVER_HTTP,
+    );
+    return writeClipboardText(url);
   };
 
   const handleSetChannelPlacement = async (
@@ -3965,11 +3971,18 @@ function Workspace() {
                             </MenuIcon>
                             {activeChannel.muted ? 'Unmute' : 'Mute'}
                           </MenuItem>
-                          <MenuItem onClick={() => handleCopyChannelLink(activeChannel)}>
+                          <MenuItem
+                            data-action="copy-header-channel-link"
+                            onClick={() => {
+                              void handleCopyChannelLink(activeChannel)
+                                .then(() => notify(t('chat:message.linkCopied', 'Link copied'), 'success'))
+                                .catch(() => notify(t('common:feedback.copyFailed', 'Failed to copy'), 'error'));
+                            }}
+                          >
                             <MenuIcon>
                               <LinkIcon size={14} />
                             </MenuIcon>
-                            Copy link
+                            {t('chat:message.copyLink', 'Copy link')}
                           </MenuItem>
                           <MenuSeparator />
                           {activeChannel.kind === 'dm' ? (

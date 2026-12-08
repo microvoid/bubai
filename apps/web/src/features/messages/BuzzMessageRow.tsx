@@ -25,6 +25,8 @@ import {
   useUploadImage,
 } from './upload-image';
 import { writeClipboardText } from '../../shared/clipboard';
+import { isTauriDesktop } from '../../shared/desktop-bridge';
+import { AUTH_SERVER_HTTP } from '../auth/auth-client';
 import { buildMessageLink } from '../channel-navigation/workspace-route';
 import { FileTypeIcon } from './FileTypeIcon';
 import { MessageActionBar } from './MessageActionBar';
@@ -456,8 +458,13 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                       : undefined
                   }
                   onCopyLink={() => {
-                    const url = buildMessageLink(msg.channelId, msg.id);
-                    void writeClipboardText(url).catch(() => undefined);
+                    const url = buildMessageLink(
+                      msg.channelId,
+                      msg.id,
+                      isTauriDesktop() ? AUTH_SERVER_HTTP : window.location.origin,
+                      AUTH_SERVER_HTTP,
+                    );
+                    return writeClipboardText(url);
                   }}
                   onReact={(emoji) => onToggleReaction(msg.id, emoji)}
                   onEdit={onStartEdit ? () => onStartEdit(msg) : undefined}

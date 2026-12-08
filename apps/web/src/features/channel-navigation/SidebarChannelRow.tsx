@@ -30,6 +30,7 @@ import {
   MenuTrigger,
 } from '../../design-system/ui/Menu';
 import { NavigationItem } from '../../design-system/ui/NavigationItem';
+import { useToastNotification } from '../../design-system/ui/Toast';
 import {
   ArchiveIcon,
   ArchiveOffIcon,
@@ -115,7 +116,7 @@ export function SidebarChannelRow({
   onToggleMute: (muted: boolean) => void;
   onMarkRead: () => void;
   onMarkUnread: () => void;
-  onCopyLink: () => void;
+  onCopyLink: () => void | Promise<void>;
   onSetPlacement: (placement: { starred?: boolean; groupId?: string | null }) => void;
   onRequestCreateGroup: () => void;
   onOpenSettings?: () => void;
@@ -125,7 +126,8 @@ export function SidebarChannelRow({
   onRequestDelete: () => void;
   onCloseDm: () => void;
 }) {
-  const { t } = useTranslation(['chat']);
+  const { t } = useTranslation(['chat', 'common']);
+  const notify = useToastNotification();
   const [menuOpen, setMenuOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -137,15 +139,28 @@ export function SidebarChannelRow({
     };
   }, []);
 
-  const handleCopyLinkClick = () => {
-    onCopyLink();
-    setCopiedLink(true);
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => {
+  const handleCopyLinkClick = async () => {
+    try {
+      await Promise.resolve(onCopyLink());
+      setCopiedLink(true);
+      notify(t('chat:message.linkCopied', 'Link copied'), 'success');
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedLink(false);
+        setMenuOpen(false);
+        setContextOpen(false);
+        copyTimerRef.current = null;
+      }, 650);
+    } catch {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
       setCopiedLink(false);
       setMenuOpen(false);
       setContextOpen(false);
-    }, 700);
+      notify(t('common:feedback.copyFailed', 'Failed to copy'), 'error');
+    }
   };
 
   const isDm = channel.kind === 'dm';
@@ -275,11 +290,17 @@ export function SidebarChannelRow({
         </MenuItem>
       )}
 
-      <MenuItem closeOnClick={false} onClick={handleCopyLinkClick}>
+      <MenuItem
+        closeOnClick={false}
+        data-action="copy-channel-link"
+        onClick={() => {
+          void handleCopyLinkClick();
+        }}
+      >
         <MenuIcon>
           {copiedLink ? <CheckIcon size={14} /> : <LinkIcon size={14} />}
         </MenuIcon>
-        {copiedLink ? 'Copied link' : 'Copy link'}
+        {copiedLink ? t('chat:message.linkCopied', 'Link copied') : t('chat:message.copyLink', 'Copy link')}
       </MenuItem>
 
       {!isDm && canManage && onOpenSettings && (

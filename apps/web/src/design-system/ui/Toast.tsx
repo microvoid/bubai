@@ -13,7 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Toaster, toast } from "sonner";
-import { XIcon } from "../icons";
+import { CheckIcon, WarningCircleIcon, XIcon } from "../icons";
 import { focusWithKeyboard } from "../useKeyboardFocusVisibility";
 import { Button } from "./Button";
 import { IconButton } from "./IconButton";
@@ -258,6 +258,17 @@ function ToastCard({
   const titleId = useId();
   const descriptionId = useId();
   const card = useRef<HTMLDivElement>(null);
+  const isCompact = !description && !details && !children;
+  const toneIcon =
+    tone === "success" ? (
+      <span className="buzz-toast-icon" aria-hidden="true">
+        <CheckIcon size={14} strokeWidth={2} aria-hidden="true" />
+      </span>
+    ) : tone === "error" ? (
+      <span className="buzz-toast-icon" aria-hidden="true">
+        <WarningCircleIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+      </span>
+    ) : null;
   useEffect(() => {
     const item = card.current?.closest<HTMLElement>("[data-sonner-toast]");
     if (exiting && reachableOverModal && item === document.activeElement)
@@ -273,6 +284,7 @@ function ToastCard({
       aria-describedby={description ? descriptionId : undefined}
       data-buzz-ui=""
       data-type={tone}
+      data-compact={isCompact ? "" : undefined}
       data-reachable-over-modal={reachableOverModal ? "" : undefined}
       className="buzz-toast floating-surface"
     >
@@ -289,6 +301,7 @@ function ToastCard({
         />
       )}
       <div className="buzz-toast-heading">
+        {toneIcon}
         <div className="buzz-toast-message">
           <div id={titleId} className="buzz-toast-title text-label-sm">
             {title}
@@ -451,6 +464,23 @@ export function useToastDismiss() {
   return toast.dismiss;
 }
 
+let fallbackToastSequence = 0;
+
+function createToastId(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+    bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  fallbackToastSequence += 1;
+  return `toast-${Date.now().toString(36)}-${fallbackToastSequence}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 /** Completed actions outlive their originating row. */
 export function useToastNotification() {
   const toasterId = useContext(ToastHost);
@@ -487,7 +517,7 @@ export function useToastNotification() {
           </ToastCard>
         ),
         {
-          id: crypto.randomUUID(),
+          id: createToastId(),
           toasterId,
           duration: action ? (action.timeout ?? 8000) : 4000,
         },

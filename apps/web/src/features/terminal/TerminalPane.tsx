@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Badge } from '../../design-system/ui/Badge';
@@ -9,6 +9,7 @@ import {
   MenuRoot,
   MenuTrigger,
 } from '../../design-system/ui/Menu';
+import { useToastNotification } from '../../design-system/ui/Toast';
 import {
   ArrowLeftIcon,
   ArrowsClockwiseIcon,
@@ -24,6 +25,7 @@ import {
   TerminalWindowIcon,
   XIcon,
 } from '../../design-system/icons/index';
+import { writeClipboardText } from '../../shared/clipboard';
 import styles from './TerminalPane.module.css';
 
 export interface TerminalSessionOption {
@@ -86,7 +88,15 @@ export function TerminalPane({
   onClose,
 }: TerminalPaneProps) {
   const { t } = useTranslation(['agents', 'common']);
+  const notify = useToastNotification();
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const normalizedState = sessionState.toLowerCase();
   const isLive = normalizedState !== 'closed' && normalizedState !== 'offline';
@@ -95,10 +105,20 @@ export function TerminalPane({
   const effectiveWorkingDir = workingDir || agent?.workingDir;
 
   const handleCopySessionId = () => {
-    void navigator.clipboard?.writeText(sessionId).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    });
+    void writeClipboardText(sessionId)
+      .then(() => {
+        setCopied(true);
+        notify(t('common:feedback.copySuccess', 'Copied to clipboard'), 'success');
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => {
+          setCopied(false);
+          copyTimerRef.current = null;
+        }, 1500);
+      })
+      .catch(() => {
+        setCopied(false);
+        notify(t('common:feedback.copyFailed', 'Failed to copy'), 'error');
+      });
   };
 
   return (

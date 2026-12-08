@@ -4,7 +4,7 @@
  * - 3 high-frequency actions inline: React, Reply, Copy
  * - Low-frequency actions tucked into a `···` More menu: Pin, Copy link, Terminal, Edit, Delete
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '../../design-system/ui/IconButton';
 import {
@@ -15,6 +15,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '../../design-system/ui/Menu';
+import { useToastNotification } from '../../design-system/ui/Toast';
 import {
   ArrowsClockwiseIcon,
   CheckIcon,
@@ -54,7 +55,7 @@ export function MessageActionBar({
   onReply?: () => void;
   onTogglePin?: () => void;
   onOpenTerminal?: () => void;
-  onCopyLink?: () => void;
+  onCopyLink?: () => void | Promise<void>;
   onReact: (emoji: string) => void;
   onEdit?: () => void;
   onDelete?: () => void;
@@ -62,9 +63,30 @@ export function MessageActionBar({
   retryingAgentTurn?: boolean;
 }) {
   const { t } = useTranslation(['chat', 'common']);
+  const notify = useToastNotification();
   const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyLinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (copyLinkTimerRef.current) clearTimeout(copyLinkTimerRef.current);
+    };
+  }, []);
+
+  const handleMenuOpenChange = (open: boolean) => {
+    setMenuOpen(open);
+    if (!open) {
+      if (copyLinkTimerRef.current) {
+        clearTimeout(copyLinkTimerRef.current);
+        copyLinkTimerRef.current = null;
+      }
+      setCopiedLink(false);
+    }
+  };
 
   const resolvedReplyLabel = replyLabel ?? t('chat:message.replyInThread', 'Reply in thread');
   const hasSecondaryGroup = Boolean(onTogglePin || onCopyLink || onOpenTerminal);
@@ -95,6 +117,7 @@ export function MessageActionBar({
         <IconButton
           hint="familiar"
           size="xs"
+          data-action="copy-message"
           aria-label={t('chat:message.copyMessage', 'Copy message')}
           title={copied ? t('common:actions.copied', 'Copied') : t('chat:message.copyMessage', 'Copy message')}
           icon={copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
@@ -102,13 +125,21 @@ export function MessageActionBar({
             void writeClipboardText(content)
               .then(() => {
                 setCopied(true);
-                window.setTimeout(() => setCopied(false), 1400);
+                notify(t('common:feedback.copySuccess', 'Copied to clipboard'), 'success');
+                if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+                copyTimerRef.current = setTimeout(() => {
+                  setCopied(false);
+                  copyTimerRef.current = null;
+                }, 1400);
               })
-              .catch(() => undefined);
+              .catch(() => {
+                setCopied(false);
+                notify(t('common:feedback.copyFailed', 'Failed to copy'), 'error');
+              });
           }}
         />
         {hasMoreMenu && (
-          <MenuRoot open={menuOpen} onOpenChange={setMenuOpen}>
+          <MenuRoot open={menuOpen} onOpenChange={handleMenuOpenChange}>
             <MenuTrigger
               render={
                 <IconButton
@@ -129,10 +160,30 @@ export function MessageActionBar({
               )}
               {onCopyLink && (
                 <MenuItem
+                  closeOnClick={false}
+                  data-action="copy-link"
                   onClick={() => {
-                    onCopyLink();
-                    setCopiedLink(true);
-                    window.setTimeout(() => setCopiedLink(false), 1400);
+                    void (async () => {
+                      try {
+                        await Promise.resolve(onCopyLink());
+                        setCopiedLink(true);
+                        notify(t('chat:message.linkCopied', 'Link copied'), 'success');
+                        if (copyLinkTimerRef.current) clearTimeout(copyLinkTimerRef.current);
+                        copyLinkTimerRef.current = setTimeout(() => {
+                          setMenuOpen(false);
+                          setCopiedLink(false);
+                          copyLinkTimerRef.current = null;
+                        }, 650);
+                      } catch {
+                        if (copyLinkTimerRef.current) {
+                          clearTimeout(copyLinkTimerRef.current);
+                          copyLinkTimerRef.current = null;
+                        }
+                        setCopiedLink(false);
+                        setMenuOpen(false);
+                        notify(t('common:feedback.copyFailed', 'Failed to copy'), 'error');
+                      }
+                    })();
                   }}
                 >
                   <MenuIcon>{copiedLink ? <CheckIcon size={14} /> : <LinkIcon size={14} />}</MenuIcon>

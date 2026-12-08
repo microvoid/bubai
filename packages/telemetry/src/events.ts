@@ -32,6 +32,8 @@ export const TELEMETRY_BUSINESS_EVENTS = [
   'desktop_update_checked',
   'desktop_update_installed',
   'push_notification_opened',
+  'web_vital',
+  'page_load_timing',
 ] as const;
 
 export type TelemetryBusinessEventName = (typeof TELEMETRY_BUSINESS_EVENTS)[number];
@@ -132,6 +134,24 @@ export interface TelemetryEventPropsMap {
   // Mobile
   push_notification_opened: {
     notification_type: 'mention' | 'dm' | 'reminder' | (string & {});
+  };
+
+  // Performance
+  web_vital: {
+    name: 'LCP' | 'INP' | 'CLS' | 'FCP' | 'TTFB';
+    value: number;
+    rating: 'good' | 'needs-improvement' | 'poor';
+    delta?: number;
+    navigation_type?: string;
+    pathname?: string;
+  };
+  page_load_timing: {
+    ttfb_ms?: number;
+    dom_content_loaded_ms?: number;
+    load_ms?: number;
+    transfer_size?: number;
+    navigation_type?: string;
+    pathname?: string;
   };
 }
 

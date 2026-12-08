@@ -19,6 +19,7 @@ import {
   initSentry,
   resetSentryUser,
 } from './sentry';
+import { initWebVitals } from './web-vitals';
 
 let resolvedConfig: ResolvedWebTelemetryConfig | null = null;
 let initialized = false;
@@ -47,6 +48,7 @@ export function initWebTelemetry(): ResolvedWebTelemetryConfig {
 
   initSentry(config);
   initPosthog(config);
+  initWebVitals(config);
   maybeMountPreviewCrashProbe(config.endpoint);
   return config;
 }

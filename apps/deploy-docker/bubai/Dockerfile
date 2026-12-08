@@ -33,18 +33,58 @@ RUN pnpm --filter @bubai/api... run build
 ARG VITE_SERVER_URL=""
 ARG VITE_CDN_BASE=""
 ARG VITE_TELEMETRY_ENDPOINT=""
-ARG VITE_TELEMETRY_SENTRY_KEY=""
-ARG VITE_TELEMETRY_POSTHOG_KEY=""
 ARG VITE_TELEMETRY_RELEASE=""
 ARG VITE_TELEMETRY_ENV=""
+ARG VITE_TELEMETRY_PERF_SAMPLE_RATE="1"
 ENV VITE_SERVER_URL=${VITE_SERVER_URL}
 ENV VITE_CDN_BASE=${VITE_CDN_BASE}
 ENV VITE_TELEMETRY_ENDPOINT=${VITE_TELEMETRY_ENDPOINT}
-ENV VITE_TELEMETRY_SENTRY_KEY=${VITE_TELEMETRY_SENTRY_KEY}
-ENV VITE_TELEMETRY_POSTHOG_KEY=${VITE_TELEMETRY_POSTHOG_KEY}
 ENV VITE_TELEMETRY_RELEASE=${VITE_TELEMETRY_RELEASE}
 ENV VITE_TELEMETRY_ENV=${VITE_TELEMETRY_ENV}
-RUN cd apps/web && ./node_modules/.bin/vite build
+ENV VITE_TELEMETRY_PERF_SAMPLE_RATE=${VITE_TELEMETRY_PERF_SAMPLE_RATE}
+# Keep browser key inputs out of CI logs, build args and image provenance.
+RUN --mount=type=secret,id=telemetry-sentry-web \
+    --mount=type=secret,id=telemetry-posthog-keys <<'BUILD_WEB'
+set -eu
+node --input-type=module <<'NODE'
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+function readSecret(id) {
+  return readFileSync(`/run/secrets/${id}`, "utf8").trim();
+}
+
+const optionalSecret = (id) => {
+  try {
+    return readSecret(id);
+  } catch (error) {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  }
+};
+const sentryKey = optionalSecret("telemetry-sentry-web");
+const posthogKeys = optionalSecret("telemetry-posthog-keys");
+const posthogKey = posthogKeys.split(",", 1)[0].trim();
+if (process.env.VITE_TELEMETRY_ENDPOINT && (!sentryKey || !posthogKey)) {
+  process.stderr.write("Missing protected Web telemetry build inputs.\n");
+  process.exit(1);
+}
+const result = spawnSync("./node_modules/.bin/vite", ["build"], {
+  cwd: "apps/web",
+  env: { ...process.env, VITE_TELEMETRY_SENTRY_KEY: sentryKey, VITE_TELEMETRY_POSTHOG_KEY: posthogKey },
+  encoding: "utf8",
+  maxBuffer: 32 * 1024 * 1024,
+});
+const redact = (output = "") => [sentryKey, posthogKeys, posthogKey]
+  .filter(Boolean)
+  .sort((a, b) => b.length - a.length)
+  .reduce((text, key) => text.split(key).join("[REDACTED]"), output);
+process.stdout.write(redact(result.stdout));
+process.stderr.write(redact(result.stderr));
+if (result.error) process.stderr.write("Could not run Vite build.\n");
+process.exitCode = result.status ?? 1;
+NODE
+BUILD_WEB
 
 # Export stage for CI so the exact dist/ baked into the image is uploaded to R2 CDN
 FROM scratch AS web-dist

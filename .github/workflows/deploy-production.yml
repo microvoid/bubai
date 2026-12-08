@@ -131,6 +131,19 @@ jobs:
             echo "Telemetry SourceMap upload disabled (TELEMETRY_ENDPOINT or TELEMETRY_CI_TOKEN not configured)."
           fi
 
+      - name: Check protected Web telemetry inputs
+        if: vars.TELEMETRY_ENDPOINT != ''
+        env:
+          # Compare inside Actions; the runner receives only booleans, never raw variable values.
+          # The comma sentinel also handles a protected value with a single PostHog key.
+          SENTRY_KEY_MATCHES: ${{ toJSON(vars.VITE_TELEMETRY_SENTRY_KEY_WEB != '' && secrets.TELEMETRY_SENTRY_WEB_KEY == vars.VITE_TELEMETRY_SENTRY_KEY_WEB) }}
+          POSTHOG_KEY_MATCHES: ${{ toJSON(vars.VITE_TELEMETRY_POSTHOG_KEY != '' && (startsWith(format('{0},', secrets.TELEMETRY_POSTHOG_API_KEYS), format('{0},', vars.VITE_TELEMETRY_POSTHOG_KEY)) || startsWith(format('{0},', secrets.TELEMETRY_POSTHOG_API_KEYS), format('{0} ,', vars.VITE_TELEMETRY_POSTHOG_KEY)))) }}
+        run: |
+          if [ "$SENTRY_KEY_MATCHES" != true ] || [ "$POSTHOG_KEY_MATCHES" != true ]; then
+            echo "Protected Web telemetry keys are missing or do not match their repository variables." >&2
+            exit 1
+          fi
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -150,13 +163,15 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ${{ steps.vars.outputs.tags }}
+          secrets: |
+            "telemetry-sentry-web=${{ secrets.TELEMETRY_SENTRY_WEB_KEY }}"
+            "telemetry-posthog-keys=${{ secrets.TELEMETRY_POSTHOG_API_KEYS }}"
           build-args: |
             VITE_CDN_BASE=${{ steps.cdn.outputs.vite_cdn_base }}
             VITE_TELEMETRY_ENDPOINT=${{ vars.TELEMETRY_ENDPOINT }}
-            VITE_TELEMETRY_SENTRY_KEY=${{ vars.VITE_TELEMETRY_SENTRY_KEY_WEB }}
-            VITE_TELEMETRY_POSTHOG_KEY=${{ vars.VITE_TELEMETRY_POSTHOG_KEY }}
             VITE_TELEMETRY_RELEASE=bubai-web@${{ steps.vars.outputs.release_tag || steps.vars.outputs.image_tag }}
             VITE_TELEMETRY_ENV=production
+            VITE_TELEMETRY_PERF_SAMPLE_RATE=${{ vars.VITE_TELEMETRY_PERF_SAMPLE_RATE || '1' }}
           labels: |
             org.opencontainers.image.source=https://github.com/microvoid/bubai
             org.opencontainers.image.revision=${{ github.sha }}
@@ -173,13 +188,15 @@ jobs:
           platforms: linux/amd64
           push: false
           outputs: type=local,dest=apps/web/dist
+          secrets: |
+            "telemetry-sentry-web=${{ secrets.TELEMETRY_SENTRY_WEB_KEY }}"
+            "telemetry-posthog-keys=${{ secrets.TELEMETRY_POSTHOG_API_KEYS }}"
           build-args: |
             VITE_CDN_BASE=${{ steps.cdn.outputs.vite_cdn_base }}
             VITE_TELEMETRY_ENDPOINT=${{ vars.TELEMETRY_ENDPOINT }}
-            VITE_TELEMETRY_SENTRY_KEY=${{ vars.VITE_TELEMETRY_SENTRY_KEY_WEB }}
-            VITE_TELEMETRY_POSTHOG_KEY=${{ vars.VITE_TELEMETRY_POSTHOG_KEY }}
             VITE_TELEMETRY_RELEASE=bubai-web@${{ steps.vars.outputs.release_tag || steps.vars.outputs.image_tag }}
             VITE_TELEMETRY_ENV=production
+            VITE_TELEMETRY_PERF_SAMPLE_RATE=${{ vars.VITE_TELEMETRY_PERF_SAMPLE_RATE || '1' }}
           cache-from: type=gha
 
       - name: Setup Node.js for Web CDN asset upload
@@ -348,8 +365,7 @@ jobs:
               break
             fi
             if [ "$STATUS" = "unhealthy" ] || [ "$STATUS" = "exited" ]; then
-              echo "New container failed health check (${STATUS}). Recent logs:"
-              docker logs --tail=80 "$NEW_CONTAINER" || true
+              echo "New container failed health check (${STATUS}); application logs are not copied into CI."
               break
             fi
             sleep 2

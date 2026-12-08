@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import {
   GCP_REPORTED_ERROR_EVENT_TYPE,
@@ -5,11 +6,12 @@ import {
   GCP_TRACE_FIELD,
   GCP_TRACE_SAMPLED_FIELD,
 } from '@bubai/telemetry/gcp-schema';
-import { REDACTED_VALUE } from '@bubai/telemetry/sanitize';
+import { REDACTED_JWT_VALUE, REDACTED_VALUE } from '@bubai/telemetry/sanitize';
 import { TURN_ID_LOG_FIELD } from '@bubai/telemetry/trace';
 import type { Request } from 'express';
 import type { AppConfigService } from '../config/app-config.service.js';
 import { GcpErrorReporterService } from './gcp-error-reporter.service.js';
+import { createPinoHttpOptions, normalizeHttpRoute } from './logging.module.js';
 import { RequestContextService } from './request-context.service.js';
 import { ServerLoggerService } from './server-logger.service.js';
 
@@ -243,5 +245,127 @@ describe('logging module', () => {
       channel_id: 'ch-1',
     });
     expect(lines[2]?.token).toBe(REDACTED_VALUE);
+  });
+
+  it('normalizes HTTP routes to low-cardinality labels via normalizeHttpRoute', () => {
+    expect(
+      normalizeHttpRoute(
+        '/api/channels/550e8400-e29b-41d4-a716-446655440000/messages?limit=50&token=secret',
+      ),
+    ).toBe('/api/channels/:id/messages');
+
+    expect(normalizeHttpRoute('/api/users/123456/sessions/789?cursor=abc')).toBe(
+      '/api/users/:id/sessions/:id',
+    );
+
+    expect(
+      normalizeHttpRoute('/api/channels/cm3a8f9k20001abc123def456/pins/usr_01J9XYZ1234567890'),
+    ).toBe('/api/channels/:id/pins/:id');
+
+    // Static kebab-case route segments without digits and short version segments stay intact
+    expect(normalizeHttpRoute('/api/v1/channel-preferences/')).toBe(
+      '/api/v1/channel-preferences',
+    );
+
+    // Fallback sanitization scrubs home paths and embedded JWTs
+    expect(normalizeHttpRoute('/Users/alice/private/123')).toBe('~/private/:id');
+    const fakeJwt =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c3JfMTIzIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
+    expect(normalizeHttpRoute(`/api/auth/${fakeJwt}`)).toBe(`/api/auth/${REDACTED_JWT_VALUE}`);
+
+    // Empty / undefined / root paths normalize cleanly
+    expect(normalizeHttpRoute(undefined)).toBe('/');
+    expect(normalizeHttpRoute('')).toBe('/');
+    expect(normalizeHttpRoute('   ')).toBe('/');
+    expect(normalizeHttpRoute('/')).toBe('/');
+    expect(normalizeHttpRoute('?foo=bar')).toBe('/');
+  });
+
+  it('strips response headers in pinoHttp res serializer to reduce log volume and prevent header leaks', () => {
+    const requestContext = new RequestContextService();
+    const { pinoHttp } = createPinoHttpOptions(createStubConfig(), requestContext);
+
+    const serialized = pinoHttp.serializers.res({
+      statusCode: 201,
+      headers: {
+        'set-cookie': 'better-auth.session_token=secret',
+        'content-type': 'application/json',
+        'x-internal-debug': 'noisy-header',
+      },
+    } as unknown as { statusCode?: number });
+
+    expect(serialized).toEqual({ statusCode: 201 });
+    expect(serialized).not.toHaveProperty('headers');
+  });
+
+  it('emits standardized HTTP performance query fields from pinoHttp customProps', () => {
+    const requestContext = new RequestContextService();
+    const { pinoHttp } = createPinoHttpOptions(createStubConfig(), requestContext);
+    const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+    const spanId = '00f067aa0ba902b7';
+
+    const props200 = requestContext.run(
+      {
+        reqId: 'req-http-200',
+        traceparent: `00-${traceId}-${spanId}-01`,
+        traceId,
+        spanId,
+        sampled: true,
+        userId: 'user-10',
+        orgId: 'org-2',
+        turnId: 'turn-http-1',
+      },
+      () =>
+        pinoHttp.customProps(
+          {
+            method: 'post',
+            url: '/api/channels/550e8400-e29b-41d4-a716-446655440000/messages?token=secret',
+          } as IncomingMessage,
+          { statusCode: 201 } as ServerResponse,
+        ),
+    );
+
+    expect(props200).toMatchObject({
+      stream: 'server',
+      event: 'http_request',
+      http_method: 'POST',
+      http_route: '/api/channels/:id/messages',
+      status_code: 201,
+      status_class: '2xx',
+      req_id: 'req-http-200',
+      user_id: 'user-10',
+      org_id: 'org-2',
+      [TURN_ID_LOG_FIELD]: 'turn-http-1',
+      [GCP_TRACE_FIELD]: `projects/bubai-test-proj/traces/${traceId}`,
+      [GCP_SPAN_ID_FIELD]: spanId,
+      [GCP_TRACE_SAMPLED_FIELD]: true,
+    });
+
+    const props503 = pinoHttp.customProps(
+      {
+        method: 'GET',
+        url: '/api/messages/98765',
+      } as IncomingMessage,
+      { statusCode: 503 } as ServerResponse,
+    );
+    expect(props503).toMatchObject({
+      event: 'http_request',
+      http_method: 'GET',
+      http_route: '/api/messages/:id',
+      status_code: 503,
+      status_class: '5xx',
+    });
+
+    const propsMissing = pinoHttp.customProps(
+      {} as IncomingMessage,
+      {} as ServerResponse,
+    );
+    expect(propsMissing).toMatchObject({
+      event: 'http_request',
+      http_method: undefined,
+      http_route: '/',
+      status_code: undefined,
+      status_class: undefined,
+    });
   });
 });

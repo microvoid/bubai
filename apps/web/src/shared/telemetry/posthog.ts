@@ -2,8 +2,19 @@ import posthog from 'posthog-js/dist/module.no-external';
 import { createPosthogBrowserPreset, TURN_ID_LOG_FIELD } from '@bubai/telemetry';
 import type { PosthogEventLike } from '@bubai/telemetry';
 import { isTauriDesktop } from '../desktop-bridge';
-import type { ResolvedWebTelemetryConfig } from './config';
+import { isLocalTelemetryEndpoint, type ResolvedWebTelemetryConfig } from './config';
 import { getActiveTurnId } from './fetch-trace';
+
+export interface TrackPosthogEventOptions {
+  sendInstantly?: boolean;
+  transport?: 'fetch' | 'XHR' | 'sendBeacon';
+}
+
+export function shouldOptOutPosthogUserAgentFilter(
+  config: Pick<ResolvedWebTelemetryConfig, 'environment' | 'endpoint'>,
+): boolean {
+  return config.environment !== 'production' || isLocalTelemetryEndpoint(config.endpoint);
+}
 
 let posthogInitialized = false;
 
@@ -63,6 +74,7 @@ export function initPosthog(config: ResolvedWebTelemetryConfig): boolean {
     advanced_disable_feature_flags: true,
     advanced_disable_feature_flags_on_first_load: true,
     advanced_disable_toolbar_metrics: true,
+    opt_out_useragent_filter: shouldOptOutPosthogUserAgentFilter(config),
     persistence: preset.persistence,
     before_send: (event) =>
       preset.before_send(event as unknown as PosthogEventLike | null) as typeof event,
@@ -75,14 +87,23 @@ export function initPosthog(config: ResolvedWebTelemetryConfig): boolean {
 export function trackPosthogEvent(
   eventName: string,
   properties?: Record<string, unknown>,
+  options?: TrackPosthogEventOptions,
 ): void {
   if (!posthogInitialized) return;
   const turnId = getActiveTurnId();
-  posthog.capture(eventName, {
+  const payload = {
     ...properties,
     $lib: getTelemetryLibName(),
     ...(turnId ? { [TURN_ID_LOG_FIELD]: turnId } : {}),
-  });
+  };
+  if (options && (options.sendInstantly || options.transport)) {
+    posthog.capture(eventName, payload, {
+      ...(options.sendInstantly ? { send_instantly: true } : {}),
+      ...(options.transport ? { transport: options.transport } : {}),
+    });
+    return;
+  }
+  posthog.capture(eventName, payload);
 }
 
 export function identifyPosthogUser(

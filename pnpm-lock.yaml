@@ -578,6 +578,9 @@ importers:
       virtua:
         specifier: 0.54.2
         version: 0.54.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      web-vitals:
+        specifier: ^6.2.3
+        version: 6.2.3
     devDependencies:
       '@tailwindcss/vite':
         specifier: ^4.1.4

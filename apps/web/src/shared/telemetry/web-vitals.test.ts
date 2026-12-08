@@ -1,0 +1,587 @@
+import { beforeEach, describe, expect, test } from 'bun:test';
+import {
+  parsePerfSampleRate,
+  resolveWebTelemetryConfig,
+  type ResolvedWebTelemetryConfig,
+} from './config';
+import {
+  shouldOptOutPosthogUserAgentFilter,
+  type TrackPosthogEventOptions,
+} from './posthog';
+import {
+  buildPageLoadTimingProps,
+  initWebVitals,
+  resetWebVitalsForTest,
+  sanitizePerformancePathname,
+  type WebVitalMetricInput,
+  type WebVitalsDeps,
+} from './web-vitals';
+
+function createBaseConfig(
+  overrides: Partial<ResolvedWebTelemetryConfig> = {},
+): ResolvedWebTelemetryConfig {
+  return {
+    enabled: true,
+    endpoint: 'https://telemetry.bubai.app',
+    app: 'web',
+    projectId: 1,
+    sentryKey: 'pub_sentry_key',
+    posthogKey: 'phc_bubai_test',
+    release: 'bubai-web@0.1.0',
+    environment: 'test',
+    perfSampleRate: 1,
+    ...overrides,
+  };
+}
+
+function createHarness(options?: {
+  pathname?: string;
+  readyState?: DocumentReadyState;
+  visibilityState?: DocumentVisibilityState;
+  navEntries?: Array<Partial<PerformanceNavigationTiming>>;
+  random?: () => number;
+}) {
+  const tracked: Array<{
+    event: string;
+    properties?: Record<string, unknown>;
+    options?: TrackPosthogEventOptions;
+  }> = [];
+  const callbacks: Record<string, Array<(metric: WebVitalMetricInput) => void>> = {
+    LCP: [],
+    INP: [],
+    CLS: [],
+    FCP: [],
+    TTFB: [],
+  };
+  const registerCounts = { LCP: 0, INP: 0, CLS: 0, FCP: 0, TTFB: 0 };
+  const loadListeners: Array<() => void> = [];
+  const scheduledTasks: Array<() => void> = [];
+  let currentPathname = options?.pathname ?? '/c/550e8400-e29b-41d4-a716-446655440000?token=secret#msg-1';
+  let currentVisibilityState: DocumentVisibilityState = options?.visibilityState ?? 'visible';
+
+  const deps: WebVitalsDeps = {
+    onLCP: ((cb: (metric: WebVitalMetricInput) => void) => {
+      registerCounts.LCP += 1;
+      callbacks.LCP.push(cb);
+    }) as WebVitalsDeps['onLCP'],
+    onINP: ((cb: (metric: WebVitalMetricInput) => void) => {
+      registerCounts.INP += 1;
+      callbacks.INP.push(cb);
+    }) as WebVitalsDeps['onINP'],
+    onCLS: ((cb: (metric: WebVitalMetricInput) => void) => {
+      registerCounts.CLS += 1;
+      callbacks.CLS.push(cb);
+    }) as WebVitalsDeps['onCLS'],
+    onFCP: ((cb: (metric: WebVitalMetricInput) => void) => {
+      registerCounts.FCP += 1;
+      callbacks.FCP.push(cb);
+    }) as WebVitalsDeps['onFCP'],
+    onTTFB: ((cb: (metric: WebVitalMetricInput) => void) => {
+      registerCounts.TTFB += 1;
+      callbacks.TTFB.push(cb);
+    }) as WebVitalsDeps['onTTFB'],
+    trackEvent: (event, properties, trackOptions) => {
+      tracked.push(
+        trackOptions !== undefined
+          ? { event, properties, options: trackOptions }
+          : { event, properties },
+      );
+    },
+    random: options?.random ?? (() => 0.99),
+    getPathname: () => currentPathname,
+    getPerformance: () => ({
+      getEntriesByType: (type: string) =>
+        type === 'navigation' ? ((options?.navEntries ?? []) as PerformanceEntryList) : [],
+    }),
+    getDocument: () => ({
+      readyState: options?.readyState ?? 'complete',
+      visibilityState: currentVisibilityState,
+    }),
+    getWindow: () => ({
+      addEventListener: ((type: string, listener: EventListenerOrEventListenerObject) => {
+        if (type === 'load' && typeof listener === 'function') {
+          loadListeners.push(() => listener(new Event('load')));
+        }
+      }) as Window['addEventListener'],
+    }),
+    scheduleTask: (cb) => {
+      scheduledTasks.push(cb);
+    },
+  };
+
+  return {
+    deps,
+    tracked,
+    callbacks,
+    registerCounts,
+    loadListeners,
+    scheduledTasks,
+    setPathname: (next: string) => {
+      currentPathname = next;
+    },
+    setVisibilityState: (next: DocumentVisibilityState) => {
+      currentVisibilityState = next;
+    },
+    flushTasks: () => {
+      while (scheduledTasks.length > 0) {
+        const fn = scheduledTasks.shift();
+        fn?.();
+      }
+    },
+    fireLoad: () => {
+      for (const listener of [...loadListeners]) {
+        listener();
+      }
+    },
+  };
+}
+
+describe('perfSampleRate config parsing', () => {
+  test('defaults to 1, falls back to 1 on invalid values, and clamps valid numbers to [0, 1]', () => {
+    expect(parsePerfSampleRate(undefined)).toBe(1);
+    expect(parsePerfSampleRate(null)).toBe(1);
+    expect(parsePerfSampleRate('')).toBe(1);
+    expect(parsePerfSampleRate('   ')).toBe(1);
+    expect(parsePerfSampleRate('invalid')).toBe(1);
+    expect(parsePerfSampleRate(Number.NaN)).toBe(1);
+    expect(parsePerfSampleRate(Number.POSITIVE_INFINITY)).toBe(1);
+    expect(parsePerfSampleRate(Number.NEGATIVE_INFINITY)).toBe(1);
+
+    expect(parsePerfSampleRate(0)).toBe(0);
+    expect(parsePerfSampleRate('0')).toBe(0);
+    expect(parsePerfSampleRate(-0.25)).toBe(0);
+    expect(parsePerfSampleRate('-5')).toBe(0);
+    expect(parsePerfSampleRate(0.35)).toBe(0.35);
+    expect(parsePerfSampleRate('0.5')).toBe(0.5);
+    expect(parsePerfSampleRate(1)).toBe(1);
+    expect(parsePerfSampleRate('1')).toBe(1);
+    expect(parsePerfSampleRate(1.5)).toBe(1);
+    expect(parsePerfSampleRate('99')).toBe(1);
+  });
+
+  test('resolveWebTelemetryConfig defaults perfSampleRate to 1 and respects runtimeOverride=0', () => {
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    try {
+      (globalThis as { window?: unknown }).window = {
+        __BUBAI_TELEMETRY_CONFIG__: {
+          endpoint: 'https://telemetry.bubai.app',
+          posthogKey: 'phc_test',
+        },
+      };
+      expect(resolveWebTelemetryConfig().perfSampleRate).toBe(1);
+
+      (globalThis as { window?: unknown }).window = {
+        __BUBAI_TELEMETRY_CONFIG__: {
+          endpoint: 'https://telemetry.bubai.app',
+          posthogKey: 'phc_test',
+          perfSampleRate: 0,
+        },
+      };
+      expect(resolveWebTelemetryConfig().perfSampleRate).toBe(0);
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
+  });
+});
+
+describe('sanitizePerformancePathname', () => {
+  test('strips query/hash, collapses UUID/numeric/long mixed IDs to :id, and preserves static slugs', () => {
+    expect(
+      sanitizePerformancePathname(
+        '/c/550e8400-e29b-41d4-a716-446655440000/messages/98765?token=secret&tab=chat#bottom',
+      ),
+    ).toBe('/c/:id/messages/:id');
+
+    expect(
+      sanitizePerformancePathname('/w/cm3a8f9k20001abc123def456/channel-preferences/'),
+    ).toBe('/w/:id/channel-preferences');
+
+    expect(
+      sanitizePerformancePathname('https://bubai.app/dm/usr_01J9XYZ1234567890?auth=leak'),
+    ).toBe('/dm/:id');
+
+    expect(sanitizePerformancePathname('/Users/alice/workspace/file')).toBe('~/workspace/file');
+    expect(sanitizePerformancePathname('')).toBe('/');
+    expect(sanitizePerformancePathname(undefined)).toBe('/');
+  });
+});
+
+describe('initWebVitals', () => {
+  beforeEach(() => {
+    resetWebVitalsForTest();
+  });
+
+  test('collects 100% by default (perfSampleRate=1) without consulting random', () => {
+    let randomCalled = false;
+    const harness = createHarness({
+      random: () => {
+        randomCalled = true;
+        return 0.9999;
+      },
+      navEntries: [
+        {
+          startTime: 0,
+          responseStart: 110.234,
+          domContentLoadedEventEnd: 420.567,
+          loadEventEnd: 890.987,
+          transferSize: 65432,
+          type: 'navigate',
+        },
+      ],
+    });
+
+    const ok = initWebVitals(createBaseConfig({ perfSampleRate: 1 }), harness.deps);
+    expect(ok).toBe(true);
+    expect(randomCalled).toBe(false);
+    expect(harness.registerCounts).toEqual({ LCP: 1, INP: 1, CLS: 1, FCP: 1, TTFB: 1 });
+  });
+
+  test('does not collect when sampleRate=0, disabled, or posthogKey missing', () => {
+    const h1 = createHarness();
+    expect(initWebVitals(createBaseConfig({ perfSampleRate: 0 }), h1.deps)).toBe(false);
+    expect(h1.registerCounts).toEqual({ LCP: 0, INP: 0, CLS: 0, FCP: 0, TTFB: 0 });
+    expect(h1.tracked).toHaveLength(0);
+
+    const h2 = createHarness();
+    expect(initWebVitals(createBaseConfig({ enabled: false }), h2.deps)).toBe(false);
+    expect(h2.registerCounts).toEqual({ LCP: 0, INP: 0, CLS: 0, FCP: 0, TTFB: 0 });
+
+    const h3 = createHarness();
+    expect(initWebVitals(createBaseConfig({ posthogKey: '' }), h3.deps)).toBe(false);
+    expect(h3.registerCounts).toEqual({ LCP: 0, INP: 0, CLS: 0, FCP: 0, TTFB: 0 });
+  });
+
+  test('applies session-level sampling when 0 < perfSampleRate < 1', () => {
+    const sampledOut = createHarness({ random: () => 0.75 });
+    expect(initWebVitals(createBaseConfig({ perfSampleRate: 0.5 }), sampledOut.deps)).toBe(false);
+    expect(sampledOut.registerCounts).toEqual({ LCP: 0, INP: 0, CLS: 0, FCP: 0, TTFB: 0 });
+    // Session decision is sticky until reset
+    expect(initWebVitals(createBaseConfig({ perfSampleRate: 0.5 }), sampledOut.deps)).toBe(false);
+
+    resetWebVitalsForTest();
+    const sampledIn = createHarness({ random: () => 0.25 });
+    expect(initWebVitals(createBaseConfig({ perfSampleRate: 0.5 }), sampledIn.deps)).toBe(true);
+    expect(sampledIn.registerCounts).toEqual({ LCP: 1, INP: 1, CLS: 1, FCP: 1, TTFB: 1 });
+  });
+
+  test('reports all 5 web_vital metrics with proper rounding and sanitized low-cardinality pathname', () => {
+    const harness = createHarness({
+      pathname: '/c/550e8400-e29b-41d4-a716-446655440000/thread/42?token=secret#top',
+    });
+
+    expect(initWebVitals(createBaseConfig(), harness.deps)).toBe(true);
+
+    harness.callbacks.LCP[0]?.({
+      name: 'LCP',
+      value: 1842.6789,
+      rating: 'good',
+      delta: 1842.6789,
+      navigationType: 'navigate',
+    });
+    harness.callbacks.INP[0]?.({
+      name: 'INP',
+      value: 215.444,
+      rating: 'needs-improvement',
+      delta: 15.126,
+      navigationType: 'navigate',
+    });
+    harness.callbacks.CLS[0]?.({
+      name: 'CLS',
+      value: 0.045678,
+      rating: 'good',
+      delta: 0.012349,
+      navigationType: 'reload',
+    });
+    harness.callbacks.FCP[0]?.({
+      name: 'FCP',
+      value: 632.999,
+      rating: 'good',
+      delta: 632.999,
+      navigationType: 'navigate',
+    });
+    harness.setPathname('/dm/cm3a8f9k20001abc123def456?sign=leak');
+    harness.callbacks.TTFB[0]?.({
+      name: 'TTFB',
+      value: 92.345,
+      rating: 'good',
+      delta: 92.345,
+      navigationType: 'back-forward',
+    });
+
+    expect(harness.tracked).toEqual([
+      {
+        event: 'web_vital',
+        properties: {
+          name: 'LCP',
+          value: 1842.68,
+          rating: 'good',
+          delta: 1842.68,
+          navigation_type: 'navigate',
+          pathname: '/c/:id/thread/:id',
+        },
+      },
+      {
+        event: 'web_vital',
+        properties: {
+          name: 'INP',
+          value: 215.44,
+          rating: 'needs-improvement',
+          delta: 15.13,
+          navigation_type: 'navigate',
+          pathname: '/c/:id/thread/:id',
+        },
+      },
+      {
+        event: 'web_vital',
+        properties: {
+          name: 'CLS',
+          value: 0.0457,
+          rating: 'good',
+          delta: 0.0123,
+          navigation_type: 'reload',
+          pathname: '/c/:id/thread/:id',
+        },
+      },
+      {
+        event: 'web_vital',
+        properties: {
+          name: 'FCP',
+          value: 633,
+          rating: 'good',
+          delta: 633,
+          navigation_type: 'navigate',
+          pathname: '/c/:id/thread/:id',
+        },
+      },
+      {
+        event: 'web_vital',
+        properties: {
+          name: 'TTFB',
+          value: 92.35,
+          rating: 'good',
+          delta: 92.35,
+          navigation_type: 'back-forward',
+          pathname: '/dm/:id',
+        },
+      },
+    ]);
+  });
+
+  test('reports page_load_timing once after readyState complete or window load, filtering invalid numbers', () => {
+    // Case 1: document already complete -> scheduled immediately
+    const completeHarness = createHarness({
+      readyState: 'complete',
+      pathname: '/w/12345/channels/550e8400-e29b-41d4-a716-446655440000?code=secret',
+      navEntries: [
+        {
+          startTime: 10,
+          responseStart: 95.456,
+          domContentLoadedEventEnd: 410.123,
+          loadEventEnd: 1010.789,
+          transferSize: 128000,
+          type: 'navigate',
+        },
+      ],
+    });
+
+    expect(initWebVitals(createBaseConfig(), completeHarness.deps)).toBe(true);
+    expect(completeHarness.tracked).toHaveLength(0);
+    completeHarness.flushTasks();
+
+    expect(completeHarness.tracked).toEqual([
+      {
+        event: 'page_load_timing',
+        properties: {
+          ttfb_ms: 85.46,
+          dom_content_loaded_ms: 400.12,
+          load_ms: 1000.79,
+          transfer_size: 128000,
+          navigation_type: 'navigate',
+          pathname: '/w/:id/channels/:id',
+        },
+      },
+    ]);
+
+    // Case 2: document still loading -> waits for window load event, then schedules task
+    resetWebVitalsForTest();
+    const loadingHarness = createHarness({
+      readyState: 'interactive',
+      pathname: '/settings',
+      navEntries: [
+        {
+          startTime: 0,
+          responseStart: -5, // invalid negative -> omitted
+          domContentLoadedEventEnd: Number.NaN, // invalid NaN -> omitted
+          loadEventEnd: Number.POSITIVE_INFINITY, // invalid Infinity -> omitted
+          transferSize: 4096,
+          type: 'reload',
+        },
+      ],
+    });
+
+    expect(initWebVitals(createBaseConfig(), loadingHarness.deps)).toBe(true);
+    expect(loadingHarness.loadListeners).toHaveLength(1);
+    expect(loadingHarness.scheduledTasks).toHaveLength(0);
+
+    loadingHarness.fireLoad();
+    loadingHarness.flushTasks();
+
+    expect(loadingHarness.tracked).toEqual([
+      {
+        event: 'page_load_timing',
+        properties: {
+          transfer_size: 4096,
+          navigation_type: 'reload',
+          pathname: '/settings',
+        },
+      },
+    ]);
+
+    // Pure builder returns null when all numeric fields are invalid/missing
+    expect(
+      buildPageLoadTimingProps({
+        responseStart: -1,
+        domContentLoadedEventEnd: Number.NaN,
+        loadEventEnd: Number.POSITIVE_INFINITY,
+        transferSize: -10,
+      }),
+    ).toBeNull();
+  });
+
+  test('is idempotent and prevents duplicate callback or load listener registration', () => {
+    const harness = createHarness({
+      readyState: 'interactive',
+      navEntries: [
+        {
+          startTime: 0,
+          responseStart: 50,
+          domContentLoadedEventEnd: 200,
+          loadEventEnd: 500,
+          transferSize: 1024,
+          type: 'navigate',
+        },
+      ],
+    });
+
+    expect(initWebVitals(createBaseConfig(), harness.deps)).toBe(true);
+    expect(initWebVitals(createBaseConfig(), harness.deps)).toBe(true);
+
+    expect(harness.registerCounts).toEqual({ LCP: 1, INP: 1, CLS: 1, FCP: 1, TTFB: 1 });
+    expect(harness.loadListeners).toHaveLength(1);
+
+    harness.fireLoad();
+    harness.fireLoad();
+    harness.flushTasks();
+    expect(harness.tracked.filter((item) => item.event === 'page_load_timing')).toHaveLength(1);
+  });
+
+  test('does not throw when observers or performance APIs throw', () => {
+    const harness = createHarness();
+    const throwingDeps: WebVitalsDeps = {
+      ...harness.deps,
+      onLCP: (() => {
+        throw new Error('PerformanceObserver unsupported');
+      }) as WebVitalsDeps['onLCP'],
+      getPerformance: () => {
+        throw new Error('performance blocked');
+      },
+    };
+
+    expect(() => initWebVitals(createBaseConfig(), throwingDeps)).not.toThrow();
+    expect(() => harness.flushTasks()).not.toThrow();
+    // Other metrics still registered despite onLCP throwing
+    expect(harness.registerCounts.INP).toBe(1);
+    expect(harness.registerCounts.CLS).toBe(1);
+    expect(harness.registerCounts.FCP).toBe(1);
+    expect(harness.registerCounts.TTFB).toBe(1);
+  });
+
+  test('flushes web_vital immediately via sendBeacon when document.visibilityState is hidden, and omits options when visible', () => {
+    const harness = createHarness({
+      pathname: '/c/general',
+      visibilityState: 'visible',
+    });
+
+    expect(initWebVitals(createBaseConfig(), harness.deps)).toBe(true);
+
+    // Visible: normal batched capture (no sendInstantly / transport option)
+    harness.callbacks.FCP[0]?.({
+      name: 'FCP',
+      value: 412.5,
+      rating: 'good',
+      delta: 412.5,
+      navigationType: 'navigate',
+    });
+
+    // Hidden (pagehide / tab backgrounding): immediate flush via sendBeacon
+    harness.setVisibilityState('hidden');
+    harness.callbacks.CLS[0]?.({
+      name: 'CLS',
+      value: 0.0123,
+      rating: 'good',
+      delta: 0.0123,
+      navigationType: 'navigate',
+    });
+    harness.callbacks.INP[0]?.({
+      name: 'INP',
+      value: 148.2,
+      rating: 'good',
+      delta: 148.2,
+      navigationType: 'navigate',
+    });
+
+    expect(harness.tracked).toHaveLength(3);
+    expect(harness.tracked[0]?.options).toBeUndefined();
+    expect(harness.tracked[1]?.options).toEqual({
+      sendInstantly: true,
+      transport: 'sendBeacon',
+    });
+    expect(harness.tracked[2]?.options).toEqual({
+      sendInstantly: true,
+      transport: 'sendBeacon',
+    });
+  });
+});
+
+describe('shouldOptOutPosthogUserAgentFilter', () => {
+  test('opts out in preview/non-production or localhost endpoints, and keeps bot filter enabled in production', () => {
+    expect(
+      shouldOptOutPosthogUserAgentFilter({
+        environment: 'preview',
+        endpoint: 'https://telemetry-preview.bubai.app',
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldOptOutPosthogUserAgentFilter({
+        environment: 'development',
+        endpoint: 'https://telemetry.bubai.app',
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldOptOutPosthogUserAgentFilter({
+        environment: 'production',
+        endpoint: 'http://127.0.0.1:8787',
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldOptOutPosthogUserAgentFilter({
+        environment: 'production',
+        endpoint: 'http://localhost:8787',
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldOptOutPosthogUserAgentFilter({
+        environment: 'production',
+        endpoint: 'https://telemetry.bubai.app',
+      }),
+    ).toBe(false);
+  });
+});

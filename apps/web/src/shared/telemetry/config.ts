@@ -10,6 +10,7 @@ export interface RuntimeTelemetryConfigOverride {
   release?: string;
   environment?: string;
   enabled?: boolean;
+  perfSampleRate?: number;
 }
 
 declare global {
@@ -27,10 +28,35 @@ export interface ResolvedWebTelemetryConfig {
   posthogKey: string;
   release: string;
   environment: string;
+  perfSampleRate: number;
 }
 
 function trimOrEmpty(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+export function parsePerfSampleRate(raw: unknown): number {
+  if (raw === undefined || raw === null) {
+    return 1;
+  }
+
+  let parsed: number;
+  if (typeof raw === 'number') {
+    parsed = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return 1;
+    parsed = Number(trimmed);
+  } else {
+    return 1;
+  }
+
+  if (!Number.isFinite(parsed)) {
+    return 1;
+  }
+  if (parsed <= 0) return 0;
+  if (parsed >= 1) return 1;
+  return parsed;
 }
 
 function normalizeEndpoint(raw: string): string {
@@ -90,6 +116,11 @@ export function resolveWebTelemetryConfig(): ResolvedWebTelemetryConfig {
 
   const explicitlyDisabled = runtimeOverride.enabled === false;
   const enabled = !explicitlyDisabled && Boolean(endpoint) && Boolean(sentryKey || posthogKey);
+  const perfSampleRate = parsePerfSampleRate(
+    runtimeOverride.perfSampleRate !== undefined
+      ? runtimeOverride.perfSampleRate
+      : env.VITE_TELEMETRY_PERF_SAMPLE_RATE,
+  );
 
   return {
     enabled,
@@ -100,5 +131,6 @@ export function resolveWebTelemetryConfig(): ResolvedWebTelemetryConfig {
     posthogKey,
     release,
     environment,
+    perfSampleRate,
   };
 }

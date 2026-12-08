@@ -1,0 +1,353 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  ALL_LOCALE_RESOURCES,
+  BubaiPluralRulesPolyfill,
+  DEFAULT_LOCALE,
+  I18N_NAMESPACES,
+  LOCALE_LOADERS,
+  LOCALE_META,
+  SUPPORTED_LOCALES,
+  createBubaiI18n,
+  ensureIntlPluralRulesPolyfill,
+  formatDateTime,
+  formatNumber,
+  formatRelativeTime,
+  formatTime,
+  getDesktopLabels,
+  getLocaleResources,
+  isSupportedLocale,
+  loadLocaleResources,
+  normalizeLocale,
+  parseAcceptLanguage,
+  resolveLocale,
+  translateServer,
+} from './index.js';
+
+describe('locale constants & metadata', () => {
+  test('exports 10 supported locales and 7 namespaces', () => {
+    expect(SUPPORTED_LOCALES).toEqual([
+      'en',
+      'zh-CN',
+      'zh-TW',
+      'ja',
+      'ko',
+      'es',
+      'fr',
+      'de',
+      'pt-BR',
+      'ru',
+    ]);
+    expect(DEFAULT_LOCALE).toBe('en');
+    expect(I18N_NAMESPACES).toEqual([
+      'common',
+      'auth',
+      'chat',
+      'agents',
+      'settings',
+      'desktop',
+      'server',
+    ]);
+  });
+
+  test('LOCALE_META covers every supported locale with fallback chain', () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      const meta = LOCALE_META[locale];
+      expect(meta.code).toBe(locale);
+      expect(meta.autonym.length).toBeGreaterThan(0);
+      expect(meta.englishName.length).toBeGreaterThan(0);
+      expect(meta.dir).toBe('ltr');
+    }
+    expect(LOCALE_META['zh-TW'].fallback).toEqual(['zh-CN', 'en']);
+    expect(LOCALE_META['zh-CN'].fallback).toEqual(['en']);
+    expect(LOCALE_META.ja.fallback).toEqual(['en']);
+  });
+});
+
+describe('locale normalization & resolution', () => {
+  test('isSupportedLocale checks exact supported codes', () => {
+    expect(isSupportedLocale('en')).toBe(true);
+    expect(isSupportedLocale('zh-CN')).toBe(true);
+    expect(isSupportedLocale('pt-BR')).toBe(true);
+    expect(isSupportedLocale('zh-cn')).toBe(false);
+    expect(isSupportedLocale('system')).toBe(false);
+    expect(isSupportedLocale(null)).toBe(false);
+  });
+
+  test('normalizeLocale maps Chinese, Portuguese, and regional variants', () => {
+    expect(normalizeLocale('zh-Hans')).toBe('zh-CN');
+    expect(normalizeLocale('zh-Hans-CN')).toBe('zh-CN');
+    expect(normalizeLocale('zh_CN')).toBe('zh-CN');
+    expect(normalizeLocale('zh-SG')).toBe('zh-CN');
+    expect(normalizeLocale('zh')).toBe('zh-CN');
+
+    expect(normalizeLocale('zh-Hant')).toBe('zh-TW');
+    expect(normalizeLocale('zh-Hant-TW')).toBe('zh-TW');
+    expect(normalizeLocale('zh-HK')).toBe('zh-TW');
+    expect(normalizeLocale('zh-MO')).toBe('zh-TW');
+
+    expect(normalizeLocale('pt')).toBe('pt-BR');
+    expect(normalizeLocale('pt-PT')).toBe('pt-BR');
+    expect(normalizeLocale('pt_br')).toBe('pt-BR');
+
+    expect(normalizeLocale('en-US')).toBe('en');
+    expect(normalizeLocale('ja-JP')).toBe('ja');
+    expect(normalizeLocale('ko-KR')).toBe('ko');
+    expect(normalizeLocale('es-MX')).toBe('es');
+    expect(normalizeLocale('fr-CA')).toBe('fr');
+    expect(normalizeLocale('de-AT')).toBe('de');
+    expect(normalizeLocale('ru-RU')).toBe('ru');
+
+    expect(normalizeLocale('system')).toBeNull();
+    expect(normalizeLocale('ar-SA')).toBeNull();
+    expect(normalizeLocale('')).toBeNull();
+    expect(normalizeLocale(undefined)).toBeNull();
+  });
+
+  test('parseAcceptLanguage respects q-weights and deduplicates', () => {
+    expect(
+      parseAcceptLanguage('fr-CH;q=0.5, zh-HK;q=0.9, en-US;q=0.8, zh-TW;q=0.7'),
+    ).toEqual(['zh-TW', 'en', 'fr']);
+
+    expect(
+      parseAcceptLanguage('ar;q=1.0, de-DE;q=0.6, pt;q=0.8, ja;q=0'),
+    ).toEqual(['pt-BR', 'de']);
+
+    expect(parseAcceptLanguage('')).toEqual([]);
+    expect(parseAcceptLanguage(null)).toEqual([]);
+  });
+
+  test('resolveLocale resolves strings, arrays, and preference objects', () => {
+    expect(resolveLocale('zh-HK')).toBe('zh-TW');
+    expect(resolveLocale('fr;q=0.4, ko-KR;q=0.9')).toBe('ko');
+    expect(resolveLocale(['system', 'ar-EG', 'pt-PT'])).toBe('pt-BR');
+    expect(
+      resolveLocale({
+        preference: 'system',
+        systemLocale: 'zh-Hans-SG',
+        acceptLanguage: 'ja;q=0.9',
+      }),
+    ).toBe('zh-CN');
+    expect(
+      resolveLocale({
+        preference: 'de',
+        systemLocale: 'zh-CN',
+      }),
+    ).toBe('de');
+    expect(resolveLocale('unknown-XX')).toBe('en');
+  });
+});
+
+describe('resources & lazy loading', () => {
+  test('getLocaleResources returns all 7 namespaces synchronously', () => {
+    const zh = getLocaleResources('zh-Hans');
+    for (const ns of I18N_NAMESPACES) {
+      expect(zh[ns]).toBeDefined();
+    }
+    expect(zh).toBe(ALL_LOCALE_RESOURCES['zh-CN']);
+  });
+
+  test('loadLocaleResources dynamically imports locale bundle', async () => {
+    expect(Object.keys(LOCALE_LOADERS)).toHaveLength(10);
+    const loadedJa = await loadLocaleResources('ja-JP');
+    expect(loadedJa.desktop.tray.tooltip).toBe(
+      ALL_LOCALE_RESOURCES.ja.desktop.tray.tooltip,
+    );
+    expect(Object.keys(loadedJa).sort()).toEqual([...I18N_NAMESPACES].sort());
+  });
+
+  test('getDesktopLabels returns structured tray & menu labels', () => {
+    const enLabels = getDesktopLabels('en');
+    const zhLabels = getDesktopLabels('zh-CN');
+    expect(enLabels.tray.quit).toBe('Quit BubAI');
+    expect(enLabels.menu.closeWindow).toBe('Close Window');
+    expect(zhLabels.tray.quit).not.toBe(enLabels.tray.quit);
+    expect(zhLabels.menu.edit.length).toBeGreaterThan(0);
+  });
+});
+
+describe('createBubaiI18n, ICU plurals & fallback chains', () => {
+  test('formats ICU plurals accurately for en, ru, and zh-CN', () => {
+    const enI18n = createBubaiI18n({ locale: 'en', defaultNS: 'server' });
+    expect(enI18n.t('email.link.expiry', { minutes: 1 })).toContain('1 minute.');
+    expect(enI18n.t('email.link.expiry', { minutes: 5 })).toContain('5 minutes.');
+
+    const ruI18n = createBubaiI18n({ locale: 'ru', defaultNS: 'server' });
+    expect(ruI18n.t('email.link.expiry', { minutes: 1 })).toContain('1 минуту');
+    expect(ruI18n.t('email.link.expiry', { minutes: 2 })).toContain('2 минуты');
+    expect(ruI18n.t('email.link.expiry', { minutes: 5 })).toContain('5 минут');
+    expect(ruI18n.t('email.link.expiry', { minutes: 21 })).toContain('21 минуту');
+
+    const zhI18n = createBubaiI18n({ locale: 'zh-CN', defaultNS: 'server' });
+    expect(zhI18n.t('email.link.expiry', { minutes: 1 })).toContain('1 分钟');
+    expect(zhI18n.t('email.link.expiry', { minutes: 10 })).toContain('10 分钟');
+  });
+
+  test('follows zh-TW -> zh-CN -> en fallback chain', () => {
+    const i18n = createBubaiI18n({
+      locale: 'zh-TW',
+      defaultNS: 'common',
+      resources: {
+        'zh-TW': { common: { onlyTw: '繁體專屬' } },
+        'zh-CN': { common: { onlyCn: '简体回退' } },
+        en: { common: { onlyEn: 'English fallback' } },
+      },
+    });
+
+    expect(i18n.t('onlyTw')).toBe('繁體專屬');
+    expect(i18n.t('onlyCn')).toBe('简体回退');
+    expect(i18n.t('onlyEn')).toBe('English fallback');
+  });
+
+  test('follows non-zh-TW locale -> en fallback chain', () => {
+    const i18n = createBubaiI18n({
+      locale: 'ja',
+      defaultNS: 'common',
+      resources: {
+        ja: { common: { onlyJa: '日本語のみ' } },
+        'zh-CN': { common: { onlyCn: '不应命中简体' } },
+        en: { common: { onlyEn: 'English fallback', onlyCn: 'English value' } },
+      },
+    });
+
+    expect(i18n.t('onlyJa')).toBe('日本語のみ');
+    expect(i18n.t('onlyEn')).toBe('English fallback');
+    expect(i18n.t('onlyCn')).toBe('English value');
+  });
+});
+
+describe('translateServer', () => {
+  test('uses server namespace by default and supports ns:key syntax', () => {
+    expect(
+      translateServer('en', 'email.otp.signIn.subject', { otp: '123456' }),
+    ).toBe('123456 is your BubAI sign-in code');
+
+    expect(
+      translateServer('zh-Hans', 'email.otp.signIn.subject', { otp: '654321' }),
+    ).toBe('654321 是你的 BubAI 登录验证码');
+
+    expect(translateServer('en', 'desktop:tray.quit')).toBe('Quit BubAI');
+    expect(translateServer('ru', 'errors.UNAUTHORIZED')).toBe(
+      ALL_LOCALE_RESOURCES.ru.server.errors.UNAUTHORIZED,
+    );
+  });
+});
+
+describe('Intl formatters', () => {
+  const sampleDate = new Date('2026-06-15T14:30:00.000Z');
+
+  test('formatDateTime and formatTime respect locale and handle invalid dates', () => {
+    const enDt = formatDateTime('en', sampleDate, {
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+    const zhDt = formatDateTime('zh-CN', sampleDate, {
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+    expect(enDt).toContain('2026');
+    expect(zhDt).toContain('2026');
+    expect(enDt).not.toBe(zhDt);
+
+    const enTime = formatTime('en', sampleDate, {
+      timeZone: 'UTC',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    expect(enTime).toBe('14:30');
+
+    expect(formatDateTime('en', 'not-a-date')).toBe('');
+    expect(formatTime('en', Number.NaN)).toBe('');
+  });
+
+  test('formatRelativeTime supports timestamps and explicit units', () => {
+    const now = new Date('2026-06-15T14:30:00.000Z');
+    const fiveMinAgo = new Date('2026-06-15T14:25:00.000Z');
+    expect(formatRelativeTime('en', fiveMinAgo, { now })).toBe('5 minutes ago');
+    expect(formatRelativeTime('zh-CN', fiveMinAgo, { now })).toBe('5分钟前');
+    expect(formatRelativeTime('en', -2, { unit: 'day' })).toBe('2 days ago');
+    expect(formatRelativeTime('en', 'invalid')).toBe('');
+  });
+
+  test('formatNumber formats numbers according to locale', () => {
+    expect(formatNumber('en', 1234567.89)).toBe('1,234,567.89');
+    expect(formatNumber('de', 1234567.89)).toBe('1.234.567,89');
+  });
+});
+
+describe('Intl.PluralRules polyfill (Hermes fallback)', () => {
+  test('covers CLDR cardinal plural rules and resolvedOptions across all 10 locales', () => {
+    for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko']) {
+      const pr = new BubaiPluralRulesPolyfill(loc);
+      expect(pr.select(0)).toBe('other');
+      expect(pr.select(1)).toBe('other');
+      expect(pr.select(4)).toBe('other');
+      expect(pr.resolvedOptions().locale).toBe(loc);
+      expect(pr.resolvedOptions().pluralCategories).toEqual(['other']);
+    }
+
+    for (const loc of ['en', 'de', 'es', 'pt-BR']) {
+      const pr = new BubaiPluralRulesPolyfill(loc);
+      expect(pr.select(0)).toBe('other');
+      expect(pr.select(1)).toBe('one');
+      expect(pr.select(4)).toBe('other');
+      expect(pr.resolvedOptions().pluralCategories).toEqual(['one', 'other']);
+    }
+
+    const fr = new BubaiPluralRulesPolyfill('fr');
+    expect(fr.select(0)).toBe('one');
+    expect(fr.select(1)).toBe('one');
+    expect(fr.select(1.5)).toBe('one');
+    expect(fr.select(2)).toBe('other');
+
+    const ru = new BubaiPluralRulesPolyfill('ru');
+    expect(ru.select(1)).toBe('one');
+    expect(ru.select(21)).toBe('one');
+    expect(ru.select(2)).toBe('few');
+    expect(ru.select(24)).toBe('few');
+    expect(ru.select(0)).toBe('many');
+    expect(ru.select(5)).toBe('many');
+    expect(ru.select(11)).toBe('many');
+    expect(ru.select(14)).toBe('many');
+    expect(ru.select(1.5)).toBe('other');
+    expect(ru.resolvedOptions().pluralCategories).toEqual([
+      'one',
+      'few',
+      'many',
+      'other',
+    ]);
+  });
+
+  test('renders ICU plural strings cleanly when native Intl.PluralRules is absent', () => {
+    const intlObj = Intl as unknown as { PluralRules?: unknown };
+    const originalPluralRules = intlObj.PluralRules;
+    try {
+      delete intlObj.PluralRules;
+      expect(typeof intlObj.PluralRules).toBe('undefined');
+
+      const installed = ensureIntlPluralRulesPolyfill();
+      expect(installed).toBe(true);
+      expect(intlObj.PluralRules).toBe(BubaiPluralRulesPolyfill);
+
+      const zhI18n = createBubaiI18n({ locale: 'zh-CN', defaultNS: 'chat' });
+      expect(zhI18n.t('chat:channel.membersCount', { count: 4 })).toBe('4 位成员');
+      expect(zhI18n.t('chat:channel.membersCount', { count: 0 })).toBe('暂无成员');
+
+      const enI18n = createBubaiI18n({ locale: 'en', defaultNS: 'chat' });
+      expect(enI18n.t('chat:channel.membersCount', { count: 4 })).toBe('4 members');
+      expect(enI18n.t('chat:channel.membersCount', { count: 1 })).toBe('1 member');
+      expect(enI18n.t('chat:channel.membersCount', { count: 0 })).toBe('No members');
+
+      const ruI18n = createBubaiI18n({ locale: 'ru', defaultNS: 'server' });
+      expect(ruI18n.t('email.link.expiry', { minutes: 1 })).toContain('1 минуту');
+      expect(ruI18n.t('email.link.expiry', { minutes: 2 })).toContain('2 минуты');
+      expect(ruI18n.t('email.link.expiry', { minutes: 5 })).toContain('5 минут');
+    } finally {
+      intlObj.PluralRules = originalPluralRules;
+    }
+  });
+});

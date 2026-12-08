@@ -1,0 +1,97 @@
+{
+  "email": {
+    "otp": {
+      "instruction": "Return to BubAI and enter the verification code below. It expires in {minutes, plural, one {# minute} other {# minutes}}.",
+      "signIn": {
+        "subject": "{otp} is your BubAI sign-in code",
+        "title": "BubAI sign-in code",
+        "footer": "If you did not request to sign in, you can safely ignore this email."
+      },
+      "emailVerification": {
+        "subject": "{otp} is your BubAI email verification code",
+        "title": "BubAI email verification code",
+        "footer": "If you did not request to verify your email, you can safely ignore this email."
+      },
+      "forgetPassword": {
+        "subject": "{otp} is your BubAI password reset code",
+        "title": "BubAI password reset code",
+        "footer": "If you did not request a password reset, you can safely ignore this email."
+      },
+      "changeEmail": {
+        "subject": "{otp} is your BubAI email change code",
+        "title": "BubAI email change code",
+        "footer": "If you did not request to change your email address, you can safely ignore this email."
+      }
+    },
+    "link": {
+      "expiry": "This link expires in {minutes, plural, one {# minute} other {# minutes}}.",
+      "copyFallback": "Button not working? Copy and paste this link into your browser:",
+      "verify": {
+        "subject": "Verify your email to finish signing up for BubAI",
+        "title": "Verify your email",
+        "body": "You just signed up for BubAI with this email address. Please confirm that it belongs to you.",
+        "button": "Verify email and continue",
+        "footer": "If you did not sign up for BubAI, you can safely ignore this email."
+      },
+      "reset": {
+        "subject": "Reset your BubAI password",
+        "title": "Reset your password",
+        "body": "We received a request to reset your BubAI password.",
+        "button": "Set new password",
+        "footer": "If you did not request a password reset, you can safely ignore this email. Your existing password remains active."
+      }
+    }
+  },
+  "push": {
+    "newMessage": {
+      "title": "BubAI",
+      "body": "You have a new message"
+    },
+    "channelMessage": {
+      "title": "{channel}",
+      "body": "{sender}: {preview}"
+    },
+    "directMessage": {
+      "title": "{sender}",
+      "body": "Sent you a direct message"
+    },
+    "approvalNeeded": {
+      "title": "Approval requested",
+      "body": "{agent} is waiting for your approval"
+    },
+    "reminder": {
+      "title": "Reminder",
+      "body": "You have a reminder due"
+    }
+  },
+  "errors": {
+    "INTERNAL_SERVER_ERROR": "Something went wrong on our end. Please try again later.",
+    "BAD_REQUEST": "Invalid request.",
+    "VALIDATION_FAILED": "Please check your input and try again.",
+    "UNAUTHORIZED": "Please sign in to continue.",
+    "FORBIDDEN": "You do not have permission to perform this action.",
+    "NOT_FOUND": "The requested resource was not found.",
+    "CONFLICT": "This resource already exists or conflicts with the current state.",
+    "RATE_LIMITED": "Too many requests. Please wait a moment and try again.",
+    "AUTH_INVALID_CREDENTIALS": "Invalid email or password.",
+    "AUTH_INVALID_OTP": "Invalid verification code.",
+    "AUTH_OTP_EXPIRED": "This verification code has expired. Please request a new one.",
+    "AUTH_EMAIL_NOT_VERIFIED": "Please verify your email address before signing in.",
+    "AUTH_SESSION_EXPIRED": "Your session has expired. Please sign in again.",
+    "AUTH_SIGN_IN_REQUIRED": "Sign in to continue.",
+    "WORKSPACE_NOT_FOUND": "Workspace not found.",
+    "WORKSPACE_FORBIDDEN": "You do not have access to this workspace.",
+    "CHANNEL_NOT_FOUND": "Channel not found.",
+    "CHANNEL_FORBIDDEN": "You do not have access to this channel.",
+    "MESSAGE_NOT_FOUND": "Message not found.",
+    "MESSAGE_EMPTY": "Message cannot be empty.",
+    "AGENT_NOT_FOUND": "Agent not found.",
+    "AGENT_OFFLINE": "This agent is currently offline.",
+    "SCHEDULE_INVALID": "Invalid schedule configuration.",
+    "UPLOAD_TOO_LARGE": "File exceeds the maximum allowed size.",
+    "UPLOAD_UNSUPPORTED_TYPE": "This file type is not supported.",
+    "PUSH_INVALID_DEVICE": "Invalid push notification device registration.",
+    "PUSH_MISSING_TOKEN": "Missing push notification token.",
+    "LOCALE_INVALID": "Unsupported language preference."
+  }
+}

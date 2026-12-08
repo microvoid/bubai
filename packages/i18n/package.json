@@ -1,0 +1,36 @@
+{
+  "name": "@bubai/i18n",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build:locales": "node scripts/build-locales.mjs",
+    "build": "node scripts/build-locales.mjs && tsc -p tsconfig.json",
+    "typecheck": "node scripts/build-locales.mjs && tsc -p tsconfig.json --noEmit",
+    "lint": "echo 'ok'",
+    "test": "bun test src"
+  },
+  "dependencies": {
+    "i18next": "^27.2.11",
+    "i18next-icu": "^2.7.1",
+    "intl-messageformat": "^12.2.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.15",
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2"
+  }
+}

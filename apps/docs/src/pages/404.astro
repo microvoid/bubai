@@ -2,34 +2,57 @@
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Header from "../components/Header.astro";
 import { withBase } from "@cloudflare/nimbus-docs/runtime";
+import { getDocsStrings, getLocaleHomePath } from "@/lib/i18n";
 
 // Prerender the 404 so it stays a static route under `output: "server"`.
 // Hosts serve it via their not-found handling (e.g. Cloudflare
 // `not_found_handling: "404-page"`); the adapter adds no on-demand route.
 export const prerender = true;
-const homeHref = withBase("/", import.meta.env.BASE_URL);
+const enStrings = getDocsStrings("en");
+const zhStrings = getDocsStrings("zh-CN");
+const homeHref = withBase(getLocaleHomePath("en"), import.meta.env.BASE_URL);
+const zhHomeHref = withBase(getLocaleHomePath("zh-CN"), import.meta.env.BASE_URL);
 ---
 
-<BaseLayout title="Page not found" description="The page you're looking for doesn't exist." noindex>
+<BaseLayout title={enStrings.notFound.title} description={enStrings.notFound.description} locale="en" noindex>
   <div class="flex flex-col min-h-screen">
-    <Header />
+    <Header locale="en" showSidebar={false} />
     <main id="main-content" tabindex="-1" class="flex-1 mx-auto max-w-2xl w-full px-6 py-24 text-center">
       <p class="text-sm font-medium text-muted-foreground">404</p>
       <h1
+        data-not-found-title
         class="mt-2 text-foreground leading-tight"
         style="font-size: var(--nb-h1-size); font-weight: var(--nb-h1-weight); letter-spacing: var(--nb-h1-tracking);"
       >
-        Page not found
+        {enStrings.notFound.title}
       </h1>
-      <p class="mt-2 text-[1.0625rem] text-muted-foreground leading-relaxed">
-        The page you're looking for doesn't exist or has moved.
+      <p data-not-found-body class="mt-2 text-[1.0625rem] text-muted-foreground leading-relaxed">
+        {enStrings.notFound.body}
       </p>
       <a
+        data-not-found-home
         href={homeHref}
         class="mt-8 inline-block rounded-lg border border-border px-4 py-2 font-medium text-foreground no-underline transition-colors hover:border-border-strong"
       >
-        Back home
+        {enStrings.notFound.backHome}
       </a>
     </main>
   </div>
+  <script is:inline define:vars={{ zhNotFound: zhStrings.notFound, zhHomeHref }}>
+    (() => {
+      const path = window.location.pathname;
+      if (path !== "/zh" && !path.startsWith("/zh/")) return;
+      document.documentElement.lang = "zh-CN";
+      document.title = zhNotFound.title;
+      const titleEl = document.querySelector("[data-not-found-title]");
+      const bodyEl = document.querySelector("[data-not-found-body]");
+      const homeEl = document.querySelector("[data-not-found-home]");
+      if (titleEl) titleEl.textContent = zhNotFound.title;
+      if (bodyEl) bodyEl.textContent = zhNotFound.body;
+      if (homeEl) {
+        homeEl.textContent = zhNotFound.backHome;
+        homeEl.setAttribute("href", zhHomeHref);
+      }
+    })();
+  </script>
 </BaseLayout>

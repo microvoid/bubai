@@ -10,14 +10,17 @@ import SidebarGroup from "./SidebarGroup.astro";
 import SidebarLink from "./SidebarLink.astro";
 import type { SidebarItem } from "@cloudflare/nimbus-docs/types";
 import { sidebarHash } from "@cloudflare/nimbus-docs/runtime";
+import { normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
 
 interface Props extends HTMLAttributes<"div"> {
   items: SidebarItem[];
   /** Persist open/scroll state to sessionStorage. Desktop sidebar only. */
   persist?: boolean;
+  locale?: DocsLocale;
 }
 
-const { items, persist = false, class: className, ...attrs } = Astro.props;
+const { items, persist = false, locale, class: className, ...attrs } = Astro.props;
+const resolvedLocale = normalizeDocsLocale(locale);
 const hash = sidebarHash(items);
 ---
 
@@ -42,6 +45,7 @@ const hash = sidebarHash(items);
             indexHref={item.indexHref}
             indexIsCurrent={item.indexIsCurrent}
             indexIsExternal={item.indexIsExternal}
+            locale={resolvedLocale}
           />
         </li>
       ) : item.type === "external" ? (

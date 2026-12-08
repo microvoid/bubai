@@ -9,13 +9,17 @@ import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
 import { getTabs } from "@cloudflare/nimbus-docs/lib/pkgm";
 import type { CommandType, CommandOptions } from "@cloudflare/nimbus-docs/lib/pkgm";
 import { LayerCard, LayerCardHeader } from "@/components/ui/layer-card";
+import { getDocsStrings, getLocaleFromPathname, normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
 
 interface Props extends CommandOptions {
   pkg?: string;
   type?: CommandType;
+  locale?: DocsLocale;
 }
 
-const { pkg, type = "add", args, dev, comment } = Astro.props;
+const { pkg, type = "add", args, dev, comment, locale } = Astro.props;
+const resolvedLocale = normalizeDocsLocale(locale ?? getLocaleFromPathname(Astro.url.pathname));
+const pmStrings = getDocsStrings(resolvedLocale).packageManagers;
 const tabs = getTabs(type, pkg, { args, dev, comment });
 // Prop hash + a per-page counter (on Astro.locals) so two blocks with
 // identical props still get distinct ids. Counter order is stable within a
@@ -70,9 +74,16 @@ const uid =
   }
 </script>
 
-<div data-nb-pm data-slot="package-managers" class="w-full">
+<div
+  data-nb-pm
+  data-slot="package-managers"
+  data-copy-label={pmStrings.copyToClipboard}
+  data-copied-label={pmStrings.copied}
+  data-copy-error-label={pmStrings.copyError}
+  class="w-full"
+>
   <LayerCard>
-    <LayerCardHeader role="tablist" aria-label="Package manager">
+    <LayerCardHeader role="tablist" aria-label={pmStrings.tablistLabel}>
       {tabs.map((tab, i) => (
         <button
           role="tab"
@@ -110,7 +121,7 @@ const uid =
               type="button"
               data-nb-pm-copy
               data-nb-command={tab.cmd}
-              aria-label="Copy to clipboard"
+              aria-label={pmStrings.copyToClipboard}
               class="m-0 flex shrink-0 cursor-pointer items-center justify-center border-0 border-s border-solid border-border bg-transparent px-3 text-muted-foreground transition-colors hover:text-foreground"
             >
               <Icon name="ph:copy" class="w-[18px] h-[18px]" />

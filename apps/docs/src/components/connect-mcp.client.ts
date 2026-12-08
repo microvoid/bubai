@@ -10,6 +10,10 @@ function initConnectMcp(root: HTMLElement): () => void {
   if (!button || !label || !url) return () => {};
 
   const idle = label.textContent;
+  const copiedLabel = root.dataset.copiedLabel || "Copied";
+  const copyErrorLabel = root.dataset.copyErrorLabel || "Couldn't copy";
+  const copiedStatus = root.dataset.copiedStatus || "MCP server URL copied";
+  const copyErrorStatus = root.dataset.copyErrorStatus || "Couldn't copy the MCP server URL";
   let timer: number | undefined;
   const onCopy = async () => {
     let copied = true;
@@ -19,8 +23,8 @@ function initConnectMcp(root: HTMLElement): () => void {
       copied = false;
     }
     if (!root.isConnected) return;
-    label.textContent = copied ? "Copied" : "Couldn't copy";
-    if (status) status.textContent = copied ? "MCP server URL copied" : "Couldn't copy the MCP server URL";
+    label.textContent = copied ? copiedLabel : copyErrorLabel;
+    if (status) status.textContent = copied ? copiedStatus : copyErrorStatus;
     if (timer !== undefined) window.clearTimeout(timer);
     timer = window.setTimeout(() => {
       label.textContent = idle;

@@ -22,6 +22,10 @@ function initPackageManager(container: HTMLElement): () => void {
     sync: { key: "ui-pm-tab", storage: "session" },
   });
 
+  const copyLabel = container.dataset.copyLabel || "Copy to clipboard";
+  const copiedLabel = container.dataset.copiedLabel || "Copied";
+  const copyErrorLabel = container.dataset.copyErrorLabel || "Couldn't copy";
+
   const copyHandlers: Array<{ btn: HTMLButtonElement; handler: () => void; timer?: number }> = [];
 
   container.querySelectorAll<HTMLButtonElement>("[data-nb-pm-copy]").forEach((btn) => {
@@ -35,11 +39,11 @@ function initPackageManager(container: HTMLElement): () => void {
           copied = false;
         }
         btn.replaceChildren(cloneIcon(copied ? checkTpl : (failTpl ?? copyTpl)));
-        btn.setAttribute("aria-label", copied ? "Copied" : "Couldn't copy");
+        btn.setAttribute("aria-label", copied ? copiedLabel : copyErrorLabel);
         if (handlerInfo.timer) window.clearTimeout(handlerInfo.timer);
         handlerInfo.timer = window.setTimeout(() => {
           btn.replaceChildren(cloneIcon(copyTpl));
-          btn.setAttribute("aria-label", "Copy to clipboard");
+          btn.setAttribute("aria-label", copyLabel);
         }, 1500);
       },
     };

@@ -5,12 +5,16 @@ import { shortcutLabel } from "@cloudflare/nimbus-docs/client";
 import { cn } from "@/lib/cn";
 import { shortcuts } from "@/lib/shortcuts";
 import type { HTMLAttributes } from "astro/types";
+import { getDocsStrings, normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
 
 interface Props extends HTMLAttributes<"div"> {
   placeholder?: string;
+  locale?: DocsLocale;
 }
 
-const { class: className, placeholder = "Filter…", ...attrs } = Astro.props;
+const { class: className, placeholder, locale, ...attrs } = Astro.props;
+const strings = getDocsStrings(normalizeDocsLocale(locale));
+const resolvedPlaceholder = placeholder ?? strings.sidebar.filterPlaceholder;
 const key = shortcuts.filterSidebar;
 ---
 
@@ -18,9 +22,9 @@ const key = shortcuts.filterSidebar;
   <input
     data-nb-sidebar-filter-input
     type="search"
-    placeholder={placeholder}
+    placeholder={resolvedPlaceholder}
     class:list={["peer w-full rounded-md border border-border bg-card py-1.5 ps-3 text-sm text-foreground placeholder:text-muted-foreground transition-colors focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-ring", key ? "pe-9 [&:not(:placeholder-shown)]:pe-2" : "pe-2"]}
-    aria-label="Filter navigation"
+    aria-label={strings.sidebar.filterAriaLabel}
     data-nb-shortcut-for={key || undefined}
     autocomplete="off"
   />

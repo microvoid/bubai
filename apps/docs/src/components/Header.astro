@@ -9,12 +9,26 @@ import SearchTrigger from "./ui/search/SearchTrigger.astro";
 import { ShortcutsToggle } from "./ui/shortcuts";
 import { config } from "virtual:nimbus/config";
 import { getCollectionUrl, getSidebarSections, stripBase, withBase } from "@cloudflare/nimbus-docs/runtime";
+import { getLocaleSwitchTarget } from "@/lib/docs-nav";
+import {
+  getDocsStrings,
+  getLocaleFromCollection,
+  getLocaleFromPathname,
+  getLocaleHomePath,
+  getOppositeLocale,
+  normalizeDocsLocale,
+  type DocsLocale,
+} from "@/lib/i18n";
 
 interface Props {
   /** Astro collection id for the current page, forwarded from DocsLayout. */
   collection?: string;
   /** Astro entry id for the current page, forwarded from DocsLayout. */
   entryId?: string;
+  /** Active documentation locale, forwarded from DocsLayout. */
+  locale?: DocsLocale;
+  /** Optional explicit alternate-locale target href. */
+  alternateHref?: string;
   /**
    * Whether the page has a sidebar to open. When `false`, the mobile
    * menu button is hidden — pages that opted out via `sidebar: false`
@@ -24,10 +38,23 @@ interface Props {
   sections?: SidebarSection[];
 }
 
-// `entryId` is part of Props as a forward-compat hook (the version-switcher
-// recipe reads it) but the base Header doesn't use it — leave it off the
-// destructure to avoid an unused-var warning.
-const { collection, showSidebar = true, sections: sectionsProp } = Astro.props;
+const {
+  collection,
+  entryId,
+  locale,
+  alternateHref,
+  showSidebar = true,
+  sections: sectionsProp,
+} = Astro.props;
+
+const resolvedLocale = normalizeDocsLocale(
+  locale ??
+    (collection
+      ? getLocaleFromCollection(collection)
+      : getLocaleFromPathname(Astro.url.pathname)),
+);
+const strings = getDocsStrings(resolvedLocale);
+const targetLocale = getOppositeLocale(resolvedLocale);
 
 // Normalize trailing slash so isActive matches sidebar hrefs.
 const currentSlug = stripBase(Astro.url.pathname, import.meta.env.BASE_URL).replace(/\/$/, "") || "/";
@@ -48,15 +75,31 @@ const sections =
     ? sidebarSections
     : [
         // A page outside every collection (the 404) is in neither tab.
-        { label: "Docs", href: "/", isActive: activeApi === undefined && collection !== undefined },
+        {
+          label: strings.header.docsTab,
+          href: getLocaleHomePath(resolvedLocale),
+          isActive: activeApi === undefined && collection !== undefined,
+        },
         ...apiHrefs.map((api) => ({
-          label: apiHrefs.length === 1 ? "API reference" : (api.entry.label ?? api.entry.collection),
+          label:
+            apiHrefs.length === 1
+              ? strings.header.apiTab
+              : (api.entry.label ?? api.entry.collection),
           href: api.href,
           isActive: api === activeApi,
         })),
       ];
 const showSections = sections.length >= 2;
-const homeHref = withBase("/", import.meta.env.BASE_URL);
+const homeHref = withBase(getLocaleHomePath(resolvedLocale), import.meta.env.BASE_URL);
+const localeSwitchHref =
+  alternateHref ??
+  (
+    await getLocaleSwitchTarget(resolvedLocale, {
+      entryId,
+      currentPathname: currentSlug,
+    })
+  ).href;
+const resolvedLocaleSwitchHref = withBase(localeSwitchHref, import.meta.env.BASE_URL);
 const resolveSectionHref = (href: string): string =>
   withBase(href, import.meta.env.BASE_URL);
 ---
@@ -73,7 +116,7 @@ const resolveSectionHref = (href: string): string =>
       </slot>
 
       {showSections && (
-        <nav aria-label="Sections" class="hidden md:flex items-center gap-1 ms-4 ps-4 border-s border-border h-6 min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <nav aria-label={strings.header.sectionsLabel} class="hidden md:flex items-center gap-1 ms-4 ps-4 border-s border-border h-6 min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {sections.map((section) => (
             <a
               href={resolveSectionHref(section.href)}
@@ -94,16 +137,30 @@ const resolveSectionHref = (href: string): string =>
 
     <div class="flex items-center gap-2 shrink-0">
       <slot name="actions" />
-      {config.search !== false && <SearchTrigger />}
+      {config.search !== false && <SearchTrigger locale={resolvedLocale} />}
       {/* Without search, the reader's single-key switch lives here. */}
-      {config.search === false && <ShortcutsToggle compact />}
+      {config.search === false && <ShortcutsToggle compact locale={resolvedLocale} />}
+      <a
+        href={resolvedLocaleSwitchHref}
+        hreflang={targetLocale}
+        data-testid="docs-locale-switcher"
+        data-docs-locale-switcher
+        data-target-locale={targetLocale}
+        aria-label={strings.header.switchToTarget}
+        title={strings.header.switchToTarget}
+        class="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-medium leading-4 text-muted-foreground no-underline transition-colors hover:border-border-strong hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <span class={resolvedLocale === "en" ? "font-semibold text-foreground" : "text-muted-foreground"}>EN</span>
+        <span aria-hidden="true" class="text-muted-foreground/50">/</span>
+        <span class={resolvedLocale === "zh-CN" ? "font-semibold text-foreground" : "text-muted-foreground"}>中文</span>
+      </a>
       {config.github && (
         <LinkButton
           href={config.github}
           variant="minimal"
           shape="square"
           size="sm"
-          aria-label="GitHub"
+          aria-label={strings.header.githubLabel}
           target="_blank"
           rel="noopener"
           class="text-muted-foreground"
@@ -111,14 +168,14 @@ const resolveSectionHref = (href: string): string =>
           <Icon name="ph:github-logo" class="w-4 h-4" />
         </LinkButton>
       )}
-      <ThemeToggle />
+      <ThemeToggle locale={resolvedLocale} />
       {showSidebar && (
         <Button
           variant="ghost"
           shape="square"
           size="sm"
           icon="ph:list"
-          aria-label="Open navigation"
+          aria-label={strings.header.openNav}
           data-menu-btn
           class="md:hidden text-muted-foreground"
         />
@@ -127,7 +184,7 @@ const resolveSectionHref = (href: string): string =>
   </div>
   {/* Phones: the tabs on a row of their own under the bar. */}
   {showSections && (
-    <nav aria-label="Sections" data-nb-header-tabs class="md:hidden flex items-center gap-1 h-10 px-4 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <nav aria-label={strings.header.sectionsLabel} data-nb-header-tabs class="md:hidden flex items-center gap-1 h-10 px-4 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {sections.map((section) => (
         <a
           href={resolveSectionHref(section.href)}
@@ -145,3 +202,24 @@ const resolveSectionHref = (href: string): string =>
     </nav>
   )}
 </header>
+
+<script>
+  import { LOCALE_STORAGE_KEY } from "@/lib/i18n";
+
+  let localeSwitcherBound = false;
+  if (!localeSwitcherBound) {
+    localeSwitcherBound = true;
+    document.addEventListener("click", (event) => {
+      const link = (event.target as Element | null)?.closest<HTMLAnchorElement>(
+        "[data-docs-locale-switcher]",
+      );
+      const targetLocale = link?.dataset.targetLocale;
+      if (!targetLocale) return;
+      try {
+        localStorage.setItem(LOCALE_STORAGE_KEY, targetLocale);
+      } catch {
+        // Ignore storage write errors in restricted browsing contexts.
+      }
+    });
+  }
+</script>

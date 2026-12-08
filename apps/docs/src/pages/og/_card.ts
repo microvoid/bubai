@@ -12,8 +12,27 @@
  */
 import { createCardRenderer, type CardNode, type CardTypography } from "@cloudflare/nimbus-docs/og";
 import { root } from "astro:config/server";
+import { config } from "virtual:nimbus/config";
 
 import { logo } from "@/components/logo";
+
+// Inter-Regular / Inter-Medium only ship Latin glyphs. Any character outside
+// printable ASCII and common typographic punctuation (en/em dashes, curly
+// quotes, ellipsis) would render as tofu boxes in Satori.
+const UNSUPPORTED_GLYPH_RE = /[^\u0020-\u007E\u2013\u2014\u2018\u2019\u201C\u201D\u2026]/;
+
+export function hasNonLatinGlyphs(text: string): boolean {
+  return UNSUPPORTED_GLYPH_RE.test(text);
+}
+
+const DEFAULT_BRAND_TITLE = hasNonLatinGlyphs(config.title)
+  ? "BubAI Documentation"
+  : `${config.title} Documentation`;
+
+const DEFAULT_SITE_TITLE =
+  config.description && !hasNonLatinGlyphs(config.description)
+    ? config.description
+    : DEFAULT_BRAND_TITLE;
 
 // The starter's light theme (src/styles/globals.css), in hex for Satori.
 const FOREGROUND = "#171717";
@@ -73,10 +92,47 @@ async function card({ section, title, sizes }: { section?: string; title: string
   ]);
 }
 
-/** A page's card. */
-export const renderPageCard = async (input: { section?: string; title: string }) =>
-  renderer.png(await card({ ...input, sizes: [64, 56, 50, 44] }));
+type PngBytes = Awaited<ReturnType<typeof renderer.png>>;
+
+let cachedFallbackCard: PngBytes | undefined;
+
+async function getFallbackBrandCard(): Promise<PngBytes> {
+  if (!cachedFallbackCard) {
+    cachedFallbackCard = await renderer.png(
+      await card({ title: DEFAULT_SITE_TITLE, sizes: [72, 64, 56, 50, 44] }),
+    );
+  }
+  return cachedFallbackCard;
+}
+
+/** A page's card. Falls back to an ASCII/brand card when text contains glyphs Inter lacks. */
+export const renderPageCard = async (input: {
+  section?: string;
+  title: string;
+  fallbackTitle?: string;
+}) => {
+  const safeTitle = !hasNonLatinGlyphs(input.title)
+    ? input.title
+    : input.fallbackTitle && !hasNonLatinGlyphs(input.fallbackTitle)
+      ? input.fallbackTitle
+      : null;
+
+  if (!safeTitle) {
+    return getFallbackBrandCard();
+  }
+
+  const safeSection =
+    input.section && !hasNonLatinGlyphs(input.section) ? input.section : undefined;
+
+  return renderer.png(
+    await card({ section: safeSection, title: safeTitle, sizes: [64, 56, 50, 44] }),
+  );
+};
 
 /** The site's card: its description, or its title when it has none. */
-export const renderSiteCard = async (input: { title: string }) =>
-  renderer.png(await card({ ...input, sizes: [72, 64, 56, 50, 44] }));
+export const renderSiteCard = async (input: { title: string }) => {
+  if (hasNonLatinGlyphs(input.title)) {
+    return getFallbackBrandCard();
+  }
+  return renderer.png(await card({ ...input, sizes: [72, 64, 56, 50, 44] }));
+};

@@ -1,0 +1,97 @@
+{
+  "email": {
+    "otp": {
+      "instruction": "Volte ao BubAI e insira o código de verificação abaixo. Ele expira em {minutes, plural, one {# minuto} other {# minutos}}.",
+      "signIn": {
+        "subject": "{otp} é o seu código de acesso do BubAI",
+        "title": "Código de acesso do BubAI",
+        "footer": "Se você não solicitou este acesso, pode ignorar este e-mail com segurança."
+      },
+      "emailVerification": {
+        "subject": "{otp} é o seu código de verificação de e-mail do BubAI",
+        "title": "Código de verificação de e-mail do BubAI",
+        "footer": "Se você não solicitou a verificação do seu e-mail, pode ignorar este e-mail com segurança."
+      },
+      "forgetPassword": {
+        "subject": "{otp} é o seu código de redefinição de senha do BubAI",
+        "title": "Código de redefinição de senha do BubAI",
+        "footer": "Se você não solicitou a redefinição de senha, pode ignorar este e-mail com segurança."
+      },
+      "changeEmail": {
+        "subject": "{otp} é o seu código de alteração de e-mail do BubAI",
+        "title": "Código de alteração de e-mail do BubAI",
+        "footer": "Se você não solicitou a alteração do seu e-mail, pode ignorar este e-mail com segurança."
+      }
+    },
+    "link": {
+      "expiry": "Este link expira em {minutes, plural, one {# minuto} other {# minutos}}.",
+      "copyFallback": "O botão não funcionou? Copie e cole este link no seu navegador:",
+      "verify": {
+        "subject": "Verifique seu e-mail para concluir o cadastro no BubAI",
+        "title": "Verifique seu e-mail",
+        "body": "Você acabou de se cadastrar no BubAI com este endereço de e-mail. Confirme que ele pertence a você.",
+        "button": "Verificar e-mail e continuar",
+        "footer": "Se você não se cadastrou no BubAI, pode ignorar este e-mail com segurança."
+      },
+      "reset": {
+        "subject": "Redefina sua senha do BubAI",
+        "title": "Redefinir senha",
+        "body": "Recebemos uma solicitação para redefinir sua senha do BubAI.",
+        "button": "Definir nova senha",
+        "footer": "Se você não solicitou a redefinição de senha, pode ignorar este e-mail com segurança. Sua senha atual continuará ativa."
+      }
+    }
+  },
+  "push": {
+    "newMessage": {
+      "title": "BubAI",
+      "body": "Você tem uma nova mensagem"
+    },
+    "channelMessage": {
+      "title": "{channel}",
+      "body": "{sender}: {preview}"
+    },
+    "directMessage": {
+      "title": "{sender}",
+      "body": "Enviou uma mensagem direta para você"
+    },
+    "approvalNeeded": {
+      "title": "Aprovação solicitada",
+      "body": "{agent} está aguardando sua aprovação"
+    },
+    "reminder": {
+      "title": "Lembrete",
+      "body": "Você tem um lembrete vencido"
+    }
+  },
+  "errors": {
+    "INTERNAL_SERVER_ERROR": "Algo deu errado do nosso lado. Tente novamente mais tarde.",
+    "BAD_REQUEST": "Solicitação inválida.",
+    "VALIDATION_FAILED": "Verifique os dados informados e tente novamente.",
+    "UNAUTHORIZED": "Entre na sua conta para continuar.",
+    "FORBIDDEN": "Você não tem permissão para realizar esta ação.",
+    "NOT_FOUND": "O recurso solicitado não foi encontrado.",
+    "CONFLICT": "Este recurso já existe ou entra em conflito com o estado atual.",
+    "RATE_LIMITED": "Muitas solicitações. Aguarde um momento e tente novamente.",
+    "AUTH_INVALID_CREDENTIALS": "E-mail ou senha inválidos.",
+    "AUTH_INVALID_OTP": "Código de verificação inválido.",
+    "AUTH_OTP_EXPIRED": "Este código de verificação expirou. Solicite um novo.",
+    "AUTH_EMAIL_NOT_VERIFIED": "Verifique seu endereço de e-mail antes de entrar.",
+    "AUTH_SESSION_EXPIRED": "Sua sessão expirou. Entre novamente.",
+    "AUTH_SIGN_IN_REQUIRED": "Entre para continuar.",
+    "WORKSPACE_NOT_FOUND": "Espaço de trabalho não encontrado.",
+    "WORKSPACE_FORBIDDEN": "Você não tem acesso a este espaço de trabalho.",
+    "CHANNEL_NOT_FOUND": "Canal não encontrado.",
+    "CHANNEL_FORBIDDEN": "Você não tem acesso a este canal.",
+    "MESSAGE_NOT_FOUND": "Mensagem não encontrada.",
+    "MESSAGE_EMPTY": "A mensagem não pode estar vazia.",
+    "AGENT_NOT_FOUND": "Agente não encontrado.",
+    "AGENT_OFFLINE": "Este agente está offline no momento.",
+    "SCHEDULE_INVALID": "Configuração de agendamento inválida.",
+    "UPLOAD_TOO_LARGE": "O arquivo excede o tamanho máximo permitido.",
+    "UPLOAD_UNSUPPORTED_TYPE": "Este tipo de arquivo não é suportado.",
+    "PUSH_INVALID_DEVICE": "Registro de dispositivo para notificações push inválido.",
+    "PUSH_MISSING_TOKEN": "Token de notificação push ausente.",
+    "LOCALE_INVALID": "Preferência de idioma não suportada."
+  }
+}

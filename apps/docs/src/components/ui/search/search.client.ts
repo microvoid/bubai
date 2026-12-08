@@ -1,5 +1,6 @@
 import { mount, onShortcut } from "@cloudflare/nimbus-docs/client";
 import { shortcuts } from "@/lib/shortcuts";
+import { getDocsStrings } from "@/lib/i18n";
 import type { SearchProvider, SearchResult } from "@cloudflare/nimbus-docs/types";
 import { provider } from "./providers/pagefind";
 
@@ -8,6 +9,7 @@ export interface SearchConfig {
   resultsContainer: HTMLElement;
   emptyState: HTMLElement;
   provider: SearchProvider;
+  locale?: string;
   onNavigate?: () => void;
 }
 
@@ -17,7 +19,8 @@ export interface SearchInstance {
 }
 
 export function initSearch(config: SearchConfig): SearchInstance {
-  const { input, resultsContainer, emptyState, provider, onNavigate } = config;
+  const { input, resultsContainer, emptyState, provider, locale, onNavigate } = config;
+  const strings = getDocsStrings(locale ?? document.documentElement.lang).search;
 
   let initialized = false;
   let activeIndex = -1;
@@ -121,8 +124,8 @@ export function initSearch(config: SearchConfig): SearchInstance {
       return true;
     } catch {
       emptyState.textContent = import.meta.env.DEV
-        ? "Search is available after a production build."
-        : "Search could not load. Check your connection and reload the page. If it persists, ask the site owner to rebuild and deploy the search index.";
+        ? strings.devUnavailable
+        : strings.loadFailed;
       return false;
     }
   }
@@ -133,7 +136,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
     const signal = activeController.signal;
 
     emptyState.style.display = "";
-    emptyState.textContent = "Searching…";
+    emptyState.textContent = strings.searching;
     clearResults();
 
     if (!(await ensureInitialized()) || signal.aborted) return;
@@ -147,7 +150,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
 
       if (results.length === 0) {
         emptyState.style.display = "";
-        emptyState.textContent = "No results found.";
+        emptyState.textContent = strings.noResults;
         return;
       }
 
@@ -159,7 +162,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
       if (signal.aborted) return;
       clearResults();
       emptyState.style.display = "";
-      emptyState.textContent = "Search is temporarily unavailable.";
+      emptyState.textContent = strings.tempUnavailable;
     }
   }
 
@@ -171,7 +174,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
       if (!query) {
         clearResults();
         emptyState.style.display = "";
-        emptyState.textContent = "Type to search…";
+        emptyState.textContent = strings.typeToSearch;
         return;
       }
       void runSearch(query);
@@ -211,7 +214,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
       activeIndex = -1;
       clearResults();
       emptyState.style.display = "";
-      emptyState.textContent = "Type to search…";
+      emptyState.textContent = strings.typeToSearch;
       await ensureInitialized();
     },
     destroy() {
@@ -281,6 +284,7 @@ mount("[data-search-dialog]", (root) => {
     resultsContainer,
     emptyState,
     provider,
+    locale: dialog.dataset.locale,
     onNavigate: () => dialog.close(),
   });
 

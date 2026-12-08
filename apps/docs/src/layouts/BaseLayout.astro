@@ -18,8 +18,16 @@ import { SearchDialog } from "@/components/ui/search";
 import NimbusHead from "@cloudflare/nimbus-docs/components/NimbusHead.astro";
 import WebMCP from "@/components/WebMCP.astro";
 import type { BasePageProps } from "@cloudflare/nimbus-docs/types";
+import {
+  getDocsStrings,
+  getLocaleFromCollection,
+  getLocaleFromPathname,
+  normalizeDocsLocale,
+} from "@/lib/i18n";
 
-type Props = BasePageProps;
+type Props = BasePageProps & {
+  alternateHref?: string;
+};
 
 const {
   title,
@@ -38,8 +46,16 @@ const {
   coordinate,
 } = Astro.props;
 
+const resolvedLocale = normalizeDocsLocale(
+  locale ??
+    (collection
+      ? getLocaleFromCollection(collection)
+      : getLocaleFromPathname(Astro.url.pathname)),
+);
+const strings = getDocsStrings(resolvedLocale);
+
 // The page's language, or the site's; `dir="rtl"` for a right-to-left one.
-const { lang, dir } = await getPageLanguage(locale);
+const { lang, dir } = await getPageLanguage(resolvedLocale);
 // Per-page agent-index pointer. For pages in non-primary or version
 // collections, this resolves to `/<prefix>/llms.txt` (e.g. `/v0/llms.txt`
 // for a v0 docs page, `/blog/llms.txt` for a blog post). Falls back to
@@ -141,7 +157,7 @@ const resolvedMarkdownUrl =
       socialImage={socialImage}
       socialImageSize={socialImageSize}
       socialImageAlt={socialImageAlt}
-      locale={locale}
+      locale={resolvedLocale}
       lastUpdated={lastUpdated}
       head={pageHead}
       collection={collection}
@@ -156,13 +172,13 @@ const resolvedMarkdownUrl =
       href="#main-content"
       class="sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-100 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:no-underline focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
     >
-      Skip to content
+      {strings.skipToContent}
     </a>
     {!isHiddenVersion && (
       <AgentDirective markdownUrl={resolvedMarkdownUrl ?? null} llmsUrl={llmsUrl} />
     )}
     <slot />
-    {config.search !== false && <SearchDialog />}
+    {config.search !== false && <SearchDialog locale={resolvedLocale} />}
 
     <script>
       import { codeCopy, headingAnchors } from "@cloudflare/nimbus-docs/client";

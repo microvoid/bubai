@@ -15,6 +15,7 @@ import type { HTMLAttributes } from "astro/types";
 import type { PrevNext } from "@cloudflare/nimbus-docs/types";
 import { withBase } from "@cloudflare/nimbus-docs/runtime";
 import PaginationLink from "./PaginationLink.astro";
+import { getDocsStrings, normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
 
 interface Props extends HTMLAttributes<"nav"> {
   /** The page's neighbours. Ignored when links are passed as children. */
@@ -28,23 +29,28 @@ interface Props extends HTMLAttributes<"nav"> {
    *  reader has single-key shortcuts on; a composed bar, while focus is in it.
    *  `false` turns a bar's keys off. */
   keys?: boolean;
+  locale?: DocsLocale;
 }
 
 const {
   prevNext,
-  prevLabel = "Previous",
-  nextLabel = "Next",
+  prevLabel,
+  nextLabel,
   keys = true,
+  locale,
   class: className,
   ...attrs
 } = Astro.props;
+const strings = getDocsStrings(normalizeDocsLocale(locale));
+const resolvedPrevLabel = prevLabel ?? strings.pagination.prev;
+const resolvedNextLabel = nextLabel ?? strings.pagination.next;
 const composed = Astro.slots.has("default");
 const prev = composed ? undefined : prevNext?.prev;
 const next = composed ? undefined : prevNext?.next;
 ---
 
 {(composed || prev || next) && (
-  <nav aria-label="Pagination" data-slot="pagination" class={cn("mt-12", className)} {...attrs}>
+  <nav aria-label={strings.pagination.navLabel} data-slot="pagination" class={cn("mt-12", className)} {...attrs}>
     <div
       data-nb-pagination
       data-slot="pagination-bar"
@@ -63,12 +69,12 @@ const next = composed ? undefined : prevNext?.next;
       ) : (
         <>
           {prev && (
-            <PaginationLink rel="prev" href={withBase(prev.href, import.meta.env.BASE_URL)} label={prevLabel}>
+            <PaginationLink rel="prev" href={withBase(prev.href, import.meta.env.BASE_URL)} label={resolvedPrevLabel}>
               {prev.label}
             </PaginationLink>
           )}
           {next && (
-            <PaginationLink rel="next" href={withBase(next.href, import.meta.env.BASE_URL)} label={nextLabel}>
+            <PaginationLink rel="next" href={withBase(next.href, import.meta.env.BASE_URL)} label={resolvedNextLabel}>
               {next.label}
             </PaginationLink>
           )}

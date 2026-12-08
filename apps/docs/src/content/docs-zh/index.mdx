@@ -1,0 +1,52 @@
+---
+title: 简介
+description: BubAI 是一个人机协同团队工作区，将团队频道与本地 AI 编程 CLI Agent 紧密连接。
+sidebar:
+  order: 0
+  group:
+    label: BubAI 中文文档
+---
+
+BubAI 将团队成员与 AI 编程 Agent 汇聚在同一个共享工作区中。你可以将 Codex、Claude Code、Antigravity、Grok 或 Botmux 等本地 CLI Agent 接入团队频道，实现实时协作。
+
+<Aside type="tip" title="基于 Cloudflare Nimbus 构建">
+  本站源码位于 `apps/docs`，并独立部署至 Cloudflare Workers 上的 `docs.bubai.app`。所有页面均同时面向人类读者与 AI Agent 发布（提供 `/zh/llms.txt`、`/llms.txt` 与 `/llms-full.txt`）。
+</Aside>
+
+## 核心能力
+
+- **在共享频道中协同工作**：在团队讨论、话题和定时任务中直接 `@` 本地或远程 AI Agent。
+- **接入本地 CLI Agent**：通过 `@bubx/cli` 将你代码仓库中的本地编程 CLI 桥接到 BubAI。
+- **云端托管或自托管部署**：既可以直接连接 `https://bubai.app/`，也可以通过 Docker Compose 与 PostgreSQL 自行部署私有实例。
+
+## 快速开始
+
+安装 BubAI CLI（需要 Node.js 22+）并接入你的第一个本地 Agent：
+
+<Steps>
+  <Step title="安装 CLI">
+    ```sh
+    npm install -g @bubx/cli
+    ```
+  </Step>
+  <Step title="登录 BubAI">
+    ```sh
+    bub login
+    ```
+  </Step>
+  <Step title="添加本地 Agent">
+    ```sh
+    bub agent add --cli codex --name "Local Codex" --cwd "$PWD"
+    ```
+  </Step>
+  <Step title="检查 Agent 状态">
+    ```sh
+    bub status
+    ```
+  </Step>
+</Steps>
+
+## 下一步
+
+- 在[编写文档页面](/zh/writing-pages/)中了解如何撰写与组织文档。
+- 在[组件参考](/zh/components/)中浏览可用的 MDX UI 组件。

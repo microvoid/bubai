@@ -2,11 +2,16 @@
 import { capabilities } from "virtual:nimbus/agent-capabilities";
 import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
 import { cn } from "@/lib/cn";
+import { getDocsStrings, getLocaleFromPathname, normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
 import type { HTMLAttributes } from "astro/types";
 
-type Props = HTMLAttributes<"div">;
+interface Props extends HTMLAttributes<"div"> {
+  locale?: DocsLocale;
+}
 
-const { class: className, ...attrs } = Astro.props;
+const { locale, class: className, ...attrs } = Astro.props;
+const resolvedLocale = normalizeDocsLocale(locale ?? getLocaleFromPathname(Astro.url.pathname));
+const mcpStrings = getDocsStrings(resolvedLocale).connectMcp;
 const url = capabilities.mcpUrl;
 
 const actionBtn =
@@ -14,10 +19,19 @@ const actionBtn =
 ---
 
 {url && (
-  <div data-nb-connect-mcp data-pagefind-ignore class={cn("not-prose inline-flex text-[0.8125rem]", className)} {...attrs}>
-    <button type="button" data-nb-connect-mcp-copy data-copy={url} title="Copy MCP server URL" class={actionBtn}>
+  <div
+    data-nb-connect-mcp
+    data-pagefind-ignore
+    data-copied-label={mcpStrings.copied}
+    data-copy-error-label={mcpStrings.copyError}
+    data-copied-status={mcpStrings.copiedStatus}
+    data-copy-error-status={mcpStrings.copyErrorStatus}
+    class={cn("not-prose inline-flex text-[0.8125rem]", className)}
+    {...attrs}
+  >
+    <button type="button" data-nb-connect-mcp-copy data-copy={url} title={mcpStrings.buttonTitle} class={actionBtn}>
       <Icon name="ph:plugs-connected" class="w-3.5 h-3.5" />
-      <span data-nb-connect-mcp-label>Copy MCP URL</span>
+      <span data-nb-connect-mcp-label>{mcpStrings.buttonLabel}</span>
     </button>
     <span class="sr-only" role="status" data-nb-connect-mcp-status></span>
   </div>

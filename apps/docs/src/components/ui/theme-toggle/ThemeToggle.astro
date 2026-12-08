@@ -7,10 +7,14 @@
 import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
 import { cn } from "@/lib/cn";
 import type { HTMLAttributes } from "astro/types";
+import { getDocsStrings, normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
 
-interface Props extends HTMLAttributes<"button"> {}
+interface Props extends HTMLAttributes<"button"> {
+  locale?: DocsLocale;
+}
 
-const { class: className, ...attrs } = Astro.props;
+const { locale, class: className, ...attrs } = Astro.props;
+const strings = getDocsStrings(normalizeDocsLocale(locale));
 ---
 
 <button
@@ -22,7 +26,7 @@ const { class: className, ...attrs } = Astro.props;
     className,
   )}
   {...attrs}
-  aria-label="Dark mode"
+  aria-label={strings.theme.darkMode}
   aria-pressed="false"
 >
   {/* The icons follow `<html data-mode>`, which BaseLayout sets before first paint. */}

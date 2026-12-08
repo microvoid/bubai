@@ -3,6 +3,14 @@
 import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
 import { shortcutLabel } from "@cloudflare/nimbus-docs/client";
 import { shortcuts } from "@/lib/shortcuts";
+import { getDocsStrings, normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
+
+interface Props {
+  locale?: DocsLocale;
+}
+
+const { locale } = Astro.props;
+const strings = getDocsStrings(normalizeDocsLocale(locale));
 
 // Rendered for other platforms; the client swaps in ⌘ on macOS and names the
 // key in `aria-keyshortcuts`.
@@ -17,7 +25,7 @@ const key = shortcuts.search;
   data-nb-shortcut-for={key || undefined}
 >
   <Icon name="ph:magnifying-glass" class="h-4 w-4" />
-  <span class="sr-only md:not-sr-only">Search</span><span class="sr-only"> documentation</span>
+  <span class="sr-only md:not-sr-only">{strings.search.triggerLabel}</span><span class="sr-only">{strings.search.triggerSrSuffix}</span>
   {key && (
     <kbd aria-hidden="true" dir="ltr" data-nb-shortcut-hint={key} class="hidden sm:inline-flex items-center gap-0.5 rounded border border-border bg-muted px-1.5 py-0.5 text-[0.625rem] leading-4 font-medium text-muted-foreground">
       {shortcutLabel(key)}

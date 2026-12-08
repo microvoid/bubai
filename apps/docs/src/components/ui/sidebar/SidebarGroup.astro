@@ -13,6 +13,7 @@ import type { HTMLAttributes } from "astro/types";
 import SidebarGroupHeader from "./SidebarGroupHeader.astro";
 import SidebarLink from "./SidebarLink.astro";
 import type { SidebarItem, SidebarBadge } from "@cloudflare/nimbus-docs/types";
+import { getDocsStrings, normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
 
 interface Props extends HTMLAttributes<"details"> {
   label: string;
@@ -28,6 +29,7 @@ interface Props extends HTMLAttributes<"details"> {
   indexIsExternal?: boolean;
   /** Optional leading icon (astro-icon name) rendered before the label. */
   icon?: string;
+  locale?: DocsLocale;
 }
 
 const {
@@ -39,9 +41,13 @@ const {
   indexIsCurrent,
   indexIsExternal,
   icon,
+  locale,
   class: className,
   ...attrs
 } = Astro.props;
+
+const resolvedLocale = normalizeDocsLocale(locale);
+const strings = getDocsStrings(resolvedLocale);
 
 function hasActiveDescendant(items: SidebarItem[]): boolean {
   return items.some((item) =>
@@ -69,7 +75,7 @@ const isOpen = Boolean(hasActive || collapsed === false || collapsed === undefin
     {indexHref && (
       <li>
         <SidebarLink
-          label="Overview"
+          label={strings.toc.overview}
           href={indexHref}
           isCurrent={indexIsCurrent}
           target={indexIsExternal ? "_blank" : undefined}
@@ -89,6 +95,7 @@ const isOpen = Boolean(hasActive || collapsed === false || collapsed === undefin
             indexHref={item.indexHref}
             indexIsCurrent={item.indexIsCurrent}
             indexIsExternal={item.indexIsExternal}
+            locale={resolvedLocale}
           />
         ) : item.type === "external" ? (
           <SidebarLink label={item.label} href={item.href} badge={item.badge} target="_blank" rel="noopener" />

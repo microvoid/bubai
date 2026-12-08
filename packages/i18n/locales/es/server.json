@@ -1,0 +1,97 @@
+{
+  "email": {
+    "otp": {
+      "instruction": "Vuelve a BubAI e introduce el código siguiente. Caduca en {minutes, plural, one {# minuto} other {# minutos}}.",
+      "signIn": {
+        "subject": "{otp} es tu código de inicio de sesión de BubAI",
+        "title": "Código de inicio de sesión de BubAI",
+        "footer": "Si no solicitaste iniciar sesión, puedes ignorar este correo."
+      },
+      "emailVerification": {
+        "subject": "{otp} es tu código de verificación de BubAI",
+        "title": "Código de verificación de BubAI",
+        "footer": "Si no solicitaste verificar tu correo, puedes ignorar este mensaje."
+      },
+      "forgetPassword": {
+        "subject": "{otp} es tu código para restablecer la contraseña de BubAI",
+        "title": "Código de restablecimiento de BubAI",
+        "footer": "Si no solicitaste restablecer tu contraseña, puedes ignorar este correo."
+      },
+      "changeEmail": {
+        "subject": "{otp} es tu código para cambiar el correo en BubAI",
+        "title": "Código de cambio de correo de BubAI",
+        "footer": "Si no solicitaste cambiar tu correo electrónico, puedes ignorar este mensaje."
+      }
+    },
+    "link": {
+      "expiry": "Este enlace caduca en {minutes, plural, one {# minuto} other {# minutos}}.",
+      "copyFallback": "¿No funciona el botón? Copia y pega este enlace en tu navegador:",
+      "verify": {
+        "subject": "Verifica tu correo para completar el registro en BubAI",
+        "title": "Verifica tu correo",
+        "body": "Acabas de registrarte en BubAI con esta dirección de correo. Confirma que te pertenece.",
+        "button": "Verificar correo y continuar",
+        "footer": "Si no te registraste en BubAI, puedes ignorar este correo."
+      },
+      "reset": {
+        "subject": "Restablece tu contraseña de BubAI",
+        "title": "Restablece tu contraseña",
+        "body": "Recibimos una solicitud para restablecer tu contraseña de BubAI.",
+        "button": "Definir nueva contraseña",
+        "footer": "Si no solicitaste restablecer la contraseña, puedes ignorar este correo. Tu contraseña actual seguirá funcionando."
+      }
+    }
+  },
+  "push": {
+    "newMessage": {
+      "title": "BubAI",
+      "body": "Tienes un mensaje nuevo"
+    },
+    "channelMessage": {
+      "title": "{channel}",
+      "body": "{sender}: {preview}"
+    },
+    "directMessage": {
+      "title": "{sender}",
+      "body": "Te envió un mensaje directo"
+    },
+    "approvalNeeded": {
+      "title": "Aprobación solicitada",
+      "body": "{agent} espera tu aprobación"
+    },
+    "reminder": {
+      "title": "Recordatorio",
+      "body": "Tienes un recordatorio pendiente"
+    }
+  },
+  "errors": {
+    "INTERNAL_SERVER_ERROR": "Algo salió mal en el servidor. Inténtalo más tarde.",
+    "BAD_REQUEST": "Solicitud no válida.",
+    "VALIDATION_FAILED": "Revisa los datos introducidos e inténtalo de nuevo.",
+    "UNAUTHORIZED": "Inicia sesión para continuar.",
+    "FORBIDDEN": "No tienes permiso para realizar esta acción.",
+    "NOT_FOUND": "No se encontró el recurso solicitado.",
+    "CONFLICT": "El recurso ya existe o entra en conflicto con el estado actual.",
+    "RATE_LIMITED": "Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
+    "AUTH_INVALID_CREDENTIALS": "Correo electrónico o contraseña incorrectos.",
+    "AUTH_INVALID_OTP": "Código de verificación no válido.",
+    "AUTH_OTP_EXPIRED": "El código de verificación caducó. Solicita uno nuevo.",
+    "AUTH_EMAIL_NOT_VERIFIED": "Verifica tu correo electrónico antes de iniciar sesión.",
+    "AUTH_SESSION_EXPIRED": "Tu sesión caducó. Vuelve a iniciar sesión.",
+    "AUTH_SIGN_IN_REQUIRED": "Inicia sesión para continuar.",
+    "WORKSPACE_NOT_FOUND": "No se encontró el espacio de trabajo.",
+    "WORKSPACE_FORBIDDEN": "No tienes acceso a este espacio de trabajo.",
+    "CHANNEL_NOT_FOUND": "No se encontró el canal.",
+    "CHANNEL_FORBIDDEN": "No tienes acceso a este canal.",
+    "MESSAGE_NOT_FOUND": "No se encontró el mensaje.",
+    "MESSAGE_EMPTY": "El mensaje no puede estar vacío.",
+    "AGENT_NOT_FOUND": "No se encontró el agente.",
+    "AGENT_OFFLINE": "Este agente está sin conexión en este momento.",
+    "SCHEDULE_INVALID": "Configuración de programación no válida.",
+    "UPLOAD_TOO_LARGE": "El archivo supera el tamaño máximo permitido.",
+    "UPLOAD_UNSUPPORTED_TYPE": "Este tipo de archivo no es compatible.",
+    "PUSH_INVALID_DEVICE": "Registro de dispositivo push no válido.",
+    "PUSH_MISSING_TOKEN": "Falta el token de notificación push.",
+    "LOCALE_INVALID": "Preferencia de idioma no compatible."
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "email": {
+    "otp": {
+      "instruction": "Kehren Sie zu BubAI zurück und geben Sie den folgenden Bestätigungscode ein. Er läuft in {minutes, plural, one {# Minute} other {# Minuten}} ab.",
+      "signIn": {
+        "subject": "{otp} ist Ihr BubAI-Anmeldecode",
+        "title": "BubAI-Anmeldecode",
+        "footer": "Wenn Sie keine Anmeldung angefordert haben, können Sie diese E-Mail ignorieren."
+      },
+      "emailVerification": {
+        "subject": "{otp} ist Ihr BubAI-Bestätigungscode",
+        "title": "BubAI-E-Mail-Bestätigungscode",
+        "footer": "Wenn Sie keine E-Mail-Bestätigung angefordert haben, können Sie diese E-Mail ignorieren."
+      },
+      "forgetPassword": {
+        "subject": "{otp} ist Ihr BubAI-Code zum Zurücksetzen des Passworts",
+        "title": "BubAI-Code zum Zurücksetzen des Passworts",
+        "footer": "Wenn Sie kein Zurücksetzen des Passworts angefordert haben, können Sie diese E-Mail ignorieren."
+      },
+      "changeEmail": {
+        "subject": "{otp} ist Ihr BubAI-Code zur E-Mail-Änderung",
+        "title": "BubAI-Code zur E-Mail-Änderung",
+        "footer": "Wenn Sie keine Änderung Ihrer E-Mail-Adresse angefordert haben, können Sie diese E-Mail ignorieren."
+      }
+    },
+    "link": {
+      "expiry": "Dieser Link läuft in {minutes, plural, one {# Minute} other {# Minuten}} ab.",
+      "copyFallback": "Funktioniert die Schaltfläche nicht? Kopieren Sie diesen Link und fügen Sie ihn in Ihren Browser ein:",
+      "verify": {
+        "subject": "Bestätigen Sie Ihre E-Mail, um die Registrierung bei BubAI abzuschließen",
+        "title": "E-Mail-Adresse bestätigen",
+        "body": "Sie haben sich gerade mit dieser E-Mail-Adresse bei BubAI registriert. Bitte bestätigen Sie, dass sie Ihnen gehört.",
+        "button": "E-Mail bestätigen und fortfahren",
+        "footer": "Wenn Sie sich nicht bei BubAI registriert haben, können Sie diese E-Mail ignorieren."
+      },
+      "reset": {
+        "subject": "Setzen Sie Ihr BubAI-Passwort zurück",
+        "title": "Passwort zurücksetzen",
+        "body": "Wir haben eine Anfrage zum Zurücksetzen Ihres BubAI-Passworts erhalten.",
+        "button": "Neues Passwort festlegen",
+        "footer": "Wenn Sie kein Zurücksetzen des Passworts angefordert haben, können Sie diese E-Mail ignorieren. Ihr bestehendes Passwort bleibt aktiv."
+      }
+    }
+  },
+  "push": {
+    "newMessage": {
+      "title": "BubAI",
+      "body": "Sie haben eine neue Nachricht"
+    },
+    "channelMessage": {
+      "title": "{channel}",
+      "body": "{sender}: {preview}"
+    },
+    "directMessage": {
+      "title": "{sender}",
+      "body": "Hat Ihnen eine Direktnachricht gesendet"
+    },
+    "approvalNeeded": {
+      "title": "Genehmigung angefordert",
+      "body": "{agent} wartet auf Ihre Genehmigung"
+    },
+    "reminder": {
+      "title": "Erinnerung",
+      "body": "Sie haben eine fällige Erinnerung"
+    }
+  },
+  "errors": {
+    "INTERNAL_SERVER_ERROR": "Auf unserer Seite ist ein Fehler aufgetreten. Bitte versuchen Sie es später erneut.",
+    "BAD_REQUEST": "Ungültige Anfrage.",
+    "VALIDATION_FAILED": "Bitte überprüfen Sie Ihre Eingaben und versuchen Sie es erneut.",
+    "UNAUTHORIZED": "Bitte melden Sie sich an, um fortzufahren.",
+    "FORBIDDEN": "Sie haben keine Berechtigung für diese Aktion.",
+    "NOT_FOUND": "Die angeforderte Ressource wurde nicht gefunden.",
+    "CONFLICT": "Diese Ressource existiert bereits oder steht im Konflikt mit dem aktuellen Zustand.",
+    "RATE_LIMITED": "Zu viele Anfragen. Bitte warten Sie einen Moment und versuchen Sie es erneut.",
+    "AUTH_INVALID_CREDENTIALS": "Ungültige E-Mail-Adresse oder ungültiges Passwort.",
+    "AUTH_INVALID_OTP": "Ungültiger Bestätigungscode.",
+    "AUTH_OTP_EXPIRED": "Dieser Bestätigungscode ist abgelaufen. Bitte fordern Sie einen neuen an.",
+    "AUTH_EMAIL_NOT_VERIFIED": "Bitte bestätigen Sie Ihre E-Mail-Adresse vor der Anmeldung.",
+    "AUTH_SESSION_EXPIRED": "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.",
+    "AUTH_SIGN_IN_REQUIRED": "Melden Sie sich an, um fortzufahren.",
+    "WORKSPACE_NOT_FOUND": "Arbeitsbereich nicht gefunden.",
+    "WORKSPACE_FORBIDDEN": "Sie haben keinen Zugriff auf diesen Arbeitsbereich.",
+    "CHANNEL_NOT_FOUND": "Kanal nicht gefunden.",
+    "CHANNEL_FORBIDDEN": "Sie haben keinen Zugriff auf diesen Kanal.",
+    "MESSAGE_NOT_FOUND": "Nachricht nicht gefunden.",
+    "MESSAGE_EMPTY": "Die Nachricht darf nicht leer sein.",
+    "AGENT_NOT_FOUND": "Agent nicht gefunden.",
+    "AGENT_OFFLINE": "Dieser Agent ist derzeit offline.",
+    "SCHEDULE_INVALID": "Ungültige Zeitplankonfiguration.",
+    "UPLOAD_TOO_LARGE": "Die Datei überschreitet die maximal zulässige Größe.",
+    "UPLOAD_UNSUPPORTED_TYPE": "Dieser Dateityp wird nicht unterstützt.",
+    "PUSH_INVALID_DEVICE": "Ungültige Geräte-Registrierung für Push-Benachrichtigungen.",
+    "PUSH_MISSING_TOKEN": "Fehlender Push-Benachrichtigungs-Token.",
+    "LOCALE_INVALID": "Nicht unterstützte Spracheinstellung."
+  }
+}

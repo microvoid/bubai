@@ -11,13 +11,16 @@ import { cn } from "@/lib/cn";
 import { shortcuts } from "@/lib/shortcuts";
 import { Switch } from "@/components/ui/switch";
 import type { HTMLAttributes } from "astro/types";
+import { getDocsStrings, normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
 
 interface Props extends HTMLAttributes<"button"> {
   /** Show only the switch, and its keys from `md` up. */
   compact?: boolean;
+  locale?: DocsLocale;
 }
 
-const { class: className, compact = false, ...attrs } = Astro.props;
+const { class: className, compact = false, locale, ...attrs } = Astro.props;
+const strings = getDocsStrings(normalizeDocsLocale(locale));
 const singles = Object.values(shortcuts).filter(isSingleKey).map(shortcutLabel);
 ---
 
@@ -27,14 +30,14 @@ const singles = Object.values(shortcuts).filter(isSingleKey).map(shortcutLabel);
     checked
     data-nb-shortcuts-toggle
     data-slot="shortcuts-toggle"
-    title={compact ? "Single-key shortcuts" : undefined}
+    title={compact ? strings.shortcuts.singleKey : undefined}
     class={cn(
       "rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground",
       className,
     )}
     {...attrs}
   >
-    <span class={compact ? "sr-only" : undefined}>Single-key shortcuts</span>
+    <span class={compact ? "sr-only" : undefined}>{strings.shortcuts.singleKey}</span>
     <span class={cn("font-mono", compact && "hidden md:inline")} dir="ltr" aria-hidden="true">{singles.join(" ")}</span>
   </Switch>
 )}

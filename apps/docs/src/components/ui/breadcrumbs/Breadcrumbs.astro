@@ -3,6 +3,7 @@ import { cn } from "@/lib/cn";
 import type { HTMLAttributes } from "astro/types";
 import type { Breadcrumb } from "@cloudflare/nimbus-docs/types";
 import { withBase } from "@cloudflare/nimbus-docs/runtime";
+import { getDocsStrings, normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
 
 interface Props extends HTMLAttributes<"nav"> {
   items: Breadcrumb[];
@@ -14,9 +15,11 @@ interface Props extends HTMLAttributes<"nav"> {
    * a single-crumb trail still renders.
    */
   endsAtCurrentPage?: boolean;
+  locale?: DocsLocale;
 }
 
-const { items, maxVisible = 4, endsAtCurrentPage = true, class: className, ...attrs } = Astro.props;
+const { items, maxVisible = 4, endsAtCurrentPage = true, locale, class: className, ...attrs } = Astro.props;
+const strings = getDocsStrings(normalizeDocsLocale(locale));
 
 const isCurrent = (isLast: boolean): boolean => endsAtCurrentPage && isLast;
 const resolveHref = (href: string): string => withBase(href, import.meta.env.BASE_URL);
@@ -31,7 +34,7 @@ const tailItems = shouldCollapse ? items.slice(items.length - tailCount) : [];
 ---
 
 {items.length > (endsAtCurrentPage ? 1 : 0) && (
-  <nav aria-label="Breadcrumb" data-slot="breadcrumbs" class={cn("text-xs font-medium", className)} {...attrs}>
+  <nav aria-label={strings.breadcrumbs.navLabel} data-slot="breadcrumbs" class={cn("text-xs font-medium", className)} {...attrs}>
     <ol data-slot="breadcrumbs-list" class="flex flex-wrap items-center gap-y-0.5 text-muted-foreground">
       {headItems.map((crumb, i) => (
         <li data-slot="breadcrumbs-item" class="flex min-w-0 items-center">
@@ -52,7 +55,7 @@ const tailItems = shouldCollapse ? items.slice(items.length - tailCount) : [];
           <details class="relative group">
             <summary
               class="list-none cursor-pointer select-none rounded px-1 py-0.5 transition-colors hover:bg-accent hover:text-foreground [&::-webkit-details-marker]:hidden group-open:before:fixed group-open:before:inset-0 group-open:before:z-[39] group-open:before:cursor-default group-open:before:content-['']"
-              aria-label={`Show ${collapsedItems.length} more path segments`}
+              aria-label={strings.breadcrumbs.showMore(collapsedItems.length)}
             >
               <span class="tracking-widest">&hellip;</span>
             </summary>

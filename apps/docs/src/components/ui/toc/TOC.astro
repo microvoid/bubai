@@ -7,20 +7,23 @@
 import { cn } from "@/lib/cn";
 import type { HTMLAttributes } from "astro/types";
 import type { TOCItem } from "@cloudflare/nimbus-docs/types";
+import { getDocsStrings, normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
 
 interface Props extends HTMLAttributes<"div"> {
   headings: TOCItem[];
+  locale?: DocsLocale;
 }
 
-const { headings: allHeadings, class: className, ...attrs } = Astro.props;
+const { headings: allHeadings, locale, class: className, ...attrs } = Astro.props;
+const strings = getDocsStrings(normalizeDocsLocale(locale));
 // A heading that slugs to "" (an emoji-only `## 🎉`) has no target to link to.
 const headings = allHeadings.filter((h) => h.slug);
 ---
 
 {headings.length > 0 && (
   <div data-slot="toc" data-nb-toc class={cn("toc-container", className)} {...attrs}>
-    <h2 class="mb-2 text-sm font-semibold text-foreground">On this page</h2>
-    <nav aria-label="Table of contents" class="relative">
+    <h2 class="mb-2 text-sm font-semibold text-foreground">{strings.toc.onThisPage}</h2>
+    <nav aria-label={strings.toc.navLabel} class="relative">
       <svg
         data-nb-toc-rail
         aria-hidden="true"

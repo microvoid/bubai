@@ -5,6 +5,7 @@
  */
 import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
 import { cn } from "@/lib/cn";
+import { getDocsStrings, getLocaleFromPathname, normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
 import type { HTMLAttributes } from "astro/types";
 
 interface Props extends HTMLAttributes<"div"> {
@@ -12,9 +13,12 @@ interface Props extends HTMLAttributes<"div"> {
   content: string;
   variant?: "note" | "tip" | "caution" | "danger";
   dismissible?: { id: string; days?: number };
+  locale?: DocsLocale;
 }
 
-const { content, variant = "note", dismissible, class: className, ...attrs } = Astro.props;
+const { content, variant = "note", dismissible, locale, class: className, ...attrs } = Astro.props;
+const resolvedLocale = normalizeDocsLocale(locale ?? getLocaleFromPathname(Astro.url.pathname));
+const bannerStrings = getDocsStrings(resolvedLocale).banner;
 
 const config: Record<string, { color: string; tint: string }> = {
   note: { color: "var(--nb-info)", tint: "var(--nb-info-muted)" },
@@ -49,7 +53,7 @@ const c = config[variant] ?? config.note;
       data-nb-banner-close
       data-slot="banner-close"
       class="-my-1 -me-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-current opacity-60 transition-[background-color,opacity] hover:bg-card/60 hover:opacity-100"
-      aria-label="Dismiss banner"
+      aria-label={bannerStrings.dismiss}
     >
       <Icon name="ph:x" class="w-3.5 h-3.5" />
     </button>

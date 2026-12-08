@@ -10,6 +10,7 @@
  */
 import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
 import { cn } from "@/lib/cn";
+import { getDocsStrings, getLocaleFromPathname, normalizeDocsLocale, type DocsLocale } from "@/lib/i18n";
 import type { HTMLAttributes } from "astro/types";
 
 interface Props extends HTMLAttributes<"aside"> {
@@ -18,15 +19,18 @@ interface Props extends HTMLAttributes<"aside"> {
   title?: string;
   /** Iconify name; replaces the type's icon. */
   icon?: string;
+  locale?: DocsLocale;
 }
 
-const { type = "note", title, icon, class: className, ...attrs } = Astro.props;
+const { type = "note", title, icon, locale, class: className, ...attrs } = Astro.props;
+const resolvedLocale = normalizeDocsLocale(locale ?? getLocaleFromPathname(Astro.url.pathname));
+const asideStrings = getDocsStrings(resolvedLocale).aside;
 
 const defaults: Record<string, { label: string; icon: string }> = {
-  note:    { label: "Note",    icon: "ph:info" },
-  tip:     { label: "Tip",     icon: "ph:lightbulb" },
-  caution: { label: "Caution", icon: "ph:warning" },
-  danger:  { label: "Danger",  icon: "ph:warning-circle" },
+  note:    { label: asideStrings.note,    icon: "ph:info" },
+  tip:     { label: asideStrings.tip,     icon: "ph:lightbulb" },
+  caution: { label: asideStrings.caution, icon: "ph:warning" },
+  danger:  { label: asideStrings.danger,  icon: "ph:warning-circle" },
 };
 
 const d = defaults[type] ?? defaults.note;

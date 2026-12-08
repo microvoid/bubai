@@ -1,6 +1,7 @@
 import { mergeSearchIndexes } from "@cloudflare/nimbus-docs/client";
 import type { SearchProvider, SearchResult } from "@cloudflare/nimbus-docs/types";
 import { config, searchIndex } from "virtual:nimbus/config";
+import { getDocsStrings } from "@/lib/i18n";
 
 interface PagefindSubResult {
   title?: string;
@@ -92,8 +93,9 @@ export const provider: SearchProvider = {
     const filters = filtersForPage();
     const search = await pagefind.search(query, filters ? { filters } : undefined);
     const results = await Promise.all(search.results.slice(0, 10).map((result) => result.data()));
+    const untitled = getDocsStrings(document.documentElement.lang).search.untitled;
     return results.map((result): SearchResult => ({
-      title: result.meta?.title ?? "Untitled",
+      title: result.meta?.title ?? untitled,
       url: result.url,
       snippet: result.excerpt,
       subResults: result.sub_results

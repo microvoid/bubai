@@ -18,10 +18,15 @@ import {
   findStdinAliasPath,
   isBusyCliSession,
   isMissingCliSession,
+  isValidWorktreeBaseRef,
   loadOrCreatePostSecret,
+  resolveTurnWorkspace,
   signPostToken,
   validateDirectRuntime,
   verifyPostToken,
+  WORKSPACE_MODES,
+  WorkspaceTracker,
+  type WorkspaceMode,
 } from '@bubx/bot-adapters/runtimes/cli';
 import { normalizeProgressSnapshot, type AgentProgressSnapshot } from '@bubx/bot-adapters/progress';
 import type { MessageAttachment } from '@bubai/chat-client';
@@ -119,6 +124,9 @@ export interface DaemonDelegateRequest {
   depth?: number;
   reasoningEffort?: string;
   model?: string;
+  workspace?: 'inherit' | WorkspaceMode;
+  worktreeBase?: string;
+  parentWorkdir?: string;
   outputDir?: string;
   silent?: boolean;
   channelId?: string;
@@ -134,6 +142,8 @@ export interface DaemonDelegateAgentInfo {
   permissionMode: string;
   model?: string;
   reasoningEffort?: string;
+  workspaceMode?: WorkspaceMode;
+  worktreeBase?: string;
   online: boolean;
 }
 
@@ -399,6 +409,7 @@ export async function runDaemon(
   const postSecret = loadOrCreatePostSecret(options.stateDir);
   const postRateLimits = new Map<string, { count: number; windowStart: number }>();
   const delegatePool = new DirectSessionPool();
+  const workspaceTracker = new WorkspaceTracker();
   const envSessionIdleMs = Number(process.env.BUBAI_DIRECT_SESSION_IDLE_MS);
   const delegateSessionTtlMs =
     Number.isFinite(envSessionIdleMs) && envSessionIdleMs > 0 ? envSessionIdleMs : 15 * 60_000;
@@ -652,6 +663,8 @@ export async function runDaemon(
             permissionMode: agent.permissionMode,
             ...(agent.runtime?.model ? { model: agent.runtime.model } : {}),
             ...(agent.runtime?.reasoningEffort ? { reasoningEffort: agent.runtime.reasoningEffort } : {}),
+            ...(agent.runtime?.workspaceMode ? { workspaceMode: agent.runtime.workspaceMode } : {}),
+            ...(agent.runtime?.worktreeBase ? { worktreeBase: agent.runtime.worktreeBase } : {}),
             online: Boolean(agentId && online.has(agentId)),
           };
         }),
@@ -695,6 +708,24 @@ export async function runDaemon(
       typeof raw.model === 'string' && raw.model.trim()
         ? raw.model.trim()
         : undefined;
+    const allowedWorkspaces = ['inherit', ...WORKSPACE_MODES] as const;
+    let workspaceOverride: 'inherit' | WorkspaceMode | undefined;
+    if (raw.workspace !== undefined) {
+      if (
+        typeof raw.workspace !== 'string' ||
+        !(allowedWorkspaces as readonly string[]).includes(raw.workspace.trim())
+      ) {
+        throw new Error(`Expected --workspace ${allowedWorkspaces.join('|')}`);
+      }
+      workspaceOverride = raw.workspace.trim() as 'inherit' | WorkspaceMode;
+    }
+    let worktreeBaseOverride: string | undefined;
+    if (raw.worktreeBase !== undefined) {
+      if (typeof raw.worktreeBase !== 'string' || !isValidWorktreeBaseRef(raw.worktreeBase)) {
+        throw new Error('Invalid --worktree-base git ref');
+      }
+      worktreeBaseOverride = raw.worktreeBase.trim();
+    }
     const effectiveRuntime =
       reasoningEffortOverride || modelOverride
         ? {
@@ -706,7 +737,7 @@ export async function runDaemon(
     if (effectiveRuntime) {
       validateDirectRuntime(target.cliId, effectiveRuntime);
     }
-    const effectiveTarget = effectiveRuntime !== target.runtime ? { ...target, runtime: effectiveRuntime } : target;
+    const baseTarget = effectiveRuntime !== target.runtime ? { ...target, runtime: effectiveRuntime } : target;
 
     const timeoutMs =
       typeof raw.timeoutMs === 'number' && Number.isFinite(raw.timeoutMs)
@@ -715,47 +746,87 @@ export async function runDaemon(
     const explicitSession = typeof raw.session === 'string' ? raw.session.trim() : '';
     const persistSession = Boolean(explicitSession || claims?.turnId);
     const sessionKey = explicitSession || (claims?.turnId ? `turn:${claims.turnId}` : `oneshot:${randomUUID()}`);
-    const sessionPoolKey = JSON.stringify(['delegate', target.externalId, sessionKey]);
-
-    const compiled = isCompiledBinary();
-    const bundled = !import.meta.url.endsWith('.ts');
-    const entry = bundled && !compiled ? fileURLToPath(import.meta.url) : undefined;
-    const workerCommand = compiled ? ['_direct-worker'] : entry ? [entry, '_direct-worker'] : undefined;
-    const turnWorkerCommand = compiled ? ['_direct-turn'] : entry ? [entry, '_direct-turn'] : undefined;
-
-    const parentOutputDir =
-      typeof raw.outputDir === 'string' && raw.outputDir.trim()
-        ? path.resolve(raw.outputDir.trim())
+    const workspaceScopeKey = JSON.stringify(['delegate', target.externalId, sessionKey]);
+    const rawParentWorkdir =
+      typeof raw.parentWorkdir === 'string' && raw.parentWorkdir.trim()
+        ? raw.parentWorkdir.trim()
         : undefined;
-    const childOutputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-del-out-'));
-    const childFiles = { inputs: [] as string[], output: childOutputDir };
+    const inheritedWorkdir = claims?.activeWorkdir || rawParentWorkdir;
+    const resolvedWorkspace = await resolveTurnWorkspace({
+      agent: baseTarget,
+      modeOverride: workspaceOverride ?? 'inherit',
+      worktreeBaseOverride,
+      inheritedWorkdir,
+      scopeKey: workspaceScopeKey,
+      stateDir: options.stateDir || path.dirname(getConfigPath()),
+      tracker: workspaceTracker,
+      onDiagnostic: (diag) => {
+        if (diag.level !== 'info') {
+          console.warn(`[bubai-delegate-diag] ${target.cliId} (${target.name}): ${diag.message}`);
+        }
+      },
+    });
+    const releaseWorkspace = resolvedWorkspace.commonGitDir
+      ? workspaceTracker.acquire(resolvedWorkspace.commonGitDir)
+      : undefined;
 
-    const rootUploadBotId = claims?.uploadBotId || claims?.botId;
-    const mirrorChannelId = raw.channelId?.trim() || claims?.channelId;
-    const mirrorThreadId = raw.threadId?.trim() || claims?.threadId || claims?.turnId;
+    try {
+      const effectiveTarget =
+        resolvedWorkspace.workingDir !== baseTarget.workingDir
+          ? { ...baseTarget, workingDir: resolvedWorkspace.workingDir }
+          : baseTarget;
+      const sessionPoolKey = JSON.stringify([
+        'delegate',
+        target.externalId,
+        sessionKey,
+        resolvedWorkspace.workingDir,
+      ]);
+      const effectivePrompt =
+        resolvedWorkspace.isWorktree && !prompt.includes('[工作区]')
+          ? `[工作区] ${resolvedWorkspace.workingDir} (mode: ${resolvedWorkspace.mode}, branch: ${resolvedWorkspace.branch ?? 'HEAD'}${resolvedWorkspace.inherited ? ', inherited' : ''})\n\n${prompt}`
+          : prompt;
 
-    const turnEnv: Record<string, string> = {
-      BUBAI_DELEGATE_DEPTH: String(depth + 1),
-      ...(claims
-        ? {
-            BUBAI_CHANNEL_ID: mirrorChannelId || claims.channelId,
-            ...(mirrorThreadId ? { BUBAI_THREAD_ID: mirrorThreadId } : {}),
-            BUBAI_IPC_SOCKET: socket,
-            ...(targetAgentId
-              ? {
-                  BUBAI_BOT_ID: targetAgentId,
-                  BUBAI_POST_TOKEN: signPostToken(postSecret, {
-                    botId: targetAgentId,
-                    ...(rootUploadBotId ? { uploadBotId: rootUploadBotId } : {}),
-                    channelId: mirrorChannelId || claims.channelId,
-                    ...(mirrorThreadId ? { threadId: mirrorThreadId } : {}),
-                    turnId: claims.turnId,
-                  }),
-                }
-              : {}),
-          }
-        : {}),
-    };
+      const compiled = isCompiledBinary();
+      const bundled = !import.meta.url.endsWith('.ts');
+      const entry = bundled && !compiled ? fileURLToPath(import.meta.url) : undefined;
+      const workerCommand = compiled ? ['_direct-worker'] : entry ? [entry, '_direct-worker'] : undefined;
+      const turnWorkerCommand = compiled ? ['_direct-turn'] : entry ? [entry, '_direct-turn'] : undefined;
+
+      const parentOutputDir =
+        typeof raw.outputDir === 'string' && raw.outputDir.trim()
+          ? path.resolve(raw.outputDir.trim())
+          : undefined;
+      const childOutputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-del-out-'));
+      const childFiles = { inputs: [] as string[], output: childOutputDir };
+
+      const rootUploadBotId = claims?.uploadBotId || claims?.botId;
+      const mirrorChannelId = raw.channelId?.trim() || claims?.channelId;
+      const mirrorThreadId = raw.threadId?.trim() || claims?.threadId || claims?.turnId;
+
+      const turnEnv: Record<string, string> = {
+        BUBAI_DELEGATE_DEPTH: String(depth + 1),
+        BUBAI_ACTIVE_WORKDIR: effectiveTarget.workingDir,
+        ...(claims
+          ? {
+              BUBAI_CHANNEL_ID: mirrorChannelId || claims.channelId,
+              ...(mirrorThreadId ? { BUBAI_THREAD_ID: mirrorThreadId } : {}),
+              BUBAI_IPC_SOCKET: socket,
+              ...(targetAgentId
+                ? {
+                    BUBAI_BOT_ID: targetAgentId,
+                    BUBAI_POST_TOKEN: signPostToken(postSecret, {
+                      botId: targetAgentId,
+                      ...(rootUploadBotId ? { uploadBotId: rootUploadBotId } : {}),
+                      channelId: mirrorChannelId || claims.channelId,
+                      ...(mirrorThreadId ? { threadId: mirrorThreadId } : {}),
+                      turnId: claims.turnId,
+                      activeWorkdir: effectiveTarget.workingDir,
+                    }),
+                  }
+                : {}),
+            }
+          : {}),
+      };
 
     const controller = new AbortController();
     const onClientAbort = () => controller.abort(clientSignal.reason ?? new Error('Delegate aborted'));
@@ -931,7 +1002,7 @@ export async function runDaemon(
         const invoke = (sessionId?: string) =>
           executeCli(
             effectiveTarget,
-            prompt,
+            effectivePrompt,
             sessionId,
             controller.signal,
             (snapshot) => bubbleProgress(snapshot),
@@ -1164,6 +1235,9 @@ export async function runDaemon(
       if (!keepChildOutputDir) {
         fs.rmSync(childOutputDir, { recursive: true, force: true });
       }
+    }
+    } finally {
+      releaseWorkspace?.();
     }
   }
 
@@ -1519,6 +1593,7 @@ export async function runDaemon(
     bridge = await startRuntime({
       ...options,
       postSocketPath: socket,
+      workspaceTracker,
       onReady: info => {
         info.agentIds.forEach(id => online.add(id));
         disconnectedSince = null;

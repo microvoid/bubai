@@ -228,7 +228,39 @@
       "default": "Default · 표준",
       "priority": "Priority · 우선",
       "ultrafast": "Ultrafast · 초고속"
-    }
+    },
+    "workspaceMode": {
+      "local": {
+        "description": "지정한 폴더에서 직접 편집",
+        "label": "로컬 작업 디렉터리"
+      },
+      "worktree": {
+        "description": "스레드/세션마다 독립된 Git worktree로 격리",
+        "label": "Worktree (격리)"
+      },
+      "worktreeAuto": {
+        "description": "작업 트리가 깨끗하고 유휴 상태면 로컬 사용, 변경 사항이나 동시 편집 시 worktree로 자동 전환",
+        "label": "Worktree Auto"
+      }
+    },
+    "workspaceModeLabel": "워크스페이스 모드",
+    "workspaceModeShort": {
+      "worktree": "Worktree",
+      "worktreeAuto": "Worktree Auto"
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "현재 로컬 커밋에서 분기",
+        "label": "로컬 HEAD"
+      },
+      "originMain": {
+        "description": "원격 main 기준에서 분기",
+        "label": "origin/main"
+      }
+    },
+    "worktreeBaseLabel": "Worktree 기준",
+    "worktreeTagTitle": "Worktree (격리) · 기준: {base}",
+    "worktreeTagTitleAuto": "Worktree Auto · 기준: {base}"
   },
   "update": {
     "ariaLabel": "데스크톱 업데이트",

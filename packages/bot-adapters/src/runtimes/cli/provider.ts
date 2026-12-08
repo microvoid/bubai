@@ -10,7 +10,7 @@ import {
 import { explicitGatewayToken, startRuntimeBridge } from '../../transports/gateway/gateway.js';
 import type { GatewayOptions, LocalAgentDescriptor, TurnContext } from '../../transports/gateway/provider.js';
 import { openTurnJournal } from '../../transports/gateway/turn-journal.js';
-import type { DirectRuntimeOptions } from './options.js';
+import type { DirectRuntimeOptions, WorkspaceMode } from './options.js';
 import type { CliAgent, CliExecutionOptions, CliInteractionBridge, ToolHydrationSpec, TurnMode } from './types.js';
 import { openSessions } from './sessions.js';
 import { loadOrCreatePostSecret, signPostToken } from './post-token.js';
@@ -23,6 +23,7 @@ import {
   projectPublicAgentRuntime,
   RUNTIME_CONFIG_CAPABILITY,
 } from './runtime-schema.js';
+import { detectGitRepoRoot, resolveTurnWorkspace, WorkspaceTracker } from './worktree.js';
 
 export interface DirectCliAgentConfig extends CliAgent {
   externalId: string;
@@ -36,6 +37,8 @@ export type DirectBridgeOptions = GatewayOptions & Pick<CliExecutionOptions, 'wo
   postTokenTtlMs?: number;
   /** Distinct turn journal backend scope when multiple Direct bridges run concurrently with distinct channel bindings. */
   journalBackendId?: string;
+  /** Shared tracker for concurrent active turns per git repository (used by worktree-auto). */
+  workspaceTracker?: WorkspaceTracker;
   /** Optional persistence hook invoked before hot-reconfiguring runtime settings on remote update. */
   onPersistAgentRuntime?: (
     externalId: string,
@@ -59,10 +62,12 @@ function descriptorFor(agent: DirectCliAgentConfig): LocalAgentDescriptor {
   const defaultDesc = agent.hydration
     ? `Hydrated CLI tool (${path.basename(agent.hydration.bin)}) via ${agent.cliId}`
     : undefined;
+  const isGitRepo = Boolean(detectGitRepoRoot(agent.workingDir));
   const runtimeSchema = buildAgentRuntimeSchema(agent.cliId, {
     mutable: true,
     includeLocalCache: true,
     executable: agent.executable,
+    isGitRepo,
   });
   const capabilities = [
     'progress_steps',
@@ -205,6 +210,13 @@ export function directTurnBindingKey(
   return JSON.stringify([scope, event.botId, event.channel.id, sessionScope]);
 }
 
+export interface DirectTurnWorkspaceHint {
+  workingDir: string;
+  mode: WorkspaceMode;
+  branch?: string;
+  inherited?: boolean;
+}
+
 export function buildDirectTurnPrompt(
   event: BotTurnRequestedEvent,
   cli: DirectCliAgentConfig['cliId'],
@@ -212,6 +224,7 @@ export function buildDirectTurnPrompt(
   inputs?: string[],
   canProactivePost = false,
   lastSeenMessageId?: string,
+  workspaceHint?: DirectTurnWorkspaceHint,
 ) {
   const { content, attachments, senderName } = event.triggerMessage;
   const message = [
@@ -255,10 +268,15 @@ export function buildDirectTurnPrompt(
     ? `用户 ${senderName.trim()} 发送了消息：\n${message}`
     : message;
 
+  const workspaceLine = workspaceHint
+    ? `[工作区] ${workspaceHint.workingDir} (mode: ${workspaceHint.mode}, branch: ${workspaceHint.branch ?? 'HEAD'}${workspaceHint.inherited ? ', inherited' : ''})`
+    : '';
+
   return [
     trimmedSystemPrompt ? `[Agent System Prompt]\n${trimmedSystemPrompt}` : '',
     initialGuide,
     `[会话上下文] ${channelParts.join(' | ')}`,
+    workspaceLine,
     historyBlock,
     senderHeader,
   ]
@@ -277,6 +295,7 @@ export async function startDirectBridge(
   const sessions = openSessions(options.stateDir);
   const asks = createDirectAskRegistry();
   const sessionPool = new DirectSessionPool();
+  const workspaceTracker = options.workspaceTracker ?? new WorkspaceTracker();
   const postSecret = options.postSocketPath ? loadOrCreatePostSecret(options.stateDir) : undefined;
   const botTokenOnly = Boolean(explicitGatewayToken(options));
   const configs = new Map(agents.map(agent => [agent.externalId, agent]));
@@ -447,100 +466,135 @@ export async function startDirectBridge(
         if (!agent) throw new Error('Unknown local agent');
         if (!signal) throw new Error('Missing turn signal');
         signal.throwIfAborted();
-        const instructions = directInstructions(agent.agent, event.systemPrompt, botTokenOnly, agent.hydration);
-        // A resumed CLI can retain the previous session's model, persona and permissions.
-        // Start with the supplied conversation history whenever those settings change.
-        const revision = createHash('sha256').update(JSON.stringify([
-          agent.cliId, agent.executable, agent.workingDir, agent.permissionMode, agent.runtime, instructions,
-          ...(agent.hydration ? [agent.hydration] : []),
-        ])).digest('hex');
-        const sessionEntry = sessions.getEntry(
-          bindingKey,
-          revision,
-          !agent.runtime && !agent.agent && !agent.hydration && !instructions,
-        );
-        const session = sessionEntry?.session;
-        const lastSeenMessageId = sessionEntry?.lastMessageId;
-        const turnThreadId = event.replyTarget.threadId || event.threadId;
-        const hasPostIpc = Boolean(options.postSocketPath && postSecret);
-        const turnEnv: Record<string, string> = {
-          BUBAI_BOT_ID: event.botId,
-          BUBAI_CHANNEL_ID: event.channel.id,
-          ...(turnThreadId ? { BUBAI_THREAD_ID: turnThreadId } : {}),
-          BUBAI_TURN_ID: event.replyTarget.messageId,
-          ...(hasPostIpc
-            ? {
-                BUBAI_IPC_SOCKET: options.postSocketPath!,
-                BUBAI_POST_TOKEN: signPostToken(
-                  postSecret!,
-                  {
-                    botId: event.botId,
-                    channelId: event.channel.id,
-                    ...(turnThreadId ? { threadId: turnThreadId } : {}),
-                    turnId: event.replyTarget.messageId,
-                  },
-                  options.postTokenTtlMs,
-                ),
-              }
-            : {}),
-        };
-        const sessionPoolKey = JSON.stringify([agent.externalId, bindingKey, revision]);
-        const interaction = asks.forTurn(ctx);
-        const invoke = (id?: string, seenMessageId?: string) =>
-          executeCli(
-            agent,
-            buildDirectTurnPrompt(
-              { ...event, systemPrompt: instructions },
-              agent.cliId,
-              Boolean(id),
-              files?.inputs,
-              hasPostIpc,
-              seenMessageId,
-            ),
-            id,
-            signal,
-            progress,
-            files,
-            {
-              workerCommand: options.workerCommand,
-              turnWorkerCommand: options.turnWorkerCommand,
-              turnEnv,
-              onActivity: ctx.activity,
-              onDiagnostic: (diag) => {
-                if (diag.level !== 'info') {
-                  console.warn(`[bubai-direct-diag] ${agent.cliId} (${agent.name}): ${diag.message}`);
-                }
-              },
-              interaction,
-              sessionPool,
-              sessionPoolKey,
-            },
-          );
-        const reply = await invoke(session, lastSeenMessageId).catch((err) => {
-          if (!session || (!isMissingCliSession(agent, err) && !isBusyCliSession(agent, err))) throw err;
-          sessionPool.evict(sessionPoolKey);
-          sessions.set(bindingKey);
-          return invoke();
-        });
-        if (reply.sessionId) {
-          sessions.set(bindingKey, reply.sessionId, revision, event.triggerMessage.id);
-        }
-        if (files) {
-          const outputs = await readdir(files.output, { withFileTypes: true });
-          if (outputs.length > 16) throw new Error('Too many output artifacts');
-          for (const item of outputs) {
-            if (item.isFile()) files.artifacts.push({ path: item.name });
+        const logDiagnostic = (diag: { level: string; message: string }) => {
+          if (diag.level !== 'info') {
+            console.warn(`[bubai-direct-diag] ${agent.cliId} (${agent.name}): ${diag.message}`);
           }
-        }
-        return {
-          status: 'completed',
-          content: reply.content,
-          adapterMeta: {
-            adapter: 'bubai-cli-direct',
-            cliId: agent.cliId,
-            ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
-          },
         };
+        const resolvedWorkspace = await resolveTurnWorkspace({
+          agent,
+          scopeKey: bindingKey,
+          stateDir: options.stateDir,
+          tracker: workspaceTracker,
+          onDiagnostic: logDiagnostic,
+        });
+        const releaseWorkspace = resolvedWorkspace.commonGitDir
+          ? workspaceTracker.acquire(resolvedWorkspace.commonGitDir)
+          : undefined;
+        try {
+          const effectiveAgent: DirectCliAgentConfig =
+            resolvedWorkspace.workingDir !== agent.workingDir
+              ? { ...agent, workingDir: resolvedWorkspace.workingDir }
+              : agent;
+          const instructions = directInstructions(
+            effectiveAgent.agent,
+            event.systemPrompt,
+            botTokenOnly,
+            effectiveAgent.hydration,
+          );
+          // A resumed CLI can retain the previous session's model, persona and permissions.
+          // Start with the supplied conversation history whenever those settings change.
+          const revision = createHash('sha256').update(JSON.stringify([
+            effectiveAgent.cliId, effectiveAgent.executable, effectiveAgent.workingDir, effectiveAgent.permissionMode, effectiveAgent.runtime, instructions,
+            ...(effectiveAgent.hydration ? [effectiveAgent.hydration] : []),
+          ])).digest('hex');
+          const sessionEntry = sessions.getEntry(
+            bindingKey,
+            revision,
+            !effectiveAgent.runtime && !effectiveAgent.agent && !effectiveAgent.hydration && !instructions,
+          );
+          const session = sessionEntry?.session;
+          const lastSeenMessageId = sessionEntry?.lastMessageId;
+          const turnThreadId = event.replyTarget.threadId || event.threadId;
+          const hasPostIpc = Boolean(options.postSocketPath && postSecret);
+          const turnEnv: Record<string, string> = {
+            BUBAI_BOT_ID: event.botId,
+            BUBAI_CHANNEL_ID: event.channel.id,
+            ...(turnThreadId ? { BUBAI_THREAD_ID: turnThreadId } : {}),
+            BUBAI_TURN_ID: event.replyTarget.messageId,
+            BUBAI_ACTIVE_WORKDIR: effectiveAgent.workingDir,
+            ...(hasPostIpc
+              ? {
+                  BUBAI_IPC_SOCKET: options.postSocketPath!,
+                  BUBAI_POST_TOKEN: signPostToken(
+                    postSecret!,
+                    {
+                      botId: event.botId,
+                      channelId: event.channel.id,
+                      ...(turnThreadId ? { threadId: turnThreadId } : {}),
+                      turnId: event.replyTarget.messageId,
+                      activeWorkdir: effectiveAgent.workingDir,
+                    },
+                    options.postTokenTtlMs,
+                  ),
+                }
+              : {}),
+          };
+          const sessionPoolKey = JSON.stringify([effectiveAgent.externalId, bindingKey, revision]);
+          const interaction = asks.forTurn(ctx);
+          const workspaceHint: DirectTurnWorkspaceHint | undefined = resolvedWorkspace.isWorktree
+            ? {
+                workingDir: effectiveAgent.workingDir,
+                mode: resolvedWorkspace.mode,
+                branch: resolvedWorkspace.branch,
+                inherited: resolvedWorkspace.inherited,
+              }
+            : undefined;
+          const invoke = (id?: string, seenMessageId?: string) =>
+            executeCli(
+              effectiveAgent,
+              buildDirectTurnPrompt(
+                { ...event, systemPrompt: instructions },
+                effectiveAgent.cliId,
+                Boolean(id),
+                files?.inputs,
+                hasPostIpc,
+                seenMessageId,
+                workspaceHint,
+              ),
+              id,
+              signal,
+              progress,
+              files,
+              {
+                workerCommand: options.workerCommand,
+                turnWorkerCommand: options.turnWorkerCommand,
+                turnEnv,
+                onActivity: ctx.activity,
+                onDiagnostic: logDiagnostic,
+                interaction,
+                sessionPool,
+                sessionPoolKey,
+              },
+            );
+          const reply = await invoke(session, lastSeenMessageId).catch((err) => {
+            if (!session || (!isMissingCliSession(effectiveAgent, err) && !isBusyCliSession(effectiveAgent, err))) throw err;
+            sessionPool.evict(sessionPoolKey);
+            sessions.set(bindingKey);
+            return invoke();
+          });
+          if (reply.sessionId) {
+            sessions.set(bindingKey, reply.sessionId, revision, event.triggerMessage.id);
+          }
+          if (files) {
+            const outputs = await readdir(files.output, { withFileTypes: true });
+            if (outputs.length > 16) throw new Error('Too many output artifacts');
+            for (const item of outputs) {
+              if (item.isFile()) files.artifacts.push({ path: item.name });
+            }
+          }
+          return {
+            status: 'completed',
+            content: reply.content,
+            adapterMeta: {
+              adapter: 'bubai-cli-direct',
+              cliId: effectiveAgent.cliId,
+              ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
+            },
+          };
+        } finally {
+          releaseWorkspace?.();
+        }
       },
       stop() {
         discoveryAbort.abort();

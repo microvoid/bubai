@@ -7,6 +7,7 @@ import { PresenceChangedEvent } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import type { ResolvedAgent } from '../adapters/agent-adapter.interface.js';
 import type { AgentDispatcherService } from '../adapters/agent-dispatcher.service.js';
+import { UpdateAgentRuntimeSchema } from '../dto/agent.dto.js';
 import type { AgentRuntimePolicy } from '../policies/agent-runtime.policy.js';
 import type { AgentsService } from './agents.service.js';
 import { AgentRuntimeService } from './agent-runtime.service.js';
@@ -213,5 +214,56 @@ describe('AgentRuntimeService', () => {
       'user_owner',
     );
     expect(result).toEqual({ agent: detail });
+  });
+
+  it('validates and forwards workspaceMode and worktreeBase runtime patches', async () => {
+    expect(
+      UpdateAgentRuntimeSchema.safeParse({
+        workspaceMode: 'worktree-auto',
+        worktreeBase: 'origin/main',
+      }).success,
+    ).toBe(true);
+    expect(
+      UpdateAgentRuntimeSchema.safeParse({
+        workspaceMode: null,
+        worktreeBase: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      UpdateAgentRuntimeSchema.safeParse({
+        workspaceMode: 'invalid-mode',
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateAgentRuntimeSchema.safeParse({
+        worktreeBase: 'a'.repeat(129),
+      }).success,
+    ).toBe(false);
+
+    const requestRuntimeUpdate = vi.fn(async () => ({
+      model: 'gpt-5',
+      reasoningEffort: 'medium',
+      workspaceMode: 'worktree-auto' as const,
+      worktreeBase: 'origin/main',
+    }));
+    const { service, prisma } = createHarness({ requestRuntimeUpdate });
+
+    await expect(
+      service.updateAgentRuntime('bot_1', 'user_owner', 'user_owner', 'org_1', {
+        worktreeBase: '--bad-ref',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(requestRuntimeUpdate).not.toHaveBeenCalled();
+
+    await service.updateAgentRuntime('bot_1', 'user_owner', 'user_owner', 'org_1', {
+      workspaceMode: 'worktree-auto',
+      worktreeBase: 'origin/main',
+    });
+    expect(requestRuntimeUpdate).toHaveBeenCalledWith({
+      agentId: 'bot_1',
+      externalId: 'ext_1',
+      runtime: { workspaceMode: 'worktree-auto', worktreeBase: 'origin/main' },
+    });
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
   });
 });

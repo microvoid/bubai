@@ -2,6 +2,20 @@ import type { CliId } from './types.js';
 
 export type BrowserCapabilityMode = 'off' | 'ask' | 'auto-origin';
 
+export type WorkspaceMode = 'local' | 'worktree' | 'worktree-auto';
+export const WORKSPACE_MODES = ['local', 'worktree', 'worktree-auto'] as const satisfies readonly WorkspaceMode[];
+
+export function isValidWorktreeBaseRef(ref: string): boolean {
+  if (typeof ref !== 'string') return false;
+  const trimmed = ref.trim();
+  if (!trimmed || trimmed.length > 128) return false;
+  if (trimmed.startsWith('-') || trimmed.startsWith('/')) return false;
+  if (trimmed.endsWith('/') || trimmed.endsWith('.lock') || trimmed.endsWith('.')) return false;
+  if (trimmed === '@' || trimmed.includes('..') || trimmed.includes('@{') || trimmed.includes('//')) return false;
+  if (/[\s\u0000-\u001f\u007f~^:?*[\\]/.test(trimmed)) return false;
+  return true;
+}
+
 export interface DirectCapabilities {
   browser?: BrowserCapabilityMode;
 }
@@ -10,6 +24,8 @@ export interface DirectRuntimeOptions {
   model?: string;
   reasoningEffort?: string;
   serviceTier?: string;
+  workspaceMode?: WorkspaceMode;
+  worktreeBase?: string;
   env?: Record<string, string>;
   capabilities?: DirectCapabilities;
 }
@@ -73,10 +89,26 @@ export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions
     throw new Error('Expected runtime settings');
   if (
     Object.keys(runtime).some(
-      (key) => !['model', 'reasoningEffort', 'serviceTier', 'env', 'capabilities'].includes(key),
+      (key) =>
+        !['model', 'reasoningEffort', 'serviceTier', 'workspaceMode', 'worktreeBase', 'env', 'capabilities'].includes(
+          key,
+        ),
     )
   )
     throw new Error('Unknown Direct runtime setting');
+  if (
+    runtime.workspaceMode !== undefined &&
+    (typeof runtime.workspaceMode !== 'string' ||
+      !WORKSPACE_MODES.includes(runtime.workspaceMode as WorkspaceMode))
+  ) {
+    throw new Error(`Expected runtime.workspaceMode: ${WORKSPACE_MODES.join(', ')}`);
+  }
+  if (
+    runtime.worktreeBase !== undefined &&
+    (typeof runtime.worktreeBase !== 'string' || !isValidWorktreeBaseRef(runtime.worktreeBase))
+  ) {
+    throw new Error('Invalid Direct runtime.worktreeBase');
+  }
   if (
     runtime.model !== undefined &&
     (typeof runtime.model !== 'string' ||

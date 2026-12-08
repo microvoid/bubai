@@ -13,8 +13,11 @@ import type {
 import { cliExecutable, resolveCliId } from './adapters/registry.js';
 import {
   directRuntimeValues,
+  isValidWorktreeBaseRef,
   validateDirectRuntime,
+  WORKSPACE_MODES,
   type DirectRuntimeOptions,
+  type WorkspaceMode,
 } from './options.js';
 import type { CliId } from './types.js';
 
@@ -304,6 +307,7 @@ export interface BuildAgentRuntimeSchemaOptions {
   includeLocalCache?: boolean;
   homeDir?: string;
   executable?: string;
+  isGitRepo?: boolean;
 }
 
 export function buildAgentRuntimeSchema(
@@ -370,6 +374,49 @@ export function buildAgentRuntimeSchema(
     });
   }
 
+  if (options.isGitRepo === true) {
+    fields.push({
+      key: 'workspaceMode',
+      label: 'Workspace mode',
+      options: [
+        {
+          value: 'local',
+          label: 'Local working directory',
+          description: 'Edit directly in the configured folder',
+        },
+        {
+          value: 'worktree',
+          label: 'Worktree (isolated)',
+          description: 'Isolate each thread/session in its own git worktree',
+        },
+        {
+          value: 'worktree-auto',
+          label: 'Worktree Auto',
+          description: 'Use local when clean & idle; switch to worktree on dirty tree or concurrent edits',
+        },
+      ],
+      nullable: false,
+    });
+    fields.push({
+      key: 'worktreeBase',
+      label: 'Worktree base',
+      options: [
+        {
+          value: 'HEAD',
+          label: 'Local HEAD',
+          description: 'Branch from current local commit',
+        },
+        {
+          value: 'origin/main',
+          label: 'origin/main',
+          description: 'Branch from remote main baseline',
+        },
+      ],
+      allowCustom: true,
+      nullable: false,
+    });
+  }
+
   return {
     cliId,
     mutable: Boolean(options.mutable && fields.length > 0),
@@ -378,7 +425,7 @@ export function buildAgentRuntimeSchema(
 }
 
 /**
- * Projects ONLY non-sensitive public runtime fields (`model`, `reasoningEffort`, `serviceTier`).
+ * Projects ONLY non-sensitive public runtime fields (`model`, `reasoningEffort`, `serviceTier`, `workspaceMode`, `worktreeBase`).
  * Never includes `runtime.env` or `runtime.capabilities`.
  */
 export function projectPublicAgentRuntime(
@@ -395,6 +442,15 @@ export function projectPublicAgentRuntime(
   if (typeof runtime.serviceTier === 'string' && runtime.serviceTier.trim()) {
     out.serviceTier = runtime.serviceTier.trim();
   }
+  if (
+    typeof runtime.workspaceMode === 'string' &&
+    WORKSPACE_MODES.includes(runtime.workspaceMode.trim() as WorkspaceMode)
+  ) {
+    out.workspaceMode = runtime.workspaceMode.trim() as WorkspaceMode;
+  }
+  if (typeof runtime.worktreeBase === 'string' && isValidWorktreeBaseRef(runtime.worktreeBase)) {
+    out.worktreeBase = runtime.worktreeBase.trim();
+  }
   return out;
 }
 
@@ -407,6 +463,15 @@ export function sanitizeReportedRuntimeConfig(raw: unknown): AgentRuntimeConfig 
     if (typeof val === 'string' && val.trim() && !/[\u0000-\u001f\u007f]/.test(val)) {
       out[key] = val.trim();
     }
+  }
+  if (
+    typeof rec.workspaceMode === 'string' &&
+    WORKSPACE_MODES.includes(rec.workspaceMode.trim() as WorkspaceMode)
+  ) {
+    out.workspaceMode = rec.workspaceMode.trim() as WorkspaceMode;
+  }
+  if (typeof rec.worktreeBase === 'string' && isValidWorktreeBaseRef(rec.worktreeBase)) {
+    out.worktreeBase = rec.worktreeBase.trim();
   }
   return out;
 }
@@ -423,7 +488,13 @@ export function sanitizeReportedRuntimeSchema(
       : fallbackCliId || 'agent';
   if (!Array.isArray(rec.fields)) return undefined;
 
-  const allowedKeys = new Set<AgentRuntimeFieldKey>(['model', 'reasoningEffort', 'serviceTier']);
+  const allowedKeys = new Set<AgentRuntimeFieldKey>([
+    'model',
+    'reasoningEffort',
+    'serviceTier',
+    'workspaceMode',
+    'worktreeBase',
+  ]);
   const seenKeys = new Set<AgentRuntimeFieldKey>();
   const fields: AgentRuntimeFieldSchema[] = [];
 
@@ -483,7 +554,13 @@ export function applyAgentRuntimePatch(
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     throw new Error('Expected runtime patch object');
   }
-  const allowedKeys = new Set(['model', 'reasoningEffort', 'serviceTier']);
+  const allowedKeys = new Set([
+    'model',
+    'reasoningEffort',
+    'serviceTier',
+    'workspaceMode',
+    'worktreeBase',
+  ]);
   for (const key of Object.keys(patch)) {
     if (!allowedKeys.has(key)) {
       throw new Error(`Unsupported runtime patch field: ${key}`);
@@ -494,7 +571,7 @@ export function applyAgentRuntimePatch(
   if (current?.env) next.env = { ...current.env };
   if (current?.capabilities) next.capabilities = { ...current.capabilities };
 
-  for (const key of ['model', 'reasoningEffort', 'serviceTier'] as const) {
+  for (const key of ['model', 'reasoningEffort', 'serviceTier', 'worktreeBase'] as const) {
     const incoming = patch[key];
     if (incoming === undefined) {
       if (current?.[key] !== undefined) next[key] = current[key];
@@ -507,6 +584,19 @@ export function applyAgentRuntimePatch(
       throw new Error(`Invalid runtime.${key}: expected string or null`);
     }
     next[key] = incoming.trim();
+  }
+
+  if (patch.workspaceMode === undefined) {
+    if (current?.workspaceMode !== undefined) next.workspaceMode = current.workspaceMode;
+  } else if (
+    patch.workspaceMode === null ||
+    (typeof patch.workspaceMode === 'string' && (patch.workspaceMode as string).trim() === '')
+  ) {
+    // cleared back to default
+  } else if (typeof patch.workspaceMode !== 'string') {
+    throw new Error('Invalid runtime.workspaceMode: expected string or null');
+  } else {
+    next.workspaceMode = patch.workspaceMode.trim() as WorkspaceMode;
   }
 
   validateDirectRuntime(cliId, next);

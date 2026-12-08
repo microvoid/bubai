@@ -56,6 +56,31 @@ describe('AgentRuntimeSchema & runtime helpers', () => {
     const cursor = buildAgentRuntimeSchema('cursor', { mutable: true });
     expect(cursor.fields).toEqual([]);
     expect(cursor.mutable).toBe(false);
+
+    // When isGitRepo: true, workspaceMode & worktreeBase fields are exposed for any CLI
+    const codexGit = buildAgentRuntimeSchema('codex-app', {
+      mutable: true,
+      includeLocalCache: false,
+      isGitRepo: true,
+    });
+    expect(codexGit.fields.map((f) => f.key)).toEqual([
+      'model',
+      'reasoningEffort',
+      'serviceTier',
+      'workspaceMode',
+      'worktreeBase',
+    ]);
+    const wsField = codexGit.fields.find((f) => f.key === 'workspaceMode');
+    expect(wsField?.options.map((o) => o.value)).toEqual(['local', 'worktree', 'worktree-auto']);
+    expect(wsField?.nullable).toBe(false);
+    const baseField = codexGit.fields.find((f) => f.key === 'worktreeBase');
+    expect(baseField?.options.map((o) => o.value)).toEqual(['HEAD', 'origin/main']);
+    expect(baseField?.allowCustom).toBe(true);
+    expect(baseField?.nullable).toBe(false);
+
+    const cursorGit = buildAgentRuntimeSchema('cursor', { mutable: true, isGitRepo: true });
+    expect(cursorGit.fields.map((f) => f.key)).toEqual(['workspaceMode', 'worktreeBase']);
+    expect(cursorGit.mutable).toBe(true);
   });
 
   it('parses Codex models_cache.json and skips hidden or duplicate entries', () => {
@@ -290,12 +315,16 @@ process.exit(0);
     const projected = projectPublicAgentRuntime({
       model: 'gpt-5.4',
       reasoningEffort: 'high',
+      workspaceMode: 'worktree-auto',
+      worktreeBase: 'origin/main',
       env: { CODEX_API_KEY: 'sk-super-secret', TZ: 'Asia/Shanghai' },
       capabilities: { browser: 'ask' },
     });
     expect(projected).toEqual({
       model: 'gpt-5.4',
       reasoningEffort: 'high',
+      workspaceMode: 'worktree-auto',
+      worktreeBase: 'origin/main',
     });
     expect('env' in projected).toBe(false);
     expect('capabilities' in projected).toBe(false);
@@ -306,6 +335,8 @@ process.exit(0);
       model: 'gpt-5',
       reasoningEffort: 'medium',
       serviceTier: 'default',
+      workspaceMode: 'local',
+      worktreeBase: 'HEAD',
       env: { CODEX_API_KEY: 'sk-keep-me' },
       capabilities: { browser: 'auto-origin' },
     };
@@ -313,13 +344,24 @@ process.exit(0);
     const updated = applyAgentRuntimePatch('codex-app', initial, {
       model: 'gpt-5.4',
       serviceTier: null,
+      workspaceMode: 'worktree',
+      worktreeBase: 'origin/main',
     });
     expect(updated).toEqual({
       model: 'gpt-5.4',
       reasoningEffort: 'medium',
+      workspaceMode: 'worktree',
+      worktreeBase: 'origin/main',
       env: { CODEX_API_KEY: 'sk-keep-me' },
       capabilities: { browser: 'auto-origin' },
     });
+
+    const clearedWs = applyAgentRuntimePatch('codex-app', updated, {
+      workspaceMode: null,
+      worktreeBase: '',
+    });
+    expect(clearedWs?.workspaceMode).toBeUndefined();
+    expect(clearedWs?.worktreeBase).toBeUndefined();
 
     expect(() =>
       applyAgentRuntimePatch('claude', undefined, { serviceTier: 'priority' }),
@@ -328,6 +370,14 @@ process.exit(0);
     expect(() =>
       applyAgentRuntimePatch('grok', undefined, { reasoningEffort: 'ultra' }),
     ).toThrow(/Expected grok reasoning effort/);
+
+    expect(() =>
+      applyAgentRuntimePatch('codex-app', undefined, { workspaceMode: 'bogus' as 'local' }),
+    ).toThrow(/workspaceMode/);
+
+    expect(() =>
+      applyAgentRuntimePatch('codex-app', undefined, { worktreeBase: '--bad-ref' }),
+    ).toThrow(/worktreeBase/);
   });
 
   it('handles live WS bot.runtime.update -> persist -> reconfigure -> bot.runtime.ack without extra bot.hello and updates group.agents', async () => {

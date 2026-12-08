@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CaretDownIcon, TerminalWindowIcon } from '../../design-system/icons';
+import { CaretDownIcon, GitBranchIcon, TerminalWindowIcon } from '../../design-system/icons';
 import { Button } from '../../design-system/ui/Button';
 import {
   bridgeGetStatus,
@@ -241,6 +241,23 @@ export function LocalAgentsPanel({
               const channelName = agent.channel
                 ? channels.find(item => item.id === agent.channel)?.name ?? agent.channel
                 : null;
+              const isWorktreeMode =
+                agent.workspaceMode === 'worktree' || agent.workspaceMode === 'worktree-auto';
+              const worktreeTagLabel =
+                agent.workspaceMode === 'worktree-auto'
+                  ? t('desktop:runtime.workspaceModeShort.worktreeAuto', 'Worktree Auto')
+                  : t('desktop:runtime.workspaceModeShort.worktree', 'Worktree');
+              const worktreeBaseDisplay =
+                agent.worktreeBase?.trim() ||
+                t('desktop:runtime.worktreeBase.head.label', 'Local HEAD');
+              const worktreeTagTitle =
+                agent.workspaceMode === 'worktree-auto'
+                  ? t('desktop:runtime.worktreeTagTitleAuto', 'Worktree Auto · Base: {base}', {
+                      base: worktreeBaseDisplay,
+                    })
+                  : t('desktop:runtime.worktreeTagTitle', 'Worktree (isolated) · Base: {base}', {
+                      base: worktreeBaseDisplay,
+                    });
               return (
                 <li key={agent.id} className={styles.agentRow}>
                   <div className={styles.agentIdentity}>
@@ -251,6 +268,16 @@ export function LocalAgentsPanel({
                       <div className={styles.agentTitleRow}>
                         <span className={styles.agentName} title={agent.name}>{agent.name}</span>
                         <span className={styles.tag}>{agent.cli}</span>
+                        {isWorktreeMode && (
+                          <span
+                            className={`${styles.tag} ${styles.tagWorkspace}`}
+                            title={worktreeTagTitle}
+                            data-agent-workspace-mode={agent.workspaceMode}
+                          >
+                            <GitBranchIcon size={12} aria-hidden="true" />
+                            <span>{worktreeTagLabel}</span>
+                          </span>
+                        )}
                         {channelName && <span className={styles.tag}>#{channelName}</span>}
                       </div>
                       <p className={styles.agentPath} title={agent.cwd}>

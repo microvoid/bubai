@@ -4,9 +4,12 @@ import { supportedCliIds } from '@bubx/bot-adapters/runtimes/cli';
 import {
   directRuntimeValues,
   isDirectEnvKey,
+  isValidWorktreeBaseRef,
   validateDirectRuntime,
+  WORKSPACE_MODES,
   type BrowserCapabilityMode,
   type DirectRuntimeOptions,
+  type WorkspaceMode,
 } from '@bubx/bot-adapters/runtimes/cli';
 import type { DirectCliAgentConfig } from './config';
 
@@ -105,7 +108,12 @@ function portableEnvValue(key: string, value: unknown): value is string {
 }
 
 function readRuntime(input: JsonObject, warnings: string[]): DirectRuntimeOptions {
-  warnUnknown(input, ['model', 'reasoningEffort', 'serviceTier', 'env', 'capabilities'], 'runtime.', warnings);
+  warnUnknown(
+    input,
+    ['model', 'reasoningEffort', 'serviceTier', 'workspaceMode', 'worktreeBase', 'env', 'capabilities'],
+    'runtime.',
+    warnings,
+  );
   const env: Record<string, string> = {};
   if (input.env !== undefined) {
     for (const [key, value] of Object.entries(object(input.env, 'runtime.env'))) {
@@ -128,10 +136,20 @@ function readRuntime(input: JsonObject, warnings: string[]): DirectRuntimeOption
       capabilities = { browser: browser as BrowserCapabilityMode };
     }
   }
+  const workspaceModeRaw = optionalText(input.workspaceMode, 'runtime.workspaceMode');
+  if (workspaceModeRaw !== undefined && !WORKSPACE_MODES.includes(workspaceModeRaw as WorkspaceMode)) {
+    throw new Error(`Expected runtime.workspaceMode: ${WORKSPACE_MODES.join(', ')}`);
+  }
+  const worktreeBase = optionalText(input.worktreeBase, 'runtime.worktreeBase');
+  if (worktreeBase !== undefined && !isValidWorktreeBaseRef(worktreeBase)) {
+    throw new Error('Invalid Direct runtime.worktreeBase');
+  }
   return {
     model: optionalText(input.model, 'runtime.model'),
     reasoningEffort: optionalText(input.reasoningEffort, 'runtime.reasoningEffort'),
     serviceTier: optionalText(input.serviceTier, 'runtime.serviceTier'),
+    ...(workspaceModeRaw !== undefined ? { workspaceMode: workspaceModeRaw as WorkspaceMode } : {}),
+    ...(worktreeBase !== undefined ? { worktreeBase } : {}),
     ...(Object.keys(env).length && { env }),
     ...(capabilities && { capabilities }),
   };
@@ -180,19 +198,35 @@ function loadPreset(source: string, warnings: string[]): Preset {
   const name = optionalText(value.name, 'name');
   if (!cli || !name) throw new Error('Direct preset v2 requires cli and name');
   const workspace = value.workspace === undefined ? {} : object(value.workspace, 'workspace');
-  warnUnknown(workspace, ['permission', 'worktree'], 'workspace.', warnings);
+  warnUnknown(workspace, ['permission', 'worktree', 'mode', 'base', 'worktreeBase'], 'workspace.', warnings);
   if (workspace.worktree !== undefined && typeof workspace.worktree !== 'boolean')
     throw new Error('Expected workspace.worktree boolean');
-  if (workspace.worktree === true)
-    warnings.push('Skipped workspace.worktree; Direct uses the selected working directory.');
+  const workspaceModeRaw = optionalText(workspace.mode, 'workspace.mode');
+  if (workspaceModeRaw !== undefined && !WORKSPACE_MODES.includes(workspaceModeRaw as WorkspaceMode)) {
+    throw new Error(`Expected workspace.mode: ${WORKSPACE_MODES.join(', ')}`);
+  }
+  const workspaceMode: WorkspaceMode | undefined =
+    (workspaceModeRaw as WorkspaceMode | undefined) ??
+    (workspace.worktree === true ? 'worktree' : workspace.worktree === false ? 'local' : undefined);
+  const workspaceBase = optionalText(workspace.base, 'workspace.base');
+  const workspaceWorktreeBase = optionalText(workspace.worktreeBase, 'workspace.worktreeBase');
+  const worktreeBase = workspaceWorktreeBase ?? workspaceBase;
+  if (worktreeBase !== undefined && !isValidWorktreeBaseRef(worktreeBase)) {
+    throw new Error('Invalid workspace.worktreeBase');
+  }
+  const parsedRuntime = readRuntime(
+    value.runtime === undefined ? {} : object(value.runtime, 'runtime'),
+    warnings,
+  );
   return {
     name,
     cli,
     permission: optionalText(workspace.permission, 'workspace.permission'),
-    runtime: readRuntime(
-      value.runtime === undefined ? {} : object(value.runtime, 'runtime'),
-      warnings,
-    ),
+    runtime: {
+      ...parsedRuntime,
+      ...(workspaceMode !== undefined ? { workspaceMode } : {}),
+      ...(worktreeBase !== undefined ? { worktreeBase } : {}),
+    },
     agent: readAgent(value.agent === undefined ? {} : object(value.agent, 'agent'), warnings),
   };
 }
@@ -205,6 +239,22 @@ export function runtimeOverrides(flags: Flags): DirectRuntimeOptions {
     ['service-tier', 'serviceTier'],
   ] as const) {
     if (flags[flag] !== undefined) runtime[key] = optionalText(flags[flag], '--' + flag);
+  }
+  const rawWorkspace = flags.workspace !== undefined ? flags.workspace : flags['workspace-mode'];
+  if (rawWorkspace !== undefined) {
+    const flagName = flags.workspace !== undefined ? '--workspace' : '--workspace-mode';
+    const mode = optionalText(rawWorkspace, flagName);
+    if (!mode || !WORKSPACE_MODES.includes(mode as WorkspaceMode)) {
+      throw new Error(`Expected ${flagName} ${WORKSPACE_MODES.join('|')}`);
+    }
+    runtime.workspaceMode = mode as WorkspaceMode;
+  }
+  if (flags['worktree-base'] !== undefined) {
+    const base = optionalText(flags['worktree-base'], '--worktree-base');
+    if (!base || !isValidWorktreeBaseRef(base)) {
+      throw new Error('Invalid --worktree-base git ref');
+    }
+    runtime.worktreeBase = base;
   }
   if (flags.browser !== undefined) {
     const browser = optionalText(flags.browser, '--browser');
@@ -290,6 +340,8 @@ export function effectiveDirectSettings(agent: DirectCliAgentConfig) {
         agent.cliId === 'codex' || agent.cliId === 'codex-app'
           ? (agent.runtime?.serviceTier ?? 'CLI default')
           : 'unavailable',
+      workspaceMode: agent.runtime?.workspaceMode ?? 'local',
+      worktreeBase: agent.runtime?.worktreeBase ?? 'HEAD',
       browser:
         agent.runtime?.capabilities?.browser ??
         (agent.permissionMode === 'full-access'

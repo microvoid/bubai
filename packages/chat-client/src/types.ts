@@ -302,7 +302,12 @@ export interface RuntimeFieldOption {
   description?: string;
 }
 
-export type AgentRuntimeFieldKey = 'model' | 'reasoningEffort' | 'serviceTier';
+export type AgentRuntimeFieldKey =
+  | 'model'
+  | 'reasoningEffort'
+  | 'serviceTier'
+  | 'workspaceMode'
+  | 'worktreeBase';
 
 export interface AgentRuntimeFieldSchema {
   key: AgentRuntimeFieldKey;
@@ -322,12 +327,16 @@ export interface AgentRuntimeConfig {
   model?: string;
   reasoningEffort?: string;
   serviceTier?: string;
+  workspaceMode?: 'local' | 'worktree' | 'worktree-auto';
+  worktreeBase?: string;
 }
 
 export interface AgentRuntimePatch {
   model?: string | null;
   reasoningEffort?: string | null;
   serviceTier?: string | null;
+  workspaceMode?: 'local' | 'worktree' | 'worktree-auto' | null;
+  worktreeBase?: string | null;
 }
 
 export interface BotRuntimeUpdateEvent {

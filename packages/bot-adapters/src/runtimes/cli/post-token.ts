@@ -21,6 +21,7 @@ export interface PostTokenPayload {
   channelId: string;
   threadId?: string;
   turnId: string;
+  activeWorkdir?: string;
   exp: number;
 }
 
@@ -67,6 +68,7 @@ export function signPostToken(
     channelId: claims.channelId,
     ...(claims.threadId ? { threadId: claims.threadId } : {}),
     turnId: claims.turnId,
+    ...(claims.activeWorkdir ? { activeWorkdir: claims.activeWorkdir } : {}),
     exp: now + ttlMs,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -106,6 +108,7 @@ export function verifyPostToken(secret: Buffer, token: string, now = Date.now())
     typeof claims.channelId !== 'string' || !claims.channelId ||
     typeof claims.turnId !== 'string' || !claims.turnId ||
     (claims.threadId !== undefined && typeof claims.threadId !== 'string') ||
+    (claims.activeWorkdir !== undefined && typeof claims.activeWorkdir !== 'string') ||
     typeof claims.exp !== 'number' || !Number.isFinite(claims.exp)
   ) {
     throw new Error('Invalid BUBAI_POST_TOKEN claims');

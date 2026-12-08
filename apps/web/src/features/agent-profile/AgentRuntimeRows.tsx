@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../../design-system/ui/Button';
 import { Input } from '../../design-system/ui/Input';
 import { PreferenceRow } from '../../design-system/ui/PreferenceRow';
@@ -7,6 +8,7 @@ import { SettingsGroupExpand } from '../../design-system/ui/SettingsGroup';
 import {
   BrainIcon,
   CpuIcon,
+  GitBranchIcon,
   LightningIcon,
   SlidersHorizontalIcon,
 } from '../../design-system/icons/index';
@@ -17,6 +19,7 @@ import type {
   AgentRuntimeFieldSchema,
   AgentRuntimePatch,
   AgentRuntimeSchema,
+  RuntimeFieldOption,
 } from './types';
 
 const CUSTOM_VALUE_SENTINEL = '__custom_runtime_value__';
@@ -29,23 +32,201 @@ function iconForRuntimeField(key: AgentRuntimeFieldKey) {
       return <BrainIcon size={16} />;
     case 'serviceTier':
       return <LightningIcon size={16} />;
+    case 'workspaceMode':
+    case 'worktreeBase':
+      return <GitBranchIcon size={16} />;
     default:
       return <SlidersHorizontalIcon size={16} />;
   }
 }
 
-function formatReadOnlyValue(field: AgentRuntimeFieldSchema, value: string | undefined) {
-  if (!value) {
-    return <span className={styles.runtimeDefaultLabel}>CLI default</span>;
+function defaultValueForField(field: AgentRuntimeFieldSchema): string {
+  if (field.nullable !== false) return '';
+  if (field.key === 'workspaceMode') return 'local';
+  if (field.key === 'worktreeBase') return 'HEAD';
+  return field.options[0]?.value ?? '';
+}
+
+function buildRuntimePatch(
+  key: AgentRuntimeFieldKey,
+  value: string | null,
+): AgentRuntimePatch {
+  if (key === 'workspaceMode') {
+    const mode =
+      value === 'local' || value === 'worktree' || value === 'worktree-auto'
+        ? value
+        : null;
+    return { workspaceMode: mode };
   }
-  const match = field.options.find((opt) => opt.value === value);
-  if (match && match.label !== value) {
+  return { [key]: value };
+}
+
+type RuntimeTranslate = (key: string, defaultValue: string) => string;
+
+function localizeFieldLabel(
+  t: RuntimeTranslate,
+  field: AgentRuntimeFieldSchema,
+): string {
+  switch (field.key) {
+    case 'model':
+      return t('agents:runtime.fields.model', 'Model');
+    case 'reasoningEffort':
+      return t('agents:runtime.fields.reasoningEffort', 'Reasoning effort');
+    case 'serviceTier':
+      return t('agents:runtime.fields.serviceTier', 'Service tier');
+    case 'workspaceMode':
+      return t('agents:runtime.fields.workspaceMode', 'Workspace mode');
+    case 'worktreeBase':
+      return t('agents:runtime.fields.worktreeBase', 'Worktree base');
+    default:
+      return field.label;
+  }
+}
+
+function localizeOption(
+  t: RuntimeTranslate,
+  fieldKey: AgentRuntimeFieldKey,
+  opt: RuntimeFieldOption,
+): { label: string; description?: string } {
+  if (fieldKey === 'workspaceMode') {
+    switch (opt.value) {
+      case 'local':
+        return {
+          label: t('agents:runtime.workspaceMode.local.label', 'Local working directory'),
+          description: t(
+            'agents:runtime.workspaceMode.local.description',
+            'Edit directly in the configured folder',
+          ),
+        };
+      case 'worktree':
+        return {
+          label: t('agents:runtime.workspaceMode.worktree.label', 'Worktree (isolated)'),
+          description: t(
+            'agents:runtime.workspaceMode.worktree.description',
+            'Isolate each thread/session in its own git worktree',
+          ),
+        };
+      case 'worktree-auto':
+        return {
+          label: t('agents:runtime.workspaceMode.worktreeAuto.label', 'Worktree Auto'),
+          description: t(
+            'agents:runtime.workspaceMode.worktreeAuto.description',
+            'Use local when clean & idle; switch to worktree on dirty tree or concurrent edits',
+          ),
+        };
+      default:
+        return { label: opt.label, description: opt.description };
+    }
+  }
+
+  if (fieldKey === 'worktreeBase') {
+    switch (opt.value) {
+      case 'HEAD':
+        return {
+          label: t('agents:runtime.worktreeBase.head.label', 'Local HEAD'),
+          description: t(
+            'agents:runtime.worktreeBase.head.description',
+            'Branch from current local commit',
+          ),
+        };
+      case 'origin/main':
+        return {
+          label: t('agents:runtime.worktreeBase.originMain.label', 'origin/main'),
+          description: t(
+            'agents:runtime.worktreeBase.originMain.description',
+            'Branch from remote main baseline',
+          ),
+        };
+      default:
+        return { label: opt.label, description: opt.description };
+    }
+  }
+
+  if (fieldKey === 'reasoningEffort') {
+    switch (opt.value) {
+      case 'low':
+        return {
+          label: t('agents:runtime.reasoningEffort.low.label', 'Low'),
+          description: t('agents:runtime.reasoningEffort.low.description', 'Fast responses'),
+        };
+      case 'medium':
+        return {
+          label: t('agents:runtime.reasoningEffort.medium.label', 'Medium'),
+          description: t('agents:runtime.reasoningEffort.medium.description', 'Balanced default'),
+        };
+      case 'high':
+        return {
+          label: t('agents:runtime.reasoningEffort.high.label', 'High'),
+          description: t('agents:runtime.reasoningEffort.high.description', 'Deep reasoning'),
+        };
+      case 'xhigh':
+        return {
+          label: t('agents:runtime.reasoningEffort.xhigh.label', 'XHigh'),
+          description: t('agents:runtime.reasoningEffort.xhigh.description', 'Extended reasoning'),
+        };
+      case 'max':
+        return {
+          label: t('agents:runtime.reasoningEffort.max.label', 'Max'),
+          description: t('agents:runtime.reasoningEffort.max.description', 'Maximum compute'),
+        };
+      case 'ultra':
+        return {
+          label: t('agents:runtime.reasoningEffort.ultra.label', 'Ultra'),
+          description: t('agents:runtime.reasoningEffort.ultra.description', 'Extreme reasoning'),
+        };
+      default:
+        return { label: opt.label, description: opt.description };
+    }
+  }
+
+  if (fieldKey === 'serviceTier') {
+    switch (opt.value) {
+      case 'default':
+        return {
+          label: t('agents:runtime.serviceTier.default.label', 'Default'),
+          description: t('agents:runtime.serviceTier.default.description', 'Standard tier'),
+        };
+      case 'priority':
+        return {
+          label: t('agents:runtime.serviceTier.priority.label', 'Priority'),
+          description: t('agents:runtime.serviceTier.priority.description', 'Priority throughput'),
+        };
+      case 'ultrafast':
+        return {
+          label: t('agents:runtime.serviceTier.ultrafast.label', 'Ultrafast'),
+          description: t('agents:runtime.serviceTier.ultrafast.description', 'Lowest latency'),
+        };
+      default:
+        return { label: opt.label, description: opt.description };
+    }
+  }
+
+  return { label: opt.label, description: opt.description };
+}
+
+function formatReadOnlyValue(
+  t: RuntimeTranslate,
+  field: AgentRuntimeFieldSchema,
+  value: string | undefined,
+) {
+  if (!value) {
     return (
-      <span>
-        {match.label}{' '}
-        <code className={styles.monoCode}>({value})</code>
+      <span className={styles.runtimeDefaultLabel}>
+        {t('agents:runtime.cliDefault', 'CLI default')}
       </span>
     );
+  }
+  const match = field.options.find((opt) => opt.value === value);
+  if (match) {
+    const localized = localizeOption(t, field.key, match);
+    if (localized.label !== value) {
+      return (
+        <span>
+          {localized.label}{' '}
+          <code className={styles.monoCode}>({value})</code>
+        </span>
+      );
+    }
   }
   return <code className={styles.monoCode}>{value}</code>;
 }
@@ -67,6 +248,7 @@ export function AgentRuntimeRows({
   disabled?: boolean;
   onPatchRuntime: (patch: AgentRuntimePatch) => Promise<void>;
 }) {
+  const { t } = useTranslation(['agents', 'common']);
   const fields = runtimeSchema?.fields ?? [];
   const editable = Boolean(canManage && status === 'online' && runtimeSchema?.mutable);
 
@@ -105,20 +287,42 @@ export function AgentRuntimeRows({
 
   if (fields.length === 0) return null;
 
-  const effectiveValueFor = (key: AgentRuntimeFieldKey): string => {
-    if (key in optimistic) {
-      return optimistic[key] ?? '';
+  const effectiveValueFor = (field: AgentRuntimeFieldSchema): string => {
+    if (field.key in optimistic) {
+      const pending = optimistic[field.key];
+      return pending || defaultValueForField(field);
     }
-    return runtime?.[key] ?? '';
+    return runtime?.[field.key]?.trim() || defaultValueForField(field);
   };
 
-  const commitField = async (key: AgentRuntimeFieldKey, nextRaw: string | null) => {
+  const workspaceModeField = fields.find((f) => f.key === 'workspaceMode');
+  const effectiveWorkspaceMode = workspaceModeField
+    ? effectiveValueFor(workspaceModeField)
+    : (runtime?.workspaceMode ?? 'local');
+  const hasExplicitWorktreeBase = Boolean(
+    ('worktreeBase' in optimistic ? optimistic.worktreeBase : runtime?.worktreeBase)?.trim(),
+  );
+  const showWorktreeBase =
+    effectiveWorkspaceMode === 'worktree' ||
+    effectiveWorkspaceMode === 'worktree-auto' ||
+    hasExplicitWorktreeBase;
+  const visibleFields = fields.filter(
+    (field) => field.key !== 'worktreeBase' || showWorktreeBase,
+  );
+
+  const commitField = async (field: AgentRuntimeFieldSchema, nextRaw: string | null) => {
+    const key = field.key;
     const trimmed = typeof nextRaw === 'string' ? nextRaw.trim() : '';
     const normalized: string | null = trimmed ? trimmed : null;
-    const currentNormalized = (runtime?.[key]?.trim() || '') || null;
+    const currentStored = runtime?.[key]?.trim() || null;
+    const currentEffective = currentStored || defaultValueForField(field);
+    const nextEffective = normalized ?? defaultValueForField(field);
 
     setRuntimeError(null);
-    if (normalized === currentNormalized) {
+    if (
+      nextEffective === currentEffective &&
+      (field.nullable === false || currentStored === normalized)
+    ) {
       setCustomEditingKey(null);
       return;
     }
@@ -126,7 +330,7 @@ export function AgentRuntimeRows({
     setSavingKey(key);
     setOptimistic((prev) => ({ ...prev, [key]: normalized }));
     try {
-      await onPatchRuntime({ [key]: normalized });
+      await onPatchRuntime(buildRuntimePatch(key, normalized));
       setCustomEditingKey(null);
       setSavedKey(key);
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
@@ -134,7 +338,11 @@ export function AgentRuntimeRows({
         setSavedKey((curr) => (curr === key ? null : curr));
       }, 1800);
     } catch (err) {
-      setRuntimeError(err instanceof Error ? err.message : 'Failed to update runtime setting');
+      setRuntimeError(
+        err instanceof Error
+          ? err.message
+          : t('agents:runtime.updateFailed', 'Failed to update runtime setting'),
+      );
     } finally {
       setOptimistic((prev) => {
         const copy = { ...prev };
@@ -147,9 +355,13 @@ export function AgentRuntimeRows({
 
   return (
     <>
-      {fields.map((field) => {
-        const currentValue = effectiveValueFor(field.key);
+      {visibleFields.map((field) => {
+        const fieldLabel = localizeFieldLabel(t, field);
+        const currentValue = effectiveValueFor(field);
         const matchedOption = field.options.find((opt) => opt.value === currentValue);
+        const matchedLocalized = matchedOption
+          ? localizeOption(t, field.key, matchedOption)
+          : null;
         const isSavingThis = savingKey === field.key;
         const isSavedThis = savedKey === field.key;
         const isCustomOpen = editable && field.allowCustom && customEditingKey === field.key;
@@ -161,8 +373,8 @@ export function AgentRuntimeRows({
               data-testid={`runtime-row-${field.key}`}
               data-runtime-field={field.key}
               icon={iconForRuntimeField(field.key)}
-              title={field.label}
-              subtitle={formatReadOnlyValue(field, currentValue || undefined)}
+              title={fieldLabel}
+              subtitle={formatReadOnlyValue(t, field, currentValue || undefined)}
             />
           );
         }
@@ -171,48 +383,70 @@ export function AgentRuntimeRows({
         if (field.nullable !== false) {
           groups.push({
             label: '',
-            options: [{ value: '', label: 'CLI default' }],
+            options: [{ value: '', label: t('agents:runtime.cliDefault', 'CLI default') }],
           });
         }
-        const presetOptions = field.options.map((opt) => ({
-          value: opt.value,
-          label: opt.label,
-          ...(opt.description && opt.description !== opt.label
-            ? { description: opt.description }
-            : {}),
-        }));
+        const presetOptions = field.options.map((opt) => {
+          const localized = localizeOption(t, field.key, opt);
+          return {
+            value: opt.value,
+            label: localized.label,
+            ...(localized.description && localized.description !== localized.label
+              ? { description: localized.description }
+              : {}),
+          };
+        });
         if (currentValue && !matchedOption && !isCustomOpen) {
           presetOptions.unshift({
             value: currentValue,
             label: currentValue,
-            description: 'Custom',
+            description: t('agents:runtime.customTag', 'Custom'),
           });
         }
         if (presetOptions.length > 0) {
           groups.push({
-            label: field.allowCustom ? 'Presets' : '',
+            label: field.allowCustom ? t('agents:runtime.presetsGroup', 'Presets') : '',
             separator: groups.length > 0,
             options: presetOptions,
           });
         }
         if (field.allowCustom) {
+          const customOptionLabel =
+            field.key === 'worktreeBase'
+              ? t('agents:runtime.customRefOption', 'Custom Git ref…')
+              : t('agents:runtime.customValueOption', 'Custom ID…');
           groups.push({
             label: '',
             separator: groups.length > 0,
-            options: [{ value: CUSTOM_VALUE_SENTINEL, label: 'Custom ID…' }],
+            options: [{ value: CUSTOM_VALUE_SENTINEL, label: customOptionLabel }],
           });
         }
 
         const selectValue = isCustomOpen ? CUSTOM_VALUE_SENTINEL : currentValue;
-        const subtitleText = isSavingThis
-          ? 'Applying live update…'
-          : isSavedThis
-            ? 'Updated'
-            : matchedOption?.description && matchedOption.description !== currentValue
-              ? matchedOption.description
-              : currentValue
-                ? <code className={styles.monoCode}>{currentValue}</code>
-                : 'Follows CLI default';
+        const subtitleText = isSavingThis ? (
+          <span role="status" aria-live="polite">
+            {t('agents:runtime.applying', 'Applying live update…')}
+          </span>
+        ) : isSavedThis ? (
+          <span role="status" aria-live="polite">
+            {t('agents:runtime.updated', 'Updated')}
+          </span>
+        ) : matchedLocalized?.description && matchedLocalized.description !== currentValue ? (
+          matchedLocalized.description
+        ) : currentValue ? (
+          <code className={styles.monoCode}>{currentValue}</code>
+        ) : (
+          t('agents:runtime.followsCliDefault', 'Follows CLI default')
+        );
+
+        const customPlaceholder =
+          field.key === 'worktreeBase'
+            ? t('agents:runtime.customRefPlaceholder', 'Enter git ref, e.g. origin/release')
+            : field.key === 'model'
+              ? t('agents:runtime.customModelPlaceholder', 'Enter custom model ID…')
+              : t('agents:runtime.customPlaceholder', 'Enter custom {field}…', {
+                  field: fieldLabel,
+                });
 
         const trimmedCustomDraft = customDraft.trim();
         const canApplyCustom =
@@ -224,11 +458,12 @@ export function AgentRuntimeRows({
               data-testid={`runtime-row-${field.key}`}
               data-runtime-field={field.key}
               icon={iconForRuntimeField(field.key)}
-              title={field.label}
+              title={fieldLabel}
               subtitle={subtitleText}
-              trailing={
+              trailing={(controlLabel) => (
                 <Select
-                  label={field.label}
+                  label={fieldLabel}
+                  describedBy={controlLabel['aria-describedby']}
                   variant="compact"
                   size="sm"
                   align="end"
@@ -243,10 +478,10 @@ export function AgentRuntimeRows({
                       return;
                     }
                     setCustomEditingKey(null);
-                    void commitField(field.key, next || null);
+                    void commitField(field, next || null);
                   }}
                 />
-              }
+              )}
             />
             <SettingsGroupExpand open={Boolean(isCustomOpen)}>
               <div className={styles.runtimeCustomEditor} data-runtime-custom={field.key}>
@@ -254,17 +489,19 @@ export function AgentRuntimeRows({
                   ref={customInputRef}
                   controlSize="sm"
                   data-testid={`runtime-custom-input-${field.key}`}
-                  aria-label={`Custom ${field.label}`}
+                  aria-label={t('agents:runtime.customInputAria', 'Custom {field}', {
+                    field: fieldLabel,
+                  })}
                   value={customDraft}
                   disabled={disabled || savingKey !== null}
-                  placeholder={`Enter custom ${field.label.toLowerCase()}…`}
+                  placeholder={customPlaceholder}
                   spellCheck={false}
                   onChange={(e) => setCustomDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       if (canApplyCustom && !disabled && savingKey === null) {
-                        void commitField(field.key, customDraft);
+                        void commitField(field, customDraft);
                       }
                     } else if (e.key === 'Escape') {
                       e.preventDefault();
@@ -272,29 +509,31 @@ export function AgentRuntimeRows({
                     }
                   }}
                 />
-                <Button
-                  size="sm"
-                  variant="prominent"
-                  shape="control"
-                  data-testid={`runtime-custom-apply-${field.key}`}
-                  disabled={disabled || savingKey !== null || !canApplyCustom}
-                  onClick={() => {
-                    if (canApplyCustom) {
-                      void commitField(field.key, customDraft);
-                    }
-                  }}
-                >
-                  Apply
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  shape="control"
-                  disabled={savingKey !== null}
-                  onClick={() => setCustomEditingKey(null)}
-                >
-                  Cancel
-                </Button>
+                <div className={styles.runtimeCustomActions}>
+                  <Button
+                    size="sm"
+                    variant="prominent"
+                    shape="control"
+                    data-testid={`runtime-custom-apply-${field.key}`}
+                    disabled={disabled || savingKey !== null || !canApplyCustom}
+                    onClick={() => {
+                      if (canApplyCustom) {
+                        void commitField(field, customDraft);
+                      }
+                    }}
+                  >
+                    {t('common:actions.apply', 'Apply')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    shape="control"
+                    disabled={savingKey !== null}
+                    onClick={() => setCustomEditingKey(null)}
+                  >
+                    {t('common:actions.cancel', 'Cancel')}
+                  </Button>
+                </div>
               </div>
             </SettingsGroupExpand>
           </Fragment>
@@ -303,8 +542,14 @@ export function AgentRuntimeRows({
       {canManage && !editable && (
         <p data-testid="runtime-readonly-hint" className={styles.runtimeReadonlyHint}>
           {status !== 'online'
-            ? 'Agent is offline — reconnect local bridge to switch runtime settings.'
-            : 'Local CLI does not support remote runtime switching — update @bubx/cli and reconnect.'}
+            ? t(
+                'agents:runtime.readonlyOffline',
+                'Agent is offline — reconnect local bridge to switch runtime settings.',
+              )
+            : t(
+                'agents:runtime.readonlyUnsupported',
+                'Local CLI does not support remote runtime switching — update @bubx/cli and reconnect.',
+              )}
         </p>
       )}
       {runtimeError && (

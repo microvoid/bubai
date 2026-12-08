@@ -23,7 +23,16 @@ import { withAgentAddLock } from './agent-add-lock';
 import { configureAgents, configureHydratedAgent, selectRuntime, type RuntimeMode } from './direct-config';
 import { effectiveDirectSettings } from './direct-preset';
 import { startRuntime } from './runtime';
-import { findStdinAliasPath, runDirectTurnWorker, superviseDirectCli, supportedCliIds } from '@bubx/bot-adapters/runtimes/cli';
+import {
+  findStdinAliasPath,
+  isValidWorktreeBaseRef,
+  listManagedWorktrees,
+  pruneManagedWorktrees,
+  runDirectTurnWorker,
+  superviseDirectCli,
+  supportedCliIds,
+  type WorkspaceMode,
+} from '@bubx/bot-adapters/runtimes/cli';
 import { listCommunities, resolveAndActivateCommunity } from './community';
 import { desktopCommand } from './desktop';
 import { runWorkshopCommand } from './workshop';
@@ -36,6 +45,7 @@ import {
   formatChatSend,
   formatCommunities,
   formatConfigSet,
+  formatTable,
 } from './format';
 import { uploadCliDiagnostics } from './telemetry/diagnostics';
 import { shutdownCliTelemetry } from './telemetry/reporter';
@@ -154,17 +164,19 @@ Usage:
   bub workshop list [--server <url>] [--token <token>] [--json]
   bub workshop apply <installationId> [--cli <driver>] [--cwd <dir>] [--no-activate] [--skip-preflight] [--json]
   bub config set [--server <url>] [--token <token>] [--llm-provider <provider> --llm-model <model> --llm-base-url <url> --llm-api-key <key>] [--json]
-  bub start [--mode auto|botmux|direct|pi] [--cli ${supportedCliIds.join(',')}] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--turn-mode serial|parallel] [--concurrency <n>]
+  bub start [--mode auto|botmux|direct|pi] [--cli ${supportedCliIds.join(',')}] [--cwd <dir>] [--permission read-only|workspace-write|full-access] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--turn-mode serial|parallel] [--concurrency <n>]
   bub bridge pi
   bub bridge direct [--cli ${supportedCliIds.join(',')}] [--cwd <dir>]
   bub agent add --profile default|dreamina|libtv [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--cwd <dir>] [--timeout-ms <ms>] [--json]
-  bub agent wrap --bin <executable> --name <name> [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--instructions <text>] [--cwd <directory>] [--permission <mode>] [--turn-mode serial|parallel] [--concurrency <n>] [--timeout-ms <ms>] [--json]
-  bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>] [--turn-mode serial|parallel] [--concurrency <n>] [--json]
-  bub agent add --preset <codex-review|codex-dev|file.json> [--name <name>] [--cwd <dir>] [--permission read-only|workspace-write] [--turn-mode serial|parallel] [--concurrency <n>]
+  bub agent wrap --bin <executable> --name <name> [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--instructions <text>] [--cwd <directory>] [--permission <mode>] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--turn-mode serial|parallel] [--concurrency <n>] [--timeout-ms <ms>] [--json]
+  bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--turn-mode serial|parallel] [--concurrency <n>] [--json]
+  bub agent add --preset <codex-review|codex-dev|file.json> [--name <name>] [--cwd <dir>] [--permission read-only|workspace-write] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--turn-mode serial|parallel] [--concurrency <n>]
                 [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--json]
   bub agent remove <externalId|name> [--json]
   bub agent delegate --list [--json]
-  bub agent delegate --agent <name|id> --prompt <task|-> [--title <summary>] [--session <key>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--channel <id>] [--thread <id>] [--silent] [--timeout-ms <ms>] [--json]
+  bub agent delegate --agent <name|id> --prompt <task|-> [--title <summary>] [--session <key>] [--workspace inherit|local|worktree|worktree-auto] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--channel <id>] [--thread <id>] [--silent] [--timeout-ms <ms>] [--json]
+  bub worktree list [--json]
+  bub worktree prune [--dry-run] [--max-age-hours <n>] [--force] [--json]
   bub reload [--json]
   bub restart [--force] [--timeout-ms <ms>] [--json]
   bub stop [--drain] [--timeout-ms <ms>] [--json]
@@ -346,10 +358,10 @@ async function addAgents(flags: ParsedArgs['flags']) {
   const warnings: string[] = [];
   const directHydration =
     Boolean(flags.adapter && flags.adapter !== 'pi') && (Boolean(flags.profile) || Boolean(flags.bin));
-  if (flags.profile && !directHydration && ['preset', 'model', 'reasoning-effort', 'service-tier'].some(key => flags[key] !== undefined))
+  if (flags.profile && !directHydration && ['preset', 'model', 'reasoning-effort', 'service-tier', 'workspace', 'workspace-mode', 'worktree-base'].some(key => flags[key] !== undefined))
     throw new Error('--profile selects a Pi agent. Use --adapter <cliId> or a separate agent add for Direct settings.');
   if (flags.preset !== undefined) {
-    const options = ['preset', 'cli', 'cwd', 'name', 'permission', 'turn-mode', 'model', 'reasoning-effort', 'service-tier', 'json',
+    const options = ['preset', 'cli', 'cwd', 'name', 'permission', 'turn-mode', 'model', 'reasoning-effort', 'service-tier', 'workspace', 'workspace-mode', 'worktree-base', 'json',
       'server', 'token', 'bot-token', 'botmux', 'botmux-token', 'community', 'channel', 'auto-reply', 'concurrency', 'turn-timeout-ms'];
     const unknown = Object.keys(flags).find(key => !options.includes(key));
     if (unknown) throw new Error('Unknown Direct preset option --' + unknown.split('=')[0]);
@@ -646,7 +658,11 @@ async function main() {
           console.log('No local agents configured.');
         } else {
           for (const a of list) {
-            const meta = [a.cliId, a.permissionMode, a.model, a.reasoningEffort].filter(Boolean).join(' · ');
+            const workspaceLabel =
+              a.workspaceMode && a.workspaceMode !== 'local'
+                ? (a.worktreeBase ? `workspace:${a.workspaceMode}(${a.worktreeBase})` : `workspace:${a.workspaceMode}`)
+                : undefined;
+            const meta = [a.cliId, a.permissionMode, a.model, a.reasoningEffort, workspaceLabel].filter(Boolean).join(' · ');
             console.log(`${a.online ? '●' : '○'} ${a.name} (${a.externalId}) [${meta}]`);
           }
         }
@@ -662,13 +678,29 @@ async function main() {
     }
     if (!agent || !prompt?.trim()) {
       throw new Error(
-        'Usage: bub agent delegate --agent <name|id> --prompt <task> [--title <summary>] [--session <key>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--timeout-ms <ms>] [--json]',
+        'Usage: bub agent delegate --agent <name|id> --prompt <task> [--title <summary>] [--session <key>] [--workspace <inherit|local|worktree|worktree-auto>] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--timeout-ms <ms>] [--json]',
       );
     }
     const title = getStringFlag(flags, 'title');
     const session = getStringFlag(flags, 'session');
     const reasoningEffort = getStringFlag(flags, 'reasoning-effort') || getStringFlag(flags, 'effort');
     const model = getStringFlag(flags, 'model');
+    const rawWorkspaceFlag = flags.workspace !== undefined ? flags.workspace : flags['workspace-mode'];
+    if (rawWorkspaceFlag !== undefined && typeof rawWorkspaceFlag !== 'string') {
+      throw new Error('Expected --workspace inherit|local|worktree|worktree-auto');
+    }
+    const workspace = rawWorkspaceFlag?.trim() || undefined;
+    if (workspace !== undefined && !['inherit', 'local', 'worktree', 'worktree-auto'].includes(workspace)) {
+      throw new Error('Expected --workspace inherit|local|worktree|worktree-auto');
+    }
+    if (flags['worktree-base'] !== undefined && typeof flags['worktree-base'] !== 'string') {
+      throw new Error('Expected --worktree-base <ref>');
+    }
+    const worktreeBase = getStringFlag(flags, 'worktree-base')?.trim() || undefined;
+    if (worktreeBase !== undefined && !isValidWorktreeBaseRef(worktreeBase)) {
+      throw new Error('Invalid --worktree-base git ref');
+    }
+    const parentWorkdir = process.env.BUBAI_ACTIVE_WORKDIR?.trim() || undefined;
     const outputDir = getStringFlag(flags, 'output-dir') || process.env.BUBAI_OUTPUT_DIR;
     const channelId = getStringFlag(flags, 'channel');
     const threadId = getStringFlag(flags, 'thread');
@@ -688,6 +720,9 @@ async function main() {
         ...(session ? { session } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
         ...(model ? { model } : {}),
+        ...(workspace ? { workspace: workspace as 'inherit' | WorkspaceMode } : {}),
+        ...(worktreeBase ? { worktreeBase } : {}),
+        ...(parentWorkdir ? { parentWorkdir } : {}),
         ...(outputDir ? { outputDir } : {}),
         ...(channelId ? { channelId } : {}),
         ...(threadId ? { threadId } : {}),
@@ -711,6 +746,69 @@ async function main() {
       }
     }
     return;
+  }
+
+  if (cmd === 'worktree') {
+    const stateDir = dirname(getConfigPath());
+    if (sub === 'list') {
+      const worktrees = await listManagedWorktrees(stateDir);
+      if (flags.json) {
+        console.log(JSON.stringify({ ok: true, worktrees }, null, 2));
+      } else if (worktrees.length === 0) {
+        console.log('No managed worktrees found.');
+      } else {
+        console.log(
+          formatTable(
+            ['ID', 'BRANCH', 'STATE', 'AGENT', 'PATH'],
+            worktrees.map((w) => {
+              const state = !w.exists
+                ? 'missing'
+                : [
+                    w.dirty ? 'dirty' : 'clean',
+                    w.merged ? 'merged' : `${w.unmergedCommits} unmerged`,
+                  ].join(', ');
+              return [w.id, w.branch, state, w.agentName || w.agentExternalId || '-', w.worktreePath];
+            }),
+          ),
+        );
+      }
+      return;
+    }
+    if (sub === 'prune') {
+      let maxAgeHours: number | undefined;
+      if (flags['max-age-hours'] !== undefined) {
+        const raw = getStringFlag(flags, 'max-age-hours');
+        const parsed = raw !== undefined && raw.trim() ? Number(raw) : Number.NaN;
+        if (!Number.isFinite(parsed) || parsed < 0) {
+          throw new Error('Expected --max-age-hours <non-negative number>');
+        }
+        maxAgeHours = parsed;
+      }
+      const result = await pruneManagedWorktrees(stateDir, {
+        dryRun: Boolean(flags['dry-run']),
+        force: Boolean(flags.force),
+        maxAgeHours,
+      });
+      if (flags.json) {
+        console.log(JSON.stringify({ ok: true, ...result }, null, 2));
+      } else {
+        console.log(
+          `${result.dryRun ? '[dry-run] Would remove' : 'Removed'} ${result.removed.length} worktree(s), skipped ${result.skipped.length}.`,
+        );
+        for (const item of result.removed) {
+          console.log(
+            `- ${item.id} (${item.branch}, ${item.reason}${item.branchDeleted ? ', branch deleted' : ''}): ${item.worktreePath}`,
+          );
+        }
+        for (const item of result.skipped) {
+          console.log(
+            `- [skipped:${item.reason}] ${item.id} (${item.branch}): ${item.worktreePath}${item.error ? ` — ${item.error}` : ''}`,
+          );
+        }
+      }
+      return;
+    }
+    throw new Error('Usage: bub worktree <list|prune> [--dry-run] [--max-age-hours <n>] [--force] [--json]');
   }
   const { serverUrl, token } = resolveConnection(flags);
 

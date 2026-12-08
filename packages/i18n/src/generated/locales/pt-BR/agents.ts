@@ -464,6 +464,94 @@ const resource = {
     "updateFailed": "Falha ao atualizar: {reason}",
     "viewSessionLog": "Ver log da sessão"
   },
+  "runtime": {
+    "applying": "Aplicando alteração em tempo real…",
+    "cliDefault": "Padrão da CLI",
+    "customInputAria": "{field} personalizado",
+    "customModelPlaceholder": "Insira o ID do modelo personalizado…",
+    "customPlaceholder": "Insira um valor personalizado para {field}…",
+    "customRefOption": "Ref Git personalizada…",
+    "customRefPlaceholder": "Insira uma ref Git, ex.: origin/release",
+    "customTag": "Personalizado",
+    "customValueOption": "ID personalizado…",
+    "fields": {
+      "model": "Modelo",
+      "reasoningEffort": "Esforço de raciocínio",
+      "serviceTier": "Nível de serviço",
+      "workspaceMode": "Modo de espaço de trabalho",
+      "worktreeBase": "Base do Worktree"
+    },
+    "followsCliDefault": "Segue o padrão da CLI",
+    "presetsGroup": "Predefinições",
+    "readonlyOffline": "Agente offline — reconecte o Local Bridge para alterar as configurações de execução.",
+    "readonlyUnsupported": "A CLI local não oferece suporte à troca remota — atualize o @bubx/cli e reconecte.",
+    "reasoningEffort": {
+      "high": {
+        "description": "Raciocínio profundo",
+        "label": "Alto"
+      },
+      "low": {
+        "description": "Respostas rápidas",
+        "label": "Baixo"
+      },
+      "max": {
+        "description": "Computação máxima",
+        "label": "Máx"
+      },
+      "medium": {
+        "description": "Padrão equilibrado",
+        "label": "Médio"
+      },
+      "ultra": {
+        "description": "Raciocínio extremo",
+        "label": "Ultra"
+      },
+      "xhigh": {
+        "description": "Raciocínio estendido",
+        "label": "XHigh"
+      }
+    },
+    "serviceTier": {
+      "default": {
+        "description": "Nível padrão",
+        "label": "Padrão"
+      },
+      "priority": {
+        "description": "Taxa de transferência prioritária",
+        "label": "Prioridade"
+      },
+      "ultrafast": {
+        "description": "Menor latência",
+        "label": "Ultrarrápido"
+      }
+    },
+    "updated": "Atualizado",
+    "updateFailed": "Falha ao atualizar configuração de execução",
+    "workspaceMode": {
+      "local": {
+        "description": "Editar diretamente na pasta configurada",
+        "label": "Diretório local"
+      },
+      "worktree": {
+        "description": "Isolar cada tópico/sessão em seu próprio Git worktree",
+        "label": "Worktree (isolado)"
+      },
+      "worktreeAuto": {
+        "description": "Usar local quando limpo e ocioso; mudar para worktree com alterações pendentes ou edições simultâneas",
+        "label": "Worktree Auto"
+      }
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "Criar ramificação a partir do commit local atual",
+        "label": "HEAD local"
+      },
+      "originMain": {
+        "description": "Criar ramificação a partir da base remota main",
+        "label": "origin/main"
+      }
+    }
+  },
   "sections": {
     "offline": "Offline · {count}",
     "online": "Online · {count}"

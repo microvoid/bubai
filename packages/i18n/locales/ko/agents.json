@@ -461,6 +461,94 @@
     "updateFailed": "업데이트 실패: {reason}",
     "viewSessionLog": "세션 로그 보기"
   },
+  "runtime": {
+    "applying": "실시간 적용 중…",
+    "cliDefault": "CLI 기본값",
+    "customInputAria": "사용자 지정 {field}",
+    "customModelPlaceholder": "사용자 지정 모델 ID 입력…",
+    "customPlaceholder": "사용자 지정 {field} 입력…",
+    "customRefOption": "사용자 지정 Git ref…",
+    "customRefPlaceholder": "Git ref 입력 (예: origin/release)",
+    "customTag": "사용자 지정",
+    "customValueOption": "사용자 지정 ID…",
+    "fields": {
+      "model": "모델",
+      "reasoningEffort": "추론 강도",
+      "serviceTier": "서비스 등급",
+      "workspaceMode": "워크스페이스 모드",
+      "worktreeBase": "Worktree 기준"
+    },
+    "followsCliDefault": "CLI 기본값 따르기",
+    "presetsGroup": "프리셋",
+    "readonlyOffline": "에이전트가 오프라인입니다 — 런타임 설정을 변경하려면 로컬 Bridge를 다시 연결하세요.",
+    "readonlyUnsupported": "로컬 CLI가 원격 런타임 전환을 지원하지 않습니다 — @bubx/cli를 업데이트한 뒤 다시 연결하세요.",
+    "reasoningEffort": {
+      "high": {
+        "description": "깊은 추론",
+        "label": "High"
+      },
+      "low": {
+        "description": "빠른 응답",
+        "label": "Low"
+      },
+      "max": {
+        "description": "최대 연산",
+        "label": "Max"
+      },
+      "medium": {
+        "description": "균형 기본값",
+        "label": "Medium"
+      },
+      "ultra": {
+        "description": "최고 수준 추론",
+        "label": "Ultra"
+      },
+      "xhigh": {
+        "description": "확장 추론",
+        "label": "XHigh"
+      }
+    },
+    "serviceTier": {
+      "default": {
+        "description": "표준 등급",
+        "label": "Default"
+      },
+      "priority": {
+        "description": "우선 처리량",
+        "label": "Priority"
+      },
+      "ultrafast": {
+        "description": "최저 지연 시간",
+        "label": "Ultrafast"
+      }
+    },
+    "updated": "업데이트됨",
+    "updateFailed": "런타임 설정 업데이트 실패",
+    "workspaceMode": {
+      "local": {
+        "description": "지정한 폴더에서 직접 편집",
+        "label": "로컬 작업 디렉터리"
+      },
+      "worktree": {
+        "description": "스레드/세션마다 독립된 Git worktree로 격리",
+        "label": "Worktree (격리)"
+      },
+      "worktreeAuto": {
+        "description": "작업 트리가 깨끗하고 유휴 상태면 로컬 사용, 변경 사항이나 동시 편집 시 worktree로 자동 전환",
+        "label": "Worktree Auto"
+      }
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "현재 로컬 커밋에서 분기",
+        "label": "로컬 HEAD"
+      },
+      "originMain": {
+        "description": "원격 main 기준에서 분기",
+        "label": "origin/main"
+      }
+    }
+  },
   "sections": {
     "offline": "오프라인 · {count}",
     "online": "온라인 · {count}"

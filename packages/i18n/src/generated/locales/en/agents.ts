@@ -464,6 +464,94 @@ const resource = {
     "updateFailed": "Failed to update: {reason}",
     "viewSessionLog": "View session log"
   },
+  "runtime": {
+    "applying": "Applying live update…",
+    "cliDefault": "CLI default",
+    "customInputAria": "Custom {field}",
+    "customModelPlaceholder": "Enter custom model ID…",
+    "customPlaceholder": "Enter custom {field}…",
+    "customRefOption": "Custom Git ref…",
+    "customRefPlaceholder": "Enter git ref, e.g. origin/release",
+    "customTag": "Custom",
+    "customValueOption": "Custom ID…",
+    "fields": {
+      "model": "Model",
+      "reasoningEffort": "Reasoning effort",
+      "serviceTier": "Service tier",
+      "workspaceMode": "Workspace mode",
+      "worktreeBase": "Worktree base"
+    },
+    "followsCliDefault": "Follows CLI default",
+    "presetsGroup": "Presets",
+    "readonlyOffline": "Agent is offline — reconnect local bridge to switch runtime settings.",
+    "readonlyUnsupported": "Local CLI does not support remote runtime switching — update @bubx/cli and reconnect.",
+    "reasoningEffort": {
+      "high": {
+        "description": "Deep reasoning",
+        "label": "High"
+      },
+      "low": {
+        "description": "Fast responses",
+        "label": "Low"
+      },
+      "max": {
+        "description": "Maximum compute",
+        "label": "Max"
+      },
+      "medium": {
+        "description": "Balanced default",
+        "label": "Medium"
+      },
+      "ultra": {
+        "description": "Extreme reasoning",
+        "label": "Ultra"
+      },
+      "xhigh": {
+        "description": "Extended reasoning",
+        "label": "XHigh"
+      }
+    },
+    "serviceTier": {
+      "default": {
+        "description": "Standard tier",
+        "label": "Default"
+      },
+      "priority": {
+        "description": "Priority throughput",
+        "label": "Priority"
+      },
+      "ultrafast": {
+        "description": "Lowest latency",
+        "label": "Ultrafast"
+      }
+    },
+    "updated": "Updated",
+    "updateFailed": "Failed to update runtime setting",
+    "workspaceMode": {
+      "local": {
+        "description": "Edit directly in the configured folder",
+        "label": "Local working directory"
+      },
+      "worktree": {
+        "description": "Isolate each thread/session in its own git worktree",
+        "label": "Worktree (isolated)"
+      },
+      "worktreeAuto": {
+        "description": "Use local when clean & idle; switch to worktree on dirty tree or concurrent edits",
+        "label": "Worktree Auto"
+      }
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "Branch from current local commit",
+        "label": "Local HEAD"
+      },
+      "originMain": {
+        "description": "Branch from remote main baseline",
+        "label": "origin/main"
+      }
+    }
+  },
   "sections": {
     "offline": "Offline · {count}",
     "online": "Online · {count}"

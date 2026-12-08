@@ -29,11 +29,30 @@ export {
   directRuntimeValues,
   isDirectEnvKey,
   isDirectLocalEnvKey,
+  isValidWorktreeBaseRef,
   validateDirectRuntime,
+  WORKSPACE_MODES,
   type BrowserCapabilityMode,
   type DirectCapabilities,
   type DirectRuntimeOptions,
+  type WorkspaceMode,
 } from './options.js';
+export {
+  detectGitRepoRoot,
+  isWorktreeDirty,
+  listManagedWorktrees,
+  pruneManagedWorktrees,
+  resolveTurnWorkspace,
+  WorkspaceTracker,
+  worktreesIndexPath,
+  type GitRepoInfo,
+  type ManagedWorktreeRecord,
+  type ManagedWorktreeStatus,
+  type PruneManagedWorktreesOptions,
+  type PruneManagedWorktreesResult,
+  type ResolvedTurnWorkspace,
+  type ResolveTurnWorkspaceParams,
+} from './worktree.js';
 export { DirectSessionPool, isPersistentSessionsEnabled, isPoolableCliId } from './session-pool.js';
 export { supportedCliIds } from './types.js';
 export type {

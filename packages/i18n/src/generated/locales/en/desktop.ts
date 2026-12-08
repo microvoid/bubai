@@ -231,7 +231,39 @@ const resource = {
       "default": "Default · Standard",
       "priority": "Priority · Priority",
       "ultrafast": "Ultrafast · Ultra-fast"
-    }
+    },
+    "workspaceMode": {
+      "local": {
+        "description": "Edit directly in the configured folder",
+        "label": "Local working directory"
+      },
+      "worktree": {
+        "description": "Isolate each thread/session in its own git worktree",
+        "label": "Worktree (isolated)"
+      },
+      "worktreeAuto": {
+        "description": "Use local when clean & idle; switch to worktree on dirty tree or concurrent edits",
+        "label": "Worktree Auto"
+      }
+    },
+    "workspaceModeLabel": "Workspace mode",
+    "workspaceModeShort": {
+      "worktree": "Worktree",
+      "worktreeAuto": "Worktree Auto"
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "Branch from current local commit",
+        "label": "Local HEAD"
+      },
+      "originMain": {
+        "description": "Branch from remote main baseline",
+        "label": "origin/main"
+      }
+    },
+    "worktreeBaseLabel": "Worktree base",
+    "worktreeTagTitle": "Worktree (isolated) · Base: {base}",
+    "worktreeTagTitleAuto": "Worktree Auto · Base: {base}"
   },
   "update": {
     "ariaLabel": "Desktop updates",

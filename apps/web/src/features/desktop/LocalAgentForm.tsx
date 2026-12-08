@@ -146,6 +146,10 @@ export function LocalAgentForm({
         ...(caps.supportsModel && runtime.model.trim() ? { model: runtime.model.trim() } : {}),
         ...(caps.efforts.length && runtime.reasoningEffort ? { reasoningEffort: runtime.reasoningEffort } : {}),
         ...(caps.serviceTiers.length && runtime.serviceTier ? { serviceTier: runtime.serviceTier } : {}),
+        ...(runtime.workspaceMode !== 'local' ? { workspaceMode: runtime.workspaceMode } : {}),
+        ...(runtime.workspaceMode !== 'local' && runtime.worktreeBase.trim()
+          ? { worktreeBase: runtime.worktreeBase.trim() }
+          : {}),
       });
       if (!agent) throw new Error(t('desktop:localAgentForm.createFailed', 'Failed to create local agent, please try again'));
       trackEvent('local_agent_added', {
@@ -164,10 +168,17 @@ export function LocalAgentForm({
     if (agent) onCreated?.(agent);
   }
 
+  const workspaceModeSummary =
+    runtime.workspaceMode === 'worktree'
+      ? t('desktop:runtime.workspaceModeShort.worktree', 'Worktree')
+      : runtime.workspaceMode === 'worktree-auto'
+        ? t('desktop:runtime.workspaceModeShort.worktreeAuto', 'Worktree Auto')
+        : null;
   const selectedChannelName = channels.find(item => item.id === channel)?.name ?? channel.trim();
   const advancedSummary = [
     runtime.permission,
     runtime.serviceTier || null,
+    workspaceModeSummary,
     selectedChannelName ? `#${selectedChannelName}` : null,
   ]
     .filter(Boolean)

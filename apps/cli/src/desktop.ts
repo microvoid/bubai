@@ -82,6 +82,8 @@ function localAgent(agent: DirectCliAgentConfig, binding?: DesktopBinding) {
     model: agent.runtime?.model ?? null,
     reasoningEffort: agent.runtime?.reasoningEffort ?? null,
     serviceTier: agent.runtime?.serviceTier ?? null,
+    workspaceMode: agent.runtime?.workspaceMode ?? null,
+    worktreeBase: agent.runtime?.worktreeBase ?? null,
   };
 }
 

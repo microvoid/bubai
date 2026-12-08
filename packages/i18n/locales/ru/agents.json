@@ -461,6 +461,94 @@
     "updateFailed": "Не удалось обновить: {reason}",
     "viewSessionLog": "Посмотреть лог сессии"
   },
+  "runtime": {
+    "applying": "Применение на лету…",
+    "cliDefault": "По умолчанию CLI",
+    "customInputAria": "Своё значение: {field}",
+    "customModelPlaceholder": "Введите свой ID модели…",
+    "customPlaceholder": "Введите своё значение ({field})…",
+    "customRefOption": "Своя Git-ссылка…",
+    "customRefPlaceholder": "Введите Git-ссылку, например origin/release",
+    "customTag": "Свой",
+    "customValueOption": "Свой ID…",
+    "fields": {
+      "model": "Модель",
+      "reasoningEffort": "Уровень рассуждения",
+      "serviceTier": "Уровень сервиса",
+      "workspaceMode": "Режим рабочего пространства",
+      "worktreeBase": "База Worktree"
+    },
+    "followsCliDefault": "Как в CLI по умолчанию",
+    "presetsGroup": "Пресеты",
+    "readonlyOffline": "Агент не в сети — переподключите Local Bridge для смены настроек среды.",
+    "readonlyUnsupported": "Локальный CLI не поддерживает удалённую смену настроек — обновите @bubx/cli и переподключитесь.",
+    "reasoningEffort": {
+      "high": {
+        "description": "Глубокое рассуждение",
+        "label": "Высокий"
+      },
+      "low": {
+        "description": "Быстрые ответы",
+        "label": "Низкий"
+      },
+      "max": {
+        "description": "Максимум вычислений",
+        "label": "Макс."
+      },
+      "medium": {
+        "description": "Баланс по умолчанию",
+        "label": "Средний"
+      },
+      "ultra": {
+        "description": "Предельное рассуждение",
+        "label": "Ультра"
+      },
+      "xhigh": {
+        "description": "Расширенное рассуждение",
+        "label": "Сверхвысокий"
+      }
+    },
+    "serviceTier": {
+      "default": {
+        "description": "Стандартный уровень",
+        "label": "Обычный"
+      },
+      "priority": {
+        "description": "Приоритетная пропускная способность",
+        "label": "Приоритетный"
+      },
+      "ultrafast": {
+        "description": "Минимальная задержка",
+        "label": "Сверхбыстрый"
+      }
+    },
+    "updated": "Обновлено",
+    "updateFailed": "Не удалось обновить настройку среды",
+    "workspaceMode": {
+      "local": {
+        "description": "Редактировать напрямую в выбранной папке",
+        "label": "Локальный каталог"
+      },
+      "worktree": {
+        "description": "Изолировать каждый тред/сессию в отдельном Git worktree",
+        "label": "Worktree (изолир.)"
+      },
+      "worktreeAuto": {
+        "description": "Использовать локальный каталог, если он чист и свободен; переключаться на worktree при правках или параллельной работе",
+        "label": "Worktree Auto"
+      }
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "Ответвиться от текущего локального коммита",
+        "label": "Локальный HEAD"
+      },
+      "originMain": {
+        "description": "Ответвиться от удалённой базы main",
+        "label": "origin/main"
+      }
+    }
+  },
   "sections": {
     "offline": "Не в сети · {count}",
     "online": "В сети · {count}"

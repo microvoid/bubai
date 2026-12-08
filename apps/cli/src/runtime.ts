@@ -3,7 +3,7 @@ import { normalizeDesktopBotmuxEndpoint, type DesktopBotmuxAgentConfig } from '.
 import { fileURLToPath } from 'node:url';
 import { TurnLimiter } from '@bubx/bot-adapters/process';
 import { startBotmuxBridge, type BotmuxBridgeOptions } from '@bubx/bot-adapters/runtimes/botmux';
-import { startDirectBridge } from '@bubx/bot-adapters/runtimes/cli';
+import { startDirectBridge, WorkspaceTracker } from '@bubx/bot-adapters/runtimes/cli';
 import type { AgentProgressSnapshot } from '@bubx/bot-adapters/progress';
 import {
   loadCliConfig,
@@ -14,11 +14,17 @@ import {
 import { configuredAgents, type RuntimeMode } from './direct-config';
 
 export async function startRuntime(
-  options: BotmuxBridgeOptions & { includePi?: boolean; includeDesktopBotmux?: boolean; postSocketPath?: string },
+  options: BotmuxBridgeOptions & {
+    includePi?: boolean;
+    includeDesktopBotmux?: boolean;
+    postSocketPath?: string;
+    workspaceTracker?: WorkspaceTracker;
+  },
   mode: RuntimeMode,
   concurrency?: number,
   selectedAgents?: string[],
 ) {
+  const workspaceTracker = options.workspaceTracker ?? new WorkspaceTracker();
   const localOptions = { ...options, limiter: new TurnLimiter(concurrency ?? 10) };
   type Instance = Awaited<ReturnType<typeof startBotmuxBridge>> & {
     activeTurnCount?: () => number;
@@ -112,6 +118,7 @@ export async function startRuntime(
           workerCommand,
           turnWorkerCommand,
           postSocketPath: options.postSocketPath,
+          workspaceTracker,
           onPersistAgentRuntime: (externalId, nextRuntime) =>
             persistLocalAgentRuntime(externalId, nextRuntime),
         },

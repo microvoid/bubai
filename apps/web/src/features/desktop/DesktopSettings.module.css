@@ -247,6 +247,12 @@
   color: #059669;
 }
 
+.tagWorkspace {
+  gap: 4px;
+  font-family: inherit;
+  font-weight: var(--type-weight-medium, 500);
+}
+
 .agentPath {
   margin: 0;
   font-family: var(--font-mono);

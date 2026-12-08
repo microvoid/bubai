@@ -57,6 +57,8 @@ pub struct LocalAgentConfig {
     pub model: Option<String>,
     pub reasoning_effort: Option<String>,
     pub service_tier: Option<String>,
+    pub workspace_mode: Option<String>,
+    pub worktree_base: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -71,6 +73,8 @@ pub struct AddLocalAgentRequest {
     pub model: Option<String>,
     pub reasoning_effort: Option<String>,
     pub service_tier: Option<String>,
+    pub workspace_mode: Option<String>,
+    pub worktree_base: Option<String>,
 }
 
 #[tauri::command]
@@ -228,6 +232,12 @@ pub async fn bridge_add_agent(
     }
     if let Some(tier) = req.service_tier.filter(|s| !s.trim().is_empty()) {
         args.extend(["--service-tier".into(), tier.trim().into()]);
+    }
+    if let Some(workspace_mode) = req.workspace_mode.filter(|s| !s.trim().is_empty()) {
+        args.extend(["--workspace".into(), workspace_mode.trim().into()]);
+    }
+    if let Some(worktree_base) = req.worktree_base.filter(|s| !s.trim().is_empty()) {
+        args.extend(["--worktree-base".into(), worktree_base.trim().into()]);
     }
     let added =
         serde_json::from_value(cli_json(&app, &profile, &env, &args).await?).map_err(|e| e.to_string())?;

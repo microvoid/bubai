@@ -464,6 +464,94 @@ const resource = {
     "updateFailed": "Aktualisierung fehlgeschlagen: {reason}",
     "viewSessionLog": "Sitzungsprotokoll anzeigen"
   },
+  "runtime": {
+    "applying": "Wird live übernommen…",
+    "cliDefault": "CLI-Standard",
+    "customInputAria": "Benutzerdefiniert: {field}",
+    "customModelPlaceholder": "Benutzerdefinierte Modell-ID eingeben…",
+    "customPlaceholder": "Benutzerdefinierten Wert ({field}) eingeben…",
+    "customRefOption": "Benutzerdefinierte Git-Ref…",
+    "customRefPlaceholder": "Git-Ref eingeben, z. B. origin/release",
+    "customTag": "Benutzerdefiniert",
+    "customValueOption": "Benutzerdefinierte ID…",
+    "fields": {
+      "model": "Modell",
+      "reasoningEffort": "Reasoning-Aufwand",
+      "serviceTier": "Service-Stufe",
+      "workspaceMode": "Arbeitsbereichsmodus",
+      "worktreeBase": "Worktree-Basis"
+    },
+    "followsCliDefault": "Folgt dem CLI-Standard",
+    "presetsGroup": "Voreinstellungen",
+    "readonlyOffline": "Agent ist offline — verbinde Local Bridge neu, um Laufzeiteinstellungen zu ändern.",
+    "readonlyUnsupported": "Die lokale CLI unterstützt keinen Remote-Wechsel — aktualisiere @bubx/cli und verbinde erneut.",
+    "reasoningEffort": {
+      "high": {
+        "description": "Tiefes Reasoning",
+        "label": "Hoch"
+      },
+      "low": {
+        "description": "Schnelle Antworten",
+        "label": "Niedrig"
+      },
+      "max": {
+        "description": "Maximale Rechenleistung",
+        "label": "Max"
+      },
+      "medium": {
+        "description": "Ausgewogener Standard",
+        "label": "Mittel"
+      },
+      "ultra": {
+        "description": "Extremes Reasoning",
+        "label": "Ultra"
+      },
+      "xhigh": {
+        "description": "Erweitertes Reasoning",
+        "label": "XHigh"
+      }
+    },
+    "serviceTier": {
+      "default": {
+        "description": "Standardstufe",
+        "label": "Standard"
+      },
+      "priority": {
+        "description": "Bevorzugter Durchsatz",
+        "label": "Priorität"
+      },
+      "ultrafast": {
+        "description": "Geringste Latenz",
+        "label": "Ultraschnell"
+      }
+    },
+    "updated": "Aktualisiert",
+    "updateFailed": "Laufzeiteinstellung konnte nicht aktualisiert werden",
+    "workspaceMode": {
+      "local": {
+        "description": "Direkt im konfigurierten Ordner bearbeiten",
+        "label": "Lokaler Arbeitsordner"
+      },
+      "worktree": {
+        "description": "Jeden Thread/jede Sitzung in einem eigenen Git-Worktree isolieren",
+        "label": "Worktree (isoliert)"
+      },
+      "worktreeAuto": {
+        "description": "Lokal nutzen, wenn sauber & frei; bei Änderungen oder parallelen Edits zu Worktree wechseln",
+        "label": "Worktree Auto"
+      }
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "Vom aktuellen lokalen Commit abzweigen",
+        "label": "Lokaler HEAD"
+      },
+      "originMain": {
+        "description": "Von der Remote-Basis main abzweigen",
+        "label": "origin/main"
+      }
+    }
+  },
   "sections": {
     "offline": "Offline · {count}",
     "online": "Online · {count}"

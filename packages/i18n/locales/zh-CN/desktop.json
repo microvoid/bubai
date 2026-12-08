@@ -228,7 +228,39 @@
       "default": "默认 · 标准",
       "priority": "优先 · 高优先级",
       "ultrafast": "极速 · 超快响应"
-    }
+    },
+    "workspaceMode": {
+      "local": {
+        "description": "直接在配置的文件夹中编辑",
+        "label": "本地工作目录"
+      },
+      "worktree": {
+        "description": "为每个话题/会话创建独立 Git worktree 隔离",
+        "label": "Worktree（隔离）"
+      },
+      "worktreeAuto": {
+        "description": "目录干净且空闲时走本地；有未提交改动或并发编辑时自动切到 worktree",
+        "label": "Worktree 自动"
+      }
+    },
+    "workspaceModeLabel": "工作区模式",
+    "workspaceModeShort": {
+      "worktree": "Worktree",
+      "worktreeAuto": "Worktree 自动"
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "基于当前本地提交切出分支",
+        "label": "本地 HEAD"
+      },
+      "originMain": {
+        "description": "基于远端主分支基线切出分支",
+        "label": "origin/main"
+      }
+    },
+    "worktreeBaseLabel": "Worktree 基准",
+    "worktreeTagTitle": "Worktree（隔离） · 基准：{base}",
+    "worktreeTagTitleAuto": "Worktree 自动 · 基准：{base}"
   },
   "update": {
     "ariaLabel": "桌面端更新",

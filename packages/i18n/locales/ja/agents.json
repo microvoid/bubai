@@ -461,6 +461,94 @@
     "updateFailed": "更新に失敗しました：{reason}",
     "viewSessionLog": "セッションログを表示"
   },
+  "runtime": {
+    "applying": "即時反映中…",
+    "cliDefault": "CLI デフォルト",
+    "customInputAria": "カスタム {field}",
+    "customModelPlaceholder": "カスタムモデル ID を入力…",
+    "customPlaceholder": "カスタム {field} を入力…",
+    "customRefOption": "カスタム Git ref…",
+    "customRefPlaceholder": "Git ref を入力（例：origin/release）",
+    "customTag": "カスタム",
+    "customValueOption": "カスタム ID…",
+    "fields": {
+      "model": "モデル",
+      "reasoningEffort": "推論レベル",
+      "serviceTier": "サービスティア",
+      "workspaceMode": "ワークスペースモード",
+      "worktreeBase": "Worktree ベース"
+    },
+    "followsCliDefault": "CLI のデフォルトに従う",
+    "presetsGroup": "プリセット",
+    "readonlyOffline": "エージェントはオフラインです — ランタイム設定を切り替えるにはローカル Bridge に再接続してください。",
+    "readonlyUnsupported": "ローカル CLI はリモートのランタイム切替に対応していません — @bubx/cli を更新して再接続してください。",
+    "reasoningEffort": {
+      "high": {
+        "description": "深い推論",
+        "label": "High"
+      },
+      "low": {
+        "description": "高速応答",
+        "label": "Low"
+      },
+      "max": {
+        "description": "最大計算量",
+        "label": "Max"
+      },
+      "medium": {
+        "description": "標準バランス",
+        "label": "Medium"
+      },
+      "ultra": {
+        "description": "最高レベル推論",
+        "label": "Ultra"
+      },
+      "xhigh": {
+        "description": "拡張推論",
+        "label": "XHigh"
+      }
+    },
+    "serviceTier": {
+      "default": {
+        "description": "標準ティア",
+        "label": "Default"
+      },
+      "priority": {
+        "description": "優先スループット",
+        "label": "Priority"
+      },
+      "ultrafast": {
+        "description": "最小レイテンシ",
+        "label": "Ultrafast"
+      }
+    },
+    "updated": "更新済み",
+    "updateFailed": "ランタイム設定の更新に失敗しました",
+    "workspaceMode": {
+      "local": {
+        "description": "指定フォルダー内で直接編集",
+        "label": "ローカル作業ディレクトリ"
+      },
+      "worktree": {
+        "description": "スレッド／セッションごとに独立した Git worktree で隔離",
+        "label": "Worktree（隔離）"
+      },
+      "worktreeAuto": {
+        "description": "クリーンかつ待機時はローカル、変更あり／並行編集時は worktree に自動切替",
+        "label": "Worktree Auto"
+      }
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "現在のローカルコミットから分岐",
+        "label": "ローカル HEAD"
+      },
+      "originMain": {
+        "description": "リモートの main 基準から分岐",
+        "label": "origin/main"
+      }
+    }
+  },
   "sections": {
     "offline": "オフライン · {count}",
     "online": "オンライン · {count}"

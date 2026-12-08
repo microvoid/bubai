@@ -189,7 +189,9 @@ export function configureHydratedAgent(flags: Flags, warnings: string[] = []): D
 
   const turnMode = requestedTurnMode ?? existing?.turnMode ?? 'parallel';
   const concurrency = requestedConcurrency ?? existing?.concurrency;
-  if (requestedTurnMode === 'parallel' && permission !== 'read-only') {
+  const isolatedWorkspace =
+    runtime.workspaceMode === 'worktree' || runtime.workspaceMode === 'worktree-auto';
+  if (requestedTurnMode === 'parallel' && permission !== 'read-only' && !isolatedWorkspace) {
     warnings.push(
       `--turn-mode parallel with --permission ${permission} allows concurrent turns to modify the same working directory (${workingDir}).`,
     );
@@ -254,7 +256,9 @@ export function configureAgents(flags: Flags, warnings: string[] = []) {
     const effectivePermission = (permission || existing?.permissionMode || 'workspace-write') as PermissionMode;
     const effectiveTurnMode = requestedTurnMode ?? existing?.turnMode ?? 'parallel';
     const effectiveConcurrency = requestedConcurrency ?? existing?.concurrency;
-    if (requestedTurnMode === 'parallel' && effectivePermission !== 'read-only') {
+    const isolatedWorkspace =
+      runtime?.workspaceMode === 'worktree' || runtime?.workspaceMode === 'worktree-auto';
+    if (requestedTurnMode === 'parallel' && effectivePermission !== 'read-only' && !isolatedWorkspace) {
       warnings.push(
         `--turn-mode parallel with --permission ${effectivePermission} allows concurrent turns to modify the same working directory (${workingDir}).`,
       );

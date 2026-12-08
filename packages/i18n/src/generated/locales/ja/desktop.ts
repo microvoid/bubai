@@ -231,7 +231,39 @@ const resource = {
       "default": "Default · 標準",
       "priority": "Priority · 優先",
       "ultrafast": "Ultrafast · 超高速"
-    }
+    },
+    "workspaceMode": {
+      "local": {
+        "description": "指定フォルダー内で直接編集",
+        "label": "ローカル作業ディレクトリ"
+      },
+      "worktree": {
+        "description": "スレッド／セッションごとに独立した Git worktree で隔離",
+        "label": "Worktree（隔離）"
+      },
+      "worktreeAuto": {
+        "description": "クリーンかつ待機時はローカル、変更あり／並行編集時は worktree に自動切替",
+        "label": "Worktree Auto"
+      }
+    },
+    "workspaceModeLabel": "ワークスペースモード",
+    "workspaceModeShort": {
+      "worktree": "Worktree",
+      "worktreeAuto": "Worktree Auto"
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "現在のローカルコミットから分岐",
+        "label": "ローカル HEAD"
+      },
+      "originMain": {
+        "description": "リモートの main 基準から分岐",
+        "label": "origin/main"
+      }
+    },
+    "worktreeBaseLabel": "Worktree ベース",
+    "worktreeTagTitle": "Worktree（隔離） · ベース: {base}",
+    "worktreeTagTitleAuto": "Worktree Auto · ベース: {base}"
   },
   "update": {
     "ariaLabel": "デスクトップのアップデート",

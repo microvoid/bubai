@@ -461,6 +461,94 @@
     "updateFailed": "No se pudo actualizar: {reason}",
     "viewSessionLog": "Ver registro de sesión"
   },
+  "runtime": {
+    "applying": "Aplicando cambio en vivo…",
+    "cliDefault": "Predeterminado de CLI",
+    "customInputAria": "{field} personalizado",
+    "customModelPlaceholder": "Introduce un ID de modelo personalizado…",
+    "customPlaceholder": "Introduce un valor personalizado para {field}…",
+    "customRefOption": "Ref Git personalizada…",
+    "customRefPlaceholder": "Introduce una ref de Git, p. ej., origin/release",
+    "customTag": "Personalizado",
+    "customValueOption": "ID personalizado…",
+    "fields": {
+      "model": "Modelo",
+      "reasoningEffort": "Esfuerzo de razonamiento",
+      "serviceTier": "Nivel de servicio",
+      "workspaceMode": "Modo de espacio de trabajo",
+      "worktreeBase": "Base de Worktree"
+    },
+    "followsCliDefault": "Sigue el valor predeterminado de CLI",
+    "presetsGroup": "Preajustes",
+    "readonlyOffline": "El agente está sin conexión — reconecta Local Bridge para cambiar la configuración de ejecución.",
+    "readonlyUnsupported": "La CLI local no admite cambios remotos en vivo — actualiza @bubx/cli y vuelve a conectar.",
+    "reasoningEffort": {
+      "high": {
+        "description": "Razonamiento profundo",
+        "label": "Alto"
+      },
+      "low": {
+        "description": "Respuestas rápidas",
+        "label": "Bajo"
+      },
+      "max": {
+        "description": "Cómputo máximo",
+        "label": "Máximo"
+      },
+      "medium": {
+        "description": "Equilibrio predeterminado",
+        "label": "Medio"
+      },
+      "ultra": {
+        "description": "Razonamiento extremo",
+        "label": "Ultra"
+      },
+      "xhigh": {
+        "description": "Razonamiento extendido",
+        "label": "Extra alto"
+      }
+    },
+    "serviceTier": {
+      "default": {
+        "description": "Nivel estándar",
+        "label": "Predeterminado"
+      },
+      "priority": {
+        "description": "Rendimiento prioritario",
+        "label": "Prioritario"
+      },
+      "ultrafast": {
+        "description": "Latencia mínima",
+        "label": "Ultrarrápido"
+      }
+    },
+    "updated": "Actualizado",
+    "updateFailed": "No se pudo actualizar la configuración de ejecución",
+    "workspaceMode": {
+      "local": {
+        "description": "Editar directamente en la carpeta configurada",
+        "label": "Directorio local"
+      },
+      "worktree": {
+        "description": "Aislar cada hilo/sesión en su propio Git worktree",
+        "label": "Worktree (aislado)"
+      },
+      "worktreeAuto": {
+        "description": "Usar local si está limpio e inactivo; cambiar a worktree si hay cambios o ediciones concurrentes",
+        "label": "Worktree Auto"
+      }
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "Crear rama desde el commit local actual",
+        "label": "HEAD local"
+      },
+      "originMain": {
+        "description": "Crear rama desde la base remota main",
+        "label": "origin/main"
+      }
+    }
+  },
   "sections": {
     "offline": "Sin conexión · {count}",
     "online": "En línea · {count}"

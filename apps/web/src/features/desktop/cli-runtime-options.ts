@@ -1,4 +1,5 @@
 import { translate } from '../../shared/i18n';
+import type { WorkspaceMode } from '../../shared/desktop-bridge';
 
 export interface CliRuntimeCapabilities {
   supportsModel: boolean;
@@ -13,6 +14,8 @@ export interface CliRuntimeDraft {
   model: string;
   reasoningEffort: string;
   serviceTier: string;
+  workspaceMode: WorkspaceMode;
+  worktreeBase: string;
 }
 
 export const SUPPORTED_DESKTOP_CLI_LABELS: Readonly<Record<string, string>> = {
@@ -91,17 +94,26 @@ export function defaultRuntimeDraft(): CliRuntimeDraft {
     model: '',
     reasoningEffort: '',
     serviceTier: '',
+    workspaceMode: 'local',
+    worktreeBase: '',
   };
 }
 
 export function summarizeRuntimeDraft(cliId: string, draft: CliRuntimeDraft): string {
   const caps = getCliRuntimeCapabilities(cliId);
+  const workspaceSummary =
+    draft.workspaceMode === 'worktree'
+      ? translate('desktop:runtime.workspaceModeShort.worktree', 'Worktree')
+      : draft.workspaceMode === 'worktree-auto'
+        ? translate('desktop:runtime.workspaceModeShort.worktreeAuto', 'Worktree Auto')
+        : null;
   if (!caps.supportsModel && !caps.efforts.length && !caps.serviceTiers.length) {
-    return translate(
+    const base = translate(
       'desktop:runtime.summaryDefaultModel',
       'Use {cli} default model · {permission}',
       { cli: cliId.toUpperCase(), permission: draft.permission },
     );
+    return workspaceSummary ? `${base} · ${workspaceSummary}` : base;
   }
   const parts: string[] = [];
   if (draft.model.trim()) parts.push(draft.model.trim());
@@ -121,6 +133,9 @@ export function summarizeRuntimeDraft(cliId: string, draft: CliRuntimeDraft): st
     );
   }
   parts.push(draft.permission);
+  if (workspaceSummary) {
+    parts.push(workspaceSummary);
+  }
   return parts.join(' · ');
 }
 

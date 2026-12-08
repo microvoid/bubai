@@ -497,3 +497,280 @@ rl.on('line', (line) => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }, 30_000);
+
+test('bub agent delegate workspace inherit/worktree & bub worktree list/prune', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-delegate-wt-test-'));
+  const configDir = path.join(dir, 'config');
+  fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+
+  const gitEnv = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'Test Author',
+    GIT_AUTHOR_EMAIL: 'test@example.com',
+    GIT_COMMITTER_NAME: 'Test Author',
+    GIT_COMMITTER_EMAIL: 'test@example.com',
+    GIT_TERMINAL_PROMPT: '0',
+  };
+  const git = (cwd: string, args: string[]) =>
+    execFileSync('git', args, { cwd, env: gitEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+  const repoDir = path.join(dir, 'repo');
+  fs.mkdirSync(repoDir, { recursive: true });
+  git(repoDir, ['init', '-b', 'main']);
+  fs.writeFileSync(path.join(repoDir, 'README.md'), '# delegate repo\n');
+  git(repoDir, ['add', '.']);
+  git(repoDir, ['commit', '-m', 'init']);
+  const physRepo = fs.realpathSync(repoDir);
+
+  const parentWtDir = path.join(dir, 'parent-wt');
+  git(physRepo, ['worktree', 'add', '-b', 'feat/parent', parentWtDir, 'HEAD']);
+  const physParentWt = fs.realpathSync(parentWtDir);
+
+  const bundle = path.join(dir, 'bub.mjs');
+  execFileSync(path.join(cliRoot, 'node_modules/.bin/esbuild'), [
+    path.join(cliRoot, 'src/index.ts'),
+    '--bundle',
+    '--platform=node',
+    '--format=esm',
+    '--target=node22',
+    '--outfile=' + bundle,
+    '--banner:js=import { createRequire as __bubRequire } from "node:module"; const require = __bubRequire(import.meta.url);',
+  ]);
+
+  const codexBin = path.join(dir, 'codex');
+  fs.writeFileSync(
+    codexBin,
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
+let turnCount = 0;
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { ok: true } });
+  if (msg.method === 'thread/start') return send({ id: msg.id, result: { thread: { id: 'thr-wt-1' } } });
+  if (msg.method === 'thread/resume') return send({ id: msg.id, result: { thread: { id: msg.params.threadId } } });
+  if (msg.method === 'turn/start') {
+    turnCount += 1;
+    const text = msg.params.input[0].text;
+    send({ id: msg.id, result: { turnId: 't-' + turnCount } });
+    send({
+      method: 'item/completed',
+      params: {
+        item: {
+          id: 'm-' + turnCount,
+          type: 'agentMessage',
+          phase: 'final_answer',
+          text: JSON.stringify({
+            pid: process.pid,
+            turnCount,
+            cwd: fs.realpathSync(process.cwd()),
+            activeWorkdir: process.env.BUBAI_ACTIVE_WORKDIR || '',
+            text,
+          }),
+        },
+      },
+    });
+    send({ method: 'turn/completed', params: { turn: { id: 't-' + turnCount, status: 'completed' } } });
+  }
+});
+`,
+    { mode: 0o700 },
+  );
+
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname === '/api/agents/provision' && req.method === 'POST') {
+        const body = (await req.json()) as { externalId?: string; name?: string };
+        const id = body.externalId || 'ag-1';
+        return Response.json({ agent: { id, name: body.name || 'agent' }, apiKey: `key:${id}` });
+      }
+      return Response.json({ ok: true });
+    },
+  });
+
+  const config = {
+    serverUrl: `http://127.0.0.1:${server.port}`,
+    token: 'test-token',
+    localAgents: [
+      {
+        externalId: 'direct-leader-wt',
+        cliId: 'antigravity',
+        executable: codexBin,
+        workingDir: physRepo,
+        name: 'Leader WT',
+        permissionMode: 'full-access',
+        runtime: { workspaceMode: 'worktree-auto', worktreeBase: 'HEAD' },
+      },
+      {
+        externalId: 'direct-worker-wt',
+        cliId: 'codex-app',
+        executable: codexBin,
+        workingDir: physRepo,
+        name: 'Worker WT',
+        permissionMode: 'full-access',
+        runtime: { workspaceMode: 'worktree', worktreeBase: 'HEAD' },
+      },
+    ],
+  };
+  fs.writeFileSync(path.join(configDir, 'config.json'), JSON.stringify(config, null, 2), { mode: 0o600 });
+
+  const baseEnv: Record<string, string | undefined> = { ...process.env, BUBAI_CONFIG_DIR: configDir };
+  delete baseEnv.BUBAI_IPC_SOCKET;
+  delete baseEnv.BUBAI_POST_TOKEN;
+  delete baseEnv.BUBAI_DELEGATE_DEPTH;
+  delete baseEnv.BUBAI_ACTIVE_WORKDIR;
+
+  const nodeBin = 'node';
+  const daemon = spawn(nodeBin, [bundle, '_desktop', 'run'], {
+    env: baseEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  try {
+    const listRes = await until(async () => {
+      const res = await runCli(nodeBin, [bundle, 'agent', 'delegate', '--list', '--json'], baseEnv);
+      if (res.code !== 0) return undefined;
+      try {
+        const parsed = JSON.parse(res.stdout);
+        if (!parsed?.agents?.every((a: any) => Boolean(a.agentId))) return undefined;
+        return parsed;
+      } catch {
+        return undefined;
+      }
+    }, 'workspace delegate --list');
+
+    expect(listRes.agents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'Leader WT', workspaceMode: 'worktree-auto', worktreeBase: 'HEAD' }),
+        expect.objectContaining({ name: 'Worker WT', workspaceMode: 'worktree', worktreeBase: 'HEAD' }),
+      ]),
+    );
+
+    // Text --list displays non-default workspaceMode
+    const listText = await runCli(nodeBin, [bundle, 'agent', 'delegate', '--list'], baseEnv);
+    expect(listText.code).toBe(0);
+    expect(listText.stdout).toContain('workspace:worktree');
+
+    const secret = loadOrCreatePostSecret(configDir);
+    const parentToken = signPostToken(secret, {
+      botId: 'direct-leader-wt',
+      channelId: 'ch-wt',
+      turnId: 'turn-wt-1',
+      activeWorkdir: physParentWt,
+    });
+
+    // 1. Default / explicit --workspace inherit shares parent's active linked worktree
+    const inheritProc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'Worker WT',
+        '--workspace', 'inherit',
+        '--prompt', 'inspect shared branch',
+        '--silent',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: parentToken },
+    );
+    expect(inheritProc.code, inheritProc.stderr).toBe(0);
+    const inheritPayload = JSON.parse(JSON.parse(inheritProc.stdout).content);
+    expect(inheritPayload.cwd).toBe(physParentWt);
+    expect(inheritPayload.activeWorkdir).toBe(physParentWt);
+    expect(inheritPayload.text).toContain(`[工作区] ${physParentWt} (mode: worktree, branch: feat/parent, inherited)`);
+
+    // 2. Explicit --workspace worktree creates an isolated managed worktree distinct from parentWt & repo
+    const iso1Proc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'Worker WT',
+        '--workspace', 'worktree',
+        '--session', 'iso-job',
+        '--prompt', 'implement isolated change',
+        '--silent',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: parentToken },
+    );
+    expect(iso1Proc.code, iso1Proc.stderr).toBe(0);
+    const iso1 = JSON.parse(JSON.parse(iso1Proc.stdout).content);
+    expect(iso1.cwd).not.toBe(physRepo);
+    expect(iso1.cwd).not.toBe(physParentWt);
+    expect(iso1.cwd.startsWith(fs.realpathSync(path.join(configDir, 'worktrees')))).toBe(true);
+    expect(iso1.activeWorkdir).toBe(iso1.cwd);
+    expect(iso1.text).toMatch(/\[工作区\] .+ \(mode: worktree, branch: bub\/[a-f0-9]+\)\n\nimplement isolated change/);
+    expect(iso1.text).not.toContain('inherited');
+
+    // Reusing --session iso-job reuses the exact same isolated worktree & pooled session
+    const iso2Proc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'Worker WT',
+        '--workspace', 'worktree',
+        '--session', 'iso-job',
+        '--prompt', 'follow up isolated change',
+        '--silent',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: parentToken },
+    );
+    expect(iso2Proc.code, iso2Proc.stderr).toBe(0);
+    const iso2 = JSON.parse(JSON.parse(iso2Proc.stdout).content);
+    expect(iso2.cwd).toBe(iso1.cwd);
+    expect(iso2.pid).toBe(iso1.pid);
+    expect(iso2.turnCount).toBe(2);
+
+    // 3. `bub worktree list` lists the managed worktree
+    const wtListJson = await runCli(nodeBin, [bundle, 'worktree', 'list', '--json'], baseEnv);
+    expect(wtListJson.code, wtListJson.stderr).toBe(0);
+    const listed = JSON.parse(wtListJson.stdout);
+    expect(listed.ok).toBe(true);
+    expect(listed.worktrees).toHaveLength(1);
+    expect(listed.worktrees[0]).toMatchObject({
+      worktreePath: iso1.cwd,
+      exists: true,
+      dirty: false,
+      merged: true,
+    });
+
+    const wtListText = await runCli(nodeBin, [bundle, 'worktree', 'list'], baseEnv);
+    expect(wtListText.code).toBe(0);
+    expect(wtListText.stdout).toContain('bub/');
+
+    // 4. `bub worktree prune --dry-run --json` does not delete from disk
+    const dryPrune = await runCli(nodeBin, [bundle, 'worktree', 'prune', '--dry-run', '--json'], baseEnv);
+    expect(dryPrune.code, dryPrune.stderr).toBe(0);
+    const dryBody = JSON.parse(dryPrune.stdout);
+    expect(dryBody.dryRun).toBe(true);
+    expect(dryBody.removed).toHaveLength(1);
+    expect(fs.existsSync(iso1.cwd)).toBe(true);
+
+    // 5. Dirty worktree is refused by default `bub worktree prune`, then removed by `--force`
+    fs.writeFileSync(path.join(iso1.cwd, 'wip.txt'), 'uncommitted\n');
+    const safePrune = await runCli(nodeBin, [bundle, 'worktree', 'prune', '--json'], baseEnv);
+    expect(safePrune.code, safePrune.stderr).toBe(0);
+    const safeBody = JSON.parse(safePrune.stdout);
+    expect(safeBody.removed).toHaveLength(0);
+    expect(safeBody.skipped).toEqual([expect.objectContaining({ worktreePath: iso1.cwd, reason: 'dirty' })]);
+    expect(fs.existsSync(iso1.cwd)).toBe(true);
+
+    const forcePrune = await runCli(nodeBin, [bundle, 'worktree', 'prune', '--force', '--json'], baseEnv);
+    expect(forcePrune.code, forcePrune.stderr).toBe(0);
+    const forceBody = JSON.parse(forcePrune.stdout);
+    expect(forceBody.removed).toEqual([
+      expect.objectContaining({ worktreePath: iso1.cwd, reason: 'forced', branchDeleted: true }),
+    ]);
+    expect(fs.existsSync(iso1.cwd)).toBe(false);
+
+    const afterList = await runCli(nodeBin, [bundle, 'worktree', 'list', '--json'], baseEnv);
+    expect(JSON.parse(afterList.stdout).worktrees).toEqual([]);
+  } finally {
+    daemon.kill('SIGTERM');
+    server.stop(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);

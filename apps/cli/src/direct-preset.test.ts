@@ -138,13 +138,18 @@ test('v2 honors caller flags, validates portable environment and reports residua
     model: 'custom-model',
     reasoningEffort: 'high',
     serviceTier: 'priority',
+    workspaceMode: 'worktree',
     env: { TZ: 'Asia/Shanghai', LC_TIME: 'en_US.UTF-8' },
   });
   expect(agent.name).toBe('Mine');
   expect(agent.permissionMode).toBe('read-only');
   expect(agent.agent?.skills).toEqual(['code-review']);
-  const report = JSON.stringify({ settings: effectiveDirectSettings(agent), warnings });
-  for (const value of ['workspace.worktree', 'workspace.cwd', 'Skills', 'platform', 'NODE_OPTIONS'])
+  const settings = effectiveDirectSettings(agent);
+  expect(settings.runtime.workspaceMode).toBe('worktree');
+  expect(settings.runtime.worktreeBase).toBe('HEAD');
+  expect(warnings.some((w) => w.includes('workspace.worktree'))).toBe(false);
+  const report = JSON.stringify({ settings, warnings });
+  for (const value of ['workspace.cwd', 'Skills', 'platform', 'NODE_OPTIONS'])
     expect(report).toContain(value);
   for (const value of ['example-secret', 'internal role', '/foreign', 'Asia/Shanghai'])
     expect(report).not.toContain(value);
@@ -244,4 +249,75 @@ test('reimport persists profile clears through retries and leaves never-managed 
   });
   expect(add().agent).toEqual({ description: '', systemPrompt: '' });
   expect(loadCliConfig(dir).localAgents?.[0].agent).toEqual({ description: '', systemPrompt: '' });
+});
+
+test('workspace mode preset fields, CLI flag overrides, and parallel warning suppression', () => {
+  const autoPreset = preset({
+    schemaVersion: 2,
+    name: 'AutoDev',
+    cli: 'codex',
+    workspace: { permission: 'workspace-write', mode: 'worktree-auto', base: 'origin/main' },
+  });
+  const presetWarnings: string[] = [];
+  const [autoAgent] = configureAgents({ preset: autoPreset, cwd: dir, 'turn-mode': 'parallel' }, presetWarnings);
+  expect(autoAgent.runtime).toEqual({ workspaceMode: 'worktree-auto', worktreeBase: 'origin/main' });
+  expect(effectiveDirectSettings(autoAgent).runtime).toMatchObject({
+    workspaceMode: 'worktree-auto',
+    worktreeBase: 'origin/main',
+  });
+  expect(presetWarnings.some((w) => w.includes('--turn-mode parallel'))).toBe(false);
+
+  const falseWorktreePreset = preset({
+    schemaVersion: 2,
+    name: 'LocalDev',
+    cli: 'codex',
+    workspace: { permission: 'workspace-write', worktree: false },
+  });
+  const localWarnings: string[] = [];
+  const [localAgent] = configureAgents(
+    { preset: falseWorktreePreset, cwd: dir, 'turn-mode': 'parallel' },
+    localWarnings,
+  );
+  expect(localAgent.runtime).toEqual({ workspaceMode: 'local' });
+  expect(localWarnings.some((w) => w.includes('--turn-mode parallel'))).toBe(true);
+
+  // CLI flags --workspace / --workspace-mode / --worktree-base override preset and suppress parallel warning
+  const overrideWarnings: string[] = [];
+  const [overridden] = configureAgents(
+    {
+      preset: falseWorktreePreset,
+      cwd: dir,
+      'workspace-mode': 'worktree',
+      'worktree-base': 'main',
+      'turn-mode': 'parallel',
+    },
+    overrideWarnings,
+  );
+  expect(overridden.runtime).toEqual({ workspaceMode: 'worktree', worktreeBase: 'main' });
+  expect(overrideWarnings.some((w) => w.includes('--turn-mode parallel'))).toBe(false);
+
+  // Direct CLI --workspace worktree-auto without preset suppresses parallel warning
+  const directWarnings: string[] = [];
+  const [directAgent] = configureAgents(
+    {
+      cli: 'claude',
+      cwd: dir,
+      name: 'Claude Auto',
+      permission: 'workspace-write',
+      workspace: 'worktree-auto',
+      'worktree-base': 'origin/dev',
+      'turn-mode': 'parallel',
+    },
+    directWarnings,
+  );
+  expect(directAgent.runtime).toEqual({ workspaceMode: 'worktree-auto', worktreeBase: 'origin/dev' });
+  expect(directWarnings.some((w) => w.includes('--turn-mode parallel'))).toBe(false);
+
+  // Invalid workspace flags throw before persisting
+  expect(() =>
+    configureAgents({ cli: 'codex', cwd: dir, name: 'Bad Ws', workspace: 'invalid' }),
+  ).toThrow('--workspace');
+  expect(() =>
+    configureAgents({ cli: 'codex', cwd: dir, name: 'Bad Base', 'worktree-base': '--bad-ref' }),
+  ).toThrow('--worktree-base');
 });

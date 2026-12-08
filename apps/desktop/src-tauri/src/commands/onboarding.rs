@@ -25,6 +25,8 @@ pub struct DiscoveredCliBot {
     pub model: Option<String>,
     pub reasoning_effort: Option<String>,
     pub service_tier: Option<String>,
+    pub workspace_mode: Option<String>,
+    pub worktree_base: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -205,6 +207,14 @@ fn discover_cli_bots_from_dirs(
                 .map(str::to_owned),
             service_tier: runtime
                 .and_then(|r| r.get("serviceTier"))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            workspace_mode: runtime
+                .and_then(|r| r.get("workspaceMode"))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            worktree_base: runtime
+                .and_then(|r| r.get("worktreeBase"))
                 .and_then(Value::as_str)
                 .map(str::to_owned),
         });
@@ -446,7 +456,12 @@ mod tests {
                     "cliId": "codex",
                     "workingDir": "/Users/me/Projects/bubai",
                     "permissionMode": "workspace-write",
-                    "runtime": { "model": "gpt-5", "reasoningEffort": "high" }
+                    "runtime": {
+                        "model": "gpt-5",
+                        "reasoningEffort": "high",
+                        "workspaceMode": "worktree-auto",
+                        "worktreeBase": "origin/main"
+                    }
                 }
             ]
         });
@@ -467,6 +482,8 @@ mod tests {
         assert!(matched.bots[0].matches_current_server);
         assert!(!matched.bots[0].already_in_desktop);
         assert_eq!(matched.bots[0].model.as_deref(), Some("gpt-5"));
+        assert_eq!(matched.bots[0].workspace_mode.as_deref(), Some("worktree-auto"));
+        assert_eq!(matched.bots[0].worktree_base.as_deref(), Some("origin/main"));
 
         let mismatched = discover_cli_bots_from_dirs(
             &global_dir,
@@ -536,6 +553,8 @@ mod tests {
         assert_eq!(discovered.bots.len(), 2);
         assert_eq!(discovered.bots[0].id, "cli-only-1");
         assert!(!discovered.bots[0].already_in_desktop);
+        assert_eq!(discovered.bots[0].workspace_mode, None);
+        assert_eq!(discovered.bots[0].worktree_base, None);
         assert_eq!(discovered.bots[1].id, "desktop-bound-1");
         assert!(discovered.bots[1].already_in_desktop);
 

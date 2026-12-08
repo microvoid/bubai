@@ -461,6 +461,94 @@
     "updateFailed": "更新失败：{reason}",
     "viewSessionLog": "查看会话日志"
   },
+  "runtime": {
+    "applying": "正在实时生效…",
+    "cliDefault": "CLI 默认",
+    "customInputAria": "自定义{field}",
+    "customModelPlaceholder": "输入自定义模型 ID…",
+    "customPlaceholder": "输入自定义{field}…",
+    "customRefOption": "自定义 Git 引用…",
+    "customRefPlaceholder": "输入 Git 引用，例如 origin/release",
+    "customTag": "自定义",
+    "customValueOption": "自定义 ID…",
+    "fields": {
+      "model": "模型",
+      "reasoningEffort": "推理强度",
+      "serviceTier": "服务等级",
+      "workspaceMode": "工作区模式",
+      "worktreeBase": "Worktree 基准"
+    },
+    "followsCliDefault": "跟随 CLI 默认",
+    "presetsGroup": "预设",
+    "readonlyOffline": "Agent 已离线 — 重新连接本地 Bridge 后可切换运行时配置。",
+    "readonlyUnsupported": "当前本地 CLI 不支持远程切换运行时 — 请升级 @bubx/cli 后重连。",
+    "reasoningEffort": {
+      "high": {
+        "description": "深度推理",
+        "label": "高"
+      },
+      "low": {
+        "description": "快速响应",
+        "label": "低"
+      },
+      "max": {
+        "description": "最大算力",
+        "label": "极高"
+      },
+      "medium": {
+        "description": "均衡默认",
+        "label": "中"
+      },
+      "ultra": {
+        "description": "极限推理",
+        "label": "极致"
+      },
+      "xhigh": {
+        "description": "超深度推理",
+        "label": "超高"
+      }
+    },
+    "serviceTier": {
+      "default": {
+        "description": "标准等级",
+        "label": "默认"
+      },
+      "priority": {
+        "description": "高优吞吐",
+        "label": "优先"
+      },
+      "ultrafast": {
+        "description": "最低延迟",
+        "label": "极速"
+      }
+    },
+    "updated": "已更新",
+    "updateFailed": "更新运行时配置失败",
+    "workspaceMode": {
+      "local": {
+        "description": "直接在配置的文件夹中编辑",
+        "label": "本地工作目录"
+      },
+      "worktree": {
+        "description": "为每个话题/会话创建独立 Git worktree 隔离",
+        "label": "Worktree（隔离）"
+      },
+      "worktreeAuto": {
+        "description": "目录干净且空闲时走本地；有未提交改动或并发编辑时自动切到 worktree",
+        "label": "Worktree 自动"
+      }
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "基于当前本地提交切出分支",
+        "label": "本地 HEAD"
+      },
+      "originMain": {
+        "description": "基于远端主分支基线切出分支",
+        "label": "origin/main"
+      }
+    }
+  },
   "sections": {
     "offline": "离线 · {count}",
     "online": "在线 · {count}"

@@ -44,6 +44,8 @@ export interface CliModelOption {
   label: string;
 }
 
+export type WorkspaceMode = 'local' | 'worktree' | 'worktree-auto';
+
 export interface LocalAgentConfig {
   id: string;
   name: string;
@@ -55,6 +57,8 @@ export interface LocalAgentConfig {
   model?: string | null;
   reasoningEffort?: string | null;
   serviceTier?: string | null;
+  workspaceMode?: WorkspaceMode | null;
+  worktreeBase?: string | null;
 }
 
 export interface AddLocalAgentRequest {
@@ -67,6 +71,8 @@ export interface AddLocalAgentRequest {
   model?: string;
   reasoningEffort?: string;
   serviceTier?: string;
+  workspaceMode?: WorkspaceMode;
+  worktreeBase?: string;
 }
 
 export interface DiscoveredCliBot {
@@ -81,6 +87,8 @@ export interface DiscoveredCliBot {
   model?: string | null;
   reasoningEffort?: string | null;
   serviceTier?: string | null;
+  workspaceMode?: WorkspaceMode | null;
+  worktreeBase?: string | null;
 }
 
 export interface CliBotDiscoveryResult {

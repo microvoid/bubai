@@ -228,7 +228,39 @@
       "default": "Обычный · Стандарт",
       "priority": "Приоритетный · Приоритет",
       "ultrafast": "Сверхбыстрый · Макс. скорость"
-    }
+    },
+    "workspaceMode": {
+      "local": {
+        "description": "Редактировать напрямую в выбранной папке",
+        "label": "Локальный каталог"
+      },
+      "worktree": {
+        "description": "Изолировать каждый тред/сессию в отдельном Git worktree",
+        "label": "Worktree (изолир.)"
+      },
+      "worktreeAuto": {
+        "description": "Использовать локальный каталог, если он чист и свободен; переключаться на worktree при правках или параллельной работе",
+        "label": "Worktree Auto"
+      }
+    },
+    "workspaceModeLabel": "Режим рабочего пространства",
+    "workspaceModeShort": {
+      "worktree": "Worktree",
+      "worktreeAuto": "Worktree Auto"
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "Ответвиться от текущего локального коммита",
+        "label": "Локальный HEAD"
+      },
+      "originMain": {
+        "description": "Ответвиться от удалённой базы main",
+        "label": "origin/main"
+      }
+    },
+    "worktreeBaseLabel": "База Worktree",
+    "worktreeTagTitle": "Worktree (изолир.) · База: {base}",
+    "worktreeTagTitleAuto": "Worktree Auto · База: {base}"
   },
   "update": {
     "ariaLabel": "Обновления приложения",

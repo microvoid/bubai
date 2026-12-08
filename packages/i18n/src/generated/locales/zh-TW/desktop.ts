@@ -231,7 +231,39 @@ const resource = {
       "default": "預設 · 標準",
       "priority": "優先 · 優先處理",
       "ultrafast": "極速 · 超快速"
-    }
+    },
+    "workspaceMode": {
+      "local": {
+        "description": "直接在設定的資料夾中編輯",
+        "label": "本機工作目錄"
+      },
+      "worktree": {
+        "description": "為每個討論串／工作階段建立獨立 Git worktree 隔離",
+        "label": "Worktree（隔離）"
+      },
+      "worktreeAuto": {
+        "description": "目錄乾淨且閒置時使用本機；有未提交變更或並行編輯時自動切換至 worktree",
+        "label": "Worktree 自動"
+      }
+    },
+    "workspaceModeLabel": "工作區模式",
+    "workspaceModeShort": {
+      "worktree": "Worktree",
+      "worktreeAuto": "Worktree 自動"
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "從目前本機提交切出分支",
+        "label": "本機 HEAD"
+      },
+      "originMain": {
+        "description": "從遠端主分支基準切出分支",
+        "label": "origin/main"
+      }
+    },
+    "worktreeBaseLabel": "Worktree 基準",
+    "worktreeTagTitle": "Worktree（隔離） · 基準：{base}",
+    "worktreeTagTitleAuto": "Worktree 自動 · 基準：{base}"
   },
   "update": {
     "ariaLabel": "桌面版更新",

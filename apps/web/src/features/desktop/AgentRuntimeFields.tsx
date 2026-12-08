@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
 import { Select } from '../../design-system/ui/Select';
-import type { CliModelOption } from '../../shared/desktop-bridge';
+import type { CliModelOption, WorkspaceMode } from '../../shared/desktop-bridge';
 import { getCliRuntimeCapabilities, type CliRuntimeDraft } from './cli-runtime-options';
 import styles from './DesktopSettings.module.css';
 
@@ -238,6 +238,82 @@ export function AgentRuntimeFields({
                   value: tier,
                   label: formatServiceTier(tier),
                 })),
+              ],
+            },
+          ]}
+        />
+      )}
+      <Select
+        label={t('desktop:runtime.workspaceModeLabel', 'Workspace mode')}
+        variant="field"
+        value={value.workspaceMode}
+        triggerAttributes={{ 'data-runtime-workspace-mode': '' }}
+        onValueChange={(next) => {
+          const workspaceMode: WorkspaceMode =
+            next === 'worktree' || next === 'worktree-auto' ? next : 'local';
+          onChange({ ...value, workspaceMode });
+        }}
+        disabled={disabled}
+        groups={[
+          {
+            label: '',
+            options: [
+              {
+                value: 'local',
+                label: t('desktop:runtime.workspaceMode.local.label', 'Local working directory'),
+                description: t(
+                  'desktop:runtime.workspaceMode.local.description',
+                  'Edit directly in the configured folder',
+                ),
+              },
+              {
+                value: 'worktree',
+                label: t('desktop:runtime.workspaceMode.worktree.label', 'Worktree (isolated)'),
+                description: t(
+                  'desktop:runtime.workspaceMode.worktree.description',
+                  'Isolate each thread/session in its own git worktree',
+                ),
+              },
+              {
+                value: 'worktree-auto',
+                label: t('desktop:runtime.workspaceMode.worktreeAuto.label', 'Worktree Auto'),
+                description: t(
+                  'desktop:runtime.workspaceMode.worktreeAuto.description',
+                  'Use local when clean & idle; switch to worktree on dirty tree or concurrent edits',
+                ),
+              },
+            ],
+          },
+        ]}
+      />
+      {value.workspaceMode !== 'local' && (
+        <Select
+          label={t('desktop:runtime.worktreeBaseLabel', 'Worktree base')}
+          variant="field"
+          value={value.worktreeBase === 'HEAD' ? '' : value.worktreeBase}
+          triggerAttributes={{ 'data-runtime-worktree-base': '' }}
+          onValueChange={(next) => onChange({ ...value, worktreeBase: next })}
+          disabled={disabled}
+          groups={[
+            {
+              label: '',
+              options: [
+                {
+                  value: '',
+                  label: t('desktop:runtime.worktreeBase.head.label', 'Local HEAD'),
+                  description: t(
+                    'desktop:runtime.worktreeBase.head.description',
+                    'Branch from current local commit',
+                  ),
+                },
+                {
+                  value: 'origin/main',
+                  label: t('desktop:runtime.worktreeBase.originMain.label', 'origin/main'),
+                  description: t(
+                    'desktop:runtime.worktreeBase.originMain.description',
+                    'Branch from remote main baseline',
+                  ),
+                },
               ],
             },
           ]}

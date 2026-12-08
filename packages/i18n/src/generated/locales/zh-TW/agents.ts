@@ -464,6 +464,94 @@ const resource = {
     "updateFailed": "更新失敗：{reason}",
     "viewSessionLog": "檢視工作階段日誌"
   },
+  "runtime": {
+    "applying": "正在即時套用…",
+    "cliDefault": "CLI 預設",
+    "customInputAria": "自訂{field}",
+    "customModelPlaceholder": "輸入自訂模型 ID…",
+    "customPlaceholder": "輸入自訂{field}…",
+    "customRefOption": "自訂 Git 參照…",
+    "customRefPlaceholder": "輸入 Git 參照，例如 origin/release",
+    "customTag": "自訂",
+    "customValueOption": "自訂 ID…",
+    "fields": {
+      "model": "模型",
+      "reasoningEffort": "推理深度",
+      "serviceTier": "服務層級",
+      "workspaceMode": "工作區模式",
+      "worktreeBase": "Worktree 基準"
+    },
+    "followsCliDefault": "跟隨 CLI 預設",
+    "presetsGroup": "預設項目",
+    "readonlyOffline": "Agent 已離線 — 重新連線本機 Bridge 後即可切換執行階段設定。",
+    "readonlyUnsupported": "本機 CLI 不支援遠端切換執行階段 — 請更新 @bubx/cli 後重新連線。",
+    "reasoningEffort": {
+      "high": {
+        "description": "深度推理",
+        "label": "高"
+      },
+      "low": {
+        "description": "快速回應",
+        "label": "低"
+      },
+      "max": {
+        "description": "最高算力",
+        "label": "最大"
+      },
+      "medium": {
+        "description": "均衡預設",
+        "label": "中"
+      },
+      "ultra": {
+        "description": "極限推理",
+        "label": "極致"
+      },
+      "xhigh": {
+        "description": "超深度推理",
+        "label": "超高"
+      }
+    },
+    "serviceTier": {
+      "default": {
+        "description": "標準層級",
+        "label": "預設"
+      },
+      "priority": {
+        "description": "優先吞吐",
+        "label": "優先"
+      },
+      "ultrafast": {
+        "description": "最低延遲",
+        "label": "極速"
+      }
+    },
+    "updated": "已更新",
+    "updateFailed": "更新執行階段設定失敗",
+    "workspaceMode": {
+      "local": {
+        "description": "直接在設定的資料夾中編輯",
+        "label": "本機工作目錄"
+      },
+      "worktree": {
+        "description": "為每個討論串／工作階段建立獨立 Git worktree 隔離",
+        "label": "Worktree（隔離）"
+      },
+      "worktreeAuto": {
+        "description": "目錄乾淨且閒置時使用本機；有未提交變更或並行編輯時自動切換至 worktree",
+        "label": "Worktree 自動"
+      }
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "從目前本機提交切出分支",
+        "label": "本機 HEAD"
+      },
+      "originMain": {
+        "description": "從遠端主分支基準切出分支",
+        "label": "origin/main"
+      }
+    }
+  },
   "sections": {
     "offline": "離線 · {count}",
     "online": "上線 · {count}"

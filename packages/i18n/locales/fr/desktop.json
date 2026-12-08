@@ -228,7 +228,39 @@
       "default": "Par défaut · Standard",
       "priority": "Prioritaire · Prioritaire",
       "ultrafast": "Ultrarapide · Ultra-rapide"
-    }
+    },
+    "workspaceMode": {
+      "local": {
+        "description": "Modifier directement dans le dossier configuré",
+        "label": "Répertoire local"
+      },
+      "worktree": {
+        "description": "Isoler chaque fil de discussion/session dans son propre Git worktree",
+        "label": "Worktree (isolé)"
+      },
+      "worktreeAuto": {
+        "description": "Utiliser le dossier local s'il est propre et inactif ; basculer sur worktree en cas de modifications ou d'éditions simultanées",
+        "label": "Worktree Auto"
+      }
+    },
+    "workspaceModeLabel": "Mode d'espace de travail",
+    "workspaceModeShort": {
+      "worktree": "Worktree",
+      "worktreeAuto": "Worktree Auto"
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "Créer une branche depuis le commit local actuel",
+        "label": "HEAD local"
+      },
+      "originMain": {
+        "description": "Créer une branche depuis la référence distante main",
+        "label": "origin/main"
+      }
+    },
+    "worktreeBaseLabel": "Base Worktree",
+    "worktreeTagTitle": "Worktree (isolé) · Base : {base}",
+    "worktreeTagTitleAuto": "Worktree Auto · Base : {base}"
   },
   "update": {
     "ariaLabel": "Mises à jour bureau",

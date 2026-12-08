@@ -231,7 +231,39 @@ const resource = {
       "default": "Padrão · Normal",
       "priority": "Prioridade · Prioritário",
       "ultrafast": "Ultrarrápido · Ultrarrápido"
-    }
+    },
+    "workspaceMode": {
+      "local": {
+        "description": "Editar diretamente na pasta configurada",
+        "label": "Diretório local"
+      },
+      "worktree": {
+        "description": "Isolar cada tópico/sessão em seu próprio Git worktree",
+        "label": "Worktree (isolado)"
+      },
+      "worktreeAuto": {
+        "description": "Usar local quando limpo e ocioso; mudar para worktree com alterações pendentes ou edições simultâneas",
+        "label": "Worktree Auto"
+      }
+    },
+    "workspaceModeLabel": "Modo de espaço de trabalho",
+    "workspaceModeShort": {
+      "worktree": "Worktree",
+      "worktreeAuto": "Worktree Auto"
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "Criar ramificação a partir do commit local atual",
+        "label": "HEAD local"
+      },
+      "originMain": {
+        "description": "Criar ramificação a partir da base remota main",
+        "label": "origin/main"
+      }
+    },
+    "worktreeBaseLabel": "Base do Worktree",
+    "worktreeTagTitle": "Worktree (isolado) · Base: {base}",
+    "worktreeTagTitleAuto": "Worktree Auto · Base: {base}"
   },
   "update": {
     "ariaLabel": "Atualizações do desktop",

@@ -461,6 +461,94 @@
     "updateFailed": "Échec de la mise à jour : {reason}",
     "viewSessionLog": "Voir le journal de session"
   },
+  "runtime": {
+    "applying": "Application en direct…",
+    "cliDefault": "Par défaut du CLI",
+    "customInputAria": "{field} personnalisé",
+    "customModelPlaceholder": "Saisissez un ID de modèle personnalisé…",
+    "customPlaceholder": "Saisissez une valeur personnalisée ({field})…",
+    "customRefOption": "Réf. Git personnalisée…",
+    "customRefPlaceholder": "Saisissez une réf. Git, ex. origin/release",
+    "customTag": "Personnalisé",
+    "customValueOption": "ID personnalisé…",
+    "fields": {
+      "model": "Modèle",
+      "reasoningEffort": "Effort de raisonnement",
+      "serviceTier": "Niveau de service",
+      "workspaceMode": "Mode d'espace de travail",
+      "worktreeBase": "Base Worktree"
+    },
+    "followsCliDefault": "Suit la valeur par défaut du CLI",
+    "presetsGroup": "Préréglages",
+    "readonlyOffline": "L'agent est hors ligne — reconnectez Local Bridge pour modifier les paramètres d'exécution.",
+    "readonlyUnsupported": "Le CLI local ne prend pas en charge le changement à distance — mettez à jour @bubx/cli et reconnectez.",
+    "reasoningEffort": {
+      "high": {
+        "description": "Raisonnement approfondi",
+        "label": "Élevé"
+      },
+      "low": {
+        "description": "Réponses rapides",
+        "label": "Faible"
+      },
+      "max": {
+        "description": "Calcul maximal",
+        "label": "Max"
+      },
+      "medium": {
+        "description": "Équilibré par défaut",
+        "label": "Moyen"
+      },
+      "ultra": {
+        "description": "Raisonnement extrême",
+        "label": "Ultra"
+      },
+      "xhigh": {
+        "description": "Raisonnement étendu",
+        "label": "Très élevé"
+      }
+    },
+    "serviceTier": {
+      "default": {
+        "description": "Niveau standard",
+        "label": "Par défaut"
+      },
+      "priority": {
+        "description": "Débit prioritaire",
+        "label": "Prioritaire"
+      },
+      "ultrafast": {
+        "description": "Latence minimale",
+        "label": "Ultrarapide"
+      }
+    },
+    "updated": "Mis à jour",
+    "updateFailed": "Échec de la mise à jour du paramètre d'exécution",
+    "workspaceMode": {
+      "local": {
+        "description": "Modifier directement dans le dossier configuré",
+        "label": "Répertoire local"
+      },
+      "worktree": {
+        "description": "Isoler chaque fil de discussion/session dans son propre Git worktree",
+        "label": "Worktree (isolé)"
+      },
+      "worktreeAuto": {
+        "description": "Utiliser le dossier local s'il est propre et inactif ; basculer sur worktree en cas de modifications ou d'éditions simultanées",
+        "label": "Worktree Auto"
+      }
+    },
+    "worktreeBase": {
+      "head": {
+        "description": "Créer une branche depuis le commit local actuel",
+        "label": "HEAD local"
+      },
+      "originMain": {
+        "description": "Créer une branche depuis la référence distante main",
+        "label": "origin/main"
+      }
+    }
+  },
   "sections": {
     "offline": "Hors ligne · {count}",
     "online": "En ligne · {count}"

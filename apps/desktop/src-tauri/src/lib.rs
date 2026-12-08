@@ -1,10 +1,12 @@
 mod bridge_supervisor;
 mod cli_install;
 mod commands;
+mod i18n;
 mod menu;
 mod navigation;
 mod shell_env;
 mod shortcuts;
+mod telemetry;
 mod tray;
 
 use bridge_supervisor::BridgeSupervisor;
@@ -72,6 +74,7 @@ fn map_deeplink_to_hash(raw_url: &str) -> Option<String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let _telemetry_guard = telemetry::init();
     let context = tauri::generate_context!();
     #[cfg(bubai_updater_enabled)]
     let context = {
@@ -113,6 +116,7 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
 
     builder
+        .manage(i18n::DesktopLocaleState::initial())
         .manage(ShellEnvCache::new())
         .manage(navigation::PendingNavigation::default())
         .manage(commands::auth::DesktopAuthState::default())
@@ -190,6 +194,7 @@ pub fn run() {
             commands::bridge::bridge_connect_botmux,
             commands::bridge::bridge_remove_botmux,
             commands::bridge::bridge_workshop_apply,
+            commands::diagnostics::upload_diagnostics,
             commands::onboarding::bridge_discover_cli_bots,
             commands::onboarding::bridge_import_cli_bots,
             navigation::app_take_pending_route,
@@ -197,6 +202,7 @@ pub fn run() {
             commands::app::app_notify,
             commands::app::app_notification_permission,
             commands::app::app_update_tray,
+            commands::app::app_set_locale,
             shortcuts::app_get_shortcut,
             shortcuts::app_set_shortcut,
             commands::app::app_pick_directory,

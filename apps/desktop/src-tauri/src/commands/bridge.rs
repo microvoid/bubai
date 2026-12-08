@@ -2,6 +2,7 @@ use crate::bridge_supervisor::{
     cli_json, query_daemon_status, BridgeState, BridgeStatus, BridgeSupervisor,
 };
 use crate::commands::auth::DesktopAuthState;
+use crate::i18n::DesktopLocaleState;
 use crate::shell_env::ShellEnvCache;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -111,6 +112,7 @@ pub async fn bridge_restart(
 #[tauri::command]
 pub async fn bridge_detect_clis(
     shell_env: State<'_, ShellEnvCache>,
+    locale_state: State<'_, DesktopLocaleState>,
 ) -> Result<Vec<DetectedCli>, String> {
     // Botmux is an HTTP bridge, not a Direct CLI. Do not offer a nonfunctional add action.
     // Expose both `codex-app` (JSON-RPC app-server) and `codex` (codex exec) when `codex` is installed.
@@ -157,7 +159,7 @@ pub async fn bridge_detect_clis(
             installed: found.is_some(),
             supported: id != "botmux",
             reason: if id == "botmux" {
-                Some("请在下方 Botmux 面板连接已有 Agent".into())
+                Some(locale_state.botmux_connect_hint())
             } else {
                 None
             },

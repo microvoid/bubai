@@ -1,6 +1,8 @@
 #[cfg(bubai_updater_enabled)]
 use crate::bridge_supervisor::BridgeState;
 use crate::bridge_supervisor::BridgeSupervisor;
+use crate::i18n::{DesktopLocaleBundle, DesktopLocaleState};
+use crate::menu;
 use crate::tray::{self, TrayUpdate};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -111,6 +113,18 @@ pub fn app_notification_permission(app: AppHandle, request: bool) -> Result<Stri
 #[tauri::command]
 pub fn app_update_tray(app: AppHandle, req: TrayUpdate) -> Result<(), String> {
     tray::update(&app, req)
+}
+
+#[tauri::command]
+pub fn app_set_locale(
+    app: AppHandle,
+    locale: String,
+    labels: Option<DesktopLocaleBundle>,
+) -> Result<(), String> {
+    app.state::<DesktopLocaleState>().set(&locale, labels)?;
+    tray::refresh_locale(&app)?;
+    menu::refresh_locale(&app)?;
+    Ok(())
 }
 
 #[tauri::command]

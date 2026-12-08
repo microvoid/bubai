@@ -60,7 +60,18 @@ fs.mkdirSync(outDir, { recursive: true });
 for (const { bunTarget, tauriTriple, ext } of targets) {
   const outfile = path.join(outDir, `bub-${tauriTriple}${ext}`);
   console.log(`[build-sidecar] Compiling ${cliEntry} -> ${outfile} (${bunTarget})`);
-  const args = ['build', cliEntry, '--compile', '--minify', `--target=${bunTarget}`, `--outfile=${outfile}`];
+  // posthog-node references optional '@react-email/render' for email templates
+  // (unused by the CLI); mark it external so Bun's standalone bundler succeeds.
+  const args = [
+    'build',
+    cliEntry,
+    '--compile',
+    '--minify',
+    `--target=${bunTarget}`,
+    `--outfile=${outfile}`,
+    '--external',
+    '@react-email/render',
+  ];
   // Windows CI installs the baseline runtime directly, avoiding Bun's cross-target cache extraction.
   if (windowsBun) args.push(`--compile-executable-path=${windowsBun}`);
   execFileSync('bun', args, { cwd: repoRoot, stdio: 'inherit' });

@@ -1,6 +1,8 @@
 use crate::commands::auth::{BridgeProfile, DesktopAuthState};
 use crate::shell_env::ShellEnvCache;
+use crate::telemetry;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -339,14 +341,33 @@ impl BridgeSupervisor {
         let raw = query_daemon_status(app, &profile, shell_env)
             .await
             .unwrap_or(serde_json::Value::Null);
-        let (changed, snapshot) = {
+        let (changed, prev_state, snapshot) = {
             let mut guard = self.inner.lock().await;
-            let prev = (guard.state.clone(), guard.pid, guard.online_agents);
+            let prev_state = guard.state.clone();
+            let prev = (prev_state.clone(), guard.pid, guard.online_agents);
             apply_daemon_status(&mut guard, &profile, &raw);
             let next = (guard.state.clone(), guard.pid, guard.online_agents);
-            (prev != next, Self::snapshot(&mut guard))
+            (prev != next, prev_state, Self::snapshot(&mut guard))
         };
         if changed {
+            if prev_state != snapshot.state {
+                let unexpected_exit = matches!(prev_state, BridgeState::Running)
+                    && matches!(snapshot.state, BridgeState::Stopped | BridgeState::Error);
+                telemetry::write_log(
+                    if unexpected_exit { "warn" } else { "info" },
+                    if unexpected_exit {
+                        "bridge.unexpected_exit"
+                    } else {
+                        "bridge.state_changed"
+                    },
+                    json!({
+                        "from_state": prev_state,
+                        "to_state": snapshot.state,
+                        "pid": snapshot.pid,
+                        "online_agents": snapshot.online_agents,
+                    }),
+                );
+            }
             let _ = app.emit("bridge:status", &snapshot);
         }
         snapshot
@@ -403,6 +424,7 @@ impl BridgeSupervisor {
             guard.last_error = None;
             let _ = app.emit("bridge:status", Self::snapshot(&mut guard));
         }
+        telemetry::write_log("info", "bridge.start_requested", json!({}));
         match cli_json(app, &profile, &env, &["_desktop".into(), "start".into()]).await {
             Ok(status) => {
                 let snapshot = {
@@ -410,6 +432,15 @@ impl BridgeSupervisor {
                     apply_daemon_status(&mut guard, &profile, &status);
                     Self::snapshot(&mut guard)
                 };
+                telemetry::write_log(
+                    "info",
+                    "bridge.started",
+                    json!({
+                        "state": snapshot.state,
+                        "pid": snapshot.pid,
+                        "online_agents": snapshot.online_agents,
+                    }),
+                );
                 self.ensure_poller(app);
                 let _ = app.emit("bridge:status", &snapshot);
                 Ok(snapshot)
@@ -423,6 +454,14 @@ impl BridgeSupervisor {
                     guard.last_error = Some(error.clone());
                     Self::snapshot(&mut guard)
                 };
+                telemetry::write_log(
+                    "error",
+                    "bridge.start_failed",
+                    json!({
+                        "error": error,
+                        "restart_count": snapshot.restart_count,
+                    }),
+                );
                 let _ = app.emit("bridge:status", &snapshot);
                 Err(error)
             }
@@ -457,6 +496,7 @@ impl BridgeSupervisor {
             guard.last_error = None;
             Self::snapshot(&mut guard)
         };
+        telemetry::write_log("info", "bridge.stopped", json!({ "state": snapshot.state }));
         let _ = app.emit("bridge:status", &snapshot);
     }
 
@@ -476,14 +516,21 @@ impl BridgeSupervisor {
     ) -> Result<BridgeStatus, String> {
         let profile = app.state::<DesktopAuthState>().profile()?;
         let env = shell_env.get().await;
-        {
+        let restart_count = {
             let mut guard = self.inner.lock().await;
             guard.profile = Some(profile.clone());
             guard.state = BridgeState::Starting;
             guard.restart_count += 1;
             guard.last_error = None;
+            let count = guard.restart_count;
             let _ = app.emit("bridge:status", Self::snapshot(&mut guard));
-        }
+            count
+        };
+        telemetry::write_log(
+            "info",
+            "bridge.restart_requested",
+            json!({ "restart_count": restart_count }),
+        );
         match cli_json(app, &profile, &env, &["_desktop".into(), "restart".into()]).await {
             Ok(status) => {
                 let snapshot = {
@@ -491,6 +538,16 @@ impl BridgeSupervisor {
                     apply_daemon_status(&mut guard, &profile, &status);
                     Self::snapshot(&mut guard)
                 };
+                telemetry::write_log(
+                    "info",
+                    "bridge.restarted",
+                    json!({
+                        "state": snapshot.state,
+                        "pid": snapshot.pid,
+                        "restart_count": snapshot.restart_count,
+                        "online_agents": snapshot.online_agents,
+                    }),
+                );
                 self.ensure_poller(app);
                 let _ = app.emit("bridge:status", &snapshot);
                 Ok(snapshot)
@@ -504,6 +561,14 @@ impl BridgeSupervisor {
                     guard.last_error = Some(error.clone());
                     Self::snapshot(&mut guard)
                 };
+                telemetry::write_log(
+                    "error",
+                    "bridge.restart_failed",
+                    json!({
+                        "error": error,
+                        "restart_count": snapshot.restart_count,
+                    }),
+                );
                 let _ = app.emit("bridge:status", &snapshot);
                 Err(error)
             }

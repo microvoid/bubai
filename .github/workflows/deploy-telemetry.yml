@@ -85,7 +85,7 @@ jobs:
           pnpm --filter @bubai/telemetry build
           pnpm --filter @bubai/telemetry-server typecheck
           pnpm --filter @bubai/telemetry-server test
-          (cd apps/telemetry && npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --dry-run --outdir /tmp/bubai-telemetry-worker-dryrun)
+          (cd apps/telemetry && npx --yes wrangler@4 deploy --config wrangler.toml --dry-run --outdir /tmp/bubai-telemetry-worker-dryrun)
 
       - name: Deploy bubai-telemetry-worker to Cloudflare Workers
         working-directory: apps/telemetry
@@ -97,7 +97,7 @@ jobs:
             echo "Error: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets must be configured."
             exit 1
           fi
-          npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --keep-vars
+          npx --yes wrangler@4 deploy --config wrangler.toml --keep-vars
 
       - name: Optionally sync Worker secrets
         if: github.event_name == 'workflow_dispatch' && inputs.sync_secrets == true
@@ -120,7 +120,7 @@ jobs:
             local name="$1"
             local value="$2"
             if [ -n "$value" ]; then
-              printf '%s' "$value" | npx --yes wrangler@4 secret put "$name" --config ../deploy-cloudflare/bubai-telemetry-worker.toml
+              printf '%s' "$value" | npx --yes wrangler@4 secret put "$name" --config wrangler.toml
             fi
           }
           put_secret GCP_WIF_SIGNING_KEY "$GCP_WIF_SIGNING_KEY"

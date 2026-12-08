@@ -235,9 +235,17 @@
   font-weight: 500;
 }
 
-.narrativeItem[data-status="failed"] {
+.narrativeItem[data-status="failed"]:not([data-current]) {
+  color: color-mix(in srgb, var(--text-danger) 58%, var(--text-subtle));
+  opacity: 0.72;
+  font-weight: 400;
+}
+
+.narrativeItem[data-status="failed"][data-current],
+.root[data-abnormal] .narrativeItem[data-status="failed"] {
   color: var(--text-danger);
-  opacity: 1;
+  opacity: 0.94;
+  font-weight: 500;
 }
 
 .narrativeBody {

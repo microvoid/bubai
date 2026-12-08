@@ -117,7 +117,13 @@ const NarrativeLine = memo(function NarrativeLine({
       style={[
         buzzTypography.bodySmall,
         styles.narrativeText,
-        isActive ? styles.narrativeTextCurrent : styles.narrativeTextPast,
+        isFailed
+          ? isCurrent
+            ? styles.narrativeTextFailedCurrent
+            : styles.narrativeTextFailedPast
+          : isActive
+            ? styles.narrativeTextCurrent
+            : styles.narrativeTextPast,
         dynamicStyles.text,
       ]}
     >
@@ -577,6 +583,14 @@ const styles = StyleSheet.create({
   narrativeTextPast: {
     fontWeight: '400',
     opacity: 0.65,
+  },
+  narrativeTextFailedCurrent: {
+    fontWeight: '500',
+    opacity: 0.94,
+  },
+  narrativeTextFailedPast: {
+    fontWeight: '400',
+    opacity: 0.56,
   },
   narrativeActor: {
     fontWeight: '400',

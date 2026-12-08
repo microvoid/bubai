@@ -1,4 +1,6 @@
 import { memo, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { translate } from '../../shared/i18n';
 import {
   CaretDownIcon,
   CaretRightIcon,
@@ -34,35 +36,39 @@ function formatElapsed(ms: number): string {
 function stepVerb(kind: AgentProgressStepKind, label: string): string {
   switch (kind) {
     case 'shell':
-      return '运行命令';
+      return translate('agents:progress.verbs.shell', 'Run command');
     case 'read':
-      return '读取文件';
+      return translate('agents:progress.verbs.read', 'Read file');
     case 'edit':
-      return '修改文件';
+      return translate('agents:progress.verbs.edit', 'Edit file');
     case 'search':
-      return '搜索代码';
+      return translate('agents:progress.verbs.search', 'Search code');
     case 'web':
-      return '联网查询';
+      return translate('agents:progress.verbs.web', 'Web lookup');
     case 'task':
-      return '子任务';
+      return translate('agents:progress.verbs.task', 'Subtask');
     case 'thought':
-      return '思考';
+      return translate('agents:progress.verbs.thought', 'Thought');
     case 'phase':
-      return '阶段';
+      return translate('agents:progress.verbs.phase', 'Phase');
     default: {
       const lower = label.toLowerCase();
       if (lower.includes('exec') || lower.includes('shell') || lower.includes('command')) {
-        return '运行命令';
+        return translate('agents:progress.verbs.shell', 'Run command');
       }
-      if (lower.includes('read') || lower.includes('open')) return '读取文件';
+      if (lower.includes('read') || lower.includes('open')) {
+        return translate('agents:progress.verbs.read', 'Read file');
+      }
       if (lower.includes('edit') || lower.includes('write') || lower.includes('patch')) {
-        return '修改文件';
+        return translate('agents:progress.verbs.edit', 'Edit file');
       }
       if (lower.includes('search') || lower.includes('grep') || lower.includes('find')) {
-        return '搜索代码';
+        return translate('agents:progress.verbs.search', 'Search code');
       }
-      if (lower.includes('web') || lower.includes('fetch')) return '联网查询';
-      return '调用工具';
+      if (lower.includes('web') || lower.includes('fetch')) {
+        return translate('agents:progress.verbs.web', 'Web lookup');
+      }
+      return translate('agents:progress.verbs.tool', 'Call tool');
     }
   }
 }
@@ -70,7 +76,7 @@ function stepVerb(kind: AgentProgressStepKind, label: string): string {
 function stepPreview(step: AgentProgressStep): string {
   const raw = (step.detail || step.label || '').trim();
   const stripped = raw
-    .replace(/^(?:读取|编辑|修改|搜索|检索|调用|运行|执行)\s+/u, '')
+    .replace(/^(?:\u8bfb\u53d6|\u7f16\u8f91|\u4fee\u6539|\u641c\u7d22|\u68c0\u7d22|\u8c03\u7528|\u8fd0\u884c|\u6267\u884c)\s+/u, '')
     .trim();
   return stripped || raw;
 }
@@ -120,38 +126,40 @@ export function deriveAgentProgressDisplay(card: MessageCard): AgentProgressDisp
 
   if (isRunning) {
     if (hasPhaseNarrative) {
-      primaryText = '正在推进任务';
+      primaryText = translate('agents:progress.status.working', 'Working on task');
       tone = 'running';
     } else if (hasThoughtNarrative) {
-      primaryText = '正在深入思考';
+      primaryText = translate('agents:progress.status.deepThinking', 'Thinking deeply');
       tone = 'running';
     } else if (activeLabel && !isVerboseRawCommand(activeLabel)) {
       primaryText = activeLabel;
       tone = 'running';
     } else if (card.phase === 'connecting') {
-      primaryText = '连接中';
+      primaryText = translate('agents:progress.status.connecting', 'Connecting');
       tone = 'connecting';
     } else {
-      primaryText = '思考中';
+      primaryText = translate('agents:progress.status.thinking', 'Thinking');
       tone = 'running';
     }
   } else if (status === 'completed') {
-    primaryText = hasTools ? '已完成' : '思考完成';
+    primaryText = hasTools
+      ? translate('agents:progress.status.completed', 'Completed')
+      : translate('agents:progress.status.thoughtCompleted', 'Finished thinking');
     tone = 'completed';
   } else if (status === 'dispatch_failed') {
-    primaryText = '派发失败';
+    primaryText = translate('agents:progress.status.dispatchFailed', 'Dispatch failed');
     tone = 'danger';
   } else if (status === 'failed') {
-    primaryText = '执行失败';
+    primaryText = translate('agents:progress.status.failed', 'Execution failed');
     tone = 'danger';
   } else if (status === 'interrupted') {
-    primaryText = '已中断';
+    primaryText = translate('agents:progress.status.interrupted', 'Interrupted');
     tone = 'warning';
   } else if (status === 'timeout') {
-    primaryText = '响应超时';
+    primaryText = translate('agents:progress.status.timeout', 'Timed out');
     tone = 'warning';
   } else if (status === 'waiting_approval') {
-    primaryText = '等待确认';
+    primaryText = translate('agents:progress.status.waitingApproval', 'Waiting for approval');
     tone = 'warning';
   }
 
@@ -185,10 +193,11 @@ export const AgentProgressCard = memo(function AgentProgressCard({
   onOpenTerminal,
   hasContent = false,
 }: AgentProgressCardProps) {
+  const { t, i18n } = useTranslation(['agents']);
   const status = card.status;
   const isRunning = status === 'running';
   const progress = card.progress;
-  const display = useMemo(() => deriveAgentProgressDisplay(card), [card]);
+  const display = useMemo(() => deriveAgentProgressDisplay(card), [card, i18n.language]);
   const {
     steps,
     narrative,
@@ -212,6 +221,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
     return () => window.clearInterval(timer);
   }, [isRunning]);
 
+  // Auto-collapse trace when the turn settles.
   useEffect(() => {
     if (!isRunning) {
       setTraceExpanded(false);
@@ -219,6 +229,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
     }
   }, [isRunning]);
 
+  // Pure text completed reply (0 tools, 0 narrative): render nothing.
   if (status === 'completed' && !hasStructured) {
     return null;
   }
@@ -270,7 +281,11 @@ export const AgentProgressCard = memo(function AgentProgressCard({
 
   const settledMetaParts: string[] = [];
   if (status !== 'dispatch_failed' && hasTools) {
-    settledMetaParts.push(`${toolCount} 次工具`);
+    settledMetaParts.push(
+      t('agents:progress.trace.toolsCount', '{count, plural, one {# tool} other {# tools}}', {
+        count: toolCount,
+      }),
+    );
   }
   if (status !== 'dispatch_failed' && elapsedText) {
     settledMetaParts.push(elapsedText);
@@ -293,7 +308,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
               {card.parallel && (
                 <span className={styles.metaText}>
                   <span className={styles.metaSep} aria-hidden="true">·</span>
-                  <span>并行会话</span>
+                  <span>{t('agents:progress.trace.parallelSession', 'Parallel session')}</span>
                 </span>
               )}
             </div>
@@ -310,7 +325,13 @@ export const AgentProgressCard = memo(function AgentProgressCard({
                   onClick={() => setTraceExpanded((prev) => !prev)}
                   aria-expanded={traceExpanded}
                 >
-                  <span>{`执行详情 · ${steps.length} 步`}</span>
+                  <span>
+                    {t(
+                      'agents:progress.trace.stepsToggle',
+                      '{count, plural, one {Details · # step} other {Details · # steps}}',
+                      { count: steps.length },
+                    )}
+                  </span>
                   {traceExpanded ? (
                     <CaretDownIcon size={11} aria-hidden="true" className={styles.chevron} />
                   ) : (
@@ -372,7 +393,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
                 onClick={() => onOpenTerminal(sessionId)}
               >
                 <TerminalWindowIcon size={12} aria-hidden="true" />
-                <span>查看终端</span>
+                <span>{t('agents:progress.trace.openTerminal', 'Open terminal')}</span>
               </button>
             )}
           </>

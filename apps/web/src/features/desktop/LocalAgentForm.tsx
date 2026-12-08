@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ArrowClockwiseIcon, CaretDownIcon, CpuIcon, FolderOpenIcon } from '../../design-system/icons';
 import { Button } from '../../design-system/ui/Button';
 import { Field } from '../../design-system/ui/Field';
@@ -16,6 +17,7 @@ import {
 } from '../../shared/desktop-bridge';
 import { HarnessIcon } from '../agent-profile/HarnessIcon';
 import { ensureDesktopBridgeSession } from '../auth/auth-client';
+import { trackEvent } from '../../shared/telemetry';
 import { AgentModelFields, AgentRuntimeFields } from './AgentRuntimeFields';
 import { defaultBotNameForCli, defaultRuntimeDraft, getCliRuntimeCapabilities } from './cli-runtime-options';
 import styles from './DesktopSettings.module.css';
@@ -41,6 +43,7 @@ export function LocalAgentForm({
   disabled?: boolean;
   showRuntimeDetails?: boolean;
 }) {
+  const { t } = useTranslation(['desktop', 'common']);
   const [clis, setClis] = useState<DetectedCli[]>([]);
   const [detectionAttempt, setDetectionAttempt] = useState(0);
   const [detecting, setDetecting] = useState(true);
@@ -69,7 +72,7 @@ export function LocalAgentForm({
         setClis(result);
       })
       .catch(cause => {
-        if (active) setDetectionError(cause instanceof Error ? cause.message : '无法检测本机运行时');
+        if (active) setDetectionError(cause instanceof Error ? cause.message : t('desktop:localAgentForm.detectFailed', 'Failed to detect local runtimes'));
       })
       .finally(() => {
         if (active) setDetecting(false);
@@ -118,7 +121,7 @@ export function LocalAgentForm({
       const directory = await appPickDirectory();
       if (directory) setCwd(directory);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '无法选择工作目录，请重试');
+      setError(cause instanceof Error ? cause.message : t('desktop:localAgentForm.pickDirectoryFailed', 'Unable to select working directory, please try again'));
     } finally {
       setPickingDirectory(false);
     }
@@ -144,12 +147,16 @@ export function LocalAgentForm({
         ...(caps.efforts.length && runtime.reasoningEffort ? { reasoningEffort: runtime.reasoningEffort } : {}),
         ...(caps.serviceTiers.length && runtime.serviceTier ? { serviceTier: runtime.serviceTier } : {}),
       });
-      if (!agent) throw new Error('创建本地 Agent 失败，请重试');
+      if (!agent) throw new Error(t('desktop:localAgentForm.createFailed', 'Failed to create local agent, please try again'));
+      trackEvent('local_agent_added', {
+        cli_id: agent.cli,
+        has_channel_binding: Boolean(agent.channel),
+      });
       setCustomName(null);
       setCwd('');
       setRuntime(defaultRuntimeDraft());
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '创建本地 Agent 失败，请重试');
+      setError(cause instanceof Error ? cause.message : t('desktop:localAgentForm.createFailed', 'Failed to create local agent, please try again'));
     } finally {
       setBusy(false);
       onBusyChange?.(false);
@@ -167,15 +174,19 @@ export function LocalAgentForm({
     .join(' · ');
 
   return (
-    <form className={styles.form} onSubmit={event => void add(event)} aria-label="创建本地 Agent" data-local-agent-form="">
-      {detecting && <LoadingRegion pending label="正在检测本机运行时…">{null}</LoadingRegion>}
-      {detectionError && <p role="alert" className={styles.errorBanner}>无法检测本机运行时。{detectionError}</p>}
+    <form className={styles.form} onSubmit={event => void add(event)} aria-label={t('desktop:localAgentForm.formAria', 'Create local agent')} data-local-agent-form="">
+      {detecting && <LoadingRegion pending label={t('desktop:localAgentForm.detecting', 'Detecting local runtimes...')}>{null}</LoadingRegion>}
+      {detectionError && (
+        <p role="alert" className={styles.errorBanner}>
+          {t('desktop:localAgentForm.detectErrorBanner', 'Failed to detect local runtimes. {error}', { error: detectionError })}
+        </p>
+      )}
 
       {!detecting && !selectedCli && !detectionError && (
         <div className={styles.runtimeNotice}>
-          <strong className="text-body">未检测到可用的本机运行时</strong>
+          <strong className="text-body">{t('desktop:localAgentForm.noRuntimeTitle', 'No supported local runtime detected')}</strong>
           <p className="text-body-sm text-subtle" style={{ margin: 0 }}>
-            请在这台电脑安装并配置一个受支持的运行时（如 Codex CLI、Claude Code 或 Antigravity），然后重新检测。
+            {t('desktop:localAgentForm.noRuntimeDescription', 'Install and configure a supported runtime on this computer (such as Codex CLI, Claude Code, or Antigravity), then detect again.')}
           </p>
           <div className={styles.actions} style={{ marginBlockStart: 6 }}>
             <Button
@@ -188,7 +199,7 @@ export function LocalAgentForm({
               onClick={detectAgain}
             >
               <ArrowClockwiseIcon size={14} aria-hidden="true" />
-              重新检测本机运行时
+              {t('desktop:localAgentForm.redetectRuntimes', 'Detect local runtimes again')}
             </Button>
           </div>
         </div>
@@ -198,7 +209,7 @@ export function LocalAgentForm({
         <>
           <div className={styles.fieldGrid}>
             <Select
-              label="运行时"
+              label={t('desktop:localAgentForm.runtimeLabel', 'Runtime')}
               variant="field"
               value={selectedCli.id}
               disabled={locked || detecting}
@@ -213,7 +224,7 @@ export function LocalAgentForm({
                 })),
               }]}
             />
-            <Field label="Agent 名称">
+            <Field label={t('desktop:localAgentForm.agentNameLabel', 'Agent name')}>
               <Input
                 data-local-agent-name=""
                 value={name}
@@ -233,14 +244,14 @@ export function LocalAgentForm({
             disabled={locked}
           />
 
-          <Field label="工作目录">
+          <Field label={t('desktop:localAgentForm.workingDirLabel', 'Working directory')}>
             <div className={styles.directoryPicker} data-has-value={cwd ? '' : undefined}>
               <span
                 id={directoryLabelId}
                 className={cwd ? styles.directoryValue : styles.directoryPlaceholder}
                 title={cwd || undefined}
               >
-                {cwd ? formatDisplayPath(cwd) : '选择 Agent 的项目根目录'}
+                {cwd ? formatDisplayPath(cwd) : t('desktop:localAgentForm.workingDirPlaceholder', 'Choose the project root directory for the agent')}
               </span>
               <Button
                 type="button"
@@ -251,7 +262,7 @@ export function LocalAgentForm({
                 aria-describedby={directoryLabelId}
                 onClick={() => void pickDirectory()}
               >
-                <FolderOpenIcon size={14} /> {cwd ? '更换' : '选择目录'}
+                <FolderOpenIcon size={14} /> {cwd ? t('desktop:localAgentForm.changeDirectory', 'Change') : t('desktop:localAgentForm.chooseDirectory', 'Choose directory')}
               </Button>
             </div>
           </Field>
@@ -260,7 +271,7 @@ export function LocalAgentForm({
             <summary className={styles.advancedSummary}>
               <span className={styles.advancedTitle}>
                 <CaretDownIcon size={14} className={styles.advancedChevron} />
-                <span>高级选项</span>
+                <span>{t('desktop:localAgentForm.advancedOptions', 'Advanced options')}</span>
               </span>
               <span className={styles.advancedMeta}>{advancedSummary}</span>
             </summary>
@@ -273,7 +284,7 @@ export function LocalAgentForm({
               />
               {channels.length ? (
                 <Select
-                  label="绑定频道"
+                  label={t('desktop:localAgentForm.bindChannelLabel', 'Bound channel')}
                   variant="field"
                   value={channel}
                   onValueChange={setChannel}
@@ -281,13 +292,13 @@ export function LocalAgentForm({
                   groups={[{
                     label: '',
                     options: [
-                      { value: '', label: '不绑定频道' },
+                      { value: '', label: t('desktop:localAgentForm.noBoundChannel', 'Do not bind channel') },
                       ...channels.map(item => ({ value: item.id, label: `#${item.name}` })),
                     ],
                   }]}
                 />
               ) : (
-                <Field label="绑定频道 ID（可选）">
+                <Field label={t('desktop:localAgentForm.bindChannelIdLabel', 'Bound channel ID (optional)')}>
                   <Input value={channel} onChange={event => setChannel(event.target.value)} disabled={locked} />
                 </Field>
               )}
@@ -302,7 +313,7 @@ export function LocalAgentForm({
             <span className={styles.advancedTitle}>
               <CaretDownIcon size={14} className={styles.advancedChevron} aria-hidden="true" />
               <CpuIcon size={14} aria-hidden="true" />
-              <span>本机运行时环境</span>
+              <span>{t('desktop:localAgentForm.localRuntimesSection', 'Local runtime environment')}</span>
               <span className={styles.countBadge}>
                 {detecting ? '…' : `${availableClis.length}/${clis.length}`}
               </span>
@@ -321,12 +332,12 @@ export function LocalAgentForm({
               }}
             >
               <ArrowClockwiseIcon size={13} aria-hidden="true" />
-              重新检测
+              {t('desktop:localAgentForm.redetectShort', 'Re-detect')}
             </Button>
           </summary>
           <div className={styles.runtimeBody}>
             {clis.length > 0 && (
-              <ul className={styles.runtimeList} aria-label="本机运行时">
+              <ul className={styles.runtimeList} aria-label={t('desktop:localAgentForm.localRuntimesAria', 'Local runtimes')}>
                 {clis.map(item => (
                   <li key={item.id} className={styles.runtimeRow}>
                     <div className={styles.agentIdentity}>
@@ -341,7 +352,7 @@ export function LocalAgentForm({
                           )}
                         </div>
                         {item.supported === false && (
-                          <p className={styles.agentPath}>{item.reason || '暂不支持桌面托管'}</p>
+                          <p className={styles.agentPath}>{item.reason || t('desktop:localAgentForm.unsupportedDesktopHost', 'Desktop hosting not yet supported')}</p>
                         )}
                         {item.path && (
                           <p className={styles.agentPath} title={item.path}>
@@ -351,7 +362,7 @@ export function LocalAgentForm({
                       </div>
                     </div>
                     <span className={`${styles.tag} ${item.installed ? styles.tagOk : ''}`}>
-                      {item.installed ? '已安装' : '未安装'}
+                      {item.installed ? t('desktop:localAgentForm.installed', 'Installed') : t('desktop:localAgentForm.notInstalled', 'Not installed')}
                     </span>
                   </li>
                 ))}
@@ -386,7 +397,7 @@ export function LocalAgentForm({
               loading={busy}
               disabled={disabled || pickingDirectory || detecting || !cwd || !name.trim()}
             >
-              {busy ? '正在创建…' : '创建并上线'}
+              {busy ? t('common:status.creating', 'Creating...') : t('desktop:localAgentForm.createAndOnline', 'Create & bring online')}
             </Button>
           )}
         </div>

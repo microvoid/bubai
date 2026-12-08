@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Badge } from '../../design-system/ui/Badge';
 import { IconButton } from '../../design-system/ui/IconButton';
@@ -84,6 +85,7 @@ export function TerminalPane({
   onToggleExpand,
   onClose,
 }: TerminalPaneProps) {
+  const { t } = useTranslation(['agents', 'common']);
   const [copied, setCopied] = useState(false);
 
   const normalizedState = sessionState.toLowerCase();
@@ -100,7 +102,7 @@ export function TerminalPane({
   };
 
   return (
-    <aside className={styles.pane} aria-label="Terminal">
+    <aside className={styles.pane} aria-label={t('agents:terminal.title', 'Terminal')}>
       {/* Semantic Top Bar */}
       <header className={styles.header}>
         <div className={styles.identity}>
@@ -108,8 +110,8 @@ export function TerminalPane({
             <IconButton
               hint="familiar"
               size="sm"
-              aria-label="返回 Agent 资料页"
-              title="返回 Agent 资料页"
+              aria-label={t('agents:terminal.backToProfile', 'Back to agent profile')}
+              title={t('agents:terminal.backToProfile', 'Back to agent profile')}
               icon={<ArrowLeftIcon size={15} />}
               onClick={onReturnToProfile}
             />
@@ -120,7 +122,7 @@ export function TerminalPane({
               type="button"
               className={styles.agentNameBtn}
               onClick={() => onOpenAgentProfile?.(agent.id)}
-              title={`查看 ${agent.name} 资料`}
+              title={t('agents:terminal.viewAgentProfile', 'View {name} profile', { name: agent.name })}
             >
               <Avatar
                 src={agent.avatarUrl}
@@ -135,7 +137,7 @@ export function TerminalPane({
           ) : (
             <div className={styles.titleStack}>
               <TerminalWindowIcon size={16} />
-              <span className={styles.agentName}>Terminal</span>
+              <span className={styles.agentName}>{t('agents:terminal.title', 'Terminal')}</span>
             </div>
           )}
 
@@ -146,7 +148,7 @@ export function TerminalPane({
                   <button
                     type="button"
                     className={styles.sessionSwitcher}
-                    title="切换该 Agent 的其他会话"
+                    title={t('agents:terminal.switchSession', 'Switch to another session of this agent')}
                   >
                     <span className={styles.sessionSwitcherLabel}>{displayLabel}</span>
                     <CaretDownIcon size={12} />
@@ -180,16 +182,16 @@ export function TerminalPane({
           <IconButton
             hint="familiar"
             size="sm"
-            aria-label={showingHistory ? '返回实时终端' : '查看会话历史'}
-            title={showingHistory ? '返回实时终端' : '查看会话历史'}
+            aria-label={showingHistory ? t('agents:terminal.backToLive', 'Back to live terminal') : t('agents:terminal.viewHistory', 'View session history')}
+            title={showingHistory ? t('agents:terminal.backToLive', 'Back to live terminal') : t('agents:terminal.viewHistory', 'View session history')}
             icon={showingHistory ? <TerminalWindowIcon size={15} /> : <ClockIcon size={15} />}
             onClick={onToggleHistory}
           />
           <IconButton
             hint="familiar"
             size="sm"
-            aria-label="重启会话"
-            title="重启会话"
+            aria-label={t('agents:terminal.restartSession', 'Restart session')}
+            title={t('agents:terminal.restartSession', 'Restart session')}
             disabled={actionBusy !== null}
             icon={<ArrowsClockwiseIcon size={15} />}
             onClick={() => onSessionAction('restart')}
@@ -197,8 +199,8 @@ export function TerminalPane({
           <IconButton
             hint="familiar"
             size="sm"
-            aria-label={expanded ? '恢复标准宽度' : '宽屏查看'}
-            title={expanded ? '恢复标准宽度' : '宽屏查看'}
+            aria-label={expanded ? t('agents:terminal.restoreWidth', 'Restore standard width') : t('agents:terminal.expandWidth', 'Expand width')}
+            title={expanded ? t('agents:terminal.restoreWidth', 'Restore standard width') : t('agents:terminal.expandWidth', 'Expand width')}
             icon={expanded ? <ArrowsInIcon size={15} /> : <ArrowsOutIcon size={15} />}
             onClick={onToggleExpand}
           />
@@ -209,8 +211,8 @@ export function TerminalPane({
                 <IconButton
                   hint="familiar"
                   size="sm"
-                  aria-label="更多操作"
-                  title="更多操作"
+                  aria-label={t('agents:terminal.moreActions', 'More actions')}
+                  title={t('agents:terminal.moreActions', 'More actions')}
                   icon={<DotsThreeIcon size={16} />}
                 />
               }
@@ -221,18 +223,18 @@ export function TerminalPane({
                 onClick={() => onSessionAction('resume')}
               >
                 <PlayIcon size={14} />
-                <span>Resume session</span>
+                <span>{t('agents:terminal.resumeSession', 'Resume session')}</span>
               </MenuItem>
               <MenuItem
                 disabled={actionBusy !== null}
                 onClick={() => onSessionAction('restart')}
               >
                 <ArrowsClockwiseIcon size={14} />
-                <span>Restart session</span>
+                <span>{t('agents:terminal.restartSession', 'Restart session')}</span>
               </MenuItem>
               <MenuItem onClick={handleCopySessionId}>
                 <CopyIcon size={14} />
-                <span>Copy Session ID</span>
+                <span>{t('agents:terminal.copySessionId', 'Copy Session ID')}</span>
               </MenuItem>
               <MenuItem
                 tone="danger"
@@ -240,7 +242,7 @@ export function TerminalPane({
                 onClick={() => onSessionAction('close')}
               >
                 <StopIcon size={14} />
-                <span>Close session</span>
+                <span>{t('agents:terminal.closeSession', 'Close session')}</span>
               </MenuItem>
             </MenuPopup>
           </MenuRoot>
@@ -248,8 +250,8 @@ export function TerminalPane({
           <IconButton
             hint="familiar"
             size="sm"
-            aria-label="关闭终端"
-            title="关闭终端"
+            aria-label={t('agents:terminal.closeTerminal', 'Close terminal')}
+            title={t('agents:terminal.closeTerminal', 'Close terminal')}
             icon={<XIcon size={16} />}
             onClick={onClose}
           />
@@ -262,12 +264,12 @@ export function TerminalPane({
           <div className={styles.viewport}>
             {showingHistory ? (
               <pre className={styles.historyPre}>
-                {historyContent ?? 'Loading session history…'}
+                {historyContent ?? t('agents:terminal.loadingHistory', 'Loading session history...')}
               </pre>
             ) : terminalUrl ? (
               <iframe
                 src={terminalUrl}
-                title={`${agent?.name || 'Terminal'} · ${displayLabel}`}
+                title={`${agent?.name || t('agents:terminal.title', 'Terminal')} · ${displayLabel}`}
                 className={styles.iframe}
               />
             ) : (
@@ -275,8 +277,8 @@ export function TerminalPane({
                 <TerminalWindowIcon size={22} />
                 <span>
                   {terminalLinkLoaded
-                    ? '当前 Botmux 会话的终端不可用。'
-                    : '正在连接 Botmux 原生终端…'}
+                    ? t('agents:terminal.unavailable', 'Terminal is not available for this Botmux session.')
+                    : t('agents:terminal.connecting', 'Connecting to Botmux native terminal...')}
                 </span>
               </div>
             )}
@@ -300,10 +302,10 @@ export function TerminalPane({
               type="button"
               className={styles.sessionIdBtn}
               onClick={handleCopySessionId}
-              title={`点击复制完整 Session ID: ${sessionId}`}
+              title={t('agents:terminal.copyFullSessionId', 'Click to copy full Session ID: {sessionId}', { sessionId })}
             >
               {copied ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
-              <span>{copied ? 'Copied' : shortId}</span>
+              <span>{copied ? t('common:actions.copied') : shortId}</span>
             </button>
           </footer>
         </div>

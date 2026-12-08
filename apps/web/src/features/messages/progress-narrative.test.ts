@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { getLocalePreference, setLocalePreference } from '../../shared/i18n';
 import {
   deriveVisibleNarrative,
   getActiveNarrativeText,
@@ -29,7 +30,8 @@ describe('progress-narrative', () => {
     expect(visible[1].status).toBe('running');
   });
 
-  test('coalesces consecutive read/search, edit, and shell intents into concise narrative', () => {
+  test('coalesces consecutive read/search, edit, and shell intents into concise localized narrative', async () => {
+    const prevPref = getLocalePreference();
     const snapshot: AgentProgressSnapshot = {
       toolCount: 8,
       steps: [
@@ -38,19 +40,33 @@ describe('progress-narrative', () => {
         { id: '2', kind: 'search', label: '搜索 AgentProgressCard', status: 'done' },
         { id: '3', kind: 'read', label: '读取 types.ts', status: 'done' },
         { id: '4', kind: 'edit', label: '修改 AgentProgressCard.tsx', detail: 'apps/web/src/features/messages/AgentProgressCard.tsx', status: 'done' },
-        { id: '5', kind: 'shell', label: 'pnpm --filter @buzz-botmux/web typecheck', status: 'done' },
-        { id: '6', kind: 'shell', label: 'pnpm --filter @buzz-botmux/web build', status: 'done' },
+        { id: '5', kind: 'shell', label: 'pnpm --filter @bubai/web typecheck', status: 'done' },
+        { id: '6', kind: 'shell', label: 'pnpm --filter @bubai/web build', status: 'done' },
         { id: '7', kind: 'shell', label: 'bun test apps/web/src/', status: 'running' },
       ],
     };
 
-    const visible = deriveVisibleNarrative(snapshot);
-    expect(visible.map((i) => ({ text: i.text, status: i.status }))).toEqual([
-      { text: '查阅相关代码与文件 (3)', status: 'done' },
-      { text: '修改 AgentProgressCard.tsx', status: 'done' },
-      { text: '检查类型与构建 (2)', status: 'done' },
-      { text: '运行测试验证', status: 'running' },
-    ]);
+    try {
+      await setLocalePreference('zh-CN');
+      const zhVisible = deriveVisibleNarrative(snapshot);
+      expect(zhVisible.map((i) => ({ text: i.text, status: i.status }))).toEqual([
+        { text: '查阅相关代码与文件 (3)', status: 'done' },
+        { text: '修改 AgentProgressCard.tsx', status: 'done' },
+        { text: '检查类型与构建 (2)', status: 'done' },
+        { text: '运行测试验证', status: 'running' },
+      ]);
+
+      await setLocalePreference('en');
+      const enVisible = deriveVisibleNarrative(snapshot);
+      expect(enVisible.map((i) => ({ text: i.text, status: i.status }))).toEqual([
+        { text: 'Inspecting code and files (3)', status: 'done' },
+        { text: 'Editing AgentProgressCard.tsx', status: 'done' },
+        { text: 'Checking types and build (2)', status: 'done' },
+        { text: 'Running tests', status: 'running' },
+      ]);
+    } finally {
+      await setLocalePreference(prevPref);
+    }
   });
 
   test('getSlidingNarrativeWindow keeps only the most recent N items', () => {
@@ -82,7 +98,7 @@ describe('progress-narrative', () => {
   });
 
   test('detects verbose raw shell commands and extracts active narrative text', () => {
-    expect(isVerboseRawCommand('pnpm --filter @buzz-botmux/web typecheck && pnpm build')).toBe(true);
+    expect(isVerboseRawCommand('pnpm --filter @bubai/web typecheck && pnpm build')).toBe(true);
     expect(isVerboseRawCommand('正在深入思考')).toBe(false);
     expect(
       getActiveNarrativeText({

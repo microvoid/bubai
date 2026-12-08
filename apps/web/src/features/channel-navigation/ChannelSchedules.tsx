@@ -1,5 +1,6 @@
 import * as React from 'react';
-import type { AgentSchedule } from '@buzz-botmux/chat-client';
+import { useTranslation } from 'react-i18next';
+import type { AgentSchedule } from '@bubai/chat-client';
 import { CaretDownIcon, CaretRightIcon, PlusIcon, XIcon } from '../../design-system/icons';
 import { IconButton } from '../../design-system/ui/IconButton';
 import { Panel } from '../../design-system/ui/Panel';
@@ -32,6 +33,7 @@ export function ChannelSchedulesPanel({
   onOpenMessage,
   onClose,
 }: ChannelSchedulesPanelProps) {
+  const { t } = useTranslation(['agents', 'common']);
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<AgentSchedule | null>(null);
   const [pausedExpanded, setPausedExpanded] = React.useState(false);
@@ -72,11 +74,11 @@ export function ChannelSchedulesPanel({
   return (
     <Panel style={{ width: 340, flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PanelHeader
-        title={`#${channelName} 定时任务`}
+        title={t('agents:schedule.channelPanel.title', '#{channel} Schedules', { channel: channelName })}
         actions={
           <IconButton
             type="button"
-            aria-label="关闭定时任务面板"
+            aria-label={t('agents:schedule.channelPanel.closeAria', 'Close schedules panel')}
             icon={<XIcon size={15} aria-hidden="true" />}
             onClick={onClose}
           />
@@ -94,22 +96,27 @@ export function ChannelSchedulesPanel({
           }}
         >
           <PlusIcon size={15} aria-hidden="true" />
-          <span>新建任务</span>
+          <span>{t('agents:schedule.channelPanel.newTask', 'New schedule')}</span>
         </button>
 
         {error && <div className={styles.errorText} style={{ padding: '0 10px' }}>{error}</div>}
         {loading && !schedules.length ? (
-          <div className={styles.emptyBox}>加载中…</div>
+          <div className={styles.emptyBox}>{t('common:status.loading', 'Loading...')}</div>
         ) : !schedules.length ? (
           <div className={styles.emptyBox}>
-            <div>当前频道暂无定时任务</div>
-            <div>点击上方「新建任务」，或在频道里直接 `@Bot` 设定周期任务。</div>
+            <div>{t('agents:schedule.channelPanel.emptyTitle', 'No schedules in this channel yet')}</div>
+            <div>
+              {t(
+                'agents:schedule.channelPanel.emptyHint',
+                'Click "New schedule" above, or @mention a Bot in the channel to set up a recurring task.',
+              )}
+            </div>
           </div>
         ) : (
           <div className={styles.groupsStack}>
             {activeSchedules.length > 0 && (
               <div className={styles.groupBlock}>
-                <div className={styles.groupLabel}>已开启</div>
+                <div className={styles.groupLabel}>{t('agents:schedule.status.active', 'Active')}</div>
                 <div className={styles.list}>
                   {activeSchedules.map((s) => (
                     <ScheduleRow
@@ -137,7 +144,7 @@ export function ChannelSchedulesPanel({
                   aria-expanded={showPausedList}
                   onClick={() => setPausedExpanded((prev) => !prev)}
                 >
-                  <span>已暂停</span>
+                  <span>{t('agents:schedule.status.paused', 'Paused')}</span>
                   {showPausedList ? (
                     <CaretDownIcon size={12} aria-hidden="true" />
                   ) : (

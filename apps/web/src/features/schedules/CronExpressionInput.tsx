@@ -1,19 +1,19 @@
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Input } from '../../design-system/ui/Input';
+import { useLocale } from '../../shared/i18n';
 import {
-  CRON_FIELD_DEFINITIONS,
   computeNextCronRuns,
   cronExpressionFromFields,
   cronFieldsFromExpression,
   cronFieldsFromPaste,
   formatScheduleDateTime,
+  getCronFieldDefinitions,
   normalizeCronExpression,
   validateCronFields,
   type CronFields,
 } from './schedule-expression';
 import styles from './Schedules.module.css';
-
-const LAST_FIELD = CRON_FIELD_DEFINITIONS.length - 1;
 
 export interface CronExpressionInputProps {
   value: string;
@@ -33,6 +33,10 @@ export function CronExpressionInput({
   onChange,
   disabled = false,
 }: CronExpressionInputProps) {
+  const { t } = useTranslation(['agents', 'common']);
+  const { locale } = useLocale();
+  const fieldDefs = React.useMemo(() => getCronFieldDefinitions(), [locale]);
+  const lastField = fieldDefs.length - 1;
   const id = React.useId();
   const [fields, setFields] = React.useState<CronFields>(() => cronFieldsFromExpression(value));
   const [pasteError, setPasteError] = React.useState<string | null>(null);
@@ -73,13 +77,15 @@ export function CronExpressionInput({
 
   return (
     <fieldset className={styles.cronFieldset}>
-      <legend className={styles.cronLegend}>Cron 表达式（5 段：分 时 日 月 周）</legend>
+      <legend className={styles.cronLegend}>
+        {t('agents:schedule.cron.legend', 'Cron expression (5 fields: min hr day month weekday)')}
+      </legend>
       <div className={styles.cronGrid}>
-        {CRON_FIELD_DEFINITIONS.map((def, index) => {
+        {fieldDefs.map((def, index) => {
           const fieldId = `${id}-cron-${index}`;
           const fieldError = validationErrors[index] ?? null;
           return (
-            <div key={def.label} className={styles.cronCell}>
+            <div key={index} className={styles.cronCell}>
               <label
                 htmlFor={fieldId}
                 className={fieldError ? styles.cronLabelError : styles.cronLabel}
@@ -105,7 +111,7 @@ export function CronExpressionInput({
                 }}
                 onKeyDown={(event) => {
                   const input = event.currentTarget;
-                  if (event.key === ' ' && index < LAST_FIELD) {
+                  if (event.key === ' ' && index < lastField) {
                     event.preventDefault();
                     focusField(index + 1);
                   } else if (event.key === 'Backspace' && !input.value && index > 0) {
@@ -117,7 +123,7 @@ export function CronExpressionInput({
                   } else if (
                     event.key === 'ArrowRight' &&
                     input.selectionStart === input.value.length &&
-                    index < LAST_FIELD
+                    index < lastField
                   ) {
                     event.preventDefault();
                     focusField(index + 1);
@@ -146,11 +152,18 @@ export function CronExpressionInput({
         <div role="alert" className={styles.errorText}>{firstError}</div>
       ) : (
         <div className={styles.cronHint}>
-          支持空格/方向键切换格子，直接粘贴整串 5 段表达式自动分配。
+          {t(
+            'agents:schedule.cron.hint',
+            'Use Space or Arrow keys to move between fields, or paste a full 5-field expression.',
+          )}
           {previewRuns.length > 0 && (
             <div className={styles.cronPreview}>
-              未来 3 次触发（{timezone}）：
-              {previewRuns.map((d) => formatScheduleDateTime(d.toISOString(), timezone)).join(' · ')}
+              {t('agents:schedule.fields.nextThreeRuns', 'Next 3 runs ({timezone}): {runs}', {
+                timezone,
+                runs: previewRuns
+                  .map((d) => formatScheduleDateTime(d.toISOString(), timezone, locale))
+                  .join(' · '),
+              })}
             </div>
           )}
         </div>

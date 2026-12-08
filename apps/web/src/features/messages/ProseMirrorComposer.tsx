@@ -13,7 +13,7 @@
  * - data-message-composer="" & dockRef for Buzz's inline ComposerSheet
  */
 import { bytesToHex } from '@noble/hashes/utils.js';
-import type { MessageMention } from '@buzz-botmux/chat-client';
+import type { MessageMention } from '@bubai/chat-client';
 import { resolveAttachmentSource, UploadImage } from './upload-image';
 import {
   useCallback,

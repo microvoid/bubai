@@ -66,15 +66,27 @@ function Preview({ tone }: { tone: "light" | "dark" }) {
 export function ThemePicker({
   value,
   onValueChange,
+  labels,
 }: {
   value: ThemeMode;
   onValueChange: (value: ThemeMode) => void;
+  labels?: {
+    groupLabel?: string;
+    system?: string;
+    light?: string;
+    dark?: string;
+  };
 }) {
+  const groupLabel = labels?.groupLabel ?? "Color mode";
+  const systemLabel = labels?.system ?? "System";
+  const lightLabel = labels?.light ?? "Light";
+  const darkLabel = labels?.dark ?? "Dark";
+
   return (
     <div data-buzz-ui="" className="buzz-theme-picker">
-      <Field label="Color mode" labelVisibility="hidden" nativeLabel={false}>
+      <Field label={groupLabel} labelVisibility="hidden" nativeLabel={false}>
         <RadioGroup
-          aria-label="Color mode"
+          aria-label={groupLabel}
           value={value}
           onValueChange={onValueChange}
         >
@@ -94,10 +106,10 @@ export function ThemePicker({
                   </span>
                   <span className="sr-only">
                     {mode === "system"
-                      ? "System"
+                      ? systemLabel
                       : mode === "light"
-                        ? "Light"
-                        : "Dark"}
+                        ? lightLabel
+                        : darkLabel}
                   </span>
                 </span>
               }

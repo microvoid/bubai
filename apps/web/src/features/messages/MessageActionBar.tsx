@@ -5,6 +5,7 @@
  * - Low-frequency actions tucked into a `···` More menu: Pin, Copy link, Terminal, Edit, Delete
  */
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { IconButton } from '../../design-system/ui/IconButton';
 import {
   MenuIcon,
@@ -35,7 +36,7 @@ export function MessageActionBar({
   content,
   canEdit,
   pinned = false,
-  replyLabel = 'Reply in thread',
+  replyLabel,
   onReply,
   onTogglePin,
   onOpenTerminal,
@@ -60,10 +61,12 @@ export function MessageActionBar({
   onRetryAgentTurn?: () => void;
   retryingAgentTurn?: boolean;
 }) {
+  const { t } = useTranslation(['chat', 'common']);
   const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const resolvedReplyLabel = replyLabel ?? t('chat:message.replyInThread', 'Reply in thread');
   const hasSecondaryGroup = Boolean(onTogglePin || onCopyLink || onOpenTerminal);
   const hasOwnerGroup = Boolean(canEdit && (onEdit || onDelete));
   const hasMoreMenu = hasSecondaryGroup || hasOwnerGroup;
@@ -76,15 +79,15 @@ export function MessageActionBar({
         data-open={menuOpen ? '' : undefined}
         data-pinned-actions={onRetryAgentTurn ? '' : undefined}
         role="group"
-        aria-label="Message actions"
+        aria-label={t('chat:message.actionsAria', 'Message actions')}
       >
         <BuzzEmojiPicker reaction onSelect={onReact} />
         {onReply && (
           <IconButton
             hint="familiar"
             size="xs"
-            aria-label={replyLabel}
-            title={replyLabel}
+            aria-label={resolvedReplyLabel}
+            title={resolvedReplyLabel}
             icon={<ThreadIcon size={15} />}
             onClick={onReply}
           />
@@ -92,8 +95,8 @@ export function MessageActionBar({
         <IconButton
           hint="familiar"
           size="xs"
-          aria-label="Copy message"
-          title={copied ? 'Copied' : 'Copy message'}
+          aria-label={t('chat:message.copyMessage', 'Copy message')}
+          title={copied ? t('common:actions.copied', 'Copied') : t('chat:message.copyMessage', 'Copy message')}
           icon={copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
           onClick={() => {
             void writeClipboardText(content)
@@ -111,17 +114,17 @@ export function MessageActionBar({
                 <IconButton
                   hint="familiar"
                   size="xs"
-                  aria-label="More message actions"
-                  title="更多操作"
+                  aria-label={t('chat:message.moreActions', 'More message actions')}
+                  title={t('chat:message.moreActions', 'More message actions')}
                   icon={<DotsThreeIcon size={15} />}
                 />
               }
             />
-            <MenuPopup align="end" size="compact" aria-label="More message actions">
+            <MenuPopup align="end" size="compact" aria-label={t('chat:message.moreActions', 'More message actions')}>
               {onTogglePin && (
                 <MenuItem onClick={onTogglePin}>
                   <MenuIcon>{pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />}</MenuIcon>
-                  {pinned ? '取消置顶' : '置顶消息'}
+                  {pinned ? t('chat:message.unpin', 'Unpin message') : t('chat:message.pin', 'Pin message')}
                 </MenuItem>
               )}
               {onCopyLink && (
@@ -133,26 +136,26 @@ export function MessageActionBar({
                   }}
                 >
                   <MenuIcon>{copiedLink ? <CheckIcon size={14} /> : <LinkIcon size={14} />}</MenuIcon>
-                  {copiedLink ? '已复制链接' : '复制消息链接'}
+                  {copiedLink ? t('chat:message.linkCopied', 'Link copied') : t('chat:message.copyLink', 'Copy link')}
                 </MenuItem>
               )}
               {onOpenTerminal && (
                 <MenuItem onClick={onOpenTerminal}>
                   <MenuIcon><TerminalWindowIcon size={14} /></MenuIcon>
-                  打开终端
+                  {t('chat:message.openTerminal', 'Open terminal')}
                 </MenuItem>
               )}
               {hasSecondaryGroup && hasOwnerGroup && <MenuSeparator />}
               {canEdit && onEdit && (
                 <MenuItem onClick={onEdit}>
                   <MenuIcon><PencilSimpleIcon size={14} /></MenuIcon>
-                  编辑消息
+                  {t('chat:message.editMessage', 'Edit message')}
                 </MenuItem>
               )}
               {canEdit && onDelete && (
                 <MenuItem tone="danger" onClick={onDelete}>
                   <MenuIcon><TrashIcon size={14} /></MenuIcon>
-                  删除消息
+                  {t('chat:message.deleteMessage', 'Delete message')}
                 </MenuItem>
               )}
             </MenuPopup>
@@ -164,8 +167,12 @@ export function MessageActionBar({
             size="xs"
             data-retry-agent-turn=""
             disabled={retryingAgentTurn}
-            aria-label="重试"
-            title={retryingAgentTurn ? '重试中…' : '重新生成回复'}
+            aria-label={t('common:actions.retry', 'Retry')}
+            title={
+              retryingAgentTurn
+                ? t('chat:message.retrying', 'Retrying...')
+                : t('chat:message.regenerateReply', 'Regenerate reply')
+            }
             icon={
               <ArrowsClockwiseIcon
                 size={15}

@@ -5,35 +5,75 @@
 import {
   SCHEDULE_WEEKDAYS,
   computeNextCronRuns,
-  describeSchedule,
-  formatIntervalLabel,
-  formatNextRunLabel,
+  describeSchedule as describeScheduleBase,
+  formatIntervalLabel as formatIntervalLabelBase,
+  formatNextRunLabel as formatNextRunLabelBase,
   formatRunDuration,
-  formatScheduleDateTime,
-  getScheduleStatus,
+  formatScheduleDateTime as formatScheduleDateTimeBase,
+  getScheduleStatus as getScheduleStatusBase,
+  getScheduleWeekdays as getScheduleWeekdaysBase,
   type AgentSchedule,
   type AgentScheduleKind,
-} from '@buzz-botmux/chat-client';
+  type ScheduleStatusInfo,
+  type ScheduleWeekdayItem,
+} from '@bubai/chat-client';
+import { getActiveLocale, translate } from '../../shared/i18n';
 
-export {
-  computeNextCronRuns,
-  describeSchedule,
-  formatIntervalLabel,
-  formatNextRunLabel,
-  formatRunDuration,
-  formatScheduleDateTime,
-  getScheduleStatus,
-};
+export { computeNextCronRuns, formatRunDuration };
+
+export function describeSchedule(
+  schedule: Pick<AgentSchedule, 'scheduleKind' | 'intervalSec' | 'cronExpr' | 'timezone' | 'runAt' | 'nextRunAt'>,
+  locale?: string,
+): string {
+  return describeScheduleBase(schedule, locale ?? getActiveLocale());
+}
+
+export function formatIntervalLabel(seconds: number, locale?: string): string {
+  return formatIntervalLabelBase(seconds, locale ?? getActiveLocale());
+}
+
+export function formatNextRunLabel(
+  iso: string | null,
+  timezone?: string | null,
+  locale?: string,
+): string {
+  return formatNextRunLabelBase(iso, timezone, locale ?? getActiveLocale());
+}
+
+export function formatScheduleDateTime(
+  iso: string | null | undefined,
+  timezone?: string | null,
+  locale?: string,
+): string {
+  return formatScheduleDateTimeBase(iso, timezone, locale ?? getActiveLocale());
+}
+
+export function getScheduleStatus(
+  schedule: Pick<
+    AgentSchedule,
+    'enabled' | 'consecutiveFailures' | 'maxRuns' | 'runCount' | 'expiresAt' | 'lastRunStatus' | 'scheduleKind'
+  >,
+  nowMs = Date.now(),
+  locale?: string,
+): ScheduleStatusInfo {
+  return getScheduleStatusBase(schedule, nowMs, locale ?? getActiveLocale());
+}
+
+export function getScheduleWeekdays(locale?: string): ScheduleWeekdayItem[] {
+  return getScheduleWeekdaysBase(locale ?? getActiveLocale());
+}
 
 export function formatCompactNextRun(
   iso: string | null | undefined,
   timezone?: string | null,
   now = new Date(),
+  locale?: string,
 ): string | null {
   if (!iso) return null;
   const target = new Date(iso);
   if (Number.isNaN(target.getTime())) return null;
 
+  const activeLocale = locale ?? getActiveLocale();
   const tz = timezone || undefined;
   const dayKey = (d: Date) =>
     new Intl.DateTimeFormat('en-CA', {
@@ -43,35 +83,32 @@ export function formatCompactNextRun(
       day: '2-digit',
     }).format(d);
 
-  const timeParts = new Intl.DateTimeFormat('zh-CN', {
+  const timeLabel = new Intl.DateTimeFormat(activeLocale, {
     timeZone: tz,
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
-  }).formatToParts(target);
-  const hour = timeParts.find((p) => p.type === 'hour')?.value ?? '00';
-  const minute = timeParts.find((p) => p.type === 'minute')?.value ?? '00';
-  const timeLabel = minute === '00' ? `${Number(hour)}时` : `${hour}:${minute}`;
+  }).format(target);
 
   const todayKey = dayKey(now);
   const tomorrowKey = dayKey(new Date(now.getTime() + 86_400_000));
   const targetKey = dayKey(target);
 
-  if (targetKey === todayKey) return `今天 ${timeLabel}`;
-  if (targetKey === tomorrowKey) return `明天 ${timeLabel}`;
+  if (targetKey === todayKey) {
+    return translate('agents:schedule.compactToday', 'Today {time}', { time: timeLabel });
+  }
+  if (targetKey === tomorrowKey) {
+    return translate('agents:schedule.compactTomorrow', 'Tomorrow {time}', { time: timeLabel });
+  }
 
-  const mdParts = new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(activeLocale, {
     timeZone: tz,
-    month: 'numeric',
+    month: 'short',
     day: 'numeric',
-  }).formatToParts(target);
-  const month = mdParts.find((p) => p.type === 'month')?.value ?? '';
-  const day = mdParts.find((p) => p.type === 'day')?.value ?? '';
-  return `${month}月${day}日`;
+  }).format(target);
 }
 
-export function formatCompactCadence(schedule: AgentSchedule): string {
-  const full = describeSchedule(schedule);
+export function formatCompactCadence(schedule: AgentSchedule, locale?: string): string {
+  const full = describeSchedule(schedule, locale);
   return full.replace(/\s*\([^)]+\)\s*$/, '').trim();
 }
 
@@ -89,34 +126,99 @@ export const SCHEDULE_FREQUENCIES = [
 
 export type ScheduleFrequency = (typeof SCHEDULE_FREQUENCIES)[number];
 
+export function getScheduleFrequencyLabel(freq: ScheduleFrequency): string {
+  switch (freq) {
+    case 'every_15_minutes':
+      return translate('agents:schedule.frequency.every15Minutes', 'Every 15 minutes');
+    case 'every_30_minutes':
+      return translate('agents:schedule.frequency.every30Minutes', 'Every 30 minutes');
+    case 'hourly':
+      return translate('agents:schedule.frequency.hourly', 'Hourly');
+    case 'daily':
+      return translate('agents:schedule.frequency.daily', 'Daily');
+    case 'weekly':
+      return translate('agents:schedule.frequency.weekly', 'Weekly');
+    case 'monthly':
+      return translate('agents:schedule.frequency.monthly', 'Monthly');
+    case 'once':
+      return translate('agents:schedule.frequency.once', 'One-time reminder');
+    case 'custom_interval':
+      return translate('agents:schedule.frequency.customInterval', 'Custom interval');
+    case 'custom_cron':
+      return translate('agents:schedule.frequency.customCron', 'Custom Cron');
+  }
+}
+
 export const SCHEDULE_FREQUENCY_LABELS: Record<ScheduleFrequency, string> = {
-  every_15_minutes: '每 15 分钟',
-  every_30_minutes: '每 30 分钟',
-  hourly: '每小时',
-  daily: '每天',
-  weekly: '每周',
-  monthly: '每月',
-  once: '一次性提醒',
-  custom_interval: '自定义间隔',
-  custom_cron: '自定义 Cron',
+  every_15_minutes: 'Every 15 minutes',
+  every_30_minutes: 'Every 30 minutes',
+  hourly: 'Hourly',
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  once: 'One-time reminder',
+  custom_interval: 'Custom interval',
+  custom_cron: 'Custom Cron',
 };
 
 export const WEEKDAYS = SCHEDULE_WEEKDAYS;
 
 export type CronFields = [string, string, string, string, string];
 
-export const CRON_FIELD_DEFINITIONS: ReadonlyArray<{
+export interface CronFieldDefinition {
   label: string;
   short: string;
   min: number;
   max: number;
   placeholder: string;
-}> = [
-  { label: '分钟', short: '分', min: 0, max: 59, placeholder: '0' },
-  { label: '小时', short: '时', min: 0, max: 23, placeholder: '9' },
-  { label: '日期', short: '日', min: 1, max: 31, placeholder: '*' },
-  { label: '月份', short: '月', min: 1, max: 12, placeholder: '*' },
-  { label: '星期', short: '周', min: 0, max: 7, placeholder: '*' },
+}
+
+export function getCronFieldDefinitions(): ReadonlyArray<CronFieldDefinition> {
+  return [
+    {
+      label: translate('agents:schedule.cron.minute', 'Minute'),
+      short: translate('agents:schedule.cron.minuteShort', 'Min'),
+      min: 0,
+      max: 59,
+      placeholder: '0',
+    },
+    {
+      label: translate('agents:schedule.cron.hour', 'Hour'),
+      short: translate('agents:schedule.cron.hourShort', 'Hr'),
+      min: 0,
+      max: 23,
+      placeholder: '9',
+    },
+    {
+      label: translate('agents:schedule.cron.dayOfMonth', 'Day of month'),
+      short: translate('agents:schedule.cron.dayOfMonthShort', 'Day'),
+      min: 1,
+      max: 31,
+      placeholder: '*',
+    },
+    {
+      label: translate('agents:schedule.cron.month', 'Month'),
+      short: translate('agents:schedule.cron.monthShort', 'Mon'),
+      min: 1,
+      max: 12,
+      placeholder: '*',
+    },
+    {
+      label: translate('agents:schedule.cron.dayOfWeek', 'Day of week'),
+      short: translate('agents:schedule.cron.dayOfWeekShort', 'Wk'),
+      min: 0,
+      max: 7,
+      placeholder: '*',
+    },
+  ];
+}
+
+export const CRON_FIELD_DEFINITIONS: ReadonlyArray<CronFieldDefinition> = [
+  { label: 'Minute', short: 'Min', min: 0, max: 59, placeholder: '0' },
+  { label: 'Hour', short: 'Hr', min: 0, max: 23, placeholder: '9' },
+  { label: 'Day of month', short: 'Day', min: 1, max: 31, placeholder: '*' },
+  { label: 'Month', short: 'Mon', min: 1, max: 12, placeholder: '*' },
+  { label: 'Day of week', short: 'Wk', min: 0, max: 7, placeholder: '*' },
 ];
 
 export interface ScheduleFormState {
@@ -191,33 +293,78 @@ export function cronFieldsFromPaste(
 ): { ok: true; fields: CronFields } | { ok: false; error: string } {
   const parts = raw.trim().split(/\s+/).filter(Boolean);
   if (parts.length !== 5) {
-    return { ok: false, error: `粘贴的 Cron 需要 5 段（当前 ${parts.length} 段），例如 0 9 * * 1-5` };
+    return {
+      ok: false,
+      error: translate(
+        'agents:schedule.validation.cronPasteLength',
+        'Pasted Cron must have 5 fields (got {count}), e.g. 0 9 * * 1-5',
+        { count: parts.length },
+      ),
+    };
   }
   return { ok: true, fields: parts as CronFields };
 }
 
 export function validateCronSingleField(raw: string, index: number): string | null {
-  const def = CRON_FIELD_DEFINITIONS[index];
-  if (!def) return '未知字段';
+  const def = getCronFieldDefinitions()[index];
+  if (!def) {
+    return translate('agents:schedule.validation.unknownField', 'Unknown field');
+  }
   const trimmed = raw.trim();
-  if (!trimmed) return `${def.label}不能为空`;
+  if (!trimmed) {
+    return translate('agents:schedule.validation.fieldRequired', '{label} is required', {
+      label: def.label,
+    });
+  }
   for (const part of trimmed.split(',')) {
-    if (!part) return `${def.label}字段格式无效`;
+    if (!part) {
+      return translate('agents:schedule.validation.fieldInvalid', '{label} format is invalid', {
+        label: def.label,
+      });
+    }
     const [rangePart, stepPart, extra] = part.split('/');
-    if (extra !== undefined) return `${def.label}字段步长无效`;
+    if (extra !== undefined) {
+      return translate('agents:schedule.validation.stepInvalid', '{label} step is invalid', {
+        label: def.label,
+      });
+    }
     if (stepPart !== undefined && (!/^\d+$/.test(stepPart) || Number(stepPart) < 1)) {
-      return `${def.label}字段步长必须为正整数`;
+      return translate(
+        'agents:schedule.validation.stepPositive',
+        '{label} step must be a positive integer',
+        { label: def.label },
+      );
     }
     if (rangePart === '*') continue;
     const bounds = rangePart!.split('-');
-    if (bounds.length > 2) return `${def.label}字段范围无效`;
+    if (bounds.length > 2) {
+      return translate('agents:schedule.validation.rangeInvalid', '{label} range is invalid', {
+        label: def.label,
+      });
+    }
     for (const b of bounds) {
-      if (!/^\d+$/.test(b)) return `${def.label}字段值 "${b}" 无效`;
+      if (!/^\d+$/.test(b)) {
+        return translate(
+          'agents:schedule.validation.valueInvalid',
+          '{label} value "{value}" is invalid',
+          { label: def.label, value: b },
+        );
+      }
       const n = Number(b);
-      if (n < def.min || n > def.max) return `${def.label}字段 ${n} 超出 [${def.min}-${def.max}]`;
+      if (n < def.min || n > def.max) {
+        return translate(
+          'agents:schedule.validation.valueOutOfRange',
+          '{label} value {value} is outside [{min}-{max}]',
+          { label: def.label, value: n, min: def.min, max: def.max },
+        );
+      }
     }
     if (bounds.length === 2 && Number(bounds[0]) > Number(bounds[1])) {
-      return `${def.label}字段起始值不能大于结束值`;
+      return translate(
+        'agents:schedule.validation.rangeOrder',
+        '{label} start value cannot exceed end value',
+        { label: def.label },
+      );
     }
   }
   return null;
@@ -229,7 +376,12 @@ export function validateCronFields(fields: CronFields): Array<string | null> {
 
 export function validateCronFiveField(expr: string): string | null {
   const fields = expr.trim().split(/\s+/);
-  if (fields.length !== 5) return 'Cron 必须是 5 段（分 时 日 月 周），例如 0 9 * * 1-5';
+  if (fields.length !== 5) {
+    return translate(
+      'agents:schedule.validation.cronFiveFields',
+      'Cron must have 5 fields (min hr day month weekday), e.g. 0 9 * * 1-5',
+    );
+  }
   const errors = validateCronFields(fields as CronFields);
   return errors.find(Boolean) ?? null;
 }
@@ -324,13 +476,23 @@ export function schedulePayloadFromForm(
   let expiresAt: string | null = null;
   if (form.expiresAt.trim()) {
     const parsedExp = fromDateTimeLocalValue(form.expiresAt);
-    if (!parsedExp) return { ok: false, error: '到期时间格式无效' };
+    if (!parsedExp) {
+      return {
+        ok: false,
+        error: translate('agents:schedule.validation.invalidExpiry', 'Invalid expiration time format'),
+      };
+    }
     expiresAt = parsedExp;
   }
 
   if (form.frequency === 'once') {
     const runAtIso = fromDateTimeLocalValue(form.runAt);
-    if (!runAtIso) return { ok: false, error: '请选择有效的一次性执行时间' };
+    if (!runAtIso) {
+      return {
+        ok: false,
+        error: translate('agents:schedule.validation.invalidOnceTime', 'Please choose a valid one-time run date and time'),
+      };
+    }
     return {
       ok: true,
       scheduleKind: 'once',
@@ -354,7 +516,14 @@ export function schedulePayloadFromForm(
   if (form.frequency === 'custom_interval') {
     const sec = parseDurationSeconds(form.customInterval);
     if (!sec || sec < MINIMUM_INTERVAL_SECONDS) {
-      return { ok: false, error: `间隔至少为 ${MINIMUM_INTERVAL_SECONDS} 秒（例如 1m、10m、2h）` };
+      return {
+        ok: false,
+        error: translate(
+          'agents:schedule.validation.minInterval',
+          'Interval must be at least {seconds} seconds (e.g. 1m, 10m, 2h)',
+          { seconds: MINIMUM_INTERVAL_SECONDS },
+        ),
+      };
     }
     return { ok: true, scheduleKind: 'interval', intervalSec: sec, cronExpr: null, runAt: null, expiresAt, threadId, timezone: tz };
   }
@@ -365,23 +534,39 @@ export function schedulePayloadFromForm(
   }
 
   const timeMatch = form.time.trim().match(/^(\d{1,2}):(\d{2})$/);
-  if (!timeMatch) return { ok: false, error: '请输入有效时间（HH:MM）' };
+  if (!timeMatch) {
+    return {
+      ok: false,
+      error: translate('agents:schedule.validation.invalidTime', 'Please enter a valid time (HH:MM)'),
+    };
+  }
   const hour = Number(timeMatch[1]);
   const minute = Number(timeMatch[2]);
   if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
-    return { ok: false, error: '时间超出 00:00 - 23:59 范围' };
+    return {
+      ok: false,
+      error: translate('agents:schedule.validation.timeRange', 'Time must be between 00:00 and 23:59'),
+    };
   }
 
   if (form.frequency === 'daily') {
     return { ok: true, scheduleKind: 'cron', cronExpr: `${minute} ${hour} * * *`, runAt: null, expiresAt, threadId, timezone: tz };
   }
   if (form.frequency === 'weekly') {
-    if (!form.weekdays.length) return { ok: false, error: '请至少选择一个星期' };
+    if (!form.weekdays.length) {
+      return {
+        ok: false,
+        error: translate('agents:schedule.validation.selectWeekday', 'Please select at least one day of the week'),
+      };
+    }
     return { ok: true, scheduleKind: 'cron', cronExpr: `${minute} ${hour} * * ${form.weekdays.join(',')}`, runAt: null, expiresAt, threadId, timezone: tz };
   }
   const day = Number(form.monthDay);
   if (!Number.isInteger(day) || day < 1 || day > 31) {
-    return { ok: false, error: '请选择 1-31 日' };
+    return {
+      ok: false,
+      error: translate('agents:schedule.validation.selectMonthDay', 'Please select a day between 1 and 31'),
+    };
   }
   return { ok: true, scheduleKind: 'cron', cronExpr: `${minute} ${hour} ${day} * *`, runAt: null, expiresAt, threadId, timezone: tz };
 }

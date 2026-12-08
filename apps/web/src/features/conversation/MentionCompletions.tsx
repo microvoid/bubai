@@ -3,13 +3,14 @@
  * and Completions.module.css (.popup, .list, .option, .preview, .label, .nameRow, .name, .agentMark).
  */
 import { Fragment, useEffect, useId, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { RobotIcon } from '../../design-system/icons/index';
 import styles from './Completions.module.css';
 import {
   filterMentionCandidates,
   type MentionCandidate,
-} from '@buzz-botmux/chat-client';
+} from '@bubai/chat-client';
 
 export {
   buildMentionCandidates,
@@ -20,7 +21,7 @@ export {
   type MentionActivityMessage,
   type MentionCandidate,
   type MentionSourceParticipant,
-} from '@buzz-botmux/chat-client';
+} from '@bubai/chat-client';
 
 export function extractMentionQuery(draft: string): { query: string; startIndex: number } | null {
   const match = draft.match(/(?:^|\s)@([^\s@]*)$/);
@@ -43,6 +44,7 @@ export function MentionCompletions({
   onActiveIndexChange?: (index: number) => void;
   onSelect: (candidate: MentionCandidate) => void;
 }) {
+  const { t } = useTranslation(['chat']);
   const listId = useId();
   const listRef = useRef<HTMLDivElement | null>(null);
   const filtered = filterMentionCandidates(candidates, query);
@@ -62,7 +64,7 @@ export function MentionCompletions({
     <section
       className={styles.popup}
       data-mention=""
-      aria-label="Mention suggestions"
+      aria-label={t('chat:mentions.suggestionsAria', 'Mention suggestions')}
       style={{
         position: 'absolute',
         left: 0,
@@ -75,7 +77,7 @@ export function MentionCompletions({
         id={listId}
         ref={listRef}
         role="listbox"
-        aria-label="Mention suggestions"
+        aria-label={t('chat:mentions.suggestionsAria', 'Mention suggestions')}
         className={styles.list}
       >
         {filtered.map((item, idx) => {
@@ -91,7 +93,9 @@ export function MentionCompletions({
                   role="presentation"
                   data-mention-group={isOutside ? 'outside' : 'in-channel'}
                 >
-                  {isOutside ? '不在本频道' : '本频道'}
+                  {isOutside
+                    ? t('chat:mentions.outsideChannel', 'Not in this channel')
+                    : t('chat:mentions.inChannel', 'In this channel')}
                 </div>
               )}
               <div

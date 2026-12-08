@@ -1,4 +1,4 @@
-import type { MessageMention } from '@buzz-botmux/chat-client';
+import type { MessageMention } from '@bubai/chat-client';
 import type { UploadedAttachment } from './ProseMirrorComposer';
 
 export type OutboxStatus = 'queued' | 'sending' | 'unconfirmed' | 'failed';

@@ -1,3 +1,5 @@
+import { translate } from '../../shared/i18n';
+
 export interface CliRuntimeCapabilities {
   supportsModel: boolean;
   efforts: readonly string[];
@@ -95,13 +97,29 @@ export function defaultRuntimeDraft(): CliRuntimeDraft {
 export function summarizeRuntimeDraft(cliId: string, draft: CliRuntimeDraft): string {
   const caps = getCliRuntimeCapabilities(cliId);
   if (!caps.supportsModel && !caps.efforts.length && !caps.serviceTiers.length) {
-    return `使用 ${cliId.toUpperCase()} 默认模型 · ${draft.permission}`;
+    return translate(
+      'desktop:runtime.summaryDefaultModel',
+      'Use {cli} default model · {permission}',
+      { cli: cliId.toUpperCase(), permission: draft.permission },
+    );
   }
   const parts: string[] = [];
   if (draft.model.trim()) parts.push(draft.model.trim());
-  else parts.push('跟随 CLI 默认');
-  if (draft.reasoningEffort) parts.push(`推理: ${draft.reasoningEffort}`);
-  if (draft.serviceTier) parts.push(`档位: ${draft.serviceTier}`);
+  else parts.push(translate('desktop:runtime.followCliDefault', 'Follow CLI default'));
+  if (draft.reasoningEffort) {
+    parts.push(
+      translate('desktop:runtime.summaryEffort', 'Effort: {effort}', {
+        effort: draft.reasoningEffort,
+      }),
+    );
+  }
+  if (draft.serviceTier) {
+    parts.push(
+      translate('desktop:runtime.summaryTier', 'Tier: {tier}', {
+        tier: draft.serviceTier,
+      }),
+    );
+  }
   parts.push(draft.permission);
   return parts.join(' · ');
 }

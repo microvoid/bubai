@@ -1403,6 +1403,14 @@
     border-radius: var(--radius-pill);
     color: var(--text-subtle);
   }
+  .buzz-tabs:is([data-variant="segmented"], [data-variant="segmented-icons"])
+    .buzz-tabs-tab
+    > span:not(.sr-only) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .buzz-tabs:is(
       [data-variant="segmented"],
       [data-variant="segmented-icons"]

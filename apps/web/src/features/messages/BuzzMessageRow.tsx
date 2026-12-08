@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
 import { IconButton } from '../../design-system/ui/IconButton';
@@ -15,6 +16,7 @@ import {
 import { BuzzMessageMarkdown } from './BuzzMessageMarkdown';
 import { isMarkdownAttachment, MarkdownAttachmentDialog } from './MarkdownAttachmentDialog';
 import { AgentProgressCard } from './AgentProgressCard';
+import { hasStructuredProgress } from './progress-narrative';
 import {
   handleAttachmentDownloadClick,
   resolveAttachmentSource,
@@ -47,11 +49,6 @@ const MAX_IMAGE_WIDTH = 360;
 const MAX_IMAGE_HEIGHT = 320;
 const MAX_DIMENSION_CACHE_SIZE = 500;
 const imageDimensionCache = new Map<string, { width: number; height: number }>();
-const deliveryLabels = {
-  queued: 'Waiting to send…',
-  unconfirmed: 'Delivery not yet confirmed.',
-  failed: 'Could not send this message.',
-};
 
 function rememberImageDimensions(src: string, width: number, height: number): void {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
@@ -79,6 +76,7 @@ function BuzzAttachmentImage({
   intrinsicHeight?: number;
   onClick: () => void;
 }) {
+  const { t } = useTranslation(['chat']);
   const imgRef = useRef<HTMLImageElement>(null);
   const image = useUploadImage(src, imgRef);
   const intrinsic =
@@ -144,12 +142,14 @@ function BuzzAttachmentImage({
       style={style}
       data-media-preview=""
       data-image-ready={ready || undefined}
-      aria-label={`View image ${alt}`}
+      aria-label={t('chat:attachment.viewImage', 'View image {name}', { name: alt })}
       onClick={onClick}
     >
       <span className={styles.attachmentImagePixels}>
         {image.failed ? (
-          <span className={styles.attachmentImageUnavailable}>Image unavailable</span>
+          <span className={styles.attachmentImageUnavailable}>
+            {t('chat:attachment.imageUnavailable', 'Image unavailable')}
+          </span>
         ) : (
           <img
             ref={imgRef}
@@ -264,6 +264,12 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   onOpenAgentProfile,
   onMentionParticipant,
 }: BuzzMessageRowProps) {
+  const { t } = useTranslation(['chat', 'common', 'agents']);
+  const deliveryLabels = {
+    queued: t('chat:delivery.queued', 'Waiting to send…'),
+    unconfirmed: t('chat:delivery.unconfirmed', 'Delivery not yet confirmed.'),
+    failed: t('chat:delivery.failed', 'Could not send this message.'),
+  };
   const [previewMarkdown, setPreviewMarkdown] = useState<{
     attachment: UploadedAttachment;
     url: string;
@@ -298,12 +304,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   );
 
   const cardStatus = msg.card?.status;
-  const hasTools = Boolean(
-    msg.card?.progress &&
-      (msg.card.progress.toolCount > 0 ||
-        msg.card.progress.steps.length > 0 ||
-        (msg.card.progress.narrative?.length ?? 0) > 0),
-  );
+  const hasTools = hasStructuredProgress(msg.card?.progress);
   const hasProgressCard = Boolean(
     isAgent &&
       msg.card &&
@@ -323,7 +324,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
   const avatar = (
     <Avatar
       src={sender?.avatarUrl}
-      alt={isAgent ? senderName : `${senderName} avatar`}
+      alt={isAgent ? senderName : t('chat:message.avatarAlt', '{name} avatar', { name: senderName })}
       fallback={senderName}
       size="small"
       shape={isAgent ? 'squircle' : 'circle'}
@@ -334,7 +335,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
       type="button"
       className={styles.bylineAvatar}
       onClick={() => onOpenAgentProfile(msg.senderId)}
-      title={`查看 ${senderName} 详情`}
+      title={t('agents:profile.viewDetails', 'View {name} details', { name: senderName })}
     >
       {avatar}
     </button>
@@ -385,7 +386,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                           role: 'agent',
                         })
                       }
-                      title={`点击 @${senderName}`}
+                      title={t('chat:message.clickToMention', 'Click to @{name}', { name: senderName })}
                     >
                       <span className={styles.authorPrefixSlot} aria-hidden="true">
                         <span className={styles.authorPrefixDefault}>
@@ -400,7 +401,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                       type="button"
                       className={`${styles.author} ${styles.authorMentionBtn}`}
                       onClick={() => onOpenAgentProfile(msg.senderId)}
-                      title={`查看 ${senderName} 详情`}
+                      title={t('agents:profile.viewDetails', 'View {name} details', { name: senderName })}
                     >
                       <span className={styles.authorPrefixSlot} aria-hidden="true">
                         <RobotIcon size={14} />
@@ -422,7 +423,10 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                   const engineLabel = formatCliBadgeLabel(sender?.cliId);
                   if (!engineLabel) return null;
                   const dirShort = formatWorkingDirShort(sender?.workingDir);
-                  const statusLabel = sender?.status === 'online' ? '在线' : '离线';
+                  const statusLabel =
+                    sender?.status === 'online'
+                      ? t('common:status.online', 'Online')
+                      : t('common:status.offline', 'Offline');
                   const tooltip = [engineLabel, statusLabel, dirShort]
                     .filter(Boolean)
                     .join(' · ');
@@ -439,7 +443,11 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                   content={msg.content}
                   canEdit={isViewer}
                   pinned={Boolean(msg.pinned)}
-                  replyLabel={inThread ? 'Reply to message' : 'Reply in thread'}
+                  replyLabel={
+                    inThread
+                      ? t('chat:message.replyToMessage', 'Reply to message')
+                      : t('chat:message.replyInThread', 'Reply in thread')
+                  }
                   onReply={replyHandler}
                   onTogglePin={onTogglePin ? () => onTogglePin(msg) : undefined}
                   onOpenTerminal={
@@ -474,7 +482,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
               <div className={styles.pinnedMarker}>
                 <span>
                   <PinIcon size={12} aria-hidden="true" />
-                  Pinned
+                  {t('chat:message.pinned', 'Pinned')}
                 </span>
               </div>
             )}
@@ -504,7 +512,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                         autoFocus
                       />
                       <Button type="submit" variant="primary" size="xs">
-                        保存
+                        {t('common:actions.save', 'Save')}
                       </Button>
                       <Button
                         type="button"
@@ -512,7 +520,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                         size="xs"
                         onClick={() => onCancelEdit?.()}
                       >
-                        取消
+                        {t('common:actions.cancel', 'Cancel')}
                       </Button>
                     </form>
                   ) : (
@@ -560,7 +568,11 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                         data-image-grid={imageAttachments.length >= 2 || undefined}
                         data-image-count={imageAttachments.length >= 3 ? (imageAttachments.length === 3 ? '3' : '4+') : imageAttachments.length === 2 ? '2' : undefined}
                         role="group"
-                        aria-label={`${imageAttachments.length} ${imageAttachments.length === 1 ? 'image' : 'images'}`}
+                        aria-label={t(
+                          'chat:attachment.imageCount',
+                          '{count, plural, one {# image} other {# images}}',
+                          { count: imageAttachments.length },
+                        )}
                       >
                         {imageAttachments.map((att) => {
                           const fullUrl = resolveAttachmentSource(att.url, serverHttp);
@@ -610,7 +622,11 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                               variant="glass"
                               shape="round"
                               type="button"
-                              aria-label={`Open ${att.name} in fullscreen viewer`}
+                              aria-label={t(
+                                'chat:attachment.openFullscreen',
+                                'Open {name} in fullscreen viewer',
+                                { name: att.name },
+                              )}
                               onClick={() => onOpenMedia(attachments, att.id)}
                               icon={<ArrowsOutIcon size={16} aria-hidden="true" />}
                             />
@@ -636,8 +652,8 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                             />
                           }
                           size="xs"
-                          aria-label={`Download ${att.name}`}
-                          title={`Download ${att.name}`}
+                          aria-label={t('chat:attachment.download', 'Download {name}', { name: att.name })}
+                          title={t('chat:attachment.download', 'Download {name}', { name: att.name })}
                           icon={<DownloadIcon size={14} aria-hidden="true" />}
                         />
                       </div>
@@ -658,14 +674,14 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                               <button
                                 type="button"
                                 className={styles.filePreviewButton}
-                                aria-label={`Preview ${att.name}`}
+                                aria-label={t('chat:attachment.preview', 'Preview {name}', { name: att.name })}
                                 onClick={() => setPreviewMarkdown({ attachment: att, url: fullUrl })}
                               >
                                 <FileTypeIcon name={att.name} mime={att.mimeType} />
                                 <span className={styles.fileAttachmentBody}>
                                   <span className={styles.fileAttachmentName}>{att.name}</span>
                                   <span className={styles.fileAttachmentMeta}>
-                                    {formatBytes(att.size)} · 点击预览
+                                    {formatBytes(att.size)} · {t('chat:attachment.clickToPreview', 'Click to preview')}
                                   </span>
                                 </span>
                               </button>
@@ -674,8 +690,8 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                                 download={att.name}
                                 onClick={(e) => handleAttachmentDownloadClick(e, fullUrl, att.name)}
                                 className={styles.filePreviewDownload}
-                                aria-label={`Download ${att.name}`}
-                                title={`下载 ${att.name}`}
+                                aria-label={t('chat:attachment.download', 'Download {name}', { name: att.name })}
+                                title={t('chat:attachment.download', 'Download {name}', { name: att.name })}
                               >
                                 <DownloadIcon size={14} aria-hidden="true" />
                               </a>
@@ -709,7 +725,9 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
           </div>
 
           {delivery === 'sending' && (
-            <span className="sr-only" role="status">Sending message…</span>
+            <span className="sr-only" role="status">
+              {t('chat:delivery.sending', 'Sending message…')}
+            </span>
           )}
           {delivery && delivery !== 'sending' && (
             <div className={styles.delivery} data-message-delivery-notice={delivery}>
@@ -718,10 +736,10 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                 <Button
                   size="inline"
                   variant="ghost"
-                  aria-label="Retry message"
+                  aria-label={t('chat:delivery.retryAria', 'Retry message')}
                   onClick={() => onRetryDelivery(msg.id)}
                 >
-                  <ArrowsClockwiseIcon size={12} aria-hidden="true" /> Retry
+                  <ArrowsClockwiseIcon size={12} aria-hidden="true" /> {t('common:actions.retry', 'Retry')}
                 </Button>
               )}
             </div>
@@ -765,17 +783,21 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
               )}
               <ThreadIcon size={13} className={styles.threadSummaryIcon} aria-hidden="true" />
               <span className={styles.threadSummaryCount}>
-                {msg.replyCount} {msg.replyCount === 1 ? 'reply' : 'replies'}
+                {t(
+                  'chat:message.threadReplies',
+                  '{count, plural, =0 {No replies} one {# reply} other {# replies}}',
+                  { count: msg.replyCount },
+                )}
               </span>
               {hasRunningReply && (
                 <span className={styles.threadSummaryRunning} data-thread-running-badge="true">
                   <span className={styles.threadSummaryDot} aria-hidden="true" />
-                  运行中
+                  {t('chat:thread.running', 'Running')}
                 </span>
               )}
               {(msg.unreadReplyCount ?? 0) > 0 && (
                 <span className={styles.threadSummaryUnread}>
-                  · {msg.unreadReplyCount} new
+                  · {t('chat:thread.unreadNew', '{count} new', { count: msg.unreadReplyCount })}
                 </span>
               )}
               <CaretRightIcon size={12} className={styles.threadSummaryChevron} aria-hidden="true" />

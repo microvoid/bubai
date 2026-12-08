@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Dialog } from '../../design-system/ui/Dialog';
 import { Button } from '../../design-system/ui/Button';
 import { IconButton } from '../../design-system/ui/IconButton';
@@ -33,6 +34,7 @@ export function MarkdownAttachmentDialog({
   url: string | null;
   onClose: () => void;
 }) {
+  const { t } = useTranslation(['chat', 'common']);
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +55,13 @@ export function MarkdownAttachmentDialog({
     if (attachment.size > MAX_PREVIEW_BYTES) {
       setContent(null);
       setLoading(false);
-      setError(`文件较大（${formatBytes(attachment.size)}），超过 2 MB 预览上限，请下载后查看。`);
+      setError(
+        t(
+          'chat:markdownPreview.fileTooLarge',
+          'File is too large ({size}), exceeding the 2 MB preview limit. Please download to view.',
+          { size: formatBytes(attachment.size) },
+        ),
+      );
       return;
     }
 
@@ -65,7 +73,11 @@ export function MarkdownAttachmentDialog({
     void apiFetch(url, { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) {
-          throw new Error(`加载失败 (HTTP ${res.status})`);
+          throw new Error(
+            t('chat:markdownPreview.loadFailedHttp', 'Failed to load (HTTP {status})', {
+              status: res.status,
+            }),
+          );
         }
         return res.text();
       })
@@ -76,12 +88,16 @@ export function MarkdownAttachmentDialog({
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : '加载 Markdown 文件失败');
+        setError(
+          err instanceof Error
+            ? err.message
+            : t('chat:markdownPreview.loadFailed', 'Failed to load Markdown file'),
+        );
         setLoading(false);
       });
 
     return () => controller.abort();
-  }, [attachment, url, retryNonce]);
+  }, [attachment, url, retryNonce, t]);
 
   const headerActions = attachment && url ? (
     <div className={styles.headerActions}>
@@ -91,14 +107,24 @@ export function MarkdownAttachmentDialog({
           size="xs"
           onClick={() => setViewMode((m) => (m === 'rendered' ? 'raw' : 'rendered'))}
         >
-          {viewMode === 'rendered' ? '原文' : '渲染'}
+          {viewMode === 'rendered'
+            ? t('chat:markdownPreview.raw', 'Raw')
+            : t('chat:markdownPreview.rendered', 'Rendered')}
         </Button>
       )}
       {content !== null && (
         <IconButton
           size="xs"
-          aria-label={copied ? 'Copied markdown' : 'Copy markdown'}
-          title={copied ? '已复制' : '复制全文'}
+          aria-label={
+            copied
+              ? t('chat:markdownPreview.copiedMarkdown', 'Copied markdown')
+              : t('chat:markdownPreview.copyMarkdown', 'Copy markdown')
+          }
+          title={
+            copied
+              ? t('common:actions.copied', 'Copied')
+              : t('chat:markdownPreview.copyAll', 'Copy all')
+          }
           icon={copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
           onClick={() => {
             void writeClipboardText(content)
@@ -121,8 +147,8 @@ export function MarkdownAttachmentDialog({
           />
         }
         size="xs"
-        aria-label={`Download ${attachment.name}`}
-        title={`下载 ${attachment.name}`}
+        aria-label={t('chat:markdownPreview.download', 'Download {name}', { name: attachment.name })}
+        title={t('chat:markdownPreview.download', 'Download {name}', { name: attachment.name })}
         icon={<DownloadIcon size={15} />}
       />
     </div>
@@ -134,7 +160,7 @@ export function MarkdownAttachmentDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={attachment?.name || 'Markdown 预览'}
+      title={attachment?.name || t('chat:markdownPreview.title', 'Markdown preview')}
       description={attachment ? formatBytes(attachment.size) : undefined}
       headerActions={headerActions}
       size="wide"
@@ -145,7 +171,7 @@ export function MarkdownAttachmentDialog({
       <div className={styles.body} data-markdown-preview-body="">
         {loading && (
           <div className={styles.status} role="status">
-            加载 Markdown 内容中…
+            {t('chat:markdownPreview.loading', 'Loading Markdown content...')}
           </div>
         )}
         {!loading && error && (
@@ -153,7 +179,7 @@ export function MarkdownAttachmentDialog({
             <span>{error}</span>
             {attachment && attachment.size <= MAX_PREVIEW_BYTES && (
               <Button size="xs" variant="outline" onClick={() => setRetryNonce((n) => n + 1)}>
-                重试
+                {t('common:actions.retry', 'Retry')}
               </Button>
             )}
           </div>

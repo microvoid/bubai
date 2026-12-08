@@ -1,4 +1,5 @@
 import type { RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   CheckIcon,
   FolderSimpleIcon,
@@ -30,10 +31,10 @@ import type { AuthOrgSummary, AuthUserSummary } from './AuthContext';
 import { resolveDisplayName } from './auth-client';
 import styles from './ProfileButton.module.css';
 
-const COLOR_MODES: Array<{ value: ColorModePreference; label: string; Icon: typeof SunIcon }> = [
-  { value: 'light', label: 'Light', Icon: SunIcon },
-  { value: 'dark', label: 'Dark', Icon: MoonIcon },
-  { value: 'system', label: 'System', Icon: MonitorIcon },
+const COLOR_MODES: Array<{ value: ColorModePreference; labelKey: string; Icon: typeof SunIcon }> = [
+  { value: 'light', labelKey: 'settings:appearance.light', Icon: SunIcon },
+  { value: 'dark', labelKey: 'settings:appearance.dark', Icon: MoonIcon },
+  { value: 'system', labelKey: 'settings:appearance.system', Icon: MonitorIcon },
 ];
 
 export interface ProfileButtonProps {
@@ -73,12 +74,13 @@ export function ProfileButton({
   settingsTrigger,
   onSignOut,
 }: ProfileButtonProps) {
+  const { t } = useTranslation(['auth', 'common', 'settings']);
   const displayName = user
     ? resolveDisplayName(user.name, user.email, fallbackName)
     : fallbackName;
   const displayEmail = user?.email || '';
   const avatarUrl = user?.image || fallbackAvatarUrl;
-  const workspaceName = activeOrg?.name || 'Workspace';
+  const workspaceName = activeOrg?.name || t('common:nav.workspace');
   const activeMode = COLOR_MODES.find((m) => m.value === colorMode) || COLOR_MODES[2]!;
   const ActiveModeIcon = activeMode.Icon;
 
@@ -86,7 +88,7 @@ export function ProfileButton({
     <MenuRoot>
       <MenuTrigger render={
         <button ref={settingsTrigger} type="button" className={styles.dockButton} data-profile-trigger=""
-          aria-label="Your profile" title={displayName}>
+          aria-label={t('auth:profile.menuAria', 'Your profile')} title={displayName}>
           <Avatar src={avatarUrl} alt="" fallback={displayName} size="compact" statusBadge="online" />
         </button>
       } />
@@ -114,21 +116,22 @@ export function ProfileButton({
             <MenuIcon>
               <FolderSimpleIcon size={16} />
             </MenuIcon>
-            工作区：{workspaceName}
+            {t('auth:profile.workspaceMenu', 'Workspace: {name}', { name: workspaceName })}
           </MenuSubmenuTrigger>
-          <MenuSubmenuPopup aria-label="Workspaces">
+          <MenuSubmenuPopup aria-label={t('auth:profile.workspacesAria', 'Workspaces')}>
             {organizations.map(org => (
               <MenuItem key={org.id} data-profile-org-id={org.id} onClick={() => onSwitchOrg(org.id)}>
                 <MenuIcon>{activeOrg?.id === org.id ? <CheckIcon size={16} /> : null}</MenuIcon>
                 {org.name}
               </MenuItem>
             ))}
-            {!user && <MenuItem disabled>Local workspace</MenuItem>}
+            {!user && <MenuItem disabled>{t('auth:profile.localWorkspace', 'Local workspace')}</MenuItem>}
             {user && (
               <>
                 <MenuSeparator />
                 <MenuItem data-profile-action="create-community" onClick={onOpenCreateOrg}>
-                  <MenuIcon><PlusIcon size={16} /></MenuIcon>新建工作区…
+                  <MenuIcon><PlusIcon size={16} /></MenuIcon>
+                  {t('auth:profile.createWorkspaceItem', 'Create workspace...')}
                 </MenuItem>
               </>
             )}
@@ -137,33 +140,34 @@ export function ProfileButton({
 
         {user && activeOrg && (
           <MenuItem data-profile-action="open-community-members" onClick={onOpenCommunityMembers}>
-            <MenuIcon><UsersIcon size={16} /></MenuIcon>成员与邀请…
+            <MenuIcon><UsersIcon size={16} /></MenuIcon>
+            {t('auth:profile.membersAndInvitesItem', 'Members & invites...')}
           </MenuItem>
         )}
 
         <MenuSeparator />
 
         <MenuItem onClick={onOpenSettings} data-profile-action="settings">
-          <MenuIcon><GearIcon size={16} /></MenuIcon>Settings
+          <MenuIcon><GearIcon size={16} /></MenuIcon>{t('common:nav.settings')}
         </MenuItem>
         <MenuSubmenu>
           <MenuSubmenuTrigger data-profile-action="appearance-menu">
             <MenuIcon>
               <ActiveModeIcon size={16} />
             </MenuIcon>
-            外观：{activeMode.label}
+            {t('auth:profile.appearanceMenu', 'Appearance: {mode}', { mode: t(activeMode.labelKey) })}
           </MenuSubmenuTrigger>
           <MenuSubmenuPopup>
             <MenuRadioGroup
               value={colorMode}
               onValueChange={(value) => onColorModeChange(value as ColorModePreference)}
             >
-              {COLOR_MODES.map(({ value, label, Icon }) => (
+              {COLOR_MODES.map(({ value, labelKey, Icon }) => (
                 <MenuRadioItem key={value} value={value}>
                   <MenuIcon>
                     <Icon size={14} />
                   </MenuIcon>
-                  {label}
+                  {t(labelKey)}
                 </MenuRadioItem>
               ))}
             </MenuRadioGroup>
@@ -178,7 +182,7 @@ export function ProfileButton({
             <MenuIcon>
               <PencilSimpleIcon size={16} />
             </MenuIcon>
-            个人资料设置…
+            {t('auth:profile.profileSettingsItem', 'Profile settings...')}
           </MenuItem>
         )}
 
@@ -193,7 +197,7 @@ export function ProfileButton({
               <MenuIcon>
                 <SignOutIcon size={16} />
               </MenuIcon>
-              退出登录
+              {t('auth:signOut')}
             </MenuItem>
           </>
         )}

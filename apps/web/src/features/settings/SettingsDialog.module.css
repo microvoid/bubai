@@ -12,6 +12,7 @@
 
 .navButton {
   width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -27,6 +28,13 @@
   text-align: left;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
+}
+
+.navButton > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .navButton:hover {
@@ -107,6 +115,7 @@
 
   .navButton {
     width: auto;
+    max-width: 100%;
     padding: 6px 10px;
     font-size: 13px;
   }

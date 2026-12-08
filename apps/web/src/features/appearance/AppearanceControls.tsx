@@ -1,93 +1,97 @@
 /**
  * Appearance controls ported from references/buzz-app/src/app/AppearanceSettings.tsx
- * (ThemePicker + Accent color swatches + Vibe level / Bubble contrast: Chillin’ / Buzzin’).
+ * (ThemePicker + Accent color swatches + Vibe level / Bubble contrast + Language).
  */
+import { useTranslation } from 'react-i18next';
 import { CircleIcon } from '../../design-system/icons/index';
 import { IconButton } from '../../design-system/ui/IconButton';
 import { Select } from '../../design-system/ui/Select';
+import { SettingsGroup } from '../../design-system/ui/SettingsGroup';
 import { ThemePicker } from '../../design-system/ui/ThemePicker';
+import { LanguageSelect, type ServerLocaleSyncFn } from '../../shared/i18n';
 import { ACCENTS, accentButtonStyle } from '../../shared/theme/accent';
 import { appearance, useAppearance } from '../../shared/theme/service';
+import styles from './AppearanceControls.module.css';
 
-export function AppearanceControls() {
+export function AppearanceControls({
+  onSyncLocale,
+}: {
+  onSyncLocale?: ServerLocaleSyncFn;
+} = {}) {
+  const { t } = useTranslation(['settings', 'common']);
   const { preference, mode, accent, contrast } = useAppearance();
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 'var(--space-3)',
-      }}
-    >
-      <ThemePicker
-        value={preference}
-        onValueChange={(next) => appearance.setMode(next)}
-      />
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1h)' }}>
-        <span className="text-caption text-subtle">Accent color</span>
-        <div
-          data-accent-colors=""
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: 'var(--space-1h)',
-            padding: '2px',
-          }}
-        >
-          {ACCENTS.map((color) => {
-            const colorLabel =
-              color === 'bee'
-                ? 'Honey'
-                : `${color.charAt(0).toUpperCase()}${color.slice(1)}`;
-            return (
-              <IconButton
-                key={color}
-                data-color-swatch=""
-                data-accent={color}
-                data-color-mode={mode}
-                style={accentButtonStyle}
-                variant="primary"
-                size="sm"
-                shape="round"
-                aria-label={`${colorLabel} accent color`}
-                title={colorLabel}
-                aria-pressed={accent === color}
-                onClick={() => appearance.setAccent(color)}
-                icon={
-                  <CircleIcon
-                    size={20}
-                    strokeWidth={3}
-                    aria-hidden="true"
-                    style={{ opacity: accent === color ? 1 : 0 }}
-                  />
-                }
-              />
-            );
-          })}
+    <div className={styles.root}>
+      <SettingsGroup>
+        <div className={styles.visualBlock}>
+          <span className={`text-body-sm ${styles.blockLabel}`}>
+            {t('settings:appearance.theme', 'Theme')}
+          </span>
+          <ThemePicker
+            value={preference}
+            onValueChange={(next) => appearance.setMode(next)}
+            labels={{
+              groupLabel: t('settings:appearance.theme', 'Theme'),
+              system: t('settings:appearance.system', 'Follow System'),
+              light: t('settings:appearance.light', 'Light'),
+              dark: t('settings:appearance.dark', 'Dark'),
+            }}
+          />
         </div>
-      </div>
 
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 'var(--space-2)',
-        }}
-      >
-        <span className="text-caption text-subtle">Vibe level</span>
+        <div className={styles.visualBlock}>
+          <span className={`text-body-sm ${styles.blockLabel}`}>
+            {t('settings:appearance.accentColor', 'Accent color')}
+          </span>
+          <div data-accent-colors="" className={styles.swatches}>
+            {ACCENTS.map((color) => {
+              const colorLabel =
+                color === 'bee'
+                  ? t('settings:appearance.accentHoney', 'Honey')
+                  : `${color.charAt(0).toUpperCase()}${color.slice(1)}`;
+              return (
+                <IconButton
+                  key={color}
+                  data-color-swatch=""
+                  data-accent={color}
+                  data-color-mode={mode}
+                  style={accentButtonStyle}
+                  variant="primary"
+                  size="sm"
+                  shape="round"
+                  aria-label={t('settings:appearance.accentColorAria', '{color} accent color', {
+                    color: colorLabel,
+                  })}
+                  title={colorLabel}
+                  aria-pressed={accent === color}
+                  onClick={() => appearance.setAccent(color)}
+                  icon={
+                    <CircleIcon
+                      size={20}
+                      strokeWidth={3}
+                      aria-hidden="true"
+                      style={{ opacity: accent === color ? 1 : 0 }}
+                    />
+                  }
+                />
+              );
+            })}
+          </div>
+        </div>
+
         <Select
-          variant="compact"
-          label="Vibe level"
+          variant="preference"
+          size="sm"
+          align="end"
+          label={t('settings:appearance.vibeLevel', 'Vibe level')}
           value={contrast}
           groups={[
             {
-              label: 'Vibe level',
+              label: t('settings:appearance.vibeLevel', 'Vibe level'),
               options: [
-                { value: 'low', label: 'Chillin’' },
-                { value: 'high', label: 'Buzzin’' },
+                { value: 'low', label: t('settings:appearance.vibeChillin', 'Chillin’') },
+                { value: 'high', label: t('settings:appearance.vibeBuzzin', 'Buzzin’') },
               ],
             },
           ]}
@@ -97,7 +101,19 @@ export function AppearanceControls() {
             }
           }}
         />
-      </div>
+
+        <LanguageSelect
+          testId="language-select"
+          variant="preference"
+          size="sm"
+          align="end"
+          description={t(
+            'settings:language.description',
+            'Choose the display language for BubAI.',
+          )}
+          syncServer={onSyncLocale}
+        />
+      </SettingsGroup>
     </div>
   );
 }

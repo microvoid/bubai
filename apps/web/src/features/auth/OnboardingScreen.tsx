@@ -10,11 +10,13 @@ import styles from './IdentitySetup.module.css';
 export function OnboardingScreen({
   screenId,
   labelledBy,
+  headerActions,
   intro,
   children,
 }: {
   screenId: string;
   labelledBy: string;
+  headerActions?: ReactNode;
   intro: ReactNode;
   children: ReactNode;
 }) {
@@ -25,13 +27,18 @@ export function OnboardingScreen({
       aria-labelledby={labelledBy}
     >
       <header className={styles.titlebar}>
-        <img
-          className={styles.cornerMark}
-          src={bubaiLogoUrl}
-          alt="Bubai"
-          draggable={false}
-        />
-        <span className={styles.cornerTitle}>BubAI</span>
+        <div className={styles.titlebarBrand}>
+          <img
+            className={styles.cornerMark}
+            src={bubaiLogoUrl}
+            alt="BubAI"
+            draggable={false}
+          />
+          <span className={styles.cornerTitle}>BubAI</span>
+        </div>
+        {headerActions ? (
+          <div className={styles.titlebarActions}>{headerActions}</div>
+        ) : null}
       </header>
       <div className={styles.content}>
         <Panel as="section" shape="card">

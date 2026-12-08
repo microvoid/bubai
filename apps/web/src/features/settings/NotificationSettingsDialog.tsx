@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   BellIcon,
   GlobeIcon,
@@ -21,13 +22,6 @@ import { DesktopPreferences } from '../desktop/DesktopPreferences';
 import { LocalAgentsPanel } from '../desktop/LocalAgentsPanel';
 import styles from './SettingsDialog.module.css';
 
-const permissionMessages = {
-  default: 'Allow notifications in your browser to receive desktop alerts.',
-  granted: 'Notifications are allowed in this browser.',
-  denied: 'Notifications are blocked. Allow them in your browser’s site settings.',
-  unsupported: 'This browser can’t show desktop notifications.',
-};
-
 function readPermission(): NotificationPermission | 'unsupported' {
   return typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
 }
@@ -36,18 +30,19 @@ type SettingsSectionId = 'appearance' | 'notifications' | 'agents' | 'botmux' | 
 
 interface SettingsSectionItem {
   id: SettingsSectionId;
-  label: string;
+  labelKey: string;
+  defaultLabel: string;
   icon: ReactNode;
   desktopOnly?: boolean;
 }
 
 const SECTIONS: readonly SettingsSectionItem[] = [
-  { id: 'appearance', label: '外观', icon: <PaletteIcon size={16} className={styles.navIcon} aria-hidden="true" /> },
-  { id: 'notifications', label: '通知', icon: <BellIcon size={16} className={styles.navIcon} aria-hidden="true" /> },
-  { id: 'agents', label: '本地 Agent', icon: <RobotIcon size={16} className={styles.navIcon} aria-hidden="true" />, desktopOnly: true },
-  { id: 'botmux', label: 'Botmux', icon: <PlugIcon size={16} className={styles.navIcon} aria-hidden="true" />, desktopOnly: true },
-  { id: 'server', label: '服务器', icon: <GlobeIcon size={16} className={styles.navIcon} aria-hidden="true" />, desktopOnly: true },
-  { id: 'desktop', label: '桌面与更新', icon: <MonitorIcon size={16} className={styles.navIcon} aria-hidden="true" />, desktopOnly: true },
+  { id: 'appearance', labelKey: 'settings:tabs.appearance', defaultLabel: 'Appearance', icon: <PaletteIcon size={16} className={styles.navIcon} aria-hidden="true" /> },
+  { id: 'notifications', labelKey: 'settings:tabs.notifications', defaultLabel: 'Notifications', icon: <BellIcon size={16} className={styles.navIcon} aria-hidden="true" /> },
+  { id: 'agents', labelKey: 'desktop:localAgents.title', defaultLabel: 'Local Agents', icon: <RobotIcon size={16} className={styles.navIcon} aria-hidden="true" />, desktopOnly: true },
+  { id: 'botmux', labelKey: 'settings:tabs.botmux', defaultLabel: 'Botmux', icon: <PlugIcon size={16} className={styles.navIcon} aria-hidden="true" />, desktopOnly: true },
+  { id: 'server', labelKey: 'settings:tabs.server', defaultLabel: 'Server', icon: <GlobeIcon size={16} className={styles.navIcon} aria-hidden="true" />, desktopOnly: true },
+  { id: 'desktop', labelKey: 'settings:tabs.desktopAndUpdates', defaultLabel: 'Desktop & Updates', icon: <MonitorIcon size={16} className={styles.navIcon} aria-hidden="true" />, desktopOnly: true },
 ];
 
 export function NotificationSettingsDialog({
@@ -69,6 +64,7 @@ export function NotificationSettingsDialog({
   enabled: boolean;
   onEnabledChange: (enabled: boolean) => void;
 }) {
+  const { t } = useTranslation(['settings', 'desktop', 'common']);
   const desktop = isTauriDesktop();
   const [activeSection, setActiveSection] = useState<SettingsSectionId>(desktop ? 'agents' : 'appearance');
   const [permission, setPermission] = useState(readPermission);
@@ -126,17 +122,24 @@ export function NotificationSettingsDialog({
     }
   }
 
+  const permissionMessages = {
+    default: t('settings:notifications.browserDefault', 'Allow notifications in your browser to receive desktop alerts.'),
+    granted: t('settings:notifications.browserGranted', 'Notifications are allowed in this browser.'),
+    denied: t('settings:notifications.browserDenied', 'Notifications are blocked. Allow them in your browser’s site settings.'),
+    unsupported: t('settings:notifications.browserUnsupported', 'This browser can’t show desktop notifications.'),
+  };
+
   let status = desktop
     ? {
-        default: '允许 BubAI 通过 macOS 通知中心提醒你。',
-        granted: 'BubAI 可以发送通知。实际显示由 macOS 系统设置 → 通知 → BubAI 控制。',
-        denied: '通知已关闭，可在 macOS 系统设置 → 通知 → BubAI 中开启。',
-        unsupported: '无法读取系统通知权限，请重试。',
+        default: t('settings:notifications.macosDefault', 'Allow BubAI to notify you via macOS Notification Center.'),
+        granted: t('settings:notifications.macosGranted', 'BubAI can send notifications. Delivery is controlled in macOS System Settings → Notifications → BubAI.'),
+        denied: t('settings:notifications.macosDenied', 'Notifications are disabled. Enable them in macOS System Settings → Notifications → BubAI.'),
+        unsupported: t('settings:notifications.macosUnsupported', 'Unable to read system notification permission, please try again.'),
       }[permission]
     : permissionMessages[permission];
-  if (requesting) status = 'Waiting for notification permission…';
+  if (requesting) status = t('settings:notifications.requesting', 'Waiting for notification permission...');
   else if (requestFailed && permission === 'default') {
-    status = 'Could not request permission. Try again.';
+    status = t('settings:notifications.requestFailed', 'Could not request permission. Try again.');
   }
 
   const generalSections = visibleSections.filter(s => !s.desktopOnly);
@@ -144,33 +147,41 @@ export function NotificationSettingsDialog({
 
   const navigationContent = (
     <div className={styles.navList} role="list">
-      {generalSections.map(section => (
-        <button
-          key={section.id}
-          type="button"
-          className={styles.navButton}
-          data-settings-tab={section.id}
-          aria-current={resolvedSection === section.id ? 'page' : undefined}
-          onClick={() => setActiveSection(section.id)}
-        >
-          {section.icon}
-          <span>{section.label}</span>
-        </button>
-      ))}
+      {generalSections.map(section => {
+        const label = t(section.labelKey, section.defaultLabel);
+        return (
+          <button
+            key={section.id}
+            type="button"
+            className={styles.navButton}
+            data-settings-tab={section.id}
+            aria-current={resolvedSection === section.id ? 'page' : undefined}
+            title={label}
+            onClick={() => setActiveSection(section.id)}
+          >
+            {section.icon}
+            <span>{label}</span>
+          </button>
+        );
+      })}
       {desktopSections.length > 0 && <div className={styles.navDivider} role="separator" />}
-      {desktopSections.map(section => (
-        <button
-          key={section.id}
-          type="button"
-          className={styles.navButton}
-          data-settings-tab={section.id}
-          aria-current={resolvedSection === section.id ? 'page' : undefined}
-          onClick={() => setActiveSection(section.id)}
-        >
-          {section.icon}
-          <span>{section.label}</span>
-        </button>
-      ))}
+      {desktopSections.map(section => {
+        const label = t(section.labelKey, section.defaultLabel);
+        return (
+          <button
+            key={section.id}
+            type="button"
+            className={styles.navButton}
+            data-settings-tab={section.id}
+            aria-current={resolvedSection === section.id ? 'page' : undefined}
+            title={label}
+            onClick={() => setActiveSection(section.id)}
+          >
+            {section.icon}
+            <span>{label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 
@@ -178,16 +189,16 @@ export function NotificationSettingsDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Settings"
+      title={t('settings:title')}
       height="stable-tall"
       finalFocus={triggerRef}
-      navigation={{ label: 'Settings sections', content: navigationContent }}
+      navigation={{ label: t('settings:sectionsAria', 'Settings sections'), content: navigationContent }}
     >
       {resolvedSection === 'appearance' && (
         <section className={styles.pane} aria-labelledby="appearance-settings-title">
           <div className={styles.paneHeader}>
-            <h2 id="appearance-settings-title" className={styles.paneTitle}>外观</h2>
-            <p className={styles.paneDescription}>切换深浅主题、强调色和界面对比度。</p>
+            <h2 id="appearance-settings-title" className={styles.paneTitle}>{t('settings:appearance.title')}</h2>
+            <p className={styles.paneDescription}>{t('settings:appearance.description', 'Switch light/dark theme, accent color, and interface contrast.')}</p>
           </div>
           <AppearanceControls />
         </section>
@@ -196,20 +207,20 @@ export function NotificationSettingsDialog({
       {resolvedSection === 'notifications' && (
         <section className={styles.pane} aria-labelledby="notification-settings-title">
           <div className={styles.paneHeader}>
-            <h2 id="notification-settings-title" className={styles.paneTitle}>通知</h2>
-            <p className={styles.paneDescription}>管理桌面消息提醒与系统通知权限。</p>
+            <h2 id="notification-settings-title" className={styles.paneTitle}>{t('settings:notifications.title')}</h2>
+            <p className={styles.paneDescription}>{t('settings:notifications.description', 'Manage desktop alerts and system notification permissions.')}</p>
           </div>
           <section aria-labelledby="notification-delivery-title">
-            <InlineHeader id="notification-delivery-title" title="提醒方式" />
+            <InlineHeader id="notification-delivery-title" title={t('settings:notifications.deliveryTitle', 'Delivery')} />
             <SettingsGroup>
               <SwitchPreferenceRow
-                label="桌面消息提醒"
-                description="在 BubAI 打开期间接收新消息和 Agent 提醒。"
+                label={t('settings:notifications.desktopAlerts')}
+                description={t('settings:notifications.desktopAlertsDescription', 'Receive new message and agent alerts while BubAI is open.')}
                 checked={enabled}
                 onCheckedChange={onEnabledChange}
               />
               <PreferenceRow
-                title={desktop ? 'macOS 通知权限' : '浏览器通知权限'}
+                title={desktop ? t('settings:notifications.macosPermissionTitle', 'macOS notification permission') : t('settings:notifications.browserPermissionTitle', 'Browser notification permission')}
                 subtitle={<span role="status">{status}</span>}
                 trailing={
                   permission === 'default' ? (
@@ -219,11 +230,11 @@ export function NotificationSettingsDialog({
                       loading={requesting}
                       onClick={() => void allowNotifications()}
                     >
-                      允许通知
+                      {t('settings:notifications.allowAction', 'Allow notifications')}
                     </Button>
                   ) : permission !== 'unsupported' ? (
                     <Button variant="link" size="sm" disabled={requesting} onClick={checkPermission}>
-                      重新检查
+                      {t('settings:notifications.recheckAction', 'Check again')}
                     </Button>
                   ) : null
                 }
@@ -239,11 +250,11 @@ export function NotificationSettingsDialog({
         ) : (
           <section className={styles.pane} aria-labelledby="local-agents-auth-title">
             <div className={styles.paneHeader}>
-              <h2 id="local-agents-auth-title" className={styles.paneTitle}>本地 Agent</h2>
-              <p className={styles.paneDescription}>在这台电脑上托管并连接本地 CLI Agent。</p>
+              <h2 id="local-agents-auth-title" className={styles.paneTitle}>{t('desktop:localAgents.title', 'Local Agents')}</h2>
+              <p className={styles.paneDescription}>{t('desktop:localAgents.authDescription', 'Host and connect local CLI agents on this machine.')}</p>
             </div>
             <p role="status" className={styles.authNotice}>
-              本地 Agent 托管需要登录账号。当前服务器可用于聊天；启用服务器登录后即可管理本地 Agent。
+              {t('desktop:localAgents.authRequiredNotice', 'Hosting local agents requires signing in. You can still chat on the current server; sign in on the server to manage local agents.')}
             </p>
           </section>
         )
@@ -255,11 +266,11 @@ export function NotificationSettingsDialog({
         ) : (
           <section className={styles.pane} aria-labelledby="botmux-auth-title">
             <div className={styles.paneHeader}>
-              <h2 id="botmux-auth-title" className={styles.paneTitle}>Botmux</h2>
-              <p className={styles.paneDescription}>连接本机 Botmux 中已有的 Agent。</p>
+              <h2 id="botmux-auth-title" className={styles.paneTitle}>{t('settings:tabs.botmux', 'Botmux')}</h2>
+              <p className={styles.paneDescription}>{t('desktop:botmux.authDescription', 'Connect existing agents from your local Botmux instance.')}</p>
             </div>
             <p role="status" className={styles.authNotice}>
-              Botmux 连接需要登录账号，请先登录后再管理。
+              {t('desktop:botmux.authRequiredNotice', 'Connecting Botmux requires signing in. Please sign in first.')}
             </p>
           </section>
         )

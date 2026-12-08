@@ -10,6 +10,8 @@ import { useKeyboardFocusVisibility } from './design-system/useKeyboardFocusVisi
 import { AuthGate } from './features/auth/AuthGate';
 import { hydrateDesktopBearerToken } from './features/auth/auth-client';
 import { isTauriDesktop } from './shared/desktop-bridge';
+import { I18nProvider } from './shared/i18n';
+import { initWebTelemetry, TelemetryErrorBoundary } from './shared/telemetry';
 import App from './App';
 
 import { AccountEmailLanding } from './features/auth/AccountEmailForm';
@@ -32,6 +34,7 @@ function RootApp() {
 }
 
 async function bootstrap() {
+  initWebTelemetry();
   if (isTauriDesktop()) {
     document.documentElement.dataset.desktop = 'true';
     await Promise.race([
@@ -41,7 +44,11 @@ async function bootstrap() {
   }
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <RootApp />
+      <I18nProvider>
+        <TelemetryErrorBoundary>
+          <RootApp />
+        </TelemetryErrorBoundary>
+      </I18nProvider>
     </StrictMode>,
   );
 }

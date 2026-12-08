@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../../design-system/ui/Button';
 import { Input } from '../../design-system/ui/Input';
 import { Tabs } from '../../design-system/ui/Tabs';
@@ -25,6 +26,7 @@ export function AuthForm({
   onSwitchAccount,
   onModeChange,
 }: AuthFormProps) {
+  const { t } = useTranslation(['auth', 'common']);
   const [mode, setModeState] = useState<'otp' | 'password'>('otp');
   const setMode = (next: 'otp' | 'password') => {
     setModeState(next);
@@ -70,7 +72,7 @@ export function AuthForm({
     e?.preventDefault();
     const trimmed = email.trim().toLowerCase();
     if (!trimmed || !trimmed.includes('@')) {
-      setError('请输入有效的邮箱地址');
+      setError(t('auth:errors.invalidEmail', 'Please enter a valid email address'));
       return;
     }
     setBusy(true);
@@ -81,14 +83,14 @@ export function AuthForm({
         type: 'sign-in',
       });
       if (res.error) {
-        setError(res.error.message || '发送验证码失败，请重试');
+        setError(res.error.message || t('auth:errors.sendOtpFailedRetry', 'Failed to send verification code, please try again'));
         return;
       }
       setOtpStep('verify');
       setResendAvailableAt(Date.now() + OTP_RESEND_COOLDOWN_MS);
       setCooldown(OTP_RESEND_COOLDOWN_MS / 1000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '发送验证码失败');
+      setError(err instanceof Error ? err.message : t('auth:errors.sendOtpFailed', 'Failed to send verification code'));
     } finally {
       setBusy(false);
     }
@@ -98,7 +100,7 @@ export function AuthForm({
     e.preventDefault();
     const code = otp.trim();
     if (code.length < 6) {
-      setError('请输入 6 位验证码');
+      setError(t('auth:errors.otpRequired', 'Please enter the 6-digit verification code'));
       return;
     }
     setBusy(true);
@@ -109,12 +111,12 @@ export function AuthForm({
         otp: code,
       });
       if (res.error) {
-        setError(res.error.message || '验证码无效或已过期');
+        setError(res.error.message || t('auth:errors.otpInvalid', 'Verification code is invalid or expired'));
         return;
       }
       onAuthenticated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '登录失败');
+      setError(err instanceof Error ? err.message : t('auth:errors.signInFailed', 'Sign in failed'));
     } finally {
       setBusy(false);
     }
@@ -124,11 +126,11 @@ export function AuthForm({
     e.preventDefault();
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      setError('请输入有效的邮箱地址');
+      setError(t('auth:errors.invalidEmail', 'Please enter a valid email address'));
       return;
     }
     if (password.length < 8) {
-      setError('密码长度至少 8 位');
+      setError(t('auth:errors.passwordMinLength', 'Password must be at least 8 characters'));
       return;
     }
     setBusy(true);
@@ -143,7 +145,7 @@ export function AuthForm({
           callbackURL: accountCallback('verify'),
         });
         if (res.error) {
-          setError(res.error.message || '注册失败');
+          setError(res.error.message || t('auth:errors.signUpFailed', 'Sign up failed'));
           return;
         }
         if (!res.data?.token) {
@@ -159,25 +161,25 @@ export function AuthForm({
         if (res.error) {
           if (res.error.code === 'EMAIL_NOT_VERIFIED') {
             const sent = await authClient.sendVerificationEmail({ email: trimmedEmail, callbackURL: accountCallback('verify') });
-            if (sent.error) throw new Error(sent.error.message || '发送验证邮件失败');
+            if (sent.error) throw new Error(sent.error.message || t('auth:errors.sendVerificationEmailFailed', 'Failed to send verification email'));
             setPassword('');
             setMailAction('verify');
             return;
           }
-          setError(res.error.message || '邮箱或密码错误');
+          setError(res.error.message || t('auth:errors.invalidCredentials', 'Incorrect email or password'));
           return;
         }
       }
       onAuthenticated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '认证失败');
+      setError(err instanceof Error ? err.message : t('auth:errors.authFailed', 'Authentication failed'));
     } finally {
       setBusy(false);
     }
   };
 
   if (mailAction) return <AccountEmailForm action={mailAction} initialEmail={email}
-    notice={mailAction === 'verify' ? '请打开邮件中的链接，完成邮箱验证。' : undefined}
+    notice={mailAction === 'verify' ? t('auth:verifyEmailPending') : undefined}
     onBack={() => { setMailAction(null); setPasswordSubmode('signin'); setError(null); }} />;
   if (mode === 'password') {
     return (
@@ -186,7 +188,7 @@ export function AuthForm({
           <Tabs
             variant="segmented"
             size="sm"
-            label="Password auth mode"
+            label={t('auth:forms.passwordAuthMode', 'Password authentication mode')}
             value={passwordSubmode}
             onValueChange={(next) => {
               setPasswordSubmode(next);
@@ -195,12 +197,12 @@ export function AuthForm({
             items={[
               {
                 value: 'signin',
-                label: '登录',
+                label: t('auth:signIn'),
                 tabAttributes: { 'data-auth-action': 'switch-to-signin' },
               },
               {
                 value: 'signup',
-                label: '注册',
+                label: t('auth:signUp'),
                 tabAttributes: { 'data-auth-action': 'switch-to-signup' },
               },
             ]}
@@ -209,12 +211,12 @@ export function AuthForm({
 
         {passwordSubmode === 'signup' && !lockedEmail && (
           <label className={styles.field}>
-            <span className={styles.fieldLabel}>显示名称</span>
+            <span className={styles.fieldLabel}>{t('auth:profile.displayNameLabel', 'Display name')}</span>
             <Input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="例如：许星"
+              placeholder={t('auth:forms.displayNamePlaceholder', 'e.g. Alex Chen')}
               autoComplete="name"
               data-auth-input="name"
             />
@@ -222,12 +224,12 @@ export function AuthForm({
         )}
 
         <label className={styles.field}>
-          <span className={styles.fieldLabel}>邮箱</span>
+          <span className={styles.fieldLabel}>{t('auth:emailLabel')}</span>
           <Input
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="name@company.com"
+            placeholder={t('auth:emailPlaceholder')}
             autoComplete="email"
             disabled={Boolean(lockedEmail)}
             data-auth-input="email"
@@ -235,18 +237,18 @@ export function AuthForm({
         </label>
 
         <label className={styles.field}>
-          <span className={styles.fieldLabel}>密码</span>
+          <span className={styles.fieldLabel}>{t('auth:passwordLabel')}</span>
           <Input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="至少 8 位密码"
+            placeholder={t('auth:forms.passwordMinPlaceholder', 'At least 8 characters')}
             autoComplete={passwordSubmode === 'signup' ? 'new-password' : 'current-password'}
             data-auth-input="password"
           />
         </label>
 
-        {passwordSubmode === 'signin' && <button type="button" data-auth-action="forgot-password" className={styles.linkButton} onClick={() => setMailAction('reset')}>忘记密码？</button>}
+        {passwordSubmode === 'signin' && <button type="button" data-auth-action="forgot-password" className={styles.linkButton} onClick={() => setMailAction('reset')}>{t('auth:forgotPassword')}</button>}
         {error && (
           <p className={styles.errorText} role="alert" data-auth-error="">
             {error}
@@ -259,7 +261,11 @@ export function AuthForm({
           disabled={busy}
           data-auth-action="submit-password"
         >
-          {busy ? '提交中…' : passwordSubmode === 'signup' && !lockedEmail ? '注册并验证邮箱' : '登录'}
+          {busy
+            ? t('auth:submitting', 'Submitting...')
+            : passwordSubmode === 'signup' && !lockedEmail
+              ? t('auth:forms.signUpAndVerify', 'Sign up & verify email')
+              : t('auth:signIn')}
         </Button>
 
         <div className={styles.rowActions}>
@@ -272,7 +278,7 @@ export function AuthForm({
               setError(null);
             }}
           >
-            改用邮箱验证码登录
+            {t('auth:forms.useEmailCodeInstead', 'Sign in with email code instead')}
           </button>
           {onSwitchAccount && (
             <button
@@ -281,7 +287,7 @@ export function AuthForm({
               data-auth-action="switch-account"
               onClick={onSwitchAccount}
             >
-              切换其他账号
+              {t('auth:forms.switchAccount', 'Switch account')}
             </button>
           )}
         </div>
@@ -304,13 +310,15 @@ export function AuthForm({
                 setError(null);
               }}
             >
-              ← 返回修改邮箱
+              {t('auth:forms.backToEditEmail', '← Change email')}
             </button>
           </div>
         )}
 
         <label className={styles.field}>
-          <span className={styles.fieldLabel}>6 位验证码（已发送至 {email.trim()}）</span>
+          <span className={styles.fieldLabel}>
+            {t('auth:forms.otpSentLabel', '6-digit code (sent to {email})', { email: email.trim() })}
+          </span>
           <Input
             type="text"
             inputMode="numeric"
@@ -328,7 +336,7 @@ export function AuthForm({
             autoFocus
             data-auth-input="otp"
           />
-          <span className={styles.fieldHint}>验证码 5 分钟内有效。</span>
+          <span className={styles.fieldHint}>{t('auth:forms.otpValidHint', 'Code is valid for 5 minutes.')}</span>
         </label>
 
         {error && (
@@ -343,7 +351,7 @@ export function AuthForm({
           disabled={busy || otp.trim().length < 6}
           data-auth-action="verify-otp"
         >
-          {busy ? '验证中…' : '验证并登录'}
+          {busy ? t('auth:forms.verifying', 'Verifying...') : t('auth:forms.verifyAndSignIn', 'Verify & sign in')}
         </Button>
 
         <div className={styles.rowActions}>
@@ -354,7 +362,9 @@ export function AuthForm({
             data-auth-action="resend-otp"
             onClick={() => void handleSendOtp()}
           >
-            {cooldown > 0 ? `${cooldown}s 后可重新发送` : '重新发送验证码'}
+            {cooldown > 0
+              ? t('auth:resendIn', { seconds: cooldown })
+              : t('auth:resendCode')}
           </button>
           {onSwitchAccount && (
             <button
@@ -363,7 +373,7 @@ export function AuthForm({
               data-auth-action="switch-account"
               onClick={onSwitchAccount}
             >
-              切换其他账号
+              {t('auth:forms.switchAccount', 'Switch account')}
             </button>
           )}
         </div>
@@ -374,12 +384,12 @@ export function AuthForm({
   return (
     <form className={styles.form} onSubmit={(e) => void handleSendOtp(e)} data-auth-step="otp-email">
       <label className={styles.field}>
-        <span className={styles.fieldLabel}>邮箱</span>
+        <span className={styles.fieldLabel}>{t('auth:emailLabel')}</span>
         <Input
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="name@company.com"
+          placeholder={t('auth:emailPlaceholder')}
           autoComplete="email"
           disabled={Boolean(lockedEmail)}
           autoFocus={!lockedEmail}
@@ -399,12 +409,16 @@ export function AuthForm({
         disabled={busy}
         data-auth-action="send-otp"
       >
-        {busy ? '发送中…' : lockedEmail ? '发送验证码重新登录' : '发送验证码'}
+        {busy
+          ? t('auth:forms.sending', 'Sending...')
+          : lockedEmail
+            ? t('auth:forms.sendCodeToReauth', 'Send code to sign in again')
+            : t('auth:sendCode')}
       </Button>
 
       {emailAndPasswordEnabled && (
         <>
-          <div className={styles.divider}>或</div>
+          <div className={styles.divider}>{t('auth:forms.orDivider', 'or')}</div>
           <Button
             type="button"
             variant="outline"
@@ -414,7 +428,7 @@ export function AuthForm({
               setError(null);
             }}
           >
-            使用邮箱密码登录 / 注册
+            {t('auth:forms.usePasswordAuth', 'Sign in / sign up with email & password')}
           </Button>
         </>
       )}
@@ -427,7 +441,7 @@ export function AuthForm({
             data-auth-action="switch-account"
             onClick={onSwitchAccount}
           >
-            切换其他账号
+            {t('auth:forms.switchAccount', 'Switch account')}
           </button>
         </div>
       )}

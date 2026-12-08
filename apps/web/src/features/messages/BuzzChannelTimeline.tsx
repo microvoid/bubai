@@ -14,9 +14,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Virtualizer, type VirtualizerHandle } from 'virtua';
 import { Button } from '../../design-system/ui/Button';
 import { calendarDay, toUnixSeconds } from '../../shared/datetime';
+import { translate } from '../../shared/i18n';
 import { BuzzMessageRow } from './BuzzMessageRow';
 import { JumpToLatestButton } from './JumpToLatestButton';
 import { continuesMessageGroup } from './message-grouping';
@@ -41,21 +43,36 @@ export interface FormattedReplyPreview {
 export function formatReplyPreview(reply: ChatMessage): FormattedReplyPreview {
   const card = reply.card;
   if (card?.status === 'running') {
-    const activeLabel = card.progress?.activeLabel?.trim();
-    if (activeLabel && !isVerboseRawCommand(activeLabel)) {
-      return { text: `思考中 · ${activeLabel}`, status: 'running' };
-    }
+    const rawActiveLabel = card.progress?.activeLabel?.trim();
+    const activeLabel =
+      rawActiveLabel && !isVerboseRawCommand(rawActiveLabel)
+        ? rawActiveLabel
+        : undefined;
     const activeNarrative = getActiveNarrativeText(card.progress);
-    if (activeNarrative) {
-      return { text: `思考中 · ${activeNarrative}`, status: 'running' };
+    const previewLabel = activeLabel || activeNarrative;
+    if (previewLabel) {
+      return {
+        text: translate('chat:message.thinkingPreview', 'Thinking · {label}', {
+          label: previewLabel,
+        }),
+        status: 'running',
+      };
     }
     if (card.phase === 'connecting') {
-      return { text: '连接中…', status: 'running' };
+      return {
+        text: translate('common:status.connecting', 'Connecting...'),
+        status: 'running',
+      };
     }
-    return { text: '思考中…', status: 'running' };
+    return {
+      text: translate('agents:status.thinking', 'Thinking...'),
+      status: 'running',
+    };
   }
 
-  if (card?.status === 'waiting_approval') return { text: '等你确认' };
+  if (card?.status === 'waiting_approval') {
+    return { text: translate('agents:progress.status.waitingApproval', 'Waiting for approval') };
+  }
   const trimmedContent = reply.content.trim().replace(/\s+/g, ' ');
   if (
     !trimmedContent &&
@@ -65,7 +82,10 @@ export function formatReplyPreview(reply: ChatMessage): FormattedReplyPreview {
       card?.status === 'interrupted')
   ) {
     const summary = card.summary?.trim();
-    const label = card.status === 'interrupted' ? '已中断' : '执行失败';
+    const label =
+      card.status === 'interrupted'
+        ? translate('agents:progress.status.interrupted', 'Interrupted')
+        : translate('agents:progress.status.failed', 'Execution failed');
     return {
       text: summary && !summary.startsWith('botmux:') ? `${label} · ${summary}` : label,
       status: 'failed',
@@ -75,7 +95,7 @@ export function formatReplyPreview(reply: ChatMessage): FormattedReplyPreview {
   const text =
     trimmedContent ||
     reply.attachments?.map((attachment) => attachment.name).join(', ') ||
-    'Message';
+    translate('chat:message.fallbackLabel', 'Message');
   return { text };
 }
 
@@ -154,6 +174,7 @@ function latestPublishedMessage(messages: readonly ChatMessage[]): ChatMessage |
 /** Keyed by channelId (matching Buzz's ChannelTimeline) so switching channels
  * cleanly persists the outgoing position and restores the incoming channel's. */
 export function BuzzChannelTimeline(props: BuzzChannelTimelineProps) {
+  const { t } = useTranslation(['chat', 'common']);
   // History changes asynchronously after channel selection. Only position the
   // new timeline once its own rows arrive.
   const messages = props.messages[0]?.channelId === props.channelId ? props.messages : EMPTY_MESSAGES;
@@ -162,8 +183,12 @@ export function BuzzChannelTimeline(props: BuzzChannelTimelineProps) {
       <Timeline key={JSON.stringify([props.channelId, props.hasHistoryPage])} {...props} messages={messages} />
       {props.historyStatus === 'error' && (
         <div className={styles.historyError} data-history-error="" role="status">
-          {props.hasHistoryPage ? 'Could not refresh messages.' : 'Could not load messages.'}
-          <Button variant="outline" size="sm" onClick={props.onRetryHistory}>Retry</Button>
+          {props.hasHistoryPage
+            ? t('chat:timeline.refreshError', 'Could not refresh messages.')
+            : t('chat:timeline.loadError', 'Could not load messages.')}
+          <Button variant="outline" size="sm" onClick={props.onRetryHistory}>
+            {t('common:actions.retry', 'Retry')}
+          </Button>
         </div>
       )}
     </>
@@ -207,6 +232,7 @@ function Timeline({
   gapBeforeId,
   onVisibleMessages,
 }: BuzzChannelTimelineProps) {
+  const { t } = useTranslation(['chat', 'agents']);
   const scroller = useRef<HTMLElement | null>(null);
   const edge = useRef<HTMLDivElement | null>(null);
   const handle = useRef<VirtualizerHandle | null>(null);
@@ -470,7 +496,7 @@ function Timeline({
   const lastReported = useRef(new Map<string, ChatMessage>());
   useEffect(() => {
     const el = scroller.current;
-    if (!el || !size.width || !hasHistoryPage || !readTrackingEnabled || activeThreadRootId) return;
+    if (!el || !size.width || !hasHistoryPage || !readTrackingEnabled) return;
     const byId = new Map(messages.map(message => [message.id, message]));
     let frame = 0;
     const measure = () => {
@@ -561,7 +587,7 @@ function Timeline({
       data-history-gap-before={gapBeforeId}
       data-jump-visible={jumpVisible || undefined}
       tabIndex={0}
-      aria-label="Channel message history"
+      aria-label={t('chat:timeline.historyAria', 'Channel message history')}
       onWheel={(event) => {
         if (event.deltaY) layoutAnchor.current = undefined;
         if (event.deltaY < 0) {
@@ -668,7 +694,9 @@ function Timeline({
             disabled={loadingMore}
             onClick={triggerLoadOlder}
           >
-            {loadingMore ? 'Loading older…' : 'Load older messages'}
+            {loadingMore
+              ? t('chat:message.loadingOlder', 'Loading older…')
+              : t('chat:message.loadOlder', 'Load older messages')}
           </Button>
         )}
       </div>
@@ -680,7 +708,9 @@ function Timeline({
       />
 
       {historyStatus === 'loading' && !hasHistoryPage && messages.length === 0 && (
-        <div className={styles.empty} data-history-loading="" role="status">Loading messages…</div>
+        <div className={styles.empty} data-history-loading="" role="status">
+          {t('chat:timeline.loadingMessages', 'Loading messages…')}
+        </div>
       )}
       {messages.length === 0 && hasHistoryPage && historyStatus !== 'loading' && (
         <div className={styles.emptyConversation} data-history-empty="">{emptyState}</div>
@@ -716,14 +746,14 @@ function Timeline({
                 <div key={msg.id}>
                   {msg.id === gapBeforeId && (
                     <div className={styles.historyError} role="separator" data-history-gap="">
-                      More messages between these saved pages
+                      {t('chat:timeline.historyGap', 'More messages between these saved pages')}
                     </div>
                   )}
                   {isFirstUnread && (
                     <div
                       data-unread-divider="true"
                       role="separator"
-                      aria-label="New messages"
+                      aria-label={t('chat:message.newMessages', 'New messages')}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -743,7 +773,7 @@ function Timeline({
                           opacity: 0.45,
                         }}
                       />
-                      <span>New messages</span>
+                      <span>{t('chat:message.newMessages', 'New messages')}</span>
                       <span
                         style={{
                           flex: 1,
@@ -780,7 +810,10 @@ function Timeline({
                   onOpenThread={onOpenThread}
                   hasRunningReply={Boolean(replies?.some((reply) => reply.card?.status === 'running'))}
                   replyPreview={replies?.length ? (
-                    <ol className={styles.threadPreviews} aria-label="Recent replies">
+                    <ol
+                      className={styles.threadPreviews}
+                      aria-label={t('chat:message.recentReplies', 'Recent replies')}
+                    >
                       {replies.map((reply) => {
                         const sender = participantMap.get(reply.senderId)?.name || reply.senderId;
                         const preview = formatReplyPreview(reply);
@@ -801,7 +834,9 @@ function Timeline({
                                 className={styles.threadPreviewText}
                                 data-preview-status={preview.status}
                               >
-                                {reply.card?.status === 'completed' && '已完成 · '}{preview.text}
+                                {reply.card?.status === 'completed' &&
+                                  `${t('agents:progress.status.completed', 'Completed')} · `}
+                                {preview.text}
                               </span>
                             </Button>
                           </li>

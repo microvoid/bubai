@@ -1,4 +1,4 @@
-import type { BotmuxPendingAsk, BotmuxSession } from '@buzz-botmux/chat-client';
+import type { BotmuxPendingAsk, BotmuxSession } from '@bubai/chat-client';
 import type { ChatMessage } from '../messages/types';
 import type { DesktopNotificationRequest } from '../../shared/desktop-bridge';
 

@@ -29,6 +29,8 @@
   display: inline-flex;
   align-items: center;
   justify-self: center;
+  min-width: 0;
+  max-width: 100%;
   padding: 3px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--text-standard) 5%, transparent);
@@ -38,6 +40,7 @@
   appearance: none;
   border: 0;
   height: 30px;
+  min-width: 0;
   padding: 0 12px;
   border-radius: 7px;
   background: transparent;
@@ -47,6 +50,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }

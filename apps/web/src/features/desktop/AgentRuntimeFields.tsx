@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
 import { Select } from '../../design-system/ui/Select';
@@ -8,20 +9,43 @@ import styles from './DesktopSettings.module.css';
 
 const CUSTOM_MODEL_SENTINEL = '__custom_model__';
 
-const EFFORT_LABELS: Record<string, string> = {
-  low: 'Low · 快速响应',
-  medium: 'Medium · 均衡默认',
-  high: 'High · 深度思考',
-  xhigh: 'XHigh · 极深推理',
-  max: 'Max · 最大算力',
-  ultra: 'Ultra · 极限推理',
-};
+function useEffortLabel() {
+  const { t } = useTranslation(['desktop']);
+  return (effort: string): string => {
+    switch (effort) {
+      case 'low':
+        return t('desktop:runtime.effort.low', 'Low · Fast response');
+      case 'medium':
+        return t('desktop:runtime.effort.medium', 'Medium · Balanced default');
+      case 'high':
+        return t('desktop:runtime.effort.high', 'High · Deep thinking');
+      case 'xhigh':
+        return t('desktop:runtime.effort.xhigh', 'XHigh · Extra-deep reasoning');
+      case 'max':
+        return t('desktop:runtime.effort.max', 'Max · Maximum compute');
+      case 'ultra':
+        return t('desktop:runtime.effort.ultra', 'Ultra · Ultimate reasoning');
+      default:
+        return effort;
+    }
+  };
+}
 
-const SERVICE_TIER_LABELS: Record<string, string> = {
-  default: 'Default · 标准',
-  priority: 'Priority · 优先',
-  ultrafast: 'Ultrafast · 极速',
-};
+function useServiceTierLabel() {
+  const { t } = useTranslation(['desktop']);
+  return (tier: string): string => {
+    switch (tier) {
+      case 'default':
+        return t('desktop:runtime.tier.default', 'Default · Standard');
+      case 'priority':
+        return t('desktop:runtime.tier.priority', 'Priority · Priority');
+      case 'ultrafast':
+        return t('desktop:runtime.tier.ultrafast', 'Ultrafast · Ultra-fast');
+      default:
+        return tier;
+    }
+  };
+}
 
 export function AgentModelFields({
   cliId,
@@ -38,6 +62,8 @@ export function AgentModelFields({
   loadingModels?: boolean;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation(['desktop']);
+  const formatEffort = useEffortLabel();
   const caps = getCliRuntimeCapabilities(cliId);
   const [customMode, setCustomMode] = useState(false);
 
@@ -55,7 +81,7 @@ export function AgentModelFields({
           {hasPresetModels ? (
             <>
               <Select
-                label="模型"
+                label={t('desktop:runtime.modelLabel', 'Model')}
                 variant="field"
                 value={selectValue}
                 disabled={disabled}
@@ -70,10 +96,10 @@ export function AgentModelFields({
                 groups={[
                   {
                     label: '',
-                    options: [{ value: '', label: '跟随 CLI 默认' }],
+                    options: [{ value: '', label: t('desktop:runtime.followCliDefault', 'Follow CLI default') }],
                   },
                   {
-                    label: '可用模型',
+                    label: t('desktop:runtime.availableModels', 'Available models'),
                     separator: true,
                     options: models.map((m) => ({
                       value: m.id,
@@ -84,17 +110,17 @@ export function AgentModelFields({
                   {
                     label: '',
                     separator: true,
-                    options: [{ value: CUSTOM_MODEL_SENTINEL, label: '自定义模型 ID…' }],
+                    options: [{ value: CUSTOM_MODEL_SENTINEL, label: t('desktop:runtime.customModelOption', 'Custom model ID...') }],
                   },
                 ]}
               />
               {showCustomInput && (
                 <Input
                   controlSize="sm"
-                  aria-label="自定义模型 ID"
+                  aria-label={t('desktop:runtime.customModelAria', 'Custom model ID')}
                   value={value.model}
                   onChange={(event) => onChange({ ...value, model: event.target.value })}
-                  placeholder="输入模型 ID，如 gemini-4-neon-high"
+                  placeholder={t('desktop:runtime.customModelPlaceholder', 'Enter model ID, e.g. gemini-4-neon-high')}
                   spellCheck={false}
                   disabled={disabled}
                   data-runtime-model=""
@@ -102,11 +128,15 @@ export function AgentModelFields({
               )}
             </>
           ) : (
-            <Field label="模型">
+            <Field label={t('desktop:runtime.modelLabel', 'Model')}>
               <Input
                 value={value.model}
                 onChange={(event) => onChange({ ...value, model: event.target.value })}
-                placeholder={loadingModels ? '正在读取可用模型…' : '跟随 CLI 默认'}
+                placeholder={
+                  loadingModels
+                    ? t('desktop:runtime.loadingModels', 'Loading available models...')
+                    : t('desktop:runtime.followCliDefault', 'Follow CLI default')
+                }
                 spellCheck={false}
                 disabled={disabled}
                 data-runtime-model=""
@@ -117,7 +147,7 @@ export function AgentModelFields({
       )}
       {caps.efforts.length > 0 && (
         <Select
-          label="推理强度"
+          label={t('desktop:runtime.reasoningEffortLabel', 'Reasoning effort')}
           variant="field"
           value={value.reasoningEffort}
           onValueChange={(next) => onChange({ ...value, reasoningEffort: next })}
@@ -126,10 +156,10 @@ export function AgentModelFields({
             {
               label: '',
               options: [
-                { value: '', label: '跟随默认' },
+                { value: '', label: t('desktop:runtime.followDefault', 'Follow default') },
                 ...caps.efforts.map((effort) => ({
                   value: effort,
-                  label: EFFORT_LABELS[effort] ?? effort,
+                  label: formatEffort(effort),
                 })),
               ],
             },
@@ -151,12 +181,14 @@ export function AgentRuntimeFields({
   onChange: (next: CliRuntimeDraft) => void;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation(['desktop']);
+  const formatServiceTier = useServiceTierLabel();
   const caps = getCliRuntimeCapabilities(cliId);
 
   return (
     <div className={styles.fieldGrid} data-agent-runtime-fields={cliId}>
       <Select
-        label="权限模式"
+        label={t('desktop:runtime.permissionLabel', 'Permission mode')}
         variant="field"
         value={value.permission}
         onValueChange={(next) =>
@@ -171,16 +203,28 @@ export function AgentRuntimeFields({
           {
             label: '',
             options: [
-              { value: 'workspace-write', label: 'workspace-write', description: '仅允许修改工作目录内文件' },
-              { value: 'full-access', label: 'full-access', description: '允许执行命令与完整读写' },
-              { value: 'read-only', label: 'read-only', description: '仅只读分析，不修改文件' },
+              {
+                value: 'workspace-write',
+                label: 'workspace-write',
+                description: t('desktop:runtime.permissionWorkspaceWrite', 'Only allow editing files inside the working directory'),
+              },
+              {
+                value: 'full-access',
+                label: 'full-access',
+                description: t('desktop:runtime.permissionFullAccess', 'Allow running commands and full read/write access'),
+              },
+              {
+                value: 'read-only',
+                label: 'read-only',
+                description: t('desktop:runtime.permissionReadOnly', 'Read-only analysis without modifying files'),
+              },
             ],
           },
         ]}
       />
       {caps.serviceTiers.length > 0 && (
         <Select
-          label="服务档位"
+          label={t('desktop:runtime.serviceTierLabel', 'Service tier')}
           variant="field"
           value={value.serviceTier}
           onValueChange={(next) => onChange({ ...value, serviceTier: next })}
@@ -189,10 +233,10 @@ export function AgentRuntimeFields({
             {
               label: '',
               options: [
-                { value: '', label: '跟随默认' },
+                { value: '', label: t('desktop:runtime.followDefault', 'Follow default') },
                 ...caps.serviceTiers.map((tier) => ({
                   value: tier,
-                  label: SERVICE_TIER_LABELS[tier] ?? tier,
+                  label: formatServiceTier(tier),
                 })),
               ],
             },

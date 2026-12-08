@@ -1,5 +1,6 @@
 import * as React from 'react';
-import type { AgentSchedule, AgentScheduleRun } from '@buzz-botmux/chat-client';
+import { useTranslation } from 'react-i18next';
+import type { AgentSchedule, AgentScheduleRun } from '@bubai/chat-client';
 import {
   DotsThreeIcon,
   ListBulletsIcon,
@@ -19,6 +20,7 @@ import {
   MenuTrigger,
 } from '../../design-system/ui/Menu';
 import { Switch } from '../../design-system/ui/Switch';
+import { useLocale } from '../../shared/i18n';
 import {
   formatCompactCadence,
   formatCompactNextRun,
@@ -54,6 +56,8 @@ export function ScheduleRow({
   onDelete,
   onLoadRuns,
 }: ScheduleRowProps) {
+  const { t } = useTranslation(['agents', 'common']);
+  const { locale } = useLocale();
   const [busy, setBusy] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [showRuns, setShowRuns] = React.useState(false);
@@ -68,11 +72,11 @@ export function ScheduleRow({
     try {
       setRuns(await onLoadRuns(schedule.id));
     } catch (err) {
-      setRunsError(err instanceof Error ? err.message : '加载失败');
+      setRunsError(err instanceof Error ? err.message : t('agents:schedule.row.loadFailed', 'Failed to load'));
     } finally {
       setLoadingRuns(false);
     }
-  }, [onLoadRuns, schedule.id]);
+  }, [onLoadRuns, schedule.id, t]);
 
   // Keep expanded run history in sync with WS updates, runCount changes, and status settlements
   React.useEffect(() => {
@@ -94,7 +98,7 @@ export function ScheduleRow({
     try {
       await fn();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : '操作失败');
+      setActionError(err instanceof Error ? err.message : t('agents:schedule.row.actionFailed', 'Action failed'));
     } finally {
       setBusy(false);
     }
@@ -111,10 +115,10 @@ export function ScheduleRow({
       await fetchRuns();
     });
 
-  const cadence = formatCompactCadence(schedule);
-  const status = getScheduleStatus(schedule);
+  const cadence = formatCompactCadence(schedule, locale);
+  const status = getScheduleStatus(schedule, Date.now(), locale);
   const compactNext = schedule.enabled
-    ? formatCompactNextRun(schedule.nextRunAt, schedule.timezone)
+    ? formatCompactNextRun(schedule.nextRunAt, schedule.timezone, new Date(), locale)
     : null;
   const primaryText = schedule.title?.trim() || schedule.prompt;
 
@@ -200,7 +204,11 @@ export function ScheduleRow({
               <Switch
                 checked={schedule.enabled}
                 disabled={busy}
-                aria-label={schedule.enabled ? '暂停定时任务' : '恢复定时任务'}
+                aria-label={
+                  schedule.enabled
+                    ? t('agents:schedule.row.pauseAria', 'Pause schedule')
+                    : t('agents:schedule.row.resumeAria', 'Resume schedule')
+                }
                 onCheckedChange={(checked) => void runAction(() => onToggle(schedule, checked))}
               />
             </div>
@@ -211,8 +219,8 @@ export function ScheduleRow({
                     type="button"
                     size="sm"
                     disabled={busy}
-                    aria-label="定时任务操作"
-                    title="更多操作"
+                    aria-label={t('agents:schedule.row.actionsAria', 'Schedule actions')}
+                    title={t('common:actions.more', 'More')}
                     icon={<DotsThreeIcon size={15} aria-hidden="true" />}
                   />
                 }
@@ -222,26 +230,28 @@ export function ScheduleRow({
                   <MenuIcon>
                     <PlayIcon size={14} />
                   </MenuIcon>
-                  立即运行
+                  {t('agents:schedule.row.runNow', 'Run now')}
                 </MenuItem>
                 <MenuItem onClick={toggleRuns}>
                   <MenuIcon>
                     <ListBulletsIcon size={14} />
                   </MenuIcon>
-                  {showRuns ? '收起记录' : '运行记录'}
+                  {showRuns
+                    ? t('agents:schedule.row.hideRuns', 'Hide history')
+                    : t('agents:schedule.row.showRuns', 'Run history')}
                 </MenuItem>
                 <MenuItem onClick={() => onEdit(schedule)}>
                   <MenuIcon>
                     <PencilSimpleIcon size={14} />
                   </MenuIcon>
-                  编辑
+                  {t('common:actions.edit', 'Edit')}
                 </MenuItem>
                 <MenuSeparator />
                 <MenuItem tone="danger" onClick={() => setConfirmDelete(true)}>
                   <MenuIcon>
                     <TrashIcon size={14} />
                   </MenuIcon>
-                  删除
+                  {t('common:actions.delete', 'Delete')}
                 </MenuItem>
               </MenuPopup>
             </MenuRoot>
@@ -251,7 +261,7 @@ export function ScheduleRow({
 
       {actionError && (
         <div role="alert" className={styles.errorText}>
-          操作失败：{actionError}
+          {t('agents:schedule.row.actionFailedWithError', 'Action failed: {error}', { error: actionError })}
         </div>
       )}
 
@@ -262,12 +272,18 @@ export function ScheduleRow({
           )}
           <div className={styles.runsHeader}>
             <span>
-              已执行 {schedule.runCount}
-              {schedule.maxRuns !== null ? ` / ${schedule.maxRuns}` : ''} 次
+              {schedule.maxRuns !== null
+                ? t('agents:schedule.row.runCountWithMax', 'Ran {count} / {max} times', {
+                    count: schedule.runCount,
+                    max: schedule.maxRuns,
+                  })
+                : t('agents:schedule.row.runCount', 'Ran {count} times', {
+                    count: schedule.runCount,
+                  })}
               {botName ? ` · @${botName}` : ''}
             </span>
             <button type="button" className={styles.runsCloseBtn} onClick={toggleRuns}>
-              收起记录
+              {t('agents:schedule.row.hideRuns', 'Hide history')}
             </button>
           </div>
           <ScheduleRunsList
@@ -286,14 +302,18 @@ export function ScheduleRow({
 
       {confirmDelete && (
         <AlertDialog
-          title="删除定时任务？"
-          description={`确定删除定时任务「${schedule.title || schedule.prompt.slice(0, 30)}」吗？删除后将不再触发。`}
+          title={t('agents:schedule.row.deleteTitle', 'Delete schedule?')}
+          description={t(
+            'agents:schedule.row.deleteDescription',
+            'Delete schedule "{name}"? It will no longer run.',
+            { name: schedule.title || schedule.prompt.slice(0, 30) },
+          )}
           pending={busy}
           onClose={() => setConfirmDelete(false)}
           actions={
             <>
               <Button type="button" variant="ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>
-                取消
+                {t('common:actions.cancel', 'Cancel')}
               </Button>
               <Button
                 type="button"
@@ -306,7 +326,7 @@ export function ScheduleRow({
                   })
                 }
               >
-                确认删除
+                {t('agents:schedule.row.confirmDelete', 'Delete')}
               </Button>
             </>
           }

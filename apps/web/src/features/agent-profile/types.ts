@@ -5,7 +5,7 @@ import type {
   AgentRuntimePatch,
   AgentRuntimeSchema,
   RuntimeFieldOption,
-} from '@buzz-botmux/chat-client';
+} from '@bubai/chat-client';
 
 export type {
   AgentRuntimeConfig,

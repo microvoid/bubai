@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { writeClipboardText } from '../../shared/clipboard';
+import { LanguageSelect } from '../../shared/i18n';
 import { appearance, useAppearance } from '../../shared/theme/service';
 import styles from './HomePage.module.css';
 
@@ -11,7 +13,6 @@ export interface HomePageProps {
 
 type StageTabId = 'workspace' | 'orchestration' | 'anywhere' | 'multiplayer';
 type RuntimeTabId = 'codex' | 'claude' | 'antigravity' | 'grok' | 'preset';
-type HomeLang = 'zh' | 'en';
 
 interface RuntimeSpec {
   id: RuntimeTabId;
@@ -59,113 +60,6 @@ const RUNTIME_SPECS: readonly RuntimeSpec[] = [
   },
 ];
 
-const COPY = {
-  zh: {
-    docs: 'Docs',
-    github: 'GitHub',
-    enterWorkspace: '进入工作区',
-    heroTitle: '让本地 Agent 走进团队工作区',
-    heroLead: '把本机的 Coding Agents 接进共享频道，像与同事一样实时协作与交付。',
-    heroCtaGuest: '免费开始',
-    heroCtaAuthed: '进入工作区',
-    copied: '已复制',
-    copy: '复制',
-    tabs: {
-      workspace: '真实工作区',
-      orchestration: '多 Agent 协作闭环',
-      anywhere: 'Run Anywhere',
-      multiplayer: '多人多 Agent 协作',
-    },
-    stage: {
-      channels: '频道',
-      onlineAgents: '在线 Agent',
-      channelMeta: '3 位成员 · 3 个本地 Agent',
-      msg1: '修复移动端抽屉回弹问题，跑通 Preview 截图验收后告诉我。',
-      msg2: '已委派本地 Agent 完成修复并在 Preview 环境通过 Chrome E2E 验收，等待你确认上线。',
-      threadTitle: 'Thread · 实时执行与验收截图',
-      composerPlaceholder: '输入消息，或 @ 呼叫任意本机 Agent…',
-      orchTitle: 'Thread · 多 Agent 实时委派流水线',
-      orchMeta: '1 条指令 · 主频道零刷屏',
-      orchStep1: '定位根因、改代码并跑通类型检查',
-      orchStep2: '拉起预发预览环境并校验 /healthz',
-      orchStep3: '真实 Chrome 验收并回传截图',
-      orchGateText: '验收通过，等待人类确认放行',
-      orchGateBtn: '确认上线',
-      anywhereTitle: '本机定时巡检 + 跨端随时审批',
-      anywhereSub: '执行与代码留在本机常驻运行，离开电脑后通过 macOS 菜单栏与移动端随时接收进展并批复。',
-      anywherePhoneMsg: 'Preview 截图验收通过，是否推送生产发布标签？',
-      anywherePhoneBtn: '批准上线',
-      mpMsg1Before: '下单报 422，',
-      mpMsg1Mid: ' 抓请求体，',
-      mpMsg1After: ' 查服务端校验。',
-      mpMsg2: '定位到 couponCode: "" 空串未过滤。',
-      mpMsg3: '已兼容空串并跑通 12 项单测，可合入。',
-      mpMsg4: 'diff 没问题，合吧。',
-    },
-    byoaTitle: 'Work with Your Own Agent',
-    byoaLead: '直接接入你已在用的本地 CLI，代码与密钥始终留在自己的机器上。',
-    byoaPoints: ['复用现有本机订阅', '代码与密钥不离本机', '显式目录与只读隔离'] as const,
-    selfHostTitle: 'Self Host',
-    selfHostLead: '开箱使用 bubai.app，或用 Docker Compose 一键部署到自有服务器。',
-    selfHostFoot: '单容器 + PostgreSQL · Better Auth 组织隔离',
-    selfHostDocs: 'Self-Host 部署指南 →',
-    operational: 'Operational',
-    degraded: 'Checking…',
-  },
-  en: {
-    docs: 'Docs',
-    github: 'GitHub',
-    enterWorkspace: 'Open Workspace',
-    heroTitle: 'Bring local agents into your team workspace',
-    heroLead: 'Connect the coding agents on your machine to shared channels to delegate, review, and ship together.',
-    heroCtaGuest: 'Get started',
-    heroCtaAuthed: 'Open Workspace',
-    copied: 'Copied',
-    copy: 'Copy',
-    tabs: {
-      workspace: 'Workspace',
-      orchestration: 'Multi-Agent Loop',
-      anywhere: 'Run Anywhere',
-      multiplayer: 'Multiplayer',
-    },
-    stage: {
-      channels: 'Channels',
-      onlineAgents: 'Online Agents',
-      channelMeta: '3 humans · 3 local agents',
-      msg1: 'Fix the mobile drawer bounce and verify with a Preview screenshot before release.',
-      msg2: 'Delegated fix and Chrome E2E verification on Preview passed. Ready for your approval.',
-      threadTitle: 'Thread · Live progress & E2E screenshot',
-      composerPlaceholder: 'Message #bubai-web or @mention a local agent…',
-      orchTitle: 'Thread · Multi-Agent Delegation Pipeline',
-      orchMeta: '1 prompt · zero channel noise',
-      orchStep1: 'Root-cause fix, typecheck, and unit tests',
-      orchStep2: 'Boot preview server and verify /healthz',
-      orchStep3: 'Real Chrome E2E pass with attached screenshot',
-      orchGateText: 'All checks passed, waiting for release approval',
-      orchGateBtn: 'Approve release',
-      anywhereTitle: 'Local schedules + approvals from anywhere',
-      anywhereSub: 'Execution stays on your machine while macOS tray and mobile apps keep you in control away from the terminal.',
-      anywherePhoneMsg: 'Preview E2E passed with screenshots attached. Deploy to production?',
-      anywherePhoneBtn: 'Approve deploy',
-      mpMsg1Before: 'Checkout returned 422 — ',
-      mpMsg1Mid: ' inspect payload, ',
-      mpMsg1After: ' check API schema.',
-      mpMsg2: 'Found empty couponCode: "" sent on submit.',
-      mpMsg3: 'Normalized empty string and passed 12 unit tests. Ready to merge.',
-      mpMsg4: 'Diff looks clean — ship it.',
-    },
-    byoaTitle: 'Work with Your Own Agent',
-    byoaLead: 'Plug in the CLI agents you already use. Your code, secrets, and runtime stay on your machine.',
-    byoaPoints: ['Keep your existing CLIs', 'Code & keys stay local', 'Explicit cwd & read-only scope'] as const,
-    selfHostTitle: 'Self Host',
-    selfHostLead: 'Start instantly on bubai.app, or self-host on your own infrastructure with Docker Compose.',
-    selfHostFoot: 'Single container + PostgreSQL · Better Auth org isolation',
-    selfHostDocs: 'Self-Host guide →',
-    operational: 'Operational',
-    degraded: 'Checking…',
-  },
-} as const;
-
 const STAGE_TAB_IDS: readonly StageTabId[] = [
   'workspace',
   'orchestration',
@@ -191,14 +85,69 @@ function CopyIcon() {
 }
 
 export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
+  const { t: tr } = useTranslation(['common', 'settings', 'chat']);
   const { mode } = useAppearance();
-  const [lang, setLang] = useState<HomeLang>('zh');
   const [stageTab, setStageTab] = useState<StageTabId>('workspace');
   const [runtimeTab, setRuntimeTab] = useState<RuntimeTabId>('codex');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [healthy, setHealthy] = useState<boolean>(true);
 
-  const t = COPY[lang];
+  const t = {
+    docs: tr('common:home.docs', 'Docs'),
+    github: tr('common:home.github', 'GitHub'),
+    enterWorkspace: tr('common:home.enterWorkspace', 'Open Workspace'),
+    heroTitle: tr('common:home.heroTitle', 'Bring local agents into your team workspace'),
+    heroLead: tr('common:home.heroLead', 'Connect the coding agents on your machine to shared channels to delegate, review, and ship together.'),
+    heroCtaGuest: tr('common:home.heroCtaGuest', 'Get started'),
+    heroCtaAuthed: tr('common:home.enterWorkspace', 'Open Workspace'),
+    copied: tr('common:actions.copied'),
+    copy: tr('common:actions.copy'),
+    tabs: {
+      workspace: tr('common:home.tabs.workspace', 'Workspace'),
+      orchestration: tr('common:home.tabs.orchestration', 'Multi-Agent Loop'),
+      anywhere: tr('common:home.tabs.anywhere', 'Run Anywhere'),
+      multiplayer: tr('common:home.tabs.multiplayer', 'Multiplayer'),
+    },
+    stage: {
+      channels: tr('chat:channel.channels'),
+      onlineAgents: tr('common:home.stage.onlineAgents', 'Online Agents'),
+      channelMeta: tr('common:home.stage.channelMeta', '3 humans · 3 local agents'),
+      msg1: tr('common:home.stage.msg1', 'Fix the mobile drawer bounce and verify with a Preview screenshot before release.'),
+      msg2: tr('common:home.stage.msg2', 'Delegated fix and Chrome E2E verification on Preview passed. Ready for your approval.'),
+      threadTitle: tr('common:home.stage.threadTitle', 'Thread · Live progress & E2E screenshot'),
+      composerPlaceholder: tr('common:home.stage.composerPlaceholder', 'Message #bubai-web or @mention a local agent…'),
+      orchTitle: tr('common:home.stage.orchTitle', 'Thread · Multi-Agent Delegation Pipeline'),
+      orchMeta: tr('common:home.stage.orchMeta', '1 prompt · zero channel noise'),
+      orchStep1: tr('common:home.stage.orchStep1', 'Root-cause fix, typecheck, and unit tests'),
+      orchStep2: tr('common:home.stage.orchStep2', 'Boot preview server and verify /healthz'),
+      orchStep3: tr('common:home.stage.orchStep3', 'Real Chrome E2E pass with attached screenshot'),
+      orchGateText: tr('common:home.stage.orchGateText', 'All checks passed, waiting for release approval'),
+      orchGateBtn: tr('common:home.stage.orchGateBtn', 'Approve release'),
+      anywhereTitle: tr('common:home.stage.anywhereTitle', 'Local schedules + approvals from anywhere'),
+      anywhereSub: tr('common:home.stage.anywhereSub', 'Execution stays on your machine while macOS tray and mobile apps keep you in control away from the terminal.'),
+      anywherePhoneMsg: tr('common:home.stage.anywherePhoneMsg', 'Preview E2E passed with screenshots attached. Deploy to production?'),
+      anywherePhoneBtn: tr('common:home.stage.anywherePhoneBtn', 'Approve deploy'),
+      mpMsg1Before: tr('common:home.stage.mpMsg1Before', 'Checkout returned 422 — '),
+      mpMsg1Mid: tr('common:home.stage.mpMsg1Mid', ' inspect payload, '),
+      mpMsg1After: tr('common:home.stage.mpMsg1After', ' check API schema.'),
+      mpMsg2: tr('common:home.stage.mpMsg2', 'Found empty couponCode: "" sent on submit.'),
+      mpMsg3: tr('common:home.stage.mpMsg3', 'Normalized empty string and passed 12 unit tests. Ready to merge.'),
+      mpMsg4: tr('common:home.stage.mpMsg4', 'Diff looks clean — ship it.'),
+    },
+    byoaTitle: tr('common:home.byoaTitle', 'Work with Your Own Agent'),
+    byoaLead: tr('common:home.byoaLead', 'Plug in the CLI agents you already use. Your code, secrets, and runtime stay on your machine.'),
+    byoaPoints: [
+      tr('common:home.byoaPoint1', 'Keep your existing CLIs'),
+      tr('common:home.byoaPoint2', 'Code & keys stay local'),
+      tr('common:home.byoaPoint3', 'Explicit cwd & read-only scope'),
+    ] as const,
+    selfHostTitle: tr('common:home.selfHostTitle', 'Self Host'),
+    selfHostLead: tr('common:home.selfHostLead', 'Start instantly on bubai.app, or self-host on your own infrastructure with Docker Compose.'),
+    selfHostFoot: tr('common:home.selfHostFoot', 'Single container + PostgreSQL · Better Auth org isolation'),
+    selfHostDocs: tr('common:home.selfHostDocs', 'Self-Host guide →'),
+    operational: tr('common:home.operational', 'Operational'),
+    degraded: tr('common:home.degraded', 'Checking…'),
+  };
   const activeRuntime = RUNTIME_SPECS.find((item) => item.id === runtimeTab) ?? RUNTIME_SPECS[0]!;
 
   useEffect(() => {
@@ -697,21 +646,20 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
             >
               {t.github}
             </a>
-            <button
-              type="button"
-              className={styles.footerBtn}
-              data-testid="home-lang-toggle"
-              onClick={() => setLang((current) => (current === 'zh' ? 'en' : 'zh'))}
-            >
-              {lang === 'zh' ? 'EN' : '中文'}
-            </button>
+            <LanguageSelect
+              testId="home-lang-toggle"
+              variant="compact"
+              size="sm"
+              appearance="subtle"
+              showDetectedSystem={false}
+            />
             <button
               type="button"
               className={styles.footerBtn}
               data-testid="home-theme-toggle"
               onClick={toggleTheme}
             >
-              {mode === 'dark' ? 'Light' : 'Dark'}
+              {mode === 'dark' ? tr('settings:appearance.light') : tr('settings:appearance.dark')}
             </button>
             <span className={styles.statusQuiet} data-testid="home-healthz-status">
               <i className={styles.dotLive} />

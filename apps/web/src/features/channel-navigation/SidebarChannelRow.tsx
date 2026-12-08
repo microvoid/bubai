@@ -9,6 +9,7 @@
  * - DM lifecycle: Close conversation (hides from sidebar, preserves chat history)
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CountBadge } from '../../design-system/ui/CountBadge';
 import { IconButton } from '../../design-system/ui/IconButton';
 import {
@@ -124,6 +125,7 @@ export function SidebarChannelRow({
   onRequestDelete: () => void;
   onCloseDm: () => void;
 }) {
+  const { t } = useTranslation(['chat']);
   const [menuOpen, setMenuOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -159,7 +161,9 @@ export function SidebarChannelRow({
   const canManage = !isDm && (!channel.createdByUserId || channel.createdByUserId === currentUserId);
   const label = isDm ? channel.topic || channel.name : channel.name;
   const homeKey = isDm ? 'dm' : 'channels';
-  const homeLabel = isDm ? 'Direct Messages' : 'Channels';
+  const homeLabel = isDm
+    ? t('chat:channel.directMessages', 'Direct Messages')
+    : t('chat:channel.channels', 'Channels');
   const currentPlacementValue = isStarred
     ? 'starred'
     : channel.groupId
@@ -198,7 +202,7 @@ export function SidebarChannelRow({
             >
               <MenuRadioItem value="starred" closeOnClick={false}>
                 <MenuIcon>★</MenuIcon>
-                Starred
+                {t('chat:messages.categories.starred', 'Starred')}
               </MenuRadioItem>
               {sidebarGroups.map((group) => (
                 <MenuRadioItem

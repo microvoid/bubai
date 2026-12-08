@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CaretDownIcon } from '../../design-system/icons';
 import { Button } from '../../design-system/ui/Button';
 import { Field } from '../../design-system/ui/Field';
@@ -8,6 +9,7 @@ import { AUTH_SERVER_HTTP, setConfiguredServerUrl } from './auth-client';
 import { normalizeServerUrl } from './server-url';
 
 export function ServerSettings({ collapsible = true }: { collapsible?: boolean }) {
+  const { t } = useTranslation(['settings']);
   const [value, setValue] = useState(AUTH_SERVER_HTTP);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +26,11 @@ export function ServerSettings({ collapsible = true }: { collapsible?: boolean }
       setBusy(true);
       await setConfiguredServerUrl(server);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '切换服务器失败，请重试');
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : t('settings:server.switchFailed', 'Failed to switch server. Please try again.'),
+      );
     } finally {
       setBusy(false);
     }
@@ -32,7 +38,7 @@ export function ServerSettings({ collapsible = true }: { collapsible?: boolean }
 
   const formContent = (
     <form onSubmit={event => void switchServer(event)} className={styles.form}>
-      <Field label="目标服务器地址">
+      <Field label={t('settings:server.targetUrlLabel', 'Target server URL')}>
         <Input
           value={value}
           onChange={event => setValue(event.target.value)}
@@ -44,7 +50,10 @@ export function ServerSettings({ collapsible = true }: { collapsible?: boolean }
         />
       </Field>
       <p className="text-body-sm text-subtle" style={{ margin: 0 }}>
-        切换后将停止当前本地 Agent 并重新连接。各服务器的登录信息单独保存。
+        {t(
+          'settings:server.switchNotice',
+          'Switching servers stops the current local agent and reconnects. Sign-in credentials are stored separately for each server.',
+        )}
       </p>
       {error && <p role="alert" className={styles.errorBanner}>{error}</p>}
       <div className={styles.formActions}>
@@ -56,7 +65,7 @@ export function ServerSettings({ collapsible = true }: { collapsible?: boolean }
           disabled={value.trim() === AUTH_SERVER_HTTP}
           data-desktop-switch-server=""
         >
-          切换服务器
+          {t('settings:server.switchAction', 'Switch server')}
         </Button>
       </div>
     </form>
@@ -68,7 +77,7 @@ export function ServerSettings({ collapsible = true }: { collapsible?: boolean }
         <summary className={styles.advancedSummary}>
           <span className={styles.advancedTitle}>
             <CaretDownIcon size={14} className={styles.advancedChevron} aria-hidden="true" />
-            <span>服务器</span>
+            <span>{t('settings:server.title', 'Server')}</span>
           </span>
           <span className={styles.advancedMeta}>{AUTH_SERVER_HTTP}</span>
         </summary>
@@ -81,8 +90,12 @@ export function ServerSettings({ collapsible = true }: { collapsible?: boolean }
     <section className={styles.pane} aria-labelledby="desktop-server-title" data-desktop-server-settings="">
       <div className={styles.paneHeader}>
         <div className={styles.paneHeadingGroup}>
-          <h2 id="desktop-server-title" className={styles.paneTitle}>服务器</h2>
-          <p className={styles.paneDescription}>切换桌面端连接的 BubAI 服务器地址。</p>
+          <h2 id="desktop-server-title" className={styles.paneTitle}>
+            {t('settings:server.title', 'Server')}
+          </h2>
+          <p className={styles.paneDescription}>
+            {t('settings:server.description', 'Switch the BubAI server URL used by the desktop app.')}
+          </p>
         </div>
       </div>
 
@@ -90,7 +103,7 @@ export function ServerSettings({ collapsible = true }: { collapsible?: boolean }
         <div className={styles.statusInfo}>
           <span className={styles.statusDot} data-state="running" aria-hidden="true" />
           <div className={styles.statusText}>
-            <span className={styles.statusTitle}>当前服务器</span>
+            <span className={styles.statusTitle}>{t('settings:server.currentServer', 'Current server')}</span>
             <span className={styles.agentPath}>{AUTH_SERVER_HTTP}</span>
           </div>
         </div>

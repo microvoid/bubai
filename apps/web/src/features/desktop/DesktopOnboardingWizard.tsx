@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../../design-system/ui/Button';
 import { Checkbox } from '../../design-system/ui/Checkbox';
 import { Dialog } from '../../design-system/ui/Dialog';
 import { HarnessIcon } from '../agent-profile/HarnessIcon';
 import { syncDesktopBridgeSession } from '../auth/auth-client';
 import { bridgeDiscoverCliBots, bridgeImportCliBots, type CliBotDiscoveryResult } from '../../shared/desktop-bridge';
+import { trackEvent } from '../../shared/telemetry';
 import { LocalAgentForm } from './LocalAgentForm';
 import styles from './DesktopOnboardingWizard.module.css';
 
@@ -27,6 +29,7 @@ export function DesktopOnboardingWizard({
   channels: readonly { id: string; name: string }[];
   onClose: (agentAdded: boolean) => void;
 }) {
+  const { t } = useTranslation();
   const onboarding = mode === 'onboarding';
   const [step, setStep] = useState<WizardStep>(onboarding ? 'probing' : 'create');
   const [discovery, setDiscovery] = useState<CliBotDiscoveryResult | null>(null);
@@ -36,6 +39,16 @@ export function DesktopOnboardingWizard({
   const [error, setError] = useState<string | null>(null);
   const [imported, setImported] = useState(false);
   const importableIds = useMemo(() => importableAgentIds(discovery), [discovery]);
+  const stepStartedAtRef = useRef<number>(typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+  useEffect(() => {
+    if (!onboarding) return;
+    trackEvent('onboarding_started', { source: 'first_launch' });
+  }, [onboarding]);
+
+  useEffect(() => {
+    stepStartedAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }, [step]);
 
   useEffect(() => {
     if (step !== 'probing') return;
@@ -49,11 +62,16 @@ export function DesktopOnboardingWizard({
       setStep(ids.length ? 'cli-bots' : 'welcome');
     }).catch(() => {
       if (!active) return;
-      setError('无法读取本机已有的 Agent 配置。你可以重试或继续创建。');
+      setError(
+        t(
+          'desktop:onboarding.probeFailed',
+          'Could not read existing local agent configuration. You can retry or continue creating one.',
+        ),
+      );
       setStep('welcome');
     });
     return () => { active = false; };
-  }, [step, userId]);
+  }, [step, t, userId]);
 
   const toggleAll = useCallback(() => {
     setSelectedIds(previous => previous.size === importableIds.length ? new Set() : new Set(importableIds));
@@ -76,10 +94,21 @@ export function DesktopOnboardingWizard({
     setStep('probing');
   };
 
-  const close = useCallback(() => onClose(imported), [imported, onClose]);
+  const close = useCallback(() => {
+    if (onboarding && !imported) {
+      trackEvent('onboarding_skipped', { step });
+    }
+    onClose(imported);
+  }, [imported, onboarding, onClose, step]);
   const advance = () => {
     setError(null);
     setStep('create');
+  };
+  const skipImport = () => {
+    if (onboarding) {
+      trackEvent('onboarding_skipped', { step: 'import' });
+    }
+    advance();
   };
 
   const select = (id: string, checked: boolean) => {
@@ -96,23 +125,53 @@ export function DesktopOnboardingWizard({
     setBusy(true);
     try {
       const result = await bridgeImportCliBots({ botIds: [...selectedIds], takeover });
-      if (!result?.importedCount) throw new Error('没有导入 Agent，请重试。');
+      if (!result?.importedCount) {
+        throw new Error(
+          t('desktop:onboarding.noAgentsImported', 'No agents were imported. Please try again.'),
+        );
+      }
+      if (onboarding) {
+        trackEvent('onboarding_step_completed', {
+          step: 'import',
+          imported_count: result.importedCount,
+          duration_ms: Math.max(
+            0,
+            Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - stepStartedAtRef.current),
+          ),
+        });
+      }
       setImported(true);
       advance();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '导入本机 Agent 失败，请重试。');
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : t('desktop:onboarding.importFailed', 'Failed to import local agents. Please try again.'),
+      );
     } finally {
       setBusy(false);
     }
   }
 
-  const title = step === 'create' ? '创建本地 Agent'
-    : step === 'cli-bots' ? '导入本机的 Agent' : '设置你的本地 Agent';
-  const description = step === 'create'
-    ? '选择一个已安装的运行时和工作目录，由 BubAI 桌面端负责启动 Agent。'
+  const title = step === 'create'
+    ? t('desktop:onboarding.createTitle', 'Create Local Agent')
     : step === 'cli-bots'
-      ? '把已有的 Agent 导入桌面端，继续使用原来的工作目录和运行参数。'
-      : '在这台电脑上运行 Agent，再从工作区和它对话。桌面端已内置 BubAI Bridge。';
+      ? t('desktop:onboarding.importTitle', 'Import Local Agents')
+      : t('desktop:onboarding.welcomeTitle', 'Set Up Your Local Agent');
+  const description = step === 'create'
+    ? t(
+        'desktop:onboarding.createDescription',
+        'Choose an installed runtime and working directory, and BubAI Desktop will launch the agent.',
+      )
+    : step === 'cli-bots'
+      ? t(
+          'desktop:onboarding.importDescription',
+          'Import existing agents into the desktop app while keeping their working directory and runtime settings.',
+        )
+      : t(
+          'desktop:onboarding.welcomeDescription',
+          'Run agents on this computer and chat with them from your workspace. BubAI Bridge is built into the desktop app.',
+        );
 
   return (
     <Dialog
@@ -122,21 +181,25 @@ export function DesktopOnboardingWizard({
       description={description}
       dismissOnOutsideClick={false}
       preventClose={busy}
-      closeLabel={onboarding ? '跳过引导' : '关闭'}
+      closeLabel={onboarding ? t('desktop:onboarding.skipSetup', 'Skip setup') : t('common:actions.close', 'Close')}
       actions={step === 'cli-bots' ? (
         <>
-          <Button variant="quiet" data-onboarding-skip-import="" disabled={busy} onClick={advance}>
-            跳过导入
+          <Button variant="quiet" data-onboarding-skip-import="" disabled={busy} onClick={skipImport}>
+            {t('desktop:onboarding.skipImport', 'Skip import')}
           </Button>
           <Button variant="primary" data-onboarding-next="cli-bots" loading={busy}
             disabled={busy || !selectedIds.size} onClick={() => void importAgents()}>
-            导入并继续
+            {t('desktop:onboarding.importAndContinue', 'Import & continue')}
           </Button>
         </>
       ) : step === 'probing' || step === 'welcome' ? (
         <>
-          <Button variant="quiet" data-onboarding-skip="" onClick={close}>稍后设置</Button>
-          <Button variant="primary" data-onboarding-next="welcome" onClick={advance}>下一步</Button>
+          <Button variant="quiet" data-onboarding-skip="" onClick={close}>
+            {t('desktop:onboarding.setUpLater', 'Set up later')}
+          </Button>
+          <Button variant="primary" data-onboarding-next="welcome" onClick={advance}>
+            {t('common:actions.next', 'Next')}
+          </Button>
         </>
       ) : undefined}
     >
@@ -148,28 +211,47 @@ export function DesktopOnboardingWizard({
       >
         {onboarding && (
           <p className="text-caption text-subtle" role="status">
-            第 {step === 'create' ? '2' : '1'} 步，共 2 步
+            {t('desktop:onboarding.stepProgress', 'Step {current} of {total}', {
+              current: step === 'create' ? 2 : 1,
+              total: 2,
+            })}
           </p>
         )}
-        {step === 'probing' && <p className="text-body" role="status">正在查找本机可导入的 Agent…</p>}
+        {step === 'probing' && (
+          <p className="text-body" role="status">
+            {t('desktop:onboarding.probing', 'Looking for importable local agents...')}
+          </p>
+        )}
         {step === 'welcome' && !error && (
           <p className="text-body">
-            本机没有可导入到当前服务器的 Agent。下一步可以用 Codex、Claude Code 等已安装的运行时创建一个。
+            {t(
+              'desktop:onboarding.noImportableAgents',
+              'No local agents found to import for the current server. Next, you can create one with an installed runtime like Codex or Claude Code.',
+            )}
           </p>
         )}
         {error && <p className="text-body text-danger" role="alert">{error}</p>}
         {step === 'welcome' && error && (
-          <Button variant="outline" size="sm" onClick={retry}>重新检查</Button>
+          <Button variant="outline" size="sm" onClick={retry}>
+            {t('desktop:onboarding.checkAgain', 'Check again')}
+          </Button>
         )}
         {step === 'cli-bots' && discovery && (
           <>
             <div className={styles.importToolbar}>
-              <span className="text-caption text-subtle">已选 {selectedIds.size} / {importableIds.length}</span>
+              <span className="text-caption text-subtle">
+                {t('desktop:onboarding.selectedCount', 'Selected {selected} / {total}', {
+                  selected: selectedIds.size,
+                  total: importableIds.length,
+                })}
+              </span>
               <Button variant="quiet" size="xs" data-onboarding-select-all="" disabled={busy} onClick={toggleAll}>
-                {selectedIds.size === importableIds.length ? '取消全选' : '全选'}
+                {selectedIds.size === importableIds.length
+                  ? t('desktop:onboarding.deselectAll', 'Deselect all')
+                  : t('desktop:onboarding.selectAll', 'Select all')}
               </Button>
             </div>
-            <ul className={styles.importList} aria-label="本机已有的 Agent">
+            <ul className={styles.importList} aria-label={t('desktop:onboarding.localAgentsList', 'Existing local agents')}>
               {discovery.bots.map(bot => {
                 const unavailable = bot.alreadyInDesktop || !bot.matchesCurrentServer;
                 return (
@@ -189,7 +271,9 @@ export function DesktopOnboardingWizard({
                             </span>
                             {unavailable && (
                               <span className="text-caption text-subtle">
-                                {bot.alreadyInDesktop ? '已导入' : '其他服务器'}
+                                {bot.alreadyInDesktop
+                                  ? t('desktop:onboarding.alreadyImported', 'Already imported')
+                                  : t('desktop:onboarding.otherServer', 'Other server')}
                               </span>
                             )}
                           </span>
@@ -205,20 +289,45 @@ export function DesktopOnboardingWizard({
                 checked={takeover}
                 disabled={busy}
                 onCheckedChange={setTakeover}
-                label="停止原终端的 BubAI 进程，改由桌面端托管"
+                label={t(
+                  'desktop:onboarding.takeoverDaemon',
+                  'Stop the existing terminal BubAI process and let the desktop app manage it',
+                )}
               />
             )}
           </>
         )}
         {step === 'create' && (
           <>
-            {imported && <p className="text-body" role="status">已导入本机 Agent。你也可以再创建一个。</p>}
+            {imported && (
+              <p className="text-body" role="status">
+                {t('desktop:onboarding.importedNotice', 'Local agents imported. You can also create another one.')}
+              </p>
+            )}
             <LocalAgentForm
               userId={userId}
               channels={channels}
               onBusyChange={setBusy}
-              onCreated={() => onClose(true)}
-              cancelAction={{ label: onboarding ? (imported ? '完成设置' : '稍后设置') : '取消', onClick: close }}
+              onCreated={() => {
+                if (onboarding) {
+                  trackEvent('onboarding_step_completed', {
+                    step: 'create',
+                    duration_ms: Math.max(
+                      0,
+                      Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - stepStartedAtRef.current),
+                    ),
+                  });
+                }
+                onClose(true);
+              }}
+              cancelAction={{
+                label: onboarding
+                  ? (imported
+                      ? t('desktop:onboarding.finishSetup', 'Finish setup')
+                      : t('desktop:onboarding.setUpLater', 'Set up later'))
+                  : t('common:actions.cancel', 'Cancel'),
+                onClick: close,
+              }}
             />
           </>
         )}

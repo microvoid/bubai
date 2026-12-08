@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import bubaiLogoUrl from '../../assets/bubai-logo.svg?no-inline';
 import { Button } from '../../design-system/ui/Button';
 import type { AuthUserSummary } from './AuthContext';
@@ -17,6 +18,7 @@ export function InviteLanding({
   onAccepted: () => Promise<void>;
   onRejected: () => void;
 }) {
+  const { t } = useTranslation(['auth']);
   const [inviteInfo, setInviteInfo] = useState<{
     id: string;
     organizationName?: string;
@@ -35,7 +37,9 @@ export function InviteLanding({
       .then((res) => {
         if (cancelled) return;
         if (res.error || !res.data) {
-          setInviteError(res.error?.message || '邀请无效或已过期');
+          setInviteError(
+            res.error?.message || t('auth:invite.invalidOrExpired', 'Invitation is invalid or expired.'),
+          );
           setInviteInfo(null);
           return;
         }
@@ -50,12 +54,14 @@ export function InviteLanding({
         );
       })
       .catch(() => {
-        if (!cancelled) setInviteError('无法加载邀请信息');
+        if (!cancelled) {
+          setInviteError(t('auth:invite.loadFailed', 'Unable to load invitation details.'));
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [inviteId, user.id]);
+  }, [inviteId, user.id, t]);
 
   const handleAccept = async () => {
     setInviteBusy(true);
@@ -63,12 +69,18 @@ export function InviteLanding({
     try {
       const res = await authClient.organization.acceptInvitation({ invitationId: inviteId });
       if (res.error) {
-        setInviteError(res.error.message || '接受邀请失败');
+        setInviteError(
+          res.error.message || t('auth:invite.acceptFailed', 'Failed to accept invitation.'),
+        );
         return;
       }
       await onAccepted();
     } catch (err) {
-      setInviteError(err instanceof Error ? err.message : '接受邀请失败');
+      setInviteError(
+        err instanceof Error
+          ? err.message
+          : t('auth:invite.acceptFailed', 'Failed to accept invitation.'),
+      );
     } finally {
       setInviteBusy(false);
     }
@@ -91,9 +103,11 @@ export function InviteLanding({
       intro={
         <>
           <h1 id="auth-invite-title" className="text-heading text-standard">
-            工作区邀请
+            {t('auth:invite.title', 'Workspace invitation')}
           </h1>
-          <p className="text-body text-subtle">当前已登录为 {user.email}</p>
+          <p className="text-body text-subtle">
+            {t('auth:signedInAs', 'Signed in as {email}', { email: user.email })}
+          </p>
         </>
       }
     >
@@ -102,12 +116,14 @@ export function InviteLanding({
           <img className={styles.brandIcon} src={bubaiLogoUrl} alt="" />
           <div>
             <div className="text-label text-standard">
-              {inviteInfo?.organizationName || 'BubAI 工作区'}
+              {inviteInfo?.organizationName || t('auth:workspace.defaultName', 'BubAI Workspace')}
             </div>
             <div className="text-caption text-subtle">
               {inviteInfo?.inviterEmail
-                ? `由 ${inviteInfo.inviterEmail} 邀请加入`
-                : '点击接受即可加入该工作空间'}
+                ? t('auth:invite.invitedBy', 'Invited by {email}', {
+                    email: inviteInfo.inviterEmail,
+                  })
+                : t('auth:invite.clickToJoin', 'Click accept to join this workspace')}
             </div>
           </div>
         </div>
@@ -124,7 +140,9 @@ export function InviteLanding({
           data-auth-action="accept-invite"
           onClick={() => void handleAccept()}
         >
-          {inviteBusy ? '加入中…' : '接受并进入工作台'}
+          {inviteBusy
+            ? t('auth:invite.joining', 'Joining...')
+            : t('auth:invite.acceptAndEnter', 'Accept and open workspace')}
         </Button>
         <Button
           variant="outline"
@@ -132,7 +150,7 @@ export function InviteLanding({
           data-auth-action="reject-invite"
           onClick={() => void handleReject()}
         >
-          暂不加入
+          {t('auth:invite.decline', 'Not now')}
         </Button>
       </div>
     </OnboardingScreen>

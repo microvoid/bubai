@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CaretDownIcon, TerminalWindowIcon } from '../../design-system/icons';
 import { Button } from '../../design-system/ui/Button';
 import {
@@ -16,15 +17,9 @@ import {
   type LocalAgentConfig,
 } from '../../shared/desktop-bridge';
 import { HarnessIcon } from '../agent-profile/HarnessIcon';
+import { trackEvent } from '../../shared/telemetry';
 import styles from './DesktopSettings.module.css';
 import { LocalAgentForm } from './LocalAgentForm';
-
-const stateLabels: Record<BridgeStatus['state'], string> = {
-  stopped: '已停止',
-  starting: '正在启动',
-  running: '运行中',
-  error: '启动失败',
-};
 
 function formatDisplayPath(raw: string): string {
   return raw.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~');
@@ -37,6 +32,7 @@ export function LocalAgentsPanel({
   channels?: readonly { id: string; name: string }[];
   onReplayOnboarding?: () => void;
 }) {
+  const { t } = useTranslation(['desktop', 'common']);
   const [status, setStatus] = useState<BridgeStatus | null>(null);
   const [cliStatus, setCliStatus] = useState<CliInstallStatus | null>(null);
   const [agents, setAgents] = useState<LocalAgentConfig[]>([]);
@@ -66,7 +62,7 @@ export function LocalAgentsPanel({
         if (nextCli) setCliStatus(nextCli);
       })
       .catch(cause => {
-        if (active) setError(cause instanceof Error ? cause.message : '无法读取本地 Agent 状态');
+        if (active) setError(cause instanceof Error ? cause.message : t('desktop:localAgents.loadStatusFailed', 'Unable to read local agent status'));
       });
     const offStatus = onDesktopEvent<BridgeStatus>('bridge:status', next => {
       if (active) setStatus(next);
@@ -78,7 +74,7 @@ export function LocalAgentsPanel({
           if (active && next) setStatus(next);
         })
         .catch(cause => {
-          if (active) setError(cause instanceof Error ? cause.message : '无法读取 Bridge 状态');
+          if (active) setError(cause instanceof Error ? cause.message : t('desktop:localAgents.loadBridgeFailed', 'Unable to read Bridge status'));
         });
     };
     window.addEventListener('focus', refreshStatusOnFocus);
@@ -96,14 +92,21 @@ export function LocalAgentsPanel({
     setError(null);
     try {
       const result = await operation();
-      if (!result) throw new Error('操作失败，请检查 Bridge 日志后重试');
+      if (!result) throw new Error(t('desktop:localAgents.operationFailedLogs', 'Operation failed. Check the Bridge logs and try again.'));
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '操作失败，请重试');
+      setError(cause instanceof Error ? cause.message : t('desktop:localAgents.operationFailedRetry', 'Operation failed, please try again'));
     } finally {
       setBusy(null);
     }
   }
+
+  const stateLabels: Record<BridgeStatus['state'], string> = {
+    stopped: t('desktop:localAgents.stateStopped', 'Stopped'),
+    starting: t('desktop:localAgents.stateStarting', 'Starting'),
+    running: t('desktop:localAgents.stateRunning', 'Running'),
+    error: t('desktop:localAgents.stateError', 'Start failed'),
+  };
 
   const logCount = status?.logs.length ?? 0;
 
@@ -111,8 +114,8 @@ export function LocalAgentsPanel({
     <section className={styles.pane} aria-labelledby="local-agents-title" data-local-agents-panel="">
       <div className={styles.paneHeader}>
         <div className={styles.paneHeadingGroup}>
-          <h2 id="local-agents-title" className={styles.paneTitle}>本地 Agent</h2>
-          <p className={styles.paneDescription}>管理这台电脑托管的 CLI Agent 与本地 Bridge 进程。</p>
+          <h2 id="local-agents-title" className={styles.paneTitle}>{t('desktop:localAgents.title', 'Local Agents')}</h2>
+          <p className={styles.paneDescription}>{t('desktop:localAgents.description', 'Manage CLI agents hosted on this machine and the local Bridge process.')}</p>
         </div>
         {onReplayOnboarding && (
           <Button
@@ -122,7 +125,7 @@ export function LocalAgentsPanel({
             data-local-agent-action="replay-onboarding"
             onClick={onReplayOnboarding}
           >
-            初始化引导
+            {t('desktop:localAgents.setupGuide', 'Setup guide')}
           </Button>
         )}
       </div>
@@ -134,12 +137,19 @@ export function LocalAgentsPanel({
             <span className={styles.statusDot} data-state={status?.state ?? 'stopped'} aria-hidden="true" />
             <div className={styles.statusText}>
               <span className={styles.statusTitle}>
-                Bridge · {status ? stateLabels[status.state] : '正在连接…'}
+                Bridge · {status ? stateLabels[status.state] : t('common:status.connecting')}
               </span>
               <span className={styles.statusMeta}>
                 {status?.state === 'running'
-                  ? `${status.onlineAgents} 个在线 Agent${status.pid ? ` · PID ${status.pid}` : ''} · 与 BubCLI 共用后台进程`
-                  : '启动后将作为独立 CLI 后台进程运行（退出桌面端不断开）'}
+                  ? status.pid
+                    ? t('desktop:localAgents.bridgeRunningMetaWithPid', '{count} online agents · PID {pid} · Shared daemon with BubCLI', {
+                        count: status.onlineAgents,
+                        pid: status.pid,
+                      })
+                    : t('desktop:localAgents.bridgeRunningMeta', '{count} online agents · Shared daemon with BubCLI', {
+                        count: status.onlineAgents,
+                      })
+                  : t('desktop:localAgents.bridgeStoppedMeta', 'Runs as an independent CLI background process when started (stays connected after quitting desktop app)')}
               </span>
             </div>
           </div>
@@ -154,7 +164,7 @@ export function LocalAgentsPanel({
                   disabled={locked}
                   onClick={() => void run('restart', bridgeRestart)}
                 >
-                  重启
+                  {t('desktop:localAgents.restart', 'Restart')}
                 </Button>
                 <Button
                   variant="subtle"
@@ -163,7 +173,7 @@ export function LocalAgentsPanel({
                   disabled={locked}
                   onClick={() => void run('stop', bridgeStop)}
                 >
-                  停止
+                  {t('desktop:localAgents.stop', 'Stop')}
                 </Button>
               </>
             ) : (
@@ -174,7 +184,7 @@ export function LocalAgentsPanel({
                 disabled={locked}
                 onClick={() => void run('start', bridgeStart)}
               >
-                启动 Bridge
+                {t('desktop:localAgents.startBridge', 'Start Bridge')}
               </Button>
             )}
           </div>
@@ -184,13 +194,15 @@ export function LocalAgentsPanel({
           <div className={styles.statusBar}>
             <div className={styles.statusInfo}>
               <div className={styles.statusText}>
-                <span className={styles.statusTitle}>终端命令 · bub CLI</span>
+                <span className={styles.statusTitle}>{t('desktop:localAgents.cliTitle', 'Terminal command · bub CLI')}</span>
                 <span className={styles.statusMeta}>
                   {cliStatus.installed && cliStatus.path
-                    ? `已同步到 ${formatDisplayPath(cliStatus.path)}${cliStatus.upToDate ? '' : '（待更新）'}`
+                    ? cliStatus.upToDate
+                      ? t('desktop:localAgents.cliSynced', 'Synced to {path}', { path: formatDisplayPath(cliStatus.path) })
+                      : t('desktop:localAgents.cliNeedsUpdate', 'Synced to {path} (update available)', { path: formatDisplayPath(cliStatus.path) })
                     : cliStatus.conflictPath
-                      ? `检测到已有 ${formatDisplayPath(cliStatus.conflictPath)}，未自动覆盖`
-                      : '未同步到系统 PATH'}
+                      ? t('desktop:localAgents.cliConflict', 'Existing {path} detected, not overwritten automatically', { path: formatDisplayPath(cliStatus.conflictPath) })
+                      : t('desktop:localAgents.cliNotInstalled', 'Not synced to system PATH')}
                 </span>
               </div>
             </div>
@@ -203,7 +215,7 @@ export function LocalAgentsPanel({
                   disabled={locked}
                   onClick={() => void run('cli-install', cliInstallToPath)}
                 >
-                  {cliStatus.installed ? '更新链接' : '安装到 PATH'}
+                  {cliStatus.installed ? t('desktop:localAgents.cliUpdateLink', 'Update link') : t('desktop:localAgents.cliInstallPath', 'Install to PATH')}
                 </Button>
               </div>
             )}
@@ -218,13 +230,13 @@ export function LocalAgentsPanel({
       <div className={styles.section}>
         <div className={styles.groupHeader}>
           <h3 className={styles.groupTitle}>
-            已配置的本地 Agent
+            {t('desktop:localAgents.configuredTitle', 'Configured local agents')}
             <span className={styles.countBadge}>{agents.length}</span>
           </h3>
         </div>
 
         {agents.length > 0 ? (
-          <ul className={styles.cardList} aria-label="已配置的本地 Agent">
+          <ul className={styles.cardList} aria-label={t('desktop:localAgents.configuredTitle', 'Configured local agents')}>
             {agents.map(agent => {
               const channelName = agent.channel
                 ? channels.find(item => item.id === agent.channel)?.name ?? agent.channel
@@ -252,10 +264,16 @@ export function LocalAgentsPanel({
                       size="xs"
                       disabled={locked}
                       loading={busy === agent.id}
-                      aria-label={`移除 ${agent.name}`}
-                      onClick={() => void run(agent.id, () => bridgeRemoveAgent(agent.id))}
+                      aria-label={t('desktop:localAgents.removeAgentAria', 'Remove {name}', { name: agent.name })}
+                      onClick={() => void run(agent.id, async () => {
+                        const removed = await bridgeRemoveAgent(agent.id);
+                        if (removed) {
+                          trackEvent('local_agent_removed', { cli_id: agent.cli });
+                        }
+                        return removed;
+                      })}
                     >
-                      移除
+                      {t('common:actions.remove')}
                     </Button>
                   </div>
                 </li>
@@ -265,7 +283,7 @@ export function LocalAgentsPanel({
         ) : (
           <div className={styles.cardList}>
             <div className={styles.emptyRow}>
-              还没有由这台电脑托管的 Agent，可在下方直接创建一个。
+              {t('desktop:localAgents.emptyAgents', 'No agents hosted on this machine yet. Create one below.')}
             </div>
           </div>
         )}
@@ -274,7 +292,7 @@ export function LocalAgentsPanel({
       {/* Add Local Agent Form */}
       <div className={styles.sectionDivided}>
         <div className={styles.groupHeader}>
-          <h3 className={styles.groupTitle}>添加本地 Agent</h3>
+          <h3 className={styles.groupTitle}>{t('desktop:localAgents.addTitle', 'Add local agent')}</h3>
         </div>
         <div className={styles.formCard}>
           <LocalAgentForm
@@ -306,14 +324,16 @@ export function LocalAgentsPanel({
           <span className={styles.advancedTitle}>
             <CaretDownIcon size={14} className={styles.advancedChevron} aria-hidden="true" />
             <TerminalWindowIcon size={14} aria-hidden="true" />
-            <span>Bridge 日志</span>
+            <span>{t('desktop:localAgents.bridgeLogsTitle', 'Bridge logs')}</span>
           </span>
           <span className={styles.advancedMeta}>
-            {logCount > 0 ? `${logCount} 行` : '暂无日志'}
+            {logCount > 0
+              ? t('desktop:localAgents.logLinesCount', '{count} lines', { count: logCount })
+              : t('desktop:localAgents.noLogs', 'No logs yet')}
           </span>
         </summary>
-        <pre className={styles.logs} aria-label="Bridge 日志">
-          {status?.logs.join('\n') || '暂无日志'}
+        <pre className={styles.logs} aria-label={t('desktop:localAgents.bridgeLogsTitle', 'Bridge logs')}>
+          {status?.logs.join('\n') || t('desktop:localAgents.noLogs', 'No logs yet')}
         </pre>
       </details>
     </section>

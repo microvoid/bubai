@@ -502,3 +502,184 @@
   color: var(--text-subtle);
   border-block-start: 1px solid var(--border-subtle);
 }
+
+/* Diagnostics Upload (Borderless Tonal Block) */
+.diagnosticsSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.diagnosticsPanel {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-panel, 12px);
+  background: color-mix(in srgb, var(--affordance-subtle) 72%, transparent);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.diagnosticsHeaderRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 14px;
+  min-width: 0;
+}
+
+.diagnosticsCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.diagnosticsDescription {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-standard);
+  overflow-wrap: break-word;
+}
+
+.diagnosticsPrivacy {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-subtle);
+  overflow-wrap: break-word;
+}
+
+.diagnosticsPrivacyIcon {
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--text-subtle);
+}
+
+.diagnosticsTrigger {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.diagnosticsResult {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 12px 14px;
+  border-block-start: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.diagnosticsTicketInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.diagnosticsTicketLabelRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.diagnosticsSuccessIcon {
+  flex: none;
+  color: var(--text-success);
+}
+
+.diagnosticsTicketLabel {
+  font-size: 12px;
+  font-weight: var(--type-weight-medium, 500);
+  color: var(--text-success);
+  line-height: 1.35;
+}
+
+.diagnosticsTicketId {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: var(--type-weight-semibold, 600);
+  letter-spacing: 0.08em;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-standard);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.diagnosticsResultMeta {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+}
+
+.diagnosticsCopyHint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-subtle);
+  overflow-wrap: break-word;
+}
+
+.diagnosticsTicketActions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.diagnosticsError {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control, 10px);
+  background: var(--affordance-danger);
+  color: var(--text-danger);
+  min-width: 0;
+}
+
+.diagnosticsErrorIcon {
+  flex: none;
+  margin-block-start: 1px;
+  color: currentColor;
+}
+
+.diagnosticsErrorBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.diagnosticsErrorTitle {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: var(--type-weight-semibold, 600);
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+
+.diagnosticsErrorDetail {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}

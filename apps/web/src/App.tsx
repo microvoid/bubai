@@ -1,5 +1,7 @@
-import { groupDmLabel, isPermissionAskFor, type ActiveWorkingTurn, type BotmuxPendingAsk, type MessageMention } from '@buzz-botmux/chat-client';
+import { BubaiClient, groupDmLabel, isPermissionAskFor, type ActiveWorkingTurn, type BotmuxPendingAsk, type MessageMention } from '@bubai/chat-client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
+import { hydrateUserLocale, registerServerLocaleSync, useLocale } from './shared/i18n';
 import { ActivityPanel } from './features/activity/ActivityPanel';
 import { useActivityFeed } from './features/activity/use-activity-feed';
 import { AgentProfilePanel } from './features/agent-profile/AgentProfilePanel';
@@ -74,6 +76,7 @@ import workspaceStyles from './Workspace.module.css';
 import messageStyles from './features/messages/Messages.module.css';
 import { appearance, useAppearance } from './shared/theme/service';
 import { apiFetch, AUTH_SERVER_HTTP, buildAuthenticatedWsUrl, desktopAuthFetch, notifyUnauthorized, syncDesktopBridgeSession } from './features/auth/auth-client';
+import { createTracedFetch, trackEvent } from './shared/telemetry';
 import { appNotify, appSetBadge, appTakePendingRoute, appUpdateTray, bridgeListAgents, isTauriDesktop, onDesktopEvent } from './shared/desktop-bridge';
 import { AlertHistory, approvalAlerts, messageAlert } from './features/desktop/notifications';
 import { DesktopUpdate } from './features/desktop/DesktopUpdate';
@@ -148,6 +151,22 @@ function sameUnreadState(a: ChannelUnreadSummary | undefined, b: ChannelUnreadSu
   return !!a && !!b && a.unreadCount === b.unreadCount && a.threadUnreadCount === b.threadUnreadCount &&
     a.mentionCount === b.mentionCount && a.markedUnread === b.markedUnread && a.lastReadAt === b.lastReadAt &&
     a.firstUnreadMessageId === b.firstUnreadMessageId;
+}
+
+type ChannelMetaUpdate = Omit<
+  Channel,
+  'unreadCount' | 'threadUnreadCount' | 'mentionCount' | 'markedUnread' | 'lastReadAt' | 'firstUnreadMessageId'
+>;
+
+function stripChannelUnreadFields(channel: Channel): ChannelMetaUpdate {
+  const meta: Partial<Channel> = { ...channel };
+  delete meta.unreadCount;
+  delete meta.threadUnreadCount;
+  delete meta.mentionCount;
+  delete meta.markedUnread;
+  delete meta.lastReadAt;
+  delete meta.firstUnreadMessageId;
+  return meta as ChannelMetaUpdate;
 }
 
 interface BotmuxSession {
@@ -344,6 +363,7 @@ function ConversationSurface({
   onTyping?: () => void;
   onUnarchiveChannel?: (channel: Channel) => void;
 }) {
+  const { t } = useTranslation(['chat', 'common']);
   const [compose, setCompose] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const previousRoot = useRef(activeThreadRootId);
@@ -480,9 +500,15 @@ function ConversationSurface({
             </h2>
             <p className={messageStyles.welcomeSub}>
               {activeChannel?.kind === 'dm'
-                ? '私聊模式：直接发送消息即可与该 Agent 实时协作（无需 @）。'
+                ? t(
+                    'chat:channel.dmWelcome',
+                    'Direct message: send a message directly to collaborate with this agent in real time (no @ needed).',
+                  )
                 : activeChannel?.topic ||
-                  '输入 @ 召唤本地或云端 Agent 协同处理任务，支持文件与图片上下文。'}
+                  t(
+                    'chat:channel.channelWelcome',
+                    'Type @ to summon local or cloud agents to collaborate on tasks, with file and image context.',
+                  )}
             </p>
           </div>
         }
@@ -610,6 +636,26 @@ function subscribeNarrowShell(notify: () => void) {
 function Workspace() {
   // Initialize Buzz appearance service (theme mode, accent color, bubble contrast / vibe level)
   const appearanceSnapshot = useAppearance();
+  const { t } = useTranslation(['common', 'chat', 'agents', 'settings', 'desktop']);
+  const { locale: activeLocale } = useLocale();
+  const tracedApiFetch = useMemo(
+    () => createTracedFetch(SERVER_HTTP, apiFetch),
+    [],
+  );
+  const bubaiClient = useMemo(
+    () => new BubaiClient({ baseUrl: SERVER_HTTP, locale: activeLocale, fetchImpl: tracedApiFetch }),
+    [tracedApiFetch],
+  );
+  useEffect(() => {
+    bubaiClient.setLocale(activeLocale);
+  }, [bubaiClient, activeLocale]);
+  useEffect(
+    () =>
+      registerServerLocaleSync(async (nextLocale) => {
+        await bubaiClient.updateProfilePreferences({ locale: nextLocale });
+      }),
+    [bubaiClient],
+  );
   const auth = useBubaiAuth();
   const [showProfileSettings, setShowProfileSettings] = useState(false);
   const [showCommunityMembers, setShowCommunityMembers] = useState(false);
@@ -668,6 +714,8 @@ function Workspace() {
   const [participants, setParticipants] = useState<Participant[]>([]);
   // A running card and its completion describe a single unread root.
   const liveUnreadRoots = useRef(new Map<string, { channelId: string; activityAt: number }>());
+  // A running thread card and its completion describe a single unread thread reply.
+  const liveUnreadThreadReplies = useRef(new Map<string, { channelId: string; threadId: string }>());
   const refreshUnreadRef = useRef<((channelId: string) => void) | null>(null);
   const channelsRef = useRef(channels);
   channelsRef.current = channels;
@@ -1036,6 +1084,11 @@ function Workspace() {
     for (const [id, root] of liveUnreadRoots.current) {
       if (root.channelId === channelId) liveUnreadRoots.current.delete(id);
     }
+    if (includeThreads) {
+      for (const [id, reply] of liveUnreadThreadReplies.current) {
+        if (reply.channelId === channelId) liveUnreadThreadReplies.current.delete(id);
+      }
+    }
     setChannels((prev) =>
       prev.map((c) =>
         c.id === channelId
@@ -1064,6 +1117,11 @@ function Workspace() {
   };
 
   const markThreadRead = useCallback((channelId: string, rootMessageId: string, userId: string) => {
+    for (const [id, reply] of liveUnreadThreadReplies.current) {
+      if (reply.channelId === channelId && reply.threadId === rootMessageId) {
+        liveUnreadThreadReplies.current.delete(id);
+      }
+    }
     let clearedCount = 0;
     updateRows(channelId, (prev) =>
       prev.map((m) => {
@@ -1217,12 +1275,14 @@ function Workspace() {
         if (response.status === 403) { denyScope(); return; }
         if (!response.ok) throw new Error('Could not load workspace');
         const data = await response.json() as {
-          auth?: { userId: string; organizationId?: string | null };
+          auth?: { userId: string; organizationId?: string | null; locale?: string | null };
+          user?: { id?: string; locale?: string | null };
           channels: Channel[]; participants: Participant[]; sessions: BotmuxSession[];
           asks: BotmuxPendingAsk[]; sidebarGroups?: SidebarGroup[];
         };
         if (signal.aborted || scopeDenied || !Array.isArray(data.channels)) return;
         if (data.auth && !matchesScope(data.auth)) { denyScope(); return; }
+        void hydrateUserLocale(data.user?.locale ?? data.auth?.locale);
         completeList = data.channels;
         if (targetMessage && !data.channels.some(ch => ch.id === targetMessage!.channelId)) setResolvingLink(false);
         void historyCache.prune(data.channels.map(ch => ch.id));
@@ -1427,7 +1487,14 @@ function Workspace() {
         try {
           const response = await apiFetch(url, { signal: controller.signal });
           if (!response.ok) {
-            const err = Object.assign(new Error(`加载回复失败 (HTTP ${response.status})`), { status: response.status });
+            const err = Object.assign(
+              new Error(
+                t('chat:thread.loadFailedHttp', 'Failed to load replies (HTTP {status})', {
+                  status: response.status,
+                }),
+              ),
+              { status: response.status },
+            );
             if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
               throw err;
             }
@@ -1477,7 +1544,7 @@ function Workspace() {
       }
       if (!controller.signal.aborted) {
         console.error('[Web] Could not load thread replies:', lastError);
-        setThreadError('回复加载失败，请重试');
+        setThreadError(t('chat:thread.loadFailed', 'Failed to load replies, please retry'));
         markThreadRead(channelId, rootId, currentUserId);
       }
     }
@@ -1539,6 +1606,14 @@ function Workspace() {
       roots.set(msg.id, { channelId: msg.channelId, activityAt: Math.max(previous?.activityAt ?? 0, activityAt) });
       if (roots.size > 2048) roots.delete(roots.keys().next().value!);
       return !previous;
+    }
+    function recordUnreadThreadReply(msg: Message) {
+      if (!msg.threadId) return false;
+      const replies = liveUnreadThreadReplies.current;
+      const existed = replies.has(msg.id);
+      replies.set(msg.id, { channelId: msg.channelId, threadId: msg.threadId });
+      if (replies.size > 2048) replies.delete(replies.keys().next().value!);
+      return !existed;
     }
 
     const refreshThreadPreview = async (channelId: string, rootId: string) => {
@@ -1762,7 +1837,7 @@ function Workspace() {
             const mentionsMe = !isOwnHumanMessage && contentMentionsCurrentUser(msg.content);
             const isViewingThisThread = Boolean(msg.threadId) &&
               msg.channelId === activeChannelId && msg.threadId === activeThreadRootRef.current;
-            const unreadReply = !isOwnHumanMessage && !isViewingThisThread;
+            const unreadReply = !isOwnHumanMessage && !isViewingThisThread && (!msg.threadId || recordUnreadThreadReply(msg));
             addCreatedMessage(msg, unreadReply, isViewingThisThread);
             confirmMessageDelivery(msg);
             if (msg.threadId) {
@@ -1819,20 +1894,22 @@ function Workspace() {
                 const isViewingThisThread =
                   msg.channelId === activeChannelId && msg.threadId === activeThreadRootRef.current;
                 if (!isViewingThisThread) {
-                  setChannels((prev) =>
-                    prev.map((c) =>
-                      c.id === msg.channelId
-                        ? { ...c, threadUnreadCount: (c.threadUnreadCount || 0) + 1 }
-                        : c,
-                    ),
-                  );
-                  updateRows(msg.channelId, (prev) =>
-                    prev.map((root) =>
-                      root.id === msg.threadId
-                        ? { ...root, firstUnreadReplyId: root.firstUnreadReplyId || msg.id, unreadReplyCount: (root.unreadReplyCount ?? 0) + 1 }
-                        : root,
-                    ),
-                  );
+                  if (recordUnreadThreadReply(msg)) {
+                    setChannels((prev) =>
+                      prev.map((c) =>
+                        c.id === msg.channelId
+                          ? { ...c, threadUnreadCount: (c.threadUnreadCount || 0) + 1 }
+                          : c,
+                      ),
+                    );
+                    updateRows(msg.channelId, (prev) =>
+                      prev.map((root) =>
+                        root.id === msg.threadId
+                          ? { ...root, firstUnreadReplyId: root.firstUnreadReplyId || msg.id, unreadReplyCount: (root.unreadReplyCount ?? 0) + 1 }
+                          : root,
+                      ),
+                    );
+                  }
                 } else {
                   markThreadRead(msg.channelId, msg.threadId, currentUserIdRef.current);
                 }
@@ -1870,6 +1947,7 @@ function Workspace() {
               threadId?: string;
             };
             liveUnreadRoots.current.delete(id);
+            liveUnreadThreadReplies.current.delete(id);
             refreshUnread(channelId);
             if (threadId) {
               updateRows(channelId, (prev) => prev.map((root) =>
@@ -1950,14 +2028,18 @@ function Workspace() {
             setChannels((prev) => (prev.some((c) => c.id === ch.id) ? prev : [...prev, ch]));
           } else if (event.type === 'channel.updated') {
             const ch = event.payload as Channel;
+            const channelMeta = stripChannelUnreadFields(ch);
+            const isAutoUnhideDm =
+              !channelsRef.current.some((c) => c.id === ch.id) &&
+              ch.kind === 'dm' &&
+              Boolean(ch.dmKey?.split('|').includes(`u:${currentUserIdRef.current}`));
             setChannels((prev) => {
               if (prev.some((c) => c.id === ch.id)) {
                 return prev.map((c) =>
                   c.id === ch.id
                     ? {
                         ...c,
-                        ...ch,
-                        unreadCount: Math.max(c.unreadCount || 0, ch.unreadCount || 0),
+                        ...channelMeta,
                       }
                     : c,
                 );
@@ -1970,13 +2052,14 @@ function Workspace() {
                 return [
                   ...prev,
                   {
-                    ...ch,
-                    unreadCount: ch.unreadCount || 0,
+                    ...channelMeta,
+                    unreadCount: 0,
                   },
                 ];
               }
               return prev;
             });
+            if (isAutoUnhideDm) refreshUnread(ch.id);
           } else if (event.type === 'channel.deleted') {
             const { id } = event.payload as { id: string };
             historyCache.remove(id);
@@ -2132,11 +2215,12 @@ function Workspace() {
   const agents = participants.filter((p) => p.role === 'agent');
   const activeAgents = agents.filter((a) => !a.archived).sort(byOnlineThenCreatedDesc);
   const archivedAgents = agents.filter((a) => a.archived).sort(byCreatedDesc);
+  const notesToSelfLabel = t('chat:channel.notesToSelf', 'Notes to self');
   const conversationSections = [
-    { key: 'starred', title: 'Starred' },
+    { key: 'starred', title: t('chat:messages.categories.starred', 'Starred') },
     ...sidebarGroups.map(g => ({ key: 'group:' + g.id, title: g.name })),
-    { key: 'channels', title: 'Channels' },
-    { key: 'dms', title: 'Direct Messages' },
+    { key: 'channels', title: t('chat:channel.channels', 'Channels') },
+    { key: 'dms', title: t('chat:channel.directMessages', 'Direct Messages') },
   ];
   const sectionRows = new Map(conversationSections.map(section => [section.key, [] as Channel[]]));
   const sectionTotalCount = new Map(conversationSections.map(section => [section.key, 0]));
@@ -2164,13 +2248,13 @@ function Workspace() {
   const sidebarOrder = visibleConversationSections.flatMap(({ key }) => sectionView.collapsed.includes(key) ? [] : sectionRows.get(key) ?? []);
   const displayChannel = useCallback((channel: Channel) => {
     if (channel.kind !== 'dm') return channel;
-    if (channel.dmKey === selfDmKey) return { ...channel, topic: 'Notes to self' };
+    if (channel.dmKey === selfDmKey) return { ...channel, topic: notesToSelfLabel };
     const label = groupDmLabel(channel.dmKey, currentUserId, participants);
     if (label) return { ...channel, topic: label };
     const peer = channel.dmKey?.split('|').find(key => key !== 'u:' + currentUserId);
     const person = peer && participants.find(p => peer === (p.role === 'agent' ? 'a:' : 'u:') + p.id);
     return person ? { ...channel, topic: person.name } : channel;
-  }, [currentUserId, participants, selfDmKey]);
+  }, [currentUserId, notesToSelfLabel, participants, selfDmKey]);
   const activeChannel = useMemo(() => {
     const channel = channels.find(c => c.id === activeChannelId);
     return channel && displayChannel(channel);
@@ -2841,16 +2925,61 @@ function Workspace() {
   };
 
   const handleUploadFile = async (file: File): Promise<UploadedAttachment | null> => {
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const mime = (file.type || '').toLowerCase();
+    const mimeGroup: 'image' | 'video' | 'audio' | 'file' = mime.startsWith('image/')
+      ? 'image'
+      : mime.startsWith('video/')
+        ? 'video'
+        : mime.startsWith('audio/')
+          ? 'audio'
+          : 'file';
     const form = new FormData();
     if (activeChannelId) form.append('channelId', activeChannelId);
     form.append('file', file);
-    const res = await apiFetch(`${SERVER_HTTP}/api/uploads`, {
-      method: 'POST',
-      body: form,
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { attachment?: UploadedAttachment };
-    return data.attachment || null;
+    try {
+      const res = await apiFetch(`${SERVER_HTTP}/api/uploads`, {
+        method: 'POST',
+        body: form,
+      });
+      const durationMs = Math.max(
+        0,
+        Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
+      );
+      if (!res.ok) {
+        trackEvent('media_upload_completed', {
+          mime_group: mimeGroup,
+          size_bytes: file.size,
+          duration_ms: durationMs,
+          ok: false,
+          error_code: `http_${res.status}`,
+        });
+        return null;
+      }
+      const data = (await res.json()) as { attachment?: UploadedAttachment };
+      const attachment = data.attachment || null;
+      trackEvent('media_upload_completed', {
+        mime_group: mimeGroup,
+        size_bytes: file.size,
+        duration_ms: durationMs,
+        ok: Boolean(attachment),
+        ...(attachment ? {} : { error_code: 'empty_attachment' }),
+      });
+      return attachment;
+    } catch {
+      const durationMs = Math.max(
+        0,
+        Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
+      );
+      trackEvent('media_upload_completed', {
+        mime_group: mimeGroup,
+        size_bytes: file.size,
+        duration_ms: durationMs,
+        ok: false,
+        error_code: 'network_error',
+      });
+      return null;
+    }
   };
 
   const visibleReads = useMemo(() => new VisibleReadQueue(async (channelId, rows, signal) => {
@@ -3139,6 +3268,24 @@ function Workspace() {
       }
     }
 
+    const channelVisibility =
+      activeChannel?.kind === 'dm'
+        ? (activeChannel.memberIds?.length ?? 0) > 2
+          ? 'group_dm'
+          : 'dm'
+        : 'public';
+    const mentionsAgent = Boolean(
+      mentions?.some(
+        (m) => m.role === 'agent' || participants.some((p) => p.id === m.id && p.role === 'agent'),
+      ),
+    );
+    trackEvent('message_sent', {
+      channel_visibility: channelVisibility,
+      has_attachments: attachments.length > 0,
+      attachment_count: attachments.length,
+      mentions_agent: mentionsAgent,
+    });
+
     outbox.enqueue({
       messageId,
       channelId: targetChannelId,
@@ -3291,7 +3438,7 @@ function Workspace() {
       );
       content = JSON.stringify(await res.json(), null, 2);
     } catch {
-      content = '无法加载 Botmux 会话历史。';
+      content = t('agents:session.historyLoadFailed', 'Could not load Botmux session history.');
     }
     setSessionHistory((current) => current === request ? { ...request, content } : current);
   };
@@ -3310,10 +3457,19 @@ function Workspace() {
           by: currentHuman?.name || currentUserId,
         }),
       });
-      if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || '提交确认失败');
+      if (!response.ok) {
+        throw new Error(
+          (await response.json().catch(() => null))?.error ||
+            t('agents:approvals.submitFailed', 'Failed to submit confirmation'),
+        );
+      }
       if (ask.permissionOwnerId) setAsks(current => current.filter(item => item.askId !== ask.askId));
     } catch (error) {
-      setNavigationError(error instanceof Error ? error.message : '提交确认失败');
+      setNavigationError(
+        error instanceof Error
+          ? error.message
+          : t('agents:approvals.submitFailed', 'Failed to submit confirmation'),
+      );
     } finally {
       setAnsweringAsks(current => {
         const remaining = new Set(current);
@@ -3363,7 +3519,12 @@ function Workspace() {
       });
       if (!res.ok) {
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
-        setCreateChannelError(errData.error || `创建失败 (${res.status})`);
+        setCreateChannelError(
+          errData.error ||
+            t('chat:channel.createFailedStatus', 'Failed to create ({status})', {
+              status: res.status,
+            }),
+        );
         return;
       }
       const data = (await res.json()) as { channel: Channel };
@@ -3386,7 +3547,9 @@ function Workspace() {
       setCreateChannelError(null);
       setCreatingChannelTarget(null);
     } catch {
-      setCreateChannelError('网络异常，创建频道失败');
+      setCreateChannelError(
+        t('chat:channel.createNetworkError', 'Network error, failed to create channel'),
+      );
     } finally {
       setCreatingChannelPending(false);
     }
@@ -3440,7 +3603,9 @@ function Workspace() {
       >
         <div style={{ minWidth: 0, maxWidth: '100%' }}>
           <div className="text-label text-primary">
-            {ask.botName || ask.larkAppId} · 等待确认
+            {t('agents:approvals.waitingForConfirmation', '{bot} · Waiting for confirmation', {
+              bot: ask.botName || ask.larkAppId,
+            })}
           </div>
           <div className="text-caption text-secondary" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {firstQ?.question || ask.prompt || ask.title || ask.askId}
@@ -3449,8 +3614,8 @@ function Workspace() {
         <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
           {(
             firstQ?.options ?? (ask.permissionOwnerId ? [] : [
-              { key: 'approve', label: '批准' },
-              { key: 'reject', label: '拒绝' },
+              { key: 'approve', label: t('agents:approvals.approve', 'Approve') },
+              { key: 'reject', label: t('agents:approvals.reject', 'Reject') },
             ])
           ).map((opt) => (
             <Button
@@ -3502,12 +3667,22 @@ function Workspace() {
               openPage(next);
               event.currentTarget.querySelector<HTMLButtonElement>(`[data-app="${next}"]`)?.focus();
             }}>
-            <button type="button" role="tab" data-app="messages" aria-label="Messages" title="Messages" aria-selected={page !== 'agents' && page !== 'workshop'} tabIndex={page !== 'agents' && page !== 'workshop' ? 0 : -1}
-              onClick={() => openPage('messages')}><ChatsCircleIcon size={15} /><span>Messages</span></button>
-            <button type="button" role="tab" data-app="agents" aria-label="Agents" title="Agents" aria-selected={page === 'agents'} tabIndex={page === 'agents' ? 0 : -1}
-              onClick={() => openPage('agents')}><RobotIcon size={15} /><span>Agents</span></button>
-            <button type="button" role="tab" data-app="workshop" aria-label="Workshop (Beta)" title="Workshop (Beta)" aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
-              onClick={() => openPage('workshop')}><SparklesIcon size={15} /><span>Workshop</span><span className={workspaceStyles.topNavBeta}>Beta</span></button>
+            {(() => {
+              const messagesLabel = t('chat:messages.title', 'Messages');
+              const agentsLabel = t('agents:title', 'Agents');
+              const workshopLabel = t('common:nav.workshop', 'Workshop');
+              const workshopBetaLabel = `${workshopLabel} (Beta)`;
+              return (
+                <>
+                  <button type="button" role="tab" data-app="messages" aria-label={messagesLabel} title={messagesLabel} aria-selected={page !== 'agents' && page !== 'workshop'} tabIndex={page !== 'agents' && page !== 'workshop' ? 0 : -1}
+                    onClick={() => openPage('messages')}><ChatsCircleIcon size={15} /><span>{messagesLabel}</span></button>
+                  <button type="button" role="tab" data-app="agents" aria-label={agentsLabel} title={agentsLabel} aria-selected={page === 'agents'} tabIndex={page === 'agents' ? 0 : -1}
+                    onClick={() => openPage('agents')}><RobotIcon size={15} /><span>{agentsLabel}</span></button>
+                  <button type="button" role="tab" data-app="workshop" aria-label={workshopBetaLabel} title={workshopBetaLabel} aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
+                    onClick={() => openPage('workshop')}><SparklesIcon size={15} /><span>{workshopLabel}</span><span className={workspaceStyles.topNavBeta}>Beta</span></button>
+                </>
+              );
+            })()}
           </div>
         </nav>
         <div className={workspaceStyles.titleBarActions}>
@@ -3531,9 +3706,9 @@ function Workspace() {
             className={workspaceStyles.activityButton}
             data-activity-nav="true"
             data-selected={showActivityPanel ? 'true' : undefined}
-            aria-label="Activity"
+            aria-label={t('common:nav.activity', 'Activity')}
             aria-current={showActivityPanel ? 'page' : undefined}
-            title="Activity"
+            title={t('common:nav.activity', 'Activity')}
             onClick={() => openPage('activity')}
           >
             <BellIcon size={16} />
@@ -3578,15 +3753,21 @@ function Workspace() {
                     </MenuItem> : undefined}>
                     {sectionRows.get(key)?.map(ch => sidebarChannelRow(ch, title))}
                     {key === 'dms' && !selfDm && !sectionView.unreads.includes(key) && currentUserId &&
-                      <NavigationItem label="Notes to self" icon={<ChatCircleIcon size={16} />} onClick={() => {
+                      <NavigationItem label={notesToSelfLabel} icon={<ChatCircleIcon size={16} />} onClick={() => {
                         const me = participants.find(p => p.id === currentUserId && p.role === 'human');
-                        void handleOpenDm(me ?? { id: currentUserId, name: auth.user?.name || 'Notes to self', role: 'human', status: 'online' })
+                        void handleOpenDm(me ?? { id: currentUserId, name: auth.user?.name || notesToSelfLabel, role: 'human', status: 'online' })
                           .then(opened => { if (!opened) setNavigationError('Could not open Notes to self'); })
                           .catch(() => setNavigationError('Could not open Notes to self'));
                       }} />}
                     {key === 'channels' && archivedChannels.length > 0 && <div>
                       <Button variant="quiet" size="xs" onClick={() => setShowArchivedChannels(v => !v)}>
-                        {showArchivedChannels ? `隐藏已归档频道 (${archivedChannels.length})` : `已归档频道 (${archivedChannels.length})`}
+                        {showArchivedChannels
+                          ? t('chat:channel.hideArchived', 'Hide archived channels ({count})', {
+                              count: archivedChannels.length,
+                            })
+                          : t('chat:channel.archivedCount', 'Archived channels ({count})', {
+                              count: archivedChannels.length,
+                            })}
                       </Button>
                       {showArchivedChannels && archivedChannels.map(ch => sidebarChannelRow(ch, 'Archived'))}
                     </div>}
@@ -3746,7 +3927,7 @@ function Workspace() {
                             <MenuIcon>
                               <ClockIcon size={14} />
                             </MenuIcon>
-                            <span style={{ flex: 1 }}>定时任务</span>
+                            <span style={{ flex: 1 }}>{t('agents:schedule.title', 'Schedules')}</span>
                             {activeChannelSchedulesCount > 0 && (
                               <span
                                 style={{
@@ -4237,12 +4418,15 @@ function Workspace() {
         <Dialog
           open
           onOpenChange={open => { if (!open) setDesktopAgentSetup(null); }}
-          title="登录后创建本地 Agent"
-          description="本地 Agent 需要绑定 BubAI 账号。请在启用登录的服务器中登录后再创建。"
+          title={t('desktop:localAgent.signInTitle', 'Sign in to create a local agent')}
+          description={t(
+            'desktop:localAgent.signInDescription',
+            'Local agents must be linked to a BubAI account. Sign in on a server with login enabled first.',
+          )}
           actions={<Button variant="primary" onClick={() => {
             setDesktopAgentSetup(null);
             setShowSettings(true);
-          }}>打开设置</Button>}
+          }}>{t('desktop:localAgent.openSettings', 'Open settings')}</Button>}
         />
       )}
       {activeChannel?.kind === 'dm' && addingDmId === activeChannel.id && <DmMembersDialog key={activeChannel.id}
@@ -4288,8 +4472,18 @@ function Workspace() {
       {/* Non-member Agent @-mention Invite Confirmation Dialog (Buzz/Slack UX) */}
       {mentionInviteDialog && (
         <AlertDialog
-          title={`邀请 ${mentionInviteDialog.agents.map((a) => a.name).join('、')} 加入 #${mentionInviteDialog.channelName}？`}
-          description={`${mentionInviteDialog.agents.map((a) => a.name).join('、')} 目前不在 #${mentionInviteDialog.channelName} 中，直接发送不会触发回复。你可以先将其邀请加入频道再发送，或仅作为普通提及发送。`}
+          title={t('chat:channel.inviteMentionTitle', 'Invite {agents} to #{channel}?', {
+            agents: mentionInviteDialog.agents.map((a) => a.name).join(', '),
+            channel: mentionInviteDialog.channelName,
+          })}
+          description={t(
+            'chat:channel.inviteMentionDescription',
+            '{agents} is not currently in #{channel}, so sending directly will not trigger a reply. You can invite them first and send, or send as a plain mention.',
+            {
+              agents: mentionInviteDialog.agents.map((a) => a.name).join(', '),
+              channel: mentionInviteDialog.channelName,
+            },
+          )}
           pending={mentionInvitePending}
           onClose={() => {
             if (mentionInvitePending) return;
@@ -4311,7 +4505,7 @@ function Workspace() {
                   current.resolve('cancel');
                 }}
               >
-                取消
+                {t('common:actions.cancel', 'Cancel')}
               </Button>
               <Button
                 variant="outline"
@@ -4324,7 +4518,7 @@ function Workspace() {
                   current.resolve('send-only');
                 }}
               >
-                仅发送
+                {t('chat:channel.sendOnly', 'Send only')}
               </Button>
               <Button
                 variant="primary"
@@ -4346,7 +4540,12 @@ function Workspace() {
                       );
                       if (!response.ok) {
                         const errData = (await response.json().catch(() => null)) as { error?: string } | null;
-                        throw new Error(errData?.error || `无法将 ${agent.name} 加入频道`);
+                        throw new Error(
+                          errData?.error ||
+                            t('chat:channel.inviteAgentFailed', 'Could not add {agent} to channel', {
+                              agent: agent.name,
+                            }),
+                        );
                       }
                     }
                     const addedIds = current.agents.map((a) => a.id);
@@ -4369,12 +4568,14 @@ function Workspace() {
                   } catch (err) {
                     setMentionInvitePending(false);
                     setMentionInviteError(
-                      err instanceof Error ? err.message : '邀请失败，请重试',
+                      err instanceof Error
+                        ? err.message
+                        : t('chat:channel.inviteFailedRetry', 'Failed to invite, please retry'),
                     );
                   }
                 }}
               >
-                邀请并发送
+                {t('chat:channel.inviteAndSend', 'Invite & send')}
               </Button>
             </div>
           }
@@ -4399,10 +4600,19 @@ function Workspace() {
           }
           description={
             channelLifecycleDialog.action === 'delete'
-              ? '删除频道会永久移除该频道内的消息、置顶与成员记录，此操作不可撤销。'
+              ? t(
+                  'chat:channel.deleteDescription',
+                  'Deleting this channel will permanently remove its messages, pins, and member records. This action cannot be undone.',
+                )
               : channelLifecycleDialog.action === 'archive'
-                ? '归档后该频道会折叠到「已归档频道」列表中，保留历史记录且随时可恢复。'
-                : '退出后你将不再作为该频道成员接收自动推送，可随时重新加入。'
+                ? t(
+                    'chat:channel.archiveDescription',
+                    'Archiving collapses this channel into the Archived channels list. History is preserved and can be restored anytime.',
+                  )
+                : t(
+                    'chat:channel.leaveDescription',
+                    'After leaving, you will no longer receive automatic pushes as a member of this channel. You can rejoin anytime.',
+                  )
           }
           pending={channelLifecyclePending}
           onClose={() => setChannelLifecycleDialog(null)}
@@ -4461,7 +4671,20 @@ function Workspace() {
       {createGroupTarget && (
         <AlertDialog
           title="Create sidebar section"
-          description={createGroupTarget === 'empty' ? 'Group conversations in your sidebar.' : `新建自定义分组并将「${createGroupTarget.kind === 'dm' ? createGroupTarget.topic || createGroupTarget.name : `#${createGroupTarget.name}`}」移动到该分组。`}
+          description={
+            createGroupTarget === 'empty'
+              ? t('chat:sidebar.groupConversations', 'Group conversations in your sidebar.')
+              : t(
+                  'chat:sidebar.createGroupMoveDescription',
+                  'Create a custom section and move "{target}" into it.',
+                  {
+                    target:
+                      createGroupTarget.kind === 'dm'
+                        ? createGroupTarget.topic || createGroupTarget.name
+                        : `#${createGroupTarget.name}`,
+                  },
+                )
+          }
           pending={creatingGroupPending}
           onClose={() => {
             setCreateGroupTarget(null);
@@ -4512,7 +4735,9 @@ function Workspace() {
       {renameGroupTarget && (
         <AlertDialog
           title="Rename sidebar section"
-          description={`修改自定义分组「${renameGroupTarget.name}」的名称。`}
+          description={t('chat:sidebar.renameGroupDescription', 'Rename custom section "{name}".', {
+            name: renameGroupTarget.name,
+          })}
           pending={renamingGroupPending}
           onClose={() => {
             setRenameGroupTarget(null);
@@ -4563,7 +4788,10 @@ function Workspace() {
       {channelSettingsTarget && (
         <AlertDialog
           title={`Channel settings · #${channelSettingsTarget.name}`}
-          description="修改频道名称、主题说明以及 Bot 回复落点策略。"
+          description={t(
+            'chat:channel.settingsDescription',
+            'Edit channel name, topic, and bot reply destination policy.',
+          )}
           pending={settingsPending}
           onClose={() => {
             setChannelSettingsTarget(null);
@@ -4660,7 +4888,10 @@ function Workspace() {
       {deleteMessageTarget && (
         <AlertDialog
           title="Delete message?"
-          description="删除后该消息将从频道中移除，此操作不可撤销。"
+          description={t(
+            'chat:message.deleteDescription',
+            'This message will be removed from the channel. This action cannot be undone.',
+          )}
           pending={deleteMessagePending}
           onClose={() => setDeleteMessageTarget(null)}
           actions={

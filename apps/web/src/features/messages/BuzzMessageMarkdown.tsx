@@ -7,7 +7,7 @@ import { type ComponentPropsWithoutRef, memo, useMemo, useRef } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
-import type { MessageMention } from '@buzz-botmux/chat-client';
+import type { MessageMention } from '@bubai/chat-client';
 import messageStyles from './Messages.module.css';
 import { CodeFence, observeTableOverflow } from '../markdown/CodeFence';
 import { UploadImage } from './upload-image';

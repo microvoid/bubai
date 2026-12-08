@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { AgentSchedule } from '@buzz-botmux/chat-client';
+import type { AgentSchedule } from '@bubai/chat-client';
 import { getScheduleStatus } from './schedule-expression';
 import styles from './Schedules.module.css';
 

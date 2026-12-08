@@ -3,6 +3,7 @@
  * references/buzz-app/src/shared/datetime.ts.
  */
 import { clockHourCycle, clockPreference } from './clock-preference';
+import { getActiveLocale, translate } from './i18n';
 
 let defaultsChecked = false;
 let formats:
@@ -27,27 +28,29 @@ export function toUnixSeconds(timestamp: number): number {
 }
 
 function dateFormats() {
+  const activeLocale = getActiveLocale();
   const hourCycle = clockHourCycle();
   const { seconds } = clockPreference();
   if (
     defaultsChecked &&
     formats &&
+    formats.locale === activeLocale &&
     formats.hourCycle === hourCycle &&
     formats.seconds === seconds
   )
     return formats;
-  const { locale, timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+  const { timeZone } = new Intl.DateTimeFormat(activeLocale).resolvedOptions();
   if (
-    formats?.locale !== locale ||
+    formats?.locale !== activeLocale ||
     formats.timeZone !== timeZone ||
     formats.hourCycle !== hourCycle ||
     formats.seconds !== seconds
   ) {
     const format = (options: Intl.DateTimeFormatOptions) =>
-      new Intl.DateTimeFormat(undefined, options);
+      new Intl.DateTimeFormat(activeLocale, options);
     const clock = hourCycle ? { hourCycle } : {};
     formats = {
-      locale,
+      locale: activeLocale,
       timeZone,
       hourCycle,
       seconds,
@@ -112,8 +115,8 @@ export function formatDayGroupLabel(
   const now = new Date(nowSeconds * 1_000);
   const dayDiff = calendarDaysBetween(now, date);
   const f = dateFormats();
-  if (dayDiff === 0) return 'Today';
-  if (dayDiff === 1) return 'Yesterday';
+  if (dayDiff === 0) return translate('common:time.today', 'Today');
+  if (dayDiff === 1) return translate('common:time.yesterday', 'Yesterday');
   if (dayDiff > 1 && dayDiff < WEEKDAY_BAND_DAYS) return f.weekday.format(date);
   return date.getFullYear() === now.getFullYear()
     ? f.weekdayMonthDay.format(date)
@@ -135,13 +138,15 @@ export function formatItemTimestamp(
   if (dayDiff === 0) return time;
   const dayLabel =
     dayDiff === 1
-      ? 'Yesterday'
+      ? translate('common:time.yesterday', 'Yesterday')
       : dayDiff > 1 && dayDiff < WEEKDAY_BAND_DAYS
         ? f.weekday.format(date)
         : date.getFullYear() === now.getFullYear()
           ? f.shortWeekdayMonthDay.format(date)
           : f.shortMonthDayYear.format(date);
-  return withTime ? `${dayLabel} at ${time}` : dayLabel;
+  return withTime
+    ? translate('common:time.dayAtTime', '{day} at {time}', { day: dayLabel, time })
+    : dayLabel;
 }
 
 export function formatFullTimestamp(unixSeconds: number): string {

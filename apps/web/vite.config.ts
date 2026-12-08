@@ -8,6 +8,9 @@ const base = rawCdnBase ? (rawCdnBase.endsWith('/') ? rawCdnBase : `${rawCdnBase
 export default defineConfig({
   base,
   plugins: [react(), tailwindcss()],
+  build: {
+    sourcemap: 'hidden',
+  },
   server: {
     port: 5173,
     host: true,

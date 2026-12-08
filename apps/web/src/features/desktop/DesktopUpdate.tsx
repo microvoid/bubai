@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../../design-system/ui/Button';
 import { PopoverPopup, PopoverRoot, PopoverTrigger } from '../../design-system/ui/Popover';
 import {
@@ -8,6 +9,7 @@ import {
   updaterInstall,
   type UpdaterCheckResult,
 } from '../../shared/desktop-bridge';
+import { trackEvent } from '../../shared/telemetry';
 import styles from './DesktopUpdate.module.css';
 
 const BACKGROUND_CHECK_INTERVAL_MS = 30 * 60 * 1000;
@@ -40,13 +42,14 @@ function formatMegabytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatErrorMessage(cause: unknown): string {
+function formatErrorMessage(cause: unknown, fallback: string): string {
   if (cause instanceof Error && cause.message.trim()) return cause.message.trim();
   const raw = String(cause ?? '').trim();
-  return raw.replace(/^Error:\s*/i, '') || '更新安装失败，当前版本仍可正常使用。';
+  return raw.replace(/^Error:\s*/i, '') || fallback;
 }
 
 export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
+  const { t } = useTranslation();
   const [update, setUpdate] = useState<UpdaterCheckResult | null>(null);
   const [phase, setPhase] = useState<'idle' | 'checking' | 'downloading' | 'restarting' | 'error'>('idle');
   const [progress, setProgress] = useState<DownloadProgress>({ downloadedBytes: 0, totalBytes: null });
@@ -58,6 +61,11 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
 
+  const installFailedFallback = t(
+    'desktop:update.installFailedFallback',
+    'Failed to install update. Your current version is still available.',
+  );
+
   async function check() {
     setPhase('checking');
     setStatusMessage('');
@@ -65,22 +73,31 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
     lastCheckAtRef.current = Date.now();
     try {
       const result = await updaterCheck();
-      if (!result) throw new Error('无法检查更新，请稍后重试。');
+      if (!result) {
+        throw new Error(
+          t('desktop:update.checkFailed', 'Unable to check for updates. Please try again later.'),
+        );
+      }
       setUpdate(result);
+      trackEvent('desktop_update_checked', {
+        current_version: import.meta.env.VITE_TELEMETRY_RELEASE?.trim() || '0.1.0',
+        ...(result.version?.trim() ? { latest_version: result.version.trim() } : {}),
+        available: result.available,
+      });
       if (result.available && result.version) {
         setDismissedVersion(null);
         writeDismissedVersion(null);
       }
       setStatusMessage(
         !result.enabled
-          ? '当前构建未启用自动更新。'
+          ? t('desktop:update.autoUpdateDisabled', 'Automatic updates are not enabled in this build.')
           : result.available
             ? ''
-            : '已是最新版本。',
+            : t('desktop:update.upToDate', 'You are up to date.'),
       );
       setPhase('idle');
     } catch (cause) {
-      setErrorMessage(formatErrorMessage(cause));
+      setErrorMessage(formatErrorMessage(cause, installFailedFallback));
       setPhase('error');
     }
   }
@@ -149,14 +166,45 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
     setErrorMessage('');
     setStatusMessage('');
     setProgress({ downloadedBytes: 0, totalBytes: null });
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const fromVersion = import.meta.env.VITE_TELEMETRY_RELEASE?.trim() || '0.1.0';
+    const toVersion = version || 'unknown';
     try {
       const ok = await updaterInstall();
+      const durationMs = Math.max(
+        0,
+        Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
+      );
       if (!ok) {
-        throw new Error('The update could not be installed. Your current version is still available.');
+        trackEvent('desktop_update_installed', {
+          from_version: fromVersion,
+          to_version: toVersion,
+          duration_ms: durationMs,
+          ok: false,
+        });
+        throw new Error(installFailedFallback);
       }
+      trackEvent('desktop_update_installed', {
+        from_version: fromVersion,
+        to_version: toVersion,
+        duration_ms: durationMs,
+        ok: true,
+      });
       setPhase('restarting');
     } catch (cause) {
-      setErrorMessage(formatErrorMessage(cause));
+      if (cause instanceof Error && cause.message !== installFailedFallback) {
+        const durationMs = Math.max(
+          0,
+          Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
+        );
+        trackEvent('desktop_update_installed', {
+          from_version: fromVersion,
+          to_version: toVersion,
+          duration_ms: durationMs,
+          ok: false,
+        });
+      }
+      setErrorMessage(formatErrorMessage(cause, installFailedFallback));
       setPhase('error');
     }
   }
@@ -168,27 +216,32 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
     setPopoverOpen(false);
   }
 
-  const versionLabel = version ? `v${version.replace(/^v/i, '')}` : '新版本';
+  const versionLabel = version
+    ? `v${version.replace(/^v/i, '')}`
+    : t('desktop:update.newVersion', 'New version');
   const triggerLabel =
     phase === 'restarting'
-      ? '正在重启…'
+      ? t('desktop:update.restarting', 'Restarting...')
       : phase === 'downloading'
         ? percent !== null
-          ? `下载中 ${percent}%`
-          : '下载更新…'
+          ? t('desktop:update.downloadingPercent', 'Downloading {percent}%', { percent })
+          : t('desktop:update.downloading', 'Downloading update...')
         : phase === 'error'
-          ? '更新失败'
-          : `更新 ${versionLabel}`;
+          ? t('desktop:update.failed', 'Update failed')
+          : t('desktop:update.updateVersion', 'Update {version}', { version: versionLabel });
 
   const stateBadge =
     phase === 'restarting'
-      ? { text: '准备重启', tone: undefined }
+      ? { text: t('desktop:update.badgeRestarting', 'Restarting'), tone: undefined }
       : phase === 'downloading'
-        ? { text: percent !== null ? `${percent}%` : '下载中', tone: undefined }
+        ? {
+            text: percent !== null ? `${percent}%` : t('desktop:update.badgeDownloading', 'Downloading'),
+            tone: undefined,
+          }
         : phase === 'error'
-          ? { text: '失败', tone: 'danger' as const }
+          ? { text: t('desktop:update.badgeFailed', 'Failed'), tone: 'danger' as const }
           : update?.available
-            ? { text: '可更新', tone: 'success' as const }
+            ? { text: t('desktop:update.badgeAvailable', 'Available'), tone: 'success' as const }
             : null;
 
   const content = (
@@ -196,7 +249,9 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
       <div className={styles.header}>
         <div className={styles.titleGroup}>
           <h3 className={styles.title}>
-            {update?.available ? `BubAI ${versionLabel}` : '桌面端更新'}
+            {update?.available
+              ? t('desktop:update.versionTitle', 'BubAI {version}', { version: versionLabel })
+              : t('desktop:update.title', 'Desktop Updates')}
           </h3>
           {stateBadge && (
             <span className={styles.versionTag} data-tone={stateBadge.tone}>
@@ -208,17 +263,23 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
 
       {update?.available ? (
         <p className={styles.description}>
-          新版本已就绪。更新并重启会短暂断开本地 Agent，重启后自动恢复连接。
+          {t(
+            'desktop:update.availableDescription',
+            'A new version is ready. Updating and restarting will briefly disconnect local agents and reconnect automatically.',
+          )}
         </p>
       ) : (
         <p className={styles.description}>
-          检查并安装 BubAI 桌面端最新版本。
+          {t(
+            'desktop:update.checkDescription',
+            'Check for and install the latest version of BubAI Desktop.',
+          )}
         </p>
       )}
 
       {update?.available && update.notes && (
         <details className={styles.notes}>
-          <summary>查看更新说明</summary>
+          <summary>{t('desktop:update.releaseNotes', 'View release notes')}</summary>
           <p className={styles.notesBody}>{update.notes}</p>
         </details>
       )}
@@ -226,7 +287,11 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
       {busyInstalling && (
         <div className={styles.progressBlock} role="status" aria-live="polite">
           <div className={styles.progressMeta}>
-            <span>{phase === 'restarting' ? '正在安装并重启 BubAI…' : '正在下载更新包…'}</span>
+            <span>
+              {phase === 'restarting'
+                ? t('desktop:update.installingAndRestarting', 'Installing and restarting BubAI...')
+                : t('desktop:update.downloadingPackage', 'Downloading update package...')}
+            </span>
             <span>
               {phase === 'restarting'
                 ? '100%'
@@ -234,7 +299,7 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
                   ? `${percent ?? 0}% · ${formatMegabytes(progress.downloadedBytes)} / ${formatMegabytes(progress.totalBytes)}`
                   : progress.downloadedBytes > 0
                     ? formatMegabytes(progress.downloadedBytes)
-                    : '准备中'}
+                    : t('desktop:update.preparing', 'Preparing')}
             </span>
           </div>
           <div className={styles.progressTrack} aria-hidden="true">
@@ -270,7 +335,7 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
               variant="quiet"
               onClick={() => setPopoverOpen(false)}
             >
-              后台下载
+              {t('desktop:update.downloadInBackground', 'Download in background')}
             </Button>
           ) : (
             <Button
@@ -280,7 +345,7 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
               data-desktop-update-dismiss=""
               onClick={dismissCurrentVersion}
             >
-              忽略此版本
+              {t('desktop:update.dismissVersion', 'Ignore this version')}
             </Button>
           )
         )}
@@ -294,7 +359,11 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
             disabled={phase === 'checking'}
             onClick={() => void install()}
           >
-            {phase === 'error' ? '重试更新' : busyInstalling ? '更新中…' : '更新并重启'}
+            {phase === 'error'
+              ? t('desktop:update.retryUpdate', 'Retry update')
+              : busyInstalling
+                ? t('desktop:update.updating', 'Updating...')
+                : t('desktop:update.updateAndRestart', 'Update & restart')}
           </Button>
         ) : (
           <Button
@@ -304,7 +373,7 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
             loading={phase === 'checking'}
             onClick={() => void check()}
           >
-            检查更新
+            {t('desktop:update.checkForUpdates', 'Check for updates')}
           </Button>
         )}
       </div>
@@ -313,7 +382,7 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
 
   if (!banner) {
     return (
-      <aside data-desktop-update="" aria-label="Desktop updates">
+      <aside data-desktop-update="" aria-label={t('desktop:update.ariaLabel', 'Desktop updates')}>
         {content}
       </aside>
     );
@@ -329,8 +398,12 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
               className={styles.trigger}
               data-desktop-update-trigger=""
               data-state={phase === 'idle' ? 'ready' : phase}
-              aria-label={`Desktop update ${versionLabel}`}
-              title={`BubAI ${versionLabel} 可用`}
+              aria-label={t('desktop:update.triggerAriaLabel', 'Desktop update {version}', {
+                version: versionLabel,
+              })}
+              title={t('desktop:update.triggerTitle', 'BubAI {version} available', {
+                version: versionLabel,
+              })}
             >
               <span className={styles.triggerDot} aria-hidden="true" />
               <span>{triggerLabel}</span>
@@ -342,7 +415,7 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
           side="bottom"
           sideOffset={8}
           data-desktop-update-popover=""
-          aria-label="Desktop updates"
+          aria-label={t('desktop:update.ariaLabel', 'Desktop updates')}
         >
           {content}
         </PopoverPopup>

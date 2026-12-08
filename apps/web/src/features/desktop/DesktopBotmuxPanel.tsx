@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { PlugIcon } from '../../design-system/icons';
 import { Button } from '../../design-system/ui/Button';
 import { Field } from '../../design-system/ui/Field';
@@ -14,6 +15,7 @@ import {
 import styles from './DesktopSettings.module.css';
 
 export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id: string; name: string }[] }) {
+  const { t } = useTranslation();
   const [endpoint, setEndpoint] = useState('http://127.0.0.1:7891');
   const [discoveredEndpoint, setDiscoveredEndpoint] = useState('');
   const [available, setAvailable] = useState<AvailableBotmuxAgent[]>([]);
@@ -31,12 +33,18 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
         if (active && result) setConfigured(result.configured);
       })
       .catch(cause => {
-        if (active) setError(cause instanceof Error ? cause.message : '无法读取 Botmux 配置');
+        if (active) {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : t('desktop:botmux.loadFailed', 'Could not load Botmux configuration'),
+          );
+        }
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
   async function refreshConfigured() {
     const result = await bridgeListBotmuxAgents(endpoint, true);
@@ -50,7 +58,11 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
     try {
       await operation();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Botmux 操作失败，请重试');
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : t('desktop:botmux.actionFailed', 'Botmux operation failed. Please try again.'),
+      );
     } finally {
       setBusy(null);
     }
@@ -59,23 +71,40 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
   async function discover() {
     await run('discover', async () => {
       const result = await bridgeListBotmuxAgents(endpoint);
-      if (!result) throw new Error('无法连接 Botmux');
+      if (!result) {
+        throw new Error(t('desktop:botmux.connectUnreachable', 'Could not connect to Botmux'));
+      }
       setAvailable(result.available);
       setConfigured(result.configured);
       setDiscoveredEndpoint(endpoint);
       setBotId(result.available[0]?.botId ?? '');
-      if (!result.available.length) setNotice('Botmux 中还没有 Agent，请先在 Botmux 中添加。');
+      if (!result.available.length) {
+        setNotice(
+          t(
+            'desktop:botmux.noAgentsFound',
+            'No agents found in Botmux yet. Please add one in Botmux first.',
+          ),
+        );
+      }
     });
   }
 
   async function connect(event: FormEvent) {
     event.preventDefault();
     await run('connect', async () => {
-      if (!botId || endpoint !== discoveredEndpoint) throw new Error('请先读取此地址的 Botmux Agent');
+      if (!botId || endpoint !== discoveredEndpoint) {
+        throw new Error(
+          t('desktop:botmux.discoverFirst', 'Please fetch Botmux agents from this address first'),
+        );
+      }
       try {
         const result = await bridgeConnectBotmux({ endpoint, botId, ...(channel ? { channel } : {}) });
-        if (!result) throw new Error('连接 Botmux 失败');
-        setNotice(`${result.name} 已连接到 BubAI`);
+        if (!result) {
+          throw new Error(t('desktop:botmux.connectFailed', 'Failed to connect to Botmux'));
+        }
+        setNotice(
+          t('desktop:botmux.connectedNotice', '{name} connected to BubAI', { name: result.name }),
+        );
       } finally {
         await refreshConfigured();
       }
@@ -88,9 +117,14 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
     <section className={styles.pane} aria-labelledby="desktop-botmux-title" data-desktop-botmux-panel="">
       <div className={styles.paneHeader}>
         <div className={styles.paneHeadingGroup}>
-          <h2 id="desktop-botmux-title" className={styles.paneTitle}>Botmux</h2>
+          <h2 id="desktop-botmux-title" className={styles.paneTitle}>
+            {t('desktop:botmux.title', 'Botmux')}
+          </h2>
           <p className={styles.paneDescription}>
-            连接本机 Botmux 中已有的 Agent。添加或移除连接会重启本地 Bridge。
+            {t(
+              'desktop:botmux.description',
+              'Connect existing agents from local Botmux. Adding or removing a connection restarts the local bridge.',
+            )}
           </p>
         </div>
       </div>
@@ -102,7 +136,7 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
         <div className={styles.form}>
           <div className={styles.inlineFieldRow}>
             <div className={styles.inlineFieldGrow}>
-              <Field label="本机 Botmux 地址">
+              <Field label={t('desktop:botmux.endpointLabel', 'Local Botmux Address')}>
                 <Input
                   value={endpoint}
                   onChange={event => {
@@ -124,14 +158,14 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
               data-desktop-botmux-action="discover"
               onClick={() => void discover()}
             >
-              读取 Agent
+              {t('desktop:botmux.discoverAction', 'Fetch Agents')}
             </Button>
           </div>
 
           {available.length > 0 && (
             <form className={styles.form} onSubmit={event => void connect(event)}>
               <Select
-                label="Botmux Agent"
+                label={t('desktop:botmux.agentLabel', 'Botmux Agent')}
                 variant="field"
                 value={botId}
                 onValueChange={setBotId}
@@ -146,12 +180,12 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
               />
               {selected && (
                 <p className={styles.agentPath}>
-                  {selected.cwd || '由 Botmux 管理工作目录'} · {selected.online ? 'Botmux 在线' : 'Botmux 当前未在线'}
+                  {selected.cwd || t('desktop:botmux.managedByBotmux', 'Working directory managed by Botmux')} · {selected.online ? t('desktop:botmux.statusOnline', 'Botmux online') : t('desktop:botmux.statusOffline', 'Botmux currently offline')}
                 </p>
               )}
               {channels.length ? (
                 <Select
-                  label="Botmux 绑定频道"
+                  label={t('desktop:botmux.bindChannelLabel', 'Botmux Bound Channel')}
                   variant="field"
                   value={channel}
                   onValueChange={setChannel}
@@ -159,13 +193,13 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
                   groups={[{
                     label: '',
                     options: [
-                      { value: '', label: '不绑定频道' },
+                      { value: '', label: t('desktop:botmux.noChannel', 'No bound channel') },
                       ...channels.map(item => ({ value: item.id, label: `#${item.name}` })),
                     ],
                   }]}
                 />
               ) : (
-                <Field label="Botmux 绑定频道 ID（可选）">
+                <Field label={t('desktop:botmux.bindChannelIdLabel', 'Botmux Bound Channel ID (optional)')}>
                   <Input value={channel} onChange={event => setChannel(event.target.value)} disabled={!!busy} />
                 </Field>
               )}
@@ -178,7 +212,9 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
                   disabled={!!busy || !botId || endpoint !== discoveredEndpoint}
                   data-desktop-botmux-action="connect"
                 >
-                  {busy === 'connect' ? '正在等待上线…' : '连接到 BubAI'}
+                  {busy === 'connect'
+                    ? t('desktop:botmux.connecting', 'Waiting to come online...')
+                    : t('desktop:botmux.connectAction', 'Connect to BubAI')}
                 </Button>
               </div>
             </form>
@@ -189,16 +225,20 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
       <div className={styles.section}>
         <div className={styles.groupHeader}>
           <h3 className={styles.groupTitle}>
-            已配置的 Botmux 连接
+            {t('desktop:botmux.configuredTitle', 'Configured Botmux Connections')}
             <span className={styles.countBadge}>{configured.length}</span>
           </h3>
         </div>
         {configured.length > 0 ? (
-          <ul className={styles.cardList} aria-label="已配置的 Botmux 连接">
+          <ul
+            className={styles.cardList}
+            aria-label={t('desktop:botmux.configuredTitle', 'Configured Botmux Connections')}
+          >
             {configured.map(agent => {
               const channelName = agent.channel
                 ? channels.find(c => c.id === agent.channel)?.name ?? agent.channel
                 : null;
+              const cwdFallback = t('desktop:botmux.workingDirectoryFallback', 'Botmux working directory');
               return (
                 <li key={agent.id} className={styles.agentRow}>
                   <div className={styles.agentIdentity}>
@@ -210,8 +250,8 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
                         <span className={styles.agentName}>{agent.name}</span>
                         {channelName && <span className={styles.tag}>#{channelName}</span>}
                       </div>
-                      <p className={styles.agentPath} title={`${agent.endpoint} · ${agent.cwd || 'Botmux 工作目录'}`}>
-                        {agent.endpoint} · {agent.cwd || 'Botmux 工作目录'}
+                      <p className={styles.agentPath} title={`${agent.endpoint} · ${agent.cwd || cwdFallback}`}>
+                        {agent.endpoint} · {agent.cwd || cwdFallback}
                       </p>
                     </div>
                   </div>
@@ -221,18 +261,27 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
                       size="xs"
                       loading={busy === agent.id}
                       disabled={!!busy}
-                      aria-label={`断开 Botmux ${agent.name}`}
+                      aria-label={t('desktop:botmux.disconnectAriaLabel', 'Disconnect Botmux {name}', {
+                        name: agent.name,
+                      })}
                       onClick={() =>
                         void run(agent.id, async () => {
                           if (!(await bridgeRemoveBotmux(agent.id))) {
-                            throw new Error('未能移除连接，请重试');
+                            throw new Error(
+                              t('desktop:botmux.removeFailed', 'Could not remove connection. Please try again.'),
+                            );
                           }
                           await refreshConfigured();
-                          setNotice('已移除连接，Botmux 中的 Agent 保留。');
+                          setNotice(
+                            t(
+                              'desktop:botmux.removedNotice',
+                              'Connection removed. The agent in Botmux was kept.',
+                            ),
+                          );
                         })
                       }
                     >
-                      断开连接
+                      {t('desktop:botmux.disconnectAction', 'Disconnect')}
                     </Button>
                   </div>
                 </li>
@@ -241,7 +290,9 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
           </ul>
         ) : (
           <div className={styles.cardList}>
-            <div className={styles.emptyRow}>暂无已连接的 Botmux Agent。</div>
+            <div className={styles.emptyRow}>
+              {t('desktop:botmux.empty', 'No connected Botmux agents yet.')}
+            </div>
           </div>
         )}
       </div>

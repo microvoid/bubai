@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../../design-system/ui/Button';
 import { Input } from '../../design-system/ui/Input';
 import { Tabs } from '../../design-system/ui/Tabs';
@@ -35,6 +36,7 @@ export function OnboardingSetup({
   onCompleted: () => Promise<void>;
   onSignOut: () => Promise<void>;
 }) {
+  const { t } = useTranslation(['auth', 'common']);
   const [onboardingTab, setOnboardingTab] = useState<'create' | 'join'>('create');
   const [orgNameInput, setOrgNameInput] = useState('');
   const [inviteCodeInput, setInviteCodeInput] = useState('');
@@ -84,7 +86,7 @@ export function OnboardingSetup({
     e.preventDefault();
     const trimmed = orgNameInput.trim();
     if (!trimmed) {
-      setOnboardingError('请输入工作区名称');
+      setOnboardingError(t('auth:workspace.nameRequired', 'Please enter a workspace name'));
       return;
     }
     setOnboardingBusy(true);
@@ -95,14 +97,14 @@ export function OnboardingSetup({
         slug: slugifyOrgName(trimmed),
       });
       if (created.error || !created.data) {
-        setOnboardingError(created.error?.message || '创建工作区失败');
+        setOnboardingError(created.error?.message || t('auth:workspace.createFailed', 'Failed to create workspace'));
         return;
       }
       const orgId = (created.data as { id: string }).id;
       await authClient.organization.setActive({ organizationId: orgId });
       await onCompleted();
     } catch (err) {
-      setOnboardingError(err instanceof Error ? err.message : '创建失败');
+      setOnboardingError(err instanceof Error ? err.message : t('auth:workspace.createFailed', 'Failed to create workspace'));
     } finally {
       setOnboardingBusy(false);
     }
@@ -114,12 +116,12 @@ export function OnboardingSetup({
     try {
       const res = await authClient.organization.acceptInvitation({ invitationId });
       if (res.error) {
-        setOnboardingError(res.error.message || '接受邀请失败');
+        setOnboardingError(res.error.message || t('auth:onboarding.acceptInviteFailed', 'Failed to accept invitation'));
         return;
       }
       await onCompleted();
     } catch (err) {
-      setOnboardingError(err instanceof Error ? err.message : '接受邀请失败');
+      setOnboardingError(err instanceof Error ? err.message : t('auth:onboarding.acceptInviteFailed', 'Failed to accept invitation'));
     } finally {
       setOnboardingBusy(false);
     }
@@ -130,7 +132,7 @@ export function OnboardingSetup({
     const raw = inviteCodeInput.trim();
     const extracted = raw.match(/\/invite\/([^/?#]+)/)?.[1] || raw;
     if (!extracted) {
-      setOnboardingError('请输入邀请链接或邀请码');
+      setOnboardingError(t('auth:onboarding.inviteCodeRequired', 'Please enter an invitation link or code'));
       return;
     }
     await acceptInvitationById(extracted);
@@ -143,10 +145,12 @@ export function OnboardingSetup({
       intro={
         <>
           <h1 id="auth-onboarding-title" className="text-heading text-standard">
-            欢迎，{resolveDisplayName(user.name, user.email)}
+            {t('auth:onboarding.welcome', 'Welcome, {name}', {
+              name: resolveDisplayName(user.name, user.email),
+            })}
           </h1>
           <p className="text-body text-subtle">
-            创建工作区，或接受邀请加入已有工作区
+            {t('auth:onboarding.subtitle', 'Create a workspace, or accept an invitation to join an existing one')}
           </p>
         </>
       }
@@ -164,12 +168,12 @@ export function OnboardingSetup({
           items={[
             {
               value: 'create',
-              label: '创建工作区',
+              label: t('auth:workspace.createTitle'),
               tabAttributes: { 'data-auth-action': 'onboarding-tab-create' },
             },
             {
               value: 'join',
-              label: '加入已有',
+              label: t('auth:onboarding.joinExisting', 'Join existing'),
               tabAttributes: { 'data-auth-action': 'onboarding-tab-join' },
             },
           ]}
@@ -178,12 +182,12 @@ export function OnboardingSetup({
         {onboardingTab === 'create' ? (
           <form className={styles.form} onSubmit={(e) => void handleCreateOrg(e)}>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>工作区名称</span>
+              <span className={styles.fieldLabel}>{t('auth:workspace.nameLabel')}</span>
               <Input
                 type="text"
                 value={orgNameInput}
                 onChange={(e) => setOrgNameInput(e.target.value)}
-                placeholder="例如：Bubai Team"
+                placeholder={t('auth:onboarding.orgNamePlaceholder', 'e.g. BubAI Team')}
                 autoFocus
                 data-auth-input="org-name"
               />
@@ -201,14 +205,18 @@ export function OnboardingSetup({
               disabled={onboardingBusy}
               data-auth-action="create-org"
             >
-              {onboardingBusy ? '创建中…' : '创建并进入工作台'}
+              {onboardingBusy
+                ? t('common:status.creating', 'Creating...')
+                : t('auth:onboarding.createAndEnter', 'Create & open workspace')}
             </Button>
           </form>
         ) : (
           <div className={styles.form}>
             {pendingInvitations.length > 0 && (
               <div className={styles.form} data-pending-invitations-list="">
-                <span className={styles.fieldLabel}>发给 {user.email} 的待处理邀请</span>
+                <span className={styles.fieldLabel}>
+                  {t('auth:onboarding.pendingInvitesFor', 'Pending invitations for {email}', { email: user.email })}
+                </span>
                 {pendingInvitations.map((inv) => (
                   <div
                     key={inv.id}
@@ -217,12 +225,17 @@ export function OnboardingSetup({
                   >
                     <div style={{ minWidth: 0 }}>
                       <div className="text-label text-standard">
-                        {inv.organizationName || 'BubAI 工作区'}
+                        {inv.organizationName || t('auth:onboarding.defaultWorkspaceName', 'BubAI Workspace')}
                       </div>
                       <div className="text-caption text-subtle">
                         {inv.inviterEmail
-                          ? `来自 ${inv.inviterEmail} · ${inv.role || 'member'}`
-                          : `角色：${inv.role || 'member'}`}
+                          ? t('auth:onboarding.invitedBy', 'From {email} · {role}', {
+                              email: inv.inviterEmail,
+                              role: inv.role || 'member',
+                            })
+                          : t('auth:onboarding.inviteRole', 'Role: {role}', {
+                              role: inv.role || 'member',
+                            })}
                       </div>
                     </div>
                     <Button
@@ -234,21 +247,21 @@ export function OnboardingSetup({
                       data-invitation-id={inv.id}
                       onClick={() => void acceptInvitationById(inv.id)}
                     >
-                      接受并加入
+                      {t('auth:onboarding.acceptAndJoin', 'Accept & join')}
                     </Button>
                   </div>
                 ))}
-                <div className={styles.divider}>或使用邀请链接</div>
+                <div className={styles.divider}>{t('auth:onboarding.orUseInviteLink', 'Or use an invitation link')}</div>
               </div>
             )}
             <form className={styles.form} onSubmit={(e) => void handleJoinByInviteCode(e)}>
               <label className={styles.field}>
-                <span className={styles.fieldLabel}>邀请链接或邀请码</span>
+                <span className={styles.fieldLabel}>{t('auth:onboarding.inviteCodeLabel', 'Invitation link or code')}</span>
                 <Input
                   type="text"
                   value={inviteCodeInput}
                   onChange={(e) => setInviteCodeInput(e.target.value)}
-                  placeholder="粘贴 /invite/... 链接或邀请 ID"
+                  placeholder={t('auth:onboarding.inviteCodePlaceholder', 'Paste /invite/... link or invitation ID')}
                   autoFocus={pendingInvitations.length === 0}
                   data-auth-input="invite-code"
                 />
@@ -266,7 +279,9 @@ export function OnboardingSetup({
                 disabled={onboardingBusy}
                 data-auth-action="join-org"
               >
-                {onboardingBusy ? '加入中…' : '接受并加入'}
+                {onboardingBusy
+                  ? t('auth:onboarding.joining', 'Joining...')
+                  : t('auth:onboarding.acceptAndJoin', 'Accept & join')}
               </Button>
             </form>
           </div>
@@ -279,7 +294,7 @@ export function OnboardingSetup({
             data-auth-action="onboarding-sign-out"
             onClick={() => void onSignOut()}
           >
-            退出登录（{user.email}）
+            {t('auth:onboarding.signOutWithEmail', 'Sign out ({email})', { email: user.email })}
           </button>
         </div>
       </div>

@@ -6,7 +6,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import bubaiLogoUrl from '../../assets/bubai-logo.svg?no-inline';
+import { LanguageSelect } from '../../shared/i18n';
 import { useAppearance } from '../../shared/theme/service';
 import {
   AuthContext,
@@ -34,6 +36,7 @@ import { forgetLastChannels } from '../channel-navigation/last-channel';
 import { parseWorkspaceRoute } from '../channel-navigation/workspace-route';
 import { ServerSettings } from './ServerSettings';
 import { isTauriDesktop } from '../../shared/desktop-bridge';
+import { identifyUser, resetTelemetry, trackEvent } from '../../shared/telemetry';
 import { SessionExpiredOverlay } from './SessionExpiredOverlay';
 import { HomePage } from '../home/HomePage';
 import {
@@ -72,6 +75,7 @@ export function isTransientSessionError(error: unknown): boolean {
 
 export function AuthGate({ children }: { children: ReactNode }) {
   useAppearance();
+  const { t } = useTranslation(['auth', 'common']);
   const [instanceInfo, setInstanceInfo] = useState<InstanceAuthInfo | null>(null);
   const {
     data: sessionData,
@@ -134,7 +138,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       .then((data: Partial<InstanceAuthInfo> | null) => {
         if (cancelled) return;
         setInstanceInfo({
-          name: data?.name || 'Bubai',
+          name: data?.name || 'BubAI',
           authRequired: Boolean(data?.authRequired),
           emailAndPasswordEnabled:
             data?.emailAndPasswordEnabled !== undefined
@@ -144,7 +148,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         if (!cancelled) {
-          setInstanceInfo({ name: 'Bubai', authRequired: true, emailAndPasswordEnabled: true });
+          setInstanceInfo({ name: 'BubAI', authRequired: true, emailAndPasswordEnabled: true });
         }
       });
     return () => {
@@ -265,6 +269,27 @@ export function AuthGate({ children }: { children: ReactNode }) {
     void refreshOrganizations();
   }, [user?.id, sessionPending]);
 
+  const appOpenedTrackedRef = useRef(false);
+  useEffect(() => {
+    if (appOpenedTrackedRef.current || sessionPending || !instanceInfo) return;
+    appOpenedTrackedRef.current = true;
+    trackEvent('app_opened', {
+      cold_start_ms: typeof performance !== 'undefined' ? Math.round(performance.now()) : undefined,
+      is_authenticated: Boolean(user?.id),
+    });
+  }, [sessionPending, instanceInfo, user?.id]);
+
+  const hadAuthenticatedUserRef = useRef(false);
+  useEffect(() => {
+    if (user?.id) {
+      hadAuthenticatedUserRef.current = true;
+      identifyUser(user.id, activeOrgId);
+    } else if (!sessionPending && !transientSessionError && hadAuthenticatedUserRef.current) {
+      hadAuthenticatedUserRef.current = false;
+      resetTelemetry();
+    }
+  }, [user?.id, activeOrgId, sessionPending, transientSessionError]);
+
   // Listen for 401 unauthorized events mid-session (ported from Buzz LaunchSignIn)
   useEffect(() => {
     if (!instanceInfo?.authRequired || !user) return;
@@ -299,6 +324,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
     setLastKnownSession(null);
     setAuthFormMode('otp');
     setSigningOut(true);
+    resetTelemetry();
+    hadAuthenticatedUserRef.current = false;
     try {
       await syncDesktopBridgeSession(null);
       await authClient.signOut();
@@ -404,7 +431,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
         <div className={`${styles.landing} ${styles.step}`} data-auth-screen="boot">
           <div className={styles.progress}>
             <img className={styles.brandIcon} src={bubaiLogoUrl} alt="BubAI" />
-            <p className="text-body text-subtle">正在连接 BubAI…</p>
+            <p className="text-body text-subtle">
+              {t('auth:connecting', 'Connecting to BubAI...')}
+            </p>
           </div>
         </div>
       </AuthContext.Provider>
@@ -422,7 +451,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
         <div className={`${styles.landing} ${styles.step}`} data-auth-screen="boot">
           <div className={styles.progress}>
             <img className={styles.brandIcon} src={bubaiLogoUrl} alt="BubAI" />
-            <p className="text-body text-subtle">正在恢复会话…</p>
+            <p className="text-body text-subtle">
+              {t('auth:restoringSession', 'Restoring session...')}
+            </p>
           </div>
         </div>
       </AuthContext.Provider>
@@ -435,7 +466,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
         <div className={`${styles.landing} ${styles.step}`} data-auth-screen="reconnecting">
           <div className={styles.progress}>
             <img className={styles.brandIcon} src={bubaiLogoUrl} alt="BubAI" />
-            <p className="text-body text-subtle">服务正在重启，正在自动重连…</p>
+            <p className="text-body text-subtle">
+              {t('auth:reconnecting', 'Server is restarting, reconnecting automatically...')}
+            </p>
           </div>
         </div>
       </AuthContext.Provider>
@@ -448,22 +481,32 @@ export function AuthGate({ children }: { children: ReactNode }) {
         <OnboardingScreen
           screenId="sign-in"
           labelledBy="auth-signin-title"
+          headerActions={
+            <LanguageSelect
+              testId="auth-language-select"
+              variant="compact"
+              size="sm"
+              appearance="inverted"
+              align="end"
+              showDetectedSystem={false}
+            />
+          }
           intro={
             <>
               <div className={styles.brandHeader}>
                 <img className={styles.brandIcon} src={bubaiLogoUrl} alt="" />
                 <h1 id="auth-signin-title" className="text-heading text-standard">
-                  登录到 {instanceInfo.name}
+                  {t('auth:signInToInstance', 'Sign in to {name}', { name: instanceInfo.name })}
                 </h1>
               </div>
               <p className="text-body text-subtle">
                 {deviceRouteActive
-                  ? '请先登录，随后即可批准终端设备授权'
+                  ? t('auth:deviceRouteHint', 'Sign in first to approve terminal device authorization')
                   : inviteId
-                    ? '登录后即可接受工作区邀请'
+                    ? t('auth:inviteRouteHint', 'Sign in to accept the workspace invitation')
                     : authFormMode === 'password'
-                      ? '使用邮箱和密码登录或注册账号'
-                      : '输入邮箱获取 6 位一次性验证码，快速进入工作空间'}
+                      ? t('auth:passwordModeHint', 'Sign in or create an account with your email and password')
+                      : t('auth:otpModeHint', 'Enter your email for a 6-digit one-time code to enter your workspace')}
               </p>
             </>
           }

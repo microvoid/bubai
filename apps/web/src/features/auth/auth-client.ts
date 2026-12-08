@@ -16,6 +16,8 @@ import {
 
 import { DesktopBridgeSession } from './desktop-session';
 import { normalizeServerUrl } from './server-url';
+import { getActiveLocale, translate } from '../../shared/i18n';
+import { createTracedFetch } from '../../shared/telemetry';
 export { normalizeServerUrl } from './server-url';
 
 const SERVER_URL_STORAGE_KEY = 'bubai:server_url';
@@ -52,7 +54,7 @@ const persistedDesktopBearerTokens = new Map<string, string | null>();
 let tokenGeneration = 0;
 let credentialWrite: Promise<void> = Promise.resolve();
 const desktopSession = new DesktopBridgeSession(async () => {
-  if (!await bridgeStop()) throw new Error('无法停止本地 Bridge，请重试');
+  if (!await bridgeStop()) throw new Error(translate('desktop:bridge.stopFailed', 'Unable to stop local Bridge. Please try again.'));
 });
 
 function tokenStorageKey(serverUrl: string): string {
@@ -83,7 +85,7 @@ export function setDesktopBearerToken(token: string | null, serverUrl = AUTH_SER
   credentialWrite = credentialWrite.catch(() => {}).then(async () => {
     if (normalized && persistedDesktopBearerTokens.get(server) === normalized) return;
     const saved = normalized ? await authSaveToken(server, normalized) : await authClearToken(server);
-    if (!saved) throw new Error('无法保存桌面登录凭据，请检查本地应用数据目录权限后重试');
+    if (!saved) throw new Error(translate('desktop:auth.saveCredentialsFailed', 'Unable to save desktop credentials. Check local app data permissions and try again.'));
     persistedDesktopBearerTokens.set(server, normalized);
   });
   return credentialWrite;
@@ -124,11 +126,11 @@ export function syncDesktopBridgeSession(userId: string | null): Promise<void> {
   if (!isTauriDesktop()) return Promise.resolve();
   return desktopSession.setSession(userId ? `${AUTH_SERVER_HTTP}:${userId}` : null, async () => {
     const token = await resolveDesktopBridgeToken();
-    if (!token) throw new Error('本地 Agent 需要登录凭据，请重新登录后重试');
+    if (!token) throw new Error(translate('desktop:auth.bridgeNeedsLogin', 'Local agents require sign-in credentials. Please sign in again and retry.'));
     // Re-select the server's isolated native config even when restored from the local credential store.
-    if (!await authSaveToken(AUTH_SERVER_HTTP, token, userId ?? undefined)) throw new Error('同步本地登录凭据失败，请重试');
+    if (!await authSaveToken(AUTH_SERVER_HTTP, token, userId ?? undefined)) throw new Error(translate('desktop:auth.syncCredentialsFailed', 'Failed to sync local sign-in credentials. Please try again.'));
     const status = await bridgeStart();
-    if (!status || status.state === 'error') throw new Error(status?.lastError || '本地 Bridge 启动失败');
+    if (!status || status.state === 'error') throw new Error(status?.lastError || translate('desktop:bridge.startFailed', 'Failed to start local Bridge.'));
   });
 }
 
@@ -144,7 +146,7 @@ export async function ensureDesktopBridgeSession(userId?: string | null): Promis
     }
   }
   if (!resolvedUserId) {
-    throw new Error('请先登录 BubAI 账号，再创建本地 Agent');
+    throw new Error(translate('desktop:auth.signInBeforeLocalAgent', 'Please sign in to your BubAI account before creating a local agent.'));
   }
   await syncDesktopBridgeSession(resolvedUserId);
 }
@@ -156,7 +158,7 @@ export async function setConfiguredServerUrl(nextUrl: string): Promise<void> {
   await syncDesktopBridgeSession(null);
   await credentialWrite;
   // Stop also covers a manually started Bridge before login.
-  if (!await bridgeStop()) throw new Error('无法停止本地 Bridge，服务器尚未切换');
+  if (!await bridgeStop()) throw new Error(translate('desktop:bridge.stopBeforeSwitchFailed', 'Unable to stop local Bridge. Server was not switched.'));
   window.localStorage.setItem(SERVER_URL_STORAGE_KEY, normalized);
   window.history.replaceState(null, '', '/');
   window.location.reload();
@@ -171,12 +173,16 @@ export function buildAuthenticatedWsUrl(serverHttp = AUTH_SERVER_HTTP): string {
 }
 
 function withDesktopAuthHeaders(init?: RequestInit): RequestInit {
-  const token = getDesktopBearerToken();
-  if (!token) {
-    return { ...init, credentials: 'include' };
-  }
   const headers = new Headers(init?.headers);
-  if (!headers.has('Authorization')) {
+  const locale = getActiveLocale();
+  if (!headers.has('Accept-Language')) {
+    headers.set('Accept-Language', locale);
+  }
+  if (!headers.has('X-Bubai-Locale')) {
+    headers.set('X-Bubai-Locale', locale);
+  }
+  const token = getDesktopBearerToken();
+  if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
   return { ...init, headers, credentials: 'include' };
@@ -190,10 +196,13 @@ async function captureBearerFromResponse(response: Response, generation: number)
   }
 }
 
+const tracedBaseFetch = createTracedFetch(AUTH_SERVER_HTTP, (input, init) =>
+  (isTauriDesktop() ? desktopFetch : fetch)(input, init),
+);
+
 export const desktopAuthFetch: typeof fetch = async (input, init) => {
   const generation = tokenGeneration;
-  const transport = isTauriDesktop() ? desktopFetch : fetch;
-  const response = await transport(input, withDesktopAuthHeaders(init));
+  const response = await tracedBaseFetch(input, withDesktopAuthHeaders(init));
   await captureBearerFromResponse(response, generation);
   return response;
 };
@@ -202,7 +211,7 @@ export const authClient = createAuthClient({
   baseURL: AUTH_SERVER_HTTP,
   fetchOptions: {
     credentials: 'include',
-    ...(isTauriDesktop() ? { customFetchImpl: desktopAuthFetch } : {}),
+    customFetchImpl: desktopAuthFetch,
     auth: {
       type: 'Bearer',
       token: () => getDesktopBearerToken() ?? '',
@@ -239,8 +248,7 @@ export function notifyUnauthorized(): void {
 
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const generation = tokenGeneration;
-  const transport = isTauriDesktop() ? desktopFetch : fetch;
-  const response = await transport(input, withDesktopAuthHeaders(init));
+  const response = await tracedBaseFetch(input, withDesktopAuthHeaders(init));
   await captureBearerFromResponse(response, generation);
   if (response.status === 401) {
     notifyUnauthorized();

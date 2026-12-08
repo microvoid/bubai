@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Badge } from '../../design-system/ui/Badge';
 import { Button } from '../../design-system/ui/Button';
@@ -22,6 +23,7 @@ export function ProfileSettingsDialog({
   onOpenChange: (open: boolean) => void;
   onSaved: () => Promise<void>;
 }) {
+  const { t } = useTranslation(['auth', 'common', 'chat']);
   const [name, setName] = useState(user?.name || '');
   const [image, setImage] = useState(user?.image || '');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -57,13 +59,13 @@ export function ProfileSettingsDialog({
         body: form,
       });
       if (!res.ok) {
-        setError('头像上传失败');
+        setError(t('auth:profile.avatarUploadFailed', 'Failed to upload avatar'));
         return;
       }
       const data = (await res.json()) as { attachment?: { url?: string } };
       const rawUrl = data.attachment?.url?.trim();
       if (!rawUrl) {
-        setError('未获取到上传后的头像地址');
+        setError(t('auth:profile.avatarUrlMissing', 'Avatar URL was not returned after upload'));
         return;
       }
       const resolvedUrl = rawUrl.startsWith('http')
@@ -71,7 +73,7 @@ export function ProfileSettingsDialog({
         : `${AUTH_SERVER_HTTP.replace(/\/+$/, '')}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
       setImage(resolvedUrl);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '头像上传失败');
+      setError(err instanceof Error ? err.message : t('auth:profile.avatarUploadFailed', 'Failed to upload avatar'));
     } finally {
       setUploadingAvatar(false);
     }
@@ -81,7 +83,7 @@ export function ProfileSettingsDialog({
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      setError('显示名称不能为空');
+      setError(t('auth:profile.displayNameRequired', 'Display name cannot be empty'));
       return;
     }
     setBusy(true);
@@ -92,13 +94,13 @@ export function ProfileSettingsDialog({
         image: image.trim() || '',
       });
       if (res.error) {
-        setError(res.error.message || '保存失败');
+        setError(res.error.message || t('common:feedback.saveFailed'));
         return;
       }
       await onSaved();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '保存失败');
+      setError(err instanceof Error ? err.message : t('common:feedback.saveFailed'));
     } finally {
       setBusy(false);
     }
@@ -108,7 +110,7 @@ export function ProfileSettingsDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="个人资料设置"
+      title={t('auth:profile.title', 'Profile Settings')}
       size="default"
     >
       <form
@@ -143,7 +145,7 @@ export function ProfileSettingsDialog({
                 data-auth-action="upload-avatar"
                 onClick={() => fileInputRef.current?.click()}
               >
-                {uploadingAvatar ? '上传中…' : '上传头像'}
+                {uploadingAvatar ? t('auth:profile.uploading', 'Uploading...') : t('auth:profile.uploadAvatar', 'Upload avatar')}
               </Button>
               {image.trim() && (
                 <Button
@@ -154,7 +156,7 @@ export function ProfileSettingsDialog({
                   data-auth-action="remove-avatar"
                   onClick={() => setImage('')}
                 >
-                  移除
+                  {t('common:actions.remove')}
                 </Button>
               )}
             </div>
@@ -162,29 +164,29 @@ export function ProfileSettingsDialog({
         </div>
 
         <label className={styles.field}>
-          <span className={styles.fieldLabel}>显示名称</span>
+          <span className={styles.fieldLabel}>{t('auth:profile.displayNameLabel', 'Display name')}</span>
           <Input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="你的名称"
+            placeholder={t('auth:profile.displayNamePlaceholder', 'Your name')}
             data-auth-input="profile-name"
           />
         </label>
 
         <label className={styles.field}>
-          <span className={styles.fieldLabel}>头像 URL（可选）</span>
+          <span className={styles.fieldLabel}>{t('auth:profile.avatarUrlLabel', 'Avatar URL (optional)')}</span>
           <Input
             type="url"
             value={image}
             onChange={(e) => setImage(e.target.value)}
-            placeholder="https://... 或点击上方上传本地图片"
+            placeholder={t('auth:profile.avatarUrlPlaceholder', 'https://... or upload an image above')}
             data-auth-input="profile-avatar"
           />
         </label>
 
         <label className={styles.field}>
-          <span className={styles.fieldLabel}>邮箱（只读）</span>
+          <span className={styles.fieldLabel}>{t('auth:profile.emailReadOnlyLabel', 'Email (read-only)')}</span>
           <Input type="email" value={user?.email || ''} disabled />
         </label>
 
@@ -196,7 +198,7 @@ export function ProfileSettingsDialog({
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            取消
+            {t('common:actions.cancel')}
           </Button>
           <Button
             type="submit"
@@ -204,7 +206,7 @@ export function ProfileSettingsDialog({
             disabled={busy}
             data-auth-action="save-profile"
           >
-            {busy ? '保存中…' : '保存'}
+            {busy ? t('common:status.saving', 'Saving...') : t('common:actions.save')}
           </Button>
         </div>
       </form>
@@ -243,6 +245,7 @@ export function CommunityMembersDialog({
   currentUserId?: string | null;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useTranslation(['auth', 'common', 'chat']);
   const [tab, setTab] = useState<'members' | 'invites'>('members');
   const [members, setMembers] = useState<OrgMemberRow[]>([]);
   const [invitations, setInvitations] = useState<OrgInvitationRow[]>([]);
@@ -292,7 +295,7 @@ export function CommunityMembersDialog({
     e.preventDefault();
     const email = inviteEmail.trim().toLowerCase();
     if (!activeOrg || !email || !email.includes('@')) {
-      setError('请输入有效的受邀邮箱');
+      setError(t('auth:members.invalidInviteEmail', 'Please enter a valid email address to invite'));
       return;
     }
     setBusy(true);
@@ -304,7 +307,7 @@ export function CommunityMembersDialog({
         role: inviteRole,
       });
       if (res.error || !res.data) {
-        setError(res.error?.message || '发送邀请失败');
+        setError(res.error?.message || t('auth:members.inviteFailed', 'Failed to send invitation'));
         return;
       }
       const id = (res.data as { id: string }).id;
@@ -313,7 +316,7 @@ export function CommunityMembersDialog({
       setInviteEmail('');
       await loadRoster();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '发送邀请失败');
+      setError(err instanceof Error ? err.message : t('auth:members.inviteFailed', 'Failed to send invitation'));
     } finally {
       setBusy(false);
     }
@@ -330,12 +333,12 @@ export function CommunityMembersDialog({
         role,
       });
       if (res.error) {
-        setError(res.error.message || '更新角色失败');
+        setError(res.error.message || t('auth:members.updateRoleFailed', 'Failed to update role'));
         return;
       }
       await loadRoster();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '更新角色失败');
+      setError(err instanceof Error ? err.message : t('auth:members.updateRoleFailed', 'Failed to update role'));
     } finally {
       setBusy(false);
     }
@@ -351,12 +354,12 @@ export function CommunityMembersDialog({
         memberIdOrEmail: memberId,
       });
       if (res.error) {
-        setError(res.error.message || '移除成员失败');
+        setError(res.error.message || t('auth:members.removeFailed', 'Failed to remove member'));
         return;
       }
       await loadRoster();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '移除成员失败');
+      setError(err instanceof Error ? err.message : t('auth:members.removeFailed', 'Failed to remove member'));
     } finally {
       setBusy(false);
     }
@@ -440,7 +443,7 @@ export function CommunityMembersDialog({
               data-member-remove=""
               onClick={() => void handleRemoveMember(m.id)}
             >
-              移除
+              {t('common:actions.remove')}
             </Button>
           </div>
         ) : (
@@ -454,7 +457,9 @@ export function CommunityMembersDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`${activeOrg?.name || '工作区'} · 成员与邀请`}
+      title={t('auth:members.dialogTitle', '{name} · Members & Invites', {
+        name: activeOrg?.name || t('common:nav.workspace'),
+      })}
       size="default"
     >
       <div className={styles.form} data-community-members-dialog="">
@@ -467,22 +472,22 @@ export function CommunityMembersDialog({
               type="email"
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
-              placeholder="输入邮箱邀请新成员…"
+              placeholder={t('auth:members.inviteEmailPlaceholder', 'Enter email to invite...')}
               data-auth-input="invite-email"
             />
           </div>
           <Select
             variant="compact"
             size="md"
-            label="Invite role"
+            label={t('auth:members.inviteRoleLabel', 'Invite role')}
             value={inviteRole}
             triggerAttributes={{ 'data-auth-input': 'invite-role' }}
             groups={[
               {
                 label: '',
                 options: [
-                  { value: 'member', label: 'Member' },
-                  { value: 'admin', label: 'Admin' },
+                  { value: 'member', label: t('auth:members.roleMember', 'Member') },
+                  { value: 'admin', label: t('auth:members.roleAdmin', 'Admin') },
                 ],
               },
             ]}
@@ -494,7 +499,7 @@ export function CommunityMembersDialog({
             disabled={busy}
             data-auth-action="send-invite"
           >
-            {busy ? '发送中…' : '邀请'}
+            {busy ? t('auth:members.sending', 'Sending...') : t('auth:members.invite', 'Invite')}
           </Button>
         </form>
 
@@ -505,7 +510,7 @@ export function CommunityMembersDialog({
             style={{ justifyContent: 'space-between' }}
           >
             <span className="text-caption text-standard" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              邀请已创建：{lastInviteLink}
+              {t('auth:members.inviteCreated', 'Invitation created: {link}', { link: lastInviteLink })}
             </span>
             <Button
               type="button"
@@ -515,7 +520,7 @@ export function CommunityMembersDialog({
                 void writeClipboardText(lastInviteLink).catch(() => undefined);
               }}
             >
-              复制链接
+              {t('chat:message.copyLink')}
             </Button>
           </div>
         )}
@@ -529,14 +534,14 @@ export function CommunityMembersDialog({
         <Tabs
           variant="segmented"
           size="sm"
-          label="Community sections"
+          label={t('auth:members.sectionsLabel', 'Community sections')}
           value={tab}
           onValueChange={setTab}
           items={[
-            { value: 'members', label: `成员 (${members.length})` },
+            { value: 'members', label: t('auth:members.membersTab', 'Members ({count})', { count: members.length }) },
             {
               value: 'invites',
-              label: `待处理邀请 (${invitations.length})`,
+              label: t('auth:members.pendingInvitesTab', 'Pending invites ({count})', { count: invitations.length }),
               tabAttributes: { 'data-community-tab': 'invites' },
             },
           ]}
@@ -546,14 +551,14 @@ export function CommunityMembersDialog({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxHeight: 280, overflowY: 'auto' }}>
             <div data-members-group="humans" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <div className="text-caption text-subtle" style={{ padding: '0 8px' }}>
-                人类成员 ({humanMembers.length})
+                {t('auth:members.humanMembers', 'Human members ({count})', { count: humanMembers.length })}
               </div>
               {humanMembers.map(renderMemberRow)}
             </div>
             {botMembers.length > 0 && (
               <div data-members-group="bots" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div className="text-caption text-subtle" style={{ padding: '0 8px' }}>
-                  Bots ({botMembers.length})
+                  {t('auth:members.botMembers', 'Bots ({count})', { count: botMembers.length })}
                 </div>
                 {botMembers.map(renderMemberRow)}
               </div>
@@ -563,7 +568,7 @@ export function CommunityMembersDialog({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 280, overflowY: 'auto' }}>
             {invitations.length === 0 ? (
               <p className="text-caption text-subtle" style={{ textAlign: 'center', padding: 16 }}>
-                暂无待处理邀请
+                {t('auth:members.noPendingInvites', 'No pending invitations')}
               </p>
             ) : (
               invitations.map((inv) => (
@@ -587,7 +592,7 @@ export function CommunityMembersDialog({
                     variant="outline"
                     onClick={() => void copyLink(inv.id)}
                   >
-                    {copiedId === inv.id ? '已复制' : '复制链接'}
+                    {copiedId === inv.id ? t('common:actions.copied') : t('chat:message.copyLink')}
                   </Button>
                   <Button
                     type="button"
@@ -595,7 +600,7 @@ export function CommunityMembersDialog({
                     variant="ghost"
                     onClick={() => void handleCancelInvite(inv.id)}
                   >
-                    撤销
+                    {t('auth:members.revokeInvite', 'Revoke')}
                   </Button>
                 </div>
               ))
@@ -610,7 +615,7 @@ export function CommunityMembersDialog({
             data-auth-action="close-community-members"
             onClick={() => onOpenChange(false)}
           >
-            关闭
+            {t('common:actions.close')}
           </Button>
         </div>
       </div>
@@ -627,6 +632,7 @@ export function CreateCommunityDialog({
   onOpenChange: (open: boolean) => void;
   onCreated: (orgId: string) => Promise<void>;
 }) {
+  const { t } = useTranslation(['auth', 'common']);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -642,7 +648,7 @@ export function CreateCommunityDialog({
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      setError('请输入工作区名称');
+      setError(t('auth:workspace.nameRequired', 'Please enter a workspace name'));
       return;
     }
     setBusy(true);
@@ -655,28 +661,28 @@ export function CreateCommunityDialog({
       const slug = `${slugBase || 'community'}-${Math.random().toString(36).slice(2, 6)}`;
       const res = await authClient.organization.create({ name: trimmed, slug });
       if (res.error || !res.data) {
-        setError(res.error?.message || '创建失败');
+        setError(res.error?.message || t('auth:workspace.createFailed', 'Failed to create workspace'));
         return;
       }
       await onCreated((res.data as { id: string }).id);
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '创建失败');
+      setError(err instanceof Error ? err.message : t('auth:workspace.createFailed', 'Failed to create workspace'));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="新建工作区" size="compact">
+    <Dialog open={open} onOpenChange={onOpenChange} title={t('auth:workspace.createTitle')} size="compact">
       <form className={styles.form} onSubmit={(e) => void handleSubmit(e)}>
         <label className={styles.field}>
-          <span className={styles.fieldLabel}>工作区名称</span>
+          <span className={styles.fieldLabel}>{t('auth:workspace.nameLabel')}</span>
           <Input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="例如：Personal Lab"
+            placeholder={t('auth:workspace.createPlaceholder', 'e.g. Personal Lab')}
             autoFocus
             data-auth-input="new-org-name"
           />
@@ -684,10 +690,10 @@ export function CreateCommunityDialog({
         {error && <p className={styles.errorText}>{error}</p>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            取消
+            {t('common:actions.cancel')}
           </Button>
           <Button type="submit" variant="primary" disabled={busy} data-auth-action="submit-create-org">
-            {busy ? '创建中…' : '创建'}
+            {busy ? t('common:status.creating', 'Creating...') : t('common:actions.create')}
           </Button>
         </div>
       </form>

@@ -1,3 +1,5 @@
+import type { DesktopLabels, SupportedLocale } from '@bubai/i18n';
+
 /**
  * Zero-dependency Tauri v2 desktop bridge for apps/web.
  * In pure browser environments every helper safely no-ops or returns null/empty.
@@ -158,6 +160,17 @@ export async function appSetShortcut(shortcut: string): Promise<string | null> {
 
 export async function appUpdateTray(req: DesktopTrayUpdate): Promise<void> {
   await requiredInvoke('app_update_tray', { req });
+}
+
+export async function setDesktopLocale(
+  locale: SupportedLocale,
+  labels?: DesktopLabels,
+): Promise<void> {
+  if (!isTauriDesktop()) return;
+  await tauriInvoke('app_set_locale', {
+    locale,
+    labels: labels ?? null,
+  });
 }
 
 export async function appNotificationPermission(request = false): Promise<'granted' | 'denied' | 'prompt' | null> {
@@ -494,4 +507,35 @@ export async function bridgeWorkshopApply(
     installationId,
     dryRun: options?.dryRun ?? false,
   });
+}
+
+export interface UploadDiagnosticsResult {
+  ticketId: string;
+  uploadedBytes: number;
+  uploadedAt: string;
+}
+
+export interface UploadDiagnosticsOptions {
+  endpoint?: string;
+  token?: string;
+}
+
+export async function uploadDiagnostics(
+  options?: UploadDiagnosticsOptions,
+): Promise<UploadDiagnosticsResult> {
+  if (!isTauriDesktop()) {
+    throw new Error('Diagnostics upload is only available in BubAI Desktop.');
+  }
+  const args: Record<string, unknown> = {};
+  if (options?.endpoint?.trim()) {
+    args.endpoint = options.endpoint.trim();
+  }
+  if (options?.token?.trim()) {
+    args.token = options.token.trim();
+  }
+  const result = await requiredInvoke<UploadDiagnosticsResult>('upload_diagnostics', args);
+  if (!result || !result.ticketId) {
+    throw new Error('Desktop diagnostics upload returned an empty response.');
+  }
+  return result;
 }

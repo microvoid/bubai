@@ -1,5 +1,6 @@
 import * as React from 'react';
-import type { AgentSchedule } from '@buzz-botmux/chat-client';
+import { useTranslation } from 'react-i18next';
+import type { AgentSchedule } from '@bubai/chat-client';
 import { Button } from '../../design-system/ui/Button';
 import { Dialog } from '../../design-system/ui/Dialog';
 import { Field } from '../../design-system/ui/Field';
@@ -53,6 +54,7 @@ export function ScheduleEditorDialog({
   bots = [],
   onSubmit,
 }: ScheduleEditorDialogProps) {
+  const { t } = useTranslation(['agents', 'common']);
   const [channelId, setChannelId] = React.useState(fixedChannelId || editing?.channelId || channels[0]?.id || '');
   const [botId, setBotId] = React.useState(fixedBotId || editing?.botId || bots[0]?.id || '');
   const [title, setTitle] = React.useState(editing?.title || '');
@@ -92,9 +94,9 @@ export function ScheduleEditorDialog({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!channelId) { setError('请选择目标频道'); return; }
-    if (!botId) { setError('请选择执行 Bot'); return; }
-    if (!prompt.trim()) { setError('请输入任务指令（Prompt）'); return; }
+    if (!channelId) { setError(t('agents:schedule.editor.selectChannel', 'Please select a target channel')); return; }
+    if (!botId) { setError(t('agents:schedule.editor.selectBot', 'Please select a bot')); return; }
+    if (!prompt.trim()) { setError(t('agents:schedule.editor.enterPrompt', 'Please enter a task prompt')); return; }
     const resolved = schedulePayloadFromForm(form);
     if (!resolved.ok) { setError(resolved.error); return; }
     const parsedMaxRuns =
@@ -104,7 +106,7 @@ export function ScheduleEditorDialog({
           ? Number(maxRuns.trim())
           : null;
     if (parsedMaxRuns !== null && (!Number.isInteger(parsedMaxRuns) || parsedMaxRuns < 1)) {
-      setError('最多执行次数需为正整数');
+      setError(t('agents:schedule.editor.invalidMaxRuns', 'Max runs must be a positive integer'));
       return;
     }
     setSaving(true);
@@ -128,7 +130,7 @@ export function ScheduleEditorDialog({
       });
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '保存失败');
+      setError(err instanceof Error ? err.message : t('common:feedback.saveFailed', 'Failed to save changes'));
     } finally {
       setSaving(false);
     }
@@ -138,13 +140,17 @@ export function ScheduleEditorDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={editing ? '编辑定时任务' : '新建定时任务'}
+      title={
+        editing
+          ? t('agents:schedule.editor.editTitle', 'Edit schedule')
+          : t('agents:schedule.editor.createTitle', 'New schedule')
+      }
     >
       <form onSubmit={handleSave} className={styles.formStack}>
         {!fixedChannelId && !editing && channels.length > 0 && (
           <Select
             variant="field"
-            label="目标频道"
+            label={t('agents:schedule.editor.targetChannel', 'Target channel')}
             disabled={saving}
             value={channelId}
             triggerAttributes={{ 'data-schedule-field': 'channel' }}
@@ -164,7 +170,7 @@ export function ScheduleEditorDialog({
         {!fixedBotId && !editing && bots.length > 0 && (
           <Select
             variant="field"
-            label="执行 Bot"
+            label={t('agents:schedule.editor.targetBot', 'Bot')}
             disabled={saving}
             value={botId}
             triggerAttributes={{ 'data-schedule-field': 'bot' }}
@@ -181,22 +187,25 @@ export function ScheduleEditorDialog({
           />
         )}
 
-        <Field label="任务名称（可选）">
+        <Field label={t('agents:schedule.editor.titleLabel', 'Schedule name (optional)')}>
           <Input
             value={title}
             disabled={saving}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="例如：每日项目进度播报"
+            placeholder={t('agents:schedule.editor.titlePlaceholder', 'e.g. Daily project update')}
           />
         </Field>
 
-        <Field label="执行指令（Prompt）">
+        <Field label={t('agents:schedule.editor.promptLabel', 'Prompt')}>
           <Textarea
             rows={3}
             value={prompt}
             disabled={saving}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="例如：总结最近项目进展和未解决问题，发送到群里"
+            placeholder={t(
+              'agents:schedule.editor.promptPlaceholder',
+              'e.g. Summarize recent project progress and open issues, then post to the channel',
+            )}
           />
         </Field>
 
@@ -215,10 +224,14 @@ export function ScheduleEditorDialog({
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
           <Button type="button" variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>
-            取消
+            {t('common:actions.cancel', 'Cancel')}
           </Button>
           <Button type="submit" disabled={saving}>
-            {saving ? '保存中…' : editing ? '保存修改' : '创建定时任务'}
+            {saving
+              ? t('agents:schedule.editor.saving', 'Saving...')
+              : editing
+                ? t('agents:schedule.editor.saveChanges', 'Save changes')
+                : t('agents:schedule.editor.createButton', 'Create schedule')}
           </Button>
         </div>
       </form>

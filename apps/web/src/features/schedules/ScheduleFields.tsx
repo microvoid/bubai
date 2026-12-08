@@ -1,15 +1,17 @@
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
 import { Select } from '../../design-system/ui/Select';
 import { Switch } from '../../design-system/ui/Switch';
+import { useLocale } from '../../shared/i18n';
 import { CronExpressionInput } from './CronExpressionInput';
 import {
   SCHEDULE_FREQUENCIES,
-  SCHEDULE_FREQUENCY_LABELS,
-  WEEKDAYS,
   computeNextCronRuns,
   formatScheduleDateTime,
+  getScheduleFrequencyLabel,
+  getScheduleWeekdays,
   schedulePayloadFromForm,
   type ScheduleFormState,
   type ScheduleFrequency,
@@ -37,6 +39,10 @@ export function ScheduleFields({
   showThreadId = true,
   disabled,
 }: ScheduleFieldsProps) {
+  const { t } = useTranslation(['agents', 'common']);
+  const { locale } = useLocale();
+  const weekdays = React.useMemo(() => getScheduleWeekdays(locale), [locale]);
+
   const toggleWeekday = (day: string) => {
     const exists = value.weekdays.includes(day);
     const next = exists
@@ -58,7 +64,7 @@ export function ScheduleFields({
     <div className={styles.formStack}>
       <Select
         variant="field"
-        label="执行频率"
+        label={t('agents:schedule.fields.frequency', 'Frequency')}
         disabled={disabled}
         value={value.frequency}
         triggerAttributes={{ 'data-schedule-field': 'frequency' }}
@@ -67,7 +73,7 @@ export function ScheduleFields({
             label: '',
             options: SCHEDULE_FREQUENCIES.map((freq) => ({
               value: freq,
-              label: SCHEDULE_FREQUENCY_LABELS[freq],
+              label: getScheduleFrequencyLabel(freq),
             })),
           },
         ]}
@@ -78,7 +84,7 @@ export function ScheduleFields({
 
       {value.frequency === 'once' && (
         <div className={styles.formRow}>
-          <Field label="触发时间">
+          <Field label={t('agents:schedule.fields.triggerTime', 'Trigger time')}>
             <Input
               type="datetime-local"
               value={value.runAt}
@@ -86,7 +92,7 @@ export function ScheduleFields({
               onChange={(e) => onChange({ ...value, runAt: e.target.value })}
             />
           </Field>
-          <Field label="时区">
+          <Field label={t('agents:schedule.fields.timezone', 'Timezone')}>
             <Input
               value={value.timezone}
               disabled={disabled}
@@ -99,7 +105,7 @@ export function ScheduleFields({
 
       {(value.frequency === 'daily' || value.frequency === 'weekly' || value.frequency === 'monthly') && (
         <div className={styles.formRow}>
-          <Field label="触发时间">
+          <Field label={t('agents:schedule.fields.triggerTime', 'Trigger time')}>
             <Input
               type="time"
               value={value.time}
@@ -107,7 +113,7 @@ export function ScheduleFields({
               onChange={(e) => onChange({ ...value, time: e.target.value })}
             />
           </Field>
-          <Field label="时区">
+          <Field label={t('agents:schedule.fields.timezone', 'Timezone')}>
             <Input
               value={value.timezone}
               disabled={disabled}
@@ -119,9 +125,9 @@ export function ScheduleFields({
       )}
 
       {value.frequency === 'weekly' && (
-        <Field label="重复星期">
+        <Field label={t('agents:schedule.fields.repeatWeekdays', 'Repeat on days')}>
           <div className={styles.weekdayRow}>
-            {WEEKDAYS.map((day) => {
+            {weekdays.map((day) => {
               const selected = value.weekdays.includes(day.value);
               return (
                 <button
@@ -142,7 +148,7 @@ export function ScheduleFields({
       )}
 
       {value.frequency === 'monthly' && (
-        <Field label="每月几号（1-31）">
+        <Field label={t('agents:schedule.fields.monthDay', 'Day of month (1-31)')}>
           <Input
             type="number"
             min={1}
@@ -156,15 +162,17 @@ export function ScheduleFields({
 
       {presetCronPreview.length > 0 && (
         <div className={styles.cronPreview}>
-          未来 3 次触发（{value.timezone || 'Asia/Shanghai'}）：
-          {presetCronPreview
-            .map((d) => formatScheduleDateTime(d.toISOString(), value.timezone || 'Asia/Shanghai'))
-            .join(' · ')}
+          {t('agents:schedule.fields.nextThreeRuns', 'Next 3 runs ({timezone}): {runs}', {
+            timezone: value.timezone || 'Asia/Shanghai',
+            runs: presetCronPreview
+              .map((d) => formatScheduleDateTime(d.toISOString(), value.timezone || 'Asia/Shanghai', locale))
+              .join(' · '),
+          })}
         </div>
       )}
 
       {value.frequency === 'custom_interval' && (
-        <Field label="自定义间隔（最短 60s，如 1m / 10m / 2h）">
+        <Field label={t('agents:schedule.fields.customInterval', 'Custom interval (min 60s, e.g. 1m / 10m / 2h)')}>
           <Input
             value={value.customInterval}
             disabled={disabled}
@@ -182,7 +190,7 @@ export function ScheduleFields({
             disabled={disabled}
             onChange={(next) => onChange({ ...value, customCron: next })}
           />
-          <Field label="时区">
+          <Field label={t('agents:schedule.fields.timezone', 'Timezone')}>
             <Input
               value={value.timezone}
               disabled={disabled}
@@ -194,7 +202,7 @@ export function ScheduleFields({
       )}
 
       <div className={styles.formRow}>
-        <Field label="到期时间（留空不过期）">
+        <Field label={t('agents:schedule.fields.expiresAt', 'Expiration time (optional)')}>
           <Input
             type="datetime-local"
             value={value.expiresAt}
@@ -203,33 +211,44 @@ export function ScheduleFields({
           />
         </Field>
         {showThreadId && (
-          <Field label="目标话题 ID（留空发主时间线）">
+          <Field label={t('agents:schedule.fields.threadId', 'Target thread ID (optional)')}>
             <Input
               value={value.threadId}
               disabled={disabled}
               onChange={(e) => onChange({ ...value, threadId: e.target.value })}
-              placeholder="可选"
+              placeholder={t('agents:schedule.fields.optional', 'Optional')}
             />
           </Field>
         )}
       </div>
 
       <div className={styles.formRow}>
-        <Field label="最多执行次数（留空不限）">
+        <Field label={t('agents:schedule.fields.maxRuns', 'Max runs (leave empty for unlimited)')}>
           <Input
             type="number"
             min={1}
             value={maxRuns}
             disabled={disabled || value.frequency === 'once'}
             onChange={(e) => onMaxRunsChange(e.target.value)}
-            placeholder={value.frequency === 'once' ? '1（单次）' : '不限'}
+            placeholder={
+              value.frequency === 'once'
+                ? t('agents:schedule.fields.oncePlaceholder', '1 (one-time)')
+                : t('agents:schedule.fields.unlimitedPlaceholder', 'Unlimited')
+            }
           />
         </Field>
-        <Field label="静默执行（无进展不发气泡）">
+        <Field label={t('agents:schedule.fields.silentMode', 'Silent run (suppress empty replies)')}>
           <div style={{ display: 'flex', alignItems: 'center', height: 34, gap: 8 }}>
-            <Switch aria-label="静默执行" checked={silent} disabled={disabled} onCheckedChange={onSilentChange} />
+            <Switch
+              aria-label={t('agents:schedule.fields.silentAria', 'Silent run')}
+              checked={silent}
+              disabled={disabled}
+              onCheckedChange={onSilentChange}
+            />
             <span style={{ fontSize: 12, color: 'var(--text-muted, #6b7280)' }}>
-              {silent ? '开启' : '关闭'}
+              {silent
+                ? t('agents:schedule.fields.on', 'On')
+                : t('agents:schedule.fields.off', 'Off')}
             </span>
           </div>
         </Field>

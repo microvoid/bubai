@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { AuthForm } from './AuthForms';
 import styles from './IdentitySetup.module.css';
 import { OnboardingScreen } from './OnboardingScreen';
@@ -14,6 +15,8 @@ export function SessionExpiredOverlay({
   onAuthenticated: () => void;
   onSwitchAccount: () => void;
 }) {
+  const { t } = useTranslation(['auth']);
+
   return createPortal(
     <div className={styles.topLayerOverlay}>
       <OnboardingScreen
@@ -22,10 +25,13 @@ export function SessionExpiredOverlay({
         intro={
           <>
             <h1 id="auth-expired-title" className="text-heading text-standard">
-              会话已过期
+              {t('auth:sessionExpired.title', 'Session expired')}
             </h1>
             <p className="text-body text-subtle">
-              为保护你的内容，请重新验证身份。你当前的草稿与浏览位置已保留。
+              {t(
+                'auth:sessionExpired.preserveDraftDescription',
+                'To protect your content, please verify your identity again. Your current draft and scroll position are preserved.',
+              )}
             </p>
           </>
         }

@@ -1,5 +1,6 @@
 import * as React from 'react';
-import type { AgentSchedule, AgentScheduleRun } from '@buzz-botmux/chat-client';
+import type { AgentSchedule, AgentScheduleRun } from '@bubai/chat-client';
+import { translate } from '../../shared/i18n';
 import type { ScheduleSubmitPayload } from './ScheduleEditorDialog';
 
 export interface UseSchedulesOptions {
@@ -61,7 +62,7 @@ export function useSchedules({
       const data = (await res.json()) as { schedules?: AgentSchedule[] };
       commitSchedules(data.schedules ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载定时任务失败');
+      setError(err instanceof Error ? err.message : translate('agents:schedule.loadFailed', 'Failed to load schedules'));
     } finally {
       setLoading(false);
     }

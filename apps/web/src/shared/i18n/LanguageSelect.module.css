@@ -1,0 +1,16 @@
+.globeIcon {
+  color: var(--text-subtle);
+  flex-shrink: 0;
+  transition: color var(--duration-state, 140ms) ease;
+}
+
+.wrapper {
+  display: inline-grid;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.wrapper:hover .globeIcon,
+.wrapper:focus-within .globeIcon {
+  color: var(--text-standard);
+}

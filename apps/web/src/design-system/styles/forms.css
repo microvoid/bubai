@@ -336,6 +336,7 @@
   }
   .buzz-select-value-text {
     display: flex;
+    flex: 1 1 auto;
     align-items: center;
     min-width: 0;
   }
@@ -388,6 +389,7 @@
   .buzz-select[data-variant="compact"] {
     display: grid;
     min-width: 0;
+    max-width: 100%;
   }
   .buzz-select[data-variant="compact"] .buzz-button {
     --interaction-border: var(--border-standard);

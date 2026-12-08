@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { MessageMention } from '@buzz-botmux/chat-client';
+import { useTranslation } from 'react-i18next';
+import type { MessageMention } from '@bubai/chat-client';
 import { XIcon } from '../../design-system/icons/index';
 import { Checkbox } from '../../design-system/ui/Checkbox';
 import { calendarDay, toUnixSeconds } from '../../shared/datetime';
+import { translate } from '../../shared/i18n';
 import { BuzzMessageRow } from './BuzzMessageRow';
 import { ResizableThreadPanel } from './ResizableThreadPanel';
 import { continuesMessageGroup } from './message-grouping';
@@ -86,6 +88,7 @@ export function BuzzInlineThreadSheet({
   onSendReply,
   onClose,
 }: BuzzInlineThreadSheetProps) {
+  const { t } = useTranslation(['chat', 'common']);
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
   const [share, setShare] = useState(false);
   const [newReplies, setNewReplies] = useState(false);
@@ -255,7 +258,11 @@ export function BuzzInlineThreadSheet({
   const replyCount = Math.max(replies.length, root?.replyCount ?? 0);
   const description =
     replyCount > 0
-      ? `${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}`
+      ? t(
+          'chat:message.threadReplies',
+          '{count, plural, =0 {No replies} one {# reply} other {# replies}}',
+          { count: replyCount },
+        )
       : undefined;
 
   const jumpToMessage = (targetId: string) => {
@@ -328,7 +335,9 @@ export function BuzzInlineThreadSheet({
               data-reply-quote=""
               data-reply-quote-missing=""
             >
-              <span className={styles.replyQuoteText}>Original message unavailable</span>
+              <span className={styles.replyQuoteText}>
+                {t('chat:thread.originalUnavailable', 'Original message unavailable')}
+              </span>
             </div>
           );
         }
@@ -380,10 +389,25 @@ export function BuzzInlineThreadSheet({
   return (
     <ResizableThreadPanel>
       <header className={styles.topicHeader}>
-        <button className={styles.topicBack} type="button" onClick={onClose} aria-label="Back to channel">‹ {channelName}</button>
-        <strong>Thread</strong>
-        <span>{channelName} · {description || 'New conversation'}</span>
-        <button type="button" onClick={onClose} aria-label="Close thread"><XIcon size={18} /></button>
+        <button
+          className={styles.topicBack}
+          type="button"
+          onClick={onClose}
+          aria-label={t('chat:thread.backToChannel', 'Back to channel')}
+        >
+          ‹ {channelName}
+        </button>
+        <strong>{t('common:nav.thread', 'Thread')}</strong>
+        <span>
+          {channelName} · {description || t('chat:thread.newConversation', 'New conversation')}
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t('chat:thread.closeThread', 'Close thread')}
+        >
+          <XIcon size={18} />
+        </button>
       </header>
           <div className={styles.threadHistoryFrame} data-thread-history-frame="">
             <section
@@ -391,7 +415,7 @@ export function BuzzInlineThreadSheet({
               data-message-scroller=""
               data-base-ui-swipe-ignore=""
               className={styles.threadHistory}
-              aria-label="Thread messages"
+              aria-label={t('chat:thread.messagesAria', 'Thread messages')}
               tabIndex={0}
               onTouchMove={() => { userScrolledRef.current = true; }}
               onWheel={(event) => {
@@ -466,7 +490,7 @@ export function BuzzInlineThreadSheet({
 
                 {loading && replies.length === 0 && (root.replyCount ?? 0) > 0 && (
                   <div className={styles.threadStatusNotice} role="status">
-                    加载回复中...
+                    {t('chat:thread.loadingReplies', 'Loading replies...')}
                   </div>
                 )}
 
@@ -475,7 +499,7 @@ export function BuzzInlineThreadSheet({
                     <span>{loadError}</span>
                     {onRetryLoad && (
                       <button type="button" className={styles.threadRetryButton} onClick={onRetryLoad}>
-                        重试
+                        {t('common:actions.retry', 'Retry')}
                       </button>
                     )}
                   </div>
@@ -494,7 +518,7 @@ export function BuzzInlineThreadSheet({
             followBottomRef.current = true;
             userScrolledRef.current = false;
             setNewReplies(false);
-          }}>New replies ↓</button>}
+          }}>{t('chat:thread.newReplies', 'New replies ↓')}</button>}
           <div className={styles.topicFooter}>
             <ProseMirrorComposer
               composerRef={threadComposerRef}
@@ -527,7 +551,13 @@ export function BuzzInlineThreadSheet({
                 setReplyTarget((current) => (current?.id === replyTarget?.id ? null : current));
               }}
               placeholder={
-                replyTarget ? `Reply to ${targetAuthor}...` : `Reply to “${excerpt.slice(0, 52)}”…`
+                replyTarget
+                  ? t('chat:thread.replyToAuthor', 'Reply to {author}...', {
+                      author: targetAuthor,
+                    })
+                  : t('chat:thread.replyToExcerpt', 'Reply to “{excerpt}”…', {
+                      excerpt: excerpt.slice(0, 52),
+                    })
               }
             />
             <div className={styles.shareReply}>
@@ -535,7 +565,9 @@ export function BuzzInlineThreadSheet({
                 size="sm"
                 checked={share}
                 onCheckedChange={(checked) => setShare(Boolean(checked))}
-                label={`Also send to ${channelName}`}
+                label={t('chat:thread.alsoSendToChannel', 'Also send to {channel}', {
+                  channel: channelName,
+                })}
               />
             </div>
           </div>
@@ -565,6 +597,8 @@ export function replyTargetExcerpt(target: Pick<ChatMessage, 'content' | 'card' 
   if (text) return text;
   const cardText = target.card?.title?.trim() || target.card?.summary?.trim();
   if (cardText) return cardText;
-  if (target.attachments && target.attachments.length > 0) return '[attachment]';
+  if (target.attachments && target.attachments.length > 0) {
+    return translate('chat:message.attachmentFallback', '[attachment]');
+  }
   return '';
 }

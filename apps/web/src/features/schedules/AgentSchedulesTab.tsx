@@ -1,5 +1,6 @@
 import * as React from 'react';
-import type { AgentSchedule } from '@buzz-botmux/chat-client';
+import { useTranslation } from 'react-i18next';
+import type { AgentSchedule } from '@bubai/chat-client';
 import { Button } from '../../design-system/ui/Button';
 import { ScheduleEditorDialog } from './ScheduleEditorDialog';
 import { ScheduleRow } from './ScheduleRow';
@@ -27,6 +28,7 @@ export function AgentSchedulesTab({
   onSelectChannel,
   onOpenMessage,
 }: AgentSchedulesTabProps) {
+  const { t } = useTranslation(['agents', 'common']);
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<AgentSchedule | null>(null);
 
@@ -57,7 +59,9 @@ export function AgentSchedulesTab({
   return (
     <div>
       <div className={styles.headerRow}>
-        <span className={styles.sectionTitle}>定时任务（{schedules.length}）</span>
+        <span className={styles.sectionTitle}>
+          {t('agents:schedule.tab.headerCount', 'Schedules ({count})', { count: schedules.length })}
+        </span>
         <Button
           type="button"
           size="sm"
@@ -67,18 +71,24 @@ export function AgentSchedulesTab({
             setEditorOpen(true);
           }}
         >
-          新建定时任务
+          {t('agents:schedule.editor.createTitle', 'New schedule')}
         </Button>
       </div>
 
       {error && <div className={styles.errorText} style={{ marginBottom: 8 }}>{error}</div>}
 
       {loading && !schedules.length ? (
-        <div className={styles.emptyBox}>加载定时任务中…</div>
+        <div className={styles.emptyBox}>{t('agents:schedule.tab.loading', 'Loading schedules...')}</div>
       ) : !schedules.length ? (
         <div className={styles.emptyBox}>
-          <div>{agentName} 还没有定时任务</div>
-          <div>可在频道里直接说「@{agentName} 每天 9 点总结项目进展」，或点击上方「新建定时任务」。</div>
+          <div>{t('agents:schedule.tab.emptyTitle', '{name} has no schedules yet', { name: agentName })}</div>
+          <div>
+            {t(
+              'agents:schedule.tab.emptyHint',
+              'Say "@{name} summarize project progress every day at 9 AM" in a channel, or click "New schedule" above.',
+              { name: agentName },
+            )}
+          </div>
         </div>
       ) : (
         <div className={styles.list}>
@@ -98,7 +108,9 @@ export function AgentSchedulesTab({
             />
           ))}
           {inactive.length > 0 && active.length > 0 && (
-            <div className={styles.sectionTitle} style={{ marginTop: 8 }}>已暂停 / 已完成</div>
+            <div className={styles.sectionTitle} style={{ marginTop: 8 }}>
+              {t('agents:schedule.tab.pausedOrDone', 'Paused / Completed')}
+            </div>
           )}
           {inactive.map((s) => (
             <ScheduleRow

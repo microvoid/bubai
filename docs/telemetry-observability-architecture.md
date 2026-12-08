@@ -1,196 +1,161 @@
-# BubAI 全端埋点、日志与可观测性架构设计
+# BubAI 全端埋点、日志与可观测性架构设计（v2）
 
-> **状态**：设计草案（待评审确认）  
-> **覆盖范围**：Web (`apps/web`) · Mobile (`apps/mobile`) · PC Desktop (`apps/desktop`) & CLI (`apps/cli`) · Server (`apps/api`) · Edge (`apps/cf-cdn-worker`)  
-> **核心原则**：**协议严格对齐业界事实标准（Sentry / PostHog / OTel），存储优先复用已有 GCP Cloud Logging（50 GiB/月免费）+ 私有 R2，做到今天 $0 落地、未来零改造平滑切换。**
-
----
-
-## 1. 背景与核心设计原则
-
-BubAI 当前覆盖浏览器 Web、iOS/Android 移动端、macOS/Windows/Linux Tauri 桌面端、本地 CLI Daemon 以及 GCE 上的 NestJS 服务端，但各端尚未建立统一的埋点、异常捕获与结构化日志体系。为避免后期维护多套私有协议或被高额 SaaS 账单绑定，本方案确立以下五条底线原则：
-
-1. **三类信号严格分离**：
-   - **错误与崩溃（Errors & Crashes）**：100% 全量采集，服务于线上止血与 Bug 排查。
-   - **用户行为埋点（Product Events）**：核心业务动作 100% 采集，服务于 DAU/留存、Onboarding 漏斗与功能使用分析。
-   - **服务端日志与链路追踪（Server Logs & Traces）**：结构化 JSON + 全链路 Trace ID，服务于 502、慢 SQL、WS 断连、Agent Turn 超时排查。
-2. **绝不发明私有数据协议**：
-   - **错误协议**严格遵循 **Sentry Event Payload (v7)** 规范；
-   - **行为埋点协议**严格遵循 **PostHog Capture / Batch API** 规范；
-   - **服务端日志与追踪**严格遵循 **GCP Cloud Logging Structured JSON + W3C Trace Context (`traceparent`) + OpenTelemetry Semantic Conventions**。
-3. **第一方统一收口，客户端零外部密钥**：
-   - 所有客户端只向自有域名 `https://bubai.app/api/telemetry/*` 上报，国内/海外直连稳定、绕开 AdBlock、不在前端暴露任何云厂商或三方 Key。
-4. **存储与采集解耦（Sink 可插拔）**：
-   - 当前由 `apps/api` 统一接收校验后，以结构化 JSON 输出到 `stdout`，经 GCE Docker `gcplogs` / Ops Agent 自动入库 **GCP Cloud Logging**（每月前 50 GiB 免费），并利用免费的 **GCP Cloud Error Reporting** 自动聚合报错、**Log Analytics** 跑 SQL 报表。
-   - 未来流量超过免费额度或需要更强分析能力时，**四端客户端代码与协议一行不动**，仅在服务端增加 Sink 转发到 Sentry / PostHog / 腾讯云 CLS / ClickHouse 即可。
-5. **隐私与安全红线**：
-   - 严禁采集聊天正文、Prompt 内容、附件内容、密码、Cookie、Authorization Token、AK/SK；本地路径统一脱敏为 `~`。
+> **状态**：方案 A 已拍板（独立 `apps/telemetry` + 官方 SDK 精简模式 + GCP Cloud Logging）  
+> **验收清单与目录划分**：见 [telemetry-acceptance-checklist.md](./telemetry-acceptance-checklist.md)  
+> **覆盖范围**：Web (`apps/web`) · Mobile (`apps/mobile`) · PC Desktop (`apps/desktop`) & CLI (`apps/cli`) · Server (`apps/api`) · Telemetry Gateway (`apps/telemetry`) · Edge (`apps/cf-cdn-worker`)  
+> **核心原则**：**客户端绝不重复造轮子（直接复用官方 MIT 开源 Sentry / PostHog SDK，只指向自有 `apps/telemetry` 网关）；果断砍掉 80% 重型付费/高噪音功能；后端保持无状态超轻网关 + 可插拔 Sink，当前 $0 接入 GCP Cloud Logging（50 GiB/月免费）+ 私有 R2，未来随时零改造切换任意后端。**
 
 ---
 
-## 2. 整体架构与数据流
+## 1. 架构取舍：什么不要重复造轮子，什么果断舍弃
+
+开源版 Sentry 与 PostHog 自建动辄需要 ClickHouse + Kafka + Redis + Postgres + 32 GB 内存，本质原因是它们把「采集协议」和「重型分析/录屏/实验后端」绑在了一起。
+
+BubAI 的解法是 **「官方客户端 SDK（精简配置） + 自建极薄无状态采集网关 `apps/telemetry` + GCP 免费观测底座 + 私有 R2」**：
+
+### 1.1 坚决不要重复造轮子（直接复用现成开源组件）
+
+| 环节 | 直接复用的开源组件 | 为什么绝不手写 |
+| :--- | :--- | :--- |
+| **Web / Desktop WebView 异常** | `@sentry/react`（仅错误核心，不引 Replay/Tracing） | 跨浏览器堆栈解析（V8/WebKit/Gecko）、React `ErrorBoundary`、fetch/navigation Breadcrumbs、退避重试、`beforeSend` 脱敏钩子 |
+| **Mobile (Expo / RN) 异常与闪退** | `@sentry/react-native` | 自动捕获 **JS 异常 + Hermes 堆栈 + iOS/Android Native Crash + 离线落盘重启补传**；手写 `ErrorUtils` 根本抓不到原生闪退 |
+| **Desktop Rust Core Panic** | `sentry` Rust crate | 自动接管 `panic_hook` + backtrace + 异步发送标准 Sentry Envelope |
+| **Web / Desktop 行为埋点** | `posthog-js/dist/module.no-external`（无外部脚本精简包） | 自带 `$device_id` 持久化、`$session_id` 30 分钟滚动会话、匿名→登录 `$identify` 合并、批量缓冲、`gzip-js` 压缩、`sendBeacon` 退场防丢 |
+| **Mobile 行为埋点** | `posthog-react-native` | 自带本地离线持久化队列、弱网补传与 App 生命周期事件 |
+| **CLI 行为埋点** | `posthog-node` | 短命 CLI 进程自带内存批处理与 `shutdown()` 退出前刷盘防丢点 |
+| **JS SourceMap 还原** | `@jridgewell/trace-mapping` | Vite/Rollup 官方底层库，零 WASM、`apps/telemetry` 带 LRU 缓存从 R2 拉 `.map` 实时反解 TS 源码行号 |
+| **服务端结构化日志** | `nestjs-pino` + `pino` | 高性能 JSON stdout + `redact` 自动脱敏 + GCP `severity` 级别映射 |
+| **日志检索 / 报错聚合 / SQL 看板** | **GCP Cloud Logging + Cloud Error Reporting + Log Analytics** | 不在 `apps/telemetry` 自造搜索引擎、堆栈指纹聚类引擎或时序数据库 |
+
+> **关键原理**：Sentry SDK 与 PostHog SDK 均为 MIT 开源，**不绑定官方收费 SaaS**。只要把 Sentry `dsn` 指向 `https://<key>@telemetry.bubai.app/<projectId>`、把 PostHog `api_host` 指向 `https://telemetry.bubai.app`，全部流量就会按标准协议进入我们自己的 `apps/telemetry`。
+
+### 1.2 果断舍弃的功能（SDK 侧关闭 + `apps/telemetry` 网关侧兜底丢弃）
+
+| 来源 | 果断舍弃的能力 | 舍弃原因 / 轻量替代方案 |
+| :--- | :--- | :--- |
+| **Sentry** | ❌ **Session Replay（录屏回放）** | 单条几十 KB~MB，隐私风险高，极易打爆 50 GiB 免费额度 |
+| **Sentry** | ❌ **APM Tracing / Transactions / Profiling（全量 Span 与火焰图）** | 数据量是 Error 的 100 倍；小团队用 `X-Request-Id` / `traceparent` + `bubai.turn_id` 串查日志 + Prisma 慢 SQL 日志足够 |
+| **Sentry** | ❌ **Release Health `session` 心跳** | 关掉 `autoSessionTracking: false`，活跃会话由 PostHog `$session_id` 统一覆盖，避免重复计费 |
+| **Sentry** | ❌ **User Feedback / Cron Monitors / Metrics / Envelope Attachments** | PC/CLI 大体积诊断日志包走独立 `POST /v1/diagnostics` 直传 R2，不塞进 Sentry Envelope |
+| **Sentry** | ❌ **自建 iOS/Android 原生 dSYM 符号化服务（`symbolic`/Relay）** | 维护成本极高；iOS 原生 C++/ObjC 闪退直接免费看 **App Store Connect / Xcode Organizer**（自动 dSYM 还原），`apps/telemetry` 专注反解 Web/RN 的 **JS & Hermes SourceMap** |
+| **Sentry** | ❌ **自建 Sentry 后端全家桶（Relay/Snuba/ClickHouse/Kafka/Issue UI）** | 报错聚类与告警直接交由免费的 **GCP Cloud Error Reporting** |
+| **PostHog** | ❌ **Autocapture（无埋点全量 DOM 点击）** | 噪音大、可能误抓聊天正文文本、浪费额度；只上报显式核心业务事件 + `$pageview`/`$screen` |
+| **PostHog** | ❌ **Session Recording / Heatmaps / Dead Clicks / Rage Clicks** | 重且有隐私风险，彻底关闭 |
+| **PostHog** | ❌ **Feature Flags / A/B Experiments / Surveys / `/decide` 远程配置** | 减少启动额外 RTT 与状态复杂度；SDK 配 `advanced_disable_decide: true`，网关 `/decide/` 与 `/flags/` 返回静态空 JSON 兜底 |
+| **PostHog** | ❌ **自建 PostHog 后端全家桶（ClickHouse/Kafka/Temporal/Django）** | 报表直接用 **GCP Log Analytics 免费 SQL**（需跨 30 天留存时一键配 BigQuery Sink，零代码） |
+| **OTel** | ❌ **完整 OpenTelemetry Collector 与全自动埋点 SDK** | 过重；仅借用 W3C `traceparent` 请求头与语义字段命名 |
+
+---
+
+## 2. 整体架构：独立 `apps/telemetry` + 极薄 `packages/telemetry`
+
+### 2.1 为什么要独立新开 `apps/telemetry`（而不是塞进 `apps/api`）
+
+1. **故障隔离（核心价值）**：当 `apps/api` 发版重启、OOM、数据库连接池打满或返回 502 时，独立的 `apps/telemetry` 依然 100% 在线，前端 502 / WS 断连报错不会丢失。
+2. **零数据库、纯无状态、超低资源**：不依赖 Prisma/PostgreSQL，内存占用 `< 60 MB`，作为独立容器部署在现有 **GCP GCE `bubai-app`（Docker Compose + Caddy，独立镜像与零停机滚动发布）**，域名挂 `telemetry.bubai.app`。
+3. **安全与流控隔离**：埋点网关面向未登录匿名客户端高频写入，独立限流、独立体积校验与**日流量软熔断**，即使某版本客户端死循环狂刷也不会拖垮主业务 API。
+4. **单点 Sink 解耦 + 在线 SourceMap 反解**：所有存储/转发策略收口在 `apps/telemetry`，未来从 GCP Logging 切到腾讯云 CLS / ClickHouse / 真 Sentry / 真 PostHog，四端代码一行不改。
+
+### 2.2 数据流拓扑
 
 ```mermaid
 flowchart TD
-  subgraph Clients["四端客户端 (共享 @bubai/telemetry)"]
-    Web["Web (apps/web)"]
-    Mob["Mobile (apps/mobile · Expo)"]
-    Desk["Desktop (apps/desktop · WebView + Rust)"]
-    Cli["CLI Daemon (apps/cli · ~/.bubai/logs)"]
+  subgraph Clients["四端客户端 (官方 SDK + 极薄 @bubai/telemetry 封装)"]
+    Web["Web (apps/web)<br/>@sentry/react + posthog-js"]
+    Mob["Mobile (apps/mobile · Expo)<br/>@sentry/react-native + posthog-react-native"]
+    Desk["Desktop (apps/desktop)<br/>WebView SDK + sentry-rust + 本地滚动日志"]
+    Cli["CLI Daemon (apps/cli)<br/>posthog-node + ~/.bubai/logs"]
   end
 
-  subgraph Gateway["第一方收口网关 (apps/api · NestJS)"]
-    EpErr["POST /api/telemetry/errors<br/>(Sentry Event 协议)"]
-    EpCap["POST /api/telemetry/capture<br/>(PostHog Batch 协议)"]
-    EpDiag["POST /api/telemetry/diagnostics<br/>(PC/CLI 脱敏诊断包)"]
-    Pino["nestjs-pino Structured Logger<br/>(X-Request-Id / traceparent / turnId)"]
+  subgraph Telemetry["独立无状态网关 apps/telemetry (telemetry.bubai.app · Port 4100)"]
+    SentryEp["POST /api/:projectId/envelope/<br/>(Sentry Envelope · 仅保留 event)"]
+    PhEp["POST /e/ · /i/v0/e/ · /batch/ · /capture/<br/>(PostHog Ingest · /decide 返回空配置)"]
+    DiagEp["POST /v1/diagnostics · /v1/sourcemaps<br/>(诊断包 & CI SourceMap 上传)"]
+    Pipe["Pipeline: 鉴权/限流/熔断 → 二次脱敏 → R2 SourceMap 反解 → Sink 分发"]
   end
 
-  subgraph GCP["GCP Observability (50 GiB/月免费)"]
-    Log["GCP Cloud Logging<br/>(Docker gcplogs / Ops Agent)"]
-    ErrRep["Cloud Error Reporting<br/>(自动堆栈指纹聚合 + 告警)"]
-    LogSQL["Log Analytics<br/>(免费 SQL 漏斗/留存/P95)"]
-    BQ["BigQuery Sink (可选)<br/>(>30天长期埋点归档)"]
+  subgraph MainApi["主业务服务 apps/api (bubai.app · Port 4000)"]
+    ApiPino["nestjs-pino Structured Logger<br/>(X-Request-Id / traceparent / turn_id / 慢 SQL)"]
   end
 
-  subgraph R2["Cloudflare R2 (私有桶)"]
-    SM["sourcemaps/&lt;release&gt;/<br/>(Web/RN SourceMap)"]
-    DiagR2["diagnostics/&lt;date&gt;/&lt;ticket&gt;.tar.gz<br/>(PC/CLI 诊断日志包)"]
+  subgraph Storage["存储与观测底座 ($0 起步)"]
+    GCPLog["GCP Cloud Logging<br/>(50 GiB/月免费 · gcp-stdout 或 gcp-api Sink)"]
+    ErrRep["GCP Cloud Error Reporting<br/>(自动聚合还原后的 TS 堆栈 + 告警)"]
+    LogSQL["GCP Log Analytics<br/>(免费 SQL 漏斗/留存/P95)"]
+    R2["Cloudflare R2 (私有桶)<br/>sourcemaps/&lt;release&gt;/ & diagnostics/"]
   end
 
-  subgraph Future["未来可选 Sink (服务端单点分流, 客户端零改动)"]
-    Ext["Sentry / PostHog / 腾讯云 CLS / ClickHouse"]
+  subgraph Future["可选可插拔 Sink (零客户端改动)"]
+    Ext["腾讯云 CLS / ClickHouse / Sentry / PostHog"]
   end
 
-  Web --> EpErr & EpCap
-  Mob --> EpErr & EpCap
-  Desk --> EpErr & EpCap & EpDiag
-  Cli --> EpErr & EpCap & EpDiag
+  Web & Mob & Desk --> SentryEp & PhEp
+  Cli --> PhEp
+  Desk & Cli --> DiagEp
 
-  EpErr -->|"映射 ReportedErrorEvent"| Pino
-  EpCap -->|"stream=posthog_event"| Pino
-  EpDiag --> DiagR2
-  EpDiag -->|"写入索引日志"| Pino
+  SentryEp & PhEp --> Pipe
+  DiagEp --> R2
+  DiagEp -->|"写诊断索引"| Pipe
+  Pipe <-->|"LRU 缓存按需拉取 .map"| R2
 
-  Pino -->|"stdout JSON"| Log
-  Log --> ErrRep
-  Log --> LogSQL
-  Log -.->|"超过30天按需开启"| BQ
-  Pino -.->|"可插拔 TelemetrySink"| Ext
+  Pipe -->|"ReportedErrorEvent / posthog_event"| GCPLog
+  ApiPino -->|"server / 5xx ReportedErrorEvent"| GCPLog
+  GCPLog --> ErrRep & LogSQL
+  Pipe -.->|"按需开启"| Ext
 ```
 
 ---
 
-## 3. 标准数据协议规范（不造私有轮子）
+## 3. `apps/telemetry` 服务设计（独立无状态 NestJS 11 应用）
 
-所有客户端通过共享包 `packages/telemetry` 构造并校验以下三套标准协议。
+与仓库现有 `apps/api`、`apps/cf-cdn-dashboard` 保持一致的工程栈（**NestJS 11 + Zod + Vitest + Node 22**），不引入 Prisma/DB，独立 `Dockerfile` 经 GHCR 滚动部署到 GCE `bubai-app`（Caddy 反代 `telemetry.bubai.app`）。详细全仓库目录结构见 [telemetry-acceptance-checklist.md](./telemetry-acceptance-checklist.md#二全仓库目录结构划分)。
 
-### 3.1 错误与崩溃协议（严格对齐 Sentry Event v7）
+### 3.1 目录结构
 
-接口：`POST /api/telemetry/errors`  
-Content-Type：`application/json`（单条或 `{ events: SentryEvent[] }` 批量，单请求上限 256 KB，最多 20 条）
-
-字段定义直接对齐 [Sentry Event Payloads](https://develop.sentry.dev/sdk/data-model/event-payloads/)：
-
-```json
-{
-  "event_id": "9ec79c33ec9942ab8353589fcb2e04dc",
-  "timestamp": 1733540400.123,
-  "platform": "javascript",
-  "level": "error",
-  "release": "bubai-desktop@0.1.14",
-  "environment": "production",
-  "logger": "web.error_boundary",
-  "transaction": "/channels/:channelId",
-  "tags": {
-    "app": "desktop",
-    "channel_type": "public",
-    "bridge_state": "running"
-  },
-  "user": {
-    "id": "usr_01J...",
-    "segment": "org_01J..."
-  },
-  "contexts": {
-    "app": {
-      "app_name": "BubAI Desktop",
-      "app_version": "0.1.14",
-      "app_build": "14"
-    },
-    "os": {
-      "name": "macOS",
-      "version": "15.2"
-    },
-    "device": {
-      "family": "MacBookPro",
-      "arch": "arm64"
-    },
-    "runtime": {
-      "name": "tauri-webview",
-      "version": "2.4.0"
-    },
-    "trace": {
-      "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
-      "span_id": "00f067aa0ba902b7",
-      "op": "ui.action"
-    }
-  },
-  "exception": {
-    "values": [
-      {
-        "type": "TypeError",
-        "value": "Cannot read properties of undefined (reading 'id')",
-        "mechanism": {
-          "type": "onerror",
-          "handled": false
-        },
-        "stacktrace": {
-          "frames": [
-            {
-              "filename": "assets/index-C8bnAa6g.js",
-              "function": "handleSend",
-              "lineno": 1,
-              "colno": 42819,
-              "in_app": true
-            }
-          ]
-        }
-      }
-    ]
-  },
-  "breadcrumbs": [
-    {
-      "timestamp": 1733540398.4,
-      "type": "navigation",
-      "category": "navigation",
-      "data": { "from": "/channels/general", "to": "/channels/bubai" }
-    },
-    {
-      "timestamp": 1733540399.8,
-      "type": "http",
-      "category": "fetch",
-      "data": { "method": "POST", "url": "/api/messages", "status_code": 502 }
-    }
-  ],
-  "fingerprint": ["{{ default }}"],
-  "extra": {
-    "request_id": "req_01J...",
-    "turn_id": "turn_01J..."
-  }
-}
+```text
+apps/telemetry/
+├── Dockerfile                        # 独立多阶段轻量镜像，端口 4100，内置 /healthz
+├── package.json                      # @bubai/telemetry-server
+├── tsconfig.json
+└── src/
+    ├── main.ts                       # rawBody + gzip 解压中间件 + CORS + 端口 4100
+    ├── app.module.ts
+    ├── config/
+    │   └── env.ts                    # Zod 环境变量校验（DSN keys / PostHog keys / R2 / Sink / 熔断阈值）
+    ├── ingest/
+    │   ├── sentry.controller.ts      # POST /api/:projectId/envelope/ & /store/
+    │   ├── sentry-envelope.parser.ts # 标准 Sentry Envelope NDJSON 解析器（含字节长度帧）
+    │   ├── posthog.controller.ts     # POST /e/ /i/v0/e/ /batch/ /capture/ /decide/ /flags/ /s/
+    │   ├── diagnostics.controller.ts # POST /v1/diagnostics（PC/CLI 诊断包 → R2）
+    │   ├── sourcemaps.controller.ts  # POST /v1/sourcemaps（CI 上传 .map → R2）
+    │   └── health.controller.ts      # GET /healthz（含 Sink 与熔断状态）
+    ├── pipeline/
+    │   ├── sanitize.service.ts       # 二次脱敏（Token/Cookie/路径/聊天正文防泄漏）
+    │   ├── symbolicate.service.ts    # R2 拉取 .map + LRU 缓存 + @jridgewell/trace-mapping 反解
+    │   ├── budget-guard.service.ts   # IP/Project 限流 + 日写入字节软熔断（防打爆 50 GiB）
+    │   └── gcp-mapper.ts             # Sentry Event → GCP ReportedErrorEvent 映射
+    └── sinks/
+        ├── sink.interface.ts         # TelemetrySink 接口（write(record) / flush()）
+        ├── gcp-stdout.sink.ts        # GCE 宿主机直出结构化 JSON 到 stdout（gcplogs / Ops Agent）
+        ├── gcp-api.sink.ts           # 非 GCE 宿主机（如独立香港 Coolify）批量直写 GCP Cloud Logging API
+        └── console.sink.ts           # 本地开发模式输出
 ```
 
-#### 字段约束与平台枚举
-| 字段 | 规范要求 |
-| :--- | :--- |
-| `event_id` | 32 位小写无连字符 UUID v4（Sentry 规范），用于幂等去重 |
-| `platform` | `javascript`（Web/Desktop WebView/RN JS）· `rust`（Tauri Core）· `node`（API/CLI）· `cocoa`（iOS Native）· `android`（Android Native） |
-| `release` | 固定格式 `<product>@<semver>`，例如 `bubai-web@2026.12.07-2`、`bubai-desktop@0.1.14`、`bubai-mobile@1.0.0+24`、`bubai-cli@0.1.17` |
-| `user` | 仅传 `id`（内部 `userId`）与 `segment`（`organizationId`），**不传 email、username、IP** |
-| `breadcrumbs` | 最多保留最近 30 条（导航、HTTP 状态码、WS 断连、UI 点击），URL 剔除 query 中的 `sign`/`token` |
+### 3.2 API 路由与协议兼容清单
 
-#### 服务端映射到 GCP Cloud Error Reporting（免费自动聚合）
-`apps/api` 收到 Sentry Event 后，输出到 `stdout` 时自动附加 GCP 原生 Error Reporting 结构，无需任何额外费用即可获得按错误指纹聚合与趋势告警：
+#### 1) Sentry Envelope Ingest
+- **路由**：`POST /api/:projectId/envelope/`（兼容旧版 `POST /api/:projectId/store/`）
+- **Project ID 划分**：`1 = web` · `2 = mobile` · `3 = desktop` · `4 = cli`（支持按端独立限流或熔断开关）。
+- **鉴权**：校验 `X-Sentry-Auth` 头或 `?sentry_key=` query 中的公开项目 Key（公开 Key 仅具备写权限，类似 Sentry Public DSN）。
+- **压缩与大小限制**：支持 `Content-Encoding: gzip` / `deflate` / raw；解压后单包上限 `256 KB`。
+- **过滤规则（严格防膨胀）**：
+  - ✅ 处理 `item.type === "event"`（错误、异常、Rust panic、Native crash 摘要）；
+  - 🗑️ 静默丢弃并返回 `200 { "id": event_id }`：`transaction`、`session`、`sessions`、`replay_event`、`replay_recording`、`profile`、`check_in`、`attachment`、`client_report`。
+- **在线 SourceMap 反解（高性价比亮点）**：
+  - 仅对 `platform === "javascript"` 且存在 `release` + `stacktrace.frames` 的错误触发（QPS 极低）；
+  - 按 `sourcemaps/<release>/<filename>.map` 查内存 LRU 缓存（例如最多缓存 64 份 `.map` / 30 分钟 TTL），未命中时从私有 R2 拉取并用 `@jridgewell/trace-mapping` 把压缩行列号原地还原为 TS 源码路径、行号与函数名；
+  - 还原失败时优雅降级保留原始堆栈，绝不阻断入库。
+- **输出格式（自动触发 GCP Cloud Error Reporting 免费聚合）**：
 
 ```json
 {
@@ -199,85 +164,100 @@ Content-Type：`application/json`（单条或 `{ events: SentryEvent[] }` 批量
   "@type": "type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent",
   "serviceContext": {
     "service": "bubai-desktop",
-    "version": "0.1.14"
+    "version": "0.1.17"
   },
-  "message": "TypeError: Cannot read properties of undefined (reading 'id')\n    at handleSend (assets/index-C8bnAa6g.js:1:42819)",
+  "message": "TypeError: Cannot read properties of undefined (reading 'id')\n    at handleSend (src/features/chat/Composer.tsx:142:18)",
   "context": {
     "user": "usr_01J...",
     "reportLocation": {
-      "filePath": "assets/index-C8bnAa6g.js",
-      "lineNumber": 1,
+      "filePath": "src/features/chat/Composer.tsx",
+      "lineNumber": 142,
       "functionName": "handleSend"
     }
   },
-  "sentry": { "...原始脱敏后的 SentryEvent..." }
+  "sentry": {
+    "event_id": "9ec79c33ec9942ab8353589fcb2e04dc",
+    "platform": "javascript",
+    "release": "bubai-desktop@0.1.17",
+    "tags": { "app": "desktop", "bridge_state": "running" },
+    "breadcrumbs": [],
+    "extra": { "request_id": "req_01J...", "turn_id": "turn_01J..." }
+  }
 }
 ```
 
----
-
-### 3.2 用户行为埋点协议（严格对齐 PostHog Capture / Batch API）
-
-接口：`POST /api/telemetry/capture`  
-Content-Type：`application/json`（对齐 PostHog `/batch` 协议，单请求上限 256 KB，最多 50 条）
+#### 2) PostHog Capture / Batch Ingest
+- **路由**：`POST /e/` · `POST /i/v0/e/` · `POST /batch/` · `POST /capture/` · `POST /i/v1/analytics/events`（兼容 `posthog-node@6.x` Capture V1：`Authorization: Bearer <api_key>` + gzip batch，返回 `{ "results": { "<uuid>": { "result": "ok" } } }`）
+- **兜底静态路由**：
+  - `POST /decide/` & `POST /flags/` → 返回 `200 OK`：
+    ```json
+    {
+      "config": { "enable_collect_everything": false },
+      "featureFlags": {},
+      "sessionRecording": false,
+      "autocaptureExceptions": false,
+      "surveys": false,
+      "heatmaps": false
+    }
+    ```
+  - `POST /s/`（误发 Session Recording）→ 直接返回 `200 { "status": 1 }` 静默丢弃。
+- **解码兼容**：兼容 PostHog SDK 的 `compression=gzip-js`、`compression=base64`、`application/json`、以及单事件 / 数组 / `{ api_key, batch: [...] }` 包装。
+- **鉴权与防垃圾**：校验 `api_key`（公开写入 Token）；单包上限 `256 KB`、最多 `50` 条；自动丢弃 `$autocapture`、`$rageclick`、`$dead_click`、`$snapshot` 等高噪事件。
+- **输出格式**：
 
 ```json
 {
-  "sent_at": "2026-12-07T04:30:00.000Z",
-  "batch": [
-    {
-      "event": "message_sent",
-      "distinct_id": "usr_01J...",
-      "timestamp": "2026-12-07T04:29:58.210Z",
-      "uuid": "0193a8c1-7b4d-7f2a-9a10-2e3f4a5b6c7d",
-      "properties": {
-        "$lib": "bubai-desktop",
-        "$lib_version": "0.1.14",
-        "$os": "macOS",
-        "$os_version": "15.2",
-        "$device_type": "Desktop",
-        "$device_id": "dev_8f2a9c...",
-        "$session_id": "0193a8b0-...",
-        "$current_url": "https://bubai.app/#channel=bubai",
-        "$pathname": "/channels",
-        "$groups": {
-          "organization": "org_01J..."
-        },
-        "channel_visibility": "public",
-        "has_attachments": true,
-        "attachment_count": 2,
-        "mentions_agent": true,
-        "rtt_ms": 84
-      }
-    }
-  ]
+  "severity": "INFO",
+  "stream": "posthog_event",
+  "event": "message_sent",
+  "distinct_id": "usr_01J...",
+  "timestamp": "2026-12-07T04:29:58.210Z",
+  "uuid": "0193a8c1-7b4d-7f2a-9a10-2e3f4a5b6c7d",
+  "properties": {
+    "$lib": "bubai-desktop",
+    "$lib_version": "0.1.17",
+    "$os": "macOS",
+    "$device_id": "dev_8f2a9c...",
+    "$session_id": "0193a8b0-...",
+    "$groups": { "organization": "org_01J..." },
+    "channel_visibility": "public",
+    "has_attachments": true,
+    "attachment_count": 2,
+    "mentions_agent": true,
+    "rtt_ms": 84
+  }
 }
 ```
 
-#### PostHog 标准系统事件与属性约束
-1. **匿名 → 登录身份合并**：完全复用 PostHog `$identify` 事件：
-   ```json
-   {
-     "event": "$identify",
-     "distinct_id": "usr_01J...",
-     "properties": {
-       "$anon_distinct_id": "dev_8f2a9c...",
-       "$set": { "plan": "free", "has_desktop": true },
-       "$set_once": { "first_app": "desktop", "first_version": "0.1.14" }
-     }
-   }
-   ```
-2. **页面与屏幕浏览**：
-   - Web / Desktop WebView：`$pageview`（带 `$current_url`、`$pathname`）
-   - Mobile（Expo）：`$screen`（带 `$screen_name`）
-3. **业务事件命名规范**：统一 `object_verb` 小写蛇形（如 `agent_created`、`message_sent`），禁止驼峰、空格或中文；布尔字段用 `is_` / `has_` 前缀，耗时字段统一 `_ms` 后缀。
+#### 3) 诊断包与 SourceMap 接口
+- `POST /v1/diagnostics`：接收 Desktop / CLI Settings 一键「上传诊断日志」打包（`<= 5 MB` gzip，需带用户会话校验或一次性签名），写入私有 R2 `diagnostics/<YYYY-MM-DD>/<6位工单号>.tar.gz`（7 天生命周期自动清理），同时写一条 `stream: "diagnostic_index"` 日志返回工单号。
+- `POST /v1/sourcemaps`：CI 凭 `Authorization: Bearer <TELEMETRY_CI_TOKEN>` 上传 `release` + 相对路径 + `.map` 文件到私有 R2 `sourcemaps/<release>/<filename>.map`（保留 90 天）。
 
-#### BubAI 核心业务事件字典（v1）
+#### 4) 双模式 GCP Sink（兼顾 GCE 线上零凭证与本地 Preview 真连 GCP）
+- `TELEMETRY_SINK=gcp-stdout`：生产容器运行在 **GCP GCE `bubai-app`** 且配置 Docker `gcplogs` 或 GCE Ops Agent 时，直接将结构化 JSON 打到 `stdout`，零网络开销、零凭证。
+- `TELEMETRY_SINK=gcp-api`：本地 Preview 验收或非 GCE 宿主机运行时，使用 `@google-cloud/logging` 内存批处理（每 2s 或 50 条批量调用 `log.write`）直写目标 GCP Cloud Logging，直接享受 **50 GiB/月免费额度 + Error Reporting + Log Analytics**。
+- `TELEMETRY_SINK=console`：仅限离线本地开发调试（严禁用于验收）。
+- 未来如需切腾讯云 CLS / ClickHouse / 真 Sentry / 真 PostHog，仅需新增一个 `TelemetrySink` 实现类。
 
-| 分类 | `event` 名称 | 触发端 | 关键业务 `properties` |
+---
+
+## 4. 极薄共享包 `packages/telemetry` 与各端接入规范
+
+既然底层采集全部由官方 SDK 负责，`packages/telemetry`（`@bubai/telemetry`）彻底瘦身，**不再手写队列、离线存储、堆栈解析或 Beacon 传输**，仅包含 4 个轻量模块：
+
+1. `events.ts`：BubAI 核心业务事件字典的 TypeScript 强类型定义（见 4.1）。
+2. `sanitize.ts`：统一脱敏函数，挂载进 Sentry `beforeSend` / `beforeBreadcrumb` 与 PostHog `before_send`。
+3. `trace.ts`：W3C `traceparent` 与 `X-Request-Id` 轻量生成器。
+4. `presets.ts`：统一导出关掉所有重功能的官方 SDK 推荐配置模板（防漏配）。
+
+### 4.1 BubAI 核心业务事件字典（PostHog 标准命名）
+
+命名规范：系统事件沿用 PostHog 标准（`$identify`、`$pageview`、`$screen`）；业务事件统一 `object_verb` 小写蛇形，布尔用 `is_`/`has_` 前缀，耗时用 `_ms` 后缀。
+
+| 分类 | `event` 名称 | 触发端 | 关键 `properties` |
 | :--- | :--- | :--- | :--- |
 | **启动与登录** | `app_opened` | 全端 | `cold_start_ms`, `is_authenticated` |
-| | `$identify` | 全端 | `$anon_distinct_id`, `auth_method` (`email \| oauth \| qr`) |
+| | `$identify` | 全端 | `$anon_distinct_id`, `auth_method` (`email \| oauth \| qr`), `$set`, `$set_once` |
 | **Onboarding** | `onboarding_started` | Desktop / Web | `source` (`first_launch \| replay`) |
 | | `onboarding_step_completed` | Desktop | `step` (`import \| create`), `imported_count`, `duration_ms` |
 | | `onboarding_skipped` | Desktop | `step` |
@@ -292,96 +272,49 @@ Content-Type：`application/json`（对齐 PostHog `/batch` 协议，单请求�
 | | `desktop_update_installed` | Desktop | `from_version`, `to_version`, `duration_ms`, `ok` |
 | **移动端** | `push_notification_opened` | Mobile | `notification_type` (`mention \| dm \| reminder`) |
 
----
+### 4.2 Web（`apps/web`）与 Desktop WebView
+- **Sentry（`@sentry/react`）精简初始化**：
+  - `dsn`: `https://<web_or_desktop_key>@telemetry.bubai.app/1`（Desktop 用 `/3`）
+  - `release`: `bubai-web@<tag>` / `bubai-desktop@<tauriVersion>`
+  - `tracesSampleRate: 0`、`autoSessionTracking: false`、`sendClientReports: false`（不引入 `replayIntegration`）
+  - `beforeSend` / `beforeBreadcrumb` 挂载 `@bubai/telemetry` 脱敏器（剥离 URL query `token`/`sign`、剥离 `/Users/<name>`、严禁采集聊天正文）。
+- **PostHog（`posthog-js/dist/module.no-external`）精简初始化**：
+  - `api_host: 'https://telemetry.bubai.app'`
+  - 强制关闭重功能：`autocapture: false`、`disable_session_recording: true`、`disable_surveys: true`、`disable_external_dependency_loading: true`、`advanced_disable_decide: true`、`advanced_disable_feature_flags: true`、`advanced_disable_feature_flags_on_first_load: true`、`enable_heatmaps: false`、`capture_dead_clicks: false`、`capture_performance: false`、`capture_pageleave: false`。
+- **SourceMap**：`vite.config.ts` 开启 `build.sourcemap: 'hidden'`，CI 构建后上传 `.map` 到 `POST https://telemetry.bubai.app/v1/sourcemaps`，公网 CDN 不暴露 `.map`。
 
-### 3.3 服务端日志与全链路追踪（GCP Structured JSON + OTel + W3C `traceparent`）
+### 4.3 Mobile（`apps/mobile`，Expo SDK 53 / RN 0.79）
+- **Sentry（`@sentry/react-native`）**：
+  - 指向 `https://<mobile_key>@telemetry.bubai.app/2`，关闭 `tracesSampleRate: 0`、`enableAutoSessionTracking: false`、不开启 Replay。
+  - JS 异常 + Hermes 堆栈通过 CI 上传的 `.map` 在 `apps/telemetry` 实时还原；iOS 原生 C++/ObjC 闪退的完整符号表分析免费使用 **App Store Connect / Xcode Organizer**（不自建 dSYM 符号化服务）。
+- **PostHog（`posthog-react-native`）**：
+  - 指向 `https://telemetry.bubai.app`，配置 `preloadFeatureFlags: false`、`sendFeatureFlagEvent: false`、`captureNativeAppLifecycleEvents: true`，离线存储复用 Expo 本地文件系统或 AsyncStorage。
 
-`apps/api` 使用 `nestjs-pino` 直接将结构化 JSON 输出到 `stdout`，遵循 GCP Cloud Logging 与 OTel 语义约定：
+### 4.4 Desktop Rust Core（`apps/desktop`）& CLI Daemon（`apps/cli`）
+- **Rust Core**：引入官方 `sentry` crate，指向 `https://<desktop_key>@telemetry.bubai.app/3`，自动捕获 Panic + Backtrace；同时用本地滚动文件写结构化 JSONL 到 `~/.bubai/logs/desktop.log`（单文件 `10 MB`，最多 7 天）。
+- **CLI Daemon**：结构化 JSONL 滚动写入 `~/.bubai/logs/bridge.log`（所有日志带 `turn_id`），关键事件（`bridge_state_changed`、`agent_turn_finished`）用 `posthog-node` 轻量上报（支持 `BUBAI_TELEMETRY_DISABLED=1` 退出开关）。
+- **Settings 一键「上传诊断日志」**：将脱敏后的最近 `2 MB`（`desktop.log` + `bridge.log` + 系统/运行时摘要）打包直传 `POST https://telemetry.bubai.app/v1/diagnostics`，返回 6 位工单号。
 
-```json
-{
-  "severity": "INFO",
-  "timestamp": "2026-12-07T04:30:01.045Z",
-  "message": "POST /api/messages 201 42ms",
-  "stream": "server",
-  "logging.googleapis.com/trace": "projects/<GCP_PROJECT_ID>/traces/4bf92f3577b34da6a3ce929d0e0e4736",
-  "logging.googleapis.com/spanId": "00f067aa0ba902b7",
-  "service.name": "bubai-api",
-  "service.version": "2026.12.07-2",
-  "req_id": "req_01J...",
-  "user_id": "usr_01J...",
-  "org_id": "org_01J...",
-  "httpRequest": {
-    "requestMethod": "POST",
-    "requestUrl": "/api/messages",
-    "status": 201,
-    "latency": "0.042s",
-    "userAgent": "BubAI-Desktop/0.1.14"
-  },
-  "bubai.channel_id": "chn_01J...",
-  "bubai.turn_id": "turn_01J..."
-}
-```
-
-#### 全链路串联规范
-1. **HTTP 请求**：客户端生成或透传 `X-Request-Id` 与 W3C `traceparent`（`00-<32hex traceId>-<16hex spanId>-01`）；API 响应头原样回传 `X-Request-Id`。
-2. **WS 与本地 Agent Turn**：触发 Agent 回复时，服务端生成 `turn_id` 并写入 `gateway` 事件 → 本地 `apps/cli` Daemon 与 `apps/desktop` 日志统一打印 `turn_id` → 排障时按一个 `turn_id` 即可串起 **前端发送 → API → Gateway → CLI Daemon → Agent 回调** 完整链路。
+### 4.5 主服务端（`apps/api` NestJS）
+- 不经 HTTP 回环发给 `apps/telemetry`，直接接入 `nestjs-pino` 将结构化 JSON（含 GCP `severity`、`logging.googleapis.com/trace`、`req_id`、`user_id`、`org_id`、`bubai.turn_id`）写入同一 GCP Cloud Logging 项目（与 `apps/telemetry` 共用一套 Sink 逻辑）。
+- `AllExceptionsFilter` 对 5xx 输出标准 GCP `ReportedErrorEvent`，自动进入 Cloud Error Reporting。
+- Prisma 慢查询日志（`> 200ms`，仅记模型、操作名与耗时，不记录参数值）。
+- 所有 HTTP 请求透传 `X-Request-Id` 与 W3C `traceparent`，所有 Agent 触发链路透传 `bubai.turn_id`。
 
 ---
 
-## 4. 四端接入细则
-
-### 4.1 共享基础包：`packages/telemetry`
-零重型依赖，提供给 Web / Mobile / Desktop / CLI / Server 共用：
-- `schemas/sentry.ts`：Sentry Event v7 TypeScript 类型 + Zod 校验。
-- `schemas/posthog.ts`：PostHog Capture / Batch TypeScript 类型 + Zod 校验。
-- `redact.ts`：统一脱敏器（剥离 `authorization/cookie/token/secret/password`、将 `/Users/<name>` 和 `/home/<name>` 替换为 `~`、清理 URL query 敏感参数）。
-- `queue.ts`：通用内存/持久化批量缓冲队列（默认 `flushIntervalMs: 5000`、`maxBatchSize: 20`、指数退避重试、队列满丢弃最旧事件防 OOM）。
-- `trace.ts`：W3C `traceparent` & `event_id` 生成工具。
-
-### 4.2 Web（`apps/web`）
-- **错误捕获**：挂载 `window.addEventListener('error')`、`unhandledrejection` 与根级 React `ErrorBoundary`，自动收集最近 30 条 `breadcrumbs`（路由切换、非 2xx fetch、WS 状态变化）。
-- **性能指标**：采集核心 Web Vitals（`LCP / INP / CLS`）及 WS 首次建连耗时，按 20% 采样上报 `$web_vitals` 事件（对齐 PostHog）。
-- **退场防丢**：`visibilitychange (hidden)` / `pagehide` 触发时，使用 `navigator.sendBeacon` 或 `fetch({ keepalive: true })` 立即刷出队列。
-- **SourceMap 还原**：生产构建时 `vite.config.ts` 开启 `build.sourcemap: 'hidden'`，CI 将 `.map` 文件上传至私有 R2 `sourcemaps/bubai-web@<tag>/`（不发布到公网 CDN），排查报错时通过本地脚本 `pnpm telemetry:symbolicate` 用 `source-map-js` 一键还原 TS 源码行号。
-
-### 4.3 移动端（`apps/mobile`，Expo / React Native）
-- **JS 异常**：接入 `ErrorUtils.setGlobalHandler` + Promise rejection hook + React `ErrorBoundary`，上报 Sentry 格式到 `/api/telemetry/errors`。
-- **Native Crash（iOS / Android）**：
-  - iOS TestFlight / App Store 直接使用 Apple 原生 **App Store Connect / Xcode Organizer Crash Reports**（$0，自动用构建归档的 dSYM 符号化）。
-  - 后续若需实时崩溃推送，只需启用 Sentry 免费档（5,000 errors/月，$0，**仅开启 Native Crash，关闭 Performance/Replay**），走 `/api/telemetry/errors` Tunnel 即可。
-- **离线队列**：缓冲落盘到 `AsyncStorage`（上限 200 条），App 切后台或网络恢复时批量上报，省电省流量。
-
-### 4.4 PC 桌面端 & CLI（`apps/desktop` Tauri + `apps/cli`）
-- **WebView 层**：直接复用 Web 埋点初始化，仅覆盖 `$lib: 'bubai-desktop'`、`release: 'bubai-desktop@<tauriVersion>'`。
-- **Rust 层 & CLI Daemon 层**：
-  - 本地结构化 JSONL 滚动落盘到 `~/.bubai/logs/`：`desktop.log`（Rust `tracing-appender`）与 `bridge.log`（CLI Daemon），单文件上限 `10 MB`，最多保留 `7` 天。
-  - Rust Panic Hook：捕获 panic 信息写入本地日志，并在下次启动或在线时上报一条 `platform: "rust", level: "fatal"` 的 Sentry Event。
-- **Settings 一键「上传诊断日志」**：
-  - 在 Settings「桌面与更新」页提供按钮，一键将脱敏后的最近 `2 MB`（`desktop.log` + `bridge.log` + 最近 50 条 WebView breadcrumbs + 系统/运行时版本摘要）压缩打包上传至 `POST /api/telemetry/diagnostics` → 落入私有 R2 `diagnostics/<YYYY-MM-DD>/<6位工单号>.tar.gz`（7 天生命周期自动过期），同时向 GCP Logging 写入一条 `stream: "diagnostic_index"` 记录。
-
-### 4.5 服务端（`apps/api` NestJS）与 GCE 部署
-- **日志引擎**：替换 `console.log` 为 `nestjs-pino`，统一配置 `redact` 白名单、GCP `severity` 级别映射（`info→INFO`, `warn→WARNING`, `error→ERROR`, `fatal→CRITICAL`）。
-- **全局异常过滤**：`AllExceptionsFilter` 对所有 `5xx` 构造标准 `ReportedErrorEvent` JSON，自动触发 GCP Cloud Error Reporting。
-- **慢查询观测**：Prisma middleware/extension 记录耗时 `> 200ms` 的 SQL（仅记模型、操作名与耗时，**不记录参数值**）。
-- **GCE Docker 日志采集**：在 `/opt/bubai/docker-compose.yml` 为 `bubai` 服务配置 `logging: { driver: gcplogs }`（或安装 GCE Ops Agent 采集 Docker JSON 日志），确保 `stdout` 零丢失、异步无阻塞进入 GCP Cloud Logging。
-
----
-
-## 5. 安全、隐私与成本护栏
+## 5. 安全、隐私与 50 GiB 免费额度护栏
 
 | 维度 | 具体措施 |
 | :--- | :--- |
-| **隐私脱敏** | 服务端与客户端双端脱敏：剥离 `authorization`、`cookie`、`set-cookie`、`password`、`token`、`sign`、`secret`；本地路径 `/Users/<name>` → `~`；**绝不上报消息正文、Prompt、附件字节**。 |
-| **防刷限流** | `/api/telemetry/capture` 与 `/api/telemetry/errors` 按 IP + User 限流（例如每分钟 60 次请求，单包上限 256 KB）；鉴权可选（未登录匿名事件允许上报，但仅接受白名单事件名与更严 IP 限流）。 |
-| **50 GiB 免费额度护栏** | 1) GCP Log Router 配置 **Exclusion Filter** 丢弃 `/api/healthz`、`OPTIONS` 与正常静态资源日志；<br>2) 客户端高频性能事件（Web Vitals / WS Ping）默认 10%～20% 采样；<br>3) 在 GCP Billing / Monitoring 配置 **35 GiB/月写入告警**（推 Webhook 到 BubAI 频道），严防异常死循环打爆免费额度。 |
-| **长期留存** | GCP Logging 默认保留 30 天免费；若未来需要跨季度看产品埋点趋势，在 GCP 控制台加一条针对 `jsonPayload.stream="posthog_event"` 的 **Log Router Sink → BigQuery**（每月 10 GB 存储 + 1 TB 查询免费），代码零改动。 |
+| **隐私红线** | 客户端（`beforeSend`）+ 服务端（`SanitizeService`）**双端脱敏**：剥离 `authorization`、`cookie`、`set-cookie`、`password`、`token`、`sign`、`secret`；本地路径 `/Users/<name>` 与 `/home/<name>` 统一替换为 `~`；**绝不采集消息正文、Prompt、附件字节**。 |
+| **防刷限流** | `apps/telemetry` 按 `IP + projectId` 限流（例如 60 req/min），单包上限 `256 KB`（诊断包 `5 MB`），拒绝非白名单事件与未知 `project_key`。 |
+| **50 GiB 额度护栏** | 1) `apps/telemetry` 内置 **日写入字节软熔断**（默认每日 `1.2 GiB`，超过后丢弃 `posthog_event` 但保留 `client_error`，防止某版本客户端死循环一夜打爆月度额度）；<br>2) GCP Log Router 配置 Exclusion Filter 丢弃 `/healthz`、`OPTIONS` 与静态资源噪音；<br>3) GCP Billing/Monitoring 配置 **35 GiB/月写入告警**（Webhook 推 BubAI 运维频道）。 |
+| **长期留存** | GCP Cloud Logging 免费保留 30 天；后续需要跨季度留存分析时，在 GCP 控制台加一条 `jsonPayload.stream="posthog_event"` 的 **Log Router Sink → BigQuery**（10 GB 存储 + 1 TB 查询/月免费），零代码改动。 |
 
 ---
 
-## 6. GCP Log Analytics 常用 SQL 示例（开箱即用）
-
-开启默认日志桶的 **Log Analytics** 后，可直接在 GCP 控制台运行标准 SQL：
+## 6. GCP Log Analytics 常用 SQL（开箱即用）
 
 ```sql
 -- 1. 按端统计近 7 天 DAU（PostHog 协议事件）
@@ -395,12 +328,12 @@ WHERE JSON_VALUE(json_payload.stream) = 'posthog_event'
 GROUP BY 1, 2
 ORDER BY 1 DESC, 3 DESC;
 
--- 2. 近 24 小时客户端报错 Top 10（Sentry 协议事件）
+-- 2. 近 24 小时客户端报错 Top 10（已由 apps/telemetry 反解为 TS 源码位置）
 SELECT
   JSON_VALUE(json_payload.serviceContext.service) AS app,
   JSON_VALUE(json_payload.serviceContext.version) AS release,
-  JSON_VALUE(json_payload.sentry.exception.values[0].type) AS err_type,
-  JSON_VALUE(json_payload.sentry.exception.values[0].value) AS err_msg,
+  JSON_VALUE(json_payload.context.reportLocation.filePath) AS source_file,
+  JSON_VALUE(json_payload.context.reportLocation.lineNumber) AS source_line,
   COUNT(*) AS occurrences
 FROM `bubai._Default._AllLogs`
 WHERE JSON_VALUE(json_payload.stream) = 'client_error'
@@ -409,7 +342,7 @@ GROUP BY 1, 2, 3, 4
 ORDER BY occurrences DESC
 LIMIT 10;
 
--- 3. 按 turn_id 串查一次 Agent 对话全链路日志
+-- 3. 按 turn_id 串查单次 Agent 对话全链路日志
 SELECT timestamp, severity, JSON_VALUE(json_payload.message) AS msg
 FROM `bubai._Default._AllLogs`
 WHERE JSON_VALUE(json_payload['bubai.turn_id']) = 'turn_01J...'
@@ -420,17 +353,20 @@ ORDER BY timestamp ASC;
 
 ## 7. 分阶段落地清单
 
-### Phase 1：协议包 + 服务端基础设施（优先闭环排障）
-- [ ] 新建 `packages/telemetry`：Sentry Event v7 Schema、PostHog Batch Schema、脱敏器、批量缓冲队列、W3C `traceparent` 工具 + 单测。
-- [ ] `apps/api` 接入 `nestjs-pino`（GCP `severity` + `trace` + `req_id` + 自动脱敏）与 Prisma 慢查询日志（`>200ms`）。
-- [ ] `apps/api` 新增 `TelemetryModule`：`POST /api/telemetry/errors`（Sentry 协议 → GCP `ReportedErrorEvent`）、`POST /api/telemetry/capture`（PostHog 协议 → `stream=posthog_event`），配好限流、Zod 校验与 OpenAPI。
-- [ ] GCE `/opt/bubai/docker-compose.yml` 确认 `gcplogs` 驱动 + GCP 控制台开启 Log Analytics、配置 `/api/healthz` Exclusion Filter 与 35 GiB 告警。
+### Phase 1：搭建独立 `apps/telemetry` + 极薄 `packages/telemetry`
+- [x] 新建 `packages/telemetry`（强类型业务事件字典、双端复用脱敏器、W3C `traceparent` 工具、官方 SDK 精简配置预设）。
+- [x] 新建 `apps/telemetry`（NestJS 11 无状态服务 + `Dockerfile`）：
+  - `POST /api/:projectId/envelope/`（标准 Sentry Envelope 解析 + 过滤 + R2 SourceMap 反解 + GCP `ReportedErrorEvent` 映射）；
+  - `POST /e/` · `/i/v0/e/` · `/batch/` · `/capture/` · `/i/v1/analytics/events` · `/decide/` · `/flags/`（标准 PostHog v0/v1 协议兼容）；
+  - `POST /v1/diagnostics` & `POST /v1/sourcemaps`（R2 接入）；
+  - 双模式 Sink（`gcp-stdout` / `gcp-api` / `console`）+ 限流与日流量软熔断 + 单测（23/23 PASS）。
+- [ ] 在 GCE `bubai-app` 独立容器上线 `apps/telemetry`（Caddy 挂 `telemetry.bubai.app`，待 Release 门禁确认后由 `bubai-team-运维` 执行）。
 
-### Phase 2：Web + Desktop + CLI 全链路接入
-- [ ] `apps/web` 接入 `@bubai/telemetry`（全局错误、`ErrorBoundary`、Breadcrumbs、核心事件、`sendBeacon` 退场刷新）。
-- [ ] CI 构建开启 `hidden` SourceMap 上传私有 R2 + 提供 `scripts/symbolicate.mjs` 堆栈还原脚本。
-- [ ] `apps/desktop` & `apps/cli`：补齐 `~/.bubai/logs/` 滚动落盘、Rust panic 上报、Settings 一键「上传诊断日志」→ 私有 R2（`POST /api/telemetry/diagnostics`）。
+### Phase 2：`apps/api` 结构化日志 + Web / Desktop / CLI 接入
+- [x] `apps/api` 接入 `nestjs-pino` + `X-Request-Id` / `traceparent` / `bubai.turn_id` + 5xx `ReportedErrorEvent` + Prisma 慢 SQL 日志（99/99 测试通过 + Preview 真入库 GCP）。
+- [x] `apps/web` 接入 `@sentry/react` + `posthog-js/dist/module.no-external` + Vite `hidden` SourceMap 上传 CI + 静态服务/CDN 阻断 `.map` 404。
+- [x] `apps/desktop` 接入 `sentry` Rust crate + `~/.bubai/logs/` 滚动落盘 + Settings 一键「上传诊断日志」（`impeccable` UI + 10 语种 `I18N_VERDICT: PASS`）；`apps/cli` 接入 `posthog-node`、`bub diagnostics upload` 与滚动日志。
 
-### Phase 3：移动端接入与长期看板
-- [ ] `apps/mobile` 接入 `@bubai/telemetry`（JS 异常、离线 `AsyncStorage` 队列、冷启动 / Push / 上传核心事件）。
-- [ ] 在 GCP Log Analytics 固化 3 张核心看板：**服务端健康与 5xx**、**全端崩溃与 Bridge 稳定性**、**产品 DAU 与 Onboarding 漏斗**；按需开启 `posthog_event` → BigQuery Sink。
+### Phase 3：Mobile 接入与 GCP 观测护栏固化
+- [x] `apps/mobile` 接入 `@sentry/react-native` + `posthog-react-native` + `createMobileTracedFetch`（`typecheck` 0 error、单测 6/6 PASS；原生 TF 真机冒烟随下次发包验证）。
+- [x] GCP 已开启 `clouderrorreporting.googleapis.com`、`_Default` Log Analytics + BigQuery Link `bubai_default_logs`（3 条核心 SQL 真跑 200）、Exclusion Filter 与日 1.15 GiB / 30 天 35 GiB 告警策略。

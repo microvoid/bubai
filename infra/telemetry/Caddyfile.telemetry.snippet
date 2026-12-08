@@ -1,0 +1,26 @@
+# Caddyfile snippet for BubAI Telemetry Gateway (telemetry.bubai.app)
+# Append to `/opt/bubai/Caddyfile` on GCE `bubai-app`.
+# Physically isolated from `bubai.app` (apps/api) so main API outages never affect telemetry ingestion.
+
+telemetry.bubai.app {
+	# Never expose SourceMap files publicly even if any static path is mounted
+	@sourcemaps path *.map
+	respond @sourcemaps 404
+
+	# Security headers
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# Dynamic Docker DNS upstream supports zero-downtime scale=2 -> drain old -> scale=1 rolling deploy
+	reverse_proxy {
+		dynamic a telemetry 4100
+		lb_policy round_robin
+		health_uri /healthz
+		health_interval 5s
+		health_timeout 2s
+		header_up X-Real-IP {remote_host}
+	}
+}

@@ -7,6 +7,8 @@
  * - Non-hashed public files get `public, max-age=3600`.
  * - `index.html` is intentionally skipped so the app container continues serving it
  *   (same-origin cookies, SPA fallback, instant version cutover).
+ * - `*.map` hidden SourceMaps are intentionally skipped so they are never exposed
+ *   on public CDN (uploaded to private R2 via `scripts/upload-sourcemaps.mjs`).
  *
  * Required env:
  *   S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY
@@ -84,7 +86,7 @@ async function main() {
   }
 
   const allFiles = await walk(distDir);
-  const uploadFiles = allFiles.filter((f) => f.rel !== 'index.html');
+  const uploadFiles = allFiles.filter((f) => f.rel !== 'index.html' && !f.rel.endsWith('.map'));
   if (uploadFiles.length === 0) {
     console.error(`Error: no static assets found under ${distDir}`);
     process.exit(1);

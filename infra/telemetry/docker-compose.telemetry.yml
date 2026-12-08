@@ -1,0 +1,47 @@
+# Independent stateless BubAI Telemetry Gateway container on GCE `bubai-app`
+# Isolated from `bubai` (apps/api) so client errors & 502 reports survive main API restarts/outages.
+#
+# Usage on GCE `/opt/bubai`:
+#   docker compose -f docker-compose.telemetry.yml up -d
+#   # Rolling deploy:
+#   TELEMETRY_IMAGE_TAG=sha-xxxxxxxxxxxx docker compose -f docker-compose.telemetry.yml up -d --no-deps --scale telemetry=2 --no-recreate telemetry
+
+services:
+  telemetry:
+    image: ghcr.io/microvoid/bubai-telemetry:${TELEMETRY_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file:
+      - /opt/bubai/telemetry.env
+    environment:
+      NODE_ENV: production
+      PORT: '4100'
+      TELEMETRY_ENV: production
+      TELEMETRY_SINK: ${TELEMETRY_SINK:-gcp-stdout}
+      TELEMETRY_STORAGE_MODE: ${TELEMETRY_STORAGE_MODE:-r2}
+    expose:
+      - '4100'
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4100/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+    logging:
+      # GCE production uses gcplogs (zero-credential Cloud Logging ingestion directly from structured JSON stdout).
+      # If GCE Ops Agent is used instead of Docker gcplogs, switch driver to `json-file`.
+      driver: ${TELEMETRY_LOG_DRIVER:-gcplogs}
+    networks:
+      - bubai_net
+
+networks:
+  bubai_net:
+    external: true
+    name: ${BUBAI_DOCKER_NETWORK:-bubai_default}

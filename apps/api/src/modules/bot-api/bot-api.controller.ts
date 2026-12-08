@@ -139,7 +139,7 @@ export class BotApiController {
     if (botAuth.botUserId && botAuth.botUserId !== agentId) {
       throw new ForbiddenException('Bot credential is not authorized for this agent');
     }
-    return this.replyPolicyService.getReplyPolicies(agentId, null);
+    return this.replyPolicyService.getReplyPoliciesForBot(agentId);
   }
 
   @Patch('agents/:agentId/channels/:channelRef/reply-policy')

@@ -1,4 +1,4 @@
-import { CHROME_NO_KEYCHAIN_ARGS } from './browser-cdp';
+import { applyBrowserLocale, CHROME_NO_KEYCHAIN_ARGS, chromeLangArg } from './browser-cdp';
 import { freePort } from './local-services';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -136,11 +136,12 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
         '--headless=new',
         '--disable-gpu',
         '--no-sandbox',
+        chromeLangArg('en'),
         ...CHROME_NO_KEYCHAIN_ARGS,
         '--window-size=1440,900',
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${userDataDir}`,
-        WEB_URL,
+        'about:blank',
       ],
       { stdio: 'ignore' },
     );
@@ -148,12 +149,14 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('Console.enable');
+    await applyBrowserLocale(cdp, 'en');
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: 1440,
       height: 900,
       deviceScaleFactor: 2,
       mobile: false,
     });
+    await cdp.send('Page.navigate', { url: `${WEB_URL.replace(/\/$/, '')}/app` });
 
     await cdp.waitFor(async () => {
       return cdp!.eval<boolean>(`Boolean(document.querySelector('[data-message-id]'))`);
@@ -443,7 +446,7 @@ describe('Thread Reply Sheet & Emoji Picker State E2E', () => {
 
     await session.send('Page.navigate', { url: 'about:blank' });
     await session.waitFor(() => session.eval<boolean>("location.href === 'about:blank'"));
-    await session.send('Page.navigate', { url: WEB_URL });
+    await session.send('Page.navigate', { url: `${WEB_URL.replace(/\/$/, '')}/app` });
     await openThread();
     await session.waitFor(async () => Math.abs(await panelWidth() - selected) <= 1);
     const resizeWindow = (width: number) => session.send('Emulation.setDeviceMetricsOverride', {

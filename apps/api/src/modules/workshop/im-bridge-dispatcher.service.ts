@@ -71,13 +71,14 @@ export class ImBridgeDispatcherService {
     installation: ImBridgeInstallationContext,
     rawBody: Record<string, unknown>,
     headers?: Record<string, string | string[] | undefined>,
+    rawBodyBytes?: Buffer | string,
   ): Promise<Record<string, unknown>> {
     const adapter = this.byPluginId.get(installation.pluginId);
     if (!adapter) {
       throw new NotFoundException(`No IM bridge adapter registered for "${installation.pluginId}"`);
     }
 
-    const parsed = await adapter.parseInbound(installation, rawBody, headers);
+    const parsed = await adapter.parseInbound(installation, rawBody, headers, rawBodyBytes);
     return this.handleInboundEvent(installation, parsed, adapter.platform);
   }
 

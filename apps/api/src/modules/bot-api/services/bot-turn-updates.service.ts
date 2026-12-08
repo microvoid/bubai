@@ -12,6 +12,8 @@ import { finalizeProgressSnapshot, normalizeProgressSnapshot } from '@bubx/bot-a
 import type { BotAuthResult } from '../../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
+import { AttachmentUrlPolicy } from '../../../common/security/attachment-url.policy.js';
+import { AppConfigService } from '../../../config/app-config.service.js';
 import {
   MessageCreatedEvent,
   type ChannelRow,
@@ -58,6 +60,8 @@ export class BotTurnUpdatesService {
     private readonly contextBuilder: TurnContextBuilderService,
     private readonly dispatcher: AgentDispatcherService,
     @Optional() private readonly gatewayAdapter?: BotGatewayAdapter,
+    @Optional() private readonly config?: AppConfigService,
+    @Optional() private readonly attachmentUrlPolicy?: AttachmentUrlPolicy,
   ) {}
 
   async getTurnHistory(botAuth: BotAuthResult, messageId: string) {
@@ -92,9 +96,10 @@ export class BotTurnUpdatesService {
     ) {
       throw new ForbiddenException('Forbidden: message belongs to another agent');
     }
+    const channelOrgId = await this.channelAccess.getChannelOrgId(target.channelId);
     const history = await this.contextBuilder.buildHistoryForTurn({
       ...target,
-      knownAgents: await this.dispatcher.listAgents(),
+      knownAgents: await this.dispatcher.listAgents(channelOrgId),
     });
     return { ok: true, history };
   }
@@ -165,13 +170,8 @@ export class BotTurnUpdatesService {
     if (!UUID_REGEX.test(messageId)) {
       throw new BadRequestException('Invalid message ID');
     }
-    if (
-      body.attachments !== undefined &&
-      !body.attachments.every(
-        (a) => /^https?:\/\//i.test(a.url) || a.url.startsWith('/api/uploads/'),
-      )
-    ) {
-      throw new BadRequestException('Invalid attachments');
+    if (body.attachments !== undefined) {
+      (this.attachmentUrlPolicy ?? new AttachmentUrlPolicy(this.config)).assertAllSafe(body.attachments);
     }
 
     const requireChannelMembership = botAuth.method === 'bot-key';
@@ -241,6 +241,9 @@ export class BotTurnUpdatesService {
   async patchMessage(botAuth: BotAuthResult, messageId: string, body: BotPatchMessageDto) {
     const trimmedId = messageId?.trim();
     if (!trimmedId) throw new BadRequestException('messageId is required');
+    if (body.attachments !== undefined) {
+      (this.attachmentUrlPolicy ?? new AttachmentUrlPolicy(this.config)).assertAllSafe(body.attachments);
+    }
     const row = (await this.prisma.message.findFirst({
       where: { id: trimmedId, deletedAt: null },
     })) as unknown as MessageRow | null;

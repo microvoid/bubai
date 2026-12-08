@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { WorkspaceAccessGuard } from '../../../auth/guards/workspace-access.guard.js';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
 import {
   ChannelCanvasResponseDto,
@@ -10,7 +11,7 @@ import { ChannelCanvasService } from '../services/channel-canvas.service.js';
 
 @ApiTags('Channels')
 @ApiBearerAuth('bearerAuth')
-@UseGuards(ChannelAccessGuard)
+@UseGuards(WorkspaceAccessGuard, ChannelAccessGuard)
 @Controller('api/channels/:channelId/canvas')
 export class ChannelCanvasController {
   constructor(private readonly service: ChannelCanvasService) {}

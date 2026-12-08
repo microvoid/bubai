@@ -6,11 +6,12 @@ import {
   Injectable,
   NotFoundException,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type { MessageAttachment } from '@bubai/db';
+import type { ChatPrismaClient, MessageAttachment } from '@bubai/db';
 import { WebSocket } from 'ws';
-import { MESSAGE_REPOSITORY } from '../../../common/constants/injection-tokens.js';
+import { MESSAGE_REPOSITORY, PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import {
   ChannelUpdatedEvent,
@@ -21,6 +22,8 @@ import {
   type StructuredMentionPayload,
 } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
+import { AttachmentUrlPolicy } from '../../../common/security/attachment-url.policy.js';
+import { AppConfigService } from '../../../config/app-config.service.js';
 import {
   ChatWsGateway,
   type ChatWsMessageIngress,
@@ -44,6 +47,9 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     private readonly messageMapper: MessageMapper,
     private readonly chatGateway: ChatWsGateway,
     private readonly events: EventEmitter2,
+    @Optional() @Inject(PRISMA_CLIENT) private readonly prisma?: ChatPrismaClient,
+    @Optional() private readonly config?: AppConfigService,
+    @Optional() private readonly attachmentUrlPolicy?: AttachmentUrlPolicy,
   ) {}
 
   onModuleInit(): void {
@@ -64,14 +70,16 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     orgId: string | null;
     preloaded: ChannelRow | null;
     query: ListMessagesQueryDto;
+    verifiedOrgId?: string | null;
   }) {
-    const { channelId, userId, orgId, preloaded, query } = params;
+    const { channelId, userId, orgId, preloaded, query, verifiedOrgId } = params;
     const allowed = await this.channelAccess.channelForHistory(
       channelId,
       userId,
       orgId,
       query.directoryPreview === '1',
       preloaded,
+      verifiedOrgId ? { verifiedOrgId } : undefined,
     );
     if (!allowed) {
       throw new NotFoundException('Channel not found');
@@ -139,8 +147,11 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     ) {
       throw new ForbiddenException('Forbidden');
     }
-    if (existing.senderUserId && existing.senderUserId !== userId) {
-      throw new ForbiddenException('Only the message author can edit this message');
+    if (!existing.senderUserId || existing.senderUserId !== userId) {
+      throw new ForbiddenException({
+        code: 'MESSAGE_EDIT_FORBIDDEN',
+        message: 'Only the message author can edit this message',
+      });
     }
 
     const nextAdapterMeta = this.messageMapper.resolveEditedAdapterMeta(
@@ -174,8 +185,24 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     ) {
       throw new ForbiddenException('Forbidden');
     }
-    if (existing.senderUserId && existing.senderUserId !== userId) {
-      throw new ForbiddenException('Only the message author can delete this message');
+    if (existing.senderUserId) {
+      if (existing.senderUserId !== userId) {
+        throw new ForbiddenException('Only the message author can delete this message');
+      }
+    } else {
+      const canDeleteSystemOrBot = await this.canDeleteBotOrBridgedMessage({
+        senderAgentId: existing.senderAgentId ?? null,
+        channel: ch,
+        userId,
+        orgId,
+      });
+      if (!canDeleteSystemOrBot) {
+        throw new ForbiddenException({
+          code: 'MESSAGE_DELETE_FORBIDDEN',
+          message:
+            'Only the bot owner, channel creator, or workspace admin can delete this message',
+        });
+      }
     }
 
     const deleted = await this.messageRepo.softDeleteMessage(messageId);
@@ -246,6 +273,14 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     if (!trimmed && !hasFiles) {
       failSend?.('Enter a message or add an attachment.');
       return;
+    }
+
+    if (hasFiles) {
+      const policy = this.attachmentUrlPolicy ?? new AttachmentUrlPolicy(this.config);
+      if (!attachments.every((att) => policy.isSafe(att?.url))) {
+        failSend?.('Invalid attachment URL');
+        return;
+      }
     }
 
     const storedThreadId = threadId?.toLowerCase() || null;
@@ -350,5 +385,33 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
         }),
       );
     }
+  }
+
+  private async canDeleteBotOrBridgedMessage(params: {
+    senderAgentId: string | null; channel: ChannelRow; userId: string; orgId: string | null;
+  }): Promise<boolean> {
+    const { senderAgentId, channel, userId, orgId } = params;
+    if (!userId) return false;
+    if (channel.createdByUserId && channel.createdByUserId === userId) return true;
+    if (!this.prisma) return false;
+    if (senderAgentId && this.prisma.agentProfile?.findUnique) {
+      const profile = await this.prisma.agentProfile.findUnique({
+        where: { agentId: senderAgentId }, select: { ownerUserId: true },
+      });
+      if (profile?.ownerUserId && profile.ownerUserId === userId) return true;
+    }
+    if (this.prisma.user?.findUnique) {
+      const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+      if (user?.role === 'admin') return true;
+    }
+    const effectiveOrgId = channel.organizationId ?? orgId;
+    if (effectiveOrgId && this.prisma.member?.findFirst) {
+      const adminMember = await this.prisma.member.findFirst({
+        where: { organizationId: effectiveOrgId, userId, role: { in: ['owner', 'admin'] } },
+        select: { id: true },
+      });
+      if (adminMember) return true;
+    }
+    return false;
   }
 }

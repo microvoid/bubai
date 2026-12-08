@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { WorkspaceAccessGuard } from '../../../auth/guards/workspace-access.guard.js';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
 import { ChannelAccessGuard } from '../../channels/guards/channel-access.guard.js';
 import { ThreadReadDto } from '../dto/thread.dto.js';
@@ -17,7 +18,7 @@ import { ThreadsService } from '../services/threads.service.js';
 
 @ApiTags('Threads')
 @ApiBearerAuth('bearerAuth')
-@UseGuards(ChannelAccessGuard)
+@UseGuards(WorkspaceAccessGuard, ChannelAccessGuard)
 @Controller('api/channels/:channelId/threads/:rootMessageId')
 export class ThreadsController {
   constructor(private readonly service: ThreadsService) {}

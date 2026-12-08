@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {
   BadRequestException,
@@ -15,15 +17,22 @@ import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import { MediaProbeService } from '../../../storage/media-probe.service.js';
 import { UploadPathService, type UploadScope } from '../../../storage/upload-path.service.js';
+import {
+  applyUploadResponseHeaders,
+  isSafeInlineImageMimeType,
+} from '../../../storage/upload-response-headers.js';
 import type { StorageReadResult, UploadStorage } from '../../../storage/upload-storage.interface.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 import { UploadAccessPolicy } from '../policies/upload-access.policy.js';
+
+const MEDIA_PROBE_HEADER_BYTES = 64 * 1024;
 
 export interface UploadedFileInput {
   originalname: string;
   mimetype: string;
   size: number;
-  buffer: Buffer;
+  buffer?: Buffer;
+  tempPath?: string;
 }
 
 @Injectable()
@@ -81,8 +90,37 @@ export class UploadsService {
     const safeName = file.originalname.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_').slice(0, 120);
     const storedName = `${id}-${safeName}`;
     const mimeType = file.mimetype || 'application/octet-stream';
-    const sha256 = createHash('sha256').update(file.buffer).digest('hex');
-    const dims = this.mediaProbe.probe(file.buffer, mimeType);
+
+    const isAvatar =
+      params.scope === 'avatar' &&
+      !channelId &&
+      Boolean(params.authUserId) &&
+      isSafeInlineImageMimeType(mimeType);
+    const resolvedScope: UploadScope = isAvatar ? 'avatar' : 'chat';
+
+    if (
+      this.config.authRequired &&
+      !params.turnChannelId &&
+      !channelId &&
+      resolvedScope !== 'avatar' &&
+      !(await this.workspaceAccess.hasWorkspaceAccess(params.viewerUserId, params.authOrgId))
+    ) {
+      throw new ForbiddenException('Forbidden');
+    }
+
+    let sha256: string;
+    let probeBuffer: Buffer;
+    if (file.tempPath && !file.buffer) {
+      [sha256, probeBuffer] = await Promise.all([
+        this.hashFileStream(file.tempPath),
+        this.readFileHeader(file.tempPath, MEDIA_PROBE_HEADER_BYTES),
+      ]);
+    } else {
+      probeBuffer = file.buffer ?? Buffer.alloc(0);
+      sha256 = createHash('sha256').update(probeBuffer).digest('hex');
+    }
+
+    const dims = this.mediaProbe.probe(probeBuffer, mimeType);
     const fileInfo = {
       id,
       name: file.originalname,
@@ -93,12 +131,6 @@ export class UploadsService {
       ...(dims.durationMs ? { durationMs: dims.durationMs } : {}),
     };
 
-    const isAvatar =
-      params.scope === 'avatar' &&
-      !channelId &&
-      Boolean(params.authUserId) &&
-      mimeType.startsWith('image/');
-    const resolvedScope: UploadScope = isAvatar ? 'avatar' : 'chat';
     const objectPath = this.uploadPath.buildObjectPath({
       scope: resolvedScope,
       storedName,
@@ -107,7 +139,11 @@ export class UploadsService {
       userId: params.authUserId,
     });
 
-    const { url, objectKey } = await this.storage.put(storedName, file.buffer, mimeType, {
+    const putBody =
+      file.tempPath && !file.buffer
+        ? { filePath: file.tempPath, size: file.size }
+        : (file.buffer ?? Buffer.alloc(0));
+    const { url, objectKey } = await this.storage.put(storedName, putBody, mimeType, {
       objectPath,
     });
 
@@ -146,8 +182,9 @@ export class UploadsService {
     const safeName = file.originalname.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_').slice(0, 120);
     const storedName = `${id}-${safeName}`;
     const mimeType = file.mimetype || 'application/octet-stream';
-    const sha256 = createHash('sha256').update(file.buffer).digest('hex');
-    const dims = this.mediaProbe.probe(file.buffer, mimeType);
+    const buf = file.buffer ?? Buffer.alloc(0);
+    const sha256 = createHash('sha256').update(buf).digest('hex');
+    const dims = this.mediaProbe.probe(buf, mimeType);
     const objectPath = this.uploadPath.buildObjectPath({
       scope: 'chat',
       storedName,
@@ -156,7 +193,7 @@ export class UploadsService {
       userId: uploadedByUserId,
     });
 
-    const { url, objectKey } = await this.storage.put(storedName, file.buffer, mimeType, {
+    const { url, objectKey } = await this.storage.put(storedName, buf, mimeType, {
       objectPath,
     });
 
@@ -207,6 +244,10 @@ export class UploadsService {
       where: { storedName: filename },
     });
 
+    if (this.config.authRequired && !params.turnChannelId && !meta) {
+      throw new NotFoundException('File not found');
+    }
+
     if (meta?.pendingAttachment) {
       if (
         !params.authUserId ||
@@ -231,29 +272,53 @@ export class UploadsService {
           throw new ForbiddenException('Forbidden');
         }
       }
-    } else if (
-      meta?.organizationId &&
-      meta.organizationId !== params.authOrgId &&
-      (!params.authUserId || meta.uploadedByUserId !== params.authUserId)
-    ) {
-      const imageType = meta.mimeType;
+    } else if (meta && !meta.organizationId) {
+      if (this.config.authRequired && !params.turnChannelId) {
+        if (
+          !params.authUserId ||
+          meta.uploadedByUserId !== params.authUserId ||
+          (meta.scope && meta.scope !== 'avatar')
+        ) {
+          throw new ForbiddenException('Forbidden');
+        }
+      }
+    } else if (meta?.organizationId && meta.organizationId === params.authOrgId) {
       if (
-        !params.authOrgId ||
-        !params.authUserId ||
-        !meta.uploadedByUserId ||
-        !imageType?.startsWith('image/') ||
-        !(await this.uploadAccess.canReadMemberAvatar(
-          params.authOrgId,
-          params.authUserId,
-          meta.uploadedByUserId,
-          filename,
-          meta.objectKey,
-        )) ||
-        !(await this.uploadAccess.hasRasterSignature(filename, imageType, meta.objectKey))
+        this.config.authRequired &&
+        !params.turnChannelId &&
+        !(await this.workspaceAccess.hasWorkspaceAccess(params.viewerUserId, params.authOrgId))
       ) {
         throw new ForbiddenException('Forbidden');
       }
-      sharedAvatarType = imageType;
+    } else if (
+      meta?.organizationId &&
+      meta.organizationId !== params.authOrgId &&
+      !params.turnChannelId
+    ) {
+      const isOwnAvatar =
+        Boolean(params.authUserId) &&
+        meta.uploadedByUserId === params.authUserId &&
+        meta.scope === 'avatar';
+      if (!isOwnAvatar) {
+        const imageType = meta.mimeType;
+        if (
+          !params.authOrgId ||
+          !params.authUserId ||
+          !meta.uploadedByUserId ||
+          !isSafeInlineImageMimeType(imageType) ||
+          !(await this.uploadAccess.canReadMemberAvatar(
+            params.authOrgId,
+            params.authUserId,
+            meta.uploadedByUserId,
+            filename,
+            meta.objectKey,
+          )) ||
+          !(await this.uploadAccess.hasRasterSignature(filename, imageType!, meta.objectKey))
+        ) {
+          throw new ForbiddenException('Forbidden');
+        }
+        sharedAvatarType = imageType ?? undefined;
+      }
     }
 
     if (meta?.objectKey && this.storage.getSignedReadUrl) {
@@ -264,6 +329,7 @@ export class UploadsService {
           headers: {
             Location: signedUrl,
             'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
             Vary: 'Cookie, Authorization',
           },
         };
@@ -275,16 +341,38 @@ export class UploadsService {
       throw new NotFoundException('File not found');
     }
 
-    const headers = { ...result.headers };
-    if (this.config.authRequired || meta?.privateChannelId) {
-      headers['Cache-Control'] = 'private, no-store';
-    }
+    const baseHeaders = { ...result.headers };
     if (sharedAvatarType) {
-      headers['Content-Type'] = sharedAvatarType;
-      headers['X-Content-Type-Options'] = 'nosniff';
-      headers['Cache-Control'] = 'private, no-store';
+      baseHeaders['Content-Type'] = sharedAvatarType;
     }
 
+    const headers = applyUploadResponseHeaders(baseHeaders, {
+      mimeType: sharedAvatarType ?? baseHeaders['Content-Type'] ?? meta?.mimeType,
+      declaredMimeType: sharedAvatarType ?? meta?.mimeType,
+      filename: meta?.originalName ?? filename,
+      forceNoStore:
+        this.config.authRequired || Boolean(meta?.privateChannelId) || Boolean(sharedAvatarType),
+    });
+
     return { ...result, headers };
+  }
+
+  private async hashFileStream(filePath: string): Promise<string> {
+    const hash = createHash('sha256');
+    for await (const chunk of fs.createReadStream(filePath)) {
+      hash.update(chunk as Buffer);
+    }
+    return hash.digest('hex');
+  }
+
+  private async readFileHeader(filePath: string, maxBytes: number): Promise<Buffer> {
+    const handle = await fsp.open(filePath, 'r');
+    try {
+      const buf = Buffer.allocUnsafe(maxBytes);
+      const { bytesRead } = await handle.read(buf, 0, maxBytes, 0);
+      return buf.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
   }
 }

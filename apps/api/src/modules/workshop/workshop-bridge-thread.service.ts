@@ -13,6 +13,8 @@ import type {
 
 const MAX_CONTEXT_ATTACHMENT_MSG_IDS = 8;
 
+type BridgeThreadDbClient = Pick<ChatPrismaClient, 'message'>;
+
 @Injectable()
 export class WorkshopBridgeThreadService {
   resolveBridgeThreadKey(params: {
@@ -70,11 +72,12 @@ export class WorkshopBridgeThreadService {
   }
 
   async ensureBridgeThreadAnchor(params: {
-    prisma: ChatPrismaClient;
+    prisma: BridgeThreadDbClient;
     locks: Map<string, Promise<string>>;
     channelId: string;
     channelRecord: ChannelRecord | null;
     events?: EventEmitter2;
+    pendingEvents?: MessageCreatedEvent[];
     messageMapper?: MessageMapper;
     installationId: string;
     provider: string;
@@ -176,14 +179,13 @@ export class WorkshopBridgeThreadService {
       if (params.events && params.messageMapper && params.channelRecord) {
         const anchorRow = anchor as unknown as MessageRecord;
         const formatted = params.messageMapper.formatMessageRow(anchorRow);
-        await params.events.emitAsync(
-          EventNames.MessageCreated,
-          new MessageCreatedEvent(params.channelRecord, anchorRow, formatted, {
-            dispatchAgents: false,
-            notifyMobile: false,
-            broadcast: true,
-          }),
-        );
+        const evt = new MessageCreatedEvent(params.channelRecord, anchorRow, formatted, {
+          dispatchAgents: false,
+          notifyMobile: false,
+          broadcast: true,
+        });
+        if (params.pendingEvents) params.pendingEvents.push(evt);
+        else await params.events.emitAsync(EventNames.MessageCreated, evt);
       }
 
       return anchor.id;
@@ -198,9 +200,10 @@ export class WorkshopBridgeThreadService {
   }
 
   async backfillBridgeContextMessages(params: {
-    prisma: ChatPrismaClient;
+    prisma: BridgeThreadDbClient;
     uploadsService?: UploadsService;
     events?: EventEmitter2;
+    pendingEvents?: MessageCreatedEvent[];
     messageMapper?: MessageMapper;
     channelId: string;
     channelRecord: ChannelRecord | null;
@@ -315,14 +318,13 @@ export class WorkshopBridgeThreadService {
       if (params.events && params.messageMapper && params.channelRecord) {
         const msgRow = created as unknown as MessageRecord;
         const formatted = params.messageMapper.formatMessageRow(msgRow);
-        await params.events.emitAsync(
-          EventNames.MessageCreated,
-          new MessageCreatedEvent(params.channelRecord, msgRow, formatted, {
-            dispatchAgents: false,
-            notifyMobile: false,
-            broadcast: true,
-          }),
-        );
+        const evt = new MessageCreatedEvent(params.channelRecord, msgRow, formatted, {
+          dispatchAgents: false,
+          notifyMobile: false,
+          broadcast: true,
+        });
+        if (params.pendingEvents) params.pendingEvents.push(evt);
+        else await params.events.emitAsync(EventNames.MessageCreated, evt);
       }
     }
 

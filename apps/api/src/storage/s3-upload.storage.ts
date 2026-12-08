@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { Injectable } from '@nestjs/common';
 import {
@@ -11,6 +12,7 @@ import { CdnUrlSignerService } from './cdn-url-signer.service.js';
 import { RangeParserService } from './range-parser.service.js';
 import { UploadPathService } from './upload-path.service.js';
 import type {
+  StoragePutBody,
   StoragePutOptions,
   StoragePutResult,
   StorageReadResult,
@@ -46,22 +48,31 @@ export class S3UploadStorage implements UploadStorage {
 
   async put(
     storedName: string,
-    bytes: Uint8Array | Buffer,
+    bytes: StoragePutBody,
     mimeType: string,
     options?: StoragePutOptions,
   ): Promise<StoragePutResult> {
     const customPath = options?.objectPath?.replace(/^\/+|\/+$/g, '') || '';
     const relativePath = customPath || storedName;
     const key = this.keyFor(relativePath);
-    await this.client.send(
-      new PutObjectCommand({
-        Bucket: this.cfg.bucket,
-        Key: key,
-        Body: bytes,
-        ContentType: mimeType || 'application/octet-stream',
-        CacheControl: 'public, max-age=31536000, immutable',
-      }),
-    );
+    const isFileInput = !(bytes instanceof Uint8Array);
+    const body = isFileInput ? fs.createReadStream(bytes.filePath) : bytes;
+    try {
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: this.cfg.bucket,
+          Key: key,
+          Body: body,
+          ...(isFileInput ? { ContentLength: bytes.size } : {}),
+          ContentType: mimeType || 'application/octet-stream',
+          CacheControl: 'public, max-age=31536000, immutable',
+        }),
+      );
+    } finally {
+      if (isFileInput && 'destroy' in body && typeof body.destroy === 'function') {
+        body.destroy();
+      }
+    }
     // Always persist the authenticated app route mirroring the canonical S3 object key.
     // Authorized reads redirect (302) to short-lived signed CDN URLs when CDN signing is configured.
     const url = UploadPathService.toAppUploadUrl(key);

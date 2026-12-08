@@ -152,7 +152,8 @@ for (const cli of ['codex', 'claude', 'grok']) {
         })).ok).toBe(true);
       }
       const { channel } = await sdk.createChannel({ name: 'direct-room', userId });
-      const start = ['--channel', channel.id, '--turn-timeout-ms', cli === 'grok' ? '6500' : '4000'];
+      await sdk.updateChannelSettings(channel.id, { userId, replyMode: 'always_channel' });
+      const start = ['--channel', channel.id, '--turn-mode', 'serial', '--turn-timeout-ms', cli === 'grok' ? '6500' : '4000'];
       const preset = path.join(import.meta.dir, 'fixtures/codex-reviewer.botmux-preset.json');
       if (cli === 'codex') {
         await bub('agent', 'add', '--preset', preset, '--cwd', dir, ...start);

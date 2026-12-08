@@ -17,6 +17,27 @@ function encryptFeishuForTest(payload: Record<string, unknown>, encryptKey: stri
   return Buffer.concat([iv, encrypted]).toString('base64');
 }
 
+function signFeishuHeaders(
+  body: Record<string, unknown>,
+  encryptKey: string,
+  overrides?: { timestamp?: string; nonce?: string; signature?: string },
+): { headers: Record<string, string>; rawBody: string } {
+  const rawBody = JSON.stringify(body);
+  const timestamp = overrides?.timestamp ?? String(Math.floor(Date.now() / 1000));
+  const nonce = overrides?.nonce ?? 'nonce-test-123';
+  const signature =
+    overrides?.signature ??
+    createHash('sha256').update(`${timestamp}${nonce}${encryptKey}${rawBody}`, 'utf8').digest('hex');
+  return {
+    rawBody,
+    headers: {
+      'x-lark-request-timestamp': timestamp,
+      'x-lark-request-nonce': nonce,
+      'x-lark-signature': signature,
+    },
+  };
+}
+
 describe('FeishuWebhookService helpers', () => {
   it('decrypts AES-256-CBC Feishu encrypted event payloads', () => {
     const plain = { type: 'url_verification', challenge: 'ch_12345', token: 'tok_abc' };
@@ -154,22 +175,46 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       createdBy: 'user-1',
     };
 
-    // 1. Encrypted url_verification & plaintext rejection when encryptKey is set
+    // 1. Missing timestamp, tampered signature, & plaintext rejection when encryptKey is set
+    const plainBody = {
+      type: 'url_verification',
+      challenge: 'plain_should_fail',
+      token: 'ver_tok_123',
+    };
     await expect(
-      service.handleInboundWebhook(installation, {
-        type: 'url_verification',
-        challenge: 'plain_should_fail',
-        token: 'ver_tok_123',
-      }),
+      service.handleInboundWebhook(installation, plainBody),
+    ).rejects.toThrow('Missing Feishu webhook timestamp');
+
+    const badSig = signFeishuHeaders(plainBody, 'enc_key_123', { signature: '0'.repeat(64) });
+    await expect(
+      service.handleInboundWebhook(installation, plainBody, badSig.headers, badSig.rawBody),
+    ).rejects.toThrow('Invalid Feishu webhook signature');
+
+    const signedPlain = signFeishuHeaders(plainBody, 'enc_key_123');
+    await expect(
+      service.handleInboundWebhook(installation, plainBody, signedPlain.headers, signedPlain.rawBody),
     ).rejects.toThrow('Encrypted Feishu payload required');
+
+    // Missing encryptKey is rejected even if verificationToken is set
+    const savedEncryptKey = secrets.encryptKey;
+    delete secrets.encryptKey;
+    await expect(
+      service.handleInboundWebhook(installation, plainBody, signedPlain.headers, signedPlain.rawBody),
+    ).rejects.toThrow('Feishu HTTP webhook requires encryptKey');
+    secrets.encryptKey = savedEncryptKey;
 
     const encryptedChallenge = encryptFeishuForTest(
       { type: 'url_verification', challenge: 'ok_challenge', token: 'ver_tok_123' },
       'enc_key_123',
     );
-    const verifyRes = await service.handleInboundWebhook(installation, {
-      encrypt: encryptedChallenge,
-    });
+    const challengeBody = { encrypt: encryptedChallenge };
+    const signedChallenge = signFeishuHeaders(challengeBody, 'enc_key_123');
+    const verifyRes = await service.handleInboundWebhook(
+      installation,
+      challengeBody,
+      signedChallenge.headers,
+      signedChallenge.rawBody,
+    );
     expect(verifyRes).toEqual({ challenge: 'ok_challenge' });
 
     // 2. Encrypted inbound im.message.receive_v1 (app_id mismatch rejected)
@@ -185,11 +230,18 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       },
       'enc_key_123',
     );
+    const wrongAppBody = { encrypt: wrongAppEncrypted };
+    const signedWrongApp = signFeishuHeaders(wrongAppBody, 'enc_key_123');
     await expect(
-      service.handleInboundWebhook(installation, { encrypt: wrongAppEncrypted }),
+      service.handleInboundWebhook(
+        installation,
+        wrongAppBody,
+        signedWrongApp.headers,
+        signedWrongApp.rawBody,
+      ),
     ).rejects.toThrow('Feishu app_id mismatch');
 
-    const inboundRes = await service.handleInboundWebhook(installation, {
+    const dmInboundBody = {
       encrypt: encryptFeishuForTest(
         {
           header: {
@@ -211,7 +263,14 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
         },
         'enc_key_123',
       ),
-    });
+    };
+    const signedDm = signFeishuHeaders(dmInboundBody, 'enc_key_123');
+    const inboundRes = await service.handleInboundWebhook(
+      installation,
+      dmInboundBody,
+      signedDm.headers,
+      signedDm.rawBody,
+    );
     expect(inboundRes).toMatchObject({ ok: true, channelId: 'ch-shadow-1' });
     expect(bridge.ingestMessage).toHaveBeenCalledWith(
       'org-1',
@@ -228,7 +287,7 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
     );
 
     // 2b. Non-mentioned group message is forwarded with chatType='group', mentionedBot=false
-    await service.handleInboundWebhook(installation, {
+    const groupInboundBody = {
       encrypt: encryptFeishuForTest(
         {
           header: {
@@ -250,7 +309,14 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
         },
         'enc_key_123',
       ),
-    });
+    };
+    const signedGroup = signFeishuHeaders(groupInboundBody, 'enc_key_123');
+    await service.handleInboundWebhook(
+      installation,
+      groupInboundBody,
+      signedGroup.headers,
+      signedGroup.rawBody,
+    );
     expect(bridge.ingestMessage).toHaveBeenLastCalledWith(
       'org-1',
       'user-1',
@@ -428,8 +494,10 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       },
       workshopDeliveryLog: {
         findFirst: vi.fn(async () => null),
-        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => data),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'log-1', ...data })),
+        update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'log-1', ...data })),
       },
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
       externalChannelBinding: {
         findUnique: vi.fn(async () => null),
         create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({

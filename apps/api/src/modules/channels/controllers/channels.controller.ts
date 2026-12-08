@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { WorkspaceAccessGuard } from '../../../auth/guards/workspace-access.guard.js';
 import { CurrentOrg } from '../../../common/decorators/current-org.decorator.js';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
 import { ResolvedChannel } from '../../../common/decorators/resolved-channel.decorator.js';
@@ -27,6 +28,7 @@ import { ChannelsService } from '../services/channels.service.js';
 
 @ApiTags('Channels')
 @ApiBearerAuth('bearerAuth')
+@UseGuards(WorkspaceAccessGuard)
 @Controller('api/channels')
 export class ChannelsController {
   constructor(private readonly service: ChannelsService) {}

@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Optional, UnauthorizedException } from '@nestjs/common';
+import { safeTokenEquals } from '../../common/security/crypto.util.js';
 import { FeishuContextService, type FeishuApiClient } from './feishu-context.service.js';
 import { FeishuProtocol, type FeishuMention } from './feishu-protocol.policy.js';
 import type {
@@ -140,24 +141,25 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
     installation: ImBridgeInstallationContext,
     rawBody: Record<string, unknown>,
     headers?: Record<string, string | string[] | undefined>,
+    rawBodyBytes?: Buffer | string,
   ): Promise<ImBridgeInboundResult> {
     FeishuProtocol.verifyWebhookTimestamp(headers);
     const cfg = FeishuProtocol.parseConfig(installation.configJson);
     const encryptKey = await this.vault.getSecret(installation.id, 'encryptKey');
-    let payload = rawBody;
+    if (!encryptKey) {
+      throw new UnauthorizedException(
+        'Feishu HTTP webhook requires encryptKey to be configured',
+      );
+    }
 
-    if (typeof rawBody.encrypt === 'string') {
-      if (!encryptKey) {
-        throw new BadRequestException(
-          'Received encrypted Feishu event, but encryptKey is not configured on this installation',
-        );
-      }
-      payload = FeishuProtocol.decryptPayload(rawBody.encrypt, encryptKey);
-    } else if (encryptKey) {
+    const rawPayload = rawBodyBytes !== undefined ? rawBodyBytes : JSON.stringify(rawBody);
+    FeishuProtocol.verifyWebhookSignature(headers, rawPayload, encryptKey);
+    if (typeof rawBody.encrypt !== 'string') {
       throw new UnauthorizedException(
         'Encrypted Feishu payload required when encryptKey is configured',
       );
     }
+    const payload = FeishuProtocol.decryptPayload(rawBody.encrypt, encryptKey);
 
     const expectedToken = await this.vault.getSecret(installation.id, 'verificationToken');
     if (expectedToken) {
@@ -166,7 +168,7 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
         (typeof payload.token === 'string' && payload.token) ||
         (typeof header?.token === 'string' && header.token) ||
         '';
-      if (incomingToken !== expectedToken) {
+      if (!safeTokenEquals(incomingToken, expectedToken)) {
         throw new UnauthorizedException('Invalid Feishu verification token');
       }
     }

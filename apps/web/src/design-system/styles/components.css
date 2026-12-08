@@ -2995,11 +2995,19 @@
 
 @layer components {
   .buzz-select {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     color: var(--text-subtle);
+  }
+  /* Base UI mounts its visually-hidden form input with position: fixed; top: 0; left: 0,
+     which escapes into the desktop titlebar drag strip above auth/onboarding screens.
+     Anchor it inside the select control instead while keeping it visually hidden. */
+  .buzz-select > input[aria-hidden="true"] {
+    position: absolute !important;
+    pointer-events: none;
   }
   .buzz-select-popup {
     min-width: var(--anchor-width);

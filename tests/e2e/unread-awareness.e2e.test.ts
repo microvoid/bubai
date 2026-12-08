@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { CHROME_NO_KEYCHAIN_ARGS } from './browser-cdp';
+import { applyBrowserLocale, CHROME_NO_KEYCHAIN_ARGS, chromeLangArg } from './browser-cdp';
 import { freePort } from './local-services';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -187,11 +187,12 @@ describe('Channel & Thread Unread Awareness E2E', () => {
         '--headless=new',
         '--disable-gpu',
         '--no-sandbox',
+        chromeLangArg('en'),
         ...CHROME_NO_KEYCHAIN_ARGS,
         '--window-size=1440,900',
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${userDataDir}`,
-        `${WEB_URL}/channel/${channelAId}`,
+        'about:blank',
       ],
       { stdio: 'ignore' },
     );
@@ -199,12 +200,14 @@ describe('Channel & Thread Unread Awareness E2E', () => {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('Console.enable');
+    await applyBrowserLocale(cdp, 'en');
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: 1440,
       height: 900,
       deviceScaleFactor: 2,
       mobile: false,
     });
+    await cdp.send('Page.navigate', { url: `${WEB_URL}/channel/${channelAId}` });
 
     await cdp.waitFor(async () => {
       return cdp!.eval<boolean>(
@@ -623,13 +626,13 @@ describe('Channel & Thread Unread Awareness E2E', () => {
           if (!runningTextEl || !summaryBtn || !badge) return null;
           return {
             previewText: (runningTextEl.textContent || '').trim(),
-            hasRunningBadge: (badge.textContent || '').includes('运行中'),
+            hasRunningBadge: /Running|运行中/i.test(badge.textContent || ''),
             threadRunningAttr: summaryBtn.getAttribute('data-thread-running'),
           };
         })()`);
       }, 8000);
 
-      assert.match(runningState.previewText, /^(思考中…|连接中…)$/);
+      assert.match(runningState.previewText, /^(Thinking(\.\.\.|…)|Connecting(\.\.\.|…)|思考中…|连接中…)$/);
       assert.equal(runningState.previewText.includes(previewBotName), false);
       assert.equal(runningState.hasRunningBadge, true);
       assert.equal(runningState.threadRunningAttr, 'true');
@@ -660,7 +663,7 @@ describe('Channel & Thread Unread Awareness E2E', () => {
           return text.includes('正在检索代码') ? text : null;
         })()`);
       }, 6000);
-      assert.equal(progressText, '思考中 · 正在检索代码');
+      assert.equal(progressText, 'Thinking · 正在检索代码');
 
       // Transition to failed -> preview should show red failed status and clear running badge
       await apiJson(`/api/bot/messages/${encodeURIComponent(placeholder.id)}`, {
@@ -679,7 +682,7 @@ describe('Channel & Thread Unread Awareness E2E', () => {
           };
         })()`);
       }, 6000);
-      assert.equal(failedState.text, '执行失败 · 超时重试');
+      assert.equal(failedState.text, 'Execution failed · 超时重试');
       assert.equal(failedState.threadRunning, null);
 
       // Transition to completed with final content -> preview should show final content

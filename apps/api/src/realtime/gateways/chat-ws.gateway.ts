@@ -3,6 +3,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { ChatPrismaClient, MessageAttachment } from '@bubai/db';
 import { WebSocket } from 'ws';
 import { AuthService } from '../../auth/auth.service.js';
+import { WorkspaceAccessPolicy } from '../../auth/workspace-access.policy.js';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import type { ChannelRow, StructuredMentionPayload } from '../../common/events/domain-events.js';
 import { AppConfigService } from '../../config/app-config.service.js';
@@ -39,6 +40,7 @@ export class ChatWsGateway {
     private readonly broadcast: BroadcastService,
     @Optional() private readonly config?: AppConfigService,
     @Optional() private readonly serverLogger?: ServerLoggerService,
+    @Optional() private readonly workspaceAccess?: WorkspaceAccessPolicy,
   ) {}
 
   registerIngress(ingress: ChatWsMessageIngress): void {
@@ -49,6 +51,18 @@ export class ChatWsGateway {
     const wsHeaders = this.authService.buildSessionHeaders(req.headers, url.searchParams.get('token'));
     const identity = await this.authService.resolveRequestIdentity(wsHeaders);
     if (!identity) return null;
+
+    const authRequired = this.config?.authRequired ?? Boolean(this.authService.authRequired);
+    if (authRequired && identity.organizationId && this.workspaceAccess) {
+      const isMember = await this.workspaceAccess.isOrgMember(
+        identity.userId,
+        identity.organizationId,
+      );
+      if (!isMember) {
+        return null;
+      }
+    }
+
     return {
       kind: 'chat',
       userId: identity.authenticated ? identity.userId : undefined,

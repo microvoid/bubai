@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { WorkspaceAccessGuard } from '../../../auth/guards/workspace-access.guard.js';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
 import { ResolvedChannel } from '../../../common/decorators/resolved-channel.decorator.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
@@ -19,7 +20,7 @@ import { ChannelPinsService } from '../services/channel-pins.service.js';
 
 @ApiTags('Channels')
 @ApiBearerAuth('bearerAuth')
-@UseGuards(ChannelAccessGuard)
+@UseGuards(WorkspaceAccessGuard, ChannelAccessGuard)
 @Controller('api/channels/:channelId/pins')
 export class ChannelPinsController {
   constructor(private readonly service: ChannelPinsService) {}

@@ -8,6 +8,12 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
 import { AuthService } from './auth/auth.service.js';
 import { DATABASE_DRIVER, UPLOAD_STORAGE } from './common/constants/injection-tokens.js';
+import { RateLimitMiddleware } from './common/middleware/rate-limit.middleware.js';
+import {
+  applySecurityHeaders,
+  buildSpaCsp,
+  extractAssetOriginsFromHtml,
+} from './common/security/security-headers.js';
 import { AppConfigService } from './config/app-config.service.js';
 import { SwaggerBootstrap } from './openapi/swagger.bootstrap.js';
 import { WsUpgradeDispatcher } from './realtime/ws-upgrade.dispatcher.js';
@@ -47,15 +53,46 @@ class ServerBootstrap {
     }
   }
 
+  private resolveStaticAssetOrigins(config: AppConfigService): string[] {
+    const origins: string[] = [...config.webCdnBaseUrls];
+    if (config.s3?.publicUrl) {
+      origins.push(config.s3.publicUrl);
+    }
+    if (config.staticDir) {
+      const indexFile = path.join(config.staticDir, 'index.html');
+      try {
+        if (fs.existsSync(indexFile)) {
+          const html = fs.readFileSync(indexFile, 'utf8');
+          origins.push(...extractAssetOriginsFromHtml(html));
+        }
+      } catch {
+        // Ignore unreadable index.html during bootstrap
+      }
+    }
+    return origins;
+  }
+
   private configureHttpMiddleware(
     app: NestExpressApplication,
-    _config: AppConfigService,
+    config: AppConfigService,
     authService: AuthService,
   ): void {
+    app.disable('x-powered-by');
     app.set('trust proxy', 1);
     const expressApp = app.getHttpAdapter().getInstance();
 
-    // CORS with trusted origins whitelist
+    // Global HTTP security response headers (precompute SPA CSP once with CDN asset origins)
+    const staticAssetOrigins = this.resolveStaticAssetOrigins(config);
+    const spaCsp = buildSpaCsp({
+      isProduction: config.isProduction,
+      extraAssetOrigins: staticAssetOrigins,
+    });
+    expressApp.use((req: Request, res: Response, next: NextFunction) => {
+      applySecurityHeaders(req, res, { isProduction: config.isProduction, csp: spaCsp });
+      next();
+    });
+
+    // CORS with trusted origins whitelist (must run before RateLimitMiddleware so 429 responses carry CORS headers)
     app.enableCors({
       origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
         if (!origin) {
@@ -71,14 +108,27 @@ class ServerBootstrap {
         'X-Request-Id',
         'traceparent',
         'X-Bubai-Turn-Id',
+        'X-Bubai-Turn',
+        'X-Bubai-Source',
         'X-Bubai-Locale',
       ],
       exposedHeaders: ['X-Request-Id', 'traceparent'],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     });
 
+    // In-memory sliding-window rate limiting (shared Nest DI singleton; runs after CORS and before BetterAuthMiddleware)
+    const rateLimiter = app.get(RateLimitMiddleware);
+    expressApp.use((req: Request, res: Response, next: NextFunction) => {
+      rateLimiter.use(req, res, next);
+    });
+
     // Skip Express JSON/urlencoded body parsing for /api/auth/* so Better Auth reads the raw stream.
-    const jsonParser = express.json({ limit: '10mb' });
+    const jsonParser = express.json({
+      limit: '10mb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    });
     const urlencodedParser = express.urlencoded({ extended: true, limit: '10mb' });
     expressApp.use((req: Request, res: Response, next: NextFunction) => {
       if (req.path.startsWith('/api/auth/')) {

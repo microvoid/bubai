@@ -27,6 +27,20 @@ export class WorkspaceAccessPolicy {
     return Boolean(row);
   }
 
+  async getWorkspaceAccess(
+    userId: string,
+    organizationId: string | null,
+  ): Promise<{ allowed: boolean; role: string | null }> {
+    if (!organizationId) {
+      return { allowed: !this.config.authRequired, role: null };
+    }
+    const row = await this.prisma.member.findFirst({
+      where: { organizationId, userId },
+      select: { id: true, role: true },
+    });
+    return row ? { allowed: true, role: row.role ?? null } : { allowed: false, role: null };
+  }
+
   async hasWorkspaceAccess(userId: string, organizationId: string | null): Promise<boolean> {
     return organizationId ? this.isOrgMember(userId, organizationId) : !this.config.authRequired;
   }

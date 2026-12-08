@@ -1,12 +1,14 @@
-import { Controller, Get, Param, Post, Req, Res } from '@nestjs/common';
+import { Controller, Get, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
+import { WorkspaceAccessGuard } from '../../../auth/guards/workspace-access.guard.js';
 import { CurrentOrg } from '../../../common/decorators/current-org.decorator.js';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
 import { SessionsService } from '../services/sessions.service.js';
 
 @ApiTags('Sessions')
 @ApiBearerAuth('bearerAuth')
+@UseGuards(WorkspaceAccessGuard)
 @Controller('api/sessions')
 export class SessionsController {
   constructor(private readonly sessionsService: SessionsService) {}

@@ -112,8 +112,8 @@ test('visible HTTP receipts acknowledge only displayed versions for the current 
     expect((await request('/api/channels/' + f.dm + '/messages?userId=' + f.peer.id)).status).toBe(404);
     expect((await json(startupPath + f.room, undefined, f.revoked)).channel).toBeNull();
     expect((await request('/api/bootstrap', undefined, f.revoked)).status).toBe(403);
-    expect((await request(roomPath + '/messages', undefined, f.revoked)).status).toBe(404);
-    expect((await request('/api/messages/' + f.first, undefined, f.revoked)).status).toBe(404);
+    expect((await request(roomPath + '/messages', undefined, f.revoked)).status).toBe(403);
+    expect((await request('/api/messages/' + f.first, undefined, f.revoked)).status).toBe(403);
     const summaries = '/api/unread?channelId=' + f.room;
     const baseline = { unreadCount: 100, threadUnreadCount: 1, mentionCount: 101, firstUnreadMessageId: f.first };
     expect((await json(summaries)).channels[0]).toMatchObject(baseline);

@@ -68,7 +68,7 @@ function createBridgeHarness(options: {
 
   const messages: StoredMessage[] = [];
   const bindings: StoredBinding[] = [];
-  const deliveryLogs: Array<{ installationId: string; direction: string; deliveryId: string; turnId: string }> = [];
+  const deliveryLogs: Array<{ id: string; installationId: string; direction: string; deliveryId: string; turnId: string | null }> = [];
   let seq = 0;
 
   const prisma = {
@@ -108,13 +108,22 @@ function createBridgeHarness(options: {
         async ({
           data,
         }: {
-          data: { installationId: string; direction: string; deliveryId: string; turnId: string };
+          data: { installationId: string; direction: string; deliveryId: string; turnId: string | null };
         }) => {
-          deliveryLogs.push(data);
-          return { id: `log-${deliveryLogs.length}`, ...data };
+          const rec = { id: `log-${deliveryLogs.length + 1}`, ...data };
+          deliveryLogs.push(rec);
+          return rec;
+        },
+      ),
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: { turnId?: string | null } }) => {
+          const target = deliveryLogs.find((l) => l.id === where.id);
+          if (target && 'turnId' in data) target.turnId = data.turnId ?? null;
+          return target ?? { id: where.id, ...data };
         },
       ),
     },
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
     externalChannelBinding: {
       findUnique: vi.fn(
         async ({

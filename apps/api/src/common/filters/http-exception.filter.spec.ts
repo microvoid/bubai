@@ -1,6 +1,8 @@
 import {
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
+  PayloadTooLargeException,
   type ArgumentsHost,
 } from '@nestjs/common';
 import { ZodError } from 'zod';
@@ -110,5 +112,34 @@ describe('GlobalHttpExceptionFilter', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('localizes 413 PayloadTooLargeException and strips untranslated fallback message when code is present', () => {
+    const zhPayloadCtx = createHttpHost({ 'x-bubai-locale': 'zh-CN' });
+    filter.catch(new PayloadTooLargeException(), zhPayloadCtx.host);
+    expect(zhPayloadCtx.getResult()).toEqual({
+      statusCode: 413,
+      body: {
+        error: '请求内容超出允许的最大大小。',
+        code: 'PAYLOAD_TOO_LARGE',
+      },
+    });
+
+    const deDeleteCtx = createHttpHost({ 'x-bubai-locale': 'de' });
+    filter.catch(
+      new ForbiddenException({
+        code: 'MESSAGE_DELETE_FORBIDDEN',
+        message: 'Only the bot owner, channel creator, or workspace admin can delete this message',
+      }),
+      deDeleteCtx.host,
+    );
+    expect(deDeleteCtx.getResult()).toEqual({
+      statusCode: 403,
+      body: {
+        error:
+          'Nur der Bot-Eigentümer, der Kanal-Ersteller oder ein Arbeitsbereich-Administrator kann diese Nachricht löschen.',
+        code: 'MESSAGE_DELETE_FORBIDDEN',
+      },
+    });
   });
 });

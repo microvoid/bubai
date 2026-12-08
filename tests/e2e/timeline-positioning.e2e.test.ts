@@ -1,4 +1,4 @@
-import { CHROME_NO_KEYCHAIN_ARGS, clickVisibleElement } from './browser-cdp';
+import { applyBrowserLocale, CHROME_NO_KEYCHAIN_ARGS, chromeLangArg, clickVisibleElement } from './browser-cdp';
 import { freePort } from './local-services';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -250,11 +250,12 @@ describe('Timeline & Thread Message Positioning E2E', () => {
         '--headless=new',
         '--disable-gpu',
         '--no-sandbox',
+        chromeLangArg('en'),
         ...CHROME_NO_KEYCHAIN_ARGS,
         '--window-size=1440,900',
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${userDataDir}`,
-        `${WEB_URL}/channel/${primaryChannelId}`,
+        'about:blank',
       ],
       { stdio: 'ignore' },
     );
@@ -262,12 +263,14 @@ describe('Timeline & Thread Message Positioning E2E', () => {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('Console.enable');
+    await applyBrowserLocale(cdp, 'en');
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: 1440,
       height: 900,
       deviceScaleFactor: 2,
       mobile: false,
     });
+    await cdp.send('Page.navigate', { url: `${WEB_URL}/channel/${primaryChannelId}` });
 
     await cdp.waitFor(async () => {
       return cdp!.eval<boolean>(
@@ -366,7 +369,7 @@ describe('Timeline & Thread Message Positioning E2E', () => {
       (_, idx) => `Expanded Agent reply line ${idx + 1}: verifying ResizeObserver stick-to-bottom lock.`,
     ).join('\n\n');
     const patched = await apiJson<{ message: { id: string } }>(
-      `/api/messages/${encodeURIComponent(live.message.id)}`,
+      `/api/bot/messages/${encodeURIComponent(live.message.id)}`,
       {
         method: 'PATCH',
         body: JSON.stringify({ content: expandedContent }),
@@ -642,7 +645,7 @@ describe('Timeline & Thread Message Positioning E2E', () => {
       (_, idx) => `Thread expanded line ${idx + 1}: verifying thread stick-to-bottom on in-place update.`,
     ).join('\n\n');
     const patchedReply = await apiJson<{ message: { id: string } }>(
-      `/api/messages/${encodeURIComponent(liveReply.message.id)}`,
+      `/api/bot/messages/${encodeURIComponent(liveReply.message.id)}`,
       {
         method: 'PATCH',
         body: JSON.stringify({ content: expandedReply }),

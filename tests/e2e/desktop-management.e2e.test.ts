@@ -9,7 +9,7 @@ describe('Desktop server and local Agent management', () => {
     if (signedOut && new URL(request.url).pathname === '/api/auth/get-session') return Response.json(null, { headers });
   });
   let browser: Awaited<ReturnType<typeof openBrowser>>;
-  beforeAll(async () => { api.seed('general', 1); browser = await openBrowser(api.origin); }, 30000);
+  beforeAll(async () => { api.seed('general', 1); browser = await openBrowser(api.origin, { locale: 'zh-CN' }); }, 30000);
   afterAll(async () => { try { await browser?.close(); } finally { api.close(); } });
 
   it('waits for credential persistence, adds and removes a real-shaped local Agent through settings', async () => {
@@ -73,7 +73,7 @@ describe('Desktop server and local Agent management', () => {
       await tab.clickElement('[data-desktop-botmux-action="discover"]');
       await until('Botmux existing agents listed', () => tab.eval("Boolean(document.querySelector('[data-desktop-botmux-action=\"connect\"]'))"));
       await tab.clickElement('[data-desktop-botmux-action="connect"]');
-      await until('Botmux connected', () => tab.eval("document.querySelector('[data-desktop-botmux-panel]').textContent.includes('Existing Botmux 已连接到 BubAI')"));
+      await until('Botmux connected', () => tab.eval("document.querySelector('[data-desktop-botmux-panel]').textContent.includes('Existing Botmux 已接入 BubAI')"));
       assert.equal(await tab.eval("window.desktopCalls.find(call => call.command === 'bridge_connect_botmux').args.req.botId"), 'existing-bot');
       await tab.clickElement('button[aria-label="断开 Botmux Existing Botmux"]');
       await until('Botmux disconnected', () => tab.eval("!document.querySelector('button[aria-label=\"断开 Botmux Existing Botmux\"]')"));
@@ -93,7 +93,7 @@ describe('Desktop server and local Agent management', () => {
       await tab.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 4, commands: ['selectAll'] });
       await tab.send('Input.insertText', { text: 'https://user:secret@private.example' });
       await tab.clickElement('[data-desktop-switch-server]');
-      await until('URL rejected in UI', () => tab.eval("document.querySelector('[data-desktop-server-settings]').textContent.includes('不可包含账号')"));
+      await until('URL rejected in UI', () => tab.eval("document.querySelector('[data-desktop-server-settings]').textContent.includes('不能包含凭据、路径或查询参数')"));
       assert.equal(await tab.eval("localStorage.getItem('bubai:server_url')"), null);
     } finally { signedOut = false; await close(); }
   }, 30000);

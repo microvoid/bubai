@@ -9,11 +9,13 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { WorkspaceAccessGuard } from '../../../auth/guards/workspace-access.guard.js';
 import { CurrentOrg } from '../../../common/decorators/current-org.decorator.js';
-import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { CurrentUser, type AuthenticatedRequest } from '../../../common/decorators/current-user.decorator.js';
 import { ResolvedChannel } from '../../../common/decorators/resolved-channel.decorator.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { ChannelAccessGuard } from '../../channels/guards/channel-access.guard.js';
@@ -24,6 +26,7 @@ import { MessagesService } from '../services/messages.service.js';
 
 @ApiTags('Messages')
 @ApiBearerAuth('bearerAuth')
+@UseGuards(WorkspaceAccessGuard)
 @Controller('api')
 export class MessagesController {
   constructor(
@@ -41,14 +44,21 @@ export class MessagesController {
     @CurrentOrg() orgId: string | null,
     @ResolvedChannel() preloaded: ChannelRow | null,
     @Query() query: ListMessagesQueryDto,
+    @Req() req: AuthenticatedRequest,
   ) {
     const userId = authedUserId || query.userId?.trim() || 'u-owner';
+    const verifiedOrgId =
+      req.bubai?.workspaceAccessVerified?.userId === userId &&
+      req.bubai?.workspaceAccessVerified?.orgId === orgId
+        ? orgId
+        : null;
     return this.messagesService.listChannelMessages({
       channelId,
       userId,
       orgId,
       preloaded,
       query,
+      verifiedOrgId,
     });
   }
 
@@ -103,8 +113,20 @@ export class MessagesController {
     @CurrentUser({ allowFallback: false }) authedUserId: string | null,
     @CurrentOrg() orgId: string | null,
     @Body() body: ToggleReactionDto,
+    @Req() req: AuthenticatedRequest,
   ) {
     const userId = authedUserId || body?.userId?.trim() || 'u-owner';
-    return this.reactionsService.toggleReaction(messageId, userId, orgId, body?.emoji);
+    const verifiedOrgId =
+      req.bubai?.workspaceAccessVerified?.userId === userId &&
+      req.bubai?.workspaceAccessVerified?.orgId === orgId
+        ? orgId
+        : null;
+    return this.reactionsService.toggleReaction(
+      messageId,
+      userId,
+      orgId,
+      body?.emoji,
+      verifiedOrgId,
+    );
   }
 }

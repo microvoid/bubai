@@ -448,7 +448,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
       deviceScaleFactor: 1,
       mobile: false,
     });
-    await browser.page.send('Page.navigate', { url: browser.url });
+    await browser.page.send('Page.navigate', { url: browser.url + 'app' });
     await until('Agents dock button', () =>
       browser.page.eval(`(() => {
         const btn = document.querySelector('button[data-app="agents"]');

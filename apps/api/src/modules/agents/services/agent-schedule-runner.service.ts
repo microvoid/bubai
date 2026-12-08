@@ -106,7 +106,9 @@ export class AgentScheduleRunnerService {
     if (!channelRow || channelRow.archived) {
       return this.skipUnavailable(schedule, claimDue, now, 'Channel unavailable or archived', 'skipped', emitUpdated);
     }
-    const agent = (await this.dispatcher.listAgents()).find((a) => a.id === schedule.botId);
+    const agent = (
+      await this.dispatcher.listAgents(channelRow.organizationId ?? schedule.organizationId)
+    ).find((a) => a.id === schedule.botId);
     if (!agent?.online) {
       // An unavailable bot is not an execution. Keep once/maxRuns intact and
       // retry automatically; leave an observable history entry for the delay.

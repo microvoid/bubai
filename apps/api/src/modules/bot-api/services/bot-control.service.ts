@@ -12,6 +12,7 @@ import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js'
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import { PresenceChangedEvent } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
+import { validateOutboundUrlSync } from '../../../common/security/outbound-safe-http.js';
 import type { AgentRegistrationInput } from '../../agents/adapters/agent-adapter.interface.js';
 import { AgentDispatcherService } from '../../agents/adapters/agent-dispatcher.service.js';
 import { BotGatewayAdapter } from '../../agents/adapters/bot-gateway.adapter.js';
@@ -21,6 +22,7 @@ import type {
   BotCreateAskDto,
   BotHeartbeatDto,
   BotPermissionAskDto,
+  BotRegisterAgentsDto,
 } from '../dto/bot-api.dto.js';
 
 @Injectable()
@@ -34,7 +36,7 @@ export class BotControlService {
     private readonly events: EventEmitter2,
   ) {}
 
-  async registerAgents(botAuth: BotAuthResult, body: Record<string, unknown>) {
+  async registerAgents(botAuth: BotAuthResult, body: BotRegisterAgentsDto | Record<string, unknown>) {
     const typed = body as {
       agents?: AgentRegistrationInput[];
       agent?: AgentRegistrationInput;
@@ -50,20 +52,65 @@ export class BotControlService {
       throw new BadRequestException('agents[] or agentId is required');
     }
 
-    const isServerKey = botAuth.method !== 'bot-key';
-    const filtered =
-      !isServerKey && botAuth.botUserId
-        ? list.filter((a) => a.agentId === botAuth.botUserId)
-        : list;
+    const isBotKey = botAuth.method === 'bot-key';
+    const sanitized: AgentRegistrationInput[] = [];
+    for (const item of list) {
+      const agentId = typeof item.agentId === 'string' ? item.agentId.trim() : '';
+      if (!agentId) {
+        throw new BadRequestException('agentId is required');
+      }
+      if (isBotKey) {
+        if (!botAuth.botUserId || agentId !== botAuth.botUserId) {
+          throw new ForbiddenException('Bot credential can only register its own agentId');
+        }
+        if (item.organizationId !== undefined || item.ownerUserId !== undefined) {
+          throw new ForbiddenException(
+            'Bot key credentials cannot specify organizationId or ownerUserId',
+          );
+        }
+      }
 
-    await this.dispatcher.upsertAgents(
-      filtered.map((a) => ({
-        ...a,
-        adapterType: a.adapterType ?? (a.webhookUrl ? 'webhook' : 'gateway'),
-      })),
-    );
+      let validatedWebhookUrl = item.webhookUrl;
+      if (typeof item.webhookUrl === 'string' && item.webhookUrl.trim()) {
+        const check = this.dispatcher.webhook?.validateWebhookUrl
+          ? this.dispatcher.webhook.validateWebhookUrl(item.webhookUrl)
+          : (() => {
+              const res = validateOutboundUrlSync(item.webhookUrl, {
+                allowPrivate: false,
+                requireHttpsWhenNotPrivate: false,
+              });
+              return res.ok ? { ok: true as const, url: res.url.toString() } : { ok: false as const, error: res.reason };
+            })();
+        if (!check.ok) {
+          throw new BadRequestException(check.error);
+        }
+        validatedWebhookUrl = check.url;
+      }
+
+      sanitized.push({
+        agentId,
+        ...(!isBotKey && item.organizationId !== undefined ? { organizationId: item.organizationId } : {}),
+        ...(!isBotKey && item.ownerUserId !== undefined ? { ownerUserId: item.ownerUserId } : {}),
+        adapterType: item.adapterType ?? (validatedWebhookUrl ? 'webhook' : 'gateway'),
+        ...(item.externalId !== undefined ? { externalId: item.externalId } : {}),
+        ...(item.defaultName !== undefined ? { defaultName: item.defaultName } : {}),
+        ...(item.displayName !== undefined ? { displayName: item.displayName } : {}),
+        ...(item.description !== undefined ? { description: item.description } : {}),
+        ...(item.systemPrompt !== undefined ? { systemPrompt: item.systemPrompt } : {}),
+        ...(item.avatarUrl !== undefined ? { avatarUrl: item.avatarUrl } : {}),
+        ...(item.cliId !== undefined ? { cliId: item.cliId } : {}),
+        ...(item.workingDir !== undefined ? { workingDir: item.workingDir } : {}),
+        ...(item.capabilities !== undefined ? { capabilities: item.capabilities } : {}),
+        ...(item.runtimeConfig !== undefined ? { runtimeConfig: item.runtimeConfig } : {}),
+        ...(validatedWebhookUrl !== undefined ? { webhookUrl: validatedWebhookUrl } : {}),
+        ...(item.webhookSecret !== undefined ? { webhookSecret: item.webhookSecret } : {}),
+        ...(item.touchLastSeen !== undefined ? { touchLastSeen: item.touchLastSeen } : {}),
+      });
+    }
+
+    await this.dispatcher.upsertAgents(sanitized);
     this.events.emit(EventNames.PresenceChanged, new PresenceChangedEvent());
-    return { ok: true, registered: filtered.map((a) => a.agentId) };
+    return { ok: true, registered: sanitized.map((a) => a.agentId) };
   }
 
   async recordHeartbeat(botAuth: BotAuthResult, body: BotHeartbeatDto) {

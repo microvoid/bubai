@@ -1,11 +1,6 @@
 import {
-  BadRequestException,
-  ForbiddenException,
-  Inject,
-  Injectable,
-  NotFoundException,
-  Optional,
-  UnauthorizedException,
+  BadRequestException, ForbiddenException, Inject, Injectable,
+  NotFoundException, Optional, UnauthorizedException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, type ChatPrismaClient } from '@bubai/db';
@@ -13,6 +8,7 @@ import { finalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
 import type { BotAuthResult } from '../../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
+import { AttachmentUrlPolicy } from '../../../common/security/attachment-url.policy.js';
 import {
   MessageCreatedEvent,
   type ChannelRow,
@@ -54,6 +50,7 @@ export class BotMessagesService {
     private readonly turnReactions: TurnReactionsService,
     private readonly scheduleSettlement: AgentScheduleSettlementService,
     @Optional() private readonly gatewayAdapter?: BotGatewayAdapter,
+    @Optional() private readonly attachmentUrlPolicy?: AttachmentUrlPolicy,
   ) {}
 
   async postMessage(botAuth: BotAuthResult, body: BotPostMessageDto) {
@@ -69,11 +66,22 @@ export class BotMessagesService {
     if (!trimmed && !hasFiles) {
       throw new BadRequestException('content or attachments required');
     }
+    if (hasFiles) {
+      (this.attachmentUrlPolicy ?? new AttachmentUrlPolicy(this.config)).assertAllSafe(body.attachments);
+    }
 
-    let knownAgents = await this.dispatcher.listAgents();
+    const channelRow = (rawChannelId
+      ? await this.prisma.channel.findUnique({ where: { id: rawChannelId } })
+      : await this.prisma.channel.findFirst({ where: { name: rawChannelName! } })) as ChannelRow | null;
+    if (!channelRow) throw new NotFoundException('Channel not found');
+    if (channelRow.archived || (channelRow.expiresAt && channelRow.expiresAt.getTime() <= Date.now())) {
+      throw new BadRequestException('Channel is archived');
+    }
+
+    let knownAgents = await this.dispatcher.listAgents(channelRow.organizationId);
     if (knownAgents.length === 0 && this.botmuxAdapter.isEnabled()) {
       await this.dispatcher.syncBotmuxAgents();
-      knownAgents = await this.dispatcher.listAgents();
+      knownAgents = await this.dispatcher.listAgents(channelRow.organizationId);
     }
     const matchedAgent = knownAgents.find(
       (a) =>
@@ -87,13 +95,6 @@ export class BotMessagesService {
       throw new ForbiddenException('Forbidden: bot key does not match botId');
     }
 
-    const channelRow = (rawChannelId
-      ? await this.prisma.channel.findUnique({ where: { id: rawChannelId } })
-      : await this.prisma.channel.findFirst({ where: { name: rawChannelName! } })) as ChannelRow | null;
-    if (!channelRow) throw new NotFoundException('Channel not found');
-    if (channelRow.archived || (channelRow.expiresAt && channelRow.expiresAt.getTime() <= Date.now())) {
-      throw new BadRequestException('Channel is archived');
-    }
     if (
       (botAuth.method === 'bot-key' || channelRow.visibility === 'private') &&
       !(await this.channelAccess.isBotChannelMember(channelRow.id, botId))
@@ -306,6 +307,13 @@ export class BotMessagesService {
     }
     const action = body?.action ?? 'toggle';
 
+    const found = await this.prisma.message.findFirst({
+      where: { id: trimmedId, deletedAt: null },
+      select: { id: true, channel: true },
+    });
+    if (!found) throw new NotFoundException('Message not found');
+    const ch = found.channel as unknown as ChannelRow;
+
     const rawBotRef = typeof body?.botId === 'string' ? body.botId.trim() : '';
     let botId = '';
     if (botAuth.method === 'bot-key') {
@@ -316,7 +324,7 @@ export class BotMessagesService {
       botId = botAuth.botUserId;
     } else {
       if (!rawBotRef) throw new BadRequestException('botId is required');
-      const knownAgents = await this.dispatcher.listAgents();
+      const knownAgents = await this.dispatcher.listAgents(ch.organizationId);
       const matchedAgent = knownAgents.find(
         (a) =>
           a.id === rawBotRef ||
@@ -327,12 +335,6 @@ export class BotMessagesService {
       botId = matchedAgent?.id || rawBotRef;
     }
 
-    const found = await this.prisma.message.findFirst({
-      where: { id: trimmedId, deletedAt: null },
-      select: { id: true, channel: true },
-    });
-    if (!found) throw new NotFoundException('Message not found');
-    const ch = found.channel as unknown as ChannelRow;
     if (
       (botAuth.method === 'bot-key' || ch.visibility === 'private') &&
       !(await this.channelAccess.isBotChannelMember(ch.id, botId))

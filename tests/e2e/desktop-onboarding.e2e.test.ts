@@ -21,7 +21,7 @@ describe('Desktop first-launch onboarding wizard', () => {
 
   beforeAll(async () => {
     api.seed('general', 1);
-    browser = await openBrowser(api.origin);
+    browser = await openBrowser(api.origin, { locale: 'zh-CN' });
   }, 30000);
 
   afterAll(async () => {
@@ -288,7 +288,7 @@ describe('Desktop first-launch onboarding wizard', () => {
       await saveScreenshot(tab, 'desktop-agents-empty.png');
 
       await tab.clickElement('[data-agent-action="new"]');
-      await until('runtime guidance without an installed tool', () => tab.eval("document.querySelector('[data-desktop-agent-setup=\"new-agent\"]')?.textContent.includes('未检测到可用的本机运行时')"));
+      await until('runtime guidance without an installed tool', () => tab.eval("document.querySelector('[data-desktop-agent-setup=\"new-agent\"]')?.textContent.includes('未检测到受支持的本地运行时')"));
       assert.equal(await tab.eval("Boolean(document.querySelector('[data-local-agent-action=\"add\"]:enabled'))"), false);
       await saveScreenshot(tab, 'desktop-agent-missing-runtime.png');
       await tab.eval('window.runtimeInstalled = true');

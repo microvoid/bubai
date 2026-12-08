@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import worker, { md5Hex, verifyTypeDSignature } from '../dist/worker.js';
+import worker, {
+  buildObjectHeaders,
+  isSafeInlineMimeType,
+  md5Hex,
+  verifyTypeDSignature,
+} from '../dist/worker.js';
 
 const SIGN_KEY = 'unit-test-sign-key';
 const ORIGIN_SECRET = 'unit-test-origin-secret';
@@ -176,6 +181,9 @@ test('worker serves PUBLIC_PREFIXES without signature and preserves object Cache
   assert.equal(getRes.status, 200);
   assert.equal(getRes.headers.get('Content-Type'), 'application/javascript');
   assert.equal(getRes.headers.get('Cache-Control'), 'public, max-age=3600');
+  assert.equal(getRes.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(getRes.headers.get('Content-Disposition'), null);
+  assert.equal(getRes.headers.get('Content-Security-Policy'), null);
   assert.equal(await getRes.text(), 'console.log("ok");');
 
   const headRes = await worker.fetch(new Request(publicUrl, { method: 'HEAD' }), env);
@@ -293,4 +301,90 @@ test('worker serves /__probe with Type D signature or X-Probe-Token, supports Ra
   assert.equal(jsProbeRes.headers.get('ETag'), '"bubai-probe-js-v1"');
   assert.equal(jsProbeRes.headers.get('Content-Length'), '10240');
   assert.equal((await jsProbeRes.text()).startsWith('/* bubai cdn static probe */'), true);
+});
+
+test('buildObjectHeaders enforces safe inline MIME whitelist, attachment disposition, and sandbox CSP', async () => {
+  for (const safeMime of [
+    'image/png',
+    'image/jpeg',
+    'image/gif',
+    'image/webp',
+    'image/avif',
+    'image/heic',
+    'image/heif',
+    'audio/mpeg',
+    'video/mp4',
+    'application/pdf',
+  ]) {
+    assert.equal(isSafeInlineMimeType(safeMime), true, `${safeMime} should be allowed inline`);
+    const headers = buildObjectHeaders(
+      {
+        size: 16,
+        httpEtag: '"etag-safe"',
+        writeHttpMetadata(h) {
+          h.set('Content-Type', safeMime);
+        },
+      },
+      {},
+      'organization/org-1/uploads/safe.bin',
+    );
+    assert.equal(headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.equal(headers.get('Content-Disposition'), null);
+    assert.equal(headers.get('Content-Security-Policy'), null);
+  }
+
+  for (const unsafeMime of [
+    'image/svg+xml',
+    'text/html',
+    'text/html; charset=utf-8',
+    'application/xhtml+xml',
+    'text/xml',
+    'application/xml',
+    'application/javascript',
+    'text/javascript',
+    'application/octet-stream',
+  ]) {
+    assert.equal(isSafeInlineMimeType(unsafeMime), false, `${unsafeMime} must not be inline`);
+    const headers = buildObjectHeaders(
+      {
+        size: 16,
+        httpEtag: '"etag-unsafe"',
+        writeHttpMetadata(h) {
+          h.set('Content-Type', unsafeMime);
+        },
+      },
+      {},
+      'organization/org-1/uploads/evil.svg',
+    );
+    assert.equal(headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.match(headers.get('Content-Disposition') || '', /^attachment; filename="evil\.svg"/);
+    assert.equal(headers.get('Content-Security-Policy'), "default-src 'none'; sandbox");
+  }
+
+  // End-to-end signed fetch of SVG receives attachment + sandbox CSP
+  const svgKey = 'organization/org-1/uploads/channel/ch-1/2026/12/evil.svg';
+  const env = {
+    ...makeEnv(),
+    R2_BUCKET: {
+      async get(key) {
+        if (key !== svgKey) return null;
+        return {
+          body: new Uint8Array(Buffer.from('<svg onload="alert(1)"/>')),
+          size: 24,
+          httpEtag: '"etag-svg"',
+          writeHttpMetadata(h) {
+            h.set('Content-Type', 'image/svg+xml');
+          },
+        };
+      },
+      async head() {
+        return null;
+      },
+    },
+  };
+  const svgRes = await worker.fetch(new Request(makeSignedUrl(svgKey)), env);
+  assert.equal(svgRes.status, 200);
+  assert.equal(svgRes.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.match(svgRes.headers.get('Content-Disposition') || '', /^attachment;/);
+  assert.equal(svgRes.headers.get('Content-Security-Policy'), "default-src 'none'; sandbox");
 });

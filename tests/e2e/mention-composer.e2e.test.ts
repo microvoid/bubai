@@ -1,7 +1,7 @@
 import { freePort } from './local-services';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { CHROME_NO_KEYCHAIN_ARGS, CdpSession, findChromeBinary } from './browser-cdp.ts';
+import { applyBrowserLocale, CHROME_NO_KEYCHAIN_ARGS, chromeLangArg, CdpSession, findChromeBinary } from './browser-cdp.ts';
 import { after, before, describe, it } from 'node:test';
 
 const WEB_URL = process.env.E2E_WEB_URL || 'http://localhost:5173';
@@ -24,6 +24,7 @@ describe('Web composer @ mention E2E (real headless Chrome)', () => {
         '--headless=new',
         '--disable-gpu',
         '--no-sandbox',
+        chromeLangArg('en'),
         ...CHROME_NO_KEYCHAIN_ARGS,
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=/tmp/bubai-e2e-mention-${Date.now()}`,
@@ -39,7 +40,8 @@ describe('Web composer @ mention E2E (real headless Chrome)', () => {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('Console.enable');
-    await cdp.send('Page.navigate', { url: WEB_URL });
+    await applyBrowserLocale(cdp, 'en');
+    await cdp.send('Page.navigate', { url: `${WEB_URL.replace(/\/$/, '')}/app` });
 
     await cdp.waitFor(
       () => cdp!.eval<boolean>(`document.querySelector('.spike-editor')?.getAttribute('contenteditable') === 'true'`),
@@ -251,15 +253,18 @@ describe('Web composer @ mention E2E (real headless Chrome)', () => {
     await cdp.send('Input.insertText', { text: 'second line after Shift+Enter' });
 
     const afterNewline = await cdp.waitFor(() =>
-      cdp!.eval<{ html: string; hasBr: boolean } | null>(`(() => {
+      cdp!.eval<{ html: string; hasLineBreak: boolean } | null>(`(() => {
         const editor = document.querySelector('.spike-editor');
         if (!editor) return null;
         const html = editor.innerHTML;
         if (!html.includes('second line after Shift+Enter')) return null;
-        return { html, hasBr: Boolean(editor.querySelector('br')) };
+        return {
+          html,
+          hasLineBreak: Boolean(editor.querySelector('br')) || editor.querySelectorAll('p').length >= 2,
+        };
       })()`),
     );
-    assert.equal(afterNewline.hasBr, true, `Expected <br> after Shift+Enter, got: ${afterNewline.html}`);
+    assert.equal(afterNewline.hasLineBreak, true, `Expected line/paragraph break after Shift+Enter, got: ${afterNewline.html}`);
     assert.ok(
       afterNewline.html.indexOf('unsent draft survives reload') <
         afterNewline.html.indexOf('second line after Shift+Enter'),

@@ -19,7 +19,68 @@ const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Max-Age': '86400',
 };
 
-function buildObjectHeaders(object: R2ObjectLike, extra: Record<string, string> = {}): Headers {
+const SANDBOX_UPLOAD_CSP = "default-src 'none'; sandbox";
+
+const SAFE_INLINE_MIME_TYPES = new Set<string>([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/heic',
+  'image/heif',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/mp4',
+  'audio/m4a',
+  'audio/x-m4a',
+  'audio/aac',
+  'audio/ogg',
+  'audio/opus',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/wave',
+  'audio/webm',
+  'audio/flac',
+  'audio/3gpp',
+  'audio/amr',
+  'video/mp4',
+  'video/webm',
+  'video/ogg',
+  'video/quicktime',
+  'video/x-m4v',
+  'video/mpeg',
+  'video/3gpp',
+  'video/x-matroska',
+  'application/pdf',
+]);
+
+export function isSafeInlineMimeType(rawMime: string | null | undefined): boolean {
+  if (typeof rawMime !== 'string') return false;
+  const normalized = (rawMime.split(';')[0] ?? '').trim().toLowerCase();
+  return SAFE_INLINE_MIME_TYPES.has(normalized);
+}
+
+function buildAttachmentDisposition(key?: string): string {
+  if (!key) return 'attachment';
+  const base = key.split('/').pop() ?? '';
+  const cleaned = base.replace(/[\u0000-\u001f\u007f"\\;]/g, '_').trim().slice(0, 180);
+  if (!cleaned) return 'attachment';
+  const ascii = cleaned.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_') || 'download';
+  const encoded = encodeURIComponent(cleaned).replace(
+    /['()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
+export function buildObjectHeaders(
+  object: R2ObjectLike,
+  extra: Record<string, string> = {},
+  key?: string,
+  options: { sandboxUnsafeMime?: boolean } = {},
+): Headers {
+  const { sandboxUnsafeMime = true } = options;
   const headers = new Headers(CORS_HEADERS);
   if (typeof object.writeHttpMetadata === 'function') {
     object.writeHttpMetadata(headers);
@@ -35,6 +96,10 @@ function buildObjectHeaders(object: R2ObjectLike, extra: Record<string, string> 
     headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   }
   headers.set('X-Content-Type-Options', 'nosniff');
+  if (sandboxUnsafeMime && !isSafeInlineMimeType(headers.get('Content-Type'))) {
+    headers.set('Content-Disposition', buildAttachmentDisposition(key));
+    headers.set('Content-Security-Policy', SANDBOX_UPLOAD_CSP);
+  }
   for (const [k, v] of Object.entries(extra)) {
     headers.set(k, v);
   }
@@ -164,7 +229,9 @@ export default {
       if (!head) {
         return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
       }
-      const headers = buildObjectHeaders(head, { 'Content-Length': String(head.size) });
+      const headers = buildObjectHeaders(head, { 'Content-Length': String(head.size) }, key, {
+        sandboxUnsafeMime: !isPublic,
+      });
       writeMetric(env, ctx, request, {
         zone,
         source,
@@ -189,10 +256,15 @@ export default {
       const offset = object.range.offset ?? 0;
       const length = object.range.length ?? object.size - offset;
       const end = offset + length - 1;
-      const headers = buildObjectHeaders(object, {
-        'Content-Range': `bytes ${offset}-${end}/${object.size}`,
-        'Content-Length': String(length),
-      });
+      const headers = buildObjectHeaders(
+        object,
+        {
+          'Content-Range': `bytes ${offset}-${end}/${object.size}`,
+          'Content-Length': String(length),
+        },
+        key,
+        { sandboxUnsafeMime: !isPublic },
+      );
       writeMetric(env, ctx, request, {
         zone,
         source,
@@ -205,7 +277,9 @@ export default {
       return new Response(object.body as BodyInit, { status: 206, headers });
     }
 
-    const headers = buildObjectHeaders(object, { 'Content-Length': String(object.size) });
+    const headers = buildObjectHeaders(object, { 'Content-Length': String(object.size) }, key, {
+      sandboxUnsafeMime: !isPublic,
+    });
     const response = new Response(object.body as BodyInit, { status: 200, headers });
 
     writeMetric(env, ctx, request, {

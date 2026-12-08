@@ -250,7 +250,7 @@ describe('Web Workshop E2E', () => {
       deviceScaleFactor: 2,
       mobile: false,
     });
-    await browser.page.send('Page.navigate', { url: browser.url });
+    await browser.page.send('Page.navigate', { url: browser.url + 'app' });
   }, 30_000);
 
   afterAll(async () => {

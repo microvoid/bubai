@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
+import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
@@ -183,7 +184,14 @@ export class AgentSchedulesService {
     return rows.map((row) => this.formatSchedule(row));
   }
 
-  async listAgentSchedules(botId: string, organizationId?: string | null) {
+  async listAgentSchedules(
+    botId: string,
+    organizationId?: string | null,
+    viewerUserId?: string | null,
+  ) {
+    if (this.config.authRequired && !organizationId) {
+      return [];
+    }
     const rows = await this.prisma.agentSchedule.findMany({
       where: {
         botId,
@@ -191,7 +199,25 @@ export class AgentSchedulesService {
       },
       orderBy: [{ enabled: 'desc' }, { createdAt: 'desc' }],
     });
-    return rows.map((row) => this.formatSchedule(row));
+    if (rows.length === 0) return [];
+
+    const channelIds = [...new Set(rows.map((row) => row.channelId))];
+    const channels = await this.prisma.channel.findMany({
+      where: { id: { in: channelIds } },
+    });
+    const visibleChannelIds = new Set<string>();
+    for (const ch of channels) {
+      const channelRow = ch as unknown as ChannelRow;
+      if (
+        this.channelAccess.channelBelongsToOrg(channelRow, organizationId) &&
+        (await this.channelAccess.canReadChannel(channelRow, viewerUserId ?? null))
+      ) {
+        visibleChannelIds.add(ch.id);
+      }
+    }
+    return rows
+      .filter((row) => visibleChannelIds.has(row.channelId))
+      .map((row) => this.formatSchedule(row));
   }
 
   async listScheduleRuns(scheduleId: string, limit = 20) {

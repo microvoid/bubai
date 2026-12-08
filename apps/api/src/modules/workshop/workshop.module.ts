@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AgentsModule } from '../agents/agents.module.js';
+import { ChannelsModule } from '../channels/channels.module.js';
 import { MessagesModule } from '../messages/messages.module.js';
 import { UploadsModule } from '../uploads/uploads.module.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
@@ -18,7 +19,7 @@ import { WorkshopController } from './workshop.controller.js';
 import { WorkshopService } from './workshop.service.js';
 
 @Module({
-  imports: [AgentsModule, MessagesModule, UploadsModule],
+  imports: [ChannelsModule, AgentsModule, MessagesModule, UploadsModule],
   controllers: [WorkshopController],
   providers: [
     SecretVaultService,

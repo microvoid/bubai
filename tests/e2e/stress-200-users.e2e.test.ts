@@ -229,6 +229,7 @@ describe('200-User Multi-Channel Stress Test E2E', () => {
       cwd: tempDir,
       env: {
         ...process.env,
+        NODE_ENV: 'test',
         PORT: String(port),
         BUBAI_BIND_HOST: '127.0.0.1',
         DATABASE_URL: '',
@@ -238,6 +239,8 @@ describe('200-User Multi-Channel Stress Test E2E', () => {
         BUBAI_BOT_TOKEN: 'stress-bot-token',
         BUBAI_AUTH_REQUIRED: 'true',
         BUBAI_DB_METRICS: '1',
+        BUBAI_API_RATE_LIMIT_MAX: '5000',
+        BUBAI_AUTH_RATE_LIMIT_MAX: '500',
         BETTER_AUTH_URL: baseUrl,
         BETTER_AUTH_TRUSTED_ORIGINS: 'http://localhost:5173',
         BETTER_AUTH_SECRET: AUTH_SECRET,

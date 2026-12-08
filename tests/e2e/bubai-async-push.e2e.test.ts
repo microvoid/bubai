@@ -104,6 +104,7 @@ test('async_push bot emits ephemeral working state without DB placeholders, push
     await waitForServer(server, baseUrl, dataDir);
     const { owner, userId } = await signUpOwner(baseUrl, dataDir);
     const channel = (await owner.createChannel({ name: 'async-room', createdByUserId: userId })).channel;
+    await owner.updateChannelSettings(channel.id, { userId, replyMode: 'always_channel' });
     const provisioned = await owner.provisionAgent({
       agentId: 'bot_async_push_1',
       name: 'Async Bot',
@@ -324,11 +325,13 @@ test('async_push bot emits ephemeral working state without DB placeholders, push
     await until(() => workingEvents.find((w) => w.turnId === turn3.turnId), 'agent.working for turn3');
     // A later channel answer may clear merged channel turns, but not a still-working thread.
     const threadId = turn1.turnId;
+    await owner.updateChannelSettings(channel.id, { userId, replyMode: 'follow_source' });
     await humanWs.sendMessage({
       messageId: crypto.randomUUID(), channelId: channel.id, threadId, senderId: userId,
       content: '@Async Bot reply in thread', attachments: [],
     });
     const threadTurn = await until(() => turns[6], 'thread turn');
+    await owner.updateChannelSettings(channel.id, { userId, replyMode: 'always_channel' });
     await humanWs.sendMessage({
       messageId: crypto.randomUUID(), channelId: channel.id, senderId: userId,
       content: '@Async Bot later channel answer', attachments: [],

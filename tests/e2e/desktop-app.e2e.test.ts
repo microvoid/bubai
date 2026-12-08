@@ -14,10 +14,37 @@ const SERVER_CMD = resolveServerCommand();
 const DESKTOP_TAURI_DIR = path.join(REPO_ROOT, 'apps/desktop/src-tauri');
 const AUTH_SECRET = 'e2e-desktop-secret-0123456789abcdef0123456789';
 
+function resolveCommonRepoRoot(): string | null {
+  try {
+    const raw = execFileSync('git', ['rev-parse', '--git-common-dir'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (!raw) return null;
+    const commonGitDir = path.resolve(REPO_ROOT, raw);
+    const parent = path.dirname(commonGitDir);
+    return parent !== REPO_ROOT ? parent : null;
+  } catch {
+    return null;
+  }
+}
+
 function findBuiltAppBundle(): string | null {
-  for (const profile of ['release', 'debug']) {
-    const candidate = path.join(DESKTOP_TAURI_DIR, 'target', profile, 'bundle/macos/BubAI.app');
-    if (fs.existsSync(candidate)) return candidate;
+  const explicit = process.env.BUBAI_DESKTOP_APP_PATH?.trim();
+  if (explicit && fs.existsSync(explicit)) return explicit;
+
+  const tauriDirs = [DESKTOP_TAURI_DIR];
+  const commonRoot = resolveCommonRepoRoot();
+  if (commonRoot) {
+    tauriDirs.push(path.join(commonRoot, 'apps/desktop/src-tauri'));
+  }
+
+  for (const tauriDir of tauriDirs) {
+    for (const profile of ['release', 'debug']) {
+      const candidate = path.join(tauriDir, 'target', profile, 'bundle/macos/BubAI.app');
+      if (fs.existsSync(candidate)) return candidate;
+    }
   }
   return null;
 }

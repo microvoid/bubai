@@ -5,6 +5,10 @@ import path from 'node:path';
 import { ForbiddenException } from '@nestjs/common';
 import { openChatDatabase } from '@bubai/db';
 import { AUTH_DDL } from '@bubai/auth';
+import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
+import type { AppConfigService } from '../../../config/app-config.service.js';
+import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
+import { AgentRuntimePolicy } from './agent-runtime.policy.js';
 import { NO_REPLY_SENTINEL, ReplyPolicy } from './reply.policy.js';
 import { ReplyPolicyService } from '../services/reply-policy.service.js';
 
@@ -176,33 +180,80 @@ describe('ReplyPolicyService with PGlite', () => {
       beforeDdl: AUTH_DDL,
     });
     try {
-      const service = new ReplyPolicyService(prisma);
+      const config = { authRequired: true } as unknown as AppConfigService;
+      const workspaceAccess = new WorkspaceAccessPolicy(prisma, config);
+      const channelAccess = new ChannelAccessPolicy(prisma, config, workspaceAccess);
+      const runtimePolicy = new AgentRuntimePolicy(prisma, config);
+      const service = new ReplyPolicyService(
+        prisma,
+        config,
+        workspaceAccess,
+        channelAccess,
+        runtimePolicy,
+      );
 
-      // Seed owner and regular user in auth user table
+      // Seed org, owner, regular user, and org admin in auth tables
+      await prisma.organization.create({
+        data: { id: 'org-1', name: 'Org One', slug: 'org-1', createdAt: new Date() },
+      });
+      await prisma.organization.create({
+        data: { id: 'org-2', name: 'Org Two', slug: 'org-2', createdAt: new Date() },
+      });
       await prisma.user.createMany({
         data: [
           { id: 'u-owner', name: 'Owner', email: 'owner@test.local', emailVerified: true },
           { id: 'u-guest', name: 'Guest', email: 'guest@test.local', emailVerified: true },
+          { id: 'u-admin', name: 'Org Admin', email: 'admin@test.local', emailVerified: true },
+          { id: 'bot-agy', name: 'AGY', email: 'bot-agy@bot.bubai.local', emailVerified: true, kind: 'BOT' },
+          { id: 'bot-unowned', name: 'Shared Bot', email: 'bot-unowned@bot.bubai.local', emailVerified: true, kind: 'BOT' },
+        ],
+      });
+      await prisma.member.createMany({
+        data: [
+          { id: 'm-owner', organizationId: 'org-1', userId: 'u-owner', role: 'member', createdAt: new Date() },
+          { id: 'm-guest', organizationId: 'org-1', userId: 'u-guest', role: 'member', createdAt: new Date() },
+          { id: 'm-admin', organizationId: 'org-1', userId: 'u-admin', role: 'admin', createdAt: new Date() },
+          { id: 'm-bot', organizationId: 'org-1', userId: 'bot-agy', role: 'member', createdAt: new Date() },
+          { id: 'm-bot2', organizationId: 'org-1', userId: 'bot-unowned', role: 'member', createdAt: new Date() },
         ],
       });
 
-      // Seed agent owned by u-owner
-      await prisma.agentProfile.create({
-        data: {
-          agentId: 'bot-agy',
-          organizationId: 'org-1',
-          ownerUserId: 'u-owner',
-          displayName: 'AGY',
-          defaultTriggerMode: 'mention',
-        },
+      // Seed owned agent and unowned agent
+      await prisma.agentProfile.createMany({
+        data: [
+          {
+            agentId: 'bot-agy',
+            organizationId: 'org-1',
+            ownerUserId: 'u-owner',
+            displayName: 'AGY',
+            defaultTriggerMode: 'mention',
+          },
+          {
+            agentId: 'bot-unowned',
+            organizationId: 'org-1',
+            ownerUserId: null,
+            displayName: 'Shared Bot',
+            defaultTriggerMode: 'mention',
+          },
+        ],
       });
 
-      // Seed two channels
+      // Seed channels: public, private (joined by owner & bot), private (not joined by bot), private (secret to guest)
       const chOpt = await prisma.channel.create({
-        data: { name: 'bubai-opt', organizationId: 'org-1', kind: 'channel', visibility: 'public' },
+        data: { name: 'bubai-opt', organizationId: 'org-1', kind: 'channel', visibility: 'public', createdByUserId: 'u-owner' },
       });
       const chAlerts = await prisma.channel.create({
-        data: { name: 'oncall-alerts', organizationId: 'org-1', kind: 'channel', visibility: 'private' },
+        data: { name: 'oncall-alerts', organizationId: 'org-1', kind: 'channel', visibility: 'private', createdByUserId: 'u-owner' },
+      });
+      const chBotNotJoined = await prisma.channel.create({
+        data: { name: 'owner-secret', organizationId: 'org-1', kind: 'channel', visibility: 'private', createdByUserId: 'u-owner' },
+      });
+      await prisma.channelMember.createMany({
+        data: [
+          { channelId: chAlerts.id, userId: 'u-owner' },
+          { channelId: chAlerts.id, agentId: 'bot-agy' },
+          { channelId: chBotNotJoined.id, userId: 'u-owner' },
+        ],
       });
 
       // Seed an owner-triggered turn and a guest-triggered turn
@@ -235,16 +286,16 @@ describe('ReplyPolicyService with PGlite', () => {
       // 1. Non-owner prompt injection attempt MUST fail with 403 ForbiddenException
       await expect(
         service.updateChannelReplyPolicyFromBotTurn(
-          { type: 'bot', agentId: 'bot-agy', orgId: 'org-1' } as any,
+          { ok: true, botUserId: 'bot-agy', method: 'bot-key' } as any,
           'bot-agy',
           '#oncall-alerts',
           { actingTurnId: guestTurn!.id, triggerMode: 'always' },
         ),
       ).rejects.toThrow(ForbiddenException);
 
-      // 2. Owner conversational update succeeds and resolves channel by #name
+      // 2. Owner conversational update succeeds when bot is already a member of private channel
       const updated = await service.updateChannelReplyPolicyFromBotTurn(
-        { type: 'bot', agentId: 'bot-agy', orgId: 'org-1' } as any,
+        { ok: true, botUserId: 'bot-agy', method: 'bot-key' } as any,
         'bot-agy',
         '#oncall-alerts',
         {
@@ -260,7 +311,31 @@ describe('ReplyPolicyService with PGlite', () => {
       expect((updated as any).effectivePolicy.smartGuide).toBe('Only respond to P0 alerts');
       expect((updated as any).effectivePolicy.acceptUsers).toEqual({ mode: 'owner_only' });
 
-      // 3. Different channels retain independent policies
+      // 2b. MUST NOT implicitly upsert bot into a private channel it has not joined
+      await expect(
+        service.updateChannelReplyPolicy({
+          agentId: 'bot-agy',
+          channelRef: chBotNotJoined.id,
+          actingUserId: 'u-owner',
+          orgId: 'org-1',
+          raw: { triggerMode: 'always' },
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      // 2c. Cross-org and null-org access MUST be rejected when authRequired=true
+      await expect(service.getReplyPolicies('bot-agy', 'u-owner', null)).rejects.toThrow(ForbiddenException);
+      await expect(service.getReplyPolicies('bot-agy', 'u-owner', 'org-2')).rejects.toThrow(ForbiddenException);
+
+      // 2d. Unowned agent policy changes denied for regular member, allowed for org admin
+      await expect(
+        service.updateDefaultReplyPolicy('bot-unowned', 'u-guest', 'org-1', { defaultTriggerMode: 'always' }),
+      ).rejects.toThrow(ForbiddenException);
+      const adminUpdated = await service.updateDefaultReplyPolicy('bot-unowned', 'u-admin', 'org-1', {
+        defaultTriggerMode: 'smart',
+      });
+      expect(adminUpdated.defaults.defaultTriggerMode).toBe('smart');
+
+      // 3. Different channels retain independent policies & viewer visibility filters private channels + gate decisions
       await service.updateChannelReplyPolicy({
         agentId: 'bot-agy',
         channelRef: chOpt!.id,
@@ -268,13 +343,42 @@ describe('ReplyPolicyService with PGlite', () => {
         orgId: 'org-1',
         raw: { triggerMode: 'always' },
       });
-      const summary = await service.getReplyPolicies('bot-agy', 'org-1');
-      const optPolicy = summary.channels.find((c) => c.channelId === chOpt!.id);
-      const alertPolicy = summary.channels.find((c) => c.channelId === chAlerts!.id);
+      ReplyPolicy.recordSmartGateDecision({
+        channelId: chAlerts.id,
+        messageId: 'm-priv',
+        agentId: 'bot-agy',
+        action: 'reply',
+        confidence: 0.9,
+        reason: 'Private alert',
+        latencyMs: 10,
+        timestamp: new Date().toISOString(),
+      });
+      ReplyPolicy.recordSmartGateDecision({
+        channelId: chOpt.id,
+        messageId: 'm-pub',
+        agentId: 'bot-agy',
+        action: 'skip',
+        confidence: 0.2,
+        reason: 'Public chatter',
+        latencyMs: 10,
+        timestamp: new Date().toISOString(),
+      });
+
+      const ownerSummary = await service.getReplyPolicies('bot-agy', 'u-owner', 'org-1');
+      const optPolicy = ownerSummary.channels.find((c) => c.channelId === chOpt!.id);
+      const alertPolicy = ownerSummary.channels.find((c) => c.channelId === chAlerts!.id);
       expect(optPolicy?.effective.triggerMode).toBe('always');
       expect(optPolicy?.override.autoReply).toBe(true);
       expect(alertPolicy?.effective.triggerMode).toBe('smart');
       expect(alertPolicy?.override.autoReply).toBe(false);
+      expect(ownerSummary.recentGateDecisions.some((d) => d.channelId === chAlerts.id)).toBe(true);
+
+      // Guest in same org MUST NOT see private channel policy or private gate decisions
+      const guestSummary = await service.getReplyPolicies('bot-agy', 'u-guest', 'org-1');
+      expect(guestSummary.channels.some((c) => c.channelId === chOpt.id)).toBe(true);
+      expect(guestSummary.channels.some((c) => c.channelId === chAlerts.id)).toBe(false);
+      expect(guestSummary.recentGateDecisions.some((d) => d.channelId === chAlerts.id)).toBe(false);
+      expect(guestSummary.recentGateDecisions.some((d) => d.channelId === chOpt.id)).toBe(true);
     } finally {
       await close();
       await fs.rm(dir, { recursive: true, force: true });

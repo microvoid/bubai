@@ -79,6 +79,14 @@ describe('RangeParserService & LocalUploadStorage', () => {
     expect(oob?.status).toBe(416);
 
     expect(await storage.get('does-not-exist.txt')).toBeNull();
+
+    // Streaming put from filePath
+    const srcFile = path.join(dir, 'src-stream.bin');
+    fs.writeFileSync(srcFile, 'streamed-local-payload');
+    await storage.put('streamed.txt', { filePath: srcFile, size: 22 });
+    const streamed = await storage.get('streamed.txt');
+    expect(streamed?.status).toBe(200);
+    expect(await streamToText(streamed!.stream!)).toBe('streamed-local-payload');
   });
 
   it('uploads and streams full/206/416 objects via S3UploadStorage (R2-compatible)', async () => {
@@ -241,6 +249,22 @@ describe('RangeParserService & LocalUploadStorage', () => {
       const dmRead = await storage.get('id2-secret.txt', undefined, dmPut.objectKey);
       expect(dmRead?.status).toBe(200);
       expect(await streamToText(dmRead!.stream!)).toBe('secret');
+
+      // Streaming put from filePath sends Content-Length and exact stream bytes
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-s3-stream-'));
+      dirs.push(tmpDir);
+      const streamSrc = path.join(tmpDir, 'upload.bin');
+      const streamBytes = Buffer.from('streamed-s3-object-bytes');
+      fs.writeFileSync(streamSrc, streamBytes);
+      const streamPut = await storage.put(
+        'streamed.bin',
+        { filePath: streamSrc, size: streamBytes.length },
+        'application/octet-stream',
+      );
+      expect(lastPutHeaders['content-length']).toBe(String(streamBytes.length));
+      const streamRead = await storage.get('streamed.bin', undefined, streamPut.objectKey);
+      expect(streamRead?.status).toBe(200);
+      expect(await streamToText(streamRead!.stream!)).toBe('streamed-s3-object-bytes');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

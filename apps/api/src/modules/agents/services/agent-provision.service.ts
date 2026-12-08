@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { botCredentials } from '@bubai/auth';
@@ -12,14 +13,17 @@ import type { ChatPrismaClient } from '@bubai/db';
 import { AuthService } from '../../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
+import type { WorkspaceAccessVerification } from '../../../common/decorators/current-user.decorator.js';
 import { PresenceChangedEvent, type ChannelRow } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
+import { AppConfigService } from '../../../config/app-config.service.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 import { ChannelMembersService } from '../../channels/services/channel-members.service.js';
 import { AgentDispatcherService } from '../adapters/agent-dispatcher.service.js';
 import { WebhookAgentAdapter } from '../adapters/webhook-agent.adapter.js';
 import type { ProvisionAgentDto } from '../dto/agent-provision.dto.js';
 import { AgentMapper } from '../mappers/agent.mapper.js';
+import { AgentRuntimePolicy } from '../policies/agent-runtime.policy.js';
 
 @Injectable()
 export class AgentProvisionService {
@@ -33,6 +37,8 @@ export class AgentProvisionService {
     private readonly webhookAdapter: WebhookAgentAdapter,
     private readonly agentMapper: AgentMapper,
     private readonly events: EventEmitter2,
+    private readonly runtimePolicy: AgentRuntimePolicy,
+    @Optional() private readonly config?: AppConfigService,
   ) {}
 
   async provisionAgent(params: {
@@ -40,23 +46,26 @@ export class AgentProvisionService {
     authUserId: string | null;
     sessionOrgId: string | null;
     body: ProvisionAgentDto;
+    verifiedWorkspace?: WorkspaceAccessVerification;
   }) {
-    const { userId, authUserId, sessionOrgId, body } = params;
+    const { userId, authUserId, sessionOrgId, body, verifiedWorkspace } = params;
     const name = body?.name?.trim();
     if (!name) {
       throw new BadRequestException('name is required');
     }
 
-    let isAdmin = false;
-    if (authUserId) {
-      const caller = await this.prisma.user.findUnique({
-        where: { id: authUserId },
-        select: { role: true },
-      });
-      isAdmin = caller?.role === 'admin';
-    }
-    if (body?.issueKey && body?.keyScope === 'bot-server' && !isAdmin) {
-      throw new ForbiddenException('Forbidden: only admins can issue bot-server keys');
+    if (body?.issueKey && body?.keyScope === 'bot-server') {
+      let isAdmin = false;
+      if (authUserId) {
+        const caller = await this.prisma.user.findUnique({
+          where: { id: authUserId },
+          select: { role: true },
+        });
+        isAdmin = caller?.role === 'admin';
+      }
+      if (!isAdmin) {
+        throw new ForbiddenException('Forbidden: only admins can issue bot-server keys');
+      }
     }
 
     let validatedWebhookUrl: string | null | undefined;
@@ -77,6 +86,15 @@ export class AgentProvisionService {
     const requestedCommunity = body?.organizationId?.trim() || body?.community?.trim();
 
     let authOrgId = sessionOrgId;
+    let verifiedOrgRole: string | null | undefined =
+      !requestedCommunity &&
+      authOrgId &&
+      authUserId &&
+      verifiedWorkspace?.userId === authUserId &&
+      verifiedWorkspace?.orgId === authOrgId
+        ? verifiedWorkspace.role
+        : undefined;
+
     if (authUserId && (requestedCommunity || !authOrgId)) {
       const memberships = await this.prisma.member.findMany({
         where: { userId: authUserId },
@@ -90,34 +108,39 @@ export class AgentProvisionService {
 
       if (requestedCommunity) {
         const lower = requestedCommunity.toLowerCase();
-        const matched =
-          userOrgs.find(
-            (o) =>
-              o.id === requestedCommunity ||
-              o.slug === requestedCommunity ||
-              o.name === requestedCommunity,
+        const matchedMembership =
+          memberships.find(
+            (m) =>
+              m.organization.id === requestedCommunity ||
+              m.organization.slug === requestedCommunity ||
+              m.organization.name === requestedCommunity,
           ) ??
-          userOrgs.find(
-            (o) => o.slug.toLowerCase() === lower || o.name.toLowerCase() === lower,
+          memberships.find(
+            (m) =>
+              m.organization.slug.toLowerCase() === lower ||
+              m.organization.name.toLowerCase() === lower,
           );
-        if (!matched) {
+        if (!matchedMembership) {
           throw new NotFoundException(
             `Community "${requestedCommunity}" not found or you are not a member`,
           );
         }
-        authOrgId = matched.id;
-      } else if (userOrgs.length === 1) {
-        authOrgId = userOrgs[0]!.id;
-      } else if (userOrgs.length > 1) {
-        let inferredFromChannel: string | null = null;
+        authOrgId = matchedMembership.organization.id;
+        verifiedOrgRole = matchedMembership.role ?? null;
+      } else if (memberships.length === 1) {
+        authOrgId = memberships[0]!.organization.id;
+        verifiedOrgRole = memberships[0]!.role ?? null;
+      } else if (memberships.length > 1) {
+        let inferredMembership: (typeof memberships)[number] | undefined;
         if (rawChannelId) {
           const ch = await this.prisma.channel.findUnique({ where: { id: rawChannelId } });
-          if (ch?.organizationId && userOrgs.some((o) => o.id === ch.organizationId)) {
-            inferredFromChannel = ch.organizationId;
+          if (ch?.organizationId) {
+            inferredMembership = memberships.find((m) => m.organization.id === ch.organizationId);
           }
         }
-        if (inferredFromChannel) {
-          authOrgId = inferredFromChannel;
+        if (inferredMembership) {
+          authOrgId = inferredMembership.organization.id;
+          verifiedOrgRole = inferredMembership.role ?? null;
         } else {
           const names = userOrgs.map((o) => `${o.name} (${o.slug})`).join(', ');
           throw new BadRequestException(
@@ -127,8 +150,19 @@ export class AgentProvisionService {
       }
     }
 
-    if (authOrgId && (!authUserId || !(await this.workspaceAccess.isOrgMember(authUserId, authOrgId)))) {
-      throw new ForbiddenException('Community membership required');
+    if (authOrgId && verifiedOrgRole === undefined) {
+      if (!authUserId) {
+        throw new ForbiddenException('Community membership required');
+      }
+      if (typeof this.workspaceAccess.getWorkspaceAccess === 'function') {
+        const access = await this.workspaceAccess.getWorkspaceAccess(authUserId, authOrgId);
+        if (!access.allowed) {
+          throw new ForbiddenException('Community membership required');
+        }
+        verifiedOrgRole = access.role;
+      } else if (!(await this.workspaceAccess.isOrgMember(authUserId, authOrgId))) {
+        throw new ForbiddenException('Community membership required');
+      }
     }
 
     let targetChannel: ChannelRow | undefined;
@@ -144,7 +178,11 @@ export class AgentProvisionService {
       if (
         !ch ||
         !this.channelAccess.channelBelongsToOrg(ch, authOrgId) ||
-        !(await this.channelAccess.canReadChannel(ch, userId))
+        !(await this.channelAccess.canReadChannel(
+          ch,
+          userId,
+          verifiedOrgRole !== undefined && authOrgId ? { verifiedOrgId: authOrgId } : undefined,
+        ))
       ) {
         throw new NotFoundException('Channel not found');
       }
@@ -176,15 +214,43 @@ export class AgentProvisionService {
         where: { OR: orConditions },
         take: 2,
       });
-      return rows.find((row) => requestedAgentId && row.agentId === requestedAgentId) ?? rows[0];
+      const matched =
+        rows.find((row) => requestedAgentId && row.agentId === requestedAgentId) ?? rows[0];
+      if (!matched) return undefined;
+      const crossOrg =
+        (authOrgId && matched.organizationId && matched.organizationId !== authOrgId) ||
+        (Boolean(this.config?.authRequired) &&
+          (matched.organizationId ?? null) !== (authOrgId ?? null));
+      if (crossOrg) {
+        throw new ForbiddenException({
+          code: 'AGENT_WORKSPACE_MISMATCH',
+          message: 'Agent belongs to a different workspace',
+        });
+      }
+      return matched;
     };
 
     let existing = await findExistingAgent();
-    const mayManage = (row: { ownerUserId: string | null }) =>
-      !row.ownerUserId || row.ownerUserId === authUserId || isAdmin;
-    if (existing && !mayManage(existing)) {
-      throw new ForbiddenException('Only the agent owner can manage this agent');
+    const manageOpts =
+      verifiedOrgRole !== undefined && authOrgId
+        ? { verifiedOrgId: authOrgId, verifiedOrgRole }
+        : undefined;
+    const mayManage = (row: { ownerUserId: string | null; organizationId: string | null }) =>
+      this.runtimePolicy.canManageAgent(row, authUserId, userId, authOrgId, manageOpts);
+    if (existing && !(await mayManage(existing))) {
+      throw new ForbiddenException({
+        code: 'AGENT_MANAGE_FORBIDDEN',
+        message: 'Only the agent owner or workspace admin can manage this agent',
+      });
     }
+
+    const canManageUnowned = await this.runtimePolicy.canManageAgent(
+      { ownerUserId: null, organizationId: authOrgId ?? null },
+      authUserId,
+      userId,
+      authOrgId,
+      manageOpts,
+    );
 
     let agentId =
       existing?.agentId ||
@@ -212,13 +278,16 @@ export class AgentProvisionService {
             touchLastSeen: Boolean(validatedWebhookUrl),
           },
         ],
-        isAdmin ? undefined : { allowNullOrOwnerId: authUserId },
+        canManageUnowned ? undefined : { ownerId: authUserId, allowUnowned: false },
       );
     } catch (err) {
       const raced = await findExistingAgent();
       if (!raced) throw err;
-      if (!mayManage(raced)) {
-        throw new ForbiddenException('Only the agent owner can manage this agent');
+      if (!(await mayManage(raced))) {
+        throw new ForbiddenException({
+          code: 'AGENT_MANAGE_FORBIDDEN',
+          message: 'Only the agent owner or workspace admin can manage this agent',
+        });
       }
       const code =
         (err as { code?: string; cause?: { code?: string } }).cause?.code ??

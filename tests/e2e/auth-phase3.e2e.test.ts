@@ -107,6 +107,8 @@ describe('Phase 3 E2E: Bot Convergence, Strict Bot API Key, CLI Device Auth, and
         UPLOAD_DIR: path.join(tempDir, 'uploads'),
         DATABASE_URL: '',
         BUBAI_AUTH_REQUIRED: 'true',
+        BUBAI_API_RATE_LIMIT_MAX: '5000',
+        BUBAI_AUTH_RATE_LIMIT_MAX: '500',
         BETTER_AUTH_SECRET: AUTH_SECRET,
         BETTER_AUTH_URL: BASE_URL,
         PUBLIC_URL: BASE_URL, BUBAI_BOT_TOKEN: '',

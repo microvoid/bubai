@@ -108,10 +108,11 @@ export class TurnRetryService {
     }
     const triggerRow = triggerRowRaw as unknown as MessageRow;
 
-    let knownAgents = await this.dispatcher.listAgents();
+    const targetOrgId = channelRow.organizationId ?? orgId;
+    let knownAgents = await this.dispatcher.listAgents(targetOrgId);
     if (knownAgents.length === 0 && this.botmuxAdapter.isEnabled()) {
       await this.dispatcher.syncBotmuxAgents();
-      knownAgents = await this.dispatcher.listAgents();
+      knownAgents = await this.dispatcher.listAgents(targetOrgId);
     }
     const agent = knownAgents.find((a) => a.id === target.senderAgentId && !a.archived);
     if (!agent) {

@@ -27,6 +27,7 @@ export interface TerminalProxyWsData {
   upstreamWsUrl: string;
   upstreamWs: WsWebSocket | null;
   pendingFrames: Array<string | Buffer>;
+  pendingBytes?: number;
 }
 
 export type WsClientData = ChatWsData | BotGatewayWsData | TerminalProxyWsData;

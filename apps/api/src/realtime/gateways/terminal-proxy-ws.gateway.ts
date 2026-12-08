@@ -18,6 +18,9 @@ export interface TerminalProxyWsResolver {
 
 @Injectable()
 export class TerminalProxyWsGateway {
+  static readonly MAX_PENDING_FRAMES = 256;
+  static readonly MAX_PENDING_BYTES = 1024 * 1024; // 1MB
+
   private resolver: TerminalProxyWsResolver | null = null;
 
   constructor(private readonly authService: AuthService) {}
@@ -61,6 +64,7 @@ export class TerminalProxyWsGateway {
         upstreamWsUrl: upstreamHttp.replace(/^http/i, 'ws'),
         upstreamWs: null,
         pendingFrames: [],
+        pendingBytes: 0,
       },
     };
   }
@@ -72,6 +76,7 @@ export class TerminalProxyWsGateway {
     upstream.on('open', () => {
       const queued = ws.data.pendingFrames ?? [];
       ws.data.pendingFrames = [];
+      ws.data.pendingBytes = 0;
       for (const frame of queued) {
         upstream.send(frame);
       }
@@ -112,7 +117,20 @@ export class TerminalProxyWsGateway {
     if (upstream && upstream.readyState === WebSocket.OPEN) {
       upstream.send(raw);
     } else {
+      const frameBytes = typeof raw === 'string' ? Buffer.byteLength(raw, 'utf8') : raw.byteLength;
+      const nextCount = ws.data.pendingFrames.length + 1;
+      const nextBytes = (ws.data.pendingBytes ?? 0) + frameBytes;
+      if (
+        nextCount > TerminalProxyWsGateway.MAX_PENDING_FRAMES ||
+        nextBytes > TerminalProxyWsGateway.MAX_PENDING_BYTES
+      ) {
+        ws.data.pendingFrames = [];
+        ws.data.pendingBytes = 0;
+        ws.close(1008, 'Pending buffer limit exceeded');
+        return;
+      }
       ws.data.pendingFrames.push(raw);
+      ws.data.pendingBytes = nextBytes;
     }
   }
 
@@ -123,5 +141,7 @@ export class TerminalProxyWsGateway {
       // ignore
     }
     ws.data.upstreamWs = null;
+    ws.data.pendingFrames = [];
+    ws.data.pendingBytes = 0;
   }
 }

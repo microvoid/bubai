@@ -11,6 +11,7 @@ import type { ChatPrismaClient } from '@bubai/db';
 import { DEFAULT_LOCALE, resolveLocale, type SupportedLocale } from '@bubai/i18n';
 import { PRISMA_CLIENT } from '../common/constants/injection-tokens.js';
 import { RequestLocaleContext } from '../common/i18n/locale.util.js';
+import { safeTokenEquals } from '../common/security/crypto.util.js';
 import { AppConfigService } from '../config/app-config.service.js';
 import type { AuthRequestContext } from '../common/decorators/current-user.decorator.js';
 import { AccountEmailService } from './account-email.service.js';
@@ -52,13 +53,14 @@ export class AuthService {
     private readonly config: AppConfigService,
     private readonly accountEmail: AccountEmailService,
   ) {
-    this.trustedOriginList = this.computeTrustedOrigins();
+    const authBaseUrl = this.resolveValidatedAuthBaseUrl();
+    this.trustedOriginList = this.computeTrustedOrigins(authBaseUrl);
     this.trustedOriginSet = new Set(this.trustedOriginList);
 
     this.authInstance = createAuth({
       prisma,
       secret: this.config.betterAuthSecret,
-      baseURL: this.config.betterAuthBaseUrl,
+      baseURL: authBaseUrl,
       trustedOrigins: this.trustedOriginList,
       emailAndPassword: this.config.emailPasswordEnabled,
       sendAccountLink: async (kind, email, url) => {
@@ -97,6 +99,10 @@ export class AuthService {
 
   get authRequired(): boolean {
     return this.config.authRequired;
+  }
+
+  get isProduction(): boolean {
+    return this.config.isProduction;
   }
 
   get trustedOrigins(): string[] {
@@ -256,7 +262,7 @@ export class AuthService {
 
     const staticToken = this.config.bubaiBotToken;
     if (staticToken) {
-      if (bearer !== staticToken) return { ok: false };
+      if (!safeTokenEquals(bearer, staticToken)) return { ok: false };
       return { ok: true, method: 'static-token' };
     }
 
@@ -267,23 +273,99 @@ export class AuthService {
     return { ok: true, method: 'local-dev' };
   }
 
-  private computeTrustedOrigins(): string[] {
+  static isLoopbackOrigin(origin: string, options?: { allowTauriHttps?: boolean }): boolean {
+    try {
+      const trimmed = origin.trim();
+      const normalized = trimmed.replace(/:\*(?=\/|$)/, ':80');
+      const parsed = new URL(normalized);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+      const host = parsed.hostname.toLowerCase().replace(/\.+$/g, '');
+      const bareHost = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+      const isLoopbackHost =
+        bareHost === 'localhost' ||
+        bareHost.endsWith('.localhost') ||
+        bareHost === '0.0.0.0' ||
+        bareHost === '::1' ||
+        bareHost === '::' ||
+        bareHost.startsWith('127.') ||
+        bareHost.startsWith('::ffff:7f');
+      if (!isLoopbackHost) return false;
+      if (options?.allowTauriHttps && trimmed.toLowerCase() === 'https://tauri.localhost') {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private resolveValidatedAuthBaseUrl(): string {
+    if (!this.config.isProduction) {
+      return this.config.betterAuthBaseUrl;
+    }
+
+    const hasExplicitProp = 'explicitBetterAuthBaseUrl' in (this.config as object);
+    const rawBaseUrl = hasExplicitProp
+      ? this.config.explicitBetterAuthBaseUrl
+      : this.config.betterAuthBaseUrl?.trim();
+
+    if (!rawBaseUrl) {
+      throw new Error(
+        'Production requires BETTER_AUTH_URL or PUBLIC_URL to be configured to a non-loopback public URL',
+      );
+    }
+
+    let parsedBaseUrl: URL;
+    try {
+      parsedBaseUrl = new URL(rawBaseUrl);
+    } catch {
+      throw new Error(`Production BETTER_AUTH_URL/PUBLIC_URL is not a valid URL: ${rawBaseUrl}`);
+    }
+
+    if (
+      (parsedBaseUrl.protocol !== 'https:' && parsedBaseUrl.protocol !== 'http:') ||
+      AuthService.isLoopbackOrigin(rawBaseUrl, { allowTauriHttps: false })
+    ) {
+      throw new Error(
+        `Refusing to start in production with loopback or invalid BETTER_AUTH_URL/PUBLIC_URL: ${rawBaseUrl}`,
+      );
+    }
+
+    for (const origin of this.config.betterAuthTrustedOriginsEnv ?? []) {
+      if (AuthService.isLoopbackOrigin(origin, { allowTauriHttps: true })) {
+        throw new Error(
+          `Refusing to start in production with loopback origin in BETTER_AUTH_TRUSTED_ORIGINS: ${origin}`,
+        );
+      }
+    }
+
+    return rawBaseUrl.replace(/\/+$/, '');
+  }
+
+  private computeTrustedOrigins(authBaseUrl: string): string[] {
     const port = this.config.port;
-    return [
-      ...new Set([
-        this.config.betterAuthBaseUrl,
-        `http://localhost:${port}`,
-        `http://127.0.0.1:${port}`,
-        'http://localhost:5173',
-        'http://127.0.0.1:5173',
-        'http://localhost:1420',
-        'http://127.0.0.1:1420',
-        'tauri://localhost',
-        'https://tauri.localhost',
-        'http://localhost:8081',
-        'http://127.0.0.1:8081',
-        ...this.config.betterAuthTrustedOriginsEnv,
-      ]),
-    ];
+    const devOrigins = this.config.isProduction
+      ? []
+      : [
+          `http://localhost:${port}`,
+          `http://127.0.0.1:${port}`,
+          'http://localhost:5173',
+          'http://127.0.0.1:5173',
+          'http://localhost:1420',
+          'http://127.0.0.1:1420',
+          'http://localhost:8081',
+          'http://127.0.0.1:8081',
+        ];
+    const candidates = [
+      authBaseUrl,
+      ...devOrigins,
+      'tauri://localhost',
+      'https://tauri.localhost',
+      ...(this.config.betterAuthTrustedOriginsEnv ?? []),
+    ].filter(Boolean);
+    const filtered = this.config.isProduction
+      ? candidates.filter((origin) => !AuthService.isLoopbackOrigin(origin, { allowTauriHttps: true }))
+      : candidates;
+    return [...new Set(filtered)];
   }
 }

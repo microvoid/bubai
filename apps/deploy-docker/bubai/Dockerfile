@@ -98,15 +98,17 @@ ENV NODE_ENV=production
 ENV PORT=4000
 ENV STATIC_DIR=/app/apps/web/dist
 
-COPY --from=builder /app/package.json /app/pnpm-workspace.yaml ./
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/packages ./packages
-COPY --from=builder /app/apps/api/package.json ./apps/api/package.json
-COPY --from=builder /app/apps/api/dist ./apps/api/dist
-COPY --from=builder /app/apps/api/node_modules ./apps/api/node_modules
-COPY --from=builder /app/apps/web/dist ./apps/web/dist
-RUN find /app/apps/web/dist -name '*.map' -delete
-COPY --from=builder /app/scripts ./scripts
+COPY --from=builder --chown=node:node /app/package.json /app/pnpm-workspace.yaml ./
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/packages ./packages
+COPY --from=builder --chown=node:node /app/apps/api/package.json ./apps/api/package.json
+COPY --from=builder --chown=node:node /app/apps/api/dist ./apps/api/dist
+COPY --from=builder --chown=node:node /app/apps/api/node_modules ./apps/api/node_modules
+COPY --from=builder --chown=node:node /app/apps/web/dist ./apps/web/dist
+RUN find /app/apps/web/dist -name '*.map' -delete \
+  && mkdir -p /app/apps/api/.data/uploads \
+  && chown -R node:node /app
+COPY --from=builder --chown=node:node /app/scripts ./scripts
 
 EXPOSE 4000
 
@@ -114,4 +116,5 @@ HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 4000) + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 WORKDIR /app/apps/api
+USER node
 CMD ["node", "dist/main.js"]

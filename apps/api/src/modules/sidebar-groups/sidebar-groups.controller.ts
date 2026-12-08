@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { WorkspaceAccessGuard } from '../../auth/guards/workspace-access.guard.js';
 import { CurrentOrg } from '../../common/decorators/current-org.decorator.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import {
@@ -11,6 +12,7 @@ import { SidebarGroupsService } from './sidebar-groups.service.js';
 
 @ApiTags('Sidebar Groups')
 @ApiBearerAuth('bearerAuth')
+@UseGuards(WorkspaceAccessGuard)
 @Controller('api/sidebar-groups')
 export class SidebarGroupsController {
   constructor(private readonly service: SidebarGroupsService) {}

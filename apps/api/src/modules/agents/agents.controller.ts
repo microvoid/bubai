@@ -6,12 +6,16 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { WorkspaceAccessGuard } from '../../auth/guards/workspace-access.guard.js';
+import { AllowDeferredWorkspace } from '../../common/decorators/allow-deferred-workspace.decorator.js';
 import { CurrentOrg } from '../../common/decorators/current-org.decorator.js';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { CurrentUser, type AuthenticatedRequest } from '../../common/decorators/current-user.decorator.js';
 import { NoStore } from '../../common/decorators/no-store.decorator.js';
 import { UpdateAgentProfileDto, UpdateAgentRuntimeDto } from './dto/agent.dto.js';
 import { ProvisionAgentDto } from './dto/agent-provision.dto.js';
@@ -22,6 +26,7 @@ import { ReplyPolicyService } from './services/reply-policy.service.js';
 
 @ApiTags('Agents')
 @ApiBearerAuth('bearerAuth')
+@UseGuards(WorkspaceAccessGuard)
 @Controller('api/agents')
 export class AgentsController {
   constructor(
@@ -39,6 +44,7 @@ export class AgentsController {
   }
 
   @Post('provision')
+  @AllowDeferredWorkspace()
   @ApiOperation({ operationId: 'agents_provision', summary: 'Create or update an agent and optionally issue a bot key' })
   @ApiOkResponse({ description: 'Provisioned agent details' })
   async provisionAgent(
@@ -46,6 +52,7 @@ export class AgentsController {
     @CurrentUser({ allowFallback: false }) authUserId: string | null,
     @CurrentOrg() sessionOrgId: string | null,
     @Body() body: ProvisionAgentDto,
+    @Req() req: AuthenticatedRequest,
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.provisionService.provisionAgent({
@@ -53,6 +60,7 @@ export class AgentsController {
       authUserId,
       sessionOrgId,
       body,
+      verifiedWorkspace: req.bubai?.workspaceAccessVerified,
     });
     res.status(result.status);
     return result.body;
@@ -79,9 +87,12 @@ export class AgentsController {
   @ApiOkResponse({ description: 'Agent reply policies and recent smart-gate decisions' })
   getReplyPolicies(
     @Param('agentId') agentId: string,
+    @CurrentUser({ allowFallback: false }) authedUserId: string | null,
     @CurrentOrg() orgId: string | null,
+    @Query('userId') queryUserId?: string,
   ) {
-    return this.replyPolicyService.getReplyPolicies(agentId, orgId);
+    const viewerUserId = authedUserId || queryUserId?.trim() || 'u-owner';
+    return this.replyPolicyService.getReplyPolicies(agentId, viewerUserId, orgId);
   }
 
   @Patch(':agentId/reply-policies')

@@ -139,6 +139,7 @@ test('E2E: parallel in-flight hints, queued late history hydration, and thread r
     const client = new BubaiClient({ baseUrl: serverUrl, token: botToken });
     const userId = 'u-owner';
     const { channel } = await client.createChannel({ name: 'parallel-room', userId });
+    await client.updateChannelSettings(channel.id, { userId, replyMode: 'always_channel' });
     const channelId = channel.id;
 
     let wsOpen = false;
@@ -228,6 +229,7 @@ test('E2E: parallel in-flight hints, queued late history hydration, and thread r
       ).toBe(true);
 
       // 4. Thread follow-up under 测试 1's reply card -> resumes cap1's session and uses incremental history
+      await client.updateChannelSettings(channelId, { userId, replyMode: 'follow_source' });
       const reply1Msg = settledMessages.find((m) => m.senderRole === 'agent' && m.content.includes('完成:@agenta 测试 1'))!;
       expect(reply1Msg).toBeDefined();
 

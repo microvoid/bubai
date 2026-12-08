@@ -671,6 +671,9 @@ model WorkshopDeliveryLog {
 
   @@index([installationId, createdAt], map: "workshop_delivery_logs_install_idx")
   @@index([installationId, deliveryId], map: "workshop_delivery_logs_dedup_idx")
+  // Partial unique index managed in packages/db/src/index.ts DDL:
+  // workshop_delivery_logs_inbound_unique_idx (installation_id, delivery_id)
+  // WHERE direction = 'inbound' AND delivery_id IS NOT NULL (outbound multi-attempt retries remain allowed)
   @@map("workshop_delivery_logs")
 }
 

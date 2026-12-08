@@ -1,6 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { ChatPrismaClient } from '@bubai/db';
 import { WebSocket } from 'ws';
+import { WorkspaceAccessPolicy } from '../auth/workspace-access.policy.js';
 import { PRISMA_CLIENT } from '../common/constants/injection-tokens.js';
 import type { ChannelRow } from '../common/events/domain-events.js';
 import type {
@@ -20,7 +21,10 @@ export class BroadcastService {
   private readonly clients = new Set<GatewaySocket<ChatWsData>>();
   private viewerProvider: ViewerPayloadProvider | null = null;
 
-  constructor(@Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient) {}
+  constructor(
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
+    @Optional() private readonly workspaceAccess?: WorkspaceAccessPolicy,
+  ) {}
 
   registerViewerProvider(provider: ViewerPayloadProvider): void {
     this.viewerProvider = provider;
@@ -58,6 +62,27 @@ export class BroadcastService {
     return scopes;
   }
 
+  disconnectUserFromOrg(
+    userId: string,
+    organizationId: string,
+    code = 4003,
+    reason = 'Organization membership revoked',
+  ): number {
+    let disconnected = 0;
+    for (const ws of [...this.clients]) {
+      if (ws.data.userId !== userId) continue;
+      if ((ws.data.organizationId ?? null) !== organizationId) continue;
+      this.clients.delete(ws);
+      disconnected += 1;
+      try {
+        ws.close(code, reason);
+      } catch {
+        // ignore already closing sockets
+      }
+    }
+    return disconnected;
+  }
+
   closeAll(code = 1012, reason = 'Service Restart'): void {
     for (const ws of this.clients) {
       try {
@@ -74,13 +99,43 @@ export class BroadcastService {
       (ws) => ws.readyState === WebSocket.OPEN && (ws.data.organizationId ?? null) === targetOrg,
     );
     if (!open.length) return [];
-    if (channel.kind !== 'dm' && channel.visibility !== 'private') return open;
+
+    let activeClients = open;
+    if (targetOrg) {
+      const orgMemberIds = this.workspaceAccess
+        ? await this.workspaceAccess.listOrgMemberIds(targetOrg)
+        : new Set(
+            (
+              await this.prisma.member.findMany({
+                where: { organizationId: targetOrg },
+                select: { userId: true },
+              })
+            ).map((m) => m.userId),
+          );
+      const valid: GatewaySocket<ChatWsData>[] = [];
+      for (const ws of open) {
+        if (ws.data.userId && orgMemberIds.has(ws.data.userId)) {
+          valid.push(ws);
+        } else {
+          this.clients.delete(ws);
+          try {
+            ws.close(4003, 'Organization membership revoked');
+          } catch {
+            // ignore already closing sockets
+          }
+        }
+      }
+      activeClients = valid;
+      if (!activeClients.length) return [];
+    }
+
+    if (channel.kind !== 'dm' && channel.visibility !== 'private') return activeClients;
     const memberRows = await this.prisma.channelMember.findMany({
       where: { channelId: channel.id },
       select: { userId: true },
     });
     const allowed = new Set(memberRows.map((m) => m.userId).filter(Boolean));
-    return open.filter((ws) => ws.data.userId && allowed.has(ws.data.userId));
+    return activeClients.filter((ws) => ws.data.userId && allowed.has(ws.data.userId));
   }
 
   sendChannelEvent(event: ChannelEventEnvelope, recipients: GatewaySocket<ChatWsData>[]): void {

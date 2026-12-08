@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { CdpSession, findChromeBinary } from './browser-cdp';
+import { applyBrowserLocale, chromeLangArg, CdpSession, findChromeBinary } from './browser-cdp';
 import type { ChatMessage } from '../../apps/web/src/features/messages/types';
 import type { ActivityItem } from '../../apps/web/src/features/activity/ActivityPanel';
 
@@ -221,7 +221,8 @@ export function channelApi(
   };
 }
 
-export async function openBrowser(apiOrigin: string) {
+export async function openBrowser(apiOrigin: string, options?: { locale?: string }) {
+  const locale = options?.locale ?? 'en';
   const executable = findChromeBinary();
   assert.ok(executable, 'Install Chrome or set CHROME_PATH');
   const dir = mkdtempSync(join(tmpdir(), 'bubai-channel-history-'));
@@ -253,12 +254,14 @@ export async function openBrowser(apiOrigin: string) {
     rmSync(portFile, { force: true });
     chrome = spawn(executable!, [
       '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run', '--remote-debugging-port=0',
+      chromeLangArg(locale),
       '--use-mock-keychain', '--password-store=basic',
       '--disable-dev-shm-usage', '--user-data-dir=' + profile, '--window-size=1440,900', 'about:blank',
     ], { stdio: 'ignore' });
     port = Number(await until('Chrome debugging port', () => existsSync(portFile) && Number(readFileSync(portFile, 'utf8').split('\n')[0])));
     page = await CdpSession.connect(port);
     await page.send('Page.enable');
+    await applyBrowserLocale(page, locale);
   }
   async function stop(proc?: ReturnType<typeof spawn>) {
     if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
@@ -287,6 +290,7 @@ export async function openBrowser(apiOrigin: string) {
         const { targetId } = await page.send('Target.createTarget', { url: 'about:blank' });
         const tab = await CdpSession.connect(port, targetId);
         await tab.send('Page.enable');
+        await applyBrowserLocale(tab, locale);
         return { tab, close: async () => { await page.send('Target.closeTarget', { targetId }); tab.close(); } };
       },
     };

@@ -556,6 +556,19 @@ CREATE TABLE IF NOT EXISTS workshop_delivery_logs (
 );
 CREATE INDEX IF NOT EXISTS workshop_delivery_logs_install_idx ON workshop_delivery_logs (installation_id, created_at);
 CREATE INDEX IF NOT EXISTS workshop_delivery_logs_dedup_idx ON workshop_delivery_logs (installation_id, delivery_id);
+DELETE FROM workshop_delivery_logs
+WHERE ctid IN (
+  SELECT ctid FROM (
+    SELECT ctid,
+           ROW_NUMBER() OVER (PARTITION BY installation_id, delivery_id ORDER BY created_at ASC, ctid ASC) AS rn
+    FROM workshop_delivery_logs
+    WHERE direction = 'inbound' AND delivery_id IS NOT NULL
+  ) dedup
+  WHERE dedup.rn > 1
+);
+CREATE UNIQUE INDEX IF NOT EXISTS workshop_delivery_logs_inbound_unique_idx
+  ON workshop_delivery_logs (installation_id, delivery_id)
+  WHERE direction = 'inbound' AND delivery_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS external_channel_bindings (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

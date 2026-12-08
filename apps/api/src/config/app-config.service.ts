@@ -64,12 +64,13 @@ export class AppConfigService {
     return this.env.BUBAI_EMAIL_PASSWORD_ENABLED === 'true';
   }
 
+  get explicitBetterAuthBaseUrl(): string | undefined {
+    const explicit = this.env.BETTER_AUTH_URL?.trim() || this.env.PUBLIC_URL?.trim() || '';
+    return explicit ? explicit.replace(/\/+$/, '') : undefined;
+  }
+
   get betterAuthBaseUrl(): string {
-    return (
-      this.env.BETTER_AUTH_URL?.trim() ||
-      this.env.PUBLIC_URL?.trim() ||
-      `http://127.0.0.1:${this.port}`
-    ).replace(/\/+$/, '');
+    return this.explicitBetterAuthBaseUrl || `http://127.0.0.1:${this.port}`;
   }
 
   get betterAuthSecret(): string {
@@ -194,6 +195,44 @@ export class AppConfigService {
     return path.resolve(raw);
   }
 
+  get webCdnBaseUrls(): string[] {
+    return [
+      this.s3?.publicUrl,
+      this.env.S3_PUBLIC_URL?.trim(),
+      this.env.WEB_CDN_BASE?.trim(),
+      this.env.VITE_CDN_BASE?.trim(),
+    ].filter((v): v is string => Boolean(v));
+  }
+
+  get trustedAttachmentOrigins(): string[] {
+    const origins = new Set<string>();
+    const addOrigin = (raw: string | undefined, httpsOnly: boolean) => {
+      const trimmed = raw?.trim();
+      if (!trimmed) return;
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:' && parsed.origin && parsed.origin !== 'null') {
+          origins.add(parsed.origin);
+        } else if (!httpsOnly && !this.isProduction && parsed.protocol === 'http:' && parsed.origin) {
+          origins.add(parsed.origin);
+        }
+      } catch {
+        // Ignore malformed URLs in env
+      }
+    };
+
+    addOrigin(this.betterAuthBaseUrl, false);
+    addOrigin(this.publicUrl, false);
+    addOrigin(this.s3?.publicUrl, false);
+    for (const cdnUrl of this.webCdnBaseUrls) {
+      addOrigin(cdnUrl, false);
+    }
+    for (const extra of (this.env.BUBAI_TRUSTED_ATTACHMENT_ORIGINS || '').split(',')) {
+      addOrigin(extra, true);
+    }
+    return [...origins];
+  }
+
   get uploadDir(): string {
     return path.resolve(this.env.UPLOAD_DIR?.trim() || path.join(process.cwd(), '.data/uploads'));
   }
@@ -221,6 +260,14 @@ export class AppConfigService {
       return this.env.BUBAI_OPENAPI_ENABLED === 'true' || this.env.BUBAI_OPENAPI_ENABLED === '1';
     }
     return !this.isProduction;
+  }
+
+  get authRateLimitMax(): number {
+    return this.env.BUBAI_AUTH_RATE_LIMIT_MAX ?? 20;
+  }
+
+  get apiRateLimitMax(): number {
+    return this.env.BUBAI_API_RATE_LIMIT_MAX ?? 600;
   }
 
   get expoPushEndpoint(): string {

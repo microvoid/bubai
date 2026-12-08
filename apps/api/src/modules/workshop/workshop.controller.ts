@@ -9,8 +9,12 @@ import {
   Param,
   Patch,
   Post,
+  Req,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { WorkspaceAccessGuard } from '../../auth/guards/workspace-access.guard.js';
 import { CurrentOrg } from '../../common/decorators/current-org.decorator.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { NoStore } from '../../common/decorators/no-store.decorator.js';
@@ -26,6 +30,7 @@ import { WorkshopService } from './workshop.service.js';
 
 @ApiTags('Workshop')
 @ApiBearerAuth('bearerAuth')
+@UseGuards(WorkspaceAccessGuard)
 @Controller('api/workshop')
 export class WorkshopController {
   constructor(
@@ -76,10 +81,11 @@ export class WorkshopController {
   @ApiOkResponse({ description: 'Updated installation' })
   updateInstallation(
     @CurrentOrg() orgId: string | null,
+    @CurrentUser() userId: string,
     @Param('installationId') installationId: string,
     @Body() body: UpdateWorkshopInstallationDto,
   ) {
-    return this.workshopService.updateInstallation(orgId, installationId, body);
+    return this.workshopService.updateInstallation(orgId, installationId, body, userId);
   }
 
   @Delete('installations/:installationId')
@@ -154,7 +160,8 @@ export class WorkshopController {
     @Param('installationId') installationId: string,
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Body() body: Record<string, unknown>,
+    @Req() req: Request & { rawBody?: Buffer },
   ) {
-    return this.workshopService.handleInboundWebhook(installationId, headers, body);
+    return this.workshopService.handleInboundWebhook(installationId, headers, body, req.rawBody);
   }
 }

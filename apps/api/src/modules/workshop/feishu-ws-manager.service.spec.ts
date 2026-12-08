@@ -153,7 +153,13 @@ function createHarness(options?: {
         deliveryLogs.push(rec);
         return rec;
       }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const rec = deliveryLogs.find((log) => log.id === where.id);
+        if (rec) Object.assign(rec, data);
+        return rec ?? { id: where.id, ...data };
+      }),
     },
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
     externalChannelBinding: {
       findUnique: vi.fn(
         async ({

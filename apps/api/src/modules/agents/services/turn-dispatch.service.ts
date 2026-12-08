@@ -76,10 +76,10 @@ export class TurnDispatchService {
     const senderAgentId = saved.senderAgentId ?? null;
     if (senderAgentId && !trimmed) return;
 
-    let knownAgents = await this.dispatcher.listAgents();
+    let knownAgents = await this.dispatcher.listAgents(channelRow.organizationId);
     if (knownAgents.length === 0 && this.botmuxAdapter.isEnabled()) {
       await this.dispatcher.syncBotmuxAgents();
-      knownAgents = await this.dispatcher.listAgents();
+      knownAgents = await this.dispatcher.listAgents(channelRow.organizationId);
     }
 
     const enforceMembership = this.channelAccess.requiresAgentMembership(channelRow);

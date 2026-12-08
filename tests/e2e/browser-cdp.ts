@@ -3,6 +3,38 @@ import { existsSync } from 'node:fs';
 
 export const CHROME_NO_KEYCHAIN_ARGS = ['--use-mock-keychain', '--password-store=basic'] as const;
 
+export function chromeLangArg(locale = 'en'): string {
+  return `--lang=${locale === 'zh-CN' ? 'zh-CN' : 'en-US'}`;
+}
+
+export async function applyBrowserLocale(
+  session: Pick<CdpSession, 'send'>,
+  locale = 'en',
+): Promise<void> {
+  const isZh = locale === 'zh-CN';
+  const navLang = isZh ? 'zh-CN' : 'en-US';
+  const navLangs = isZh ? ['zh-CN', 'zh'] : ['en-US', 'en'];
+  const acceptLanguage = isZh ? 'zh-CN,zh;q=0.9' : 'en-US,en;q=0.9';
+  const storageLocale = isZh ? 'zh-CN' : 'en';
+  await session.send('Network.enable');
+  await session.send('Network.setExtraHTTPHeaders', {
+    headers: { 'Accept-Language': acceptLanguage },
+  });
+  await session.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      try {
+        Object.defineProperty(navigator, 'language', { get: () => ${JSON.stringify(navLang)}, configurable: true });
+        Object.defineProperty(navigator, 'languages', { get: () => ${JSON.stringify(navLangs)}, configurable: true });
+      } catch {}
+      try {
+        if (!localStorage.getItem('bubai-locale.v1')) {
+          localStorage.setItem('bubai-locale.v1', ${JSON.stringify(storageLocale)});
+        }
+      } catch {}
+    })();`,
+  });
+}
+
 export function findChromeBinary(): string | null {
   const candidates = [
     process.env.CHROME_PATH,

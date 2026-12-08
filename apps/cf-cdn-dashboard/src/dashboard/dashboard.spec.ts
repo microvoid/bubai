@@ -41,6 +41,7 @@ describe('@bubai/cf-cdn-dashboard (NestJS + Prisma/D1 + OpenAPI)', () => {
     });
 
     await request(app.getHttpServer()).get('/api/overview').expect(401);
+    await request(app.getHttpServer()).get('/api/overview?token=secret-dash-token').expect(401);
 
     const authed = await request(app.getHttpServer())
       .get('/api/overview?range=24h')

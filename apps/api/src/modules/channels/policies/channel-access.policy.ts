@@ -30,8 +30,19 @@ export class ChannelAccessPolicy {
     )`;
   }
 
-  async canReadChannel(channel: ChannelRow, userId?: string | null): Promise<boolean> {
-    if (channel.kind !== 'dm' && channel.visibility !== 'private') return true;
+  async canReadChannel(
+    channel: ChannelRow,
+    userId?: string | null,
+    opts?: { verifiedOrgId?: string | null },
+  ): Promise<boolean> {
+    const orgAlreadyVerified =
+      Boolean(opts?.verifiedOrgId) && opts!.verifiedOrgId === channel.organizationId;
+    if (channel.kind !== 'dm' && channel.visibility !== 'private') {
+      if (!this.config.authRequired) return true;
+      if (!userId || !channel.organizationId) return false;
+      if (orgAlreadyVerified) return true;
+      return await this.workspaceAccess.isOrgMember(userId, channel.organizationId);
+    }
     if (!userId) return false;
     const rows = await this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
       SELECT id FROM channels
@@ -47,7 +58,9 @@ export class ChannelAccessPolicy {
     return (
       rows.length > 0 &&
       (!this.config.authRequired ||
-        (await this.workspaceAccess.isOrgMember(userId, channel.organizationId)))
+        (Boolean(channel.organizationId) &&
+          (orgAlreadyVerified ||
+            (await this.workspaceAccess.isOrgMember(userId, channel.organizationId)))))
     );
   }
 
@@ -87,6 +100,7 @@ export class ChannelAccessPolicy {
     organizationId: string | null,
     directoryPreview = false,
     preloadedChannel?: ChannelRow | null,
+    opts?: { verifiedOrgId?: string | null },
   ): Promise<{ channel: ChannelRow; read: ChannelReadRecord | null } | null> {
     if (!channelId || !UUID_REGEX.test(channelId) || (this.config.authRequired && !organizationId)) {
       return null;
@@ -94,11 +108,13 @@ export class ChannelAccessPolicy {
     let row: { channel: ChannelRow; read: ChannelReadRecord | null } | undefined;
     if (preloadedChannel && preloadedChannel.id === channelId) {
       if (!this.channelBelongsToOrg(preloadedChannel, organizationId)) return null;
+      const orgAlreadyVerified =
+        Boolean(opts?.verifiedOrgId) && opts!.verifiedOrgId === organizationId;
       const [readRow, orgOk] = await Promise.all([
         this.prisma.channelRead.findUnique({
           where: { channelId_userId: { channelId, userId } },
         }),
-        organizationId
+        organizationId && !orgAlreadyVerified
           ? this.workspaceAccess.isOrgMember(userId, organizationId)
           : Promise.resolve(true),
       ]);

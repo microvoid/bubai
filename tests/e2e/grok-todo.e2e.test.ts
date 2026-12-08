@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { BubaiClient } from '../../packages/chat-client/src';
 import { registerTestUser } from './account-mailbox';
-import { CdpSession, findChromeBinary } from './browser-cdp';
+import { applyBrowserLocale, chromeLangArg, CdpSession, findChromeBinary } from './browser-cdp';
 import { runGrokTodoUi, verifyTodoPage } from './grok-todo-ui-flow';
 
 const root = path.resolve(import.meta.dir, '../..');
@@ -138,10 +138,13 @@ test('build a Todo app through BubAI chat and the Grok Direct bridge', async () 
     processes.push(vite);
     await ready(web, vite);
     processes.push(Bun.spawn([chrome, '--headless=new', '--disable-gpu', '--no-first-run', '--no-sandbox', '--disable-background-networking',
+      chromeLangArg('en'),
       '--use-mock-keychain', '--password-store=basic',
       '--window-size=1440,960', '--remote-debugging-port=' + chromePort, '--user-data-dir=' + path.join(dir, 'chrome'), 'about:blank'],
       { env, stdout: 'ignore', stderr: 'ignore' }));
     browser = await CdpSession.connect(chromePort);
+    await browser.send('Page.enable');
+    await applyBrowserLocale(browser, 'en');
     console.log('Connected to local Chrome; signing in to the test workspace.');
     for (const cookie of login.headers.getSetCookie()) {
       const pair = cookie.split(';')[0], equals = pair.indexOf('=');

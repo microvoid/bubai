@@ -1,5 +1,7 @@
 import { Global, MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { RateLimitMiddleware } from '../common/middleware/rate-limit.middleware.js';
+import { AttachmentUrlPolicy } from '../common/security/attachment-url.policy.js';
 import { AccountEmailService } from './account-email.service.js';
 import { AuthService } from './auth.service.js';
 import { BetterAuthMiddleware } from './better-auth.middleware.js';
@@ -14,6 +16,8 @@ import { WorkspaceAccessPolicy } from './workspace-access.policy.js';
     AccountEmailService,
     AuthService,
     WorkspaceAccessPolicy,
+    AttachmentUrlPolicy,
+    RateLimitMiddleware,
     BetterAuthMiddleware,
     BotAuthGuard,
     WorkspaceAccessGuard,
@@ -26,6 +30,8 @@ import { WorkspaceAccessPolicy } from './workspace-access.policy.js';
     AccountEmailService,
     AuthService,
     WorkspaceAccessPolicy,
+    AttachmentUrlPolicy,
+    RateLimitMiddleware,
     BotAuthGuard,
     WorkspaceAccessGuard,
   ],

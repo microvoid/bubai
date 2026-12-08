@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   buildAgentRuntimeSchema, RUNTIME_CONFIG_CAPABILITY,
   sanitizeReportedRuntimeConfig, type AgentRuntimeConfig,
@@ -8,6 +8,7 @@ import type {
 } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
+import { AppConfigService } from '../../../config/app-config.service.js';
 import type {
   AgentAdapterType, AgentRegistrationInput, ResolvedAgent, TurnDispatchRequest, TurnDispatchResult,
 } from './agent-adapter.interface.js';
@@ -25,11 +26,12 @@ export class AgentDispatcherService {
     readonly botmux: BotmuxAgentAdapter,
     readonly gateway: BotGatewayAdapter,
     readonly webhook: WebhookAgentAdapter,
+    @Optional() private readonly config?: AppConfigService,
   ) {}
 
   async upsertAgents(
     inputs: AgentRegistrationInput[],
-    ownerGuard?: { allowNullOrOwnerId: string | null },
+    ownerGuard?: { ownerId: string | null; allowUnowned?: boolean },
   ): Promise<void> {
     if (inputs.length === 0) return;
     const now = new Date();
@@ -41,53 +43,30 @@ export class AgentDispatcherService {
         where: { agentId },
       });
 
-      const adapterType =
-        input.adapterType ?? (existing?.adapterType as AgentAdapterType | undefined) ?? 'botmux';
-      const organizationId =
-        input.organizationId !== undefined ? input.organizationId : (existing?.organizationId ?? null);
-      const ownerUserId =
-        input.ownerUserId !== undefined ? input.ownerUserId : (existing?.ownerUserId ?? null);
-      const externalId =
-        input.externalId !== undefined ? input.externalId : (existing?.externalId ?? agentId);
+      const adapterType = input.adapterType ?? (existing?.adapterType as AgentAdapterType | undefined) ?? 'botmux';
+      const organizationId = input.organizationId !== undefined ? input.organizationId : (existing?.organizationId ?? null);
+      const ownerUserId = input.ownerUserId !== undefined ? input.ownerUserId : (existing?.ownerUserId ?? null);
+      const externalId = input.externalId !== undefined ? input.externalId : (existing?.externalId ?? agentId);
       const defaultName = input.defaultName?.trim() || existing?.defaultName || agentId;
-      const displayName =
-        input.displayName !== undefined
-          ? input.displayName?.trim() || null
-          : (existing?.displayName ?? null);
-      const description =
-        input.description !== undefined
-          ? input.description?.trim().slice(0, 280) || null
-          : (existing?.description ?? null);
-      const systemPrompt =
-        input.systemPrompt !== undefined ? input.systemPrompt : (existing?.systemPrompt ?? null);
-      const avatarUrl =
-        input.avatarUrl !== undefined
-          ? input.avatarUrl?.trim() || null
-          : (existing?.avatarUrl ?? null);
+      const displayName = input.displayName !== undefined ? input.displayName?.trim() || null : (existing?.displayName ?? null);
+      const description = input.description !== undefined ? input.description?.trim().slice(0, 280) || null : (existing?.description ?? null);
+      const systemPrompt = input.systemPrompt !== undefined ? input.systemPrompt : (existing?.systemPrompt ?? null);
+      const avatarUrl = input.avatarUrl !== undefined ? input.avatarUrl?.trim() || null : (existing?.avatarUrl ?? null);
       const cliId = input.cliId !== undefined ? input.cliId : (existing?.cliId ?? null);
-      const workingDir =
-        input.workingDir !== undefined ? input.workingDir : (existing?.workingDir ?? null);
-      const capabilities =
-        input.capabilities !== undefined
-          ? input.capabilities
-          : (Array.isArray(existing?.capabilities) ? (existing.capabilities as string[]) : null);
-      const runtimeConfig =
-        input.runtimeConfig !== undefined
-          ? input.runtimeConfig
-          : (sanitizeReportedRuntimeConfig(existing?.runtimeConfig) ?? null);
-      const webhookUrl =
-        input.webhookUrl !== undefined
-          ? input.webhookUrl?.trim() || null
-          : (existing?.webhookUrl ?? null);
-      const webhookSecret =
-        input.webhookSecret !== undefined ? input.webhookSecret : (existing?.webhookSecret ?? null);
+      const workingDir = input.workingDir !== undefined ? input.workingDir : (existing?.workingDir ?? null);
+      const capabilities = input.capabilities !== undefined ? input.capabilities : (Array.isArray(existing?.capabilities) ? (existing.capabilities as string[]) : null);
+      const runtimeConfig = input.runtimeConfig !== undefined ? input.runtimeConfig : (sanitizeReportedRuntimeConfig(existing?.runtimeConfig) ?? null);
+      const webhookUrl = input.webhookUrl !== undefined ? input.webhookUrl?.trim() || null : (existing?.webhookUrl ?? null);
+      const webhookSecret = input.webhookSecret !== undefined ? input.webhookSecret : (existing?.webhookSecret ?? null);
       const archived = existing?.archived ?? false;
       const lastSeenAt = input.touchLastSeen === false ? null : now;
       const capabilitiesJson = capabilities !== null ? JSON.stringify(capabilities) : null;
       const runtimeConfigJson = runtimeConfig !== null ? JSON.stringify(runtimeConfig) : null;
 
       const updateWhereSql = ownerGuard
-        ? Prisma.sql`WHERE agent_profiles.owner_user_id IS NULL OR agent_profiles.owner_user_id = ${ownerGuard.allowNullOrOwnerId}`
+        ? ownerGuard.allowUnowned
+          ? Prisma.sql`WHERE agent_profiles.owner_user_id IS NULL OR agent_profiles.owner_user_id = ${ownerGuard.ownerId}`
+          : Prisma.sql`WHERE agent_profiles.owner_user_id = ${ownerGuard.ownerId}`
         : Prisma.empty;
 
       const updated = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -175,6 +154,9 @@ export class AgentDispatcherService {
   }
 
   async listAgents(organizationId?: string | null): Promise<ResolvedAgent[]> {
+    if (this.config?.authRequired && !organizationId) {
+      return [];
+    }
     type ProfileRow = Awaited<ReturnType<ChatPrismaClient['agentProfile']['findMany']>>[number];
     const rows = organizationId
       ? await this.prisma.$queryRaw<ProfileRow[]>(Prisma.sql`
@@ -205,6 +187,13 @@ export class AgentDispatcherService {
           ORDER BY ap.created_at ASC
         `)
       : await this.prisma.agentProfile.findMany({ orderBy: { createdAt: 'asc' } });
+
+    return this.resolveProfileRows(rows);
+  }
+
+  private resolveProfileRows(
+    rows: Awaited<ReturnType<ChatPrismaClient['agentProfile']['findMany']>>,
+  ): ResolvedAgent[] {
 
     const now = Date.now();
     const resolved: ResolvedAgent[] = [];
@@ -302,8 +291,9 @@ export class AgentDispatcherService {
   }
 
   async getAgent(agentId: string): Promise<ResolvedAgent | null> {
-    const all = await this.listAgents();
-    return all.find((a) => a.id === agentId) ?? null;
+    const row = await this.prisma.agentProfile.findUnique({ where: { agentId } });
+    if (!row) return null;
+    return this.resolveProfileRows([row])[0] ?? null;
   }
 
   findMentionedAgents(content: string, agents: ResolvedAgent[]): ResolvedAgent[] {

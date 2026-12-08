@@ -1,4 +1,4 @@
-import { CHROME_NO_KEYCHAIN_ARGS, clickVisibleElement } from './browser-cdp';
+import { applyBrowserLocale, CHROME_NO_KEYCHAIN_ARGS, chromeLangArg, clickVisibleElement } from './browser-cdp';
 import { freePort, viteCommand } from './local-services';
 import { accountLink } from './account-mailbox';
 import assert from 'node:assert/strict';
@@ -248,6 +248,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
       chromeBin,
       [
         '--headless=new',
+        chromeLangArg('en'),
         ...CHROME_NO_KEYCHAIN_ARGS,
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${path.join(tempDir, 'chrome')}`,
@@ -264,7 +265,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     await cdp.send('DOM.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('Console.enable');
-    await cdp.send('Network.enable');
+    await applyBrowserLocale(cdp, 'en');
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
       source: `(() => {
         const OrigWS = window.WebSocket;
@@ -333,7 +334,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     assert.equal(await cdp.eval(`document.querySelector('[data-auth-error]')?.textContent || ''`), '', 'Signup should request a verification email');
     const link = await accountLink(() => fs.readFileSync(serverLogPath, 'utf8'), 'alice@example.com', 'verify');
     await cdp.send('Page.navigate', { url: link });
-    await cdp.waitFor(() => cdp!.eval<boolean>(`document.body.innerText.includes('邮箱已验证')`), 'Verified email');
+    await cdp.waitFor(() => cdp!.eval<boolean>(`document.body.innerText.includes('Email verified')`), 'Verified email');
     await cdp.click('[data-account-enter]');
 
     // 3. First-time user with 0 orgs -> OnboardingSetup screen
@@ -583,7 +584,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
       const form = document.querySelector('[data-auth-step="otp-verify"]');
       return {
         label: form?.querySelector('label')?.textContent || '',
-        cooldown: parseInt(form?.querySelector('[data-auth-action="resend-otp"]')?.textContent || '', 10) || 0,
+        cooldown: Number((form?.querySelector('[data-auth-action="resend-otp"]')?.textContent || '').match(/\\d+/)?.[0] || 0),
       };
     })()`);
     const initialOtpForm = await readOtpForm();
@@ -743,7 +744,7 @@ describe('Phase 2 Web Auth UI & Buzz Alignment E2E (real headless Chrome)', () =
     await cdp.waitFor(() => cdp!.eval<boolean>(`Boolean(document.querySelector('input[autocomplete="new-password"]'))`), 'Password reset form');
     await cdp.setInputValue('input[autocomplete="new-password"]', 'updated-password-123456');
     await cdp.click('[data-account-submit]');
-    await cdp.waitFor(() => cdp!.eval<boolean>(`document.body.innerText.includes('密码已更新')`), 'Password updated');
+    await cdp.waitFor(() => cdp!.eval<boolean>(`document.body.innerText.includes('Password updated')`), 'Password updated');
     await cdp.click('[data-account-back]');
     await cdp.waitFor(() => cdp!.eval<boolean>(`Boolean(document.querySelector('[data-auth-action="toggle-password-mode"]'))`), 'Login after password reset');
     await cdp.click('[data-auth-action="toggle-password-mode"]');

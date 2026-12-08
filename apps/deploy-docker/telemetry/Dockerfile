@@ -26,13 +26,14 @@ ENV NODE_ENV=production
 ENV PORT=4100
 ENV TELEMETRY_SINK=gcp-stdout
 
-COPY --from=builder /app/package.json /app/pnpm-workspace.yaml ./
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/packages/telemetry/package.json ./packages/telemetry/package.json
-COPY --from=builder /app/packages/telemetry/dist ./packages/telemetry/dist
-COPY --from=builder /app/apps/telemetry/package.json ./apps/telemetry/package.json
-COPY --from=builder /app/apps/telemetry/dist ./apps/telemetry/dist
-COPY --from=builder /app/apps/telemetry/node_modules ./apps/telemetry/node_modules
+COPY --from=builder --chown=node:node /app/package.json /app/pnpm-workspace.yaml ./
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/packages/telemetry/package.json ./packages/telemetry/package.json
+COPY --from=builder --chown=node:node /app/packages/telemetry/dist ./packages/telemetry/dist
+COPY --from=builder --chown=node:node /app/apps/telemetry/package.json ./apps/telemetry/package.json
+COPY --from=builder --chown=node:node /app/apps/telemetry/dist ./apps/telemetry/dist
+COPY --from=builder --chown=node:node /app/apps/telemetry/node_modules ./apps/telemetry/node_modules
+RUN chown -R node:node /app
 
 EXPOSE 4100
 
@@ -40,4 +41,5 @@ HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 4100) + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 WORKDIR /app/apps/telemetry
+USER node
 CMD ["node", "dist/main.js"]

@@ -11,7 +11,7 @@ services:
       PORT: ${PORT:-4000}
       STATIC_DIR: /app/apps/web/dist
     ports:
-      - "${HOST_PORT:-4000}:${PORT:-4000}"
+      - "127.0.0.1:${HOST_PORT:-4000}:${PORT:-4000}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # Note: Existing Caddy container on the server can reverse_proxy directly to this exposed port.

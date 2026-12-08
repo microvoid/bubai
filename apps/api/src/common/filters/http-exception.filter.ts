@@ -18,6 +18,7 @@ const GENERIC_HTTP_MESSAGES = new Set([
   'Forbidden',
   'Not Found',
   'Conflict',
+  'Payload Too Large',
   'Too Many Requests',
   'Internal Server Error',
   'Http Exception',
@@ -35,6 +36,8 @@ function statusToErrorCode(status: number): string {
       return 'NOT_FOUND';
     case HttpStatus.CONFLICT:
       return 'CONFLICT';
+    case HttpStatus.PAYLOAD_TOO_LARGE:
+      return 'PAYLOAD_TOO_LARGE';
     case HttpStatus.TOO_MANY_REQUESTS:
       return 'RATE_LIMITED';
     default:
@@ -118,8 +121,13 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
             translateErrorCode(locale, defaultCode) ||
             exception.message ||
             'Request failed';
+          const extraFields = !('statusCode' in record)
+            ? Object.fromEntries(
+                Object.entries(record).filter(([k]) => k !== 'message' && k !== 'error'),
+              )
+            : {};
           const payload: Record<string, unknown> = {
-            ...(!('statusCode' in record) ? record : {}),
+            ...extraFields,
             error: translated ?? fallbackMsg,
             code,
             ...(params ? { params } : {}),

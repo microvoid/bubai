@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
 import {
   Body,
   Controller,
@@ -32,6 +35,14 @@ import { UploadAttachmentResponseDto } from './dto/upload.dto.js';
 import { TurnUploadAuthGuard } from './guards/turn-upload-auth.guard.js';
 import { UploadsService, type UploadedFileInput } from './services/uploads.service.js';
 
+interface DiskUploadedFile {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  buffer?: Buffer;
+  path?: string;
+}
+
 @ApiTags('Uploads')
 @ApiBearerAuth('bearerAuth')
 @AllowTurnUploadAuth()
@@ -44,30 +55,50 @@ export class UploadsController {
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(
     FileInterceptor('file', {
-      storage: multer.memoryStorage(),
+      storage: multer.diskStorage({
+        destination: os.tmpdir(),
+        filename: (_req, _file, cb) => {
+          cb(null, `bubai-upload-${randomUUID()}`);
+        },
+      }),
       limits: { fileSize: 100 * 1024 * 1024 },
     }),
   )
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ operationId: 'uploads_create', summary: 'Upload an attachment file' })
   @ApiCreatedResponse({ type: UploadAttachmentResponseDto })
-  upload(
-    @UploadedFile() file: UploadedFileInput | undefined,
+  async upload(
+    @UploadedFile() file: DiskUploadedFile | undefined,
     @CurrentUser({ allowFallback: false }) authUserId: string | null,
     @CurrentUser() viewerUserId: string,
     @CurrentOrg() authOrgId: string | null,
     @UploadTurnChannel() turnChannelId: string | null,
     @Body() body: Record<string, string | undefined>,
   ) {
-    return this.service.uploadFile({
-      file,
-      authUserId,
-      viewerUserId,
-      authOrgId,
-      turnChannelId,
-      formChannelId: typeof body?.channelId === 'string' ? body.channelId : undefined,
-      scope: body?.scope === 'avatar' ? 'avatar' : 'chat',
-    });
+    const tempPath = file?.path;
+    try {
+      const resolvedFile: UploadedFileInput | undefined = file
+        ? {
+            originalname: file.originalname,
+            mimetype: file.mimetype,
+            size: file.size,
+            ...(tempPath ? { tempPath } : { buffer: file.buffer ?? Buffer.alloc(0) }),
+          }
+        : undefined;
+      return await this.service.uploadFile({
+        file: resolvedFile,
+        authUserId,
+        viewerUserId,
+        authOrgId,
+        turnChannelId,
+        formChannelId: typeof body?.channelId === 'string' ? body.channelId : undefined,
+        scope: body?.scope === 'avatar' ? 'avatar' : 'chat',
+      });
+    } finally {
+      if (tempPath) {
+        await fsp.unlink(tempPath).catch(() => {});
+      }
+    }
   }
 
   @Get('*path')

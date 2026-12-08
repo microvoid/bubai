@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, Post, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { WorkspaceAccessGuard } from '../../../auth/guards/workspace-access.guard.js';
 import { CurrentOrg } from '../../../common/decorators/current-org.decorator.js';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
 import { AnswerAskDto } from '../dto/ask.dto.js';
@@ -8,6 +9,7 @@ import { AsksService } from '../services/asks.service.js';
 
 @ApiTags('Sessions')
 @ApiBearerAuth('bearerAuth')
+@UseGuards(WorkspaceAccessGuard)
 @Controller('api/asks')
 export class AsksController {
   constructor(private readonly asksService: AsksService) {}

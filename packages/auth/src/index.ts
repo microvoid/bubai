@@ -54,7 +54,7 @@ export const ACCOUNT_LINK_TTL_SECONDS = 3600;
 export interface CreateAuthOptions {
   prisma: PrismaDatabase;
   secret: string;
-  baseURL: string;
+  baseURL?: string;
   trustedOrigins?: string[];
   emailAndPassword?: boolean;
   sendAccountLink?: (kind: 'verify' | 'reset', email: string, url: string) => Promise<void>;
@@ -93,10 +93,11 @@ export function createAuth({
   sendAccountLink,
   sendVerificationOTP = consoleVerificationOTP,
 }: CreateAuthOptions): Auth {
+  const normalizedBaseURL = baseURL?.trim() || undefined;
   const options: AuthOptions = {
     database: prismaAdapter(prisma, { provider: 'postgresql' }),
     secret,
-    baseURL,
+    ...(normalizedBaseURL ? { baseURL: normalizedBaseURL } : {}),
     session: {
       cookieCache: {
         enabled: true,

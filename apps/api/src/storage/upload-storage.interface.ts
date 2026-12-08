@@ -19,12 +19,19 @@ export interface StoragePutResult {
   objectKey: string;
 }
 
+export interface StorageFileInput {
+  filePath: string;
+  size: number;
+}
+
+export type StoragePutBody = Uint8Array | Buffer | StorageFileInput;
+
 export interface UploadStorage {
   readonly driver: 's3' | 'local';
   readonly detail: string;
   put(
     storedName: string,
-    bytes: Uint8Array | Buffer,
+    bytes: StoragePutBody,
     mimeType: string,
     options?: StoragePutOptions,
   ): Promise<StoragePutResult>;

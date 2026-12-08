@@ -11,17 +11,32 @@ export class AgentRuntimePolicy {
     private readonly config: AppConfigService,
   ) {}
 
-  async canManageRuntime(
+  async canManageAgent(
     agent: Pick<ResolvedAgent, 'ownerUserId' | 'organizationId'>,
     actorUserId: string | null | undefined,
     viewerUserId?: string,
     organizationId?: string | null,
+    opts?: { verifiedOrgId?: string | null; verifiedOrgRole?: string | null },
   ): Promise<boolean> {
+    if (agent.organizationId && organizationId && agent.organizationId !== organizationId) {
+      return false;
+    }
     if (!actorUserId) {
       if (this.config.authRequired) return false;
       return !agent.ownerUserId || (Boolean(viewerUserId) && agent.ownerUserId === viewerUserId);
     }
     if (agent.ownerUserId && agent.ownerUserId === actorUserId) {
+      return true;
+    }
+    const effectiveOrgId = agent.organizationId || organizationId;
+    const hasVerifiedOrgRole =
+      opts?.verifiedOrgRole !== undefined &&
+      Boolean(effectiveOrgId) &&
+      opts.verifiedOrgId === effectiveOrgId;
+    if (
+      hasVerifiedOrgRole &&
+      (opts.verifiedOrgRole === 'owner' || opts.verifiedOrgRole === 'admin')
+    ) {
       return true;
     }
     const caller = await this.prisma.user.findUnique({
@@ -31,7 +46,9 @@ export class AgentRuntimePolicy {
     if (caller?.role === 'admin') {
       return true;
     }
-    const effectiveOrgId = organizationId || agent.organizationId;
+    if (hasVerifiedOrgRole) {
+      return false;
+    }
     if (effectiveOrgId) {
       const membership = await this.prisma.member.findFirst({
         where: {
@@ -44,5 +61,14 @@ export class AgentRuntimePolicy {
       if (membership) return true;
     }
     return false;
+  }
+
+  async canManageRuntime(
+    agent: Pick<ResolvedAgent, 'ownerUserId' | 'organizationId'>,
+    actorUserId: string | null | undefined,
+    viewerUserId?: string,
+    organizationId?: string | null,
+  ): Promise<boolean> {
+    return this.canManageAgent(agent, actorUserId, viewerUserId, organizationId);
   }
 }

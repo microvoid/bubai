@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { WorkspaceAccessGuard } from '../../../auth/guards/workspace-access.guard.js';
 import { CurrentOrg } from '../../../common/decorators/current-org.decorator.js';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
 import { ResolvedChannel } from '../../../common/decorators/resolved-channel.decorator.js';
@@ -27,7 +28,7 @@ import { ChannelPreferencesService } from '../services/channel-preferences.servi
 
 @ApiTags('Channels')
 @ApiBearerAuth('bearerAuth')
-@UseGuards(ChannelAccessGuard)
+@UseGuards(WorkspaceAccessGuard, ChannelAccessGuard)
 @Controller('api/channels/:channelId')
 export class ChannelPreferencesController {
   constructor(private readonly service: ChannelPreferencesService) {}

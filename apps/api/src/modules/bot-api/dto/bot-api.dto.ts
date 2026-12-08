@@ -1,12 +1,15 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { isAllowedAttachmentUrlShape } from '../../../common/security/attachment-url.policy.js';
 
 const attachmentSchema = z.object({
   id: z.string(),
   name: z.string(),
   mimeType: z.string(),
   size: z.number().int().nonnegative(),
-  url: z.string(),
+  url: z.string().refine((url) => isAllowedAttachmentUrlShape(url), {
+    message: 'Invalid attachment URL',
+  }),
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
   durationMs: z.number().int().positive().optional(),
@@ -59,7 +62,60 @@ const BotReactionSchema = z.object({
 
 export class BotReactionDto extends createZodDto(BotReactionSchema) {}
 
-const BotRegisterAgentsSchema = z.record(z.unknown());
+const botRuntimeConfigSchema = z
+  .object({
+    model: z.string().max(128).optional(),
+    reasoningEffort: z.string().max(64).optional(),
+    serviceTier: z.string().max(64).optional(),
+  })
+  .strict();
+
+export const BotRegisterAgentItemSchema = z
+  .object({
+    agentId: z.string().trim().min(1).max(128),
+    organizationId: z.string().trim().min(1).max(128).nullable().optional(),
+    ownerUserId: z.string().trim().min(1).max(128).nullable().optional(),
+    adapterType: z.enum(['botmux', 'gateway', 'webhook']).optional(),
+    externalId: z.string().trim().max(256).nullable().optional(),
+    defaultName: z.string().trim().max(128).nullable().optional(),
+    displayName: z.string().trim().max(128).nullable().optional(),
+    description: z.string().max(280).nullable().optional(),
+    systemPrompt: z.string().max(16_384).nullable().optional(),
+    avatarUrl: z.string().max(2048).nullable().optional(),
+    cliId: z.string().max(64).nullable().optional(),
+    workingDir: z.string().max(1024).nullable().optional(),
+    capabilities: z.array(z.string().max(64)).max(32).nullable().optional(),
+    runtimeConfig: botRuntimeConfigSchema.nullable().optional(),
+    webhookUrl: z.string().max(2048).nullable().optional(),
+    webhookSecret: z.string().max(512).nullable().optional(),
+    touchLastSeen: z.boolean().optional(),
+  })
+  .strict();
+
+export const BotRegisterAgentsSchema = z
+  .object({
+    agents: z.array(BotRegisterAgentItemSchema).max(50).optional(),
+    agent: BotRegisterAgentItemSchema.optional(),
+    agentId: z.string().trim().min(1).max(128).optional(),
+    organizationId: z.string().trim().min(1).max(128).nullable().optional(),
+    ownerUserId: z.string().trim().min(1).max(128).nullable().optional(),
+    adapterType: z.enum(['botmux', 'gateway', 'webhook']).optional(),
+    externalId: z.string().trim().max(256).nullable().optional(),
+    defaultName: z.string().trim().max(128).nullable().optional(),
+    displayName: z.string().trim().max(128).nullable().optional(),
+    description: z.string().max(280).nullable().optional(),
+    systemPrompt: z.string().max(16_384).nullable().optional(),
+    avatarUrl: z.string().max(2048).nullable().optional(),
+    cliId: z.string().max(64).nullable().optional(),
+    workingDir: z.string().max(1024).nullable().optional(),
+    capabilities: z.array(z.string().max(64)).max(32).nullable().optional(),
+    runtimeConfig: botRuntimeConfigSchema.nullable().optional(),
+    webhookUrl: z.string().max(2048).nullable().optional(),
+    webhookSecret: z.string().max(512).nullable().optional(),
+    touchLastSeen: z.boolean().optional(),
+  })
+  .strict();
+
 export class BotRegisterAgentsDto extends createZodDto(BotRegisterAgentsSchema) {}
 
 const BotHeartbeatSchema = z.object({

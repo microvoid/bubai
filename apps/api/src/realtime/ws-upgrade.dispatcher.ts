@@ -1,7 +1,8 @@
 import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { BeforeApplicationShutdown, Injectable } from '@nestjs/common';
+import { BeforeApplicationShutdown, Injectable, Optional } from '@nestjs/common';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
+import { AuthService } from '../auth/auth.service.js';
 import { BroadcastService } from './broadcast.service.js';
 import { BotWsGateway } from './gateways/bot-ws.gateway.js';
 import { ChatWsGateway } from './gateways/chat-ws.gateway.js';
@@ -15,7 +16,12 @@ import {
 
 @Injectable()
 export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
-  private readonly wss = new WebSocketServer({ noServer: true });
+  static readonly MAX_PAYLOAD_BYTES = 2 * 1024 * 1024; // 2MB
+
+  private readonly wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: WsUpgradeDispatcher.MAX_PAYLOAD_BYTES,
+  });
   private pingTimer: NodeJS.Timeout | null = null;
   private attached = false;
 
@@ -24,6 +30,7 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
     private readonly botGateway: BotWsGateway,
     private readonly terminalGateway: TerminalProxyWsGateway,
     private readonly broadcast: BroadcastService,
+    @Optional() private readonly authService?: AuthService,
   ) {}
 
   attach(httpServer: HttpServer): void {
@@ -74,6 +81,10 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
       }
 
       if (url.pathname === '/ws') {
+        if (!this.isOriginAllowed(req)) {
+          this.rejectUpgrade(socket, 403, 'Forbidden');
+          return;
+        }
         const data = await this.chatGateway.authenticateUpgrade(req, url);
         if (!data) {
           this.rejectUpgrade(socket, 401, 'Unauthorized');
@@ -86,6 +97,10 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
       }
 
       if (url.pathname.startsWith('/api/terminal-proxy/')) {
+        if (!this.isOriginAllowed(req)) {
+          this.rejectUpgrade(socket, 403, 'Forbidden');
+          return;
+        }
         const auth = await this.terminalGateway.authenticateUpgrade(req, url);
         if (!auth.ok) {
           const text = auth.status === 401 ? 'Unauthorized' : auth.status === 403 ? 'Forbidden' : 'Bad Request';
@@ -146,6 +161,13 @@ export class WsUpgradeDispatcher implements BeforeApplicationShutdown {
     if (Buffer.isBuffer(raw)) return raw;
     if (Array.isArray(raw)) return Buffer.concat(raw);
     return Buffer.from(raw);
+  }
+
+  private isOriginAllowed(req: IncomingMessage): boolean {
+    const rawOrigin = req.headers.origin;
+    const origin = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin;
+    if (!origin) return true;
+    return this.authService ? this.authService.isOriginTrusted(origin) : true;
   }
 
   private rejectUpgrade(socket: Duplex, status: number, message: string): void {

@@ -70,6 +70,7 @@ export class ChannelMembersService {
     orgId: string | null,
     preloaded: ChannelRow | null,
     body: AddChannelMemberDto,
+    workspaceAccessVerified = false,
   ) {
     const channel = preloaded ?? (await this.findChannel(channelId));
     this.assertMutableRoster(channel);
@@ -77,7 +78,7 @@ export class ChannelMembersService {
       throw new BadRequestException('userId or agentId required');
     }
     if (!channel) throw new NotFoundException('Channel not found');
-    if (!(await this.workspaceAccess.hasWorkspaceAccess(actor, orgId))) {
+    if (!workspaceAccessVerified && !(await this.workspaceAccess.hasWorkspaceAccess(actor, orgId))) {
       throw new ForbiddenException('Forbidden');
     }
     if (channel.archived && !body.agentId && body.userId === actor) {

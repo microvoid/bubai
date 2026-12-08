@@ -11,8 +11,10 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { WorkspaceAccessGuard } from '../../auth/guards/workspace-access.guard.js';
 import { CurrentOrg } from '../../common/decorators/current-org.decorator.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { NoStore } from '../../common/decorators/no-store.decorator.js';
@@ -21,6 +23,7 @@ import { AgentSchedulesService, type ScheduleKind } from './services/agent-sched
 
 @ApiTags('Schedules')
 @ApiBearerAuth('bearerAuth')
+@UseGuards(WorkspaceAccessGuard)
 @Controller('api')
 export class AgentSchedulesController {
   constructor(
@@ -34,9 +37,10 @@ export class AgentSchedulesController {
   @ApiOkResponse({ description: 'Agent schedule list' })
   async listAgentSchedules(
     @Param('agentId') agentId: string,
+    @CurrentUser() userId: string,
     @CurrentOrg() orgId: string | null,
   ) {
-    const schedules = await this.schedules.listAgentSchedules(agentId, orgId);
+    const schedules = await this.schedules.listAgentSchedules(agentId, orgId, userId);
     return { ok: true, schedules };
   }
 

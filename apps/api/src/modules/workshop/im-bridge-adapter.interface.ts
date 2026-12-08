@@ -54,6 +54,7 @@ export interface ImBridgeAdapter {
     installation: ImBridgeInstallationContext,
     rawBody: Record<string, unknown>,
     headers?: Record<string, string | string[] | undefined>,
+    rawBodyBytes?: Buffer | string,
   ): Promise<ImBridgeInboundResult>;
 
   sendReply(

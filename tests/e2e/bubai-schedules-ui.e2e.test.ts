@@ -283,14 +283,14 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
   let browser: Awaited<ReturnType<typeof openBrowser>>;
 
   beforeAll(async () => {
-    browser = await openBrowser(`http://127.0.0.1:${proxy.port}`);
+    browser = await openBrowser(`http://127.0.0.1:${proxy.port}`, { locale: 'zh-CN' });
     await browser.page.send('Emulation.setDeviceMetricsOverride', {
       width: 1440,
       height: 900,
       deviceScaleFactor: 1,
       mobile: false,
     });
-    await browser.page.send('Page.navigate', { url: browser.url });
+    await browser.page.send('Page.navigate', { url: browser.url + 'app' });
     try {
       await until('Channel menu button visible', () =>
         browser.page.eval(`(() => {
@@ -349,9 +349,9 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
       throw err;
     }
 
-    // 2. Click 新建任务 -> ScheduleEditorDialog opens
+    // 2. Click 新建定时任务 -> ScheduleEditorDialog opens
     await page.eval(`(() => {
-      const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '新建任务');
+      const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '新建定时任务');
       btn?.click();
     })()`);
     await until('ScheduleEditorDialog open', () =>
@@ -359,9 +359,9 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
     );
 
     // Fill title and prompt (default frequency: daily 09:00) via real CDP typing
-    await page.eval(`document.querySelector('input[placeholder*="每日项目进度播报"]')?.focus()`);
+    await page.eval(`document.querySelector('input[placeholder*="每日项目播报"]')?.focus()`);
     await page.send('Input.insertText', { text: '每日早报汇总' });
-    await page.eval(`document.querySelector('textarea[placeholder*="总结最近项目进展"]')?.focus()`);
+    await page.eval(`document.querySelector('textarea[placeholder*="汇总近期项目进展"]')?.focus()`);
     await page.send('Input.insertText', { text: '每天 9 点总结项目进展与阻塞项' });
 
     await page.eval(`(() => {
@@ -393,22 +393,18 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
       page.eval(`document.body.textContent?.includes('编辑定时任务')`),
     );
 
-    await page.eval(`(() => {
-      const selects = [...document.querySelectorAll('form select')];
-      const freqSelect = selects.find(s => [...s.options].some(o => o.value === 'custom_cron'));
-      if (freqSelect) {
-        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
-        setter?.call(freqSelect, 'custom_cron');
-        freqSelect.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    })()`);
+    await page.clickElement('[data-schedule-field="frequency"]');
+    await until('Custom cron frequency option visible', () =>
+      page.eval(`Boolean(document.querySelector('[data-option-value="custom_cron"]'))`),
+    );
+    await page.clickElement('[data-option-value="custom_cron"]');
 
     await until('CronExpressionInput visible (5-box + preview)', () =>
-      page.eval(`Boolean(document.querySelector('input[aria-label="Cron 分钟"]')) && document.body.textContent?.includes('未来 3 次触发')`),
+      page.eval(`Boolean(document.querySelector('input[aria-label="Cron 分"]')) && document.body.textContent?.includes('接下来 3 次执行')`),
     );
     await page.eval(`(() => {
       const values = ['30', '10', '*', '*', '1-5'];
-      const labels = ['Cron 分钟', 'Cron 小时', 'Cron 日期', 'Cron 月份', 'Cron 星期'];
+      const labels = ['Cron 分', 'Cron 时', 'Cron 日', 'Cron 月', 'Cron 星期'];
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
       labels.forEach((label, idx) => {
         const el = document.querySelector(\`input[aria-label="\${label}"]\`);
@@ -421,15 +417,15 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
     await saveScreenshot(page, '02-schedule-editor-cron.png');
 
     await page.eval(`(() => {
-      const btn = [...document.querySelectorAll('button[type="submit"]')].find(b => b.textContent?.includes('保存修改'));
+      const btn = [...document.querySelectorAll('button[type="submit"]')].find(b => b.textContent?.includes('保存更改'));
       btn?.click();
     })()`);
     await until('Updated cron expression rendered with timezone', () =>
       page.eval(`document.body.textContent?.includes('Cron 30 10 * * 1-5')`),
     );
 
-    // 4. Trigger 立即运行 -> auto-expands runs -> verify completed run
-    await openCardMenuAndClick('立即运行');
+    // 4. Trigger 立即执行 -> auto-expands runs -> verify completed run
+    await openCardMenuAndClick('立即执行');
     await until('Run count incremented to 1 and runs list expanded', () =>
       page.eval(`document.body.textContent?.includes('已执行 1 次') && document.body.textContent?.includes('收起记录') && document.body.textContent?.includes('成功')`),
     );
@@ -471,12 +467,12 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
       page.eval(`document.body.textContent?.includes('删除定时任务？')`),
     );
     await page.eval(`(() => {
-      const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '确认删除');
+      const btn = [...document.querySelectorAll('[role="alertdialog"] button')].find(b => b.textContent?.trim() === '删除');
       btn?.click();
     })()`);
     await until('Schedule deleted and empty state shown', () =>
       page.eval(
-        `document.querySelector('aside[aria-label="Agent details"]')?.textContent?.includes('还没有定时任务')`,
+        `document.querySelector('aside[aria-label="Agent details"]')?.textContent?.includes('暂无定时任务')`,
       ),
     );
 

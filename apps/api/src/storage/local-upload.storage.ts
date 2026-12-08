@@ -1,12 +1,14 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { Injectable } from '@nestjs/common';
 import mime from 'mime-types';
 import { AppConfigService } from '../config/app-config.service.js';
 import { RangeParserService } from './range-parser.service.js';
 import { UploadPathService } from './upload-path.service.js';
 import type {
+  StoragePutBody,
   StoragePutOptions,
   StoragePutResult,
   StorageReadResult,
@@ -30,12 +32,16 @@ export class LocalUploadStorage implements UploadStorage {
 
   async put(
     storedName: string,
-    bytes: Uint8Array | Buffer,
+    bytes: StoragePutBody,
     _mimeType?: string,
     options?: StoragePutOptions,
   ): Promise<StoragePutResult> {
     const fullPath = path.join(this.uploadsDir, storedName);
-    await fsp.writeFile(fullPath, bytes);
+    if (bytes instanceof Uint8Array) {
+      await fsp.writeFile(fullPath, bytes);
+    } else {
+      await pipeline(fs.createReadStream(bytes.filePath), fs.createWriteStream(fullPath));
+    }
     const objectKey = options?.objectPath?.replace(/^\/+|\/+$/g, '') || storedName;
     return {
       url: UploadPathService.toAppUploadUrl(objectKey),

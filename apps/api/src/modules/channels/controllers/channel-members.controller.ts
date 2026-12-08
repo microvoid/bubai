@@ -7,13 +7,15 @@ import {
   HttpStatus,
   Param,
   Post,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { WorkspaceAccessGuard } from '../../../auth/guards/workspace-access.guard.js';
 import { CurrentOrg } from '../../../common/decorators/current-org.decorator.js';
-import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { CurrentUser, type AuthenticatedRequest } from '../../../common/decorators/current-user.decorator.js';
 import { ResolvedChannel } from '../../../common/decorators/resolved-channel.decorator.js';
 import { OkResponseDto } from '../../../common/dto/ok-response.dto.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
@@ -28,6 +30,7 @@ import { ChannelMembersService } from '../services/channel-members.service.js';
 
 @ApiTags('Channels')
 @ApiBearerAuth('bearerAuth')
+@UseGuards(WorkspaceAccessGuard)
 @Controller('api')
 export class ChannelMembersController {
   constructor(private readonly service: ChannelMembersService) {}
@@ -83,9 +86,20 @@ export class ChannelMembersController {
     @CurrentOrg() orgId: string | null,
     @ResolvedChannel() channel: ChannelRow | null,
     @Body() body: AddChannelMemberDto,
+    @Req() req: AuthenticatedRequest,
   ) {
     const actor = authedUserId || body?.userId?.trim() || 'u-owner';
-    return this.service.addMember(channelId, actor, orgId, channel, body);
+    const workspaceAccessVerified =
+      req.bubai?.workspaceAccessVerified?.userId === actor &&
+      req.bubai?.workspaceAccessVerified?.orgId === orgId;
+    return this.service.addMember(
+      channelId,
+      actor,
+      orgId,
+      channel,
+      body,
+      workspaceAccessVerified,
+    );
   }
 
   @Delete('channels/:channelId/members')

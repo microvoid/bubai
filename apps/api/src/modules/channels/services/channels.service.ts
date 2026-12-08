@@ -136,11 +136,14 @@ export class ChannelsService {
     if (ttlSeconds != null && !ALLOWED_TTL_SECONDS.includes(ttlSeconds)) {
       throw new BadRequestException('Invalid temporary channel duration');
     }
-    if (
-      visibility === 'private' &&
-      !(await this.workspaceAccess.hasWorkspaceAccess(userId, organizationId))
-    ) {
-      throw new ForbiddenException('Select a community to create a private channel');
+    if (!(await this.workspaceAccess.hasWorkspaceAccess(userId, organizationId))) {
+      throw new ForbiddenException({
+        code: 'WORKSPACE_FORBIDDEN',
+        message:
+          visibility === 'private'
+            ? 'Select a community to create a private channel'
+            : 'Select a community to create a channel',
+      });
     }
 
     let created: ChannelRow;

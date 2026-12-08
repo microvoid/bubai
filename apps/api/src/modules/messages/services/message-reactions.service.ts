@@ -8,6 +8,7 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
+import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import { ReactionUpdatedEvent, type ChannelRow } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
@@ -27,20 +28,72 @@ export class MessageReactionsService {
     userId: string,
     orgId: string | null,
     rawEmoji?: string,
+    verifiedOrgId?: string | null,
   ) {
     const emoji = rawEmoji?.trim();
     if (!emoji) throw new BadRequestException('Emoji required');
+    if (!UUID_REGEX.test(messageId)) throw new NotFoundException('Message not found');
 
-    const found = await this.prisma.message.findFirst({
-      where: { id: messageId, deletedAt: null },
-      select: { id: true, channel: true },
-    });
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        messageId: string;
+        id: string;
+        name: string;
+        topic: string;
+        ttlSeconds: number | null;
+        expiresAt: Date | null;
+        visibility: string;
+        kind: string;
+        replyMode: string;
+        archived: boolean;
+        dmKey: string | null;
+        organizationId: string | null;
+        createdByUserId: string | null;
+        createdAt: Date;
+      }>
+    >(Prisma.sql`
+      SELECT
+        m.id AS "messageId",
+        c.id,
+        c.name,
+        c.topic,
+        c.ttl_seconds AS "ttlSeconds",
+        c.expires_at AS "expiresAt",
+        c.visibility,
+        c.kind,
+        c.reply_mode AS "replyMode",
+        c.archived,
+        c.dm_key AS "dmKey",
+        c.organization_id AS "organizationId",
+        c.created_by_user_id AS "createdByUserId",
+        c.created_at AS "createdAt"
+      FROM messages m
+      INNER JOIN channels c ON c.id = m.channel_id
+      WHERE m.id = ${messageId}::uuid
+        AND m.deleted_at IS NULL
+      LIMIT 1
+    `);
+    const found = rows[0];
     if (!found) throw new NotFoundException('Message not found');
-    const ch = found.channel as unknown as ChannelRow;
-    if (
-      !(await this.channelAccess.canReadChannel(ch, userId)) ||
-      !this.channelAccess.channelBelongsToOrg(ch, orgId)
-    ) {
+    const ch: ChannelRow = {
+      id: found.id,
+      name: found.name,
+      topic: found.topic,
+      ttlSeconds: found.ttlSeconds,
+      expiresAt: found.expiresAt,
+      visibility: found.visibility,
+      kind: found.kind,
+      replyMode: found.replyMode,
+      archived: found.archived,
+      dmKey: found.dmKey,
+      organizationId: found.organizationId,
+      createdByUserId: found.createdByUserId,
+      createdAt: found.createdAt,
+    };
+    const canRead = verifiedOrgId
+      ? await this.channelAccess.canReadChannel(ch, userId, { verifiedOrgId })
+      : await this.channelAccess.canReadChannel(ch, userId);
+    if (!canRead || !this.channelAccess.channelBelongsToOrg(ch, orgId)) {
       throw new ForbiddenException('Forbidden');
     }
 

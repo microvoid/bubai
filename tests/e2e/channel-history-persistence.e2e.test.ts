@@ -144,7 +144,7 @@ describe('Persistent web channel history', () => {
     const bootstrap = api.delay('/api/bootstrap');
     const history = api.delay('design');
     try {
-      await navigate(browser.page, browser.url); // No hash. The last visited channel was not the default.
+      await navigate(browser.page, browser.url + 'app'); // Workspace entry without channel id; last visited channel was not the default.
       await until('permission request for last visited channel', () => api.startupRequests.includes('design'), 15000);
       assert.equal(await has(browser.page, row('design-60')), false, 'cached text waits for an access check');
       permission();

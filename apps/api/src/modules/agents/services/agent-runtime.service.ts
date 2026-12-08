@@ -49,16 +49,25 @@ export class AgentRuntimeService {
       throw new NotFoundException('Agent not found');
     }
 
-    const allowed = await this.runtimePolicy.canManageRuntime(
-      resolvedAgent,
-      actor,
-      viewerUserId,
-      organizationId,
-    );
+    const allowed =
+      typeof this.runtimePolicy.canManageAgent === 'function'
+        ? await this.runtimePolicy.canManageAgent(
+            resolvedAgent,
+            actor,
+            viewerUserId,
+            organizationId,
+          )
+        : await this.runtimePolicy.canManageRuntime(
+            resolvedAgent,
+            actor,
+            viewerUserId,
+            organizationId,
+          );
     if (!allowed) {
-      throw new ForbiddenException(
-        'Only the agent owner or workspace admin can update runtime settings',
-      );
+      throw new ForbiddenException({
+        code: 'AGENT_MANAGE_FORBIDDEN',
+        message: 'Only the agent owner or workspace admin can update runtime settings',
+      });
     }
 
     if (Object.keys(body).length === 0) {

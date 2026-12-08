@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import openapiDoc from '../openapi.json' with { type: 'json' };
+import { constantTimeEqual } from './common/constant-time-equal.js';
 import { callTencentTc3Api } from './providers/tencent-tc3.core.js';
 import { renderDashboardHtml } from './ui/dashboard-html.js';
+
+export { constantTimeEqual };
 
 interface D1PreparedStatementLike {
   bind(...values: unknown[]): D1PreparedStatementLike;
@@ -96,17 +99,22 @@ function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
-function isAuthorized(request: Request, env: DashboardWorkerEnv): boolean {
+export function isAuthorized(request: Request, env: DashboardWorkerEnv): boolean {
   const expected = env.DASHBOARD_TOKEN?.trim();
-  if (!expected) return true;
+  if (!expected) return false;
   const auth = request.headers.get('Authorization') || '';
   const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-  const url = new URL(request.url);
-  const queryToken = url.searchParams.get('token')?.trim() || '';
   const cookie = request.headers.get('Cookie') || '';
   const cookieMatch = cookie.match(/(?:^|;\s*)cdn_dash_token=([^;]+)/);
-  const cookieToken = cookieMatch ? decodeURIComponent(cookieMatch[1]!) : '';
-  return bearer === expected || queryToken === expected || cookieToken === expected;
+  let cookieToken = '';
+  if (cookieMatch?.[1]) {
+    try {
+      cookieToken = decodeURIComponent(cookieMatch[1]);
+    } catch {
+      cookieToken = '';
+    }
+  }
+  return constantTimeEqual(bearer, expected) || constantTimeEqual(cookieToken, expected);
 }
 
 function getDomain(env: DashboardWorkerEnv): string {
@@ -820,6 +828,10 @@ export default {
           cdnSigning: Boolean(env.CDN_SIGN_KEY),
         },
       });
+    }
+
+    if (!env.DASHBOARD_TOKEN?.trim()) {
+      return jsonResponse({ message: 'DASHBOARD_TOKEN is not configured' }, 503);
     }
 
     if (!isAuthorized(request, env)) {

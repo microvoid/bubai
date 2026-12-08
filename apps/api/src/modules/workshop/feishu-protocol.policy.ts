@@ -1,5 +1,6 @@
 import { createDecipheriv, createHash } from 'node:crypto';
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { safeTokenEquals } from '../../common/security/crypto.util.js';
 import {
   FeishuContentParser,
   type FeishuExtractedPayload,
@@ -146,16 +147,51 @@ export class FeishuProtocol {
     return typeof id === 'string' && id.trim() ? id.trim() : undefined;
   }
 
+  private static getHeaderValue(
+    headers: Record<string, string | string[] | undefined> | undefined,
+    name: string,
+  ): string {
+    if (!headers) return '';
+    const direct = headers[name] ?? headers[name.toLowerCase()];
+    if (direct !== undefined) {
+      return (Array.isArray(direct) ? direct[0] : direct)?.trim() ?? '';
+    }
+    const matchedKey = Object.keys(headers).find((k) => k.toLowerCase() === name.toLowerCase());
+    const val = matchedKey ? headers[matchedKey] : undefined;
+    return (Array.isArray(val) ? val[0] : val)?.trim() ?? '';
+  }
+
   static verifyWebhookTimestamp(
     headers?: Record<string, string | string[] | undefined>,
     maxSkewSeconds = 300,
   ): void {
-    const raw = headers?.['x-lark-request-timestamp'];
-    const value = Array.isArray(raw) ? raw[0] : raw;
-    if (!value) return;
+    const value = FeishuProtocol.getHeaderValue(headers, 'x-lark-request-timestamp');
+    if (!value) {
+      throw new UnauthorizedException('Missing Feishu webhook timestamp');
+    }
     const ts = Number(value);
     if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > maxSkewSeconds) {
       throw new UnauthorizedException('Stale or invalid Feishu webhook timestamp');
+    }
+  }
+
+  static verifyWebhookSignature(
+    headers: Record<string, string | string[] | undefined> | undefined,
+    rawBody: string | Buffer | undefined,
+    encryptKey: string,
+  ): void {
+    const timestamp = FeishuProtocol.getHeaderValue(headers, 'x-lark-request-timestamp');
+    const nonce = FeishuProtocol.getHeaderValue(headers, 'x-lark-request-nonce');
+    const signature = FeishuProtocol.getHeaderValue(headers, 'x-lark-signature');
+    if (!timestamp || !nonce || !signature || rawBody === undefined) {
+      throw new UnauthorizedException('Missing Feishu webhook signature headers');
+    }
+    const bodyStr = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
+    const expected = createHash('sha256')
+      .update(`${timestamp}${nonce}${encryptKey}${bodyStr}`, 'utf8')
+      .digest('hex');
+    if (!safeTokenEquals(signature.toLowerCase(), expected.toLowerCase())) {
+      throw new UnauthorizedException('Invalid Feishu webhook signature');
     }
   }
 

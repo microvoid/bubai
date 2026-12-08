@@ -62,7 +62,7 @@ describe('Web thread message layout', () => {
     await until('thread summary', () => page.eval(`Boolean(document.querySelector('${summary}'))`), 30000);
     await page.clickElement(summary);
     await until('agent status', () => page.eval(
-      `document.querySelector('${row(agent.id)}')?.textContent.includes('思考中')`,
+      `/Thinking|思考中/i.test(document.querySelector('${row(agent.id)}')?.textContent ?? '')`,
     ));
 
     await checkByline(agent.id, false);

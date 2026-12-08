@@ -2,9 +2,44 @@ import { useEffect, useRef, useState, type ComponentProps, type MouseEvent, type
 import { AUTH_SERVER_HTTP, desktopAuthFetch } from '../auth/auth-client';
 import { isTauriDesktop } from '../../shared/desktop-bridge';
 
+const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
 export function resolveAttachmentSource(url: string, serverHttp: string): string {
-  if (/^(?:https?:|data:|blob:|\/\/)/i.test(url)) return url;
-  return `${serverHttp}${url}`;
+  const trimmed = typeof url === 'string' ? url.trim() : '';
+  if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return '';
+  }
+  if (trimmed.startsWith('/api/uploads/')) {
+    return `${serverHttp.replace(/\/+$/, '')}${trimmed}`;
+  }
+  if (/^blob:/i.test(trimmed)) {
+    return trimmed;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return '';
+  }
+  const protocol = parsed.protocol.toLowerCase();
+  if (protocol === 'https:') {
+    return parsed.hostname ? trimmed : '';
+  }
+  if (protocol === 'http:') {
+    if (LOCAL_HTTP_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return trimmed;
+    }
+    try {
+      const serverOrigin = new URL(serverHttp).origin;
+      if (parsed.origin === serverOrigin) {
+        return trimmed;
+      }
+    } catch {
+      // Ignore invalid serverHttp
+    }
+    return '';
+  }
+  return '';
 }
 
 function appUploadUrl(src: string | undefined): string | undefined {

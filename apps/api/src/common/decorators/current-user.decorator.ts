@@ -1,12 +1,20 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 import type { Request } from 'express';
 
+export interface WorkspaceAccessVerification {
+  userId: string;
+  orgId: string | null;
+  role: string | null;
+}
+
 export interface AuthRequestContext {
   authUserId: string | null;
   authOrgId: string | null;
   authenticated: boolean;
+  workspaceAccessVerified?: WorkspaceAccessVerification;
   uploadTurnChannelId?: string | null;
   resolvedChannel?: unknown;
+  resolvedChannelId?: string | null;
   botAuth?: {
     ok: boolean;
     botUserId?: string;

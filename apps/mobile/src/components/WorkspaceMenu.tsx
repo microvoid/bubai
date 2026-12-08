@@ -2,8 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import type { ComponentProps } from 'react';
 import React, { useCallback, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  Animated,
   Modal,
   Platform,
   Pressable,
@@ -14,8 +14,16 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BUZZ_EASING, BUZZ_MOTION, useReduceMotion } from '@/theme/motion';
+import { BUZZ_MOTION, BUZZ_REANIMATED_EASING, useReduceMotion } from '@/theme/motion';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { BuzzBottomSheet, useSheetScrollOffset } from './BuzzBottomSheet';
 
@@ -31,7 +39,74 @@ export type WorkspaceMenuItem = {
 };
 export type MenuPosition = 'top-left' | 'top-right' | 'bottom' | 'sheet' | { left: number; top: number };
 
-export function WorkspaceMenu({
+const WorkspaceMenuRow = React.memo(function WorkspaceMenuRow({
+  item,
+  inSheet,
+  showDivider,
+  outlineColor,
+  primaryColor,
+  onSurfaceColor,
+  pressedBgColor,
+}: {
+  item: WorkspaceMenuItem;
+  inSheet: boolean;
+  showDivider: boolean;
+  outlineColor: string;
+  primaryColor: string;
+  onSurfaceColor: string;
+  pressedBgColor: string;
+}) {
+  const handlePress = useCallback(() => {
+    void Haptics.selectionAsync().catch(() => {});
+    item.onPress?.();
+  }, [item]);
+
+  return (
+    <Pressable
+      testID={item.id}
+      accessibilityRole="button"
+      accessibilityLabel={item.label}
+      accessibilityHint={item.hint}
+      accessibilityState={{ disabled: !item.onPress, selected: item.selected }}
+      disabled={!item.onPress}
+      onPress={handlePress}
+      style={({ pressed }) => [
+        inSheet ? styles.sheetRow : styles.row,
+        showDivider && {
+          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopColor: outlineColor,
+        },
+        {
+          opacity: !item.onPress ? 0.4 : 1,
+          backgroundColor: pressed ? pressedBgColor : 'transparent',
+        },
+      ]}
+    >
+      {item.icon && (
+        <Ionicons
+          name={item.icon}
+          size={19}
+          color={item.selected ? primaryColor : onSurfaceColor}
+        />
+      )}
+      <Text
+        numberOfLines={2}
+        style={[
+          styles.label,
+          {
+            color: item.selected ? primaryColor : onSurfaceColor,
+            fontWeight: item.selected ? '600' : '400',
+          },
+        ]}
+      >
+        {item.label}
+      </Text>
+      {item.selected && <Ionicons name="checkmark" size={18} color={primaryColor} />}
+    </Pressable>
+  );
+});
+
+export const WorkspaceMenu = React.memo(function WorkspaceMenu({
   items,
   position,
   close,
@@ -42,112 +117,124 @@ export function WorkspaceMenu({
   close: () => void;
   title?: string;
 }) {
+  const { t } = useTranslation();
   const { colors, mode } = useBuzzTheme();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
   const sheetScroll = useSheetScrollOffset();
-  const progress = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+  const progress = useSharedValue(reduceMotion ? 1 : 0);
   const closingRef = useRef(false);
+  const closeFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeRef = useRef(close);
   closeRef.current = close;
 
   const sheet = position === 'sheet';
+  const fromBottom = position === 'bottom';
+  const fromTopRight = position === 'top-right';
+  const fromTopLeft = position === 'top-left';
+  const travel = fromBottom ? BUZZ_MOTION.popover.travelOffset : -BUZZ_MOTION.popover.travelOffset;
+  const anchorShiftX = fromTopRight ? 10 : fromTopLeft ? -10 : 0;
+
+  const finishClose = useCallback(() => {
+    if (closeFallbackRef.current) {
+      clearTimeout(closeFallbackRef.current);
+      closeFallbackRef.current = null;
+    }
+    closeRef.current();
+  }, []);
 
   useEffect(() => {
     if (sheet) return;
     closingRef.current = false;
+    cancelAnimation(progress);
     if (reduceMotion) {
-      progress.stopAnimation();
-      progress.setValue(1);
+      progress.value = 1;
       return;
     }
-    progress.stopAnimation();
-    progress.setValue(0);
-    const fallback = setTimeout(() => {
-      if (!closingRef.current) progress.setValue(1);
+    progress.value = 0;
+    let enterFallback: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      enterFallback = null;
+      if (!closingRef.current) progress.value = 1;
     }, BUZZ_MOTION.popover.enterDurationMs + 80);
-    Animated.timing(progress, {
-      toValue: 1,
-      duration: BUZZ_MOTION.popover.enterDurationMs,
-      easing: BUZZ_EASING.popoverEnter,
-      useNativeDriver: true,
-    }).start(() => {
-      clearTimeout(fallback);
-    });
-    return () => clearTimeout(fallback);
+    const clearEnterFallback = () => {
+      if (enterFallback) {
+        clearTimeout(enterFallback);
+        enterFallback = null;
+      }
+    };
+    progress.value = withTiming(
+      1,
+      {
+        duration: BUZZ_MOTION.popover.enterDurationMs,
+        easing: BUZZ_REANIMATED_EASING.popoverEnter,
+      },
+      () => {
+        runOnJS(clearEnterFallback)();
+      },
+    );
+    return () => {
+      clearEnterFallback();
+      if (closeFallbackRef.current) {
+        clearTimeout(closeFallbackRef.current);
+        closeFallbackRef.current = null;
+      }
+    };
   }, [progress, reduceMotion, sheet]);
 
   const animateClose = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
+    cancelAnimation(progress);
     if (reduceMotion) {
-      closeRef.current();
+      finishClose();
       return;
     }
-    Animated.timing(progress, {
-      toValue: 0,
-      duration: BUZZ_MOTION.popover.exitDurationMs,
-      easing: BUZZ_EASING.popoverExit,
-      useNativeDriver: true,
-    }).start(() => {
-      closeRef.current();
-    });
-  }, [progress, reduceMotion]);
+    let completed = false;
+    const done = () => {
+      if (completed) return;
+      completed = true;
+      finishClose();
+    };
+    closeFallbackRef.current = setTimeout(done, BUZZ_MOTION.popover.exitDurationMs + 80);
+    progress.value = withTiming(
+      0,
+      {
+        duration: BUZZ_MOTION.popover.exitDurationMs,
+        easing: BUZZ_REANIMATED_EASING.popoverExit,
+      },
+      () => {
+        runOnJS(done)();
+      },
+    );
+  }, [finishClose, progress, reduceMotion]);
+
+  const popoverAnimatedStyle = useAnimatedStyle(() => {
+    const scale = interpolate(progress.value, [0, 1], [BUZZ_MOTION.popover.startScale, 1]);
+    const translateY = interpolate(progress.value, [0, 1], [travel, 0]);
+    const translateX = interpolate(progress.value, [0, 1], [anchorShiftX, 0]);
+    return {
+      opacity: progress.value,
+      transform: [{ translateX }, { translateY }, { scale }],
+    };
+  }, [anchorShiftX, travel]);
+
+  const pressedBgColor =
+    mode === 'dark' ? colors.surfaceContainerHighest : colors.surfaceContainerHigh;
 
   const renderRows = (inSheet: boolean) => {
     const ListScroll = inSheet ? GestureScrollView : ScrollView;
     const rows = items.map((item, idx) => (
-      <Pressable
+      <WorkspaceMenuRow
         key={item.id ?? item.label}
-        testID={item.id}
-        accessibilityRole="button"
-        accessibilityLabel={item.label}
-        accessibilityHint={item.hint}
-        accessibilityState={{ disabled: !item.onPress, selected: item.selected }}
-        disabled={!item.onPress}
-        onPress={() => {
-          void Haptics.selectionAsync().catch(() => {});
-          item.onPress?.();
-        }}
-        style={({ pressed }) => [
-          inSheet ? styles.sheetRow : styles.row,
-          inSheet &&
-            idx > 0 && {
-              borderTopWidth: StyleSheet.hairlineWidth,
-              borderTopColor: colors.outline,
-            },
-          {
-            opacity: !item.onPress ? 0.4 : 1,
-            backgroundColor: pressed
-              ? mode === 'dark'
-                ? colors.surfaceContainerHighest
-                : colors.surfaceContainerHigh
-              : 'transparent',
-          },
-        ]}
-      >
-        {item.icon && (
-          <Ionicons
-            name={item.icon}
-            size={19}
-            color={item.selected ? colors.primary : colors.onSurface}
-          />
-        )}
-        <Text
-          numberOfLines={2}
-          style={[
-            styles.label,
-            {
-              color: item.selected ? colors.primary : colors.onSurface,
-              fontWeight: item.selected ? '600' : '400',
-            },
-          ]}
-        >
-          {item.label}
-        </Text>
-        {item.selected && <Ionicons name="checkmark" size={18} color={colors.primary} />}
-      </Pressable>
+        item={item}
+        inSheet={inSheet}
+        showDivider={inSheet && idx > 0}
+        outlineColor={colors.outline}
+        primaryColor={colors.primary}
+        onSurfaceColor={colors.onSurface}
+        pressedBgColor={pressedBgColor}
+      />
     ));
 
     return (
@@ -195,7 +282,7 @@ export function WorkspaceMenu({
       <BuzzBottomSheet
         visible
         onClose={close}
-        backdropLabel="关闭菜单"
+        backdropLabel={t('common:actions.closeMenu', 'Close menu')}
         scrollOffsetRef={sheetScroll.scrollOffsetRef}
         scrollAtTop={sheetScroll.atTop}
         bottomPadding={10}
@@ -206,9 +293,6 @@ export function WorkspaceMenu({
   }
 
   const menuWidth = Math.min(width - 32, 240);
-  const fromBottom = position === 'bottom';
-  const fromTopRight = position === 'top-right';
-  const fromTopLeft = position === 'top-left';
   const placement =
     typeof position === 'object'
       ? {
@@ -226,20 +310,6 @@ export function WorkspaceMenu({
           }
         : { top: insets.top + 4, ...(fromTopRight ? { right: 16 } : { left: 16 }) };
 
-  const scale = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [BUZZ_MOTION.popover.startScale, 1],
-  });
-  const travel = fromBottom ? BUZZ_MOTION.popover.travelOffset : -BUZZ_MOTION.popover.travelOffset;
-  const translateY = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [travel, 0],
-  });
-  const anchorShiftX = fromTopRight ? 10 : fromTopLeft ? -10 : 0;
-  const translateX = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [anchorShiftX, 0],
-  });
   const popoverSurface =
     mode === 'dark' ? colors.surfaceContainerHigh : colors.surfaceContainerLowest;
 
@@ -254,7 +324,7 @@ export function WorkspaceMenu({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="关闭菜单"
+        accessibilityLabel={t('common:actions.closeMenu', 'Close menu')}
         onPress={animateClose}
         style={StyleSheet.absoluteFill}
       />
@@ -267,9 +337,8 @@ export function WorkspaceMenu({
             width: menuWidth,
             maxHeight: height * 0.75,
             shadowOpacity: mode === 'dark' ? 0.42 : 0.14,
-            opacity: progress,
-            transform: [{ translateX }, { translateY }, { scale }],
           },
+          popoverAnimatedStyle,
         ]}
       >
         <View
@@ -286,7 +355,7 @@ export function WorkspaceMenu({
       </Animated.View>
     </Modal>
   );
-}
+});
 
 const styles = StyleSheet.create({
   popupShadow: {

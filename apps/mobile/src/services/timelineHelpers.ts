@@ -7,7 +7,7 @@ const JUMP_TO_LATEST_OFFSET = 240;
 /**
  * Given an inverted message list (index 0 = newest) and the initial unread count
  * captured upon entering the channel, returns the index of the oldest unread
- * message where the "以下为新消息" divider should render, or -1 if none.
+ * message where the "New messages" divider should render, or -1 if none.
  */
 export function findFirstUnreadIndex(
   invertedLength: number,

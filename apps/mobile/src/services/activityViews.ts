@@ -1,3 +1,5 @@
+import { mobileI18n } from '@/i18n';
+
 export type ChannelOrder = 'alpha' | 'recent';
 type SortableChannel = { id: string; name: string; topic?: string; kind?: string; createdAt: number; lastMessageAt?: number | null };
 
@@ -18,10 +20,10 @@ export function activeUntil(lastMessageAt: number | null | undefined, days: numb
 export function reminderPresets(now: Date) {
   const nineAm = (afterDays: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + afterDays, 9).getTime();
   return [
-    { label: '30 分钟后', dueAt: now.getTime() + 30 * 60000 },
-    { label: '1 小时后', dueAt: now.getTime() + 60 * 60000 },
-    { label: '3 小时后', dueAt: now.getTime() + 180 * 60000 },
-    { label: '明天上午 9 点', dueAt: nineAm(1) },
-    { label: '下周一上午 9 点', dueAt: nineAm((8 - now.getDay()) % 7 || 7) },
+    { label: mobileI18n.t('chat:activity.presetIn30m', 'In 30 minutes'), dueAt: now.getTime() + 30 * 60000 },
+    { label: mobileI18n.t('chat:activity.presetIn1h', 'In 1 hour'), dueAt: now.getTime() + 60 * 60000 },
+    { label: mobileI18n.t('chat:activity.presetIn3h', 'In 3 hours'), dueAt: now.getTime() + 180 * 60000 },
+    { label: mobileI18n.t('chat:activity.presetTomorrow9am', 'Tomorrow at 9:00 AM'), dueAt: nineAm(1) },
+    { label: mobileI18n.t('chat:activity.presetNextMonday9am', 'Next Monday at 9:00 AM'), dueAt: nineAm((8 - now.getDay()) % 7 || 7) },
   ];
 }

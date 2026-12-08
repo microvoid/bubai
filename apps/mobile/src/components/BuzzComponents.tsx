@@ -1,10 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
-import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
-import React from 'react';
+import { buzzGrid, buzzRadii, buzzTypography } from '@bubai/design-tokens';
+import React, { memo } from 'react';
 import { TextInput, type TextInputProps, type ButtonProps, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 
-export function BuzzButton({title, onPress, color, disabled, ...props}: ButtonProps) {
+export const BuzzButton = memo(function BuzzButton({title, onPress, color, disabled, ...props}: ButtonProps) {
   const { colors } = useBuzzTheme();
   return <Pressable {...props} accessibilityRole="button" accessibilityLabel={props.accessibilityLabel ?? title}
     accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
@@ -12,16 +12,16 @@ export function BuzzButton({title, onPress, color, disabled, ...props}: ButtonPr
       borderRadius: buzzRadii.sm, paddingHorizontal: 12, backgroundColor: colors.surfaceContainerHigh, opacity: disabled ? 0.45 : pressed ? 0.75 : 1})}>
     <Text style={[buzzTypography.label, {color: color || colors.primary}]}>{title}</Text>
   </Pressable>;
-}
+});
 
-export function BuzzInput({style, ...props}: TextInputProps) {
+export const BuzzInput = memo(function BuzzInput({style, ...props}: TextInputProps) {
   const { colors } = useBuzzTheme();
   return <TextInput placeholderTextColor={colors.onSurfaceVariant} {...props}
     style={[buzzTypography.body, {minHeight: 44, paddingHorizontal: 12, borderRadius: buzzRadii.sm,
       borderColor: colors.outline, borderWidth: StyleSheet.hairlineWidth, color: colors.onSurface, backgroundColor: colors.surfaceContainerLow}, style]}/>;
-}
+});
 
-export function BuzzBadge({
+export const BuzzBadge = memo(function BuzzBadge({
   label,
   tone = 'neutral',
 }: {
@@ -53,9 +53,9 @@ export function BuzzBadge({
       </Text>
     </View>
   );
-}
+});
 
-export function BuzzCountBadge({ count }: { count: number }) {
+export const BuzzCountBadge = memo(function BuzzCountBadge({ count }: { count: number }) {
   const { accent } = useBuzzTheme();
   if (count <= 0) return null;
   return (
@@ -65,9 +65,9 @@ export function BuzzCountBadge({ count }: { count: number }) {
       </Text>
     </View>
   );
-}
+});
 
-export function BuzzSectionGroup({
+export const BuzzSectionGroup = memo(function BuzzSectionGroup({
   title,
   collapsible = false,
   children,
@@ -102,7 +102,7 @@ export function BuzzSectionGroup({
       </View>}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   badge: {

@@ -1,92 +1,1087 @@
+import type {
+  AgentDetail,
+  AgentSchedule,
+  BotmuxSession,
+  BubaiClient,
+} from '@bubai/chat-client';
+import {
+  buzzGrid,
+  buzzRadii,
+  buzzTypography,
+} from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
-import { buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
-import type { AgentDetail, AgentSchedule } from '@buzz-botmux/chat-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { memo, useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
+  type PressableStateCallbackType,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
+import { BuzzBottomSheet } from '@/components/BuzzBottomSheet';
 import { BuzzBadge } from '@/components/BuzzComponents';
 import { useCopyFeedback, useToast } from '@/components/CopyFeedback';
-import { NavigationGlass } from '@/components/NavigationGlass';
-import { WorkspaceMenu } from '@/components/WorkspaceMenu';
-import { useBubai } from '@/store/BubaiProvider';
-import { useBuzzTheme } from '@/theme/ThemeProvider';
+import {
+  SecondaryEmptyState,
+  SecondaryHeader,
+  SecondaryRow,
+  SecondarySection,
+  SecondarySegmentedBar,
+  SecondarySheetHeader,
+  useSecondaryTokens,
+  type SecondarySegmentOption,
+} from '@/components/SecondarySurface';
+import { mobileI18n } from '@/i18n';
+import { stripMarkdownPreview } from '@/services/messageContent';
+import {
+  useBubaiActions,
+  useBubaiAuth,
+  useBubaiParticipant,
+} from '@/store/BubaiProvider';
 
 type AgentTab = 'overview' | 'channels' | 'schedules' | 'activity';
+type OverviewEditField = 'description' | 'instructions';
+type AgentChannelItem = AgentDetail['channels'][number];
+type AgentRecentMessage = AgentDetail['recentMessages'][number];
+
+const RUN_NOW_HIT_SLOP = { top: 6, bottom: 6, left: 6, right: 6 } as const;
 
 function formatRelativeTime(ts?: number | string | null): string {
   if (!ts) return '';
   const ms = typeof ts === 'number' ? ts : Date.parse(ts);
   if (!Number.isFinite(ms)) return '';
   const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (diffSec < 60) return '刚刚';
+  if (diffSec < 60) return mobileI18n.t('common:time.justNow');
   const min = Math.floor(diffSec / 60);
-  if (min < 60) return `${min} 分钟前`;
+  if (min < 60) {
+    return mobileI18n.t('common:time.minutesAgo', {
+      defaultValue: '{count}m ago',
+      count: min,
+    });
+  }
   const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr} 小时前`;
+  if (hr < 24) {
+    return mobileI18n.t('common:time.hoursAgo', {
+      defaultValue: '{count}h ago',
+      count: hr,
+    });
+  }
   const days = Math.floor(hr / 24);
-  return `${days} 天前`;
+  return mobileI18n.t('common:time.daysAgo', {
+    defaultValue: '{count}d ago',
+    count: days,
+  });
 }
 
-function stripMarkdownPreview(raw?: string | null): string {
-  if (!raw) return '';
-  return raw
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, (_, alt: string) => (alt.trim() ? `[${alt.trim()}]` : '[图片]'))
-    .replace(/\[([^\]]+)\]\((?:https?|file|mailto|bubai-[a-z-]+):[^)]+\)/gi, '$1')
-    .replace(/```[^\n]*\n?/g, '')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/(\*\*|__|~~)(.*?)\1/g, '$2')
-    .replace(/(^|\n)\s*#{1,6}\s+/g, '$1')
-    .replace(/(^|\n)\s*>\s?/g, '$1')
-    .replace(/(^|\n)\s*[-*+]\s+/g, '$1')
-    .replace(/\s*\n+\s*/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+function truncateId(id: string): string {
+  if (id.length <= 18) return id;
+  return `${id.slice(0, 8)}…${id.slice(-6)}`;
 }
 
-export default function AgentProfileScreen() {
+/* ── Compact Hero ─────────────────────────────────────────────────────────── */
+
+const AgentHero = memo(function AgentHero({
+  agentName,
+  agentAvatar,
+  agentStatus,
+  agentCliId,
+  agentArchived,
+  openingDm,
+  primarySessionId,
+  onOpenDm,
+  onOpenTerminal,
+  onOpenManage,
+}: {
+  agentName: string;
+  agentAvatar?: string;
+  agentStatus: string;
+  agentCliId: string;
+  agentArchived: boolean;
+  openingDm: boolean;
+  primarySessionId?: string;
+  onOpenDm: () => void;
+  onOpenTerminal: (sessionId: string) => void;
+  onOpenManage: () => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+  const isOnline = agentStatus === 'online';
+
+  const handleSecondaryPress = useCallback(() => {
+    if (primarySessionId) {
+      onOpenTerminal(primarySessionId);
+    } else {
+      onOpenManage();
+    }
+  }, [onOpenManage, onOpenTerminal, primarySessionId]);
+
+  const dynamicStyles = useMemo(
+    () => ({
+      inkPrimary: { color: tokens.inkPrimary },
+      inkSecondary: { color: tokens.inkSecondary },
+      statusDot: {
+        backgroundColor: isOnline ? tokens.statusOnline : tokens.inkSecondary,
+      },
+      cliTag: { backgroundColor: tokens.rowPressedBg },
+      primaryBtn: { backgroundColor: tokens.primaryFill },
+      primaryInk: { color: tokens.primaryInk },
+      secondaryBtn: {
+        backgroundColor: tokens.cardBg,
+        borderColor: tokens.cardBorder,
+      },
+      secondaryPressed: { backgroundColor: tokens.rowPressedBg },
+    }),
+    [
+      isOnline,
+      tokens.cardBg,
+      tokens.cardBorder,
+      tokens.inkPrimary,
+      tokens.inkSecondary,
+      tokens.primaryFill,
+      tokens.primaryInk,
+      tokens.rowPressedBg,
+      tokens.statusOnline,
+    ],
+  );
+
+  const primaryBtnStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.heroPrimaryBtn,
+      dynamicStyles.primaryBtn,
+      openingDm && styles.disabled,
+      pressed && !openingDm && styles.pressedFade,
+    ],
+    [dynamicStyles.primaryBtn, openingDm],
+  );
+
+  const secondaryBtnStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.heroSecondaryBtn,
+      dynamicStyles.secondaryBtn,
+      pressed && dynamicStyles.secondaryPressed,
+    ],
+    [dynamicStyles.secondaryBtn, dynamicStyles.secondaryPressed],
+  );
+
+  return (
+    <View style={styles.hero}>
+      <View style={styles.heroTop}>
+        <BuzzAvatar
+          name={agentName}
+          uri={agentAvatar}
+          size={52}
+          isAgent
+          status={isOnline ? 'online' : 'offline'}
+          backgroundColor={tokens.rowPressedBg}
+        />
+        <View style={styles.heroInfo}>
+          <View style={styles.nameRow}>
+            <Text
+              accessibilityRole="header"
+              numberOfLines={1}
+              style={[buzzTypography.title, styles.heroName, dynamicStyles.inkPrimary]}
+            >
+              {agentName}
+            </Text>
+            {agentArchived && (
+              <BuzzBadge
+                label={t('agents:profile.archived', 'Archived')}
+                tone="neutral"
+              />
+            )}
+          </View>
+          <View style={styles.metaRow}>
+            <View
+              style={[
+                styles.statusDot,
+                dynamicStyles.statusDot,
+                !isOnline && styles.offlineDot,
+              ]}
+            />
+            <Text style={[buzzTypography.caption, dynamicStyles.inkSecondary]}>
+              {isOnline ? t('agents:status.online') : t('agents:status.offline')}
+            </Text>
+            <Text style={[buzzTypography.caption, styles.metaSep, dynamicStyles.inkSecondary]}>
+              ·
+            </Text>
+            <View style={[styles.cliTag, dynamicStyles.cliTag]}>
+              <Text
+                numberOfLines={1}
+                style={[styles.cliTagText, dynamicStyles.inkSecondary]}
+              >
+                {agentCliId}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.heroActions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('agents:profile.sendMessage', 'Message')}
+          testID="agent-message"
+          disabled={openingDm}
+          onPress={onOpenDm}
+          style={primaryBtnStyle}
+        >
+          <Ionicons name="chatbubble-outline" size={16} color={tokens.primaryInk} />
+          <Text style={[buzzTypography.label, dynamicStyles.primaryInk]}>
+            {openingDm
+              ? t('agents:profile.openingDm', 'Opening…')
+              : t('agents:profile.sendMessage', 'Message')}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            primarySessionId
+              ? t('agents:progress.trace.openTerminal')
+              : t('agents:profile.advancedSettings', 'Advanced')
+          }
+          onPress={handleSecondaryPress}
+          style={secondaryBtnStyle}
+        >
+          <Ionicons
+            name={primarySessionId ? 'terminal-outline' : 'options-outline'}
+            size={16}
+            color={tokens.inkPrimary}
+          />
+          <Text style={[buzzTypography.label, dynamicStyles.inkPrimary]}>
+            {primarySessionId
+              ? t('agents:terminal.shortLabel', 'Terminal')
+              : t('agents:profile.advancedSettings', 'Advanced')}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+});
+
+/* ── On-Demand Overview Edit Sheet ────────────────────────────────────────── */
+
+const AgentOverviewEditSheet = memo(function AgentOverviewEditSheet({
+  agentId,
+  field,
+  initialValue,
+  client,
+  onClose,
+  onSaved,
+  toast,
+}: {
+  agentId: string;
+  field: OverviewEditField;
+  initialValue: string;
+  client: BubaiClient | null;
+  onClose: () => void;
+  onSaved: (updated: AgentDetail) => void;
+  toast: (message: string) => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+  const [draft, setDraft] = useState(initialValue);
+  const [focused, setFocused] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const isDescription = field === 'description';
+  const isDirty = draft !== initialValue;
+  const canSave = Boolean(client && isDirty && !saving);
+
+  const handleFocus = useCallback(() => setFocused(true), []);
+  const handleBlur = useCallback(() => setFocused(false), []);
+  const handleChangeText = useCallback(
+    (next: string) => {
+      setDraft(isDescription ? next.slice(0, 280) : next);
+    },
+    [isDescription],
+  );
+
+  const handleSave = useCallback(() => {
+    if (!client || !isDirty || saving) return;
+    setSaving(true);
+    const payload = isDescription
+      ? { description: draft.trim() }
+      : { systemPrompt: draft };
+    void client
+      .updateAgent(agentId, payload)
+      .then(({ agent: updated }) => {
+        onSaved(updated);
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        toast(t('agents:profile.savedToast', 'Agent settings saved'));
+        onClose();
+      })
+      .catch((err) => {
+        toast(
+          t('agents:profile.saveFailed', {
+            defaultValue: 'Failed to save: {reason}',
+            reason: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      })
+      .finally(() => {
+        setSaving(false);
+      });
+  }, [agentId, client, draft, isDescription, isDirty, onClose, onSaved, saving, t, toast]);
+
+  const dynamicStyles = useMemo(
+    () => ({
+      input: {
+        color: tokens.inkPrimary,
+        backgroundColor: tokens.inputBg,
+        borderColor: focused ? tokens.primaryFill : tokens.cardBorder,
+        borderWidth: focused ? 1.5 : StyleSheet.hairlineWidth,
+      },
+    }),
+    [focused, tokens.cardBorder, tokens.inkPrimary, tokens.inputBg, tokens.primaryFill],
+  );
+
+  return (
+    <BuzzBottomSheet
+      visible
+      onClose={onClose}
+      keyboardAvoiding
+      surfaceColor={tokens.sheetBg}
+      backdropLabel={
+        isDescription
+          ? t('agents:profile.closeEditDescription', 'Close description editor')
+          : t('agents:profile.closeEditInstructions', 'Close instructions editor')
+      }
+      header={
+        <SecondarySheetHeader
+          title={
+            isDescription
+              ? t('agents:profile.editDescription', 'Edit description')
+              : t('agents:profile.editInstructions', 'Edit system instructions')
+          }
+          actionText={
+            saving
+              ? t('common:status.saving', 'Saving…')
+              : t('common:actions.save')
+          }
+          actionLabel={t('agents:profile.saveChanges', 'Save changes')}
+          actionDisabled={!canSave}
+          onAction={handleSave}
+        />
+      }
+    >
+      <View style={styles.sheetBody}>
+        <TextInput
+          value={draft}
+          onChangeText={handleChangeText}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          autoFocus
+          editable={!saving}
+          multiline={!isDescription}
+          placeholder={
+            isDescription
+              ? t('agents:profile.descriptionPlaceholder', 'What is this agent good at?')
+              : t(
+                  'agents:profile.instructionsPlaceholder',
+                  'Define role, tone, and collaboration guidelines…',
+                )
+          }
+          placeholderTextColor={tokens.inkSecondary}
+          accessibilityLabel={
+            isDescription
+              ? t('agents:profile.descriptionLabel', 'Agent description')
+              : t('agents:profile.instructions', 'System instructions')
+          }
+          style={[
+            buzzTypography.body,
+            styles.sheetInput,
+            !isDescription && styles.sheetTextarea,
+            dynamicStyles.input,
+          ]}
+        />
+      </View>
+    </BuzzBottomSheet>
+  );
+});
+
+/* ── Tab 1: Overview ──────────────────────────────────────────────────────── */
+
+const OverviewTab = memo(function OverviewTab({
+  detail,
+  onEditField,
+  onCopy,
+}: {
+  detail: AgentDetail;
+  onEditField: (field: OverviewEditField) => void;
+  onCopy: (value: string, message: string) => void;
+}) {
+  const { t } = useTranslation();
+
+  const handleEditDescription = useCallback(() => {
+    onEditField('description');
+  }, [onEditField]);
+
+  const handleEditInstructions = useCallback(() => {
+    onEditField('instructions');
+  }, [onEditField]);
+
+  const handleCopyWorkingDir = useCallback(() => {
+    if (!detail.workingDir) return;
+    onCopy(
+      detail.workingDir,
+      t('agents:profile.copiedWorkingDir', 'Working directory copied'),
+    );
+  }, [detail.workingDir, onCopy, t]);
+
+  const handleCopyAgentId = useCallback(() => {
+    onCopy(detail.id, t('agents:profile.copiedAgentId', 'Agent ID copied'));
+  }, [detail.id, onCopy, t]);
+
+  const shortId = useMemo(() => truncateId(detail.id), [detail.id]);
+  const isOnline = detail.status === 'online';
+
+  return (
+    <View style={styles.tabBody}>
+      <SecondarySection
+        title={t('agents:profile.aboutAndInstructions', 'About & Instructions')}
+      >
+        <SecondaryRow
+          title={t('agents:profile.description', 'Description')}
+          subtitle={
+            detail.description?.trim() ||
+            t('agents:profile.notSetTapToAdd', 'Not set, tap to add')
+          }
+          subtitleLines={2}
+          onPress={handleEditDescription}
+        />
+        <SecondaryRow
+          title={t('agents:profile.instructions', 'System instructions')}
+          subtitle={
+            detail.systemPrompt?.trim() ||
+            t('agents:profile.notSetTapToAdd', 'Not set, tap to add')
+          }
+          subtitleLines={3}
+          onPress={handleEditInstructions}
+        />
+      </SecondarySection>
+
+      <SecondarySection title={t('agents:profile.runtime', 'Runtime')}>
+        <SecondaryRow
+          title={t('agents:profile.runtime', 'Runtime')}
+          subtitle={detail.cliId}
+          showChevron={false}
+          trailing={
+            <BuzzBadge
+              label={isOnline ? t('agents:status.online') : t('agents:status.offline')}
+              tone={isOnline ? 'success' : 'neutral'}
+            />
+          }
+        />
+        <SecondaryRow
+          title={t('agents:profile.workingDir', 'Working directory')}
+          subtitle={
+            detail.workingDir ||
+            t('agents:profile.notConfigured', 'Not configured')
+          }
+          trailingIcon={detail.workingDir ? 'copy-outline' : undefined}
+          showChevron={false}
+          onPress={detail.workingDir ? handleCopyWorkingDir : undefined}
+        />
+        <SecondaryRow
+          testID="agent-copy-id"
+          accessibilityLabel={t('agents:profile.copyAgentId', 'Copy agent ID')}
+          title={t('agents:profile.agentId', 'Agent ID')}
+          subtitle={shortId}
+          trailingIcon="copy-outline"
+          showChevron={false}
+          onPress={handleCopyAgentId}
+        />
+      </SecondarySection>
+    </View>
+  );
+});
+
+/* ── Tab 2: Channels ──────────────────────────────────────────────────────── */
+
+const ChannelItemRow = memo(function ChannelItemRow({
+  channel,
+  onOpenChannel,
+}: {
+  channel: AgentChannelItem;
+  onOpenChannel: (channelId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+
+  const handlePress = useCallback(() => {
+    onOpenChannel(channel.channelId);
+  }, [channel.channelId, onOpenChannel]);
+
+  const prefixStyle = useMemo(
+    () => ({ color: tokens.inkSecondary }),
+    [tokens.inkSecondary],
+  );
+
+  return (
+    <SecondaryRow
+      leading={
+        <Text style={[styles.channelPrefix, prefixStyle]}>
+          {channel.kind === 'dm' ? '@' : '#'}
+        </Text>
+      }
+      title={channel.name}
+      subtitle={channel.topic || undefined}
+      trailing={
+        <BuzzBadge
+          label={
+            channel.autoReply || channel.kind === 'dm'
+              ? t('agents:channels.autoReply', 'Auto-reply')
+              : t('agents:channels.mentionOnly', '@Mention')
+          }
+          tone={channel.autoReply ? 'success' : 'neutral'}
+        />
+      }
+      onPress={handlePress}
+    />
+  );
+});
+
+const ChannelsTab = memo(function ChannelsTab({
+  channels,
+  onOpenChannel,
+  onOpenManage,
+}: {
+  channels: readonly AgentChannelItem[];
+  onOpenChannel: (channelId: string) => void;
+  onOpenManage: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <View style={styles.tabBody}>
+      {channels.length === 0 ? (
+        <SecondaryEmptyState
+          icon="chatbubbles-outline"
+          title={t('agents:channels.emptyTitle', 'No channels joined yet')}
+          description={t(
+            'agents:channels.emptyDescription',
+            'Add this agent to channels in Advanced settings.',
+          )}
+          actionLabel={t('agents:profile.advancedSettings', 'Advanced')}
+          actionVariant="secondary"
+          onAction={onOpenManage}
+        />
+      ) : (
+        <>
+          <SecondarySection dividerInset={46}>
+            {channels.map((ch) => (
+              <ChannelItemRow
+                key={ch.channelId}
+                channel={ch}
+                onOpenChannel={onOpenChannel}
+              />
+            ))}
+          </SecondarySection>
+
+          <SecondarySection>
+            <SecondaryRow
+              title={t(
+                'agents:channels.manageLink',
+                'Manage channels & reply policy',
+              )}
+              icon="options-outline"
+              onPress={onOpenManage}
+            />
+          </SecondarySection>
+        </>
+      )}
+    </View>
+  );
+});
+
+/* ── Tab 3: Schedules ─────────────────────────────────────────────────────── */
+
+const ScheduleItemRow = memo(function ScheduleItemRow({
+  schedule,
+  running,
+  toggling,
+  onToggleEnabled,
+  onRunNow,
+}: {
+  schedule: AgentSchedule;
+  running: boolean;
+  toggling: boolean;
+  onToggleEnabled: (scheduleId: string, nextEnabled: boolean) => void;
+  onRunNow: (schedule: AgentSchedule) => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+
+  const handleToggle = useCallback(
+    (next: boolean) => {
+      onToggleEnabled(schedule.id, next);
+    },
+    [onToggleEnabled, schedule.id],
+  );
+
+  const handleRunNow = useCallback(() => {
+    onRunNow(schedule);
+  }, [onRunNow, schedule]);
+
+  const scheduleMeta = useMemo(() => {
+    if (schedule.cronExpr) return schedule.cronExpr;
+    if (schedule.intervalSec) {
+      return t('agents:schedule.interval.minutes', {
+        count: Math.max(1, Math.round(schedule.intervalSec / 60)),
+      });
+    }
+    return t('agents:schedule.onceShort', 'Once');
+  }, [schedule.cronExpr, schedule.intervalSec, t]);
+
+  const dynamicStyles = useMemo(
+    () => ({
+      inkPrimary: { color: tokens.inkPrimary },
+      inkSecondary: { color: tokens.inkSecondary },
+      runBtn: { backgroundColor: tokens.rowPressedBg },
+    }),
+    [tokens.inkPrimary, tokens.inkSecondary, tokens.rowPressedBg],
+  );
+
+  const runBtnStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.runBtn,
+      dynamicStyles.runBtn,
+      running && styles.disabled,
+      pressed && !running && styles.pressedFade,
+    ],
+    [dynamicStyles.runBtn, running],
+  );
+
+  return (
+    <View style={styles.scheduleRow}>
+      <View style={styles.scheduleTop}>
+        <Text
+          numberOfLines={1}
+          style={[buzzTypography.titleSmall, styles.scheduleTitle, dynamicStyles.inkPrimary]}
+        >
+          {schedule.title || schedule.prompt.slice(0, 32)}
+        </Text>
+        <Switch
+          accessibilityLabel={t('agents:schedule.toggleLabel', {
+            defaultValue: 'Toggle schedule {name}',
+            name: schedule.title || schedule.id,
+          })}
+          value={schedule.enabled}
+          disabled={toggling}
+          onValueChange={handleToggle}
+        />
+      </View>
+
+      <Text
+        numberOfLines={2}
+        style={[buzzTypography.bodySmall, dynamicStyles.inkSecondary]}
+      >
+        {schedule.prompt}
+      </Text>
+
+      <View style={styles.scheduleFooter}>
+        <Text style={[styles.monoSmall, dynamicStyles.inkSecondary]}>
+          {scheduleMeta}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('agents:schedule.runNow', 'Run now')}
+          disabled={running}
+          hitSlop={RUN_NOW_HIT_SLOP}
+          onPress={handleRunNow}
+          style={runBtnStyle}
+        >
+          <Ionicons name="play" size={11} color={tokens.inkPrimary} />
+          <Text style={[buzzTypography.micro, dynamicStyles.inkPrimary]}>
+            {running
+              ? t('agents:schedule.triggering', 'Running…')
+              : t('agents:schedule.runNow', 'Run now')}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+});
+
+const SchedulesTab = memo(function SchedulesTab({
+  schedules,
+  isLoading,
+  client,
+  onRefetch,
+  toast,
+}: {
+  schedules?: readonly AgentSchedule[];
+  isLoading: boolean;
+  client: BubaiClient | null;
+  onRefetch: () => Promise<unknown>;
+  toast: (message: string) => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+  const [runningScheduleId, setRunningScheduleId] = useState<string | null>(null);
+  const [togglingScheduleId, setTogglingScheduleId] = useState<string | null>(null);
+
+  const handleToggleEnabled = useCallback(
+    (scheduleId: string, nextEnabled: boolean) => {
+      if (!client || togglingScheduleId) return;
+      setTogglingScheduleId(scheduleId);
+      void client
+        .updateSchedule(scheduleId, { enabled: nextEnabled })
+        .then(() => onRefetch())
+        .catch((err) => {
+          toast(
+            t('agents:schedule.updateFailed', {
+              defaultValue: 'Failed to update schedule: {reason}',
+              reason: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        })
+        .finally(() => {
+          setTogglingScheduleId(null);
+        });
+    },
+    [client, onRefetch, t, toast, togglingScheduleId],
+  );
+
+  const handleRunNow = useCallback(
+    (schedule: AgentSchedule) => {
+      if (!client || runningScheduleId) return;
+      setRunningScheduleId(schedule.id);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      void client
+        .runScheduleNow(schedule.id)
+        .then(() => {
+          toast(t('agents:schedule.triggered', 'Schedule triggered'));
+        })
+        .catch((err) => {
+          toast(
+            t('agents:schedule.triggerFailed', {
+              defaultValue: 'Failed to run schedule: {reason}',
+              reason: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        })
+        .finally(() => {
+          setRunningScheduleId(null);
+        });
+    },
+    [client, runningScheduleId, t, toast],
+  );
+
+  return (
+    <View style={styles.tabBody}>
+      {isLoading ? (
+        <ActivityIndicator style={styles.loader} color={tokens.inkSecondary} />
+      ) : !schedules?.length ? (
+        <SecondaryEmptyState
+          icon="time-outline"
+          title={t('agents:schedule.emptyTitle', 'No schedules yet')}
+          description={t(
+            'agents:schedule.emptyDescription',
+            'Recurring or scheduled tasks configured for this agent appear here.',
+          )}
+        />
+      ) : (
+        <SecondarySection>
+          {schedules.map((sched) => (
+            <ScheduleItemRow
+              key={sched.id}
+              schedule={sched}
+              running={runningScheduleId === sched.id}
+              toggling={togglingScheduleId === sched.id}
+              onToggleEnabled={handleToggleEnabled}
+              onRunNow={handleRunNow}
+            />
+          ))}
+        </SecondarySection>
+      )}
+    </View>
+  );
+});
+
+/* ── Tab 4: Activity ──────────────────────────────────────────────────────── */
+
+const SessionItemRow = memo(function SessionItemRow({
+  session,
+  onOpenTerminal,
+}: {
+  session: BotmuxSession;
+  onOpenTerminal: (sessionId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const state = session.state || session.status || 'active';
+  const live = state !== 'closed' && state !== 'offline';
+  const title = session.channelName
+    ? `#${session.channelName}`
+    : session.title || session.sessionId.slice(0, 10);
+
+  const handlePress = useCallback(() => {
+    onOpenTerminal(session.sessionId);
+  }, [onOpenTerminal, session.sessionId]);
+
+  return (
+    <SecondaryRow
+      icon="terminal-outline"
+      title={title}
+      subtitle={session.workingDir || session.sessionId}
+      trailing={
+        <BuzzBadge
+          label={
+            live
+              ? t('agents:terminal.running', 'Running')
+              : t('agents:terminal.ended', 'Ended')
+          }
+          tone={live ? 'success' : 'neutral'}
+        />
+      }
+      onPress={handlePress}
+    />
+  );
+});
+
+const RecentMessageItemRow = memo(function RecentMessageItemRow({
+  msg,
+  onOpenMessage,
+}: {
+  msg: AgentRecentMessage;
+  onOpenMessage: (channelId: string, messageId: string) => void;
+}) {
+  const { i18n } = useTranslation();
+  const tokens = useSecondaryTokens();
+  const preview = useMemo(() => stripMarkdownPreview(msg.content), [msg.content]);
+  const timeLabel = useMemo(
+    () => formatRelativeTime(msg.createdAt),
+    [i18n.language, msg.createdAt],
+  );
+
+  const handlePress = useCallback(() => {
+    onOpenMessage(msg.channelId, msg.id);
+  }, [msg.channelId, msg.id, onOpenMessage]);
+
+  const dynamicStyles = useMemo(
+    () => ({
+      pressed: { backgroundColor: tokens.rowPressedBg },
+      inkPrimary: { color: tokens.inkPrimary },
+      inkSecondary: { color: tokens.inkSecondary },
+    }),
+    [tokens.inkPrimary, tokens.inkSecondary, tokens.rowPressedBg],
+  );
+
+  const pressableStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.msgRow,
+      pressed && dynamicStyles.pressed,
+    ],
+    [dynamicStyles.pressed],
+  );
+
+  return (
+    <Pressable accessibilityRole="button" onPress={handlePress} style={pressableStyle}>
+      <View style={styles.msgHeader}>
+        <Text
+          numberOfLines={1}
+          style={[buzzTypography.caption, styles.msgChannel, dynamicStyles.inkSecondary]}
+        >
+          #{msg.channelName}
+        </Text>
+        <Text style={[buzzTypography.timestamp, dynamicStyles.inkSecondary]}>
+          {timeLabel}
+        </Text>
+      </View>
+      <Text
+        numberOfLines={2}
+        style={[buzzTypography.bodySmall, dynamicStyles.inkPrimary]}
+      >
+        {preview}
+      </Text>
+    </Pressable>
+  );
+});
+
+const ActivityTab = memo(function ActivityTab({
+  sessions,
+  recentMessages,
+  onOpenTerminal,
+  onOpenMessage,
+}: {
+  sessions: readonly BotmuxSession[];
+  recentMessages: readonly AgentRecentMessage[];
+  onOpenTerminal: (sessionId: string) => void;
+  onOpenMessage: (channelId: string, messageId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const visibleMessages = useMemo(
+    () => recentMessages.slice(0, 15),
+    [recentMessages],
+  );
+
+  return (
+    <View style={styles.tabBody}>
+      {sessions.length > 0 && (
+        <SecondarySection
+          title={t('agents:terminal.sessionsSection', {
+            defaultValue: 'Terminal sessions · {count}',
+            count: sessions.length,
+          })}
+          dividerInset={48}
+        >
+          {sessions.map((s) => (
+            <SessionItemRow
+              key={s.sessionId}
+              session={s}
+              onOpenTerminal={onOpenTerminal}
+            />
+          ))}
+        </SecondarySection>
+      )}
+
+      {visibleMessages.length === 0 ? (
+        <SecondaryEmptyState
+          icon="pulse-outline"
+          title={t('agents:activity.emptyTitle', 'No recent activity')}
+          description={t(
+            'agents:activity.emptyDescription',
+            'Recent activity from this agent across channels will appear here.',
+          )}
+        />
+      ) : (
+        <SecondarySection
+          title={t('agents:activity.recentMessagesSection', {
+            defaultValue: 'Recent messages · {count}',
+            count: recentMessages.length,
+          })}
+        >
+          {visibleMessages.map((msg) => (
+            <RecentMessageItemRow
+              key={msg.id}
+              msg={msg}
+              onOpenMessage={onOpenMessage}
+            />
+          ))}
+        </SecondarySection>
+      )}
+    </View>
+  );
+});
+
+/* ── On-Demand Action Sheet ───────────────────────────────────────────────── */
+
+const AgentActionSheet = memo(function AgentActionSheet({
+  agentName,
+  hasDetail,
+  archived,
+  onClose,
+  onOpenManage,
+  onCopyId,
+  onToggleArchive,
+}: {
+  agentName: string;
+  hasDetail: boolean;
+  archived: boolean;
+  onClose: () => void;
+  onOpenManage: () => void;
+  onCopyId: () => void;
+  onToggleArchive: () => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+
+  const handleOpenManage = useCallback(() => {
+    onClose();
+    onOpenManage();
+  }, [onClose, onOpenManage]);
+
+  const handleCopyId = useCallback(() => {
+    onClose();
+    onCopyId();
+  }, [onClose, onCopyId]);
+
+  const handleToggleArchive = useCallback(() => {
+    onClose();
+    onToggleArchive();
+  }, [onClose, onToggleArchive]);
+
+  return (
+    <BuzzBottomSheet
+      visible
+      onClose={onClose}
+      surfaceColor={tokens.sheetBg}
+      backdropLabel={t('agents:profile.closeMoreActions', 'Close more actions')}
+      header={<SecondarySheetHeader title={agentName} onClose={onClose} />}
+    >
+      <View style={styles.sheetBody}>
+        <SecondarySection inSheet>
+          <SecondaryRow
+            title={t('agents:profile.advancedSettings', 'Advanced')}
+            icon="options-outline"
+            onPress={handleOpenManage}
+          />
+          <SecondaryRow
+            title={t('agents:profile.copyAgentId', 'Copy agent ID')}
+            icon="copy-outline"
+            showChevron={false}
+            onPress={handleCopyId}
+          />
+          {hasDetail && (
+            <SecondaryRow
+              title={
+                archived
+                  ? t('agents:profile.restoreAgent', 'Restore agent')
+                  : t('agents:profile.archiveAgent', 'Archive agent')
+              }
+              icon={archived ? 'refresh-outline' : 'archive-outline'}
+              destructive={!archived}
+              showChevron={false}
+              onPress={handleToggleArchive}
+            />
+          )}
+        </SecondarySection>
+      </View>
+    </BuzzBottomSheet>
+  );
+});
+
+/* ── Screen Root ──────────────────────────────────────────────────────────── */
+
+const AgentProfileScreen = memo(function AgentProfileScreen() {
   const { id, channelId } = useLocalSearchParams<{
     id: string;
     channelId?: string;
   }>();
+  const { t } = useTranslation();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { colors, mode } = useBuzzTheme();
-  const {
-    client,
-    currentUserId,
-    participants,
-    refreshBootstrap,
-    serverUrl,
-    activeOrgId,
-  } = useBubai();
+  const tokens = useSecondaryTokens();
+  const { currentUserId, serverUrl, activeOrgId } = useBubaiAuth();
+  const { client, refreshBootstrap } = useBubaiActions();
+  const participant = useBubaiParticipant(id);
   const copy = useCopyFeedback();
   const toast = useToast();
 
   const [tab, setTab] = useState<AgentTab>('overview');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [editingField, setEditingField] = useState<OverviewEditField | null>(null);
   const [openingDm, setOpeningDm] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [runningScheduleId, setRunningScheduleId] = useState<string | null>(null);
-  const [focusedField, setFocusedField] = useState<'description' | 'instructions' | null>(null);
 
-  const queryKey = ['agent-profile', serverUrl, activeOrgId, currentUserId, id] as const;
+  const queryKey = useMemo(
+    () => ['agent-profile', serverUrl, activeOrgId, currentUserId, id] as const,
+    [serverUrl, activeOrgId, currentUserId, id],
+  );
   const details = useQuery({
     queryKey,
     queryFn: async () => (await client!.getAgentDetail(id, currentUserId)).agent,
@@ -99,29 +1094,14 @@ export default function AgentProfileScreen() {
     enabled: Boolean(client && id && tab === 'schedules'),
   });
 
-  const fallbackParticipant = participants.find((item) => item.role === 'agent' && item.id === id);
+  const fallbackParticipant = participant?.role === 'agent' ? participant : undefined;
   const detail: AgentDetail | undefined = details.data;
-  const agentName = detail?.name ?? fallbackParticipant?.name ?? '智能体';
+  const agentName =
+    detail?.name ?? fallbackParticipant?.name ?? t('common:nav.agent');
   const agentAvatar = detail?.avatarUrl ?? fallbackParticipant?.avatarUrl;
   const agentStatus = detail?.status ?? fallbackParticipant?.status ?? 'offline';
   const agentCliId = detail?.cliId ?? fallbackParticipant?.cliId ?? 'gateway';
   const agentArchived = detail?.archived ?? fallbackParticipant?.archived ?? false;
-
-  const [draftDescription, setDraftDescription] = useState('');
-  const [draftInstructions, setDraftInstructions] = useState('');
-
-  useEffect(() => {
-    if (detail) {
-      setDraftDescription(detail.description ?? '');
-      setDraftInstructions(detail.systemPrompt ?? '');
-    }
-  }, [detail?.id, detail?.description, detail?.systemPrompt]);
-
-  const isDirty = Boolean(
-    detail &&
-      (draftDescription !== (detail.description ?? '') ||
-        draftInstructions !== (detail.systemPrompt ?? '')),
-  );
 
   const primarySession = useMemo(() => {
     if (!detail?.sessions?.length) return undefined;
@@ -135,58 +1115,57 @@ export default function AgentProfileScreen() {
   const activityBadgeCount =
     (detail?.sessions?.length ?? 0) + (detail?.pendingAsks?.length ?? 0);
 
-  const onRefresh = async () => {
+  const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    try {
-      await Promise.all([
-        details.refetch(),
-        tab === 'schedules' ? schedulesQuery.refetch() : Promise.resolve(),
-      ]);
-    } finally {
+    void Promise.all([
+      details.refetch(),
+      tab === 'schedules' ? schedulesQuery.refetch() : Promise.resolve(),
+    ]).finally(() => {
       setRefreshing(false);
-    }
-  };
+    });
+  }, [details, schedulesQuery, tab]);
 
-  const openDm = async () => {
+  const handleRetryDetails = useCallback(() => {
+    void details.refetch();
+  }, [details]);
+
+  const handleOpenDm = useCallback(() => {
     if (!client || !id || openingDm) return;
     setOpeningDm(true);
-    try {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      const result = await client.openDm({
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    void client
+      .openDm({
         userId: currentUserId,
         targetId: id,
         targetRole: 'agent',
         targetName: agentName,
+      })
+      .then((result) => {
+        void refreshBootstrap();
+        router.push({ pathname: '/channel/[id]', params: { id: result.channel.id } });
+      })
+      .catch((err) => {
+        toast(
+          t('agents:profile.openDmFailed', {
+            defaultValue: 'Failed to open direct message: {reason}',
+            reason: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      })
+      .finally(() => {
+        setOpeningDm(false);
       });
-      void refreshBootstrap();
-      router.push({ pathname: '/channel/[id]', params: { id: result.channel.id } });
-    } catch (err) {
-      toast(`打开私聊失败：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setOpeningDm(false);
-    }
-  };
+  }, [agentName, client, currentUserId, id, openingDm, refreshBootstrap, router, t, toast]);
 
-  const saveOverview = async () => {
-    if (!client || !detail || !isDirty || saving) return;
-    setSaving(true);
-    try {
-      const { agent: updated } = await client.updateAgent(detail.id, {
-        description: draftDescription.trim(),
-        systemPrompt: draftInstructions,
-      });
+  const handleAgentSaved = useCallback(
+    (updated: AgentDetail) => {
       queryClient.setQueryData(queryKey, updated);
       void refreshBootstrap();
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      toast('已保存智能体配置');
-    } catch (err) {
-      toast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSaving(false);
-    }
-  };
+    },
+    [queryClient, queryKey, refreshBootstrap],
+  );
 
-  const toggleArchive = () => {
+  const handleToggleArchive = useCallback(() => {
     if (!client || !detail) return;
     const nextArchived = !detail.archived;
     const run = async () => {
@@ -196,883 +1175,283 @@ export default function AgentProfileScreen() {
         });
         queryClient.setQueryData(queryKey, updated);
         void refreshBootstrap();
-        toast(nextArchived ? '已归档智能体' : '已恢复智能体');
+        toast(
+          nextArchived
+            ? t('agents:profile.archivedToast', 'Agent archived')
+            : t('agents:profile.restoredToast', 'Agent restored'),
+        );
       } catch (err) {
-        toast(`操作失败：${err instanceof Error ? err.message : String(err)}`);
+        toast(
+          t('agents:profile.actionFailed', {
+            defaultValue: 'Action failed: {reason}',
+            reason: err instanceof Error ? err.message : String(err),
+          }),
+        );
       }
     };
     if (nextArchived) {
-      Alert.alert('归档此智能体？', '归档后会从常规列表折叠，已有会话不受影响，随时可恢复。', [
-        { text: '取消', style: 'cancel' },
-        { text: '归档', style: 'destructive', onPress: () => void run() },
-      ]);
+      Alert.alert(
+        t('agents:profile.archiveConfirmTitle', 'Archive this agent?'),
+        t(
+          'agents:profile.archiveConfirmBody',
+          'Archived agents are hidden from the main list. Existing sessions remain intact and can be restored anytime.',
+        ),
+        [
+          { text: t('common:actions.cancel'), style: 'cancel' },
+          {
+            text: t('agents:profile.archive', 'Archive'),
+            style: 'destructive',
+            onPress: () => void run(),
+          },
+        ],
+      );
     } else {
       void run();
     }
-  };
+  }, [client, detail, queryClient, queryKey, refreshBootstrap, t, toast]);
 
-  const runScheduleNow = async (schedule: AgentSchedule) => {
-    if (!client || runningScheduleId) return;
-    setRunningScheduleId(schedule.id);
-    try {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      await client.runScheduleNow(schedule.id);
-      toast('已触发执行');
-    } catch (err) {
-      toast(`触发失败：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setRunningScheduleId(null);
-    }
-  };
+  const handleOpenTerminal = useCallback(
+    (sessionId: string) => {
+      const targetAgentId = detail?.id ?? id;
+      router.push(
+        `/terminal/${encodeURIComponent(sessionId)}?agentId=${encodeURIComponent(targetAgentId)}`,
+      );
+    },
+    [detail?.id, id, router],
+  );
 
-  const tabItems: Array<{ id: AgentTab; label: string; count?: number }> = [
-    { id: 'overview', label: '概览' },
-    { id: 'channels', label: '频道', count: detail?.channels?.length || undefined },
-    { id: 'schedules', label: '定时任务', count: schedulesQuery.data?.length || undefined },
-    { id: 'activity', label: '动态', count: activityBadgeCount || undefined },
-  ];
+  const handleOpenChannel = useCallback(
+    (targetChannelId: string) => {
+      router.push({ pathname: '/channel/[id]', params: { id: targetChannelId } });
+    },
+    [router],
+  );
 
-  const close = () => {
+  const handleOpenMessage = useCallback(
+    (targetChannelId: string, messageId: string) => {
+      router.push({
+        pathname: '/channel/[id]',
+        params: { id: targetChannelId, messageId },
+      });
+    },
+    [router],
+  );
+
+  const handleOpenManage = useCallback(() => {
+    router.push({
+      pathname: '/agent/manage/[id]',
+      params: channelId ? { id, channelId } : { id },
+    });
+  }, [channelId, id, router]);
+
+  const handleCopyId = useCallback(() => {
+    copy(id, t('agents:profile.copiedAgentId', 'Agent ID copied'));
+  }, [copy, id, t]);
+
+  const handleOpenMenu = useCallback(() => setMenuOpen(true), []);
+  const handleCloseMenu = useCallback(() => setMenuOpen(false), []);
+  const handleEditField = useCallback((field: OverviewEditField) => {
+    setEditingField(field);
+  }, []);
+  const handleCloseEdit = useCallback(() => setEditingField(null), []);
+
+  const handleClose = useCallback(() => {
     if (router.canGoBack()) router.back();
     else router.replace('/');
-  };
+  }, [router]);
+
+  const tabOptions = useMemo<readonly SecondarySegmentOption<AgentTab>[]>(
+    () => [
+      {
+        id: 'overview',
+        label: t('agents:profile.tabs.overview', 'Overview'),
+        testID: 'agent-tab-overview',
+      },
+      {
+        id: 'channels',
+        label: t('chat:channel.channels'),
+        count: detail?.channels?.length || undefined,
+        testID: 'agent-tab-channels',
+      },
+      {
+        id: 'schedules',
+        label: t('agents:schedule.title'),
+        count: schedulesQuery.data?.length || undefined,
+        testID: 'agent-tab-schedules',
+      },
+      {
+        id: 'activity',
+        label: t('common:nav.activity'),
+        count: activityBadgeCount || undefined,
+        testID: 'agent-tab-activity',
+      },
+    ],
+    [activityBadgeCount, detail?.channels?.length, schedulesQuery.data?.length, t],
+  );
+
+  const rootStyle = useMemo(
+    () => ({ backgroundColor: tokens.pageBg }),
+    [tokens.pageBg],
+  );
 
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: colors.surface }]} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.root, rootStyle]} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
+      <SecondaryHeader
+        variant="back"
+        leftTestID="agent-profile-back"
+        onLeftPress={handleClose}
+        actionIcon="ellipsis-horizontal"
+        actionTestID="agent-manage"
+        actionLabel={t('common:actions.more')}
+        onAction={handleOpenMenu}
+      />
 
-      {/* Top Navigation Bar */}
-      <View style={styles.topBar}>
-        <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerHigh}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="返回"
-            testID="agent-profile-back"
-            onPress={close}
-            style={({ pressed }) => [
-              styles.iconBtn,
-              Platform.OS !== 'ios' && pressed && { opacity: 0.65 },
-            ]}
-          >
-            <Ionicons name="chevron-back" size={22} color={colors.onSurface} />
-          </Pressable>
-        </NavigationGlass>
-
-        <View style={{ flex: 1 }} />
-
-        <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerHigh}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="更多操作"
-            testID="agent-manage"
-            onPress={() => setMenuOpen(true)}
-            style={({ pressed }) => [
-              styles.iconBtn,
-              Platform.OS !== 'ios' && pressed && { opacity: 0.65 },
-            ]}
-          >
-            <Ionicons name="ellipsis-horizontal" size={20} color={colors.onSurface} />
-          </Pressable>
-        </NavigationGlass>
-      </View>
-
-      <KeyboardAvoidingView
-        style={styles.root}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={tokens.inkSecondary}
+          />
+        }
       >
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void onRefresh()}
-              tintColor={colors.onSurfaceVariant}
-            />
-          }
-        >
-          {/* Web-Parity Left-Aligned Hero Identity */}
-          <View style={styles.hero}>
-            <View style={styles.heroTop}>
-              <BuzzAvatar
-                name={agentName}
-                uri={agentAvatar}
-                size={56}
-                isAgent
-                status={agentStatus === 'online' ? 'online' : 'offline'}
-                backgroundColor={colors.surfaceContainerLow}
-              />
-              <View style={styles.heroInfo}>
-                <View style={styles.nameRow}>
-                  <Text
-                    numberOfLines={1}
-                    style={[buzzTypography.title, styles.heroName, { color: colors.onSurface }]}
-                  >
-                    {agentName}
-                  </Text>
-                  {agentArchived && <BuzzBadge label="已归档" tone="neutral" />}
-                </View>
-                <View style={styles.metaRow}>
-                  <View
-                    style={[
-                      styles.statusDot,
-                      { backgroundColor: agentStatus === 'online' ? colors.success : colors.onSurfaceVariant },
-                    ]}
-                  />
-                  <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                    {agentStatus === 'online' ? '在线' : '离线'}
-                  </Text>
-                  <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant, opacity: 0.5 }]}>
-                    ·
-                  </Text>
-                  <Ionicons name="hardware-chip-outline" size={13} color={colors.onSurfaceVariant} />
-                  <Text
-                    numberOfLines={1}
-                    style={[buzzTypography.caption, { color: colors.onSurfaceVariant, flexShrink: 1 }]}
-                  >
-                    {agentCliId}
-                  </Text>
-                </View>
-                {!!detail?.workingDir && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="复制工作目录"
-                    onPress={() => copy(detail.workingDir!, '已复制工作目录')}
-                    style={({ pressed }) => [
-                      styles.pathPill,
-                      {
-                        backgroundColor: pressed ? colors.surfaceContainer : colors.surfaceContainerLow,
-                      },
-                    ]}
-                  >
-                    <Ionicons name="folder-outline" size={12} color={colors.onSurfaceVariant} />
-                    <Text
-                      numberOfLines={1}
-                      ellipsizeMode="middle"
-                      style={[styles.monoSmall, { color: colors.onSurfaceVariant, flexShrink: 1 }]}
-                    >
-                      {detail.workingDir}
-                    </Text>
-                    <Ionicons name="copy-outline" size={11} color={colors.onSurfaceVariant} />
-                  </Pressable>
-                )}
-              </View>
-            </View>
+        <AgentHero
+          agentName={agentName}
+          agentAvatar={agentAvatar}
+          agentStatus={agentStatus}
+          agentCliId={agentCliId}
+          agentArchived={agentArchived}
+          openingDm={openingDm}
+          primarySessionId={primarySession?.sessionId}
+          onOpenDm={handleOpenDm}
+          onOpenTerminal={handleOpenTerminal}
+          onOpenManage={handleOpenManage}
+        />
 
-            {/* Primary & Secondary Action Pills */}
-            <View style={styles.actionRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="发消息"
-                testID="agent-message"
-                disabled={openingDm}
-                onPress={() => void openDm()}
-                style={({ pressed }) => [
-                  styles.primaryBtn,
-                  {
-                    backgroundColor: colors.primary,
-                    opacity: openingDm ? 0.65 : pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Ionicons name="chatbubble-outline" size={16} color={colors.onPrimary} />
-                <Text style={[buzzTypography.label, { color: colors.onPrimary }]}>
-                  {openingDm ? '正在打开…' : '发消息'}
-                </Text>
-              </Pressable>
+        <SecondarySegmentedBar
+          variant="underline"
+          options={tabOptions}
+          value={tab}
+          onChange={setTab}
+        />
 
-              {primarySession && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="打开终端"
-                  onPress={() =>
-                    router.push(
-                      `/terminal/${encodeURIComponent(primarySession.sessionId)}?agentId=${encodeURIComponent(id)}`,
-                    )
-                  }
-                  style={({ pressed }) => [
-                    styles.secondaryBtn,
-                    {
-                      backgroundColor: pressed ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
-                      borderColor: colors.outlineVariant,
-                    },
-                  ]}
-                >
-                  <Ionicons name="terminal-outline" size={15} color={colors.onSurface} />
-                  <Text style={[buzzTypography.label, { color: colors.onSurface }]}>终端</Text>
-                </Pressable>
-              )}
+        {!detail && details.isLoading ? (
+          <ActivityIndicator style={styles.loader} color={tokens.inkSecondary} />
+        ) : !detail && details.isError ? (
+          <SecondaryEmptyState
+            icon="alert-circle-outline"
+            title={t(
+              'agents:profile.loadFailedTitle',
+              'Unable to load agent details',
+            )}
+            description={t('common:feedback.networkError')}
+            actionLabel={t('common:actions.retry')}
+            actionVariant="secondary"
+            onAction={handleRetryDetails}
+          />
+        ) : null}
 
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="复制智能体 ID"
-                testID="agent-copy-id"
-                onPress={() => copy(id, '已复制智能体 ID')}
-                style={({ pressed }) => [
-                  styles.secondaryBtn,
-                  {
-                    backgroundColor: pressed ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
-                    borderColor: colors.outlineVariant,
-                  },
-                ]}
-              >
-                <Ionicons name="copy-outline" size={15} color={colors.onSurface} />
-                <Text style={[buzzTypography.label, { color: colors.onSurface }]}>复制 ID</Text>
-              </Pressable>
-            </View>
-          </View>
+        {detail && tab === 'overview' && (
+          <OverviewTab
+            detail={detail}
+            onEditField={handleEditField}
+            onCopy={copy}
+          />
+        )}
 
-          {/* 4-Tab Horizontal Pill Navigation */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.tabStrip}
-          >
-            {tabItems.map((item) => {
-              const selected = tab === item.id;
-              return (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected }}
-                  testID={'agent-tab-' + item.id}
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    setTab(item.id);
-                  }}
-                  style={({ pressed }) => [
-                    styles.tabPill,
-                    {
-                      backgroundColor: selected
-                        ? colors.primary
-                        : pressed
-                          ? colors.surfaceContainerLow
-                          : colors.surfaceContainerLowest,
-                      borderColor: selected ? colors.primary : colors.outlineVariant,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      buzzTypography.caption,
-                      {
-                        color: selected ? colors.onPrimary : colors.onSurface,
-                        fontWeight: selected ? '600' : '500',
-                      },
-                    ]}
-                  >
-                    {item.label}
-                  </Text>
-                  {!!item.count && (
-                    <Text
-                      style={[
-                        buzzTypography.micro,
-                        styles.tabular,
-                        {
-                          color: selected ? colors.onPrimary : colors.onSurfaceVariant,
-                          opacity: selected ? 0.85 : 0.9,
-                        },
-                      ]}
-                    >
-                      {item.count}
-                    </Text>
-                  )}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+        {detail && tab === 'channels' && (
+          <ChannelsTab
+            channels={detail.channels}
+            onOpenChannel={handleOpenChannel}
+            onOpenManage={handleOpenManage}
+          />
+        )}
 
-          {/* Loading / Error State */}
-          {!detail && details.isLoading ? (
-            <ActivityIndicator style={{ marginTop: 40 }} color={colors.onSurfaceVariant} />
-          ) : !detail && details.isError ? (
-            <Pressable onPress={() => void details.refetch()} style={styles.emptyBox}>
-              <Ionicons name="alert-circle-outline" size={24} color={colors.error} />
-              <Text style={[buzzTypography.body, { color: colors.onSurface }]}>
-                无法加载智能体详情，点按重试
-              </Text>
-            </Pressable>
-          ) : null}
+        {detail && tab === 'schedules' && (
+          <SchedulesTab
+            schedules={schedulesQuery.data}
+            isLoading={schedulesQuery.isLoading}
+            client={client}
+            onRefetch={schedulesQuery.refetch}
+            toast={toast}
+          />
+        )}
 
-          {/* TAB 1: OVERVIEW */}
-          {detail && tab === 'overview' && (
-            <View style={styles.tabBody}>
-              <View style={styles.sectionBlock}>
-                <Text style={[buzzTypography.sectionLabel, styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
-                  简介与指令
-                </Text>
-                <View
-                  style={[
-                    styles.card,
-                    {
-                      backgroundColor: colors.surfaceContainerLowest,
-                      borderColor: colors.outlineVariant,
-                    },
-                  ]}
-                >
-                  <View style={styles.fieldBlock}>
-                    <Text style={[buzzTypography.caption, styles.fieldLabel, { color: colors.onSurfaceVariant }]}>
-                      简介
-                    </Text>
-                    <TextInput
-                      value={draftDescription}
-                      onChangeText={(text) => setDraftDescription(text.slice(0, 280))}
-                      onFocus={() => setFocusedField('description')}
-                      onBlur={() => setFocusedField(null)}
-                      placeholder="这个智能体擅长协助处理什么？"
-                      placeholderTextColor={colors.onSurfaceVariant}
-                      style={[
-                        styles.input,
-                        {
-                          color: colors.onSurface,
-                          backgroundColor: colors.surface,
-                          borderColor: focusedField === 'description' ? colors.primary : colors.outlineVariant,
-                        },
-                      ]}
-                    />
-                  </View>
-
-                  <View style={[styles.divider, { backgroundColor: colors.outlineVariant }]} />
-
-                  <View style={styles.fieldBlock}>
-                    <Text style={[buzzTypography.caption, styles.fieldLabel, { color: colors.onSurfaceVariant }]}>
-                      系统指令
-                    </Text>
-                    <TextInput
-                      value={draftInstructions}
-                      onChangeText={setDraftInstructions}
-                      onFocus={() => setFocusedField('instructions')}
-                      onBlur={() => setFocusedField(null)}
-                      multiline
-                      placeholder="设定该智能体的角色定位、回复风格与协作规范…"
-                      placeholderTextColor={colors.onSurfaceVariant}
-                      style={[
-                        styles.input,
-                        styles.textarea,
-                        {
-                          color: colors.onSurface,
-                          backgroundColor: colors.surface,
-                          borderColor: focusedField === 'instructions' ? colors.primary : colors.outlineVariant,
-                        },
-                      ]}
-                    />
-                  </View>
-
-                  {isDirty && (
-                    <View style={styles.saveBar}>
-                      <Pressable
-                        disabled={saving}
-                        onPress={() => {
-                          setDraftDescription(detail.description ?? '');
-                          setDraftInstructions(detail.systemPrompt ?? '');
-                        }}
-                        style={({ pressed }) => [
-                          styles.secondaryBtn,
-                          {
-                            backgroundColor: pressed ? colors.surfaceContainer : colors.surfaceContainerLow,
-                            borderColor: colors.outlineVariant,
-                          },
-                        ]}
-                      >
-                        <Text style={[buzzTypography.caption, { color: colors.onSurface }]}>重置</Text>
-                      </Pressable>
-                      <Pressable
-                        disabled={saving}
-                        onPress={() => void saveOverview()}
-                        style={({ pressed }) => [
-                          styles.primaryBtn,
-                          {
-                            backgroundColor: colors.primary,
-                            opacity: saving ? 0.65 : pressed ? 0.85 : 1,
-                          },
-                        ]}
-                      >
-                        <Text style={[buzzTypography.caption, { color: colors.onPrimary, fontWeight: '600' }]}>
-                          {saving ? '保存中…' : '保存修改'}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  )}
-                </View>
-              </View>
-
-              <View style={styles.sectionBlock}>
-                <Text style={[buzzTypography.sectionLabel, styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
-                  运行环境
-                </Text>
-                <View
-                  style={[
-                    styles.card,
-                    {
-                      backgroundColor: colors.surfaceContainerLowest,
-                      borderColor: colors.outlineVariant,
-                    },
-                  ]}
-                >
-                  <View style={styles.infoRow}>
-                    <View style={[styles.rowIconBox, { backgroundColor: colors.surfaceContainerLow }]}>
-                      <Ionicons name="hardware-chip-outline" size={16} color={colors.onSurface} />
-                    </View>
-                    <View style={styles.infoRowBody}>
-                      <Text style={[buzzTypography.body, { color: colors.onSurface, fontWeight: '500' }]}>
-                        Runtime / CLI
-                      </Text>
-                      <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                        {detail.cliId}
-                      </Text>
-                    </View>
-                    <BuzzBadge
-                      label={detail.status === 'online' ? '在线' : '离线'}
-                      tone={detail.status === 'online' ? 'success' : 'neutral'}
-                    />
-                  </View>
-
-                  <View style={[styles.divider, { backgroundColor: colors.outlineVariant }]} />
-
-                  <Pressable
-                    disabled={!detail.workingDir}
-                    onPress={() => detail.workingDir && copy(detail.workingDir, '已复制工作目录')}
-                    style={({ pressed }) => [
-                      styles.infoRow,
-                      pressed && detail.workingDir && { backgroundColor: colors.surfaceContainerLow },
-                    ]}
-                  >
-                    <View style={[styles.rowIconBox, { backgroundColor: colors.surfaceContainerLow }]}>
-                      <Ionicons name="folder-outline" size={16} color={colors.onSurface} />
-                    </View>
-                    <View style={styles.infoRowBody}>
-                      <Text style={[buzzTypography.body, { color: colors.onSurface, fontWeight: '500' }]}>
-                        工作目录
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        ellipsizeMode="middle"
-                        style={[styles.monoSmall, { color: colors.onSurfaceVariant }]}
-                      >
-                        {detail.workingDir || '未配置'}
-                      </Text>
-                    </View>
-                    {!!detail.workingDir && (
-                      <Ionicons name="copy-outline" size={15} color={colors.onSurfaceVariant} />
-                    )}
-                  </Pressable>
-
-                  <View style={[styles.divider, { backgroundColor: colors.outlineVariant }]} />
-
-                  <Pressable
-                    onPress={() => copy(detail.id, '已复制 Agent ID')}
-                    style={({ pressed }) => [
-                      styles.infoRow,
-                      pressed && { backgroundColor: colors.surfaceContainerLow },
-                    ]}
-                  >
-                    <View style={[styles.rowIconBox, { backgroundColor: colors.surfaceContainerLow }]}>
-                      <Ionicons name="key-outline" size={16} color={colors.onSurface} />
-                    </View>
-                    <View style={styles.infoRowBody}>
-                      <Text style={[buzzTypography.body, { color: colors.onSurface, fontWeight: '500' }]}>
-                        Agent ID
-                      </Text>
-                      <Text numberOfLines={1} style={[styles.monoSmall, { color: colors.onSurfaceVariant }]}>
-                        {detail.id}
-                      </Text>
-                    </View>
-                    <Ionicons name="copy-outline" size={15} color={colors.onSurfaceVariant} />
-                  </Pressable>
-                </View>
-              </View>
-            </View>
-          )}
-
-          {/* TAB 2: CHANNELS */}
-          {detail && tab === 'channels' && (
-            <View style={styles.tabBody}>
-              {detail.channels.length === 0 ? (
-                <View style={styles.emptyBox}>
-                  <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceContainerLow }]}>
-                    <Ionicons name="chatbubbles-outline" size={22} color={colors.onSurfaceVariant} />
-                  </View>
-                  <Text style={[buzzTypography.body, { color: colors.onSurface, fontWeight: '500' }]}>
-                    暂未加入任何频道
-                  </Text>
-                  <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                    可在高级管理中将智能体添加到协作频道
-                  </Text>
-                </View>
-              ) : (
-                <View
-                  style={[
-                    styles.card,
-                    {
-                      backgroundColor: colors.surfaceContainerLowest,
-                      borderColor: colors.outlineVariant,
-                    },
-                  ]}
-                >
-                  {detail.channels.map((ch, idx) => (
-                    <React.Fragment key={ch.channelId}>
-                      {idx > 0 && <View style={[styles.divider, { backgroundColor: colors.outlineVariant }]} />}
-                      <Pressable
-                        onPress={() =>
-                          router.push({ pathname: '/channel/[id]', params: { id: ch.channelId } })
-                        }
-                        style={({ pressed }) => [
-                          styles.infoRow,
-                          pressed && { backgroundColor: colors.surfaceContainerLow },
-                        ]}
-                      >
-                        <View style={[styles.rowIconBox, { backgroundColor: colors.surfaceContainerLow }]}>
-                          <Text style={{ fontSize: 15, fontWeight: '700', color: colors.onSurfaceVariant }}>
-                            {ch.kind === 'dm' ? '@' : '#'}
-                          </Text>
-                        </View>
-                        <View style={styles.infoRowBody}>
-                          <Text
-                            numberOfLines={1}
-                            style={[buzzTypography.body, { color: colors.onSurface, fontWeight: '500' }]}
-                          >
-                            {ch.name}
-                          </Text>
-                          {!!ch.topic && (
-                            <Text
-                              numberOfLines={1}
-                              style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}
-                            >
-                              {ch.topic}
-                            </Text>
-                          )}
-                        </View>
-                        <BuzzBadge
-                          label={ch.autoReply || ch.kind === 'dm' ? '自动回复' : '@提及'}
-                          tone={ch.autoReply ? 'success' : 'neutral'}
-                        />
-                        <Ionicons
-                          name="chevron-forward"
-                          size={15}
-                          color={colors.onSurfaceVariant}
-                          style={{ opacity: 0.45 }}
-                        />
-                      </Pressable>
-                    </React.Fragment>
-                  ))}
-                </View>
-              )}
-
-              <Pressable
-                onPress={() =>
-                  router.push({
-                    pathname: '/agent/manage/[id]',
-                    params: channelId ? { id, channelId } : { id },
-                  })
-                }
-                style={({ pressed }) => [
-                  styles.outlineAction,
-                  {
-                    backgroundColor: pressed ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
-                    borderColor: colors.outlineVariant,
-                  },
-                ]}
-              >
-                <Ionicons name="settings-outline" size={16} color={colors.onSurface} />
-                <Text style={[buzzTypography.label, { color: colors.onSurface }]}>
-                  管理频道成员与回复策略
-                </Text>
-              </Pressable>
-            </View>
-          )}
-
-          {/* TAB 3: SCHEDULES */}
-          {detail && tab === 'schedules' && (
-            <View style={styles.tabBody}>
-              {schedulesQuery.isLoading ? (
-                <ActivityIndicator style={{ marginTop: 32 }} color={colors.onSurfaceVariant} />
-              ) : !schedulesQuery.data?.length ? (
-                <View style={styles.emptyBox}>
-                  <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceContainerLow }]}>
-                    <Ionicons name="time-outline" size={22} color={colors.onSurfaceVariant} />
-                  </View>
-                  <Text style={[buzzTypography.body, { color: colors.onSurface, fontWeight: '500' }]}>
-                    暂无定时任务
-                  </Text>
-                  <Text style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                    为该智能体配置的周期或定时任务会显示在这里
-                  </Text>
-                </View>
-              ) : (
-                <View
-                  style={[
-                    styles.card,
-                    {
-                      backgroundColor: colors.surfaceContainerLowest,
-                      borderColor: colors.outlineVariant,
-                    },
-                  ]}
-                >
-                  {schedulesQuery.data.map((sched, idx) => (
-                    <React.Fragment key={sched.id}>
-                      {idx > 0 && <View style={[styles.divider, { backgroundColor: colors.outlineVariant }]} />}
-                      <View style={styles.scheduleRow}>
-                        <View style={styles.infoRowBody}>
-                          <View style={styles.scheduleTop}>
-                            <Text
-                              numberOfLines={1}
-                              style={[buzzTypography.body, { color: colors.onSurface, fontWeight: '600', flex: 1 }]}
-                            >
-                              {sched.title || sched.prompt.slice(0, 32)}
-                            </Text>
-                            <BuzzBadge
-                              label={sched.enabled ? '已启用' : '已暂停'}
-                              tone={sched.enabled ? 'success' : 'neutral'}
-                            />
-                          </View>
-                          <Text
-                            numberOfLines={2}
-                            style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}
-                          >
-                            {sched.prompt}
-                          </Text>
-                          <View style={styles.scheduleFooter}>
-                            <Text style={[styles.monoSmall, { color: colors.onSurfaceVariant }]}>
-                              {sched.cronExpr || (sched.intervalSec ? `每 ${Math.max(1, Math.round(sched.intervalSec / 60))} 分钟` : '单次')}
-                            </Text>
-                            <Pressable
-                              disabled={runningScheduleId === sched.id}
-                              onPress={() => void runScheduleNow(sched)}
-                              style={({ pressed }) => [
-                                styles.runBtn,
-                                {
-                                  backgroundColor: pressed ? colors.surfaceContainer : colors.surfaceContainerLow,
-                                },
-                              ]}
-                            >
-                              <Ionicons name="play" size={11} color={colors.onSurface} />
-                              <Text style={[buzzTypography.micro, { color: colors.onSurface }]}>
-                                {runningScheduleId === sched.id ? '触发中…' : '立即运行'}
-                              </Text>
-                            </Pressable>
-                          </View>
-                        </View>
-                      </View>
-                    </React.Fragment>
-                  ))}
-                </View>
-              )}
-            </View>
-          )}
-
-          {/* TAB 4: ACTIVITY */}
-          {detail && tab === 'activity' && (
-            <View style={styles.tabBody}>
-              {detail.sessions.length > 0 && (
-                <View style={styles.sectionBlock}>
-                  <Text style={[buzzTypography.sectionLabel, styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
-                    终端会话（{detail.sessions.length}）
-                  </Text>
-                  <View
-                    style={[
-                      styles.card,
-                      {
-                        backgroundColor: colors.surfaceContainerLowest,
-                        borderColor: colors.outlineVariant,
-                      },
-                    ]}
-                  >
-                    {detail.sessions.map((s, idx) => {
-                      const state = s.state || s.status || 'active';
-                      const live = state !== 'closed' && state !== 'offline';
-                      return (
-                        <React.Fragment key={s.sessionId}>
-                          {idx > 0 && <View style={[styles.divider, { backgroundColor: colors.outlineVariant }]} />}
-                          <Pressable
-                            onPress={() =>
-                              router.push(
-                                `/terminal/${encodeURIComponent(s.sessionId)}?agentId=${encodeURIComponent(detail.id)}`,
-                              )
-                            }
-                            style={({ pressed }) => [
-                              styles.infoRow,
-                              pressed && { backgroundColor: colors.surfaceContainerLow },
-                            ]}
-                          >
-                            <View style={[styles.rowIconBox, { backgroundColor: colors.surfaceContainerLow }]}>
-                              <Ionicons name="terminal-outline" size={16} color={colors.onSurface} />
-                            </View>
-                            <View style={styles.infoRowBody}>
-                              <Text
-                                numberOfLines={1}
-                                style={[buzzTypography.body, { color: colors.onSurface, fontWeight: '500' }]}
-                              >
-                                {s.channelName ? `#${s.channelName}` : s.title || s.sessionId.slice(0, 10)}
-                              </Text>
-                              <Text
-                                numberOfLines={1}
-                                style={[styles.monoSmall, { color: colors.onSurfaceVariant }]}
-                              >
-                                {s.workingDir || s.sessionId}
-                              </Text>
-                            </View>
-                            <BuzzBadge label={live ? '运行中' : '已结束'} tone={live ? 'success' : 'neutral'} />
-                          </Pressable>
-                        </React.Fragment>
-                      );
-                    })}
-                  </View>
-                </View>
-              )}
-
-              <View style={styles.sectionBlock}>
-                <Text style={[buzzTypography.sectionLabel, styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
-                  近期消息（{detail.recentMessages.length}）
-                </Text>
-                {detail.recentMessages.length === 0 ? (
-                  <View style={styles.emptyBox}>
-                    <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceContainerLow }]}>
-                      <Ionicons name="pulse-outline" size={22} color={colors.onSurfaceVariant} />
-                    </View>
-                    <Text style={[buzzTypography.body, { color: colors.onSurface, fontWeight: '500' }]}>
-                      暂无近期活动
-                    </Text>
-                  </View>
-                ) : (
-                  <View
-                    style={[
-                      styles.card,
-                      {
-                        backgroundColor: colors.surfaceContainerLowest,
-                        borderColor: colors.outlineVariant,
-                      },
-                    ]}
-                  >
-                    {detail.recentMessages.slice(0, 15).map((msg, idx) => (
-                      <React.Fragment key={msg.id}>
-                        {idx > 0 && <View style={[styles.divider, { backgroundColor: colors.outlineVariant }]} />}
-                        <Pressable
-                          onPress={() =>
-                            router.push({
-                              pathname: '/channel/[id]',
-                              params: { id: msg.channelId, messageId: msg.id },
-                            })
-                          }
-                          style={({ pressed }) => [
-                            styles.msgRow,
-                            pressed && { backgroundColor: colors.surfaceContainerLow },
-                          ]}
-                        >
-                          <View style={styles.msgHeader}>
-                            <Text
-                              numberOfLines={1}
-                              style={[buzzTypography.caption, { color: colors.onSurfaceVariant, fontWeight: '600' }]}
-                            >
-                              #{msg.channelName}
-                            </Text>
-                            <Text style={[buzzTypography.timestamp, { color: colors.onSurfaceVariant }]}>
-                              {formatRelativeTime(msg.createdAt)}
-                            </Text>
-                          </View>
-                          <Text
-                            numberOfLines={2}
-                            style={[buzzTypography.bodySmall, { color: colors.onSurface }]}
-                          >
-                            {stripMarkdownPreview(msg.content)}
-                          </Text>
-                        </Pressable>
-                      </React.Fragment>
-                    ))}
-                  </View>
-                )}
-              </View>
-            </View>
-          )}
-        </ScrollView>
-      </KeyboardAvoidingView>
+        {detail && tab === 'activity' && (
+          <ActivityTab
+            sessions={detail.sessions}
+            recentMessages={detail.recentMessages}
+            onOpenTerminal={handleOpenTerminal}
+            onOpenMessage={handleOpenMessage}
+          />
+        )}
+      </ScrollView>
 
       {menuOpen && (
-        <WorkspaceMenu
-          position="top-right"
-          close={() => setMenuOpen(false)}
-          items={[
-            {
-              label: '高级管理与模型配置',
-              icon: 'options-outline',
-              onPress: () => {
-                setMenuOpen(false);
-                router.push({
-                  pathname: '/agent/manage/[id]',
-                  params: channelId ? { id, channelId } : { id },
-                });
-              },
-            },
-            {
-              label: '复制 Agent ID',
-              icon: 'copy-outline',
-              onPress: () => {
-                setMenuOpen(false);
-                copy(id, '已复制 Agent ID');
-              },
-            },
-            ...(detail
-              ? [
-                  {
-                    label: detail.archived ? '恢复智能体' : '归档智能体',
-                    icon: (detail.archived ? 'refresh-outline' : 'archive-outline') as keyof typeof Ionicons.glyphMap,
-                    onPress: () => {
-                      setMenuOpen(false);
-                      toggleArchive();
-                    },
-                  },
-                ]
-              : []),
-          ]}
+        <AgentActionSheet
+          agentName={agentName}
+          hasDetail={Boolean(detail)}
+          archived={Boolean(detail?.archived)}
+          onClose={handleCloseMenu}
+          onOpenManage={handleOpenManage}
+          onCopyId={handleCopyId}
+          onToggleArchive={handleToggleArchive}
+        />
+      )}
+
+      {Boolean(detail && editingField) && (
+        <AgentOverviewEditSheet
+          agentId={detail!.id}
+          field={editingField!}
+          initialValue={
+            editingField === 'description'
+              ? detail!.description ?? ''
+              : detail!.systemPrompt ?? ''
+          }
+          client={client}
+          onClose={handleCloseEdit}
+          onSaved={handleAgentSaved}
+          toast={toast}
         />
       )}
     </SafeAreaView>
   );
-}
+});
+
+export default AgentProfileScreen;
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 6,
-    paddingBottom: 6,
-  },
-  iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
+  root: {
+    flex: 1,
   },
   scroll: {
-    paddingBottom: 40,
+    paddingBottom: buzzGrid.xl,
   },
   hero: {
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 14,
+    paddingHorizontal: buzzGrid.xs,
+    paddingTop: buzzGrid.xxs,
+    paddingBottom: buzzGrid.xs,
     gap: 14,
   },
   heroTop: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 14,
   },
   heroInfo: {
     flex: 1,
     minWidth: 0,
-    gap: 5,
+    gap: 4,
   },
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: buzzGrid.xxs,
   },
   heroName: {
-    fontSize: 21,
-    lineHeight: 26,
-    fontWeight: '700',
     flexShrink: 1,
   },
   metaRow: {
@@ -1085,186 +1464,140 @@ const styles = StyleSheet.create({
     height: 7,
     borderRadius: 4,
   },
-  pathPill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+  offlineDot: {
+    opacity: 0.45,
+  },
+  metaSep: {
+    opacity: 0.5,
+  },
+  cliTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
     borderRadius: buzzRadii.xs,
-    maxWidth: '100%',
-    marginTop: 2,
+    maxWidth: '60%',
   },
-  monoSmall: {
-    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
-    fontSize: 12,
-    lineHeight: 16,
+  cliTagText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontFamily: Platform.select({
+      ios: 'Menlo',
+      android: 'monospace',
+      default: 'monospace',
+    }),
   },
-  actionRow: {
+  heroActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    flexWrap: 'wrap',
+    gap: 10,
   },
-  primaryBtn: {
-    minHeight: 38,
-    paddingHorizontal: 16,
-    borderRadius: buzzRadii.pill,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  secondaryBtn: {
-    minHeight: 38,
-    paddingHorizontal: 14,
-    borderRadius: buzzRadii.pill,
-    borderWidth: StyleSheet.hairlineWidth,
+  heroPrimaryBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: buzzRadii.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    paddingHorizontal: buzzGrid.twelve,
   },
-  tabStrip: {
-    paddingHorizontal: 18,
-    paddingVertical: 6,
-    gap: 8,
-    alignItems: 'center',
-  },
-  tabPill: {
-    minHeight: 34,
-    paddingHorizontal: 14,
-    borderRadius: buzzRadii.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  tabular: {
-    fontVariant: ['tabular-nums'],
-  },
-  tabBody: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    gap: 18,
-  },
-  sectionBlock: {
-    gap: 8,
-  },
-  sectionTitle: {
-    paddingHorizontal: 4,
-  },
-  card: {
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 14,
-  },
-  fieldBlock: {
-    padding: 14,
-    gap: 6,
-  },
-  fieldLabel: {
-    fontWeight: '600',
-  },
-  input: {
+  heroSecondaryBtn: {
+    flex: 1,
+    minHeight: 44,
     borderRadius: buzzRadii.md,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  textarea: {
-    minHeight: 96,
-    textAlignVertical: 'top',
-  },
-  saveBar: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingBottom: 14,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    minHeight: 56,
-  },
-  rowIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: buzzRadii.xs,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  infoRowBody: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  outlineAction: {
-    minHeight: 46,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
+    paddingHorizontal: buzzGrid.twelve,
+  },
+  tabBody: {
+    paddingHorizontal: buzzGrid.xs,
+    paddingTop: buzzGrid.xs,
+    gap: buzzGrid.xs,
+  },
+  loader: {
+    marginTop: 40,
+  },
+  channelPrefix: {
+    width: 18,
+    textAlign: 'center',
+    fontSize: 16,
+    fontWeight: '600',
   },
   scheduleRow: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: buzzGrid.xs,
+    paddingVertical: buzzGrid.twelve,
+    gap: 6,
   },
   scheduleTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: buzzGrid.xxs,
+  },
+  scheduleTitle: {
+    flex: 1,
   },
   scheduleFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 8,
+    gap: buzzGrid.xxs,
+    marginTop: 2,
+  },
+  monoSmall: {
+    fontFamily: Platform.select({
+      ios: 'Menlo',
+      android: 'monospace',
+      default: 'monospace',
+    }),
+    fontSize: 12,
+    lineHeight: 16,
+    flexShrink: 1,
   },
   runBtn: {
+    minHeight: 32,
+    paddingHorizontal: 10,
+    borderRadius: buzzRadii.xs,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: buzzRadii.pill,
   },
   msgRow: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: buzzGrid.xs,
+    paddingVertical: buzzGrid.twelve,
     gap: 4,
   },
   msgHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: buzzGrid.xxs,
   },
-  emptyBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 44,
-    gap: 8,
+  msgChannel: {
+    fontWeight: '600',
+    flex: 1,
   },
-  emptyIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
+  sheetBody: {
+    paddingHorizontal: buzzGrid.xs,
+    paddingTop: buzzGrid.xs,
+    paddingBottom: buzzGrid.xs,
+    gap: buzzGrid.twelve,
+  },
+  sheetInput: {
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: buzzRadii.md,
+  },
+  sheetTextarea: {
+    minHeight: 132,
+    textAlignVertical: 'top',
+  },
+  disabled: {
+    opacity: 0.45,
+  },
+  pressedFade: {
+    opacity: 0.82,
   },
 });

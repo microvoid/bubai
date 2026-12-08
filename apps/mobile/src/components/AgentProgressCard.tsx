@@ -3,10 +3,11 @@ import type {
   AgentProgressStep,
   AgentProgressStepKind,
   MessageCard,
-} from '@buzz-botmux/chat-client';
+} from '@bubai/chat-client';
 import { buzzTypography } from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import {
@@ -203,6 +204,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
   card,
   textColor,
 }: AgentProgressCardProps) {
+  const { t } = useTranslation();
   const { colors, accent } = useBuzzTheme();
   const isRunning = card.status === 'running';
   const progress = card.progress;
@@ -226,29 +228,32 @@ export const AgentProgressCard = memo(function AgentProgressCard({
       );
       const rawActiveLabel = progress?.activeLabel?.trim();
 
-      let label = '已完成';
+      let label = t('agents:progress.status.completed');
       if (isRunning) {
-        if (hasPhase) label = '正在推进任务';
-        else if (hasThought) label = '正在深入思考';
+        if (hasPhase) label = t('agents:progress.status.working');
+        else if (hasThought) label = t('agents:progress.status.deepThinking');
         else if (rawActiveLabel && !isVerboseRawCommand(rawActiveLabel)) {
           label = rawActiveLabel;
         } else if (card.phase === 'connecting') {
-          label = '连接中';
+          label = t('agents:progress.status.connecting');
         } else {
-          label = '思考中';
+          label = t('agents:progress.status.thinking');
         }
       } else if (card.status === 'completed') {
-        label = count > 0 || filteredSteps.length > 0 ? '已完成' : '思考完成';
+        label =
+          count > 0 || filteredSteps.length > 0
+            ? t('agents:progress.status.completed')
+            : t('agents:progress.status.thoughtCompleted');
       } else if (card.status === 'dispatch_failed') {
-        label = '派发失败';
+        label = t('agents:progress.status.dispatchFailed');
       } else if (card.status === 'failed') {
-        label = '执行失败';
+        label = t('agents:progress.status.failed');
       } else if (card.status === 'interrupted') {
-        label = '已中断';
+        label = t('agents:progress.status.interrupted');
       } else if (card.status === 'timeout') {
-        label = '响应超时';
+        label = t('agents:progress.status.timeout');
       } else if (card.status === 'waiting_approval') {
-        label = '等待确认';
+        label = t('agents:progress.status.waitingApproval');
       }
 
       return {
@@ -259,8 +264,9 @@ export const AgentProgressCard = memo(function AgentProgressCard({
         hasStructured: structured,
         headerLabel: label,
       };
-    }, [card.phase, card.status, isRunning, progress]);
+    }, [card.phase, card.status, isRunning, progress, t]);
 
+  // Raw tool trace ALWAYS defaults to collapsed so mobile bubbles never explode with commands.
   const [traceExpanded, setTraceExpanded] = useState(false);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
 
@@ -341,6 +347,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
       testID="agent-progress-card"
       style={[styles.root, isRunning && styles.rootRunning]}
     >
+      {/* Top Status Header */}
       <View testID="agent-progress-header" style={styles.headerRow}>
         {isRunning ? (
           <>
@@ -355,7 +362,9 @@ export const AgentProgressCard = memo(function AgentProgressCard({
                 numberOfLines={1}
               >
                 {headerLabel}
-                {card.parallel ? ' · 并行' : ''}
+                {card.parallel
+                  ? ` · ${t('agents:progress.trace.parallelShort')}`
+                  : ''}
               </Text>
             </View>
             <View style={styles.headerRight}>
@@ -382,7 +391,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
                       dynamicStyles.mutedText,
                     ]}
                   >
-                    {`执行详情 · ${toolCount} 次工具`}
+                    {t('agents:progress.trace.toolsToggle', { count: toolCount })}
                   </Text>
                   <Ionicons
                     name={traceExpanded ? 'chevron-down' : 'chevron-forward'}
@@ -423,7 +432,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
             >
               {headerLabel}
               {hasTools && card.status !== 'dispatch_failed'
-                ? ` · ${toolCount} 次工具`
+                ? ` · ${t('agents:progress.trace.toolsCount', { count: toolCount })}`
                 : ''}
             </Text>
             {Boolean(card.startedAt) && card.status !== 'dispatch_failed' && (
@@ -452,6 +461,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
         </Text>
       )}
 
+      {/* Gemini-style vertical narrative stream */}
       {showNarrative && (
         <View
           testID="agent-progress-narrative"
@@ -475,6 +485,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
         </View>
       )}
 
+      {/* Collapsible raw tool trace */}
       {showTrace && (
         <View
           testID="agent-progress-trace"

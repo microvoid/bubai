@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Animated,
   AppState,
@@ -133,12 +134,16 @@ export function CommunityWelcome({
   onBack,
   onContinue,
 }: Props) {
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const ink = editing ? '#fff' : '#231e1e';
   const tagline = (
     <Text style={[styles.tagline, { color: ink }]}>
-      让你、智能体和项目在一处协作。
+      {t(
+        'auth:community.welcomeTagline',
+        'Where you, agents, and projects collaborate in one place.',
+      )}
     </Text>
   );
   return (
@@ -172,7 +177,7 @@ export function CommunityWelcome({
           <Pressable
             onPress={onBack}
             accessibilityRole="button"
-            accessibilityLabel="关闭"
+            accessibilityLabel={t('common:actions.close')}
             style={[styles.close, { top: insets.top + 8 }]}
           >
             <Text style={{ fontSize: 24, color: ink }}>×</Text>
@@ -198,7 +203,10 @@ export function CommunityWelcome({
             <>
               <TextInput
                 testID="server-url"
-                accessibilityLabel="社区链接或地址"
+                accessibilityLabel={t(
+                  'auth:community.addressPlaceholder',
+                  'Community link or address',
+                )}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="url"
@@ -206,7 +214,10 @@ export function CommunityWelcome({
                 editable={!busy}
                 value={address}
                 onChangeText={onAddress}
-                placeholder="社区链接或地址"
+                placeholder={t(
+                  'auth:community.addressPlaceholder',
+                  'Community link or address',
+                )}
                 placeholderTextColor="#b6b7bd"
                 selectionColor="#f0f0f0"
                 onSubmitEditing={onContinue}
@@ -229,7 +240,9 @@ export function CommunityWelcome({
                 ]}
               >
                 <Text style={styles.lightText}>
-                  {busy ? '连接中…' : '继续'}
+                  {busy
+                    ? t('common:status.connecting')
+                    : t('common:actions.continue')}
                 </Text>
               </Pressable>
               <Pressable
@@ -238,7 +251,7 @@ export function CommunityWelcome({
                 onPress={onBack}
                 style={styles.button}
               >
-                <Text style={styles.lightText}>返回</Text>
+                <Text style={styles.lightText}>{t('common:actions.back')}</Text>
               </Pressable>
             </>
           ) : (
@@ -249,7 +262,9 @@ export function CommunityWelcome({
                 onPress={onEdit}
                 style={[styles.button, styles.pill]}
               >
-                <Text style={styles.darkText}>输入社区链接</Text>
+                <Text style={styles.darkText}>
+                  {t('auth:community.enterLink', 'Enter community link')}
+                </Text>
               </Pressable>
               <Pressable
                 testID="welcome-scan"
@@ -257,7 +272,9 @@ export function CommunityWelcome({
                 onPress={onScan}
                 style={[styles.button, styles.pill]}
               >
-                <Text style={styles.darkText}>扫描二维码</Text>
+                <Text style={styles.darkText}>
+                  {t('auth:community.scanQrCode', 'Scan QR code')}
+                </Text>
               </Pressable>
             </>
           )}

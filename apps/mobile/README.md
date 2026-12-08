@@ -1,4 +1,4 @@
-# Bubai Mobile (`@buzz-botmux/mobile`)
+# Bubai Mobile (`@bubai/mobile`)
 
 Expo + React Native mobile client for Bubai (iOS & Android), pairing `agentes-chat`-inspired chat infrastructure with Buzz Mobile's visual design tokens and Botmux terminal/approval workflows.
 
@@ -9,13 +9,13 @@ Expo + React Native mobile client for Bubai (iOS & Android), pairing `agentes-ch
 pnpm install
 
 # Start Metro bundler
-pnpm --filter @buzz-botmux/mobile start
+pnpm --filter @bubai/mobile start
 
 # Build & run on iOS Simulator
-pnpm --filter @buzz-botmux/mobile ios
+pnpm --filter @bubai/mobile ios
 
 # Build & run on Android Emulator
-pnpm --filter @buzz-botmux/mobile android
+pnpm --filter @bubai/mobile android
 ```
 
 Set `EXPO_PUBLIC_SERVER_URL` to point to your Bubai server (defaults to `http://127.0.0.1:4000` on iOS Simulator and `http://10.0.2.2:4000` on Android Emulator), or change it inside **Settings → Bubai Server**.

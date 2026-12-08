@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -6,7 +7,7 @@ import { mobileCommunityRoster } from '@/services/auth';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useToast } from '@/components/CopyFeedback';
-import { useBubai } from '@/store/BubaiProvider';
+import { useBubaiActions, useBubaiAsks, useBubaiAuth } from '@/store/BubaiProvider';
 import { useActivity } from '@/store/useActivity';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { useVoiceShortcut } from './VoiceShortcut';
@@ -16,16 +17,6 @@ import { iosWorkspaceDockHeight, WorkspaceMenu, type WorkspaceMenuItem } from '.
 
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
 export type MessagesFilter = 'all' | 'unread' | 'active' | 'channels' | 'dms';
-const messageFilters: ReadonlyArray<{
-  key: MessagesFilter;
-  label: string;
-}> = [
-  { key: 'all', label: '全部' },
-  { key: 'unread', label: '未读' },
-  { key: 'active', label: '活跃会话' },
-  { key: 'channels', label: '频道' },
-  { key: 'dms', label: '私聊' },
-];
 function Tool({
   icon,
   label,
@@ -64,7 +55,7 @@ function Tool({
   );
 }
 
-export function WorkspaceHeader({
+export const WorkspaceHeader = React.memo(function WorkspaceHeader({
   filter,
   selectFilter,
   preview,
@@ -80,21 +71,25 @@ export function WorkspaceHeader({
   selectPreview: (n: number) => void;
   selectFilter: (f: MessagesFilter) => void;
 }) {
+  const { t } = useTranslation();
   const router = useRouter();
   const { colors } = useBuzzTheme();
   const toast = useToast();
   const {
     organizations,
     activeOrgId,
-    switchOrganization,
-    asks,
     authToken,
     serverUrl,
     currentUserId,
     instance,
-  } = useBubai();
+  } = useBubaiAuth();
+  const asks = useBubaiAsks();
+  const { switchOrganization } = useBubaiActions();
   const activity = useActivity();
-  const active = organizations.find((org) => org.id === activeOrgId);
+  const active = useMemo(
+    () => organizations.find((org) => org.id === activeOrgId),
+    [activeOrgId, organizations],
+  );
   const [menu, setMenu] = useState<'community' | 'more' | 'display' | 'preview' | 'sort' | 'days' | null>(null);
   const roster = useQuery({
     queryKey: ['community-roster', serverUrl, activeOrgId, currentUserId],
@@ -103,20 +98,39 @@ export function WorkspaceHeader({
   });
   const openCommunity = Boolean(instance && !instance.authRequired && serverUrl);
   const role = roster.data?.members.find((member) => member.userId === currentUserId)?.role;
-  const close = () => setMenu(null);
-  const go = (path: '/agents' | '/settings' | '/connect' | '/members' | '/settings?section=appearance') => {
-    close();
-    router.push(path);
-  };
+  const close = useCallback(() => setMenu(null), []);
+  const go = useCallback(
+    (path: '/agents' | '/settings' | '/connect' | '/members' | '/settings?section=appearance') => {
+      close();
+      router.push(path);
+    },
+    [close, router],
+  );
+  const messageFilters = useMemo<ReadonlyArray<{ key: MessagesFilter; label: string }>>(
+    () => [
+      { key: 'all', label: t('chat:filters.all', 'All') },
+      { key: 'unread', label: t('chat:filters.unread', 'Unread') },
+      { key: 'active', label: t('chat:filters.active', 'Active') },
+      { key: 'channels', label: t('chat:channel.channels') },
+      { key: 'dms', label: t('chat:channel.directMessages') },
+    ],
+    [t],
+  );
   const items: WorkspaceMenuItem[] =
     menu === 'sort' ? (['alpha', 'recent'] as const).map(value => ({
-      label: value === 'alpha' ? '按名称 A–Z' : '最近活动优先', selected: value === order,
+      label:
+        value === 'alpha'
+          ? t('chat:sort.alpha', 'Name A–Z')
+          : t('chat:sort.recent', 'Recent activity'),
+      selected: value === order,
       onPress: () => { selectOrder(value); close(); },
     })) : menu === 'days' ? [1, 7, 30, 90].map(days => ({
-      label: `近 ${days} 天`, selected: activeDays === days, onPress: () => { selectDays(days); close(); },
+      label: t('chat:filters.lastDays', { defaultValue: 'Last {days} days', days }),
+      selected: activeDays === days,
+      onPress: () => { selectDays(days); close(); },
     })) : menu === 'preview'
       ? [5, 10, 15, 20, 0].map((n) => ({
-          label: n ? String(n) : '全部',
+          label: n ? String(n) : t('chat:filters.all', 'All'),
           selected: preview === n,
           onPress: () => {
             selectPreview(n);
@@ -133,9 +147,9 @@ export function WorkspaceHeader({
                 close();
               },
             })),
-            { label: '排序', id: 'messages-sort', onPress: () => setMenu('sort') },
-            filter === 'active' ? { label: '活跃时间范围', onPress: () => setMenu('days') }
-              : { label: '每组显示数量', onPress: () => setMenu('preview') },
+            { label: t('chat:sort.title', 'Sort'), id: 'messages-sort', onPress: () => setMenu('sort') },
+            filter === 'active' ? { label: t('chat:filters.activeRange', 'Active time range'), onPress: () => setMenu('days') }
+              : { label: t('chat:filters.itemsPerGroup', 'Items per group'), onPress: () => setMenu('preview') },
           ]
         : menu === 'community'
           ? [
@@ -147,13 +161,18 @@ export function WorkspaceHeader({
                 onPress: () => {
                   close();
                   void switchOrganization(org.id).catch((e) =>
-                    toast(`切换失败：${e instanceof Error ? e.message : String(e)}`),
+                    toast(
+                      t('chat:workspace.switchFailed', {
+                        defaultValue: 'Failed to switch: {error}',
+                        error: e instanceof Error ? e.message : String(e),
+                      }),
+                    ),
                   );
                 },
               })),
               // QR scan / custom server URL entry temporarily hidden for Bubai.
               // {
-              //   label: '连接服务器',
+              //   label: 'Connect server',
               //   icon: 'server-outline',
               //   id: 'change-connection',
               //   onPress: () => go('/connect'),
@@ -161,7 +180,7 @@ export function WorkspaceHeader({
             ]
           : [
               {
-                label: '切换社区',
+                label: t('chat:workspace.switchWorkspace', 'Switch workspace'),
                 icon: 'swap-horizontal',
                 id: 'community-menu',
                 onPress: () => setMenu('community'),
@@ -169,31 +188,36 @@ export function WorkspaceHeader({
               ...(openCommunity || (authToken && (role === 'admin' || role === 'owner'))
                 ? [
                     {
-                      label: '邀请',
+                      label: t('chat:workspace.invite', 'Invite'),
                       icon: 'person-add-outline' as const,
                       id: 'workspace-invite',
                       onPress: () => {
                         if (!openCommunity || !serverUrl) return go('/members');
                         close();
                         void Share.share({ message: serverUrl }).catch((e) =>
-                          toast(`分享失败：${e instanceof Error ? e.message : String(e)}`),
+                          toast(
+                            t('chat:workspace.shareFailed', {
+                              defaultValue: 'Failed to share: {error}',
+                              error: e instanceof Error ? e.message : String(e),
+                            }),
+                          ),
                         );
                       },
                     },
                   ]
                 : []),
               {
-                label: '智能体',
+                label: t('agents:title'),
                 icon: 'hardware-chip-outline',
                 onPress: () => go('/agents'),
               },
               {
-                label: '外观',
+                label: t('common:nav.appearance'),
                 icon: 'color-palette-outline',
                 onPress: () => go('/settings?section=appearance'),
               },
               {
-                label: '设置',
+                label: t('common:nav.settings'),
                 icon: 'settings-outline',
                 id: 'settings-tab',
                 onPress: () => go('/settings'),
@@ -205,26 +229,29 @@ export function WorkspaceHeader({
         <Tool
           id="workspace-display"
           icon="ellipsis-horizontal"
-          label="显示选项"
+          label={t('chat:workspace.displayOptions', 'Display options')}
           onPress={() => setMenu('display')}
         />
         <View style={{ flex: 1 }} />
         <Tool
           id="activity-tab"
           icon="notifications-outline"
-          label="动态"
+          label={t('common:nav.activity')}
           onPress={() => router.push('/activity')}
           badge={asks.length > 0 || Boolean(activity.data?.items.some((item) => item.unreadCount > 0))}
         />
         <Tool
           id="workspace-more"
-          label={`${active?.name || instance?.name || '社区'}，更多`}
+          label={t('chat:workspace.moreMenu', {
+            defaultValue: '{name}, more',
+            name: active?.name || instance?.name || t('common:nav.workspace'),
+          })}
           initial={Array.from(active?.name || instance?.name || 'Bubai')[0]}
           onPress={() => setMenu('more')}
         />
       </View>
       <Text accessibilityRole="header" style={[styles.heading, { color: colors.onSurface }]}>
-        消息
+        {t('chat:workspace.messagesTitle', 'Messages')}
       </Text>
       {menu && (
         <WorkspaceMenu
@@ -233,19 +260,26 @@ export function WorkspaceHeader({
           close={close}
           title={
             menu === 'community'
-              ? '切换社区'
+              ? t('chat:workspace.switchWorkspace', 'Switch workspace')
               : menu === 'display'
-                ? '显示选项'
+                ? t('chat:workspace.displayOptions', 'Display options')
                 : menu === 'preview'
-                  ? '每组显示数量'
+                  ? t('chat:filters.itemsPerGroup', 'Items per group')
                   : undefined
           }
         />
       )}
     </>
   );
-}
-export function WorkspaceDock({ onCreate, menuOpen }: { onCreate: () => void; menuOpen: boolean }) {
+});
+export const WorkspaceDock = React.memo(function WorkspaceDock({
+  onCreate,
+  menuOpen,
+}: {
+  onCreate: () => void;
+  menuOpen: boolean;
+}) {
+  const { t } = useTranslation();
   const { colors, mode } = useBuzzTheme();
   const { bottom } = useSafeAreaInsets();
   const router = useRouter();
@@ -261,13 +295,19 @@ export function WorkspaceDock({ onCreate, menuOpen }: { onCreate: () => void; me
             <Pressable
               testID={action === 'create' ? 'workspace-new' : 'workspace-search'}
               accessibilityRole="button"
-              accessibilityLabel={action === 'create' ? '新建' : '搜索消息'}
+              accessibilityLabel={
+                action === 'create'
+                  ? t('common:actions.create')
+                  : t('chat:search.searchMessages', 'Search messages')
+              }
               onPress={action === 'create' ? onCreate : () => router.push('/search')}
               style={[styles.dockPress, { width: action === 'create' ? diameter * 2 : diameter, height: diameter }]}
             >
               <Ionicons name={action === 'create' ? 'add' : 'search'} size={22} color={colors.onSurface} />
               {action === 'create' && (
-                <Text style={{ color: colors.onSurface, fontWeight: '600', fontSize: 15 }}>新建</Text>
+                <Text style={{ color: colors.onSurface, fontWeight: '600', fontSize: 15 }}>
+                  {t('common:actions.create')}
+                </Text>
               )}
             </Pressable>
           </NavigationGlass>
@@ -277,7 +317,7 @@ export function WorkspaceDock({ onCreate, menuOpen }: { onCreate: () => void; me
       {voice.sheet}
     </>
   );
-}
+});
 const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',

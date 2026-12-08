@@ -1,4 +1,4 @@
-import type { Channel } from '@buzz-botmux/chat-client';
+import type { Channel } from '@bubai/chat-client';
 
 export function unreadCount(channel: Channel) {
   return Math.max(

@@ -1,24 +1,46 @@
 import { CopyFeedbackProvider, useToast } from '@/components/CopyFeedback';
+import { I18nProvider } from '@/i18n';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts } from 'expo-font';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as Notifications from 'expo-notifications';
 import { notificationDestination } from '@/services/notificationRoute';
+import { initMobileTelemetry, trackMobileEvent } from '@/services/telemetry';
 import { Stack, useRouter, useNavigationContainerRef } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { BubaiProvider, useBubai } from '@/store/BubaiProvider';
+import { BubaiProvider, useBubaiActions, useBubaiAuth } from '@/store/BubaiProvider';
 import { BuzzThemeProvider, useBuzzTheme } from '@/theme/ThemeProvider';
 
 Notifications.setNotificationHandler({handleNotification: async () => ({
   shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false,
 })});
 
+initMobileTelemetry();
+
+function resolvePushNotificationType(
+  data: unknown,
+  pathname: string,
+): 'mention' | 'dm' | 'reminder' | 'thread' | 'channel' {
+  if (data && typeof data === 'object') {
+    const raw =
+      (data as Record<string, unknown>).notificationType ??
+      (data as Record<string, unknown>).type;
+    if (raw === 'mention' || raw === 'dm' || raw === 'reminder') {
+      return raw;
+    }
+  }
+  return pathname === '/thread/[channelId]/[rootId]' ? 'thread' : 'channel';
+}
+
 function RootNavigator() {
+  const { t } = useTranslation();
   const { mode, colors } = useBuzzTheme();
   const toast = useToast();
-  const { hydrated, instance, authRequired, authToken, activeOrgId, switchOrganization } = useBubai();
+  const { hydrated, instance, authRequired, authToken, activeOrgId } = useBubaiAuth();
+  const { switchOrganization } = useBubaiActions();
   const router = useRouter();
   const navigation = useNavigationContainerRef();
   const [ready, setReady] = useState(navigation.isReady());
@@ -63,7 +85,7 @@ function RootNavigator() {
     if (destination.organizationId && destination.organizationId !== activeOrgId) {
       if (!authToken) {
         finish();
-        toast('无法打开通知：请先登录通知所属的社区');
+        toast(t('common:notifications.signInRequired', 'Cannot open notification: please sign in to that workspace first'));
         return;
       }
       switching.current = true;
@@ -73,7 +95,7 @@ function RootNavigator() {
       }).catch(() => {
         if (latest.current !== response) return;
         finish();
-        toast('无法切换到通知所属的社区，请检查网络和权限');
+        toast(t('common:notifications.switchOrgFailed', 'Unable to switch to the notification workspace. Check your network and permissions.'));
       }).finally(() => {
         switching.current = false;
         setSwitchAttempt(attempt => attempt + 1);
@@ -81,18 +103,26 @@ function RootNavigator() {
       return;
     }
     finish();
+    trackMobileEvent('push_notification_opened', {
+      notification_type: resolvePushNotificationType(
+        request.content.data,
+        destination.route.pathname,
+      ),
+    });
     router.push(destination.route);
-  }, [response, ready, hydrated, instance, authRequired, authToken, activeOrgId, switchOrganization, switchAttempt, router, toast]);
+  }, [response, ready, hydrated, instance, authRequired, authToken, activeOrgId, switchOrganization, switchAttempt, router, toast, t]);
+  const stackScreenOptions = useMemo(
+    () => ({
+      headerShown: false,
+      contentStyle: { backgroundColor: colors.surface },
+    }),
+    [colors.surface],
+  );
   if (!hydrated) return null;
   return (
     <>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: colors.surface },
-        }}
-      >
+      <Stack screenOptions={stackScreenOptions}>
         <Stack.Protected guard={Boolean(instance) && (!authRequired || Boolean(authToken))}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen
@@ -143,15 +173,17 @@ export default function RootLayout() {
   if (!fontsReady && !fontError) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}><SafeAreaProvider>
-      <QueryClientProvider client={queryClient}>
-        <BuzzThemeProvider>
-          <BubaiProvider>
-            <CopyFeedbackProvider>
-              <RootNavigator />
-            </CopyFeedbackProvider>
-          </BubaiProvider>
-        </BuzzThemeProvider>
-      </QueryClientProvider>
+      <I18nProvider>
+        <QueryClientProvider client={queryClient}>
+          <BuzzThemeProvider>
+            <BubaiProvider>
+              <CopyFeedbackProvider>
+                <RootNavigator />
+              </CopyFeedbackProvider>
+            </BubaiProvider>
+          </BuzzThemeProvider>
+        </QueryClientProvider>
+      </I18nProvider>
     </SafeAreaProvider></GestureHandlerRootView>
   );
 }

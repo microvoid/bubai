@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Easing } from 'react-native';
+import { Easing as ReanimatedEasing } from 'react-native-reanimated';
 import { BUZZ_MOTION } from '../services/motionSpec';
 
 export {
@@ -15,6 +16,13 @@ export const BUZZ_EASING = {
   sheetExit: Easing.bezier(...BUZZ_MOTION.sheet.exitBezier),
   popoverEnter: Easing.bezier(...BUZZ_MOTION.popover.enterBezier),
   popoverExit: Easing.bezier(...BUZZ_MOTION.popover.exitBezier),
+} as const;
+
+export const BUZZ_REANIMATED_EASING = {
+  sheetEnter: ReanimatedEasing.bezier(...BUZZ_MOTION.sheet.enterBezier),
+  sheetExit: ReanimatedEasing.bezier(...BUZZ_MOTION.sheet.exitBezier),
+  popoverEnter: ReanimatedEasing.bezier(...BUZZ_MOTION.popover.enterBezier),
+  popoverExit: ReanimatedEasing.bezier(...BUZZ_MOTION.popover.exitBezier),
 } as const;
 
 let cachedReduceMotion = false;

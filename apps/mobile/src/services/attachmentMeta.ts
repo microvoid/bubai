@@ -1,3 +1,5 @@
+import { mobileI18n } from '@/i18n';
+
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 
 export type PickedAssetInput = {
@@ -60,7 +62,12 @@ export function resolvePickedAssetMeta(asset: PickedAssetInput): { name: string;
         ? asset.size
         : undefined;
   if (byteSize !== undefined && byteSize > MAX_ATTACHMENT_BYTES) {
-    throw new Error(`文件「${name}」超过 100MB 限制，请压缩后再发送`);
+    throw new Error(
+      mobileI18n.t('chat:composer.fileTooLarge', {
+        defaultValue: 'File "{name}" exceeds the 100MB limit. Please compress it before sending.',
+        name,
+      }),
+    );
   }
 
   if (isValidMimeType(asset.mimeType)) {

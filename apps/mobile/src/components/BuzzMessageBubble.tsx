@@ -1,23 +1,30 @@
 import type { LocalMessage } from '../store/localTimeline';
 import { VoiceMessage, formatMediaDuration } from './VoiceMessage';
 import { SwipeReply } from './SwipeReply';
-import { attachmentSource, openAttachment } from '../services/attachments';
+import {
+  attachmentSource,
+  openAttachment,
+  type ResolvedMediaSource,
+} from '../services/attachments';
 import {
   isMessageEdited,
+  isPlainTextMessage,
   parseFileLink,
   preprocessInlineTokens,
   splitMessageSegments,
+  type MessageSegment,
 } from '../services/messageContent';
-import { useBubai } from '../store/BubaiProvider';
-import type { Channel, ChatMessage, MessageAttachment, Participant } from '@buzz-botmux/chat-client';
-import { buzzMessageLayout, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
+import { useBubaiStoreApi, useMediaCredentials } from '../store/BubaiProvider';
+import type { Channel, ChatMessage, MessageAttachment, Participant } from '@bubai/chat-client';
+import { buzzMessageLayout, buzzRadii, buzzTypography } from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import React, { useMemo, useRef, useState } from 'react';
+import { Image as ExpoImage } from 'expo-image';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { mobileI18n } from '../i18n';
 import {
-  useWindowDimensions,
   Linking,
-  Image,
   Platform,
   Pressable,
   StyleSheet,
@@ -26,7 +33,9 @@ import {
   type ImageSourcePropType,
 } from 'react-native';
 import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
+import { useSharedValue } from 'react-native-reanimated';
 import { useBuzzTheme } from '../theme/ThemeProvider';
+import { useViewportWidth } from '../theme/useViewportWidth';
 import { AgentProgressCard } from './AgentProgressCard';
 import Markdown, { MarkdownIt, type RenderRules } from 'react-native-markdown-display';
 import { BuzzAvatar } from './BuzzAvatar';
@@ -56,8 +65,8 @@ export function formatDayLabel(ts: number): string {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const msgDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const diffDays = Math.round((today - msgDay) / 86_400_000);
-  if (diffDays === 0) return '今天';
-  if (diffDays === 1) return '昨天';
+  if (diffDays === 0) return mobileI18n.t('common:time.today');
+  if (diffDays === 1) return mobileI18n.t('common:time.yesterday');
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
@@ -117,29 +126,53 @@ function resolveSingleImageThumbSize(
   return { width: Math.min(w, safeMaxWidth), height: Math.min(h, maxHeight) };
 }
 
-function MessageThumbImage({
+const EMPTY_ATTACHMENTS: MessageAttachment[] = [];
+const EMPTY_GROUPED_ATTACHMENTS = {
+  imageAttachments: EMPTY_ATTACHMENTS,
+  videoAttachments: EMPTY_ATTACHMENTS,
+  audioAttachments: EMPTY_ATTACHMENTS,
+  fileAttachments: EMPTY_ATTACHMENTS,
+};
+const EMPTY_SEGMENTS: MessageSegment[] = [];
+const EMPTY_GROUPED_SEGMENTS = {
+  markdownSegments: EMPTY_SEGMENTS,
+  inlineImageSegments: EMPTY_SEGMENTS,
+};
+
+const MessageThumbImage = React.memo(function MessageThumbImage({
   source,
   width,
   height,
   placeholderBg,
   iconColor,
 }: {
-  source: ImageSourcePropType;
+  source: ResolvedMediaSource;
   width: number;
   height: number;
   placeholderBg: string;
   iconColor: string;
 }) {
+  const { t } = useTranslation();
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const handleLoad = useCallback(() => {
+    setStatus((prev) => (prev === 'error' ? 'error' : 'loaded'));
+  }, []);
+  const handleError = useCallback(() => {
+    setStatus('error');
+  }, []);
+
   return (
     <View style={{ width, height, backgroundColor: placeholderBg, alignItems: 'center', justifyContent: 'center' }}>
       {status !== 'error' && (
-        <Image
+        <ExpoImage
           source={source}
+          cachePolicy="memory-disk"
+          recyclingKey={source.uri}
+          contentFit="cover"
+          transition={100}
           style={[StyleSheet.absoluteFill, { width, height }]}
-          resizeMode="cover"
-          onLoadEnd={() => setStatus((prev) => (prev === 'error' ? 'error' : 'loaded'))}
-          onError={() => setStatus('error')}
+          onLoad={handleLoad}
+          onError={handleError}
         />
       )}
       {status === 'loading' && (
@@ -148,28 +181,16 @@ function MessageThumbImage({
       {status === 'error' && (
         <View style={{ alignItems: 'center', gap: 4 }}>
           <Ionicons name="alert-circle-outline" size={20} color={iconColor} />
-          <Text style={[buzzTypography.micro, { color: iconColor }]}>图片加载失败</Text>
+          <Text style={[buzzTypography.micro, { color: iconColor }]}>
+            {t('chat:message.imageLoadFailed', 'Failed to load image')}
+          </Text>
         </View>
       )}
     </View>
   );
-}
+});
 
-function MessageContent({
-  content,
-  textColor,
-  mutedColor,
-  codeBg,
-  codeBorderColor,
-  tokenPillBg,
-  tokenPillFg,
-  filePillFg,
-  linkColor,
-  onOpenChannel,
-  onOpenAgentProfile,
-  onLongPress,
-  onTableTouchChange,
-}: {
+interface MessageContentProps {
   content: string;
   textColor: string;
   mutedColor: string;
@@ -183,14 +204,52 @@ function MessageContent({
   onOpenAgentProfile?: (agentId: string) => void;
   onLongPress?: () => void;
   onTableTouchChange?: (active: boolean) => void;
-}) {
-  const { participants, channels } = useBubai();
+}
+
+const MarkdownMessageContent = React.memo(function MarkdownMessageContent({
+  content,
+  textColor,
+  mutedColor,
+  codeBg,
+  codeBorderColor,
+  tokenPillBg,
+  tokenPillFg,
+  filePillFg,
+  linkColor,
+  onOpenChannel,
+  onOpenAgentProfile,
+  onLongPress,
+  onTableTouchChange,
+}: MessageContentProps) {
+  const { t } = useTranslation();
+  const storeApi = useBubaiStoreApi();
   const toast = useToast();
   const copyFeedback = useCopyFeedback();
-  const processed = useMemo(
-    () => preprocessInlineTokens(content, { participants, channels }),
-    [content, participants, channels],
-  );
+
+  const handlersRef = useRef({
+    onOpenChannel,
+    onOpenAgentProfile,
+    onLongPress,
+    onTableTouchChange,
+    copyFeedback,
+    toast,
+    t,
+  });
+  handlersRef.current = {
+    onOpenChannel,
+    onOpenAgentProfile,
+    onLongPress,
+    onTableTouchChange,
+    copyFeedback,
+    toast,
+    t,
+  };
+
+  const processed = useMemo(() => {
+    if (!content.includes('@') && !content.includes('#')) return content;
+    const { participants, channels } = storeApi.getSnapshot();
+    return preprocessInlineTokens(content, { participants, channels });
+  }, [content, storeApi]);
 
   const rules = useMemo<RenderRules>(
     () => ({
@@ -211,13 +270,20 @@ function MessageContent({
               </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="复制代码块"
+                accessibilityLabel={t('chat:message.copyCodeBlock', 'Copy code block')}
                 hitSlop={8}
-                onPress={() => copyFeedback(raw, '已复制代码')}
+                onPress={() =>
+                  handlersRef.current.copyFeedback(
+                    raw,
+                    handlersRef.current.t('chat:message.codeCopied', 'Code copied'),
+                  )
+                }
                 style={styles.codeBlockCopyBtn}
               >
                 <Ionicons name="copy-outline" size={13} color={mutedColor} />
-                <Text style={[styles.codeBlockCopyLabel, { color: mutedColor }]}>复制</Text>
+                <Text style={[styles.codeBlockCopyLabel, { color: mutedColor }]}>
+                  {t('common:actions.copy')}
+                </Text>
               </Pressable>
             </View>
             <GestureScrollView
@@ -225,12 +291,12 @@ function MessageContent({
               nestedScrollEnabled
               showsHorizontalScrollIndicator={false}
               disallowInterruption
-              onTouchStart={() => onTableTouchChange?.(true)}
-              onTouchEnd={() => onTableTouchChange?.(false)}
-              onTouchCancel={() => onTableTouchChange?.(false)}
-              onScrollBeginDrag={() => onTableTouchChange?.(true)}
-              onScrollEndDrag={() => onTableTouchChange?.(false)}
-              onMomentumScrollEnd={() => onTableTouchChange?.(false)}
+              onTouchStart={() => handlersRef.current.onTableTouchChange?.(true)}
+              onTouchEnd={() => handlersRef.current.onTableTouchChange?.(false)}
+              onTouchCancel={() => handlersRef.current.onTableTouchChange?.(false)}
+              onScrollBeginDrag={() => handlersRef.current.onTableTouchChange?.(true)}
+              onScrollEndDrag={() => handlersRef.current.onTableTouchChange?.(false)}
+              onMomentumScrollEnd={() => handlersRef.current.onTableTouchChange?.(false)}
               contentContainerStyle={styles.codeBlockScrollContent}
             >
               <Text selectable style={[styles.codeBlockText, { color: textColor }]}>
@@ -255,12 +321,12 @@ function MessageContent({
               nestedScrollEnabled
               showsHorizontalScrollIndicator={false}
               disallowInterruption
-              onTouchStart={() => onTableTouchChange?.(true)}
-              onTouchEnd={() => onTableTouchChange?.(false)}
-              onTouchCancel={() => onTableTouchChange?.(false)}
-              onScrollBeginDrag={() => onTableTouchChange?.(true)}
-              onScrollEndDrag={() => onTableTouchChange?.(false)}
-              onMomentumScrollEnd={() => onTableTouchChange?.(false)}
+              onTouchStart={() => handlersRef.current.onTableTouchChange?.(true)}
+              onTouchEnd={() => handlersRef.current.onTableTouchChange?.(false)}
+              onTouchCancel={() => handlersRef.current.onTableTouchChange?.(false)}
+              onScrollBeginDrag={() => handlersRef.current.onTableTouchChange?.(true)}
+              onScrollEndDrag={() => handlersRef.current.onTableTouchChange?.(false)}
+              onMomentumScrollEnd={() => handlersRef.current.onTableTouchChange?.(false)}
               contentContainerStyle={styles.codeBlockScrollContent}
             >
               <Text selectable style={[styles.codeBlockText, { color: textColor }]}>
@@ -304,12 +370,12 @@ function MessageContent({
           nestedScrollEnabled
           showsHorizontalScrollIndicator
           disallowInterruption
-          onTouchStart={() => onTableTouchChange?.(true)}
-          onTouchEnd={() => onTableTouchChange?.(false)}
-          onTouchCancel={() => onTableTouchChange?.(false)}
-          onScrollBeginDrag={() => onTableTouchChange?.(true)}
-          onScrollEndDrag={() => onTableTouchChange?.(false)}
-          onMomentumScrollEnd={() => onTableTouchChange?.(false)}
+          onTouchStart={() => handlersRef.current.onTableTouchChange?.(true)}
+          onTouchEnd={() => handlersRef.current.onTableTouchChange?.(false)}
+          onTouchCancel={() => handlersRef.current.onTableTouchChange?.(false)}
+          onScrollBeginDrag={() => handlersRef.current.onTableTouchChange?.(true)}
+          onScrollEndDrag={() => handlersRef.current.onTableTouchChange?.(false)}
+          onMomentumScrollEnd={() => handlersRef.current.onTableTouchChange?.(false)}
           style={styles.tableScroll}
           contentContainerStyle={styles.tableScrollContent}
         >
@@ -326,11 +392,12 @@ function MessageContent({
             <Text
               key={node.key}
               testID={`mention-pill-${targetId}`}
-              onLongPress={onLongPress}
+              onLongPress={() => handlersRef.current.onLongPress?.()}
               onPress={() => {
-                if (isAgentTarget && onOpenAgentProfile) {
+                const openProfile = handlersRef.current.onOpenAgentProfile;
+                if (isAgentTarget && openProfile) {
                   void Haptics.selectionAsync().catch(() => {});
-                  onOpenAgentProfile(targetId);
+                  openProfile(targetId);
                 }
               }}
               style={[
@@ -349,11 +416,12 @@ function MessageContent({
             <Text
               key={node.key}
               testID={`channel-pill-${targetChannelId}`}
-              onLongPress={onLongPress}
+              onLongPress={() => handlersRef.current.onLongPress?.()}
               onPress={() => {
-                if (onOpenChannel) {
+                const openChannel = handlersRef.current.onOpenChannel;
+                if (openChannel) {
                   void Haptics.selectionAsync().catch(() => {});
-                  onOpenChannel(targetChannelId);
+                  openChannel(targetChannelId);
                 }
               }}
               style={[
@@ -372,9 +440,17 @@ function MessageContent({
             <Text
               key={node.key}
               accessibilityRole="link"
-              accessibilityHint="点击复制文件路径"
-              onLongPress={onLongPress}
-              onPress={() => copyFeedback(parsed.copyPath, `已复制路径：${parsed.basename}`)}
+              accessibilityHint={t('chat:message.copyFilePathHint', 'Tap to copy file path')}
+              onLongPress={() => handlersRef.current.onLongPress?.()}
+              onPress={() =>
+                handlersRef.current.copyFeedback(
+                  parsed.copyPath,
+                  handlersRef.current.t('chat:message.pathCopied', {
+                    defaultValue: 'Copied path: {name}',
+                    name: parsed.basename,
+                  }),
+                )
+              }
               style={[
                 styles.fileLinkPill,
                 { color: filePillFg },
@@ -388,7 +464,7 @@ function MessageContent({
           <Text
             key={node.key}
             style={mdStyles.link}
-            onLongPress={onLongPress}
+            onLongPress={() => handlersRef.current.onLongPress?.()}
             onPress={() => {
               if (onLinkPress) {
                 onLinkPress(href);
@@ -403,13 +479,9 @@ function MessageContent({
     [
       codeBg,
       codeBorderColor,
-      copyFeedback,
       filePillFg,
       mutedColor,
-      onLongPress,
-      onOpenAgentProfile,
-      onOpenChannel,
-      onTableTouchChange,
+      t,
       textColor,
       tokenPillBg,
       tokenPillFg,
@@ -502,22 +574,42 @@ function MessageContent({
     [codeBg, codeBorderColor, linkColor, mutedColor, textColor],
   );
 
+  const handleLinkPress = useCallback((url: string) => {
+    if (/^https?:\/\//i.test(url)) {
+      void Linking.openURL(url).catch((error) =>
+        handlersRef.current.toast(
+          handlersRef.current.t('chat:message.openFailed', {
+            defaultValue: 'Failed to open: {reason}',
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+        ),
+      );
+    }
+    return false;
+  }, []);
+
   return (
     <Markdown
       markdownit={messageMarkdownIt}
       rules={rules}
       style={mdStyle}
-      onLinkPress={(url) => {
-        if (/^https?:\/\//i.test(url)) {
-          void Linking.openURL(url).catch((error) => toast(`打开失败：${error instanceof Error ? error.message : String(error)}`));
-        }
-        return false;
-      }}
+      onLinkPress={handleLinkPress}
     >
       {processed}
     </Markdown>
   );
-}
+});
+
+const MessageContent = React.memo(function MessageContent(props: MessageContentProps) {
+  if (isPlainTextMessage(props.content)) {
+    return (
+      <Text selectable style={[styles.plainText, { color: props.textColor }]}>
+        {props.content}
+      </Text>
+    );
+  }
+  return <MarkdownMessageContent {...props} />;
+});
 
 export interface BuzzMessageBubbleProps {
   message: LocalMessage;
@@ -525,6 +617,7 @@ export interface BuzzMessageBubbleProps {
   sender?: Participant;
   currentUserId: string;
   serverBaseUrl: string;
+  windowWidth?: number;
   stackPrevious: boolean;
   stackNext: boolean;
   showDayDivider: boolean;
@@ -539,15 +632,16 @@ export interface BuzzMessageBubbleProps {
   onOpenGallery?: (sources: ImageSourcePropType[], index: number) => void;
   onOpenChannel?: (channelId: string) => void;
   onOpenAgentProfile?: (agentId: string) => void;
-  onOpenTerminal?: (sessionId: string) => void;
+  onOpenTerminal?: (sessionId: string, senderId?: string) => void;
 }
 
-export function BuzzMessageBubble({
+export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
   message,
   sender,
   onRetry,
   currentUserId,
   serverBaseUrl,
+  windowWidth,
   stackPrevious,
   stackNext,
   showDayDivider,
@@ -564,12 +658,15 @@ export function BuzzMessageBubble({
   onOpenAgentProfile,
   onOpenTerminal,
 }: BuzzMessageBubbleProps) {
-  const { authToken, participants } = useBubai();
+  const { t } = useTranslation();
+  const { authToken } = useMediaCredentials();
+  const storeApi = useBubaiStoreApi();
   const { colors, accent } = useBuzzTheme();
   const toast = useToast();
-  const { width } = useWindowDimensions();
+  const width = useViewportWidth(windowWidth);
   const [revealStackedTime, setRevealStackedTime] = useState(false);
   const blockSwipeRef = useRef(false);
+  const blockSwipeShared = useSharedValue(false);
 
   const isAgent = message.senderRole === 'agent';
   const isOwn = !isAgent && message.senderId === currentUserId;
@@ -605,26 +702,49 @@ export function BuzzMessageBubble({
   const filePillFg = isOwn ? accent.foreground : colors.tertiary;
   const linkColor = isOwn ? accent.foreground : colors.tertiary;
 
-  const attachments = message.attachments ?? [];
-  const imageAttachments = attachments.filter((a) => a.mimeType.startsWith('image/'));
-  const videoAttachments = attachments.filter((a) => a.mimeType.startsWith('video/'));
-  const audioAttachments = attachments.filter((a) => a.mimeType.startsWith('audio/'));
-  const fileAttachments = attachments.filter(
-    (a) =>
-      !a.mimeType.startsWith('image/') &&
-      !a.mimeType.startsWith('video/') &&
-      !a.mimeType.startsWith('audio/'),
-  );
+  const {
+    imageAttachments,
+    videoAttachments,
+    audioAttachments,
+    fileAttachments,
+  } = useMemo(() => {
+    const list = message.attachments;
+    if (!list || list.length === 0) return EMPTY_GROUPED_ATTACHMENTS;
+    const images: MessageAttachment[] = [];
+    const videos: MessageAttachment[] = [];
+    const audios: MessageAttachment[] = [];
+    const files: MessageAttachment[] = [];
+    for (const att of list) {
+      if (att.mimeType.startsWith('image/')) images.push(att);
+      else if (att.mimeType.startsWith('video/')) videos.push(att);
+      else if (att.mimeType.startsWith('audio/')) audios.push(att);
+      else files.push(att);
+    }
+    return {
+      imageAttachments: images,
+      videoAttachments: videos,
+      audioAttachments: audios,
+      fileAttachments: files,
+    };
+  }, [message.attachments]);
 
   const shouldRenderText =
     Boolean(message.content) &&
     !(isAgent && isRunning && message.card?.progress && message.card.progress.steps.length > 0);
   const contentSegments = useMemo(
-    () => (shouldRenderText ? splitMessageSegments(message.content) : []),
+    () => (shouldRenderText ? splitMessageSegments(message.content) : EMPTY_SEGMENTS),
     [message.content, shouldRenderText],
   );
-  const markdownSegments = contentSegments.filter((seg) => seg.kind === 'markdown');
-  const inlineImageSegments = contentSegments.filter((seg) => seg.kind === 'image' && seg.url);
+  const { markdownSegments, inlineImageSegments } = useMemo(() => {
+    if (contentSegments.length === 0) return EMPTY_GROUPED_SEGMENTS;
+    const markdowns: MessageSegment[] = [];
+    const images: MessageSegment[] = [];
+    for (const seg of contentSegments) {
+      if (seg.kind === 'markdown') markdowns.push(seg);
+      else if (seg.kind === 'image' && seg.url) images.push(seg);
+    }
+    return { markdownSegments: markdowns, inlineImageSegments: images };
+  }, [contentSegments]);
 
   const hasBubbleContent =
     Boolean(isAgent && message.card) ||
@@ -641,16 +761,28 @@ export function BuzzMessageBubble({
         inlineImageSegments.length,
     );
 
-  const showActions = () => {
+  const showActions = useCallback(() => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (!message.delivery) onLongPress(message);
-  };
+  }, [message, onLongPress]);
 
-  const gallerySources = useMemo<ImageSourcePropType[]>(() => {
-    const inlineSrcs = inlineImageSegments.map((seg) => ({ uri: seg.url! }));
-    const attSrcs = imageAttachments.map((att) => attachmentSource(serverBaseUrl, att.url, authToken));
-    return [...inlineSrcs, ...attSrcs];
-  }, [authToken, imageAttachments, inlineImageSegments, serverBaseUrl]);
+  const handleTableTouchChange = useCallback((active: boolean) => {
+    blockSwipeRef.current = active;
+    blockSwipeShared.value = active;
+  }, [blockSwipeShared]);
+
+  const inlineImageSources = useMemo<ResolvedMediaSource[]>(
+    () => inlineImageSegments.map((seg) => ({ uri: seg.url! })),
+    [inlineImageSegments],
+  );
+  const imageAttachmentSources = useMemo<ResolvedMediaSource[]>(
+    () => imageAttachments.map((att) => attachmentSource(serverBaseUrl, att.url, authToken)),
+    [authToken, imageAttachments, serverBaseUrl],
+  );
+  const gallerySources = useMemo<ImageSourcePropType[]>(
+    () => [...inlineImageSources, ...imageAttachmentSources],
+    [imageAttachmentSources, inlineImageSources],
+  );
 
   const openGalleryAt = (index: number, fallbackAttachment?: MessageAttachment) => {
     if (onOpenGallery && gallerySources.length > 0) {
@@ -662,7 +794,12 @@ export function BuzzMessageBubble({
         onOpenImage(fallbackAttachment);
       } else {
         void openAttachment(serverBaseUrl, fallbackAttachment, authToken).catch((error) =>
-          toast(`打开失败：${error instanceof Error ? error.message : String(error)}`),
+          toast(
+            t('chat:message.openFailed', {
+              defaultValue: 'Failed to open: {reason}',
+              reason: error instanceof Error ? error.message : String(error),
+            }),
+          ),
         );
       }
     }
@@ -678,6 +815,7 @@ export function BuzzMessageBubble({
   return (
     <SwipeReply
       blockSwipeRef={blockSwipeRef}
+      blockSwipeShared={blockSwipeShared}
       onReply={onOpenThread && !message.delivery ? () => onOpenThread(message) : undefined}
     >
       <View style={styles.wrapper}>
@@ -699,7 +837,7 @@ export function BuzzMessageBubble({
           <View testID="unread-divider" style={styles.unreadDivider}>
             <View style={[styles.unreadRule, { backgroundColor: colors.error }]} />
             <Text style={[buzzTypography.micro, { color: colors.error, fontWeight: '600' }]}>
-              以下为新消息
+              {t('chat:message.newMessages')}
             </Text>
             <View style={[styles.unreadRule, { backgroundColor: colors.error }]} />
           </View>
@@ -754,7 +892,7 @@ export function BuzzMessageBubble({
                   </Pressable>
                 )}
                 <Text
-                  accessibilityLabel={hideSender ? `${senderName}，${formatTime(message.createdAt)}` : undefined}
+                  accessibilityLabel={hideSender ? `${senderName}, ${formatTime(message.createdAt)}` : undefined}
                   style={[styles.bylineTime, { color: colors.onSurfaceVariant }]}
                 >
                   {formatTime(message.createdAt)}
@@ -765,7 +903,9 @@ export function BuzzMessageBubble({
             {message.pinned && (
               <View style={styles.pinnedRow}>
                 <Ionicons name="pin" size={11} color={colors.warning} />
-                <Text style={[buzzTypography.micro, { color: colors.warning }]}>已置顶</Text>
+                <Text style={[buzzTypography.micro, { color: colors.warning }]}>
+                  {t('chat:message.pinned')}
+                </Text>
               </View>
             )}
 
@@ -820,7 +960,7 @@ export function BuzzMessageBubble({
                     ))}
                     {message.botmuxSessionId && onOpenTerminal && (
                       <Pressable
-                        onPress={() => onOpenTerminal(message.botmuxSessionId!)}
+                        onPress={() => onOpenTerminal(message.botmuxSessionId!, message.senderId)}
                         style={[
                           styles.terminalChip,
                           {
@@ -860,14 +1000,14 @@ export function BuzzMessageBubble({
                         <Pressable
                           key={`inline-img-${idx}`}
                           accessibilityRole="button"
-                          accessibilityLabel={seg.alt || '图片'}
+                          accessibilityLabel={seg.alt || t('chat:message.image', 'Image')}
                           onLongPress={showActions}
                           delayLongPress={260}
                           onPress={() => openGalleryAt(imgGalleryIdx)}
                           style={[styles.imageWrap, { borderColor: colors.outline }]}
                         >
                           <MessageThumbImage
-                            source={{ uri: seg.url }}
+                            source={inlineImageSources[imgGalleryIdx] ?? { uri: seg.url }}
                             width={204}
                             height={156}
                             placeholderBg={colors.surfaceContainerHigh}
@@ -897,9 +1037,7 @@ export function BuzzMessageBubble({
                           onOpenChannel={onOpenChannel}
                           onOpenAgentProfile={onOpenAgentProfile}
                           onLongPress={showActions}
-                          onTableTouchChange={(active) => {
-                            blockSwipeRef.current = active;
-                          }}
+                          onTableTouchChange={handleTableTouchChange}
                         />
                         {isLastMd &&
                           audioAttachments.map((attachment) => (
@@ -916,7 +1054,7 @@ export function BuzzMessageBubble({
                           ))}
                         {isLastMd && message.botmuxSessionId && onOpenTerminal && (
                           <Pressable
-                            onPress={() => onOpenTerminal(message.botmuxSessionId!)}
+                            onPress={() => onOpenTerminal(message.botmuxSessionId!, message.senderId)}
                             style={[
                               styles.terminalChip,
                               {
@@ -952,7 +1090,7 @@ export function BuzzMessageBubble({
                           ))}
                           {message.botmuxSessionId && onOpenTerminal && (
                             <Pressable
-                              onPress={() => onOpenTerminal(message.botmuxSessionId!)}
+                              onPress={() => onOpenTerminal(message.botmuxSessionId!, message.senderId)}
                               style={[
                                 styles.terminalChip,
                                 {
@@ -986,12 +1124,12 @@ export function BuzzMessageBubble({
                   }}
                 >
                   {message.delivery === 'failed'
-                    ? '发送失败 · 点击重试'
+                    ? t('chat:message.deliveryFailed', 'Failed to send · Tap to retry')
                     : message.delivery === 'queued'
-                      ? '等待网络 · 恢复后自动发送'
+                      ? t('chat:message.deliveryQueued', 'Waiting for network · Will send automatically')
                       : message.delivery === 'confirming'
-                        ? '等待服务器确认…'
-                        : '正在发送…'}
+                        ? t('chat:message.deliveryConfirming', 'Waiting for server confirmation...')
+                        : t('chat:message.deliverySending', 'Sending...')}
                 </Text>
               </Pressable>
             )}
@@ -1016,7 +1154,7 @@ export function BuzzMessageBubble({
             {rootActions && !message.delivery && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="为消息添加表情"
+                accessibilityLabel={t('chat:message.addReaction', 'Add reaction to message')}
                 onPress={() => onLongPress(message)}
                 style={[styles.rootAction, { backgroundColor: colors.surfaceContainerHigh }]}
               >
@@ -1043,7 +1181,7 @@ export function BuzzMessageBubble({
                       style={[styles.imageWrap, { borderColor: colors.outline }]}
                     >
                       <MessageThumbImage
-                        source={attachmentSource(serverBaseUrl, att.url, authToken)}
+                        source={imageAttachmentSources[idx]}
                         width={thumbSize.width}
                         height={thumbSize.height}
                         placeholderBg={colors.surfaceContainerHigh}
@@ -1060,12 +1198,20 @@ export function BuzzMessageBubble({
               <Pressable
                 key={att.id}
                 accessibilityRole="button"
-                accessibilityLabel={`播放视频 ${att.name}`}
+                accessibilityLabel={t('chat:message.playVideo', {
+                  defaultValue: 'Play video {name}',
+                  name: att.name,
+                })}
                 onLongPress={standaloneAttachment ? showActions : undefined}
                 delayLongPress={260}
                 onPress={() =>
                   void openAttachment(serverBaseUrl, att, authToken).catch((error) =>
-                    toast(`打开失败：${error instanceof Error ? error.message : String(error)}`),
+                    toast(
+                      t('chat:message.openFailed', {
+                        defaultValue: 'Failed to open: {reason}',
+                        reason: error instanceof Error ? error.message : String(error),
+                      }),
+                    ),
                   )
                 }
                 style={({ pressed }) => [
@@ -1102,7 +1248,12 @@ export function BuzzMessageBubble({
               <Pressable
                 onPress={() =>
                   void openAttachment(serverBaseUrl, att, authToken).catch((error) =>
-                    toast(`打开失败：${error instanceof Error ? error.message : String(error)}`),
+                    toast(
+                      t('chat:message.openFailed', {
+                        defaultValue: 'Failed to open: {reason}',
+                        reason: error instanceof Error ? error.message : String(error),
+                      }),
+                    ),
                   )
                 }
                 key={att.id}
@@ -1128,11 +1279,21 @@ export function BuzzMessageBubble({
             {/* Own message timestamp + edited marker */}
             {isOwn && (!stackNext || revealStackedTime || edited) && !message.delivery && (
               <Text
-                accessibilityLabel={`已发送，${formatTime(message.createdAt)}${edited ? '，已编辑' : ''}`}
+                accessibilityLabel={
+                  edited
+                    ? t('chat:message.sentEditedAt', {
+                        defaultValue: 'Sent at {time}, edited',
+                        time: formatTime(message.createdAt),
+                      })
+                    : t('chat:message.sentAt', {
+                        defaultValue: 'Sent at {time}',
+                        time: formatTime(message.createdAt),
+                      })
+                }
                 style={[styles.ownTime, { color: colors.onSurfaceVariant }]}
               >
                 {formatTime(message.createdAt)}
-                {edited ? ' · 已编辑' : ''} ✓
+                {edited ? ` · ${t('chat:message.editedShort', 'Edited')}` : ''} ✓
               </Text>
             )}
 
@@ -1141,7 +1302,7 @@ export function BuzzMessageBubble({
               <Text style={[styles.otherMeta, { color: colors.onSurfaceVariant }]}>
                 {stackPrevious && revealStackedTime ? formatTime(message.createdAt) : ''}
                 {stackPrevious && revealStackedTime && edited ? ' · ' : ''}
-                {edited ? '已编辑' : ''}
+                {edited ? t('chat:message.editedShort', 'Edited') : ''}
               </Text>
             )}
 
@@ -1180,33 +1341,46 @@ export function BuzzMessageBubble({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={[
-                  `${message.replyCount} 条回复`,
-                  ...(message.replyPreviews ?? []).map((reply) => reply.content || reply.card?.title || '附件'),
-                ].join('，')}
+                  t('chat:message.threadReplies', { count: message.replyCount ?? 0 }),
+                  ...(message.replyPreviews ?? []).map(
+                    (reply) =>
+                      reply.content ||
+                      reply.card?.title ||
+                      t('chat:message.attachment', 'Attachment'),
+                  ),
+                ].join(', ')}
                 onPress={() => onOpenThread(message)}
                 style={[styles.threadPill, { alignSelf: isOwn ? 'flex-end' : 'flex-start' }]}
               >
-                {Array.from(new Set(message.replyPreviews?.map((reply) => reply.senderId)))
-                  .slice(0, 3)
-                  .map((id) => {
-                    const person = participants.find((p) => p.id === id);
-                    return (
-                      <View key={id} accessible={false} importantForAccessibility="no-hide-descendants">
-                        <BuzzAvatar
-                          size={18}
-                          name={person?.name || id}
-                          uri={person?.avatarUrl}
-                          isAgent={person?.role === 'agent'}
-                        />
-                      </View>
-                    );
-                  })}
+                {(() => {
+                  const participantMap = storeApi.getSnapshot().participantMap;
+                  return Array.from(new Set(message.replyPreviews?.map((reply) => reply.senderId)))
+                    .slice(0, 3)
+                    .map((id) => {
+                      const person = participantMap.get(id);
+                      return (
+                        <View key={id} accessible={false} importantForAccessibility="no-hide-descendants">
+                          <BuzzAvatar
+                            size={18}
+                            name={person?.name || id}
+                            uri={person?.avatarUrl}
+                            isAgent={person?.role === 'agent'}
+                          />
+                        </View>
+                      );
+                    });
+                })()}
                 <Text
                   numberOfLines={2}
                   style={[buzzTypography.caption, { flexShrink: 1, color: colors.onSurfaceVariant }]}
                 >
-                  {message.replyCount} 条回复
-                  {message.unreadReplyCount ? ` · ${message.unreadReplyCount} 未读` : ''}
+                  {t('chat:message.threadReplies', { count: message.replyCount ?? 0 })}
+                  {message.unreadReplyCount
+                    ? ` · ${t('chat:message.unreadShort', {
+                        defaultValue: '{count} unread',
+                        count: message.unreadReplyCount,
+                      })}`
+                    : ''}
                 </Text>
               </Pressable>
             )}
@@ -1215,11 +1389,16 @@ export function BuzzMessageBubble({
       </View>
     </SwipeReply>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrapper: {
     paddingHorizontal: 14,
+  },
+  plainText: {
+    ...buzzTypography.message,
+    fontSize: 15.5,
+    lineHeight: 23,
   },
   dayDivider: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 18 },
   rule: { flex: 1, height: StyleSheet.hairlineWidth },

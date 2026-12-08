@@ -54,6 +54,7 @@ export function rubberBandDistance(
   threshold: number,
   maxDistance: number,
 ): number {
+  'worklet';
   const positive = Math.max(0, rawDistance);
   if (positive <= threshold) return positive;
   const extra = positive - threshold;
@@ -70,6 +71,7 @@ export function mapSheetDragOffset(
   dy: number,
   overdragLimit: number = BUZZ_MOTION.sheet.overdragLimit,
 ): number {
+  'worklet';
   if (dy >= 0) return dy;
   const pulledUp = -dy;
   return -((overdragLimit * pulledUp) / (pulledUp + overdragLimit * 2));
@@ -83,6 +85,7 @@ export function computeSheetDismissDistance(
   sheetHeight?: number,
   defaultThreshold: number = BUZZ_MOTION.sheet.dismissDistance,
 ): number {
+  'worklet';
   if (!sheetHeight || sheetHeight <= 0) return defaultThreshold;
   return Math.min(defaultThreshold, Math.max(24, Math.round(sheetHeight * 0.22)));
 }
@@ -96,6 +99,7 @@ export function shouldDismissSheet(
   distanceThreshold: number = BUZZ_MOTION.sheet.dismissDistance,
   velocityThreshold: number = BUZZ_MOTION.sheet.dismissVelocity,
 ): boolean {
+  'worklet';
   if (dy <= 0) return false;
   return dy >= distanceThreshold || (dy > 16 && vy >= velocityThreshold);
 }

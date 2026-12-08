@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import type { WebView as WebViewType } from 'react-native-webview';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
@@ -11,7 +12,9 @@ function localValue(date: Date) {
 export function LocalDateTimeField({ label, initial, onChange }: {
   label: string; initial: number; onChange: (time: number | null) => void;
 }) {
+  const { t } = useTranslation();
   const { colors, mode } = useBuzzTheme();
+  const dateTimeLabel = t('common:time.selectDateTime', 'Select date and time');
   const bounds = useMemo(() => {
     const now = new Date(), end = new Date(now);
     end.setFullYear(now.getFullYear() + 2);
@@ -25,8 +28,8 @@ export function LocalDateTimeField({ label, initial, onChange }: {
   }, []);
   const html = useMemo(() => ({ html: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="${mode}"><body style="margin:0;background:${colors.surface};color:${colors.onSurface};font:16px -apple-system, sans-serif">
-    <input aria-label="选择日期和时间" type="datetime-local" value="${bounds.initial}" min="${bounds.min}" max="${bounds.max}"
-    style="display:block;margin-top:8px;padding:8px;font:inherit" oninput="window.ReactNativeWebView.postMessage(this.value)"><script>window.ReactNativeWebView.postMessage('ready')</script></body>` }), [bounds, colors, mode]);
+    <input aria-label="${dateTimeLabel.replace(/"/g, '&quot;')}" type="datetime-local" value="${bounds.initial}" min="${bounds.min}" max="${bounds.max}"
+    style="display:block;margin-top:8px;padding:8px;font:inherit" oninput="window.ReactNativeWebView.postMessage(this.value)"><script>window.ReactNativeWebView.postMessage('ready')</script></body>` }), [bounds, colors, dateTimeLabel, mode]);
   const change = (next: string) => {
     setValue(next);
     const date = new Date(next);
@@ -40,7 +43,7 @@ export function LocalDateTimeField({ label, initial, onChange }: {
         onShouldStartLoadWithRequest={request => request.url === 'about:blank' || request.url.startsWith('file://')}
         onMessage={event => event.nativeEvent.data === 'ready' ? setReady(true) : change(event.nativeEvent.data)}
         style={{ backgroundColor: colors.surface }} />}
-      {(!ready || typing) && <TextInput accessibilityLabel="选择日期和时间" onFocus={() => setTyping(true)}
+      {(!ready || typing) && <TextInput accessibilityLabel={dateTimeLabel} onFocus={() => setTyping(true)}
         placeholder="YYYY-MM-DD HH:mm" value={value.replace('T', ' ')} onChangeText={text => change(text.replace(' ', 'T'))}
         style={[StyleSheet.absoluteFill, { color: colors.onSurface, backgroundColor: colors.surface, paddingVertical: 8 }]} />}
     </View>

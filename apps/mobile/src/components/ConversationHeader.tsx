@@ -1,21 +1,25 @@
 import { Ionicons } from '@expo/vector-icons';
-import { buzzTypography } from '@buzz-botmux/design-tokens';
-import type { Participant } from '@buzz-botmux/chat-client';
+import { buzzTypography } from '@bubai/design-tokens';
+import type { Participant } from '@bubai/chat-client';
+import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import { BuzzAvatar } from './BuzzAvatar';
 import { NavigationGlass } from './NavigationGlass';
 
-export function ConversationBack({
+export const ConversationBack = React.memo(function ConversationBack({
   onPress,
-  label = '返回',
+  label,
   surface,
 }: {
   onPress: () => void;
   label?: string;
   surface?: string;
 }) {
+  const { t } = useTranslation();
   const { colors, mode } = useBuzzTheme();
+  const resolvedLabel = label ?? t('common:actions.back');
   return (
     <NavigationGlass
       appearance={mode}
@@ -24,7 +28,7 @@ export function ConversationBack({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={resolvedLabel}
         hitSlop={4}
         onPress={onPress}
         style={({ pressed }) => [
@@ -40,9 +44,9 @@ export function ConversationBack({
       </Pressable>
     </NavigationGlass>
   );
-}
+});
 
-export function ConversationHeader({
+export const ConversationHeader = React.memo(function ConversationHeader({
   title,
   peer,
   groupDm,
@@ -57,6 +61,7 @@ export function ConversationHeader({
   onDetails?: () => void;
   subtitle?: string;
 }) {
+  const { t } = useTranslation();
   const { colors, mode } = useBuzzTheme();
   return (
     <View style={[styles.header, { borderBottomColor: colors.outlineVariant }]}>
@@ -70,7 +75,10 @@ export function ConversationHeader({
           <Pressable
             testID="conversation-details"
             accessibilityRole="button"
-            accessibilityLabel="频道设置与成员"
+            accessibilityLabel={t(
+              'chat:channel.settingsAndMembers',
+              'Channel settings & members',
+            )}
             accessibilityHint={title}
             onPress={onDetails}
             style={({ pressed }) => [
@@ -135,7 +143,7 @@ export function ConversationHeader({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   header: {

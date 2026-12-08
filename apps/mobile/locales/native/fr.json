@@ -1,0 +1,5 @@
+{
+  "NSCameraUsageDescription": "Autorisez BubAI à utiliser l'appareil photo pour scanner les codes QR d'espace de travail.",
+  "NSPhotoLibraryUsageDescription": "Autorisez BubAI à accéder à votre photothèque pour envoyer des images et des vidéos.",
+  "NSMicrophoneUsageDescription": "Autorisez BubAI à enregistrer des messages vocaux à envoyer aux agents."
+}

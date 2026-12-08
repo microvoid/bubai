@@ -6,11 +6,30 @@ import {
   type AgentSchedule,
   type BubaiClient,
   type Participant,
-} from '@buzz-botmux/chat-client';
-import { buzzTypography } from '@buzz-botmux/design-tokens';
-import React, { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { useBuzzTheme } from '../theme/ThemeProvider';
+} from '@bubai/chat-client';
+import {
+  buzzGrid,
+  buzzRadii,
+  buzzTypography,
+} from '@bubai/design-tokens';
+import React, { memo, useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+  type PressableStateCallbackType,
+} from 'react-native';
+import { useLocale } from '@/i18n';
+import {
+  SecondaryEmptyState,
+  SecondarySection,
+  useSecondaryTokens,
+} from './SecondarySurface';
 
 export interface ChannelSchedulesSheetProps {
   schedules: AgentSchedule[];
@@ -22,7 +41,173 @@ export interface ChannelSchedulesSheetProps {
   onToast: (message: string) => void;
 }
 
-export function ChannelSchedulesSheet({
+const ACTION_HIT_SLOP = { top: 6, bottom: 6, left: 4, right: 4 } as const;
+
+const ScheduleRow = memo(function ScheduleRow({
+  schedule,
+  botName,
+  disabled,
+  onToggle,
+  onRunNow,
+  onDelete,
+}: {
+  schedule: AgentSchedule;
+  botName: string;
+  disabled: boolean;
+  onToggle: (id: string, next: boolean) => void;
+  onRunNow: (id: string) => void;
+  onDelete: (schedule: AgentSchedule) => void;
+}) {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
+  const tokens = useSecondaryTokens();
+  const status = getScheduleStatus(schedule, undefined, locale);
+
+  const metaLine = useMemo(() => {
+    const parts = [status.label, describeSchedule(schedule, locale)];
+    if (schedule.enabled) {
+      parts.push(
+        formatNextRunLabel(schedule.nextRunAt, schedule.timezone, locale),
+      );
+    }
+    if (schedule.expiresAt) {
+      parts.push(
+        t('agents:schedule.expiresAt', {
+          defaultValue: 'Expires {time}',
+          time: formatScheduleDateTime(
+            schedule.expiresAt,
+            schedule.timezone,
+            locale,
+          ),
+        }),
+      );
+    }
+    parts.push(
+      schedule.maxRuns !== null
+        ? t('agents:schedule.runCountWithMax', {
+            defaultValue: 'Runs: {count}/{max}',
+            count: schedule.runCount,
+            max: schedule.maxRuns,
+          })
+        : t('agents:schedule.runCount', {
+            defaultValue: 'Runs: {count}',
+            count: schedule.runCount,
+          }),
+    );
+    parts.push(`@${botName}`);
+    return parts.join(' · ');
+  }, [botName, locale, schedule, status.label, t]);
+
+  const handleToggle = useCallback(
+    (next: boolean) => {
+      onToggle(schedule.id, next);
+    },
+    [onToggle, schedule.id],
+  );
+
+  const handleRunNow = useCallback(() => {
+    onRunNow(schedule.id);
+  }, [onRunNow, schedule.id]);
+
+  const handleDelete = useCallback(() => {
+    onDelete(schedule);
+  }, [onDelete, schedule]);
+
+  const dynamicStyles = useMemo(
+    () => ({
+      inkPrimary: { color: tokens.inkPrimary },
+      inkSecondary: { color: tokens.inkSecondary },
+      dangerInk: { color: tokens.dangerInk },
+      btnPressed: { backgroundColor: tokens.rowPressedBg },
+    }),
+    [tokens.dangerInk, tokens.inkPrimary, tokens.inkSecondary, tokens.rowPressedBg],
+  );
+
+  const actionBtnStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.actionBtn,
+      pressed && !disabled && dynamicStyles.btnPressed,
+      disabled && styles.disabled,
+    ],
+    [disabled, dynamicStyles.btnPressed],
+  );
+
+  return (
+    <View style={[styles.row, !schedule.enabled && styles.rowPaused]}>
+      <View style={styles.topRow}>
+        <View style={styles.titleCol}>
+          <Text
+            numberOfLines={2}
+            style={[buzzTypography.titleSmall, dynamicStyles.inkPrimary]}
+          >
+            {schedule.title || schedule.prompt}
+          </Text>
+          {Boolean(schedule.title) && (
+            <Text
+              numberOfLines={2}
+              style={[buzzTypography.bodySmall, dynamicStyles.inkSecondary]}
+            >
+              {schedule.prompt}
+            </Text>
+          )}
+        </View>
+        <Switch
+          accessibilityLabel={
+            schedule.enabled
+              ? t('agents:schedule.pauseLabel', 'Pause schedule')
+              : t('agents:schedule.resumeLabel', 'Resume schedule')
+          }
+          value={schedule.enabled}
+          disabled={disabled}
+          onValueChange={handleToggle}
+        />
+      </View>
+
+      <Text
+        numberOfLines={2}
+        style={[buzzTypography.caption, dynamicStyles.inkSecondary]}
+      >
+        {metaLine}
+      </Text>
+
+      <View style={styles.actions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t(
+            'agents:schedule.runNowLabel',
+            'Run schedule now',
+          )}
+          disabled={disabled}
+          hitSlop={ACTION_HIT_SLOP}
+          onPress={handleRunNow}
+          style={actionBtnStyle}
+        >
+          <Text style={[buzzTypography.label, dynamicStyles.inkPrimary]}>
+            {t('agents:schedule.runNow', 'Run now')}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t(
+            'agents:schedule.deleteLabel',
+            'Delete schedule',
+          )}
+          disabled={disabled}
+          hitSlop={ACTION_HIT_SLOP}
+          onPress={handleDelete}
+          style={actionBtnStyle}
+        >
+          <Text style={[buzzTypography.label, dynamicStyles.dangerInk]}>
+            {t('common:actions.delete')}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+});
+
+export const ChannelSchedulesSheet = memo(function ChannelSchedulesSheet({
   schedules,
   loading,
   error,
@@ -31,213 +216,236 @@ export function ChannelSchedulesSheet({
   onRefresh,
   onToast,
 }: ChannelSchedulesSheetProps) {
-  const { colors } = useBuzzTheme();
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const runAction = async (id: string, fn: () => Promise<void>) => {
-    if (busyId) return;
-    setBusyId(id);
-    try {
-      await fn();
-      await onRefresh();
-    } catch (err) {
-      onToast(`操作失败：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setBusyId(null);
+  const participantNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (let i = 0; i < participants.length; i += 1) {
+      map.set(participants[i].id, participants[i].name);
     }
-  };
+    return map;
+  }, [participants]);
+
+  const runAction = useCallback(
+    async (id: string, fn: () => Promise<void>) => {
+      if (busyId) return;
+      setBusyId(id);
+      try {
+        await fn();
+        await onRefresh();
+      } catch (err) {
+        onToast(
+          t('common:feedback.actionFailed', {
+            defaultValue: 'Action failed: {reason}',
+            reason: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [busyId, onRefresh, onToast, t],
+  );
+
+  const handleToggle = useCallback(
+    (id: string, next: boolean) => {
+      void runAction(id, async () => {
+        await client.updateSchedule(id, { enabled: next });
+      });
+    },
+    [client, runAction],
+  );
+
+  const handleRunNow = useCallback(
+    (id: string) => {
+      void runAction(id, async () => {
+        await client.runScheduleNow(id);
+        onToast(t('agents:schedule.runTriggered', 'Triggered immediate run'));
+      });
+    },
+    [client, onToast, runAction, t],
+  );
+
+  const handleDelete = useCallback(
+    (schedule: AgentSchedule) => {
+      Alert.alert(
+        t('agents:schedule.deleteConfirmTitle', 'Delete schedule?'),
+        t('agents:schedule.deleteConfirmMessage', {
+          defaultValue: 'Delete "{name}"?',
+          name: schedule.title || schedule.prompt.slice(0, 24),
+        }),
+        [
+          { text: t('common:actions.cancel'), style: 'cancel' },
+          {
+            text: t('common:actions.delete'),
+            style: 'destructive',
+            onPress: () =>
+              void runAction(schedule.id, async () => {
+                await client.deleteSchedule(schedule.id);
+              }),
+          },
+        ],
+      );
+    },
+    [client, runAction, t],
+  );
+
+  const handleRefresh = useCallback(() => {
+    void onRefresh();
+  }, [onRefresh]);
+
+  const dynamicStyles = useMemo(
+    () => ({
+      errorBanner: { backgroundColor: tokens.dangerBg },
+      errorText: { color: tokens.dangerInk },
+      retryText: { color: tokens.primaryFill },
+    }),
+    [tokens.dangerBg, tokens.dangerInk, tokens.primaryFill],
+  );
 
   if (loading && schedules.length === 0) {
-    return <Text style={{ color: colors.onSurfaceVariant }}>加载定时任务中…</Text>;
+    return (
+      <View style={styles.loaderWrap}>
+        <ActivityIndicator color={tokens.inkSecondary} />
+      </View>
+    );
   }
 
   if (error && schedules.length === 0) {
     return (
-      <View style={styles.empty}>
-        <Text style={[buzzTypography.body, { color: colors.error }]}>加载定时任务失败：{error}</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="重试加载定时任务"
-          onPress={() => void onRefresh()}
-          style={({ pressed }) => [
-            styles.actionBtn,
-            { alignSelf: 'flex-start', borderColor: colors.outlineVariant, opacity: pressed ? 0.65 : 1 },
-          ]}
-        >
-          <Text style={[buzzTypography.bodySmall, { color: colors.onSurface }]}>重试</Text>
-        </Pressable>
-      </View>
+      <SecondaryEmptyState
+        icon="alert-circle-outline"
+        title={t('agents:schedule.loadFailed', 'Failed to load schedules')}
+        description={error}
+        actionLabel={t('common:actions.retry')}
+        actionVariant="secondary"
+        onAction={handleRefresh}
+      />
     );
   }
 
   if (schedules.length === 0) {
     return (
-      <View style={styles.empty}>
-        <Text style={[buzzTypography.body, { color: colors.onSurfaceVariant }]}>暂无定时任务</Text>
-        <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
-          可在频道里直接 @智能体 设定周期任务，或在 Web 端新建。
-        </Text>
-      </View>
+      <SecondaryEmptyState
+        icon="time-outline"
+        title={t('agents:schedule.emptyTitle', 'No schedules yet')}
+        description={t(
+          'agents:schedule.emptyDescription',
+          'Mention an agent in the channel to set up a recurring task, or create one on the web.',
+        )}
+      />
     );
   }
 
   return (
     <View style={styles.list}>
-      {!!error && (
-        <View style={styles.errorBanner}>
-          <Text style={[buzzTypography.bodySmall, { color: colors.error, flex: 1 }]}>
-            同步失败：{error}
+      {Boolean(error) && (
+        <View style={[styles.errorBanner, dynamicStyles.errorBanner]}>
+          <Text
+            style={[
+              buzzTypography.bodySmall,
+              styles.errorMessage,
+              dynamicStyles.errorText,
+            ]}
+          >
+            {t('agents:schedule.syncFailed', {
+              defaultValue: 'Sync failed: {reason}',
+              reason: error,
+            })}
           </Text>
-          <Pressable onPress={() => void onRefresh()}>
-            <Text style={[buzzTypography.bodySmall, { color: colors.primary }]}>重试</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t(
+              'agents:schedule.retryLoadLabel',
+              'Retry loading schedules',
+            )}
+            onPress={handleRefresh}
+            style={styles.retryBtn}
+          >
+            <Text style={[buzzTypography.label, dynamicStyles.retryText]}>
+              {t('common:actions.retry')}
+            </Text>
           </Pressable>
         </View>
       )}
-      {schedules.map((schedule) => {
-        const botName = participants.find((p) => p.id === schedule.botId)?.name ?? schedule.botId;
-        const disabled = busyId === schedule.id;
-        const status = getScheduleStatus(schedule);
-        return (
-          <View
+
+      <SecondarySection inSheet>
+        {schedules.map((schedule) => (
+          <ScheduleRow
             key={schedule.id}
-            style={[
-              styles.card,
-              {
-                backgroundColor: colors.surfaceContainerHigh,
-                borderColor: colors.outlineVariant,
-                opacity: schedule.enabled ? 1 : 0.72,
-              },
-            ]}
-          >
-            <View style={styles.topRow}>
-              <View style={styles.titleCol}>
-                <Text
-                  numberOfLines={2}
-                  style={[buzzTypography.label, { color: colors.onSurface }]}
-                >
-                  {schedule.title || schedule.prompt}
-                </Text>
-                {!!schedule.title && (
-                  <Text
-                    numberOfLines={2}
-                    style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}
-                  >
-                    {schedule.prompt}
-                  </Text>
-                )}
-              </View>
-              <Switch
-                accessibilityLabel={schedule.enabled ? '暂停定时任务' : '恢复定时任务'}
-                value={schedule.enabled}
-                disabled={disabled}
-                onValueChange={(next) =>
-                  void runAction(schedule.id, async () => {
-                    await client.updateSchedule(schedule.id, { enabled: next });
-                  })
-                }
-              />
-            </View>
-
-            <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
-              {status.label} · {describeSchedule(schedule)}
-              {schedule.enabled ? ` · ${formatNextRunLabel(schedule.nextRunAt, schedule.timezone)}` : ''}
-              {schedule.expiresAt ? ` · 到期 ${formatScheduleDateTime(schedule.expiresAt, schedule.timezone)}` : ''}
-              {' · '}已执行 {schedule.runCount}
-              {schedule.maxRuns !== null ? `/${schedule.maxRuns}` : ''} 次 · @{botName}
-            </Text>
-
-            <View style={styles.actions}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="立即运行定时任务"
-                disabled={disabled}
-                onPress={() =>
-                  void runAction(schedule.id, async () => {
-                    await client.runScheduleNow(schedule.id);
-                    onToast('已触发立即运行');
-                  })
-                }
-                style={({ pressed }) => [
-                  styles.actionBtn,
-                  {
-                    borderColor: colors.outlineVariant,
-                    opacity: disabled ? 0.45 : pressed ? 0.65 : 1,
-                  },
-                ]}
-              >
-                <Text style={[buzzTypography.bodySmall, { color: colors.onSurface }]}>立即运行</Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="删除定时任务"
-                disabled={disabled}
-                onPress={() =>
-                  Alert.alert(
-                    '删除定时任务？',
-                    `确定删除「${schedule.title || schedule.prompt.slice(0, 24)}」吗？`,
-                    [
-                      { text: '取消' },
-                      {
-                        text: '删除',
-                        style: 'destructive',
-                        onPress: () =>
-                          void runAction(schedule.id, async () => {
-                            await client.deleteSchedule(schedule.id);
-                          }),
-                      },
-                    ],
-                  )
-                }
-                style={({ pressed }) => [
-                  styles.actionBtn,
-                  {
-                    borderColor: colors.outlineVariant,
-                    opacity: disabled ? 0.45 : pressed ? 0.65 : 1,
-                  },
-                ]}
-              >
-                <Text style={[buzzTypography.bodySmall, { color: colors.error }]}>删除</Text>
-              </Pressable>
-            </View>
-          </View>
-        );
-      })}
+            schedule={schedule}
+            botName={participantNameMap.get(schedule.botId) ?? schedule.botId}
+            disabled={busyId === schedule.id}
+            onToggle={handleToggle}
+            onRunNow={handleRunNow}
+            onDelete={handleDelete}
+          />
+        ))}
+      </SecondarySection>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
-  empty: { gap: 8, paddingVertical: 8 },
-  list: { gap: 12 },
+  loaderWrap: {
+    paddingVertical: buzzGrid.lg,
+    alignItems: 'center',
+  },
+  list: {
+    gap: buzzGrid.twelve,
+  },
   errorBanner: {
+    minHeight: 44,
+    borderRadius: buzzRadii.md,
+    paddingHorizontal: buzzGrid.twelve,
+    paddingVertical: buzzGrid.xxs,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 4,
+    gap: buzzGrid.xxs,
   },
-  card: {
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 14,
-    gap: 10,
+  errorMessage: {
+    flex: 1,
+  },
+  retryBtn: {
+    minHeight: 36,
+    paddingHorizontal: buzzGrid.xxs,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  row: {
+    paddingHorizontal: buzzGrid.xs,
+    paddingVertical: buzzGrid.twelve,
+    gap: buzzGrid.xxs,
+  },
+  rowPaused: {
+    opacity: 0.72,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: buzzGrid.twelve,
   },
-  titleCol: { flex: 1, gap: 4 },
+  titleCol: {
+    flex: 1,
+    gap: 3,
+  },
   actions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    gap: 8,
+    gap: buzzGrid.xxs,
+    marginTop: 2,
   },
   actionBtn: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    minHeight: 32,
+    paddingHorizontal: 10,
+    borderRadius: buzzRadii.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  disabled: {
+    opacity: 0.45,
   },
 });

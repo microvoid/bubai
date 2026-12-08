@@ -1,7 +1,8 @@
+import { buzzGrid, buzzTypography } from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
-import { buzzTypography } from '@buzz-botmux/design-tokens';
 import { useRouter } from 'expo-router';
-import React, { type ReactNode } from 'react';
+import React, { memo, type ReactNode, useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Platform,
   Pressable,
@@ -9,12 +10,14 @@ import {
   StyleSheet,
   Text,
   View,
+  type PressableStateCallbackType,
 } from 'react-native';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { BuzzBottomSheet, useSheetScrollOffset } from './BuzzBottomSheet';
 import { NavigationGlass } from './NavigationGlass';
+import { SecondarySheetHeader, useSecondaryTokens } from './SecondarySurface';
 
-export function RoundClose({
+export const RoundClose = memo(function RoundClose({
   onPress,
   background,
   testID = 'workspace-back',
@@ -23,7 +26,16 @@ export function RoundClose({
   background?: string;
   testID?: string;
 }) {
+  const { t } = useTranslation();
   const { colors, mode } = useBuzzTheme();
+  const pressableStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.round,
+      Platform.OS !== 'ios' && pressed && styles.pressedFade,
+    ],
+    [],
+  );
+
   return (
     <NavigationGlass
       appearance={mode}
@@ -33,54 +45,62 @@ export function RoundClose({
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel="关闭"
+        accessibilityLabel={t('common:actions.close')}
         testID={testID}
         hitSlop={5}
-        style={({ pressed }) => [
-          styles.round,
-          Platform.OS !== 'ios' && { opacity: pressed ? 0.7 : 1 },
-        ]}
+        style={pressableStyle}
       >
         <Ionicons name="close" color={colors.onSurface} size={22} />
       </Pressable>
     </NavigationGlass>
   );
-}
+});
 
 export function useCloseProfileScreen() {
   const router = useRouter();
-  return () => (router.canGoBack() ? router.back() : router.replace('/'));
+  return useCallback(
+    () => (router.canGoBack() ? router.back() : router.replace('/')),
+    [router],
+  );
 }
 
-export function ProfileSheet({
+export const ProfileSheet = memo(function ProfileSheet({
   children,
   onClose,
   closeButton = true,
+  title,
   testID,
 }: {
   children: ReactNode;
   onClose: () => void;
   closeButton?: boolean;
+  title?: string;
   testID: string;
 }) {
-  const { colors } = useBuzzTheme();
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
   const sheetScroll = useSheetScrollOffset();
+  const showHeader = closeButton || Boolean(title);
+
   return (
     <BuzzBottomSheet
       visible
       mode="embedded"
       onClose={onClose}
       testID={testID}
-      backdropLabel="关闭面板"
+      backdropLabel={t('common:actions.closePanel', 'Close panel')}
       scrollOffsetRef={sheetScroll.scrollOffsetRef}
       scrollAtTop={sheetScroll.atTop}
-      surfaceColor={colors.surfaceContainer}
+      surfaceColor={tokens.sheetBg}
       bottomPadding={4}
       header={
-        closeButton ? (
-          <View style={styles.sheetHeader}>
-            <RoundClose onPress={onClose} testID="sheet-close" />
-          </View>
+        showHeader ? (
+          <SecondarySheetHeader
+            title={title}
+            onClose={closeButton ? onClose : undefined}
+            closeTestID="sheet-close"
+            showBorder={Boolean(title)}
+          />
         ) : undefined
       }
     >
@@ -95,32 +115,37 @@ export function ProfileSheet({
       </ScrollView>
     </BuzzBottomSheet>
   );
-}
+});
 
-export function PresenceBadge({ online }: { online: boolean }) {
+export const PresenceBadge = memo(function PresenceBadge({
+  online,
+}: {
+  online: boolean;
+}) {
+  const { t } = useTranslation();
   const { colors } = useBuzzTheme();
+  const dynamicStyles = useMemo(
+    () => ({
+      container: {
+        backgroundColor: online
+          ? `${colors.success}28`
+          : colors.surfaceContainerHigh,
+      },
+      label: {
+        color: online ? colors.success : colors.onSurface,
+      },
+    }),
+    [colors.onSurface, colors.success, colors.surfaceContainerHigh, online],
+  );
+
   return (
-    <View
-      style={[
-        styles.badge,
-        {
-          backgroundColor: online
-            ? colors.success + '28'
-            : colors.surfaceContainerHigh,
-        },
-      ]}
-    >
-      <Text
-        style={[
-          buzzTypography.caption,
-          { color: online ? colors.success : colors.onSurface },
-        ]}
-      >
-        {online ? '在线' : '离线'}
+    <View style={[styles.badge, dynamicStyles.container]}>
+      <Text style={[buzzTypography.caption, dynamicStyles.label]}>
+        {online ? t('common:status.online') : t('common:status.offline')}
       </Text>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   roundGlass: {
@@ -133,24 +158,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  overlay: { flex: 1, justifyContent: 'flex-end' },
-  sheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    maxHeight: '88%',
-    overflow: 'hidden',
+  pressedFade: {
+    opacity: 0.7,
   },
-  sheetHeader: {
-    height: 60,
-    paddingTop: 12,
-    paddingHorizontal: 12,
-    alignItems: 'flex-end',
+  sheetContent: {
+    paddingHorizontal: buzzGrid.gutter,
+    paddingBottom: buzzGrid.twelve,
   },
-  sheetContent: { paddingHorizontal: 20, paddingBottom: 12 },
   badge: {
     alignSelf: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingHorizontal: buzzGrid.twelve,
+    paddingVertical: buzzGrid.half,
     borderRadius: 18,
   },
 });

@@ -7,7 +7,7 @@ import {
   getBuzzColors,
   type BuzzColorScheme,
   type ThemeMode,
-} from '@buzz-botmux/design-tokens';
+} from '@bubai/design-tokens';
 
 export type ThemePreference = 'system' | ThemeMode;
 

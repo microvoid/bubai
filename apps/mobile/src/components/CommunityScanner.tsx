@@ -2,23 +2,36 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  Animated, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
+  Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
+import Animated, {
+  Extrapolation,
+  cancelAnimation,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  withSpring,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { islandFrame } from '@/services/islandGeometry';
 import { scannerPortalTarget, scannerSpring } from '@/services/scannerPortal';
 import { useReduceMotion } from '@/theme/motion';
 
-export default function CommunityScanner({ progress, onRead, onBack }: {
-  progress: Animated.Value;
+const CommunityScanner = React.memo(function CommunityScanner({ progress, onRead, onBack }: {
+  progress: SharedValue<number>;
   onRead: (value: string) => void;
   onBack: () => void;
 }) {
+  const { t } = useTranslation();
   const [permission, request] = useCameraPermissions();
   const reduceMotion = useReduceMotion();
   const [closing, setClosing] = useState(false);
   const handled = useRef(false);
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   // Hiding the status bar may change the live safe area. Keep the top
@@ -28,24 +41,63 @@ export default function CommunityScanner({ progress, onRead, onBack }: {
     iosPhone: Platform.OS === 'ios' && !Platform.isPad && !Platform.isTV });
   const usesIsland = origin !== null;
 
+  const notifyBack = useCallback(() => {
+    onBackRef.current();
+  }, []);
+
   useEffect(() => {
+    cancelAnimation(progress);
     if (!usesIsland || reduceMotion) {
-      progress.setValue(closing ? 0 : 1);
-      if (closing) onBack();
+      progress.value = closing ? 0 : 1;
+      if (closing) onBackRef.current();
       return;
     }
-    const transition = Animated.spring(progress, {
-      ...scannerSpring(closing), toValue: closing ? 0 : 1, useNativeDriver: false,
-    });
-    transition.start(({ finished }) => { if (closing && finished) onBack(); });
-    return () => transition.stop();
-  }, [closing, onBack, progress, reduceMotion, usesIsland]);
+    progress.value = withSpring(
+      closing ? 0 : 1,
+      scannerSpring(closing),
+      (finished) => {
+        if (closing && finished) {
+          runOnJS(notifyBack)();
+        }
+      },
+    );
+    return () => cancelAnimation(progress);
+  }, [closing, notifyBack, progress, reduceMotion, usesIsland]);
 
   const close = useCallback(() => {
     if (handled.current) return;
     handled.current = true;
     setClosing(true);
   }, []);
+
+  const target = origin ? scannerPortalTarget(width, height, origin) : null;
+  const originX = origin?.x ?? 0;
+  const originY = origin?.y ?? 0;
+  const originW = origin?.width ?? 0;
+  const originH = origin?.height ?? 0;
+  const targetX = target?.x ?? 0;
+  const targetW = target?.width ?? 0;
+  const targetH = target?.height ?? 0;
+  const targetR = target?.cornerRadius ?? 40;
+
+  const scrimAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 1], [0, 0.12], Extrapolation.CLAMP),
+  }));
+
+  const portalAnimatedStyle = useAnimatedStyle(
+    () => ({
+      left: interpolate(progress.value, [0, 1], [originX, targetX], Extrapolation.CLAMP),
+      top: originY,
+      width: interpolate(progress.value, [0, 1], [originW, targetW], Extrapolation.CLAMP),
+      height: interpolate(progress.value, [0, 1], [originH, targetH], Extrapolation.CLAMP),
+      borderRadius: interpolate(progress.value, [0, 1], [originH / 2, targetR], Extrapolation.CLAMP),
+    }),
+    [originH, originW, originX, originY, targetH, targetR, targetW, targetX],
+  );
+
+  const cameraAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.18, 1], [0, 1], Extrapolation.CLAMP),
+  }));
 
   const camera = permission?.granted ? (
     <>
@@ -62,58 +114,52 @@ export default function CommunityScanner({ progress, onRead, onBack }: {
         }}
       />
       {usesIsland
-        ? <Text pointerEvents="none" style={styles.guide}>扫描二维码</Text>
+        ? <Text pointerEvents="none" style={styles.guide}>{t('auth:community.scanQrCode', 'Scan QR code')}</Text>
         : <View pointerEvents="none" style={styles.frame} />}
     </>
   ) : (
     <ScrollView testID="scanner-permission" contentContainerStyle={styles.request} style={styles.permissionScroll}>
-      <Text style={styles.heading}>扫描社区二维码</Text>
-      <Text style={styles.help}>允许 Bubai 使用相机，然后将社区二维码放入取景框。</Text>
+      <Text style={styles.heading}>{t('auth:community.scanCommunityQr', 'Scan community QR code')}</Text>
+      <Text style={styles.help}>{t('auth:community.cameraPermissionHelp', 'Allow BubAI to access your camera, then align the community QR code inside the frame.')}</Text>
       {permission && (
         <Pressable accessibilityRole="button" style={styles.button}
           onPress={() => permission.canAskAgain ? void request() : void Linking.openSettings()}>
-          <Text style={styles.action}>{permission.canAskAgain ? '允许使用相机' : '打开系统设置'}</Text>
+          <Text style={styles.action}>{permission.canAskAgain ? t('auth:community.allowCamera', 'Allow camera access') : t('auth:community.openSystemSettings', 'Open system settings')}</Text>
         </Pressable>
       )}
     </ScrollView>
   );
 
-  if (!origin) return (
+  if (!origin || !target) return (
     <View style={[styles.fullscreen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={styles.fullscreenCamera}>
         {camera}
         <Pressable accessibilityRole="button" onPress={close} style={styles.back}>
-          <Text style={styles.action}>返回</Text>
+          <Text style={styles.action}>{t('common:actions.back')}</Text>
         </Pressable>
       </View>
     </View>
   );
 
-  const target = scannerPortalTarget(width, height, origin);
-  const tween = (from: number, to: number) => progress.interpolate({
-    inputRange: [0, 1], outputRange: [from, to], extrapolate: 'clamp',
-  });
   return (
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={close}>
       <StatusBar hidden />
-      <Pressable testID="scanner-dismiss" accessibilityRole="button" accessibilityLabel="返回"
+      <Pressable testID="scanner-dismiss" accessibilityRole="button" accessibilityLabel={t('common:actions.back')}
         onPress={close} style={StyleSheet.absoluteFill}>
-        <Animated.View pointerEvents="none" style={[styles.scrim, { opacity: tween(0, 0.12) }]} />
+        <Animated.View pointerEvents="none" style={[styles.scrim, scrimAnimatedStyle]} />
       </Pressable>
-      <Animated.View testID="scanner-island" style={[styles.portal, {
-        left: tween(origin.x, target.x), top: origin.y,
-        width: tween(origin.width, target.width), height: tween(origin.height, target.height),
-        borderRadius: tween(origin.height / 2, target.cornerRadius),
-      }]}>
-        <Animated.View style={[styles.camera, { width: target.width, height: target.height,
-          opacity: progress.interpolate({inputRange: [0.18, 1], outputRange: [0, 1], extrapolate: 'clamp'}),
-        }]}>
+      <Animated.View testID="scanner-island" style={[styles.portal, portalAnimatedStyle]}>
+        <Animated.View
+          style={[styles.camera, { width: target.width, height: target.height }, cameraAnimatedStyle]}
+        >
           {camera}
         </Animated.View>
       </Animated.View>
     </View>
   );
-}
+});
+
+export default CommunityScanner;
 
 const styles = StyleSheet.create({
   fullscreen: { ...StyleSheet.absoluteFillObject, backgroundColor: '#151519' },

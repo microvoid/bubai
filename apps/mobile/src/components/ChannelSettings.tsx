@@ -1,14 +1,31 @@
-import { useCopyFeedback, useToast } from './CopyFeedback';
+import {
+  groupDmLabel,
+  type AgentSchedule,
+  type BubaiClient,
+  type Channel,
+  type ChannelMemberRow,
+  type ChatMessage,
+  type Participant,
+} from '@bubai/chat-client';
+import {
+  buzzGrid,
+  buzzRadii,
+  buzzTypography,
+} from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
-import { buzzTypography } from '@buzz-botmux/design-tokens';
-import { groupDmLabel, type AgentSchedule, type Channel, type ChannelMemberRow, type ChatMessage, type Participant } from '@buzz-botmux/chat-client';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigation, useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
+import React, {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Alert,
-  KeyboardAvoidingView,
   BackHandler,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,124 +33,1037 @@ import {
   Text,
   TextInput,
   View,
+  type PressableStateCallbackType,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBubai } from '../store/BubaiProvider';
-import { useBuzzTheme } from '../theme/ThemeProvider';
-import { DmMemberPicker } from './DmMemberPicker';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  useBubaiActions,
+  useBubaiAuth,
+  useBubaiParticipantMap,
+  useBubaiParticipants,
+  useBubaiSidebarGroups,
+} from '../store/BubaiProvider';
+import { BuzzAvatar } from './BuzzAvatar';
+import { BuzzBottomSheet, useSheetScrollOffset } from './BuzzBottomSheet';
 import { ChannelCanvasEditor } from './ChannelCanvasEditor';
 import { ChannelSchedulesSheet } from './ChannelSchedulesSheet';
-import { BuzzAvatar } from './BuzzAvatar';
-import { ConversationBack } from './ConversationHeader';
-import { NavigationGlass } from './NavigationGlass';
-import { stripMarkdownPreview } from '../services/messageContent';
+import { useCopyFeedback, useToast } from './CopyFeedback';
+import { DmMemberPicker } from './DmMemberPicker';
+import {
+  SecondaryEmptyState,
+  SecondaryHeader,
+  SecondaryRow,
+  SecondarySection,
+  SecondarySheetHeader,
+  useSecondaryTokens,
+} from './SecondarySurface';
 
 type IconName = keyof typeof Ionicons.glyphMap;
-type Panel = 'edit' | 'dmAdd' | 'members' | 'add' | 'groups' | 'replies' | 'pins' | 'schedules' | 'person';
-const replyModes = [
-  ['follow_source', '跟随消息来源'],
-  ['always_thread', '总是在话题中回复'],
-  ['always_main', '总是在频道中回复'],
-  ['dm_main_channel_thread', '私聊直接回复，频道在话题中回复'],
-];
-const panelTitles: Record<Panel, string> = {
-  edit: '编辑频道',
-  members: '成员',
-  add: '添加成员',
-  dmAdd: '添加成员',
-  groups: '移至分组',
-  replies: '回复方式',
-  pins: '置顶消息',
-  schedules: '定时任务',
-  person: '成员',
-};
+type Panel =
+  | 'edit'
+  | 'dmAdd'
+  | 'members'
+  | 'add'
+  | 'groups'
+  | 'replies'
+  | 'pins'
+  | 'schedules'
+  | 'person';
 
-function Action({
+const REPLY_MODE_IDS = [
+  'follow_source',
+  'always_thread',
+  'always_main',
+  'dm_main_channel_thread',
+] as const;
+
+type ReplyModeId = (typeof REPLY_MODE_IDS)[number];
+
+/* ── Quick Action Tile ────────────────────────────────────────────────────── */
+
+const QuickTile = memo(function QuickTile({
   icon,
   label,
-  hint,
+  active = false,
+  disabled = false,
   onPress,
-  tile,
-  destructive,
-  disabled,
-  trailing,
-  avatar,
 }: {
-  icon?: IconName;
+  icon: IconName;
   label: string;
-  hint?: string;
-  onPress?: () => void;
-  tile?: boolean;
-  destructive?: boolean;
+  active?: boolean;
   disabled?: boolean;
-  trailing?: React.ReactNode;
-  avatar?: React.ReactNode;
+  onPress: () => void;
 }) {
-  const { colors } = useBuzzTheme();
-  const color = destructive ? colors.error : colors.onSurface;
+  const tokens = useSecondaryTokens();
+
+  const dynamicStyles = useMemo(
+    () => ({
+      tile: {
+        backgroundColor: tokens.cardBg,
+        borderColor: tokens.cardBorder,
+      },
+      tilePressed: { backgroundColor: tokens.rowPressedBg },
+      ink: { color: active ? tokens.primaryFill : tokens.inkPrimary },
+    }),
+    [
+      active,
+      tokens.cardBg,
+      tokens.cardBorder,
+      tokens.inkPrimary,
+      tokens.primaryFill,
+      tokens.rowPressedBg,
+    ],
+  );
+
+  const pressableStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.quickTile,
+      dynamicStyles.tile,
+      pressed && !disabled && dynamicStyles.tilePressed,
+      disabled && styles.disabled,
+    ],
+    [disabled, dynamicStyles.tile, dynamicStyles.tilePressed],
+  );
+
+  const accessibilityState = useMemo(
+    () => ({ disabled, selected: active }),
+    [active, disabled],
+  );
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityHint={hint}
-      accessibilityState={{ disabled: !!disabled }}
+      accessibilityState={accessibilityState}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
-        tile ? styles.tile : styles.row,
-        tile && {
-          backgroundColor: pressed ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
-          borderColor: colors.outlineVariant,
-        },
-        !tile && pressed && { backgroundColor: colors.surfaceContainerLow },
-        { opacity: disabled ? 0.45 : 1 },
-      ]}
+      style={pressableStyle}
     >
-      {avatar ?? (icon && <Ionicons name={icon} size={tile ? 16 : 19} color={color} />)}
+      <Ionicons
+        name={icon}
+        size={20}
+        color={active ? tokens.primaryFill : tokens.inkPrimary}
+      />
       <Text
-        numberOfLines={tile ? 1 : 2}
-        style={[tile ? buzzTypography.label : buzzTypography.body, !tile && styles.flex, { color }]}
+        numberOfLines={1}
+        style={[buzzTypography.caption, styles.quickTileLabel, dynamicStyles.ink]}
       >
         {label}
       </Text>
-      {trailing}
     </Pressable>
   );
-}
+});
 
-function Card({ children, secondary }: { children: React.ReactNode; secondary?: boolean }) {
-  const { colors } = useBuzzTheme();
-  const items = React.Children.toArray(children);
+/* ── Member Rows ──────────────────────────────────────────────────────────── */
+
+const MemberRow = memo(function MemberRow({
+  who,
+  ownerId,
+  userId,
+  onOpenAgent,
+  onShowPerson,
+}: {
+  who: Participant;
+  ownerId?: string;
+  userId: string;
+  onOpenAgent: (participant: Participant) => void;
+  onShowPerson: (participant: Participant) => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+  const isOwner = who.role === 'human' && who.id === ownerId;
+  const displayName = who.id === userId ? t('chat:channel.you', 'You') : who.name;
+  const roleLabel = isOwner
+    ? t('chat:channel.roleOwner', 'Creator')
+    : who.role === 'agent'
+      ? t('common:nav.agent')
+      : t('chat:channel.member', 'Member');
+
+  const handlePrimaryPress = useCallback(() => {
+    if (who.role === 'agent') onOpenAgent(who);
+    else onShowPerson(who);
+  }, [onOpenAgent, onShowPerson, who]);
+
+  const handleMenuPress = useCallback(() => {
+    onShowPerson(who);
+  }, [onShowPerson, who]);
+
+  const pressedCircleStyle = useMemo(
+    () => ({ backgroundColor: tokens.rowPressedBg }),
+    [tokens.rowPressedBg],
+  );
+
+  const renderMenuIcon = useCallback(
+    ({ pressed }: PressableStateCallbackType) => (
+      <View style={[styles.memberMenuCircle, pressed && pressedCircleStyle]}>
+        <Ionicons
+          name="ellipsis-horizontal"
+          size={19}
+          color={tokens.inkSecondary}
+        />
+      </View>
+    ),
+    [pressedCircleStyle, tokens.inkSecondary],
+  );
+
   return (
-    <View
-      style={[
-        styles.card,
-        {
-          backgroundColor: secondary ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
-          borderColor: colors.outlineVariant,
-        },
-      ]}
-    >
-      {items.map((item, index) => (
-        <View key={React.isValidElement(item) ? (item.key ?? index) : index}>
-          {index > 0 && (
-            <View
-              style={[
-                styles.separator,
-                {
-                  backgroundColor: colors.outlineVariant,
-                },
-              ]}
+    <View style={styles.memberRowWrap}>
+      <View style={styles.flexOne}>
+        <SecondaryRow
+          leading={
+            <BuzzAvatar
+              size={32}
+              name={who.name}
+              uri={who.avatarUrl}
+              isAgent={who.role === 'agent'}
+              backgroundColor={tokens.rowPressedBg}
             />
-          )}
-          {item}
-        </View>
-      ))}
+          }
+          title={displayName}
+          subtitle={roleLabel}
+          showChevron={who.role === 'human'}
+          onPress={handlePrimaryPress}
+        />
+      </View>
+      {who.role === 'agent' && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('chat:channel.memberActionsLabel', {
+            defaultValue: 'Member actions for {name}',
+            name: who.name,
+          })}
+          onPress={handleMenuPress}
+          style={styles.memberMenuHit}
+        >
+          {renderMenuIcon}
+        </Pressable>
+      )}
     </View>
   );
-}
+});
 
-interface ChannelSettingsProps {
+const AddMemberRow = memo(function AddMemberRow({
+  who,
+  busy,
+  onAdd,
+}: {
+  who: Participant;
+  busy: boolean;
+  onAdd: (who: Participant) => void;
+}) {
+  const tokens = useSecondaryTokens();
+  const handlePress = useCallback(() => {
+    onAdd(who);
+  }, [onAdd, who]);
+
+  return (
+    <SecondaryRow
+      leading={
+        <BuzzAvatar
+          size={32}
+          name={who.name}
+          uri={who.avatarUrl}
+          isAgent={who.role === 'agent'}
+          backgroundColor={tokens.rowPressedBg}
+        />
+      }
+      title={who.name}
+      trailingIcon="add"
+      trailingIconColor={tokens.primaryFill}
+      showChevron={false}
+      disabled={busy}
+      onPress={handlePress}
+    />
+  );
+});
+
+/* ── Subpanels (Mounted Inside BuzzBottomSheet) ───────────────────────────── */
+
+const ChannelEditPanel = memo(function ChannelEditPanel({
+  client,
+  channel,
+  userId,
+  busy,
+  onUpdate,
+  onClose,
+}: {
+  client: BubaiClient;
+  channel: Channel;
+  userId: string;
+  busy: boolean;
+  onUpdate: (
+    operation: () => Promise<unknown>,
+    after?: () => void,
+  ) => Promise<void>;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+  const [name, setName] = useState(channel.name);
+  const [topic, setTopic] = useState(channel.topic);
+  const [focusedField, setFocusedField] = useState<'name' | 'topic' | null>(
+    null,
+  );
+
+  const handleFocusName = useCallback(() => setFocusedField('name'), []);
+  const handleFocusTopic = useCallback(() => setFocusedField('topic'), []);
+  const handleBlur = useCallback(() => setFocusedField(null), []);
+
+  const handleSave = useCallback(() => {
+    void onUpdate(
+      () =>
+        client.updateChannelSettings(channel.id, {
+          userId,
+          name: name.trim(),
+          topic: topic.trim(),
+        }),
+      onClose,
+    );
+  }, [channel.id, client, name, onClose, onUpdate, topic, userId]);
+
+  const disabled =
+    busy ||
+    !name.trim() ||
+    (name.trim() === channel.name && topic.trim() === channel.topic);
+
+  const dynamicStyles = useMemo(
+    () => ({
+      label: { color: tokens.inkSecondary },
+      nameInput: {
+        color: tokens.inkPrimary,
+        backgroundColor: tokens.inputBg,
+        borderColor:
+          focusedField === 'name' ? tokens.primaryFill : tokens.cardBorder,
+        borderWidth: focusedField === 'name' ? 1.5 : StyleSheet.hairlineWidth,
+      },
+      topicInput: {
+        color: tokens.inkPrimary,
+        backgroundColor: tokens.inputBg,
+        borderColor:
+          focusedField === 'topic' ? tokens.primaryFill : tokens.cardBorder,
+        borderWidth: focusedField === 'topic' ? 1.5 : StyleSheet.hairlineWidth,
+      },
+      saveBtn: { backgroundColor: tokens.primaryFill },
+      saveText: { color: tokens.primaryInk },
+    }),
+    [
+      focusedField,
+      tokens.cardBorder,
+      tokens.inkPrimary,
+      tokens.inkSecondary,
+      tokens.inputBg,
+      tokens.primaryFill,
+      tokens.primaryInk,
+    ],
+  );
+
+  const saveBtnStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.sheetPrimaryBtn,
+      dynamicStyles.saveBtn,
+      disabled && styles.disabled,
+      pressed && !disabled && styles.pressedFade,
+    ],
+    [disabled, dynamicStyles.saveBtn],
+  );
+
+  return (
+    <View style={styles.panelStack}>
+      <View style={styles.fieldGroup}>
+        <Text style={[buzzTypography.caption, dynamicStyles.label]}>
+          {t('chat:channel.nameLabel')}
+        </Text>
+        <TextInput
+          accessibilityLabel={t('chat:channel.nameLabel')}
+          placeholder={t('chat:channel.nameLabel')}
+          placeholderTextColor={tokens.inkSecondary}
+          value={name}
+          onChangeText={setName}
+          onFocus={handleFocusName}
+          onBlur={handleBlur}
+          editable={!busy}
+          style={[buzzTypography.body, styles.input, dynamicStyles.nameInput]}
+        />
+      </View>
+
+      <View style={styles.fieldGroup}>
+        <Text style={[buzzTypography.caption, dynamicStyles.label]}>
+          {t('chat:channel.descriptionLabel', 'Channel description')}
+        </Text>
+        <TextInput
+          accessibilityLabel={t('chat:channel.topicLabel')}
+          placeholder={t('chat:channel.descriptionLabel', 'Channel description')}
+          placeholderTextColor={tokens.inkSecondary}
+          value={topic}
+          onChangeText={setTopic}
+          onFocus={handleFocusTopic}
+          onBlur={handleBlur}
+          editable={!busy}
+          multiline
+          style={[
+            buzzTypography.body,
+            styles.input,
+            styles.multiline,
+            dynamicStyles.topicInput,
+          ]}
+        />
+      </View>
+
+      <ChannelCanvasEditor
+        client={client}
+        userId={userId}
+        channelId={channel.id}
+      />
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('chat:channel.saveInfo', 'Save channel info')}
+        disabled={disabled}
+        onPress={handleSave}
+        style={saveBtnStyle}
+      >
+        <Text style={[buzzTypography.label, dynamicStyles.saveText]}>
+          {t('chat:channel.saveInfo', 'Save channel info')}
+        </Text>
+      </Pressable>
+    </View>
+  );
+});
+
+const ChannelMembersPanel = memo(function ChannelMembersPanel({
+  mode,
+  participants,
+  memberPeople,
+  membersById,
+  ownerId,
+  userId,
+  busy,
+  onAddMember,
+  onOpenAgent,
+  onShowPerson,
+}: {
+  mode: 'members' | 'add';
+  participants: Participant[];
+  memberPeople: Participant[];
+  membersById: ReadonlyMap<string, ChannelMemberRow>;
+  ownerId?: string;
+  userId: string;
+  busy: boolean;
+  onAddMember: (who: Participant) => void;
+  onOpenAgent: (participant: Participant) => void;
+  onShowPerson: (participant: Participant) => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+  const [query, setQuery] = useState('');
+  const [focused, setFocused] = useState(false);
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const handleFocus = useCallback(() => setFocused(true), []);
+  const handleBlur = useCallback(() => setFocused(false), []);
+
+  const { humans, agents } = useMemo(() => {
+    const source =
+      mode === 'add'
+        ? participants.filter((p) => !p.archived && !membersById.has(p.id))
+        : memberPeople;
+    const nextHumans: Participant[] = [];
+    const nextAgents: Participant[] = [];
+    for (let i = 0; i < source.length; i += 1) {
+      const p = source[i];
+      if (normalizedQuery && !p.name.toLowerCase().includes(normalizedQuery)) {
+        continue;
+      }
+      if (p.role === 'human') nextHumans.push(p);
+      else if (p.role === 'agent') nextAgents.push(p);
+    }
+    return { humans: nextHumans, agents: nextAgents };
+  }, [memberPeople, membersById, mode, normalizedQuery, participants]);
+
+  const sections = useMemo(
+    () =>
+      [
+        {
+          role: 'human' as const,
+          title: t('chat:channel.people', 'People'),
+          list: humans,
+        },
+        { role: 'agent' as const, title: t('agents:title'), list: agents },
+      ].filter((section) => section.list.length > 0),
+    [agents, humans, t],
+  );
+
+  const inputStyle = useMemo(
+    () => ({
+      color: tokens.inkPrimary,
+      backgroundColor: tokens.inputBg,
+      borderColor: focused ? tokens.primaryFill : tokens.cardBorder,
+      borderWidth: focused ? 1.5 : StyleSheet.hairlineWidth,
+    }),
+    [
+      focused,
+      tokens.cardBorder,
+      tokens.inkPrimary,
+      tokens.inputBg,
+      tokens.primaryFill,
+    ],
+  );
+
+  return (
+    <View style={styles.panelStack}>
+      <TextInput
+        accessibilityLabel={t('chat:channel.searchMembers', 'Search members')}
+        placeholder={t('chat:channel.searchMembers', 'Search members')}
+        placeholderTextColor={tokens.inkSecondary}
+        value={query}
+        onChangeText={setQuery}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        style={[buzzTypography.body, styles.input, inputStyle]}
+      />
+
+      {sections.map(({ role, title, list }) => (
+        <SecondarySection
+          key={role}
+          title={`${title} · ${list.length}`}
+          inSheet
+          dividerInset={60}
+        >
+          {list.map((who) =>
+            mode === 'add' ? (
+              <AddMemberRow
+                key={who.id}
+                who={who}
+                busy={busy}
+                onAdd={onAddMember}
+              />
+            ) : (
+              <MemberRow
+                key={`${who.role}:${who.id}`}
+                who={who}
+                ownerId={ownerId}
+                userId={userId}
+                onOpenAgent={onOpenAgent}
+                onShowPerson={onShowPerson}
+              />
+            ),
+          )}
+        </SecondarySection>
+      ))}
+
+      {sections.length === 0 && (
+        <SecondaryEmptyState
+          icon="people-outline"
+          title={
+            mode === 'add'
+              ? t('chat:channel.noMembersToAdd', 'No members to add')
+              : t('chat:channel.noMatchingMembers', 'No matching members found')
+          }
+        />
+      )}
+    </View>
+  );
+});
+
+const GroupChoiceRow = memo(function GroupChoiceRow({
+  id,
+  name,
+  selected,
+  disabled,
+  onSelect,
+}: {
+  id: string;
+  name: string;
+  selected: boolean;
+  disabled: boolean;
+  onSelect: (groupId: string) => void;
+}) {
+  const tokens = useSecondaryTokens();
+  const handlePress = useCallback(() => {
+    onSelect(id);
+  }, [id, onSelect]);
+
+  return (
+    <SecondaryRow
+      title={name}
+      trailingIcon={selected ? 'checkmark' : undefined}
+      trailingIconColor={selected ? tokens.primaryFill : undefined}
+      showChevron={false}
+      selected={selected}
+      disabled={disabled}
+      onPress={handlePress}
+    />
+  );
+});
+
+const ChannelGroupsPanel = memo(function ChannelGroupsPanel({
+  client,
+  channelId,
+  currentGroupId,
+  userId,
+  busy,
+  onUpdate,
+  onClose,
+}: {
+  client: BubaiClient;
+  channelId: string;
+  currentGroupId?: string | null;
+  userId: string;
+  busy: boolean;
+  onUpdate: (
+    operation: () => Promise<unknown>,
+    after?: () => void,
+  ) => Promise<void>;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+  const sidebarGroups = useBubaiSidebarGroups();
+  const [groupName, setGroupName] = useState('');
+  const [focused, setFocused] = useState(false);
+  const trimmedGroupName = groupName.trim();
+
+  const handleFocus = useCallback(() => setFocused(true), []);
+  const handleBlur = useCallback(() => setFocused(false), []);
+
+  const groupChoices = useMemo(
+    () => [{ id: '', name: t('chat:channel.noGroup', 'No group') }, ...sidebarGroups],
+    [sidebarGroups, t],
+  );
+
+  const handleSelectGroup = useCallback(
+    (groupId: string) => {
+      void onUpdate(
+        () =>
+          client.placeChannel(channelId, {
+            userId,
+            groupId: groupId || null,
+          }),
+        onClose,
+      );
+    },
+    [channelId, client, onClose, onUpdate, userId],
+  );
+
+  const handleCreateGroup = useCallback(() => {
+    if (!trimmedGroupName) return;
+    void onUpdate(async () => {
+      const { group } = await client.createSidebarGroup(
+        trimmedGroupName,
+        userId,
+      );
+      await client.placeChannel(channelId, {
+        userId,
+        groupId: group.id,
+      });
+    }, onClose);
+  }, [channelId, client, onClose, onUpdate, trimmedGroupName, userId]);
+
+  const handleRenameGroup = useCallback(() => {
+    if (!currentGroupId || !trimmedGroupName) return;
+    void onUpdate(
+      () =>
+        client.renameSidebarGroup(currentGroupId, trimmedGroupName, userId),
+      onClose,
+    );
+  }, [client, currentGroupId, onClose, onUpdate, trimmedGroupName, userId]);
+
+  const handleDeleteGroup = useCallback(() => {
+    if (!currentGroupId) return;
+    Alert.alert(
+      t('chat:channel.deleteGroupConfirmTitle', 'Delete current group?'),
+      t(
+        'chat:channel.deleteGroupConfirmMessage',
+        'Channels in this group will be kept.',
+      ),
+      [
+        { text: t('common:actions.cancel'), style: 'cancel' },
+        {
+          text: t('common:actions.delete'),
+          style: 'destructive',
+          onPress: () =>
+            void onUpdate(
+              () => client.deleteSidebarGroup(currentGroupId, userId),
+              onClose,
+            ),
+        },
+      ],
+    );
+  }, [client, currentGroupId, onClose, onUpdate, t, userId]);
+
+  const inputStyle = useMemo(
+    () => ({
+      color: tokens.inkPrimary,
+      backgroundColor: tokens.inputBg,
+      borderColor: focused ? tokens.primaryFill : tokens.cardBorder,
+      borderWidth: focused ? 1.5 : StyleSheet.hairlineWidth,
+    }),
+    [
+      focused,
+      tokens.cardBorder,
+      tokens.inkPrimary,
+      tokens.inputBg,
+      tokens.primaryFill,
+    ],
+  );
+
+  return (
+    <View style={styles.panelStack}>
+      <SecondarySection inSheet>
+        {groupChoices.map((g) => (
+          <GroupChoiceRow
+            key={g.id}
+            id={g.id}
+            name={g.name}
+            selected={(currentGroupId || '') === g.id}
+            disabled={busy}
+            onSelect={handleSelectGroup}
+          />
+        ))}
+      </SecondarySection>
+
+      <TextInput
+        accessibilityLabel={t('chat:channel.groupName', 'Group name')}
+        placeholder={t('chat:channel.groupName', 'Group name')}
+        placeholderTextColor={tokens.inkSecondary}
+        value={groupName}
+        onChangeText={setGroupName}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        style={[buzzTypography.body, styles.input, inputStyle]}
+      />
+
+      <SecondarySection inSheet>
+        <SecondaryRow
+          title={t('chat:channel.createGroup', 'Create group')}
+          icon="add"
+          showChevron={false}
+          disabled={busy || !trimmedGroupName}
+          onPress={handleCreateGroup}
+        />
+        {Boolean(currentGroupId) && (
+          <SecondaryRow
+            title={t('chat:channel.renameCurrentGroup', 'Rename current group')}
+            icon="pencil-outline"
+            showChevron={false}
+            disabled={busy || !trimmedGroupName}
+            onPress={handleRenameGroup}
+          />
+        )}
+        {Boolean(currentGroupId) && (
+          <SecondaryRow
+            title={t('chat:channel.deleteCurrentGroup', 'Delete current group')}
+            icon="trash-outline"
+            destructive
+            showChevron={false}
+            disabled={busy}
+            onPress={handleDeleteGroup}
+          />
+        )}
+      </SecondarySection>
+    </View>
+  );
+});
+
+const PinRow = memo(function PinRow({
+  senderName,
+  body,
+}: {
+  senderName: string;
+  body: string;
+}) {
+  const tokens = useSecondaryTokens();
+  const dynamicStyles = useMemo(
+    () => ({
+      sender: { color: tokens.inkSecondary },
+      body: { color: tokens.inkPrimary },
+    }),
+    [tokens.inkPrimary, tokens.inkSecondary],
+  );
+
+  return (
+    <View style={styles.pinRow}>
+      <Text style={[buzzTypography.caption, styles.pinSender, dynamicStyles.sender]}>
+        {senderName}
+      </Text>
+      <Text style={[buzzTypography.bodySmall, dynamicStyles.body]}>{body}</Text>
+    </View>
+  );
+});
+
+const ChannelPinsPanel = memo(function ChannelPinsPanel({
+  pins,
+  participantMap,
+}: {
+  pins: ChatMessage[];
+  participantMap: ReadonlyMap<string, Participant>;
+}) {
+  const { t } = useTranslation();
+  if (!pins.length) {
+    return (
+      <SecondaryEmptyState
+        icon="pin-outline"
+        title={t('chat:channel.noPinnedMessagesTitle', 'No pinned messages')}
+        description={t(
+          'chat:channel.noPinnedMessagesDescription',
+          'Important pinned messages will appear here.',
+        )}
+      />
+    );
+  }
+  return (
+    <SecondarySection inSheet>
+      {pins.map((msg) => (
+        <PinRow
+          key={msg.id}
+          senderName={participantMap.get(msg.senderId)?.name ?? msg.senderId}
+          body={
+            msg.content ||
+            msg.card?.title ||
+            t('chat:message.attachment', 'Attachment')
+          }
+        />
+      ))}
+    </SecondarySection>
+  );
+});
+
+const ChannelPersonPanel = memo(function ChannelPersonPanel({
+  person,
+  ownerId,
+  autoReply,
+  busy,
+  onOpenActivity,
+  onOpenAgent,
+  onToggleAutoReply,
+  onRemoveMember,
+}: {
+  person: Participant;
+  ownerId?: string;
+  autoReply: boolean;
+  busy: boolean;
+  onOpenActivity: (participant: Participant) => void;
+  onOpenAgent: (participant: Participant) => void;
+  onToggleAutoReply: (participant: Participant) => void;
+  onRemoveMember: (participant: Participant) => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+
+  const handleOpenActivity = useCallback(() => {
+    onOpenActivity(person);
+  }, [onOpenActivity, person]);
+
+  const handleOpenAgent = useCallback(() => {
+    onOpenAgent(person);
+  }, [onOpenAgent, person]);
+
+  const handleToggleAutoReply = useCallback(() => {
+    onToggleAutoReply(person);
+  }, [onToggleAutoReply, person]);
+
+  const handleRemove = useCallback(() => {
+    Alert.alert(
+      t('chat:channel.removeMember', 'Remove member'),
+      t('chat:channel.removeMemberConfirm', {
+        defaultValue: 'Remove {name} from this channel?',
+        name: person.name,
+      }),
+      [
+        { text: t('common:actions.cancel'), style: 'cancel' },
+        {
+          text: t('common:actions.remove'),
+          style: 'destructive',
+          onPress: () => onRemoveMember(person),
+        },
+      ],
+    );
+  }, [onRemoveMember, person, t]);
+
+  const nameStyle = useMemo(
+    () => ({ color: tokens.inkPrimary }),
+    [tokens.inkPrimary],
+  );
+
+  return (
+    <View style={styles.panelStack}>
+      <View style={styles.personHeader}>
+        <BuzzAvatar
+          size={48}
+          name={person.name}
+          uri={person.avatarUrl}
+          isAgent={person.role === 'agent'}
+          backgroundColor={tokens.rowPressedBg}
+        />
+        <Text
+          numberOfLines={1}
+          style={[buzzTypography.title, styles.personName, nameStyle]}
+        >
+          {person.name}
+        </Text>
+      </View>
+
+      <SecondarySection inSheet>
+        {person.role === 'agent' && (
+          <SecondaryRow
+            icon="pulse-outline"
+            title={t('chat:channel.viewActivity', 'View activity')}
+            onPress={handleOpenActivity}
+          />
+        )}
+        {person.role === 'agent' && (
+          <SecondaryRow
+            icon="person-circle-outline"
+            title={t('chat:channel.agentProfile', 'Agent profile')}
+            onPress={handleOpenAgent}
+          />
+        )}
+        {person.role === 'agent' && (
+          <SecondaryRow
+            icon="sparkles-outline"
+            title={t('chat:channel.autoReply', 'Auto-reply')}
+            showChevron={false}
+            trailing={
+              <Switch
+                accessibilityLabel={t('chat:channel.autoReply', 'Auto-reply')}
+                value={autoReply}
+                disabled={busy}
+                onValueChange={handleToggleAutoReply}
+              />
+            }
+          />
+        )}
+        <SecondaryRow
+          destructive
+          icon="person-remove-outline"
+          title={t('chat:channel.removeMember', 'Remove member')}
+          showChevron={false}
+          disabled={busy || (person.role === 'human' && person.id === ownerId)}
+          onPress={handleRemove}
+        />
+      </SecondarySection>
+    </View>
+  );
+});
+
+const ReplyModeRow = memo(function ReplyModeRow({
+  mode,
+  label,
+  selected,
+  disabled,
+  onSelect,
+}: {
+  mode: ReplyModeId;
+  label: string;
+  selected: boolean;
+  disabled: boolean;
+  onSelect: (mode: ReplyModeId) => void;
+}) {
+  const tokens = useSecondaryTokens();
+  const handlePress = useCallback(() => {
+    onSelect(mode);
+  }, [mode, onSelect]);
+
+  return (
+    <SecondaryRow
+      title={label}
+      trailingIcon={selected ? 'checkmark' : undefined}
+      trailingIconColor={selected ? tokens.primaryFill : undefined}
+      showChevron={false}
+      selected={selected}
+      disabled={disabled}
+      onPress={handlePress}
+    />
+  );
+});
+
+const ChannelRepliesPanel = memo(function ChannelRepliesPanel({
+  client,
+  channelId,
+  currentReplyMode,
+  userId,
+  busy,
+  onUpdate,
+  onClose,
+}: {
+  client: BubaiClient;
+  channelId: string;
+  currentReplyMode?: string;
+  userId: string;
+  busy: boolean;
+  onUpdate: (
+    operation: () => Promise<unknown>,
+    after?: () => void,
+  ) => Promise<void>;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+
+  const replyModes = useMemo(
+    () =>
+      REPLY_MODE_IDS.map((replyMode) => {
+        switch (replyMode) {
+          case 'follow_source':
+            return [
+              replyMode,
+              t('chat:channel.replyModeFollowSource', 'Follow message source'),
+            ] as const;
+          case 'always_thread':
+            return [
+              replyMode,
+              t('chat:channel.replyModeAlwaysThread', 'Always reply in thread'),
+            ] as const;
+          case 'always_main':
+            return [
+              replyMode,
+              t('chat:channel.replyModeAlwaysMain', 'Always reply in channel'),
+            ] as const;
+          case 'dm_main_channel_thread':
+            return [
+              replyMode,
+              t(
+                'chat:channel.replyModeDmMainChannelThread',
+                'Reply directly in DM, in thread in channels',
+              ),
+            ] as const;
+        }
+      }),
+    [t],
+  );
+
+  const handleSelectMode = useCallback(
+    (replyMode: ReplyModeId) => {
+      void onUpdate(
+        () =>
+          client.updateChannelSettings(channelId, {
+            userId,
+            replyMode,
+          }),
+        onClose,
+      );
+    },
+    [channelId, client, onClose, onUpdate, userId],
+  );
+
+  return (
+    <SecondarySection inSheet>
+      {replyModes.map(([replyMode, label]) => (
+        <ReplyModeRow
+          key={replyMode}
+          mode={replyMode}
+          label={label}
+          selected={replyMode === currentReplyMode}
+          disabled={busy}
+          onSelect={handleSelectMode}
+        />
+      ))}
+    </SecondarySection>
+  );
+});
+
+/* ── Main ChannelSettings Component ───────────────────────────────────────── */
+
+export interface ChannelSettingsProps {
   channel: Channel;
   peer?: Participant;
   ownerId?: string;
@@ -146,7 +1076,7 @@ interface ChannelSettingsProps {
   openAgent: (participant: Participant) => void;
 }
 
-export function ChannelSettings({
+export const ChannelSettings = memo(function ChannelSettings({
   channel,
   peer,
   ownerId,
@@ -158,17 +1088,19 @@ export function ChannelSettings({
   setMembers,
   openAgent,
 }: ChannelSettingsProps) {
-  const { client, currentUserId: userId, participants, sidebarGroups, refreshBootstrap, removeChannel, subscribeWsEvents } = useBubai();
-  const { colors, mode } = useBuzzTheme();
+  const { t } = useTranslation();
+  const { currentUserId: userId } = useBubaiAuth();
+  const participantMap = useBubaiParticipantMap();
+  const participants = useBubaiParticipants();
+  const { client, refreshBootstrap, removeChannel, subscribeWsEvents } =
+    useBubaiActions();
+  const tokens = useSecondaryTokens();
   const copy = useCopyFeedback();
   const toast = useToast();
-  const insets = useSafeAreaInsets();
   const router = useRouter();
+  const sheetScroll = useSheetScrollOffset();
+
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [name, setName] = useState(channel.name);
-  const [topic, setTopic] = useState(channel.topic);
-  const [groupName, setGroupName] = useState('');
-  const [query, setQuery] = useState('');
   const [person, setPerson] = useState<Participant>();
   const [returnTo, setReturnTo] = useState<'members' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -176,39 +1108,104 @@ export function ChannelSettings({
   const [schedulesLoading, setSchedulesLoading] = useState(false);
   const [schedulesError, setSchedulesError] = useState<string | null>(null);
   const running = useRef(false);
+
   const groupDm = (channel.dmKey?.split('|').length ?? 0) > 2;
   const regular = channel.kind !== 'dm';
   const id = channel.id;
-  const title = regular ? channel.name : groupDmLabel(channel.dmKey, userId, participants) || peer?.name || channel.topic || channel.name;
-  const description = regular ? channel.topic : groupDm ? `${members.length} 位成员` : `与 ${title} 的私聊`;
-  const membersById = new Map(members.map((m) => [m.agentId || m.userId, m]));
-  const memberPeople = members.flatMap((row) => {
-    const id = row.agentId || row.userId;
-    if (!id) return [];
-    const role = row.agentId ? 'agent' : 'human';
-    const known = participants.find((p) => p.id === id && p.role === role);
-    return [known ?? ({ id, name: id, role, status: 'offline' } as Participant)];
-  });
-  const chevron = <Ionicons name="chevron-forward" size={16} color={colors.onSurfaceVariant} />;
-  const run = async (operation: () => Promise<unknown>, after?: () => void) => {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    try {
-      await operation();
-      after?.();
-    } catch (error) {
-      toast(`操作失败：${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      running.current = false;
-      setBusy(false);
+
+  const title = useMemo(
+    () =>
+      regular
+        ? channel.name
+        : groupDmLabel(channel.dmKey, userId, participants) ||
+          peer?.name ||
+          channel.topic ||
+          channel.name,
+    [
+      channel.dmKey,
+      channel.name,
+      channel.topic,
+      participants,
+      peer?.name,
+      regular,
+      userId,
+    ],
+  );
+
+  const subtitle = useMemo(() => {
+    if (regular) {
+      return (
+        channel.topic || t('chat:channel.membersCount', { count: members.length })
+      );
     }
-  };
-  const update = async (operation: () => Promise<unknown>, after?: () => void) =>
-    run(async () => {
-      await operation();
-      await refreshBootstrap();
-    }, after);
+    if (groupDm) return t('chat:channel.membersCount', { count: members.length });
+    return t('common:nav.dm');
+  }, [channel.topic, groupDm, members.length, regular, t]);
+
+  const membersById = useMemo(() => {
+    const map = new Map<string, ChannelMemberRow>();
+    for (let i = 0; i < members.length; i += 1) {
+      const m = members[i];
+      const key = m.agentId || m.userId;
+      if (key) map.set(key, m);
+    }
+    return map;
+  }, [members]);
+
+  const memberPeople = useMemo<Participant[]>(() => {
+    const result: Participant[] = [];
+    for (let i = 0; i < members.length; i += 1) {
+      const row = members[i];
+      const memberId = row.agentId || row.userId;
+      if (!memberId) continue;
+      const role = row.agentId ? 'agent' : 'human';
+      const candidate = participantMap.get(memberId);
+      const known = candidate && candidate.role === role ? candidate : undefined;
+      result.push(
+        known ??
+          ({ id: memberId, name: memberId, role, status: 'offline' } as Participant),
+      );
+    }
+    return result;
+  }, [members, participantMap]);
+
+  const previewMembers = useMemo(
+    () => memberPeople.slice(0, 3),
+    [memberPeople],
+  );
+
+  const run = useCallback(
+    async (operation: () => Promise<unknown>, after?: () => void) => {
+      if (running.current) return;
+      running.current = true;
+      setBusy(true);
+      try {
+        await operation();
+        after?.();
+      } catch (error) {
+        toast(
+          t('common:feedback.actionFailed', {
+            defaultValue: 'Action failed: {reason}',
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      } finally {
+        running.current = false;
+        setBusy(false);
+      }
+    },
+    [t, toast],
+  );
+
+  const update = useCallback(
+    async (operation: () => Promise<unknown>, after?: () => void) =>
+      run(async () => {
+        await operation();
+        await refreshBootstrap();
+      }, after),
+    [refreshBootstrap, run],
+  );
+
   const refreshSchedules = useCallback(async () => {
     if (!client) return;
     setSchedulesLoading(true);
@@ -238,24 +1235,37 @@ export function ChannelSettings({
             ? prev.map((s) => (s.id === updated.id ? updated : s))
             : [updated, ...prev];
         });
-      } else if (event.type === 'schedule.deleted' && event.payload.channelId === id) {
-        setSchedules((prev) => prev.filter((s) => s.id !== event.payload.scheduleId));
+      } else if (
+        event.type === 'schedule.deleted' &&
+        event.payload.channelId === id
+      ) {
+        setSchedules((prev) =>
+          prev.filter((s) => s.id !== event.payload.scheduleId),
+        );
       }
     });
     return unsubscribe;
   }, [id, subscribeWsEvents]);
 
-  const activeSchedulesCount = schedules.filter((s) => s.enabled).length;
+  const activeSchedulesCount = useMemo(
+    () => schedules.filter((s) => s.enabled).length,
+    [schedules],
+  );
 
   const closePanel = useCallback(() => {
-    if (panel === 'person') setPanel(returnTo);
-    else setPanel(null);
-    setQuery('');
-  }, [panel, returnTo]);
+    setPanel((current) => (current === 'person' ? returnTo : null));
+  }, [returnTo]);
+
+  const dismissAllPanels = useCallback(() => {
+    setReturnTo(null);
+    setPanel(null);
+  }, []);
+
   const navigation = useNavigation();
   useEffect(() => {
     navigation.setOptions({ gestureEnabled: !panel });
   }, [navigation, panel]);
+
   useFocusEffect(
     useCallback(() => {
       if (!panel) return;
@@ -266,774 +1276,708 @@ export function ChannelSettings({
       return () => handler.remove();
     }, [panel, closePanel]),
   );
-  const edit = () => {
-    setName(channel.name);
-    setTopic(channel.topic);
-    setPanel('edit');
-  };
-  const showPerson = (who: Participant) => {
-    setReturnTo(panel === 'members' ? 'members' : null);
-    setPerson(who);
-    setPanel('person');
-  };
-  const changeMember = (who: Participant, operation: 'add' | 'remove' | 'toggle') => {
-    if (!client) return;
-    const identity = who.role === 'agent' ? { agentId: who.id } : { userId: who.id };
-    void run(
-      async () => {
-        if (operation === 'remove') await client.removeChannelMember(id, identity);
-        else
-          await client.upsertChannelMember(
-            id,
-            operation === 'toggle'
-              ? { ...identity, autoReply: !membersById.get(who.id)?.autoReply }
-              : identity,
-          );
-        setMembers((await client.getChannelMembers(id)).members);
-        await refreshBootstrap();
-      },
-      operation === 'remove' ? closePanel : undefined,
-    );
-  };
-  if (!client) return null;
-  const star = () => void update(() => client.placeChannel(id, { userId, starred: !channel.starred }));
-  const mute = () => void update(() => client.muteChannel(id, { userId, muted: !channel.muted }));
-  const markUnread = () => void update(() => client.markChannelUnread(id, { userId }), leave);
-  const showEditor = panel === 'edit';
-  const showMembers = panel === 'members' || panel === 'add';
 
-  function memberRow(who: Participant) {
-    const own = who.role === 'human' && who.id === ownerId;
-    const name = who.id === userId ? '你' : who.name;
-    return (
-      <View key={who.role + who.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View style={styles.flex}>
-          <Action
-            label={name + ' · ' + (own ? '创建者' : who.role === 'agent' ? '智能体' : '成员')}
-            avatar={
-              <BuzzAvatar size={32} name={who.name} uri={who.avatarUrl} isAgent={who.role === 'agent'} />
-            }
-            trailing={who.role === 'human' ? chevron : undefined}
-            onPress={() => (who.role === 'agent' ? openAgent(who) : showPerson(who))}
-          />
-        </View>
-        {who.role === 'agent' && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={who.name + '的成员操作'}
-            style={styles.memberMenu}
-            onPress={() => showPerson(who)}
-          >
-            <Ionicons name="ellipsis-horizontal" size={20} color={colors.onSurfaceVariant} />
-          </Pressable>
-        )}
-      </View>
+  const showPerson = useCallback((who: Participant) => {
+    setPanel((current) => {
+      setReturnTo(current === 'members' ? 'members' : null);
+      return 'person';
+    });
+    setPerson(who);
+  }, []);
+
+  const changeMember = useCallback(
+    (who: Participant, operation: 'add' | 'remove' | 'toggle') => {
+      if (!client) return;
+      const identity =
+        who.role === 'agent' ? { agentId: who.id } : { userId: who.id };
+      void run(
+        async () => {
+          if (operation === 'remove') {
+            await client.removeChannelMember(id, identity);
+          } else {
+            await client.upsertChannelMember(
+              id,
+              operation === 'toggle'
+                ? { ...identity, autoReply: !membersById.get(who.id)?.autoReply }
+                : identity,
+            );
+          }
+          setMembers((await client.getChannelMembers(id)).members);
+          await refreshBootstrap();
+        },
+        operation === 'remove' ? closePanel : undefined,
+      );
+    },
+    [client, closePanel, id, membersById, refreshBootstrap, run, setMembers],
+  );
+
+  const handleAddMember = useCallback(
+    (who: Participant) => changeMember(who, 'add'),
+    [changeMember],
+  );
+  const handleToggleAutoReply = useCallback(
+    (who: Participant) => changeMember(who, 'toggle'),
+    [changeMember],
+  );
+  const handleRemoveMember = useCallback(
+    (who: Participant) => changeMember(who, 'remove'),
+    [changeMember],
+  );
+
+  const handleStar = useCallback(() => {
+    if (!client) return;
+    void update(() =>
+      client.placeChannel(id, { userId, starred: !channel.starred }),
     );
-  }
+  }, [channel.starred, client, id, update, userId]);
+
+  const handleMute = useCallback(() => {
+    if (!client) return;
+    void update(() => client.muteChannel(id, { userId, muted: !channel.muted }));
+  }, [channel.muted, client, id, update, userId]);
+
+  const handleMarkUnread = useCallback(() => {
+    if (!client) return;
+    void update(() => client.markChannelUnread(id, { userId }), leave);
+  }, [client, id, leave, update, userId]);
+
+  const handleTogglePinChannel = useCallback(() => {
+    if (!client) return;
+    void update(() => client.setChannelPin(id, userId, !channel.pinned));
+  }, [channel.pinned, client, id, update, userId]);
+
+  const handleCopyChannelId = useCallback(() => {
+    copy(id, t('chat:channel.copiedChannelId', 'Channel ID copied'));
+  }, [copy, id, t]);
+
+  const handleHideChannel = useCallback(() => {
+    if (!client) return;
+    void update(async () => {
+      await client.hideChannel(id, { userId, hidden: true });
+      removeChannel(id);
+    }, leave);
+  }, [client, id, leave, removeChannel, update, userId]);
+
+  const handleArchiveChannel = useCallback(() => {
+    if (!client) return;
+    Alert.alert(
+      t('chat:channel.archiveConfirmTitle', 'Archive this channel?'),
+      undefined,
+      [
+        { text: t('common:actions.cancel'), style: 'cancel' },
+        {
+          text: t('chat:channel.archiveAction', 'Archive'),
+          onPress: () =>
+            void update(
+              () =>
+                client.archiveChannel(id, {
+                  userId,
+                  archived: true,
+                }),
+              leave,
+            ),
+        },
+      ],
+    );
+  }, [client, id, leave, t, update, userId]);
+
+  const handleDeleteChannel = useCallback(() => {
+    if (!client) return;
+    Alert.alert(
+      t(
+        'chat:channel.deleteConfirmTitle',
+        'Permanently delete this channel and its messages?',
+      ),
+      undefined,
+      [
+        { text: t('common:actions.cancel'), style: 'cancel' },
+        {
+          text: t('common:actions.delete'),
+          style: 'destructive',
+          onPress: () =>
+            void update(async () => {
+              await client.deleteChannel(id, userId);
+              removeChannel(id);
+            }, leave),
+        },
+      ],
+    );
+  }, [client, id, leave, removeChannel, t, update, userId]);
+
+  const handleOpenEdit = useCallback(() => setPanel('edit'), []);
+  const handleOpenDmAdd = useCallback(() => setPanel('dmAdd'), []);
+  const handleOpenMembers = useCallback(() => setPanel('members'), []);
+  const handleOpenAddMember = useCallback(
+    () => setPanel(groupDm ? 'dmAdd' : 'add'),
+    [groupDm],
+  );
+  const handleOpenGroups = useCallback(() => setPanel('groups'), []);
+  const handleOpenPins = useCallback(() => setPanel('pins'), []);
+  const handleOpenReplies = useCallback(() => setPanel('replies'), []);
+  const handleOpenSchedules = useCallback(() => {
+    void refreshSchedules();
+    setPanel('schedules');
+  }, [refreshSchedules]);
+
+  const handleOpenPeerAgent = useCallback(() => {
+    if (peer) openAgent(peer);
+  }, [openAgent, peer]);
+
+  const handleDmMemberOpen = useCallback(
+    (next: Channel) => {
+      if (next.id === id) setPanel(null);
+      else router.replace({ pathname: '/channel/[id]', params: { id: next.id } });
+      void refreshBootstrap().catch(() => {});
+    },
+    [id, refreshBootstrap, router],
+  );
+
+  const dynamicStyles = useMemo(
+    () => ({
+      root: { backgroundColor: tokens.pageBg },
+      iconBox: {
+        backgroundColor: tokens.cardBg,
+        borderColor: tokens.cardBorder,
+      },
+      inkPrimary: { color: tokens.inkPrimary },
+      inkSecondary: { color: tokens.inkSecondary },
+    }),
+    [tokens.cardBg, tokens.cardBorder, tokens.inkPrimary, tokens.inkSecondary, tokens.pageBg],
+  );
+
+  const panelTitles = useMemo<Record<Panel, string>>(
+    () => ({
+      edit: t('chat:channel.editChannel', 'Edit channel'),
+      members: t('chat:channel.members', 'Members'),
+      add: t('chat:channel.addMembers', 'Add members'),
+      dmAdd: t('chat:channel.addMembers', 'Add members'),
+      groups: t('chat:channel.moveToGroup', 'Move to group'),
+      replies: t('chat:channel.replyMode', 'Reply mode'),
+      pins: t('chat:channel.pinnedMessages', 'Pinned messages'),
+      schedules: t('agents:schedule.title'),
+      person: t('chat:channel.member', 'Member'),
+    }),
+    [t],
+  );
+
+  if (!client) return null;
+
+  const needsKeyboard =
+    panel === 'edit' ||
+    panel === 'groups' ||
+    panel === 'members' ||
+    panel === 'add' ||
+    panel === 'dmAdd';
+  const showBackInSheet = panel === 'person' && returnTo === 'members';
 
   return (
-    <View
-      style={[
-        styles.full,
-        {
-          backgroundColor: colors.surface,
-          paddingTop: insets.top,
-        },
-      ]}
+    <SafeAreaView
+      style={[styles.root, dynamicStyles.root]}
+      edges={['top', 'bottom']}
     >
       <View
-        style={styles.full}
+        style={styles.flexOne}
         collapsable={false}
         accessibilityElementsHidden={panel !== null}
         importantForAccessibility={panel ? 'no-hide-descendants' : 'auto'}
       >
-        <View style={styles.top}>
-          <ConversationBack label="关闭频道详情" onPress={close} />
-        </View>
+        <SecondaryHeader
+          variant="back"
+          title={
+            regular
+              ? t('chat:channel.channelDetails', 'Channel details')
+              : t('chat:channel.conversationDetails', 'Conversation details')
+          }
+          leftLabel={t('chat:channel.closeDetails', 'Close channel details')}
+          onLeftPress={close}
+        />
+
         <ScrollView
-          contentContainerStyle={[styles.detailContent, { paddingBottom: insets.bottom + 28 }]}
+          contentContainerStyle={styles.detailContent}
           keyboardShouldPersistTaps="handled"
         >
+          {/* Compact Identity */}
           <View style={styles.identity}>
             {peer ? (
-              <BuzzAvatar name={title} uri={peer.avatarUrl} isAgent={peer.role === 'agent'} size={56} />
+              <BuzzAvatar
+                name={title}
+                uri={peer.avatarUrl}
+                isAgent={peer.role === 'agent'}
+                size={48}
+                backgroundColor={tokens.rowPressedBg}
+              />
             ) : (
-              <View style={[styles.hash, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outlineVariant }]}>
-                 {groupDm ? (
-                   <Ionicons name="people" size={26} color={colors.onSurface} />
-                 ) : channel.visibility === 'private' ? (
-                   <Ionicons name="lock-closed-outline" size={24} color={colors.onSurface} />
-                 ) : (
-                   <Text style={[styles.hashText, { color: colors.onSurface }]}>#</Text>
-                 )}
+              <View style={[styles.symbolBox, dynamicStyles.iconBox]}>
+                {groupDm ? (
+                  <Ionicons name="people" size={22} color={tokens.inkPrimary} />
+                ) : channel.visibility === 'private' ? (
+                  <Ionicons
+                    name="lock-closed-outline"
+                    size={20}
+                    color={tokens.inkPrimary}
+                  />
+                ) : (
+                  <Text style={[styles.hashSymbol, dynamicStyles.inkPrimary]}>
+                    #
+                  </Text>
+                )}
               </View>
             )}
             <View style={styles.identityBody}>
-              <Text numberOfLines={1} style={[styles.title, { color: colors.onSurface }]}>{title}</Text>
-              <Text numberOfLines={2} style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}>
-                {description || (regular || groupDm ? `${members.length} 位成员` : '私聊会话')}
+              <Text
+                accessibilityRole="header"
+                numberOfLines={1}
+                style={[buzzTypography.title, dynamicStyles.inkPrimary]}
+              >
+                {title}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[buzzTypography.caption, dynamicStyles.inkSecondary]}
+              >
+                {subtitle}
               </Text>
             </View>
           </View>
-          <View style={styles.tiles}>
-            <Action
-              tile
-              icon={regular ? 'mail-outline' : 'star-outline'}
-              label={regular ? '标为未读' : channel.starred ? '取消标星' : '标星'}
-              onPress={regular ? markUnread : star}
+
+          {/* 3 Equal-Width Quick Tiles */}
+          <View style={styles.quickRow}>
+            <QuickTile
+              icon={channel.starred ? 'star' : 'star-outline'}
+              label={
+                channel.starred
+                  ? t('chat:channel.unstar', 'Unstar')
+                  : t('chat:channel.star', 'Star')
+              }
+              active={Boolean(channel.starred)}
               disabled={busy}
+              onPress={handleStar}
             />
-            <Action
-              tile
-              icon={channel.muted ? 'notifications-outline' : 'notifications-off-outline'}
-              label={channel.muted ? '取消静音' : '静音'}
-              onPress={mute}
+            <QuickTile
+              icon={
+                channel.muted
+                  ? 'notifications-outline'
+                  : 'notifications-off-outline'
+              }
+              label={
+                channel.muted
+                  ? t('chat:channel.unmuteShort', 'Unmute')
+                  : t('chat:channel.muteShort', 'Mute')
+              }
+              active={Boolean(channel.muted)}
               disabled={busy}
+              onPress={handleMute}
             />
             {regular ? (
-              <Action tile icon="pencil-outline" label="编辑" onPress={edit} />
+              <QuickTile
+                icon="pencil-outline"
+                label={t('common:actions.edit')}
+                onPress={handleOpenEdit}
+              />
             ) : (
-              <Action
-                tile
+              <QuickTile
                 icon="person-add-outline"
-                label="添加"
-                onPress={() => setPanel('dmAdd')}
+                label={t('common:actions.add')}
+                onPress={handleOpenDmAdd}
               />
             )}
           </View>
 
-          {(regular || groupDm) && (
-            <View style={styles.section}>
-              <Pressable
-                testID="channel-member-list"
-                accessibilityRole="button"
-                accessibilityLabel="查看频道成员"
-                hitSlop={8}
-                onPress={() => setPanel('members')}
-              >
-                <Text style={[buzzTypography.label, { color: colors.onSurfaceVariant }]}>
-                  {members.length} 位成员
-                </Text>
-              </Pressable>
-              <Card>
-                <Action
-                  icon="add-circle-outline"
-                  label="添加成员"
-                  trailing={chevron}
-                  onPress={() => {
-                    setQuery('');
-                    setPanel(groupDm ? 'dmAdd' : 'add');
-                  }}
+          {/* Section 1: Members */}
+          {regular || groupDm ? (
+            <SecondarySection
+              title={t('chat:channel.membersCount', { count: members.length })}
+              headerTestID="channel-member-list"
+              headerAccessibilityLabel={t(
+                'chat:channel.viewMembers',
+                'View channel members',
+              )}
+              onHeaderPress={handleOpenMembers}
+              dividerInset={60}
+            >
+              <SecondaryRow
+                icon="add-circle-outline"
+                title={t('chat:channel.addMembers', 'Add members')}
+                onPress={handleOpenAddMember}
+              />
+              {previewMembers.map((who) => (
+                <MemberRow
+                  key={`${who.role}:${who.id}`}
+                  who={who}
+                  ownerId={ownerId}
+                  userId={userId}
+                  onOpenAgent={openAgent}
+                  onShowPerson={showPerson}
                 />
-                {memberPeople.slice(0, 3).map(memberRow)}
-                {memberPeople.length > 3 && (
-                  <Action
-                    icon="people-outline"
-                    label={`查看全部 ${members.length} 位成员`}
-                    trailing={chevron}
-                    onPress={() => {
-                      setQuery('');
-                      setPanel('members');
-                    }}
-                  />
-                )}
-              </Card>
-            </View>
+              ))}
+              {memberPeople.length > 3 && (
+                <SecondaryRow
+                  icon="people-outline"
+                  title={t('chat:channel.viewAllMembers', {
+                    defaultValue: 'View all {count} members',
+                    count: members.length,
+                  })}
+                  onPress={handleOpenMembers}
+                />
+              )}
+            </SecondarySection>
+          ) : (
+            <SecondarySection title={t('chat:channel.members', 'Members')}>
+              {peer?.role === 'agent' && (
+                <SecondaryRow
+                  icon="person-circle-outline"
+                  title={t('chat:channel.agentProfile', 'Agent profile')}
+                  onPress={handleOpenPeerAgent}
+                />
+              )}
+              <SecondaryRow
+                icon="people-outline"
+                title={t('chat:channel.members', 'Members')}
+                onPress={handleOpenMembers}
+              />
+            </SecondarySection>
           )}
-          <Card>
-            {regular && (
-              <Action
-                icon="star-outline"
-                label={channel.starred ? '取消标星' : '标星'}
-                onPress={star}
-                disabled={busy}
-              />
+
+          {/* Section 2: Channel Settings & Content */}
+          <SecondarySection
+            title={t(
+              'chat:channel.settingsAndContent',
+              'Channel settings & content',
             )}
-            <Action
+          >
+            <SecondaryRow
               icon="folder-open-outline"
-              label="移至分组…"
-              trailing={chevron}
-              onPress={() => setPanel('groups')}
+              title={t('chat:channel.moveToGroup', 'Move to group')}
+              onPress={handleOpenGroups}
             />
-          </Card>
-          <Card>
-            <Action icon="push-outline" label={channel.pinned ? '取消置顶会话' : '置顶会话'} disabled={busy}
-              onPress={() => void update(() => client.setChannelPin(id, userId, !channel.pinned))} />
-            <Action
-              icon="pin-outline"
-              label="置顶消息"
-              trailing={
-                pins.length ? (
-                  <Text style={{ color: colors.onSurfaceVariant }}>{pins.length}</Text>
-                ) : undefined
+            <SecondaryRow
+              icon="push-outline"
+              title={
+                channel.pinned
+                  ? t('chat:channel.unpinConversation', 'Unpin conversation')
+                  : t('chat:channel.pinConversation', 'Pin conversation')
               }
-              onPress={() => setPanel('pins')}
-            />
-            <Action
-              icon="time-outline"
-              label="定时任务"
-              trailing={
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  {activeSchedulesCount > 0 && (
-                    <Text style={{ color: colors.onSurfaceVariant }}>{activeSchedulesCount}</Text>
-                  )}
-                  {chevron}
-                </View>
-              }
-              onPress={() => {
-                void refreshSchedules();
-                setPanel('schedules');
-              }}
-            />
-            <Action icon="copy-outline" label="复制频道名称" onPress={() => copy(channel.name, '已复制频道名称')} />
-            <Action icon="keypad-outline" label="复制频道 ID" onPress={() => copy(id, '已复制频道 ID')} />
-          </Card>
-          <Card>
-            {regular && (
-              <Action
-                icon="chatbubbles-outline"
-                label="回复方式"
-                trailing={chevron}
-                onPress={() => setPanel('replies')}
-              />
-            )}
-            {!regular && <Action icon="mail-outline" label="标为未读" onPress={markUnread} disabled={busy} />}
-            {!regular && peer?.role === 'agent' && (
-              <Action icon="person-circle-outline" label="智能体资料" onPress={() => openAgent(peer)} />
-            )}
-            {!regular && <Action icon="people-outline" label="成员" onPress={() => setPanel('members')} />}
-            <Action
-              icon="eye-off-outline"
-              label="隐藏"
-              onPress={() =>
-                void update(
-                  async () => {
-                    await client.hideChannel(id, { userId, hidden: true });
-                    removeChannel(id);
-                  },
-                  leave,
-                )
-              }
+              showChevron={false}
               disabled={busy}
+              onPress={handleTogglePinChannel}
+            />
+            <SecondaryRow
+              icon="pin-outline"
+              title={t('chat:channel.pinnedMessages', 'Pinned messages')}
+              value={pins.length > 0 ? String(pins.length) : undefined}
+              valueTabular
+              onPress={handleOpenPins}
+            />
+            <SecondaryRow
+              icon="time-outline"
+              title={t('agents:schedule.title')}
+              value={
+                activeSchedulesCount > 0
+                  ? String(activeSchedulesCount)
+                  : undefined
+              }
+              valueTabular
+              onPress={handleOpenSchedules}
             />
             {regular && (
-              <Action
+              <SecondaryRow
+                icon="chatbubbles-outline"
+                title={t('chat:channel.replyMode', 'Reply mode')}
+                onPress={handleOpenReplies}
+              />
+            )}
+            <SecondaryRow
+              icon="mail-outline"
+              title={t('chat:channel.markUnread', 'Mark as unread')}
+              showChevron={false}
+              disabled={busy}
+              onPress={handleMarkUnread}
+            />
+            <SecondaryRow
+              icon="copy-outline"
+              title={t('chat:channel.copyChannelId', 'Copy channel ID')}
+              showChevron={false}
+              onPress={handleCopyChannelId}
+            />
+          </SecondarySection>
+
+          {/* Section 3: Management & Danger */}
+          <SecondarySection
+            title={t(
+              'chat:channel.managementAndDanger',
+              'Management & danger zone',
+            )}
+            style={styles.dangerSection}
+          >
+            <SecondaryRow
+              icon="eye-off-outline"
+              title={t('chat:channel.hide', 'Hide')}
+              showChevron={false}
+              disabled={busy}
+              onPress={handleHideChannel}
+            />
+            {regular && (
+              <SecondaryRow
                 icon="archive-outline"
-                label="归档频道"
-                onPress={() =>
-                  Alert.alert('归档此频道？', undefined, [
-                    { text: '取消' },
-                    {
-                      text: '归档',
-                      onPress: () =>
-                        void update(
-                          () =>
-                            client.archiveChannel(id, {
-                              userId,
-                              archived: true,
-                            }),
-                          leave,
-                        ),
-                    },
-                  ])
-                }
+                title={t('chat:channel.archiveChannel', 'Archive channel')}
+                showChevron={false}
+                disabled={busy}
+                onPress={handleArchiveChannel}
               />
             )}
             {regular && (
-              <Action
+              <SecondaryRow
                 icon="trash-outline"
-                label="删除频道"
+                title={t('chat:channel.deleteChannel', 'Delete channel')}
                 destructive
-                onPress={() =>
-                  Alert.alert('永久删除此频道及其消息？', undefined, [
-                    { text: '取消' },
-                    {
-                      text: '删除',
-                      style: 'destructive',
-                      onPress: () =>
-                        void update(
-                          async () => {
-                            await client.deleteChannel(id, userId);
-                            removeChannel(id);
-                          },
-                          leave,
-                        ),
-                    },
-                  ])
-                }
+                showChevron={false}
+                disabled={busy}
+                onPress={handleDeleteChannel}
               />
             )}
-          </Card>
+          </SecondarySection>
         </ScrollView>
       </View>
 
-      {panel && (
-        <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <Pressable
-            style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]}
-            accessibilityLabel="关闭面板"
-            onPress={closePanel}
+      {/* Single 120Hz Reanimated BuzzBottomSheet for all 9 subpanels */}
+      <BuzzBottomSheet
+        visible={panel !== null}
+        onClose={dismissAllPanels}
+        backdropLabel={t('chat:channel.closePanel', 'Close panel')}
+        keyboardAvoiding={needsKeyboard}
+        scrollOffsetRef={sheetScroll.scrollOffsetRef}
+        scrollAtTop={sheetScroll.atTop}
+        surfaceColor={tokens.sheetBg}
+        sheetStyle={styles.panelSheet}
+        header={
+          <SecondarySheetHeader
+            title={panel ? panelTitles[panel] : ''}
+            onBack={showBackInSheet ? closePanel : undefined}
+            onClose={closePanel}
+            closeTestID="sheet-close"
           />
-          <View
-            accessibilityViewIsModal
-            style={[
-              styles.sheet,
-              {
-                backgroundColor: colors.surfaceContainer,
-                paddingBottom: insets.bottom + 8,
-              },
-              showEditor ? { flex: 1, marginTop: insets.top + 4 } : styles.partial,
-            ]}
-          >
-            {!showEditor && <View style={[styles.handle, { backgroundColor: colors.onSurfaceVariant }]} />}
-            <View style={styles.sheetHeader}>
-              <Text style={[buzzTypography.titleSmall, { color: colors.onSurface }]}>
-                {panelTitles[panel]}
-              </Text>
-              <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerHigh}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="关闭"
-                  onPress={closePanel}
-                  style={({ pressed }) => [
-                    styles.close,
-                    Platform.OS !== 'ios' && pressed && { opacity: 0.65 },
-                  ]}
-                >
-                  <Ionicons name="close" size={22} color={colors.onSurface} />
-                </Pressable>
-              </NavigationGlass>
-            </View>
-            <ScrollView
-              key={panel}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.sheetContent}
-            >
-              {panel === 'dmAdd' && <DmMemberPicker client={client} channel={channel} participants={participants} onOpen={(next) => {
-                if (next.id === id) setPanel(null);
-                else router.replace({ pathname: '/channel/[id]', params: { id: next.id } });
-                void refreshBootstrap().catch(() => {});
-              }} />}
-              {showEditor && (
-                <>
-                  <TextInput
-                    accessibilityLabel="频道名称"
-                    placeholder="频道名称"
-                    value={name}
-                    onChangeText={setName}
-                    style={[
-                      styles.input,
-                      {
-                        borderColor: colors.outlineVariant,
-                        color: colors.onSurface,
-                      },
-                    ]}
-                    placeholderTextColor={colors.onSurfaceVariant}
-                  />
-                  <TextInput
-                    accessibilityLabel="频道主题"
-                    placeholder="频道说明"
-                    value={topic}
-                    onChangeText={setTopic}
-                    multiline
-                    style={[
-                      styles.input,
-                      styles.multiline,
-                      {
-                        borderColor: colors.outlineVariant,
-                        color: colors.onSurface,
-                      },
-                    ]}
-                    placeholderTextColor={colors.onSurfaceVariant}
-                  />
-                  <ChannelCanvasEditor client={client} userId={userId} channelId={id} />
-                  <Card>
-                    <Action
-                      label="保存频道信息"
-                      disabled={
-                        busy ||
-                        !name.trim() ||
-                        (name.trim() === channel.name && topic.trim() === channel.topic)
-                      }
-                      onPress={() =>
-                        void update(
-                          () =>
-                            client.updateChannelSettings(id, {
-                              userId,
-                              name: name.trim(),
-                              topic: topic.trim(),
-                            }),
-                          closePanel,
-                        )
-                      }
-                    />
-                  </Card>
-                </>
-              )}
-              {showMembers && (
-                <>
-                  <TextInput
-                    accessibilityLabel="搜索成员"
-                    placeholder="搜索成员"
-                    value={query}
-                    onChangeText={setQuery}
-                    style={[
-                      styles.input,
-                      {
-                        borderColor: colors.outlineVariant,
-                        color: colors.onSurface,
-                      },
-                    ]}
-                    placeholderTextColor={colors.onSurfaceVariant}
-                  />
-                  {(['human', 'agent'] as const).map((role) => {
-                    const source =
-                      panel === 'add'
-                        ? participants.filter((p) => !p.archived && !membersById.has(p.id))
-                        : memberPeople;
-                    const list = source.filter(
-                      (p) => p.role === role && p.name.toLowerCase().includes(query.trim().toLowerCase()),
-                    );
-                    if (!list.length) return null;
-                    return (
-                      <View key={role} style={styles.section}>
-                        <Text style={[buzzTypography.label, { color: colors.onSurfaceVariant }]}>
-                          {role === 'human' ? '人员' : '智能体'} · {list.length}
-                        </Text>
-                        <Card secondary>
-                          {list.map((who) =>
-                            panel === 'add' ? (
-                              <Action
-                                key={who.id}
-                                label={who.name}
-                                disabled={busy}
-                                avatar={
-                                  <BuzzAvatar
-                                    size={32}
-                                    name={who.name}
-                                    uri={who.avatarUrl}
-                                    isAgent={who.role === 'agent'}
-                                  />
-                                }
-                                trailing={<Ionicons name="add" size={20} color={colors.onSurface} />}
-                                onPress={() => changeMember(who, 'add')}
-                              />
-                            ) : (
-                              memberRow(who)
-                            ),
-                          )}
-                        </Card>
-                      </View>
-                    );
-                  })}
-                  {panel === 'add' &&
-                    !participants.some(
-                      (p) =>
-                        !p.archived &&
-                        !membersById.has(p.id) &&
-                        p.name.toLowerCase().includes(query.trim().toLowerCase()),
-                    ) && (
-                      <Text style={[styles.centerText, { color: colors.onSurfaceVariant }]}>
-                        没有可添加的成员
-                      </Text>
-                    )}
-                </>
-              )}
-              {panel === 'person' && person && (
-                <>
-                  <View style={styles.identity}>
-                    <BuzzAvatar
-                      size={64}
-                      name={person.name}
-                      uri={person.avatarUrl}
-                      isAgent={person.role === 'agent'}
-                    />
-                    <Text style={[styles.title, { color: colors.onSurface }]}>{person.name}</Text>
-                  </View>
-                  <Card secondary>
-                    {person.role === 'agent' && (
-                      <Action icon="pulse-outline" label="查看活动" onPress={() => openActivity(person)} />
-                    )}
-                    {person.role === 'agent' && (
-                      <Action
-                        icon="person-circle-outline"
-                        label="智能体资料"
-                        onPress={() => openAgent(person)}
-                      />
-                    )}
-                    {person.role === 'agent' && (
-                      <View style={styles.row}>
-                        <Text style={[styles.flex, { color: colors.onSurface }]}>自动回复</Text>
-                        <Switch
-                          accessibilityLabel="自动回复"
-                          value={!!membersById.get(person.id)?.autoReply}
-                          disabled={busy}
-                          onValueChange={() => changeMember(person, 'toggle')}
-                        />
-                      </View>
-                    )}
-                    <Action
-                      destructive
-                      icon="person-remove-outline"
-                      label="移除成员"
-                      disabled={busy || (person.role === 'human' && person.id === ownerId)}
-                      onPress={() =>
-                        Alert.alert('移除成员', `将 ${person.name} 移出此频道？`, [
-                          { text: '取消' },
-                          {
-                            text: '移除',
-                            style: 'destructive',
-                            onPress: () => changeMember(person, 'remove'),
-                          },
-                        ])
-                      }
-                    />
-                  </Card>
-                </>
-              )}
-              {panel === 'pins' &&
-                (pins.length ? (
-                  <Card secondary>
-                    {pins.map((msg) => (
-                      <View key={msg.id} style={styles.pin}>
-                        <Text style={[buzzTypography.label, { color: colors.onSurfaceVariant }]}>
-                          {participants.find((p) => p.id === msg.senderId)?.name ?? msg.senderId}
-                        </Text>
-                        <Text style={{ color: colors.onSurface }}>
-                          {msg.content || msg.card?.title || '附件'}
-                        </Text>
-                      </View>
-                    ))}
-                  </Card>
-                ) : (
-                  <Text style={{ color: colors.onSurfaceVariant }}>暂无置顶消息</Text>
-                ))}
-              {panel === 'schedules' && (
-                <ChannelSchedulesSheet
-                  schedules={schedules}
-                  loading={schedulesLoading}
-                  error={schedulesError}
-                  participants={participants}
-                  client={client}
-                  onRefresh={refreshSchedules}
-                  onToast={toast}
-                />
-              )}
-              {panel === 'replies' && (
-                <Card secondary>
-                  {replyModes.map(([mode, label]) => (
-                    <Action
-                      key={mode}
-                      label={label}
-                      disabled={busy}
-                      trailing={
-                        mode === channel.replyMode ? (
-                          <Ionicons name="checkmark" size={20} color={colors.onSurface} />
-                        ) : undefined
-                      }
-                      onPress={() =>
-                        void update(
-                          () =>
-                            client.updateChannelSettings(id, {
-                              userId,
-                              replyMode: mode,
-                            }),
-                          closePanel,
-                        )
-                      }
-                    />
-                  ))}
-                </Card>
-              )}
-              {panel === 'groups' && (
-                <>
-                  <Card secondary>
-                    {[{ id: '', name: '无分组' }, ...sidebarGroups].map((g) => (
-                      <Action
-                        key={g.id}
-                        label={g.name}
-                        disabled={busy}
-                        trailing={
-                          (channel.groupId || '') === g.id ? (
-                            <Ionicons name="checkmark" size={20} color={colors.onSurface} />
-                          ) : undefined
-                        }
-                        onPress={() =>
-                          void update(
-                            () =>
-                              client.placeChannel(id, {
-                                userId,
-                                groupId: g.id || null,
-                              }),
-                            closePanel,
-                          )
-                        }
-                      />
-                    ))}
-                  </Card>
-                  <TextInput
-                    accessibilityLabel="分组名称"
-                    placeholder="分组名称"
-                    value={groupName}
-                    onChangeText={setGroupName}
-                    style={[
-                      styles.input,
-                      {
-                        borderColor: colors.outlineVariant,
-                        color: colors.onSurface,
-                      },
-                    ]}
-                    placeholderTextColor={colors.onSurfaceVariant}
-                  />
-                  <Card secondary>
-                    <Action
-                      label="新建分组"
-                      icon="add"
-                      disabled={busy || !groupName.trim()}
-                      onPress={() =>
-                        void update(async () => {
-                          const { group } = await client.createSidebarGroup(groupName.trim(), userId);
-                          await client.placeChannel(id, {
-                            userId,
-                            groupId: group.id,
-                          });
-                        }, closePanel)
-                      }
-                    />
-                    {!!channel.groupId && (
-                      <Action
-                        label="重命名当前分组"
-                        icon="pencil-outline"
-                        disabled={busy || !groupName.trim()}
-                        onPress={() =>
-                          void update(
-                            () => client.renameSidebarGroup(channel.groupId!, groupName.trim(), userId),
-                            closePanel,
-                          )
-                        }
-                      />
-                    )}
-                    {!!channel.groupId && (
-                      <Action
-                        label="删除当前分组"
-                        destructive
-                        icon="trash-outline"
-                        disabled={busy}
-                        onPress={() =>
-                          Alert.alert('删除当前分组？', '分组里的频道会保留。', [
-                            { text: '取消' },
-                            {
-                              text: '删除',
-                              style: 'destructive',
-                              onPress: () =>
-                                void update(
-                                  () => client.deleteSidebarGroup(channel.groupId!, userId),
-                                  closePanel,
-                                ),
-                            },
-                          ])
-                        }
-                      />
-                    )}
-                  </Card>
-                </>
-              )}
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      )}
-    </View>
+        }
+      >
+        <ScrollView
+          key={panel ?? 'closed'}
+          keyboardShouldPersistTaps="handled"
+          onScroll={sheetScroll.onScroll}
+          scrollEventThrottle={sheetScroll.scrollEventThrottle}
+          contentContainerStyle={styles.sheetContent}
+        >
+          {panel === 'dmAdd' && (
+            <DmMemberPicker
+              client={client}
+              channel={channel}
+              participants={participants}
+              onOpen={handleDmMemberOpen}
+            />
+          )}
+          {panel === 'edit' && (
+            <ChannelEditPanel
+              client={client}
+              channel={channel}
+              userId={userId}
+              busy={busy}
+              onUpdate={update}
+              onClose={closePanel}
+            />
+          )}
+          {(panel === 'members' || panel === 'add') && (
+            <ChannelMembersPanel
+              mode={panel}
+              participants={participants}
+              memberPeople={memberPeople}
+              membersById={membersById}
+              ownerId={ownerId}
+              userId={userId}
+              busy={busy}
+              onAddMember={handleAddMember}
+              onOpenAgent={openAgent}
+              onShowPerson={showPerson}
+            />
+          )}
+          {panel === 'person' && person && (
+            <ChannelPersonPanel
+              person={person}
+              ownerId={ownerId}
+              autoReply={Boolean(membersById.get(person.id)?.autoReply)}
+              busy={busy}
+              onOpenActivity={openActivity}
+              onOpenAgent={openAgent}
+              onToggleAutoReply={handleToggleAutoReply}
+              onRemoveMember={handleRemoveMember}
+            />
+          )}
+          {panel === 'pins' && (
+            <ChannelPinsPanel pins={pins} participantMap={participantMap} />
+          )}
+          {panel === 'schedules' && (
+            <ChannelSchedulesSheet
+              schedules={schedules}
+              loading={schedulesLoading}
+              error={schedulesError}
+              participants={participants}
+              client={client}
+              onRefresh={refreshSchedules}
+              onToast={toast}
+            />
+          )}
+          {panel === 'replies' && (
+            <ChannelRepliesPanel
+              client={client}
+              channelId={id}
+              currentReplyMode={channel.replyMode}
+              userId={userId}
+              busy={busy}
+              onUpdate={update}
+              onClose={closePanel}
+            />
+          )}
+          {panel === 'groups' && (
+            <ChannelGroupsPanel
+              client={client}
+              channelId={id}
+              currentGroupId={channel.groupId}
+              userId={userId}
+              busy={busy}
+              onUpdate={update}
+              onClose={closePanel}
+            />
+          )}
+        </ScrollView>
+      </BuzzBottomSheet>
+    </SafeAreaView>
   );
-}
+});
 
 const styles = StyleSheet.create({
-  full: { flex: 1 },
-  flex: { flex: 1 },
-  top: { minHeight: 54, justifyContent: 'center', paddingHorizontal: 14 },
-  detailContent: { gap: 18, paddingHorizontal: 16, paddingTop: 6 },
-  section: { gap: 8 },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 2 },
-  identityBody: { flex: 1, minWidth: 0, gap: 3 },
-  title: { fontWeight: '700', fontSize: 21, lineHeight: 26 },
-  centerText: { textAlign: 'center' },
-  hash: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
+  root: {
+    flex: 1,
+  },
+  flexOne: {
+    flex: 1,
+  },
+  detailContent: {
+    paddingHorizontal: buzzGrid.xs,
+    paddingTop: buzzGrid.xxs,
+    paddingBottom: buzzGrid.xl,
+    gap: buzzGrid.xs,
+  },
+  identity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 2,
+    paddingVertical: buzzGrid.half,
+  },
+  identityBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  symbolBox: {
+    width: 48,
+    height: 48,
+    borderRadius: buzzRadii.md,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  hashText: { fontSize: 26, fontWeight: '700' },
-  tiles: { flexDirection: 'row', gap: 8 },
-  tile: {
-    flex: 1,
+  hashSymbol: {
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  quickRow: {
     flexDirection: 'row',
-    borderRadius: 999,
+    gap: 10,
+  },
+  quickTile: {
+    flex: 1,
+    height: 60,
+    borderRadius: buzzRadii.md,
     borderWidth: StyleSheet.hairlineWidth,
-    minHeight: 40,
-    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: buzzGrid.xxs,
+  },
+  quickTileLabel: {
+    fontWeight: '500',
+  },
+  memberRowWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  memberMenuHit: {
+    width: 44,
+    height: 44,
+    marginRight: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memberMenuCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dangerSection: {
+    marginTop: buzzGrid.xxs,
+  },
+  panelSheet: {
+    maxHeight: '86%',
+  },
+  sheetContent: {
+    paddingHorizontal: buzzGrid.xs,
+    paddingTop: buzzGrid.twelve,
+    paddingBottom: buzzGrid.sm,
+  },
+  panelStack: {
+    gap: buzzGrid.twelve,
+  },
+  fieldGroup: {
     gap: 6,
   },
-  card: {
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
+  input: {
+    minHeight: 46,
+    borderRadius: buzzRadii.md,
+    paddingHorizontal: buzzGrid.twelve,
   },
-  row: {
+  multiline: {
+    minHeight: 96,
+    paddingVertical: 10,
+    textAlignVertical: 'top',
+  },
+  sheetPrimaryBtn: {
+    minHeight: 48,
+    borderRadius: buzzRadii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pinRow: {
+    paddingHorizontal: buzzGrid.xs,
+    paddingVertical: buzzGrid.twelve,
+    gap: 4,
+  },
+  pinSender: {
+    fontWeight: '600',
+  },
+  personHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 52,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 12,
+    gap: buzzGrid.twelve,
+    paddingHorizontal: buzzGrid.half,
+    paddingVertical: buzzGrid.half,
   },
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 46,
-    marginRight: 14,
+  personName: {
+    flex: 1,
   },
-  memberMenu: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  pin: { padding: 16, gap: 4 },
-  overlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'flex-end' },
-  sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    overflow: 'hidden',
+  disabled: {
+    opacity: 0.45,
   },
-  partial: { maxHeight: '85%', minHeight: '48%' },
-  handle: {
-    width: 32,
-    height: 4,
-    borderRadius: 2,
-    alignSelf: 'center',
-    marginTop: 8,
-    opacity: 0.5,
+  pressedFade: {
+    opacity: 0.82,
   },
-  sheetHeader: {
-    minHeight: 60,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 56,
-  },
-  close: {
-    position: 'absolute',
-    right: 16,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sheetContent: { padding: 20, gap: 16 },
-  input: {
-    minHeight: 44,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    fontSize: 16,
-  },
-  multiline: { minHeight: 96, paddingVertical: 12, textAlignVertical: 'top' },
 });

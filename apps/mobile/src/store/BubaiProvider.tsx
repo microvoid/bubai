@@ -3,8 +3,53 @@ import { drainOutbox, type SendResult } from './drainOutbox';
 import { uploadStaged, removeStaged } from '../services/pickAttachments';
 import { cached, saveSnapshot, settleQueued } from './localTimeline';
 import { coalescedRefresh } from './coalescedRefresh';
+import {
+  BubaiStore,
+  EMPTY_ASKS,
+  EMPTY_CHANNELS,
+  EMPTY_ORGANIZATIONS,
+  EMPTY_PARTICIPANTS,
+  EMPTY_SESSIONS,
+  EMPTY_SIDEBAR_GROUPS,
+  applyChannelDeleted,
+  applyChannelMembersUpdated,
+  applyChannelUpdated,
+  applyClearChannelUnread,
+  applyMessageCreatedToChannels,
+  reconcileAsks,
+  reconcileParticipants,
+  reconcileSessions,
+  shallowEqual,
+  type BubaiAuthState,
+  type BubaiStateFields,
+  type BubaiStateSnapshot,
+  type BubaiStatusState,
+  type BubaiStoreApi,
+  type SidebarGroups,
+} from './bubaiStore';
 import { checkSessionResponse, onSessionExpired } from '@/services/sessionExpiry';
-import { deviceIsRegistered, migrateLegacyDevice, registerDevice, unregisterDevice } from '@/services/pushNotifications';
+import {
+  createMobileTracedFetch,
+  identifyMobileUser,
+  resetMobileTelemetry,
+  trackMobileEvent,
+} from '@/services/telemetry';
+import {
+  deviceIsRegistered,
+  migrateLegacyDevice,
+  registerPushDevice,
+  syncPushDeviceLocale,
+  unregisterDevice,
+} from '@/services/pushNotifications';
+import {
+  getActiveLocale,
+  hydrateUserLocale,
+  mobileI18n,
+  setLocalePreference as persistLocalePreference,
+  useLocale,
+  type LocalePreference,
+  type SupportedLocale,
+} from '@/i18n';
 import {
   BubaiClient,
   normalizeServerUrl,
@@ -17,7 +62,7 @@ import {
   type Participant,
   type ServerWsEvent,
   type WsConnectionState,
-} from '@buzz-botmux/chat-client';
+} from '@bubai/chat-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Network from 'expo-network';
 import * as SecureStore from 'expo-secure-store';
@@ -26,11 +71,13 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
-import { Alert, AppState, Platform, type AppStateStatus } from 'react-native';
+import { Alert, AppState, type AppStateStatus } from 'react-native';
 import {
   mobileCreateOrganization,
   mobileGetSession,
@@ -44,6 +91,16 @@ import {
   type MobileAuthOrg,
   type MobileAuthUser,
 } from '@/services/auth';
+
+export {
+  shallowEqual,
+  type BubaiAuthState,
+  type BubaiStateFields,
+  type BubaiStateSnapshot,
+  type BubaiStatusState,
+  type BubaiStoreApi,
+  type SidebarGroups,
+};
 
 const SERVER_URL_KEY = 'bubai.server.url';
 const AUTH_TOKEN_KEY = 'bubai.auth.token';
@@ -59,26 +116,8 @@ export const PRODUCTION_SERVER_URL = 'https://bubai.app';
 export const DEFAULT_SERVER_URL =
   process.env.EXPO_PUBLIC_SERVER_URL || PRODUCTION_SERVER_URL;
 
-interface BubaiContextValue {
-  hydrated: boolean;
-  serverUrl: string | null;
-  authToken: string | null;
-  authUser: MobileAuthUser | null;
-  authRequired: boolean;
-  organizations: MobileAuthOrg[];
-  activeOrgId: string | null;
-  currentUserId: string;
+export interface BubaiActionsValue {
   client: BubaiClient | null;
-  wsState: WsConnectionState;
-  instance: InstanceInfo | null;
-  sidebarGroups: NonNullable<BootstrapPayload['sidebarGroups']>;
-  channels: Channel[];
-  participants: Participant[];
-  sessions: BotmuxSession[];
-  asks: BotmuxPendingAsk[];
-  botmuxConnected: boolean;
-  isLoading: boolean;
-  error: string | null;
   connectToServer: (rawUrl: string) => Promise<InstanceInfo & { signedIn: boolean }>;
   disconnectServer: () => Promise<void>;
   sendEmailOtp: (email: string) => Promise<void>;
@@ -89,6 +128,7 @@ interface BubaiContextValue {
   switchOrganization: (orgId: string) => Promise<void>;
   notificationRegistration: () => Promise<boolean>;
   setNotificationsEnabled: (enabled: boolean) => Promise<void>;
+  setLocalePreference: (pref: LocalePreference) => Promise<SupportedLocale>;
   signOut: () => Promise<void>;
   refreshBootstrap: () => Promise<void>;
   upsertChannel: (channel: Channel) => void;
@@ -101,20 +141,62 @@ interface BubaiContextValue {
   clearChannelUnread: (channelId: string) => void;
 }
 
-const BubaiContext = createContext<BubaiContextValue | null>(null);
-const MediaCredentials = createContext<Pick<BubaiContextValue, 'serverUrl' | 'authToken'>>({ serverUrl: null, authToken: null });
+export interface BubaiContextValue extends BubaiStateFields, BubaiActionsValue {}
 
-export function useMediaCredentials() {
-  return useContext(MediaCredentials);
-}
+const BubaiStoreContext = createContext<BubaiStore | null>(null);
+const BubaiActionsContext = createContext<BubaiActionsValue | null>(null);
+
+const NOOP_SUBSCRIBE = () => () => {};
+const EMPTY_MEDIA_CREDENTIALS: { serverUrl: string | null; authToken: string | null } = {
+  serverUrl: null,
+  authToken: null,
+};
+
+const selectBubaiAuth = (state: BubaiStateSnapshot): BubaiAuthState => ({
+  hydrated: state.hydrated,
+  serverUrl: state.serverUrl,
+  authToken: state.authToken,
+  authUser: state.authUser,
+  authRequired: state.authRequired,
+  organizations: state.organizations,
+  activeOrgId: state.activeOrgId,
+  currentUserId: state.currentUserId,
+  instance: state.instance,
+  botmuxConnected: state.botmuxConnected,
+});
+
+const selectBubaiStatus = (state: BubaiStateSnapshot): BubaiStatusState => ({
+  isLoading: state.isLoading,
+  error: state.error,
+});
+
+const selectMediaCredentials = (
+  state: BubaiStateSnapshot,
+): { serverUrl: string | null; authToken: string | null } => ({
+  serverUrl: state.serverUrl,
+  authToken: state.authToken,
+});
+
+const selectChannels = (state: BubaiStateSnapshot): Channel[] => state.channels;
+const selectChannelMap = (state: BubaiStateSnapshot): ReadonlyMap<string, Channel> =>
+  state.channelMap;
+const selectParticipants = (state: BubaiStateSnapshot): Participant[] => state.participants;
+const selectParticipantMap = (state: BubaiStateSnapshot): ReadonlyMap<string, Participant> =>
+  state.participantMap;
+const selectSidebarGroups = (state: BubaiStateSnapshot): SidebarGroups => state.sidebarGroups;
+const selectAsks = (state: BubaiStateSnapshot): BotmuxPendingAsk[] => state.asks;
+const selectSessions = (state: BubaiStateSnapshot): BotmuxSession[] => state.sessions;
+const selectWsState = (state: BubaiStateSnapshot): WsConnectionState => state.wsState;
+const selectSnapshot = (state: BubaiStateSnapshot): BubaiStateSnapshot => state;
 
 export function BubaiProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
+  const { locale: activeLocale } = useLocale();
   const [hydrated, setHydrated] = useState(false);
   const [serverUrl, setServerUrl] = useState<string | null>(null);
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<MobileAuthUser | null>(null);
-  const [organizations, setOrganizations] = useState<MobileAuthOrg[]>([]);
+  const [organizations, setOrganizations] = useState<MobileAuthOrg[]>(EMPTY_ORGANIZATIONS);
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
   const [instance, setInstance] = useState<InstanceInfo | null>(null);
   const [wsState, setWsState] = useState<WsConnectionState>('closed');
@@ -128,6 +210,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
   const [sessionError, setSessionError] = useState<string | null>(null);
   const retrySession = useRef(false);
   retrySession.current = Boolean(sessionError);
+
   const hydrateSessionAndOrgs = useCallback(async (url: string, token: string) => {
     if (selectedUrl.current !== url) return null;
     const revision = ++authRevision.current;
@@ -137,7 +220,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     if (!session) {
       setAuthToken(null);
       setAuthUser(null);
-      setOrganizations([]);
+      setOrganizations(EMPTY_ORGANIZATIONS);
       setActiveOrgId(null);
       await clearSavedSession(url);
       return null;
@@ -158,8 +241,11 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       resolvedOrgId = orgs[0].id;
     }
     if (revision !== authRevision.current) return null;
-    setOrganizations(orgs);
-    SecureStore.setItem(tokenKey(url)+'.identity',JSON.stringify({token,user:session.user,orgs,orgId:resolvedOrgId}));
+    setOrganizations(orgs.length > 0 ? orgs : EMPTY_ORGANIZATIONS);
+    void SecureStore.setItemAsync(
+      tokenKey(url) + '.identity',
+      JSON.stringify({ token, user: session.user, orgs, orgId: resolvedOrgId }),
+    ).catch(() => {});
     setActiveOrgId(resolvedOrgId);
     return session;
   }, []);
@@ -182,13 +268,19 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       setServerUrl(resolvedUrl);
       if (localInstance) setInstance(localInstance);
       if (savedToken) {
-        const identity = SecureStore.getItem(tokenKey(resolvedUrl)+'.identity');
+        const identity = await SecureStore.getItemAsync(tokenKey(resolvedUrl) + '.identity').catch(() => null);
         if (identity) {
-          const prior = JSON.parse(identity);
-          if (prior.token===savedToken) {
-            if (prior.user?.id) migrateLegacyDevice(tokenKey(resolvedUrl) + '.push', prior.user.id);
-            setAuthUser(prior.user); setOrganizations(prior.orgs); setActiveOrgId(prior.orgId);
-            if (localInstance) setHydrated(true);
+          try {
+            const prior = JSON.parse(identity);
+            if (prior.token === savedToken) {
+              if (prior.user?.id) migrateLegacyDevice(tokenKey(resolvedUrl) + '.push', prior.user.id);
+              setAuthUser(prior.user);
+              setOrganizations(Array.isArray(prior.orgs) && prior.orgs.length > 0 ? prior.orgs : EMPTY_ORGANIZATIONS);
+              setActiveOrgId(prior.orgId);
+              if (localInstance) setHydrated(true);
+            }
+          } catch {
+            // ignore malformed cached identity
           }
         }
         setAuthToken(savedToken);
@@ -201,40 +293,78 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
   const authRequired = Boolean(instance?.authRequired);
   const canQueryWorkspace = hydrated && Boolean(instance) && Boolean(serverUrl) && (!authRequired || Boolean(authToken));
 
-  useEffect(() => onSessionExpired((serverUrl, authToken) => {
-        const active = activeCredentials.current;
-        if (selectedUrl.current === serverUrl &&
-            active.serverUrl === serverUrl && active.authToken === authToken) {
-          activeCredentials.current = { serverUrl, authToken: null };
-          ++authRevision.current;
-          setAuthToken(null);
-          setAuthUser(null);
-          setOrganizations([]);
-          setActiveOrgId(null);
-          queryClient.clear();
-          void clearSavedSession(serverUrl);
-          Alert.alert('登录已过期', '请重新登录以继续。');
-        }
+  useEffect(() => onSessionExpired((expiredServerUrl, expiredAuthToken) => {
+    const active = activeCredentials.current;
+    if (selectedUrl.current === expiredServerUrl &&
+        active.serverUrl === expiredServerUrl && active.authToken === expiredAuthToken) {
+      activeCredentials.current = { serverUrl: expiredServerUrl, authToken: null };
+      ++authRevision.current;
+      setAuthToken(null);
+      setAuthUser(null);
+      setOrganizations(EMPTY_ORGANIZATIONS);
+      setActiveOrgId(null);
+      queryClient.clear();
+      void clearSavedSession(expiredServerUrl);
+      Alert.alert(
+        mobileI18n.t('auth:sessionExpired.title'),
+        mobileI18n.t('auth:sessionExpired.description'),
+      );
+    }
   }), [queryClient]);
 
   const client = useMemo(() => {
     if (!serverUrl) return null;
-    return new BubaiClient({
-      baseUrl: serverUrl, token: authToken || undefined,
+    const tracedFetch = createMobileTracedFetch(serverUrl, fetch);
+    const nextClient = new BubaiClient({
+      baseUrl: serverUrl,
+      token: authToken || undefined,
+      locale: getActiveLocale(),
       fetchImpl: async (url, init) => {
-        const res = await fetch(url, init);
+        const res = await tracedFetch(url, init);
         checkSessionResponse(res.status, serverUrl, authToken);
         return res;
       },
     });
-  }, [authToken, queryClient, serverUrl]);
+    nextClient.setLocale(getActiveLocale());
+    return nextClient;
+  }, [authToken, serverUrl]);
+
+  const appOpenedTrackedRef = useRef(false);
+  const appStartAtRef = useRef(Date.now());
+  useEffect(() => {
+    if (!hydrated || appOpenedTrackedRef.current) return;
+    appOpenedTrackedRef.current = true;
+    trackMobileEvent('app_opened', {
+      cold_start_ms: Math.max(0, Date.now() - appStartAtRef.current),
+      is_authenticated: Boolean(authToken && authUser?.id),
+    });
+  }, [hydrated, authToken, authUser?.id]);
+
+  const lastIdentifiedRef = useRef<{ userId: string; orgId: string | null } | null>(null);
+  useEffect(() => {
+    const userId = authUser?.id?.trim() || '';
+    if (userId) {
+      const prev = lastIdentifiedRef.current;
+      if (!prev || prev.userId !== userId || prev.orgId !== activeOrgId) {
+        identifyMobileUser(userId, activeOrgId);
+        lastIdentifiedRef.current = { userId, orgId: activeOrgId };
+      }
+    } else if (lastIdentifiedRef.current) {
+      resetMobileTelemetry();
+      lastIdentifiedRef.current = null;
+    }
+  }, [authUser?.id, activeOrgId]);
+
+  useEffect(() => {
+    client?.setLocale(activeLocale);
+  }, [activeLocale, client]);
 
   const discovery = useQuery({
     queryKey: ['instance', serverUrl],
     enabled: hydrated && Boolean(client),
     queryFn: async () => {
-      const info=await client!.getInstance();
-      saveSnapshot(JSON.stringify(['instance',serverUrl]),info);
+      const info = await client!.getInstance();
+      saveSnapshot(JSON.stringify(['instance', serverUrl]), info);
       return info;
     },
   });
@@ -264,6 +394,12 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       if (!client) throw new Error('Not connected');
       const startedAt = Date.now();
       const data = await client.bootstrap(currentUserId);
+      const serverLocale =
+        (data as BootstrapPayload & { user?: { locale?: string | null } }).user?.locale ??
+        data.auth?.locale;
+      void hydrateUserLocale(serverLocale).then((resolved) => {
+        client.setLocale(resolved);
+      });
       saveSnapshot(bootstrapKeyId, { ...data, sessions: [], asks: [] });
       setLocalChannels((prev) => {
         if (prev.key !== bootstrapKeyId || !prev.items.length) return prev;
@@ -305,7 +441,31 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
   }, [queryClient, bootstrapQueryKey, serverUrl, activeOrgId, currentUserId]);
 
   const outboxKey = JSON.stringify(['outbox', serverUrl, currentUserId, activeOrgId]);
-  const activeOutbox = useRef<{key: string; worker: ReturnType<typeof drainOutbox>} | null>(null);
+  const activeOutbox = useRef<{ key: string; worker: ReturnType<typeof drainOutbox> } | null>(null);
+
+  // Latest volatile fields for stable action callbacks
+  const latestRef = useRef({
+    serverUrl,
+    authToken,
+    authUser,
+    currentUserId,
+    activeOrgId,
+    client,
+    bootstrapQueryKey,
+    bootstrapKeyId,
+    outboxKey,
+  });
+  latestRef.current = {
+    serverUrl,
+    authToken,
+    authUser,
+    currentUserId,
+    activeOrgId,
+    client,
+    bootstrapQueryKey,
+    bootstrapKeyId,
+    outboxKey,
+  };
 
   // WebSocket live subscription + AppState foreground resume
   useEffect(() => {
@@ -344,107 +504,94 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
           return prev;
         }
         switch (event.type) {
-          case 'presence.updated':
-            return Array.isArray(event.payload?.participants)
-              ? { ...prev, participants: event.payload.participants }
-              : prev;
+          case 'presence.updated': {
+            if (!Array.isArray(event.payload?.participants)) return prev;
+            const nextParticipants = reconcileParticipants(
+              prev.participants,
+              event.payload.participants,
+            );
+            return nextParticipants === prev.participants
+              ? prev
+              : { ...prev, participants: nextParticipants };
+          }
           case 'sessions.updated': {
             const raw = event.payload as { sessions?: BotmuxSession[] } | BotmuxSession[] | null;
-            const nextSessions = Array.isArray(raw)
+            const incoming = Array.isArray(raw)
               ? raw
               : Array.isArray(raw?.sessions)
                 ? raw.sessions
                 : null;
-            return nextSessions ? { ...prev, sessions: nextSessions } : prev;
+            if (!incoming) return prev;
+            const nextSessions = reconcileSessions(prev.sessions, incoming);
+            return nextSessions === prev.sessions
+              ? prev
+              : { ...prev, sessions: nextSessions };
           }
           case 'asks.updated': {
             const raw = event.payload as { asks?: BotmuxPendingAsk[] } | BotmuxPendingAsk[] | null;
-            const nextAsks = Array.isArray(raw)
+            const incoming = Array.isArray(raw)
               ? raw
               : Array.isArray(raw?.asks)
                 ? raw.asks
                 : null;
-            return nextAsks ? { ...prev, asks: nextAsks } : prev;
+            if (!incoming) return prev;
+            const nextAsks = reconcileAsks(prev.asks, incoming);
+            return nextAsks === prev.asks ? prev : { ...prev, asks: nextAsks };
           }
           case 'message.created': {
-            const msg = event.payload;
-            if (!prev.channels.some((c) => c.id === msg.channelId)) {
+            const result = applyMessageCreatedToChannels(
+              prev.channels,
+              event.payload,
+              currentUserId,
+            );
+            if (!result.found) {
               needsBootstrapRefresh = true;
               return prev;
             }
-            const isOwnHumanMessage =
-              msg.senderRole === 'human' && msg.senderId === currentUserId;
-            return {
-              ...prev,
-              channels: prev.channels.map((c) => {
-                if (c.id !== msg.channelId) return c;
-                const lastMessageAt = Math.max(c.lastMessageAt ?? 0, msg.createdAt);
-                if (isOwnHumanMessage) {
-                  return c.lastMessageAt === lastMessageAt ? c : { ...c, lastMessageAt };
-                }
-                if (msg.threadId) {
-                  return {
-                    ...c,
-                    lastMessageAt,
-                    threadUnreadCount: (c.threadUnreadCount || 0) + 1,
-                  };
-                }
-                return {
-                  ...c,
-                  lastMessageAt,
-                  unreadCount: (c.unreadCount || 0) + 1,
-                  firstUnreadMessageId: c.unreadCount ? c.firstUnreadMessageId : msg.id,
-                };
-              }),
-            };
+            return result.channels === prev.channels
+              ? prev
+              : { ...prev, channels: result.channels };
           }
           case 'channel.created': {
             if (prev.channels.some((c) => c.id === event.payload.id)) return prev;
             return { ...prev, channels: [...prev.channels, event.payload] };
           }
           case 'channel.members.updated': {
-            if (!prev.channels.some((c) => c.id === event.payload.channelId)) {
-              needsBootstrapRefresh = true;
-              return prev;
-            }
             const ids = new Set<string>();
             for (const m of event.payload.members || []) {
               if (m.userId) ids.add(m.userId);
               if (m.agentId) ids.add(m.agentId);
             }
             if (event.payload.ownerId) ids.add(event.payload.ownerId);
-            return {
-              ...prev,
-              channels: prev.channels.map((c) =>
-                c.id === event.payload.channelId ? { ...c, memberIds: Array.from(ids) } : c,
-              ),
-            };
+            const result = applyChannelMembersUpdated(
+              prev.channels,
+              event.payload.channelId,
+              Array.from(ids),
+            );
+            if (!result.found) {
+              needsBootstrapRefresh = true;
+              return prev;
+            }
+            return result.channels === prev.channels
+              ? prev
+              : { ...prev, channels: result.channels };
           }
           case 'channel.updated': {
-            if (prev.channels.some((c) => c.id === event.payload.id)) {
-              return {
-                ...prev,
-                channels: prev.channels.map((c) =>
-                  c.id === event.payload.id ? { ...c, ...event.payload } : c,
-                ),
-              };
-            }
-            if (
-              event.payload.kind === 'dm' &&
-              event.payload.dmKey?.split('|').includes(`u:${currentUserId}`)
-            ) {
-              return {
-                ...prev,
-                channels: [
-                  ...prev.channels,
-                  { ...event.payload, unreadCount: event.payload.unreadCount || 0 },
-                ],
-              };
-            }
-            return prev;
+            const nextChannels = applyChannelUpdated(
+              prev.channels,
+              event.payload,
+              currentUserId,
+            );
+            return nextChannels === prev.channels
+              ? prev
+              : { ...prev, channels: nextChannels };
           }
-          case 'channel.deleted':
-            return { ...prev, channels: prev.channels.filter(c => c.id !== event.payload.id) };
+          case 'channel.deleted': {
+            const nextChannels = applyChannelDeleted(prev.channels, event.payload.id);
+            return nextChannels === prev.channels
+              ? prev
+              : { ...prev, channels: nextChannels };
+          }
           default:
             return prev;
         }
@@ -472,7 +619,9 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
         setWsState(state);
         if (state === 'open') {
           void queryClient.invalidateQueries({ queryKey: bootstrapQueryKey });
-          if (authToken && retrySession.current) void hydrateSessionAndOrgs(client.baseUrl, authToken).catch(error => setSessionError(String(error)));
+          if (authToken && retrySession.current) {
+            void hydrateSessionAndOrgs(client.baseUrl, authToken).catch(error => setSessionError(String(error)));
+          }
         }
       },
     });
@@ -511,149 +660,224 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     const probeClient = new BubaiClient({ baseUrl: normalized });
     const info = await probeClient.getInstance();
     const token = await SecureStore.getItemAsync(tokenKey(normalized));
-    if (authRevision.current !== revision) throw new Error('服务器选择已更新');
+    if (authRevision.current !== revision) throw new Error(mobileI18n.t('auth:errors.serverChanged', 'Server selection changed'));
     selectedUrl.current = normalized;
-    SecureStore.setItem(SERVER_URL_KEY, normalized);
+    void SecureStore.setItemAsync(SERVER_URL_KEY, normalized).catch(() => {});
     setAuthToken(token);
     setAuthUser(null);
-    setOrganizations([]);
+    setOrganizations(EMPTY_ORGANIZATIONS);
     setActiveOrgId(null);
     setSessionError(null);
     setInstance(info);
-    saveSnapshot(JSON.stringify(["instance",normalized]),info);
+    saveSnapshot(JSON.stringify(['instance', normalized]), info);
     setServerUrl(normalized);
     const session = token ? await hydrateSessionAndOrgs(normalized, token) : null;
     return { ...info, signedIn: Boolean(session) };
   }, [hydrateSessionAndOrgs]);
 
   const disconnectServer = useCallback(async () => {
+    const currentServerUrl = latestRef.current.serverUrl;
     ++authRevision.current;
     await Promise.all([
       SecureStore.deleteItemAsync(SERVER_URL_KEY).catch(() => {}),
-      serverUrl && clearSavedSession(serverUrl),
+      currentServerUrl && clearSavedSession(currentServerUrl),
     ]);
     selectedUrl.current = null;
     setServerUrl(null);
     setAuthToken(null);
     setAuthUser(null);
-    setOrganizations([]);
+    setOrganizations(EMPTY_ORGANIZATIONS);
     setActiveOrgId(null);
     setInstance(null);
-  }, [serverUrl]);
+  }, []);
 
-  const sendEmailOtp = useCallback(
-    async (email: string) => {
-      if (!serverUrl) throw new Error('Not connected to server');
-      await mobileSendEmailOtp(serverUrl, email);
-    },
-    [serverUrl],
-  );
+  const sendEmailOtp = useCallback(async (email: string) => {
+    const currentServerUrl = latestRef.current.serverUrl;
+    if (!currentServerUrl) throw new Error('Not connected to server');
+    await mobileSendEmailOtp(currentServerUrl, email);
+  }, []);
 
   const completeMobileLogin = useCallback(
     async (token: string) => {
-      if (!serverUrl || serverUrl !== selectedUrl.current) throw new Error('服务器选择已更新');
+      const currentServerUrl = latestRef.current.serverUrl;
+      if (!currentServerUrl || currentServerUrl !== selectedUrl.current) {
+        throw new Error(mobileI18n.t('auth:errors.serverChanged', 'Server selection changed'));
+      }
       await Promise.all([
-        SecureStore.setItemAsync(SERVER_URL_KEY, serverUrl).catch(() => {}),
-        SecureStore.setItemAsync(tokenKey(serverUrl), token).catch(() => {}),
+        SecureStore.setItemAsync(SERVER_URL_KEY, currentServerUrl).catch(() => {}),
+        SecureStore.setItemAsync(tokenKey(currentServerUrl), token).catch(() => {}),
       ]);
-      await hydrateSessionAndOrgs(serverUrl, token);
+      await hydrateSessionAndOrgs(currentServerUrl, token);
       await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
     },
-    [hydrateSessionAndOrgs, queryClient, serverUrl],
+    [hydrateSessionAndOrgs, queryClient],
   );
 
   const signInWithOtp = useCallback(
     async (email: string, otp: string) => {
-      if (!serverUrl) throw new Error('Not connected to server');
-      const session = await mobileSignInWithEmailOtp(serverUrl, email, otp);
+      const currentServerUrl = latestRef.current.serverUrl;
+      if (!currentServerUrl) throw new Error('Not connected to server');
+      const session = await mobileSignInWithEmailOtp(currentServerUrl, email, otp);
       await completeMobileLogin(session.token);
     },
-    [completeMobileLogin, serverUrl],
+    [completeMobileLogin],
   );
 
   const signInWithPassword = useCallback(
     async (email: string, password: string) => {
-      if (!serverUrl) throw new Error('Not connected to server');
-      const session = await mobileSignInWithPassword(serverUrl, email, password);
+      const currentServerUrl = latestRef.current.serverUrl;
+      if (!currentServerUrl) throw new Error('Not connected to server');
+      const session = await mobileSignInWithPassword(currentServerUrl, email, password);
       await completeMobileLogin(session.token);
     },
-    [completeMobileLogin, serverUrl],
+    [completeMobileLogin],
   );
 
   const signUpWithPassword = useCallback(
     async (email: string, password: string, name: string) => {
-      if (!serverUrl) throw new Error('Not connected to server');
-      const session = await mobileSignUpWithPassword(serverUrl, email, password, name);
+      const currentServerUrl = latestRef.current.serverUrl;
+      if (!currentServerUrl) throw new Error('Not connected to server');
+      const session = await mobileSignUpWithPassword(currentServerUrl, email, password, name);
       if (!session) return false;
       await completeMobileLogin(session.token);
       return true;
     },
-    [completeMobileLogin, serverUrl],
+    [completeMobileLogin],
   );
 
   const reloadAccount = useCallback(async () => {
-    if (serverUrl && authToken) await hydrateSessionAndOrgs(serverUrl, authToken);
+    const { serverUrl: currentServerUrl, authToken: currentAuthToken } = latestRef.current;
+    if (currentServerUrl && currentAuthToken) {
+      await hydrateSessionAndOrgs(currentServerUrl, currentAuthToken);
+    }
     await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
-  }, [serverUrl, authToken, queryClient, hydrateSessionAndOrgs]);
+  }, [queryClient, hydrateSessionAndOrgs]);
+
   const pendingOrgChange = useRef(Promise.resolve());
   const switchOrganization = useCallback(
     (orgId: string) => {
+      const {
+        serverUrl: capturedServerUrl,
+        authToken: capturedAuthToken,
+        currentUserId: capturedUserId,
+      } = latestRef.current;
       const switchWorkspace = async () => {
-        const sessionIsCurrent = () => selectedUrl.current === serverUrl &&
-          activeCredentials.current.authToken === authToken;
-        if (!serverUrl || !authToken || !sessionIsCurrent()) throw new Error('请先登录');
+        const sessionIsCurrent = () =>
+          selectedUrl.current === capturedServerUrl &&
+          activeCredentials.current.authToken === capturedAuthToken;
+        if (!capturedServerUrl || !capturedAuthToken || !sessionIsCurrent()) {
+          throw new Error(mobileI18n.t('server:errors.AUTH_SIGN_IN_REQUIRED'));
+        }
 
-        await mobileSetActiveOrganization(serverUrl, authToken, orgId);
-        if (!sessionIsCurrent()) throw new Error('登录状态已更新');
+        await mobileSetActiveOrganization(capturedServerUrl, capturedAuthToken, orgId);
+        if (!sessionIsCurrent()) throw new Error(mobileI18n.t('auth:errors.sessionChanged', 'Sign-in state changed'));
         // An older cold-start session lookup must not restore the previous workspace.
         ++authRevision.current;
-        const identityKey = tokenKey(serverUrl) + '.identity';
-        const identity = SecureStore.getItem(identityKey);
-        if (identity) SecureStore.setItem(identityKey, JSON.stringify({ ...JSON.parse(identity), orgId }));
+        const identityKey = tokenKey(capturedServerUrl) + '.identity';
+        const identity = await SecureStore.getItemAsync(identityKey).catch(() => null);
+        if (identity) {
+          try {
+            const parsed = JSON.parse(identity);
+            await SecureStore.setItemAsync(
+              identityKey,
+              JSON.stringify({ ...parsed, orgId }),
+            ).catch(() => {});
+          } catch {
+            // ignore malformed cached identity
+          }
+        }
         setActiveOrgId(orgId);
-        await queryClient.invalidateQueries({ queryKey: ['bootstrap', serverUrl, currentUserId, orgId] });
+        await queryClient.invalidateQueries({
+          queryKey: ['bootstrap', capturedServerUrl, capturedUserId, orgId],
+        });
       };
       // A menu selection and notification tap can race on the same server-side session.
       const change = pendingOrgChange.current.then(switchWorkspace);
       pendingOrgChange.current = change.catch(() => {});
       return change;
     },
-    [authToken, currentUserId, queryClient, serverUrl],
+    [queryClient],
   );
 
-  const notificationRegistration = useCallback(async () => Boolean(serverUrl && authUser &&
-    await deviceIsRegistered(tokenKey(serverUrl) + '.push', authUser.id)), [serverUrl, authUser]);
+  const notificationRegistration = useCallback(async () => {
+    const { serverUrl: currentServerUrl, authUser: currentAuthUser } = latestRef.current;
+    return Boolean(
+      currentServerUrl &&
+        currentAuthUser &&
+        (await deviceIsRegistered(tokenKey(currentServerUrl) + '.push', currentAuthUser.id)),
+    );
+  }, []);
 
   const setNotificationsEnabled = useCallback(async (enabled: boolean) => {
-    if (!client || !serverUrl || !authUser) throw new Error('请先登录');
-    const key = tokenKey(serverUrl) + '.push';
-    if (enabled) await registerDevice(client, key, authUser.id);
-    else await unregisterDevice(client, key, authUser.id);
-  }, [serverUrl, authUser, client]);
+    const {
+      client: currentClient,
+      serverUrl: currentServerUrl,
+      authUser: currentAuthUser,
+    } = latestRef.current;
+    if (!currentClient || !currentServerUrl || !currentAuthUser) {
+      throw new Error(mobileI18n.t('server:errors.AUTH_SIGN_IN_REQUIRED'));
+    }
+    const key = tokenKey(currentServerUrl) + '.push';
+    if (enabled) await registerPushDevice(currentClient, key, currentAuthUser.id, getActiveLocale());
+    else await unregisterDevice(currentClient, key, currentAuthUser.id);
+  }, []);
+
+  const setLocalePreference = useCallback(async (pref: LocalePreference): Promise<SupportedLocale> => {
+    const nextLocale = await persistLocalePreference(pref);
+    const {
+      client: currentClient,
+      serverUrl: currentServerUrl,
+      authToken: currentAuthToken,
+      authUser: currentAuthUser,
+    } = latestRef.current;
+    if (currentClient) {
+      currentClient.setLocale(nextLocale);
+      if (currentAuthToken) {
+        await currentClient
+          .updateProfilePreferences({ locale: pref === 'system' ? null : pref })
+          .catch(() => {});
+      }
+      if (currentServerUrl && currentAuthUser) {
+        const key = tokenKey(currentServerUrl) + '.push';
+        await syncPushDeviceLocale(currentClient, key, currentAuthUser.id, nextLocale).catch(() => {});
+      }
+    }
+    return nextLocale;
+  }, []);
 
   const signOut = useCallback(async () => {
-    if (client && serverUrl && authToken) {
-      if (authUser) await unregisterDevice(client, tokenKey(serverUrl) + '.push', authUser.id);
-      await mobileSignOut(serverUrl, authToken);
+    const {
+      client: currentClient,
+      serverUrl: currentServerUrl,
+      authToken: currentAuthToken,
+      authUser: currentAuthUser,
+    } = latestRef.current;
+    if (currentClient && currentServerUrl && currentAuthToken) {
+      if (currentAuthUser) {
+        await unregisterDevice(currentClient, tokenKey(currentServerUrl) + '.push', currentAuthUser.id);
+      }
+      await mobileSignOut(currentServerUrl, currentAuthToken);
     }
     ++authRevision.current;
-    if (serverUrl) await clearSavedSession(serverUrl);
+    if (currentServerUrl) await clearSavedSession(currentServerUrl);
     setAuthToken(null);
     setAuthUser(null);
-    setOrganizations([]);
+    setOrganizations(EMPTY_ORGANIZATIONS);
     setActiveOrgId(null);
     queryClient.clear();
-  }, [authUser, authToken, client, queryClient, serverUrl]);
+  }, [queryClient]);
 
   const refreshBootstrap = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: bootstrapQueryKey });
-  }, [bootstrapQueryKey, queryClient]);
+    await queryClient.invalidateQueries({ queryKey: latestRef.current.bootstrapQueryKey });
+  }, [queryClient]);
 
   const upsertChannel = useCallback(
     (channel: Channel) => {
+      const { bootstrapKeyId: currentBootstrapKeyId, bootstrapQueryKey: currentBootstrapQueryKey } =
+        latestRef.current;
       const addedAt = Date.now();
       setLocalChannels((prev) => {
-        const base = prev.key === bootstrapKeyId ? prev.items : [];
+        const base = prev.key === currentBootstrapKeyId ? prev.items : [];
         const exists = base.some((entry) => entry.channel.id === channel.id);
         const items = exists
           ? base.map((entry) =>
@@ -662,58 +886,69 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
                 : entry,
             )
           : [...base, { channel, addedAt }];
-        return { key: bootstrapKeyId, items };
+        return { key: currentBootstrapKeyId, items };
       });
-      queryClient.setQueryData<BootstrapPayload>(bootstrapQueryKey, (old) => {
+      queryClient.setQueryData<BootstrapPayload>(currentBootstrapQueryKey, (old) => {
         if (!old) return old;
-        const exists = old.channels.some((c) => c.id === channel.id);
-        const channels = exists
-          ? old.channels.map((c) => (c.id === channel.id ? { ...c, ...channel } : c))
-          : [...old.channels, channel];
-        const next = { ...old, channels };
-        saveSnapshot(bootstrapKeyId, { ...next, sessions: [], asks: [] });
+        const idx = old.channels.findIndex((c) => c.id === channel.id);
+        let nextChannels: Channel[];
+        if (idx !== -1) {
+          nextChannels = old.channels.slice();
+          nextChannels[idx] = { ...old.channels[idx], ...channel };
+        } else {
+          nextChannels = [...old.channels, channel];
+        }
+        const next = { ...old, channels: nextChannels };
+        saveSnapshot(currentBootstrapKeyId, { ...next, sessions: [], asks: [] });
         return next;
       });
     },
-    [bootstrapKeyId, bootstrapQueryKey, queryClient],
+    [queryClient],
   );
 
   const removeChannel = useCallback(
     (channelId: string) => {
+      const { bootstrapKeyId: currentBootstrapKeyId, bootstrapQueryKey: currentBootstrapQueryKey } =
+        latestRef.current;
       setLocalChannels((prev) => {
-        if (prev.key !== bootstrapKeyId || !prev.items.length) return prev;
+        if (prev.key !== currentBootstrapKeyId || !prev.items.length) return prev;
         const items = prev.items.filter((entry) => entry.channel.id !== channelId);
-        return items.length === prev.items.length ? prev : { key: bootstrapKeyId, items };
+        return items.length === prev.items.length ? prev : { key: currentBootstrapKeyId, items };
       });
-      queryClient.setQueryData<BootstrapPayload>(bootstrapQueryKey, (old) => {
+      queryClient.setQueryData<BootstrapPayload>(currentBootstrapQueryKey, (old) => {
         if (!old) return old;
-        const channels = old.channels.filter((c) => c.id !== channelId);
-        if (channels.length === old.channels.length) return old;
+        const channels = applyChannelDeleted(old.channels, channelId);
+        if (channels === old.channels) return old;
         const next = { ...old, channels };
-        saveSnapshot(bootstrapKeyId, { ...next, sessions: [], asks: [] });
+        saveSnapshot(currentBootstrapKeyId, { ...next, sessions: [], asks: [] });
         return next;
       });
     },
-    [bootstrapKeyId, bootstrapQueryKey, queryClient],
+    [queryClient],
   );
 
   const answerAsk = useCallback(
     async (ask: BotmuxPendingAsk, optionKey: string) => {
-      if (!client) return;
-      await client.answerAsk({
+      const { client: currentClient, currentUserId: userId } = latestRef.current;
+      if (!currentClient) return;
+      await currentClient.answerAsk({
         askId: ask.askId,
         larkAppId: ask.larkAppId,
         selections: [[optionKey]],
-        by: currentUserId,
+        by: userId,
       });
       await refreshBootstrap();
     },
-    [client, currentUserId, refreshBootstrap],
+    [refreshBootstrap],
   );
 
   const sendTyping = useCallback((channelId: string) => {
-    wsHandleRef.current?.send({ type: 'typing.start', payload: { channelId, userId: currentUserId } });
-  }, [currentUserId]);
+    wsHandleRef.current?.send({
+      type: 'typing.start',
+      payload: { channelId, userId: latestRef.current.currentUserId },
+    });
+  }, []);
+
   useEffect(() => {
     const socket = wsHandleRef.current;
     if (!socket || wsState !== 'open' || !canQueryWorkspace || !client) return;
@@ -728,29 +963,45 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       },
     });
     activeOutbox.current = { key: outboxKey, worker };
-    return () => { worker.close(); activeOutbox.current = null; };
+    return () => {
+      worker.close();
+      activeOutbox.current = null;
+    };
   }, [outboxKey, currentUserId, wsState, canQueryWorkspace, serverUrl, activeOrgId, client, authUser, hydrateSessionAndOrgs]);
 
-  const sendWsMessage = useCallback<BubaiContextValue['sendWsMessage']>(async payload => {
-    const workspace = queryClient.getQueryData<BootstrapPayload>(bootstrapQueryKey);
+  const sendWsMessage = useCallback<BubaiActionsValue['sendWsMessage']>(async payload => {
+    const {
+      client: currentClient,
+      bootstrapQueryKey: currentBootstrapQueryKey,
+      outboxKey: currentOutboxKey,
+    } = latestRef.current;
+    const workspace = queryClient.getQueryData<BootstrapPayload>(currentBootstrapQueryKey);
     const channel = workspace?.channels.find(ch => ch.id === payload.channelId);
-    if (channel?.kind !== 'dm' && channel?.memberIds && workspace && client) {
+    if (channel?.kind !== 'dm' && channel?.memberIds && workspace && currentClient) {
       const outsiders = findMentionedNonMemberAgents(payload.content, workspace.participants, new Set(channel.memberIds));
       if (outsiders.length) {
+        const separator = mobileI18n.t('agents:schedule.weekdays.separator');
         const invite = await new Promise<'invite' | 'send' | 'cancel'>(resolve =>
-          Alert.alert('提到了频道外的 Agent', outsiders.map(agent => agent.name).join('、'), [
-            { text: '取消', style: 'cancel', onPress: () => resolve('cancel') },
-            { text: '仅发送', onPress: () => resolve('send') },
-            { text: '邀请并发送', onPress: () => resolve('invite') },
-          ], { cancelable: true, onDismiss: () => resolve('cancel') }));
-        if (invite === 'cancel') throw new Error('已取消发送');
-        if (invite === 'invite') await Promise.all(outsiders.map(agent => client.upsertChannelMember(channel.id, { agentId: agent.id })));
+          Alert.alert(
+            mobileI18n.t('chat:composer.outsideAgentTitle', 'Mentioned agent outside channel'),
+            outsiders.map(agent => agent.name).join(separator),
+            [
+              { text: mobileI18n.t('common:actions.cancel'), style: 'cancel', onPress: () => resolve('cancel') },
+              { text: mobileI18n.t('chat:composer.sendOnly', 'Send only'), onPress: () => resolve('send') },
+              { text: mobileI18n.t('chat:composer.inviteAndSend', 'Invite & send'), onPress: () => resolve('invite') },
+            ],
+            { cancelable: true, onDismiss: () => resolve('cancel') },
+          ));
+        if (invite === 'cancel') throw new Error(mobileI18n.t('chat:composer.sendCancelled', 'Send cancelled'));
+        if (invite === 'invite') {
+          await Promise.all(outsiders.map(agent => currentClient.upsertChannelMember(channel.id, { agentId: agent.id })));
+        }
       }
     }
-    enqueue(outboxKey, payload);
+    enqueue(currentOutboxKey, payload);
     const active = activeOutbox.current;
-    return active?.key === outboxKey ? active.worker.attempt(payload.messageId) : 'queued';
-  }, [currentUserId, client, bootstrapQueryKey, queryClient, outboxKey]);
+    return active?.key === currentOutboxKey ? active.worker.attempt(payload.messageId) : 'queued';
+  }, [queryClient]);
 
   const subscribeWsEvents = useCallback((listener: (event: ServerWsEvent) => void) => {
     wsListenersRef.current.add(listener);
@@ -764,35 +1015,36 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     if (!client) return;
     const reads = coalescedRefresh(async (key: string) => {
       const [channelId, rootId] = JSON.parse(key) as [string, string | null];
-      return rootId ? client.markThreadRead(channelId, rootId, currentUserId)
+      return rootId
+        ? client.markThreadRead(channelId, rootId, currentUserId)
         : client.markChannelRead(channelId, currentUserId);
     }, () => refreshWorkspaceSoon.current());
     scheduleRead.current = (channelId, rootId) => reads.schedule(JSON.stringify([channelId, rootId]));
-    return () => { reads.close(); scheduleRead.current = () => {}; };
+    return () => {
+      reads.close();
+      scheduleRead.current = () => {};
+    };
   }, [client, currentUserId, activeOrgId]);
+
   const markThreadRead = useCallback((channelId: string, rootId: string) => {
     scheduleRead.current(channelId, rootId);
   }, []);
 
   const clearChannelUnread = useCallback(
     (channelId: string) => {
-      queryClient.setQueryData<BootstrapPayload>(bootstrapQueryKey, (prev) => {
+      queryClient.setQueryData<BootstrapPayload>(latestRef.current.bootstrapQueryKey, (prev) => {
         if (!prev) return prev;
-        return {
-          ...prev,
-          channels: prev.channels.map((c) =>
-            c.id === channelId ? { ...c, unreadCount: 0, markedUnread: false } : c,
-          ),
-        };
+        const nextChannels = applyClearChannelUnread(prev.channels, channelId);
+        return nextChannels === prev.channels ? prev : { ...prev, channels: nextChannels };
       });
       scheduleRead.current(channelId);
     },
-    [bootstrapQueryKey, queryClient],
+    [queryClient],
   );
 
   const data = bootstrapQuery.data;
   const channels = useMemo(() => {
-    const remote = data?.channels ?? [];
+    const remote = data?.channels ?? EMPTY_CHANNELS;
     if (localChannels.key !== bootstrapKeyId || !localChannels.items.length) return remote;
     const remoteIds = new Set(remote.map((c) => c.id));
     const extras = localChannels.items
@@ -801,27 +1053,43 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
     return extras.length ? [...remote, ...extras] : remote;
   }, [bootstrapKeyId, data?.channels, localChannels]);
 
-  const value = useMemo<BubaiContextValue>(
+  const stateFields: BubaiStateFields = {
+    hydrated: hydrated && !(serverUrl && !discovery.isError && !instance),
+    serverUrl,
+    authToken,
+    authUser,
+    authRequired,
+    organizations,
+    activeOrgId,
+    currentUserId,
+    wsState,
+    instance,
+    sidebarGroups: data?.sidebarGroups ?? EMPTY_SIDEBAR_GROUPS,
+    channels,
+    participants: data?.participants ?? EMPTY_PARTICIPANTS,
+    sessions: data?.sessions ?? EMPTY_SESSIONS,
+    asks: data?.asks ?? EMPTY_ASKS,
+    botmuxConnected: Boolean(data?.botmuxStatus?.authenticated ?? instance?.botmux?.authenticated),
+    isLoading: bootstrapQuery.isLoading,
+    error:
+      sessionError ??
+      discovery.error?.message ??
+      (bootstrapQuery.error instanceof Error ? bootstrapQuery.error.message : null),
+  };
+
+  const storeRef = useRef<BubaiStore | null>(null);
+  if (!storeRef.current) {
+    storeRef.current = new BubaiStore(stateFields);
+  }
+  const store = storeRef.current;
+
+  useLayoutEffect(() => {
+    store.setState(stateFields);
+  });
+
+  const actionsValue = useMemo<BubaiActionsValue>(
     () => ({
-      hydrated: hydrated && !(serverUrl && !discovery.isError && !instance),
-      serverUrl,
-      authToken,
-      authUser,
-      authRequired,
-      organizations,
-      activeOrgId,
-      currentUserId,
       client,
-      wsState,
-      instance,
-      sidebarGroups: data?.sidebarGroups ?? [],
-      channels,
-      participants: data?.participants ?? [],
-      sessions: data?.sessions ?? [],
-      asks: data?.asks ?? [],
-      botmuxConnected: Boolean(data?.botmuxStatus?.authenticated ?? instance?.botmux?.authenticated),
-      isLoading: bootstrapQuery.isLoading,
-      error: sessionError ?? discovery.error?.message ?? (bootstrapQuery.error instanceof Error ? bootstrapQuery.error.message : null),
       connectToServer,
       disconnectServer,
       sendEmailOtp,
@@ -832,6 +1100,7 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       switchOrganization,
       notificationRegistration,
       setNotificationsEnabled,
+      setLocalePreference,
       signOut,
       refreshBootstrap,
       upsertChannel,
@@ -844,55 +1113,220 @@ export function BubaiProvider({ children }: { children: React.ReactNode }) {
       clearChannelUnread,
     }),
     [
-      activeOrgId,
-      answerAsk,
-      authRequired,
-      authToken,
-      authUser,
-      discovery.isError,
-      discovery.error,
-      sessionError,
-      bootstrapQuery.error,
-      bootstrapQuery.isLoading,
-      channels,
-      markThreadRead,
-      clearChannelUnread,
       client,
       connectToServer,
-      currentUserId,
-      data,
       disconnectServer,
-      hydrated,
-      instance,
-      organizations,
+      sendEmailOtp,
+      signInWithOtp,
+      signInWithPassword,
+      signUpWithPassword,
+      reloadAccount,
+      switchOrganization,
+      notificationRegistration,
+      setNotificationsEnabled,
+      setLocalePreference,
+      signOut,
       refreshBootstrap,
       upsertChannel,
       removeChannel,
-      sendEmailOtp,
+      answerAsk,
       sendTyping,
       sendWsMessage,
-      serverUrl,
-      signInWithOtp,
-      signInWithPassword,
-      notificationRegistration,
-      setNotificationsEnabled,
-      signOut,
-      signUpWithPassword,
       subscribeWsEvents,
-      reloadAccount,
-      switchOrganization,
-      wsState,
+      markThreadRead,
+      clearChannelUnread,
     ],
   );
 
-  const media = useMemo(() => ({ serverUrl, authToken }), [serverUrl, authToken]);
-  return <BubaiContext.Provider value={value}>
-    <MediaCredentials.Provider value={media}>{children}</MediaCredentials.Provider>
-  </BubaiContext.Provider>;
+  return (
+    <BubaiStoreContext.Provider value={store}>
+      <BubaiActionsContext.Provider value={actionsValue}>
+        {children}
+      </BubaiActionsContext.Provider>
+    </BubaiStoreContext.Provider>
+  );
+}
+
+function useBubaiStoreInternal(): BubaiStore {
+  const store = useContext(BubaiStoreContext);
+  if (!store) throw new Error('useBubai hooks must be used inside BubaiProvider');
+  return store;
+}
+
+export function useBubaiStoreApi(): BubaiStoreApi {
+  return useBubaiStoreInternal().api;
+}
+
+export function useBubaiActions(): BubaiActionsValue {
+  const ctx = useContext(BubaiActionsContext);
+  if (!ctx) throw new Error('useBubaiActions must be used inside BubaiProvider');
+  return ctx;
+}
+
+export function useBubaiSelector<T>(
+  selector: (state: BubaiStateSnapshot) => T,
+  isEqual: (a: T, b: T) => boolean = Object.is,
+): T {
+  const store = useBubaiStoreInternal();
+  const selectorRef = useRef(selector);
+  const isEqualRef = useRef(isEqual);
+  selectorRef.current = selector;
+  isEqualRef.current = isEqual;
+
+  const cacheRef = useRef<{
+    hasValue: boolean;
+    snapshot: BubaiStateSnapshot | null;
+    selector: ((state: BubaiStateSnapshot) => T) | null;
+    value: T;
+  }>({
+    hasValue: false,
+    snapshot: null,
+    selector: null,
+    value: undefined as T,
+  });
+
+  const getSelection = useCallback((): T => {
+    const nextSnapshot = store.getSnapshot();
+    const currentSelector = selectorRef.current;
+    const cache = cacheRef.current;
+
+    if (
+      cache.hasValue &&
+      cache.snapshot === nextSnapshot &&
+      cache.selector === currentSelector
+    ) {
+      return cache.value;
+    }
+
+    const nextValue = currentSelector(nextSnapshot);
+    if (cache.hasValue && isEqualRef.current(cache.value, nextValue)) {
+      cache.snapshot = nextSnapshot;
+      cache.selector = currentSelector;
+      return cache.value;
+    }
+
+    cache.hasValue = true;
+    cache.snapshot = nextSnapshot;
+    cache.selector = currentSelector;
+    cache.value = nextValue;
+    return nextValue;
+  }, [store]);
+
+  return useSyncExternalStore(store.subscribe, getSelection, getSelection);
+}
+
+export function useBubaiChannel(channelId: string | null | undefined): Channel | undefined {
+  return useBubaiSelector(
+    useCallback(
+      (state) => (channelId ? state.channelMap.get(channelId) : undefined),
+      [channelId],
+    ),
+  );
+}
+
+export function useBubaiChannels(): Channel[] {
+  return useBubaiSelector(selectChannels);
+}
+
+export function useBubaiChannelMap(): ReadonlyMap<string, Channel> {
+  return useBubaiSelector(selectChannelMap);
+}
+
+export function useBubaiParticipant(
+  participantId: string | null | undefined,
+): Participant | undefined {
+  return useBubaiSelector(
+    useCallback(
+      (state) => (participantId ? state.participantMap.get(participantId) : undefined),
+      [participantId],
+    ),
+  );
+}
+
+export function useBubaiParticipants(): Participant[] {
+  return useBubaiSelector(selectParticipants);
+}
+
+export function useBubaiParticipantMap(): ReadonlyMap<string, Participant> {
+  return useBubaiSelector(selectParticipantMap);
+}
+
+export function useBubaiSidebarGroups(): SidebarGroups {
+  return useBubaiSelector(selectSidebarGroups);
+}
+
+export function useBubaiAsks(): BotmuxPendingAsk[] {
+  return useBubaiSelector(selectAsks);
+}
+
+export function useBubaiSessions(): BotmuxSession[] {
+  return useBubaiSelector(selectSessions);
+}
+
+export function useBubaiWsState(): WsConnectionState {
+  return useBubaiSelector(selectWsState);
+}
+
+export function useBubaiAuth(): BubaiAuthState {
+  return useBubaiSelector(selectBubaiAuth, shallowEqual);
+}
+
+export function useBubaiStatus(): BubaiStatusState {
+  return useBubaiSelector(selectBubaiStatus, shallowEqual);
+}
+
+export function useMediaCredentials(): { serverUrl: string | null; authToken: string | null } {
+  const store = useContext(BubaiStoreContext);
+  const cacheRef = useRef<{
+    snapshot: BubaiStateSnapshot | null;
+    value: { serverUrl: string | null; authToken: string | null };
+  }>({
+    snapshot: null,
+    value: EMPTY_MEDIA_CREDENTIALS,
+  });
+
+  const subscribe = store ? store.subscribe : NOOP_SUBSCRIBE;
+  const getSelection = useCallback(() => {
+    if (!store) return EMPTY_MEDIA_CREDENTIALS;
+    const nextSnapshot = store.getSnapshot();
+    const cache = cacheRef.current;
+    if (cache.snapshot === nextSnapshot) return cache.value;
+    const nextValue = selectMediaCredentials(nextSnapshot);
+    cache.snapshot = nextSnapshot;
+    if (!shallowEqual(cache.value, nextValue)) {
+      cache.value = nextValue;
+    }
+    return cache.value;
+  }, [store]);
+
+  return useSyncExternalStore(subscribe, getSelection, getSelection);
 }
 
 export function useBubai(): BubaiContextValue {
-  const ctx = useContext(BubaiContext);
-  if (!ctx) throw new Error('useBubai must be used inside BubaiProvider');
-  return ctx;
+  const state = useBubaiSelector(selectSnapshot);
+  const actions = useBubaiActions();
+  return useMemo<BubaiContextValue>(
+    () => ({
+      hydrated: state.hydrated,
+      serverUrl: state.serverUrl,
+      authToken: state.authToken,
+      authUser: state.authUser,
+      authRequired: state.authRequired,
+      organizations: state.organizations,
+      activeOrgId: state.activeOrgId,
+      currentUserId: state.currentUserId,
+      wsState: state.wsState,
+      instance: state.instance,
+      sidebarGroups: state.sidebarGroups,
+      channels: state.channels,
+      participants: state.participants,
+      sessions: state.sessions,
+      asks: state.asks,
+      botmuxConnected: state.botmuxConnected,
+      isLoading: state.isLoading,
+      error: state.error,
+      ...actions,
+    }),
+    [state, actions],
+  );
 }

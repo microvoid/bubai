@@ -1,11 +1,44 @@
-const labels: Record<string, string> = {
-  owner: '所有者', admin: '管理员', member: '成员', guest: '访客',
-  active: '活跃', idle: '空闲', running: '运行中', pending: '等待中',
-  waiting: '等待中', ready: '就绪', closed: '已关闭', stopped: '已停止',
-  completed: '已完成', failed: '失败', disconnected: '已断开',
-  online: '在线', offline: '离线', live: '进行中',
-};
+import { mobileI18n } from '@/i18n';
 
 export function displayLabel(value: string): string {
-  return labels[value.toLowerCase()] ?? value;
+  switch (value.toLowerCase()) {
+    case 'owner':
+      return mobileI18n.t('common:labels.owner', 'Owner');
+    case 'admin':
+      return mobileI18n.t('common:labels.admin', 'Admin');
+    case 'member':
+      return mobileI18n.t('common:labels.member', 'Member');
+    case 'guest':
+      return mobileI18n.t('common:labels.guest', 'Guest');
+    case 'active':
+      return mobileI18n.t('common:status.active');
+    case 'idle':
+      return mobileI18n.t('common:status.idle', 'Idle');
+    case 'running':
+      return mobileI18n.t('common:status.running', 'Running');
+    case 'pending':
+      return mobileI18n.t('common:status.pending');
+    case 'waiting':
+      return mobileI18n.t('common:status.waiting', 'Waiting');
+    case 'ready':
+      return mobileI18n.t('common:status.ready', 'Ready');
+    case 'closed':
+      return mobileI18n.t('common:status.closed', 'Closed');
+    case 'stopped':
+      return mobileI18n.t('common:status.stopped', 'Stopped');
+    case 'completed':
+      return mobileI18n.t('agents:progress.status.completed');
+    case 'failed':
+      return mobileI18n.t('common:status.failed', 'Failed');
+    case 'disconnected':
+      return mobileI18n.t('common:status.disconnected');
+    case 'online':
+      return mobileI18n.t('common:status.online');
+    case 'offline':
+      return mobileI18n.t('common:status.offline');
+    case 'live':
+      return mobileI18n.t('common:status.live', 'Live');
+    default:
+      return value;
+  }
 }

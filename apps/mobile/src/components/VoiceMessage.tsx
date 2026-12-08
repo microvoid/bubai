@@ -1,7 +1,8 @@
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Ionicons } from '@expo/vector-icons';
-import { ActivityIndicator, Pressable, Text } from 'react-native';
-import { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 import { resolveCachedAttachmentUri } from '../services/attachments';
 
 export function formatMediaDuration(totalSeconds: number): string {
@@ -9,15 +10,7 @@ export function formatMediaDuration(totalSeconds: number): string {
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
 }
 
-export function VoiceMessage({
-  attachmentId,
-  name,
-  url,
-  durationMs,
-  server,
-  token,
-  color,
-}: {
+export interface VoiceMessageProps {
   attachmentId?: string;
   name?: string;
   url: string;
@@ -25,7 +18,18 @@ export function VoiceMessage({
   server: string;
   token: string | null;
   color: string;
-}) {
+}
+
+export const VoiceMessage = React.memo(function VoiceMessage({
+  attachmentId,
+  name,
+  url,
+  durationMs,
+  server,
+  token,
+  color,
+}: VoiceMessageProps) {
+  const { t } = useTranslation();
   const player = useAudioPlayer(null);
   const status = useAudioPlayerStatus(player);
   const [loading, setLoading] = useState(false);
@@ -50,7 +54,7 @@ export function VoiceMessage({
     }
   }, [sourceKey]);
 
-  async function toggle() {
+  const toggle = useCallback(async () => {
     if (loading) return;
     if (status.playing) {
       player.pause();
@@ -88,7 +92,24 @@ export function VoiceMessage({
       await player.seekTo(0);
     }
     player.play();
-  }
+  }, [
+    attachmentId,
+    loading,
+    name,
+    player,
+    server,
+    sourceKey,
+    status.currentTime,
+    status.didJustFinish,
+    status.duration,
+    status.playing,
+    token,
+    url,
+  ]);
+
+  const handlePress = useCallback(() => {
+    void toggle();
+  }, [toggle]);
 
   const fallbackSeconds = durationMs && durationMs > 0 ? durationMs / 1000 : 0;
   const displaySeconds = status.playing
@@ -101,16 +122,14 @@ export function VoiceMessage({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={
-        loading ? '正在加载语音消息' : status.playing ? '暂停语音消息' : '播放语音消息'
+        loading
+          ? t('chat:voice.loading', 'Loading voice message')
+          : status.playing
+            ? t('chat:voice.pause', 'Pause voice message')
+            : t('chat:voice.play', 'Play voice message')
       }
-      onPress={() => void toggle()}
-      style={{
-        minWidth: 130,
-        minHeight: 36,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-      }}
+      onPress={handlePress}
+      style={styles.button}
     >
       {loading ? (
         <ActivityIndicator size="small" color={color} />
@@ -121,14 +140,32 @@ export function VoiceMessage({
           size={20}
         />
       )}
-      <Text style={{ fontSize: 16, color }}>
-        {failed ? '加载失败，点此重试' : '语音消息'}
+      <Text style={[styles.label, { color }]}>
+        {failed
+          ? t('chat:voice.loadFailedRetry', 'Failed to load, tap to retry')
+          : t('chat:voice.label', 'Voice message')}
       </Text>
       {!failed && (
-        <Text style={{ fontSize: 13, color }}>
+        <Text style={[styles.duration, { color }]}>
           {formatMediaDuration(displaySeconds)}
         </Text>
       )}
     </Pressable>
   );
-}
+});
+
+const styles = StyleSheet.create({
+  button: {
+    minWidth: 130,
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  label: {
+    fontSize: 16,
+  },
+  duration: {
+    fontSize: 13,
+  },
+});

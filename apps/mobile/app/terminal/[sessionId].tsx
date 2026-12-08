@@ -1,28 +1,57 @@
-import { displayLabel } from '@/services/displayLabels';
-import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
+import type { BotmuxSession } from '@bubai/chat-client';
+import {
+  buzzGrid,
+  buzzRadii,
+  buzzTypography,
+} from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as Linking from 'expo-linking';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import React, {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   BackHandler,
+  FlatList,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
+  type ListRenderItemInfo,
+  type PressableStateCallbackType,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BuzzAvatar } from '@/components/BuzzAvatar';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
+import {
+  BuzzBottomSheet,
+  useSheetScrollOffset,
+} from '@/components/BuzzBottomSheet';
 import { BuzzBadge } from '@/components/BuzzComponents';
-import { BuzzPageModal } from '@/components/BuzzPageModal';
-import { NavigationGlass } from '@/components/NavigationGlass';
-import { useBubai } from '@/store/BubaiProvider';
-import { useBuzzTheme } from '@/theme/ThemeProvider';
+import {
+  SecondaryHeader,
+  SecondaryRow,
+  SecondarySection,
+  SecondarySheetHeader,
+  useSecondaryTokens,
+} from '@/components/SecondarySurface';
+import { displayLabel } from '@/services/displayLabels';
+import {
+  shallowEqual,
+  useBubaiActions,
+  useBubaiSelector,
+} from '@/store/BubaiProvider';
 
 // Dynamically resolve WebView so pre-linked native binaries degrade cleanly without crashing.
 let NativeWebView: React.ComponentType<{
@@ -46,7 +75,10 @@ try {
   NativeWebView = null;
 }
 
-const TOUCH_KEYS: Array<{ label: string; key: string; code: string; ctrl?: boolean }> = [
+type TouchKeySpec = { label: string; key: string; code: string; ctrl?: boolean };
+type SessionOp = 'restart' | 'close' | 'resume';
+
+const TOUCH_KEYS: readonly TouchKeySpec[] = [
   { label: 'Esc', key: 'Escape', code: 'Escape' },
   { label: 'Ctrl+C', key: 'c', code: 'KeyC', ctrl: true },
   { label: 'Tab', key: 'Tab', code: 'Tab' },
@@ -55,7 +87,576 @@ const TOUCH_KEYS: Array<{ label: string; key: string; code: string; ctrl?: boole
   { label: 'Enter', key: 'Enter', code: 'Enter' },
 ];
 
-export default function TerminalScreen() {
+const EMPTY_SESSIONS_LIST: BotmuxSession[] = [];
+const ORIGIN_WHITELIST = ['*'];
+const MAX_HISTORY_CHARS = 60_000;
+const HISTORY_CHUNK_LINES = 40;
+const TOUCH_KEY_THROTTLE_MS = 120;
+
+function formatHistoryChunks(raw: string): {
+  chunks: string[];
+  truncated: boolean;
+} {
+  let truncated = false;
+  let text = raw;
+  if (text.length > MAX_HISTORY_CHARS) {
+    truncated = true;
+    text = text.slice(text.length - MAX_HISTORY_CHARS);
+    const firstNewline = text.indexOf('\n');
+    if (firstNewline > 0 && firstNewline < 200) {
+      text = text.slice(firstNewline + 1);
+    }
+  }
+  const lines = text.split('\n');
+  const chunks: string[] = [];
+  for (let i = 0; i < lines.length; i += HISTORY_CHUNK_LINES) {
+    chunks.push(lines.slice(i, i + HISTORY_CHUNK_LINES).join('\n'));
+  }
+  return { chunks, truncated };
+}
+
+const historyKeyExtractor = (_: string, index: number) => String(index);
+
+/* ── Title Slot ───────────────────────────────────────────────────────────── */
+
+const TerminalTitleSlot = memo(function TerminalTitleSlot({
+  sessionTitle,
+  agentName,
+  isLive,
+  canSwitch,
+  onPress,
+}: {
+  sessionTitle: string;
+  agentName?: string;
+  isLive: boolean;
+  canSwitch: boolean;
+  onPress: () => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+
+  const dynamicStyles = useMemo(
+    () => ({
+      title: { color: tokens.inkPrimary },
+      sub: { color: tokens.inkSecondary },
+      dot: {
+        backgroundColor: isLive ? tokens.statusOnline : tokens.inkSecondary,
+      },
+      pressed: { backgroundColor: tokens.rowPressedBg },
+    }),
+    [
+      isLive,
+      tokens.inkPrimary,
+      tokens.inkSecondary,
+      tokens.rowPressedBg,
+      tokens.statusOnline,
+    ],
+  );
+
+  const pressableStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.titleSlot,
+      canSwitch && pressed && dynamicStyles.pressed,
+    ],
+    [canSwitch, dynamicStyles.pressed],
+  );
+
+  const inner = (
+    <>
+      <View style={styles.titleMainRow}>
+        <Text
+          accessibilityRole="header"
+          numberOfLines={1}
+          style={[buzzTypography.channelTitle, styles.titleText, dynamicStyles.title]}
+        >
+          {sessionTitle}
+        </Text>
+        {canSwitch && (
+          <Ionicons
+            name="chevron-down"
+            size={14}
+            color={tokens.inkSecondary}
+          />
+        )}
+      </View>
+      <View style={styles.titleSubRow}>
+        <View
+          style={[
+            styles.dot,
+            dynamicStyles.dot,
+            !isLive && styles.dotMuted,
+          ]}
+        />
+        <Text
+          numberOfLines={1}
+          style={[buzzTypography.caption, styles.subText, dynamicStyles.sub]}
+        >
+          {agentName || t('agents:terminal.shortLabel', 'Terminal')}
+        </Text>
+      </View>
+    </>
+  );
+
+  if (!canSwitch) {
+    return <View style={styles.titleSlot}>{inner}</View>;
+  }
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t('agents:terminal.switchSessionLabel', {
+        defaultValue: 'Switch session, current {title}',
+        title: sessionTitle,
+      })}
+      onPress={onPress}
+      style={pressableStyle}
+    >
+      {inner}
+    </Pressable>
+  );
+});
+
+/* ── History & WebView Stages ─────────────────────────────────────────────── */
+
+const HistoryChunkRow = memo(function HistoryChunkRow({
+  text,
+}: {
+  text: string;
+}) {
+  return (
+    <Text style={styles.historyText} selectable>
+      {text}
+    </Text>
+  );
+});
+
+const TerminalHistoryView = memo(function TerminalHistoryView({
+  historyText,
+}: {
+  historyText: string | null;
+}) {
+  const { t } = useTranslation();
+  const { chunks, truncated } = useMemo(
+    () => formatHistoryChunks(historyText || t('common:status.loading')),
+    [historyText, t],
+  );
+
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<string>) => <HistoryChunkRow text={item} />,
+    [],
+  );
+
+  const listHeader = useMemo(
+    () =>
+      truncated ? (
+        <Text style={styles.truncatedNotice}>
+          {t('agents:terminal.historyTruncated', {
+            defaultValue:
+              'Logs truncated to the most recent {size}K characters',
+            size: (MAX_HISTORY_CHARS / 1000).toFixed(0),
+          })}
+        </Text>
+      ) : null,
+    [t, truncated],
+  );
+
+  return (
+    <FlatList
+      data={chunks}
+      keyExtractor={historyKeyExtractor}
+      renderItem={renderItem}
+      contentContainerStyle={styles.historyContent}
+      removeClippedSubviews={Platform.OS === 'android'}
+      initialNumToRender={8}
+      maxToRenderPerBatch={8}
+      windowSize={5}
+      ListHeaderComponent={listHeader}
+    />
+  );
+});
+
+const TerminalWebViewStage = memo(function TerminalWebViewStage({
+  webViewRef,
+  terminalUrl,
+  webError,
+  onWebError,
+  onClearWebError,
+}: {
+  webViewRef: React.MutableRefObject<{
+    injectJavaScript?: (script: string) => void;
+  } | null>;
+  terminalUrl: string;
+  webError: string | null;
+  onWebError: (msg: string) => void;
+  onClearWebError: () => void;
+}) {
+  const { t } = useTranslation();
+  const source = useMemo(() => ({ uri: terminalUrl }), [terminalUrl]);
+
+  const handleError = useCallback(
+    (e: { nativeEvent: { description?: string; code?: number } }) => {
+      onWebError(
+        e.nativeEvent?.description ||
+          t('agents:terminal.pageLoadFailed', 'Failed to load terminal'),
+      );
+    },
+    [onWebError, t],
+  );
+
+  const handleLoadEnd = useCallback(
+    (e: { nativeEvent: { url?: string; title?: string } }) => {
+      onClearWebError();
+      const loadedUrl = e.nativeEvent?.url || '';
+      // Work around react-native-webview Fabric race on iOS where initial mount loads about:blank.
+      if (
+        Platform.OS === 'ios' &&
+        terminalUrl &&
+        (!loadedUrl || loadedUrl === 'about:blank')
+      ) {
+        webViewRef.current?.injectJavaScript?.(
+          `window.location.replace(${JSON.stringify(terminalUrl)}); true;`,
+        );
+      }
+    },
+    [onClearWebError, terminalUrl, webViewRef],
+  );
+
+  if (!NativeWebView) return null;
+
+  return (
+    <View style={styles.darkCanvas}>
+      <NativeWebView
+        ref={webViewRef}
+        source={source}
+        originWhitelist={ORIGIN_WHITELIST}
+        containerStyle={styles.darkCanvas}
+        style={styles.darkCanvas}
+        javaScriptEnabled
+        domStorageEnabled
+        sharedCookiesEnabled
+        allowsInlineMediaPlayback
+        onError={handleError}
+        onLoadEnd={handleLoadEnd}
+      />
+      {Boolean(webError) && (
+        <View style={[styles.placeholder, styles.errorOverlay]}>
+          <Ionicons name="warning-outline" size={24} color="#f59e0b" />
+          <Text style={styles.placeholderText}>{webError}</Text>
+        </View>
+      )}
+    </View>
+  );
+});
+
+/* ── Touch Shortcut Bar ───────────────────────────────────────────────────── */
+
+const TouchKeyButton = memo(function TouchKeyButton({
+  spec,
+  onSend,
+}: {
+  spec: TouchKeySpec;
+  onSend: (spec: TouchKeySpec) => void;
+}) {
+  const tokens = useSecondaryTokens();
+
+  const handlePress = useCallback(() => {
+    onSend(spec);
+  }, [onSend, spec]);
+
+  const dynamicStyles = useMemo(
+    () => ({
+      btn: {
+        backgroundColor: tokens.cardBg,
+        borderColor: tokens.cardBorder,
+      },
+      pressed: { backgroundColor: tokens.rowPressedBg },
+      label: { color: tokens.inkPrimary },
+    }),
+    [tokens.cardBg, tokens.cardBorder, tokens.inkPrimary, tokens.rowPressedBg],
+  );
+
+  const pressableStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.keyBtn,
+      dynamicStyles.btn,
+      pressed && dynamicStyles.pressed,
+    ],
+    [dynamicStyles.btn, dynamicStyles.pressed],
+  );
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={spec.label}
+      onPress={handlePress}
+      style={pressableStyle}
+    >
+      <Text
+        style={[
+          buzzTypography.caption,
+          styles.keyLabel,
+          dynamicStyles.label,
+        ]}
+      >
+        {spec.label}
+      </Text>
+    </Pressable>
+  );
+});
+
+const TerminalShortcutBar = memo(function TerminalShortcutBar({
+  bottomInset,
+  onSendTouchKey,
+}: {
+  bottomInset: number;
+  onSendTouchKey: (spec: TouchKeySpec) => void;
+}) {
+  const tokens = useSecondaryTokens();
+
+  const barStyle = useMemo(
+    () => ({
+      backgroundColor: tokens.pageBg,
+      borderTopColor: tokens.divider,
+      paddingBottom: Math.max(bottomInset, 8),
+    }),
+    [bottomInset, tokens.divider, tokens.pageBg],
+  );
+
+  return (
+    <View style={[styles.shortcutBar, barStyle]}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.shortcutScroll}
+      >
+        {TOUCH_KEYS.map((spec) => (
+          <TouchKeyButton
+            key={spec.label}
+            spec={spec}
+            onSend={onSendTouchKey}
+          />
+        ))}
+      </ScrollView>
+    </View>
+  );
+});
+
+/* ── On-Demand Sheets ─────────────────────────────────────────────────────── */
+
+const TerminalActionsSheet = memo(function TerminalActionsSheet({
+  showHistory,
+  isClosed,
+  busy,
+  hasAgent,
+  hasTerminalUrl,
+  onClose,
+  onToggleHistory,
+  onRestart,
+  onToggleSessionState,
+  onOpenAgent,
+  onOpenInBrowser,
+}: {
+  showHistory: boolean;
+  isClosed: boolean;
+  busy: boolean;
+  hasAgent: boolean;
+  hasTerminalUrl: boolean;
+  onClose: () => void;
+  onToggleHistory: () => void;
+  onRestart: () => void;
+  onToggleSessionState: () => void;
+  onOpenAgent: () => void;
+  onOpenInBrowser: () => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+
+  const handleToggleHistory = useCallback(() => {
+    onClose();
+    onToggleHistory();
+  }, [onClose, onToggleHistory]);
+
+  const handleRestart = useCallback(() => {
+    onClose();
+    onRestart();
+  }, [onClose, onRestart]);
+
+  const handleToggleState = useCallback(() => {
+    onClose();
+    onToggleSessionState();
+  }, [onClose, onToggleSessionState]);
+
+  const handleOpenAgent = useCallback(() => {
+    onClose();
+    onOpenAgent();
+  }, [onClose, onOpenAgent]);
+
+  const handleOpenBrowser = useCallback(() => {
+    onClose();
+    onOpenInBrowser();
+  }, [onClose, onOpenInBrowser]);
+
+  return (
+    <BuzzBottomSheet
+      visible
+      onClose={onClose}
+      surfaceColor={tokens.sheetBg}
+      backdropLabel={t('agents:terminal.closeActions', 'Close terminal actions')}
+      header={
+        <SecondarySheetHeader
+          title={t('agents:terminal.actionsTitle', 'Terminal actions')}
+          onClose={onClose}
+        />
+      }
+    >
+      <View style={styles.sheetBody}>
+        <SecondarySection inSheet>
+          <SecondaryRow
+            icon={showHistory ? 'terminal-outline' : 'time-outline'}
+            title={
+              showHistory
+                ? t('agents:terminal.backToLive', 'Back to live terminal')
+                : t('agents:terminal.viewHistory', 'View history logs')
+            }
+            showChevron={false}
+            onPress={handleToggleHistory}
+          />
+          <SecondaryRow
+            icon="refresh-outline"
+            title={t('agents:terminal.restartSession', 'Restart session')}
+            showChevron={false}
+            disabled={busy}
+            onPress={handleRestart}
+          />
+          <SecondaryRow
+            icon={isClosed ? 'play-outline' : 'stop-outline'}
+            title={
+              isClosed
+                ? t('agents:terminal.resumeSession', 'Resume session')
+                : t('agents:terminal.stopSession', 'Stop session')
+            }
+            destructive={!isClosed}
+            showChevron={false}
+            disabled={busy}
+            onPress={handleToggleState}
+          />
+          {hasAgent && (
+            <SecondaryRow
+              icon="person-circle-outline"
+              title={t('agents:terminal.viewAgentProfileGeneric', 'View agent profile')}
+              onPress={handleOpenAgent}
+            />
+          )}
+          {hasTerminalUrl && (
+            <SecondaryRow
+              icon="open-outline"
+              title={t('agents:terminal.openInBrowser', 'Open in browser')}
+              showChevron={false}
+              onPress={handleOpenBrowser}
+            />
+          )}
+        </SecondarySection>
+      </View>
+    </BuzzBottomSheet>
+  );
+});
+
+const SessionSwitchRow = memo(function SessionSwitchRow({
+  session,
+  isCurrent,
+  onSelect,
+}: {
+  session: BotmuxSession;
+  isCurrent: boolean;
+  onSelect: (sessionId: string) => void;
+}) {
+  const tokens = useSecondaryTokens();
+  const st = (session.state || session.status || 'active').toLowerCase();
+  const isLive = st !== 'closed' && st !== 'offline';
+
+  const handlePress = useCallback(() => {
+    onSelect(session.sessionId);
+  }, [onSelect, session.sessionId]);
+
+  return (
+    <SecondaryRow
+      title={session.title || session.sessionId.slice(0, 8)}
+      subtitle={session.sessionId.slice(0, 12)}
+      trailing={
+        <BuzzBadge
+          label={displayLabel(st)}
+          tone={isLive ? 'success' : 'neutral'}
+        />
+      }
+      trailingIcon={isCurrent ? 'checkmark' : undefined}
+      trailingIconColor={isCurrent ? tokens.primaryFill : undefined}
+      showChevron={false}
+      selected={isCurrent}
+      onPress={handlePress}
+    />
+  );
+});
+
+const SessionSwitcherSheet = memo(function SessionSwitcherSheet({
+  sessions,
+  currentSessionId,
+  onClose,
+  onSelect,
+}: {
+  sessions: readonly BotmuxSession[];
+  currentSessionId: string;
+  onClose: () => void;
+  onSelect: (sessionId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+  const sheetScroll = useSheetScrollOffset();
+
+  return (
+    <BuzzBottomSheet
+      visible
+      onClose={onClose}
+      surfaceColor={tokens.sheetBg}
+      backdropLabel={t(
+        'agents:terminal.closeSwitcher',
+        'Close session switcher',
+      )}
+      scrollOffsetRef={sheetScroll.scrollOffsetRef}
+      scrollAtTop={sheetScroll.atTop}
+      sheetStyle={styles.switcherSheet}
+      header={
+        <SecondarySheetHeader
+          title={t('agents:terminal.switchSessionTitle', {
+            defaultValue: 'Switch session · {count}',
+            count: sessions.length,
+          })}
+          onClose={onClose}
+        />
+      }
+    >
+      <ScrollView
+        onScroll={sheetScroll.onScroll}
+        scrollEventThrottle={sheetScroll.scrollEventThrottle}
+        contentContainerStyle={styles.sheetBody}
+      >
+        <SecondarySection inSheet>
+          {sessions.map((s) => (
+            <SessionSwitchRow
+              key={s.sessionId}
+              session={s}
+              isCurrent={s.sessionId === currentSessionId}
+              onSelect={onSelect}
+            />
+          ))}
+        </SecondarySection>
+      </ScrollView>
+    </BuzzBottomSheet>
+  );
+});
+
+/* ── Screen Root ──────────────────────────────────────────────────────────── */
+
+const TerminalScreen = memo(function TerminalScreen() {
   const { sessionId: rawSid, agentId: rawAgentId } = useLocalSearchParams<{
     sessionId: string;
     agentId?: string;
@@ -63,10 +664,11 @@ export default function TerminalScreen() {
   const initialSessionId = Array.isArray(rawSid) ? rawSid[0] : rawSid || '';
   const initialAgentId = Array.isArray(rawAgentId) ? rawAgentId[0] : rawAgentId;
 
+  const { t } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, mode } = useBuzzTheme();
-  const { client, participants, sessions, refreshBootstrap } = useBubai();
+  const tokens = useSecondaryTokens();
+  const { client, refreshBootstrap } = useBubaiActions();
 
   const [sessionId, setSessionId] = useState(initialSessionId);
   const [terminalUrl, setTerminalUrl] = useState<string | null>(null);
@@ -74,32 +676,59 @@ export default function TerminalScreen() {
   const [showHistory, setShowHistory] = useState(false);
   const [historyText, setHistoryText] = useState<string | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
-  const [busyOp, setBusyOp] = useState<string | null>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [busyOp, setBusyOp] = useState<SessionOp | null>(null);
   const [webError, setWebError] = useState<string | null>(null);
-  const webViewRef = useRef<{ injectJavaScript?: (script: string) => void } | null>(null);
 
-  const activeSession = useMemo(
-    () => sessions.find((s) => s.sessionId === sessionId),
-    [sessionId, sessions],
+  const webViewRef = useRef<{
+    injectJavaScript?: (script: string) => void;
+  } | null>(null);
+  const historyReqSeq = useRef(0);
+  const lastTouchKeyAt = useRef(0);
+
+  const activeSession = useBubaiSelector(
+    useCallback(
+      (state) => state.sessions.find((s) => s.sessionId === sessionId),
+      [sessionId],
+    ),
   );
   const resolvedAgentId = activeSession?.larkAppId || initialAgentId;
-  const agent = useMemo(
-    () => participants.find((p) => p.role === 'agent' && p.id === resolvedAgentId),
-    [participants, resolvedAgentId],
+
+  const agent = useBubaiSelector(
+    useCallback(
+      (state) => {
+        if (!resolvedAgentId) return undefined;
+        const candidate = state.participantMap.get(resolvedAgentId);
+        return candidate && candidate.role === 'agent' ? candidate : undefined;
+      },
+      [resolvedAgentId],
+    ),
   );
-  const siblingSessions = useMemo(
-    () =>
-      resolvedAgentId
-        ? sessions.filter((s) => s.larkAppId === resolvedAgentId)
-        : activeSession
-          ? [activeSession]
-          : [],
-    [activeSession, resolvedAgentId, sessions],
+
+  const siblingSessions = useBubaiSelector(
+    useCallback(
+      (state) => {
+        if (resolvedAgentId) {
+          const matches = state.sessions.filter(
+            (s) => s.larkAppId === resolvedAgentId,
+          );
+          return matches.length ? matches : EMPTY_SESSIONS_LIST;
+        }
+        const current = state.sessions.find((s) => s.sessionId === sessionId);
+        return current ? [current] : EMPTY_SESSIONS_LIST;
+      },
+      [resolvedAgentId, sessionId],
+    ),
+    shallowEqual,
   );
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (actionsOpen) {
+        setActionsOpen(false);
+        return true;
+      }
       if (switcherOpen) {
         setSwitcherOpen(false);
         return true;
@@ -111,53 +740,84 @@ export default function TerminalScreen() {
       return false;
     });
     return () => sub.remove();
-  }, [showHistory, switcherOpen]);
+  }, [actionsOpen, showHistory, switcherOpen]);
 
   useEffect(() => {
     if (!client || !sessionId) return;
+    let active = true;
     setLinkLoaded(false);
     setTerminalUrl(null);
+    setWebError(null);
     void client
       .getTerminalWriteLink(sessionId)
       .then((res) => {
-        setTerminalUrl(res.url || null);
+        if (active) setTerminalUrl(res.url || null);
       })
       .catch(() => {
-        setTerminalUrl(null);
+        if (active) setTerminalUrl(null);
       })
-      .finally(() => setLinkLoaded(true));
+      .finally(() => {
+        if (active) setLinkLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [client, sessionId]);
 
-  const handleToggleHistory = async () => {
+  const handleToggleHistory = useCallback(() => {
     if (showHistory) {
       setShowHistory(false);
       return;
     }
     setShowHistory(true);
     if (!client) return;
-    setHistoryText('Loading session history…');
-    try {
-      const data = await client.getSessionHistory(sessionId);
-      setHistoryText(JSON.stringify(data, null, 2));
-    } catch (err) {
-      setHistoryText(err instanceof Error ? err.message : '无法加载历史');
-    }
-  };
+    const seq = ++historyReqSeq.current;
+    setHistoryText(
+      t('agents:terminal.loadingHistory', 'Loading session history…'),
+    );
+    void client
+      .getSessionHistory(sessionId)
+      .then((data) => {
+        if (historyReqSeq.current !== seq) return;
+        const serialized =
+          typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+        setHistoryText(serialized);
+      })
+      .catch((err) => {
+        if (historyReqSeq.current !== seq) return;
+        setHistoryText(
+          err instanceof Error
+            ? err.message
+            : t(
+                'agents:terminal.loadHistoryFailed',
+                'Unable to load history logs',
+              ),
+        );
+      });
+  }, [client, sessionId, showHistory, t]);
 
-  const handleSessionOp = async (op: 'restart' | 'close' | 'resume') => {
-    if (!client) return;
-    setBusyOp(op);
-    try {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      await client.sessionAction(sessionId, op);
-      void refreshBootstrap();
-    } finally {
-      setBusyOp(null);
-    }
-  };
+  const runSessionOp = useCallback(
+    (op: SessionOp) => {
+      if (!client) return;
+      setBusyOp(op);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      void client
+        .sessionAction(sessionId, op)
+        .then(() => {
+          void refreshBootstrap();
+        })
+        .finally(() => {
+          setBusyOp(null);
+        });
+    },
+    [client, refreshBootstrap, sessionId],
+  );
 
-  const sendTouchKey = (spec: (typeof TOUCH_KEYS)[number]) => {
-    void Haptics.selectionAsync();
+  const sendTouchKey = useCallback((spec: TouchKeySpec) => {
+    const now = Date.now();
+    if (now - lastTouchKeyAt.current < TOUCH_KEY_THROTTLE_MS) return;
+    lastTouchKeyAt.current = now;
+    void Haptics.selectionAsync().catch(() => {});
     const js = `
       (function() {
         var el = document.activeElement || document.querySelector('textarea, canvas, body');
@@ -174,162 +834,157 @@ export default function TerminalScreen() {
       true;
     `;
     webViewRef.current?.injectJavaScript?.(js);
-  };
+  }, []);
 
-  const sessionState = (activeSession?.state || activeSession?.status || 'active').toLowerCase();
-  const isLive = sessionState !== 'closed' && sessionState !== 'offline';
+  const sessionState = (
+    activeSession?.state ||
+    activeSession?.status ||
+    'active'
+  ).toLowerCase();
+  const isClosed = sessionState === 'closed';
+  const isLive = !isClosed && sessionState !== 'offline';
+  const sessionTitle = activeSession?.title || sessionId.slice(0, 8);
+
+  const handleClearWebError = useCallback(() => setWebError(null), []);
+  const handleSelectSession = useCallback((nextSessionId: string) => {
+    void Haptics.selectionAsync().catch(() => {});
+    setSessionId(nextSessionId);
+    setShowHistory(false);
+    setSwitcherOpen(false);
+  }, []);
+  const handleBack = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }, [router]);
+  const handleOpenAgent = useCallback(() => {
+    if (!agent) return;
+    router.push(`/agent/${encodeURIComponent(agent.id)}`);
+  }, [agent, router]);
+  const handleOpenSwitcher = useCallback(() => {
+    if (siblingSessions.length > 1) setSwitcherOpen(true);
+  }, [siblingSessions.length]);
+  const handleCloseSwitcher = useCallback(() => setSwitcherOpen(false), []);
+  const handleOpenActions = useCallback(() => setActionsOpen(true), []);
+  const handleCloseActions = useCallback(() => setActionsOpen(false), []);
+  const handleRestart = useCallback(() => runSessionOp('restart'), [runSessionOp]);
+  const handleToggleSessionState = useCallback(
+    () => runSessionOp(isClosed ? 'resume' : 'close'),
+    [isClosed, runSessionOp],
+  );
+  const handleOpenInBrowser = useCallback(() => {
+    if (terminalUrl) void Linking.openURL(terminalUrl);
+  }, [terminalUrl]);
+
+  const dynamicStyles = useMemo(
+    () => ({
+      root: { backgroundColor: tokens.pageBg },
+      frameBorder: { borderColor: tokens.cardBorder },
+      statusDot: {
+        backgroundColor: isLive ? tokens.statusOnline : tokens.inkSecondary,
+      },
+      openBrowserBtn: { backgroundColor: tokens.primaryFill },
+      openBrowserText: { color: tokens.primaryInk },
+    }),
+    [
+      isLive,
+      tokens.cardBorder,
+      tokens.inkSecondary,
+      tokens.pageBg,
+      tokens.primaryFill,
+      tokens.primaryInk,
+      tokens.statusOnline,
+    ],
+  );
+
+  const busyLabel = useMemo(() => {
+    if (busyOp === 'restart') {
+      return t('agents:terminal.restarting', 'Restarting…');
+    }
+    if (busyOp === 'close') {
+      return t('agents:terminal.stopping', 'Stopping…');
+    }
+    if (busyOp === 'resume') {
+      return t('agents:terminal.resuming', 'Resuming…');
+    }
+    return null;
+  }, [busyOp, t]);
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.surface, paddingTop: insets.top }]}>
-      {/* Semantic Top Header */}
-      <View style={[styles.header, { borderBottomColor: colors.outline }]}>
-        <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
-          <Pressable
-            onPress={() => router.back()}
-            style={({ pressed }) => [styles.iconBtn, Platform.OS !== 'ios' && pressed && { opacity: 0.65 }]}
-            hitSlop={8}
-          >
-            <Ionicons name="chevron-back" size={22} color={colors.onSurface} />
-          </Pressable>
-        </NavigationGlass>
+    <SafeAreaView style={[styles.root, dynamicStyles.root]} edges={['top']}>
+      <Stack.Screen options={{ headerShown: false }} />
 
-        <View style={styles.identity}>
-          {agent && (
-            <Pressable
-              onPress={() => router.push(`/agent/${encodeURIComponent(agent.id)}`)}
-              style={styles.agentBtn}
-            >
-              <BuzzAvatar
-                name={agent.name}
-                uri={agent.avatarUrl}
-                size={28}
-                isAgent
-                status={agent.status}
-              />
-              <Text
-                style={[buzzTypography.titleSmall, styles.agentName, { color: colors.onSurface }]}
-                numberOfLines={1}
-                ellipsizeMode="tail"
-              >
-                {agent.name}
-              </Text>
-            </Pressable>
-          )}
-          <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
-            <Pressable
-              onPress={() => siblingSessions.length > 1 && setSwitcherOpen(true)}
-              style={({ pressed }) => [
-                styles.sessionPill,
-                Platform.OS !== 'ios' && pressed && { opacity: 0.65 },
-              ]}
-            >
-              <Text
-                style={[buzzTypography.micro, styles.sessionTitle, { color: colors.onSurface }]}
-                numberOfLines={1}
-                ellipsizeMode="tail"
-              >
-                {activeSession?.title || sessionId.slice(0, 8)}
-              </Text>
-              {siblingSessions.length > 1 && (
-                <Ionicons name="chevron-down" size={12} color={colors.onSurfaceVariant} />
-              )}
-            </Pressable>
-          </NavigationGlass>
-        </View>
-
-        <View style={styles.actions}>
-          <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
-            <Pressable
-              onPress={() => void handleToggleHistory()}
-              style={({ pressed }) => [styles.iconBtn, Platform.OS !== 'ios' && pressed && { opacity: 0.65 }]}
-            >
-              <Ionicons
-                name={showHistory ? 'terminal-outline' : 'time-outline'}
-                size={20}
-                color={colors.onSurface}
-              />
-            </Pressable>
-          </NavigationGlass>
-          <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
-            <Pressable
-              disabled={busyOp !== null}
-              onPress={() => void handleSessionOp('restart')}
-              style={({ pressed }) => [styles.iconBtn, Platform.OS !== 'ios' && pressed && { opacity: 0.65 }]}
-            >
-              <Ionicons name="refresh-outline" size={20} color={colors.onSurface} />
-            </Pressable>
-          </NavigationGlass>
-        </View>
-      </View>
+      <SecondaryHeader
+        variant="back"
+        onLeftPress={handleBack}
+        showBorder
+        actionIcon="ellipsis-horizontal"
+        actionLabel={t('agents:terminal.actionsTitle', 'Terminal actions')}
+        onAction={handleOpenActions}
+        titleSlot={
+          <TerminalTitleSlot
+            sessionTitle={sessionTitle}
+            agentName={agent?.name}
+            isLive={isLive}
+            canSwitch={siblingSessions.length > 1}
+            onPress={handleOpenSwitcher}
+          />
+        }
+      />
 
       {/* Framed Dark Terminal Stage */}
       <View style={styles.stage}>
-        <View style={[styles.frame, { borderColor: colors.outline }]}>
+        <View style={[styles.frame, dynamicStyles.frameBorder]}>
           <View style={styles.viewport}>
             {showHistory ? (
-              <ScrollView contentContainerStyle={{ padding: 14 }}>
-                <Text style={styles.historyText} selectable>
-                  {historyText || 'Loading…'}
-                </Text>
-              </ScrollView>
+              <TerminalHistoryView historyText={historyText} />
             ) : !linkLoaded ? (
               <View style={styles.placeholder}>
                 <ActivityIndicator color="#9ca3af" />
-                <Text style={styles.placeholderText}>正在连接 Botmux 终端代理…</Text>
+                <Text style={styles.placeholderText}>
+                  {t(
+                    'agents:terminal.connectingProxy',
+                    'Connecting to terminal proxy…',
+                  )}
+                </Text>
               </View>
             ) : terminalUrl && NativeWebView ? (
-              <View style={{ flex: 1, backgroundColor: '#0d1016' }}>
-                <NativeWebView
-                  ref={webViewRef}
-                  source={{ uri: terminalUrl }}
-                  originWhitelist={['*']}
-                  containerStyle={{ flex: 1, backgroundColor: '#0d1016' }}
-                  style={{ flex: 1, backgroundColor: '#0d1016' }}
-                  javaScriptEnabled
-                  domStorageEnabled
-                  sharedCookiesEnabled
-                  allowsInlineMediaPlayback
-                  onError={(e) => {
-                    const desc = e.nativeEvent?.description || 'WebView load failed';
-                    setWebError(desc);
-                  }}
-                  onLoadEnd={(e) => {
-                    setWebError(null);
-                    const loadedUrl = e.nativeEvent?.url || '';
-                    // Work around react-native-webview Fabric race on iOS where initial mount loads about:blank.
-                    if (
-                      Platform.OS === 'ios' &&
-                      terminalUrl &&
-                      (!loadedUrl || loadedUrl === 'about:blank')
-                    ) {
-                      webViewRef.current?.injectJavaScript?.(
-                        `window.location.replace(${JSON.stringify(terminalUrl)}); true;`,
-                      );
-                    }
-                  }}
-                />
-                {webError && (
-                  <View style={[styles.placeholder, StyleSheet.absoluteFillObject, { backgroundColor: '#0d1016' }]}>
-                    <Ionicons name="warning-outline" size={24} color="#f59e0b" />
-                    <Text style={styles.placeholderText}>{webError}</Text>
-                  </View>
-                )}
-              </View>
+              <TerminalWebViewStage
+                webViewRef={webViewRef}
+                terminalUrl={terminalUrl}
+                webError={webError}
+                onWebError={setWebError}
+                onClearWebError={handleClearWebError}
+              />
             ) : (
               <View style={styles.placeholder}>
                 <Ionicons name="terminal-outline" size={28} color="#9ca3af" />
                 <Text style={styles.placeholderText}>
                   {terminalUrl
-                    ? '当前二进制尚未链接 WebView 原生模块，可在系统浏览器打开代理终端。'
-                    : '当前会话终端不可用。'}
+                    ? t(
+                        'agents:terminal.embeddedUnsupported',
+                        'Embedded terminal is not supported in this build. Open it in your browser instead.',
+                      )
+                    : t(
+                        'agents:terminal.unavailable',
+                        'Terminal is unavailable for this session.',
+                      )}
                 </Text>
-                {terminalUrl && (
+                {Boolean(terminalUrl) && (
                   <Pressable
-                    onPress={() => void Linking.openURL(terminalUrl)}
-                    style={[styles.openBrowserBtn, { backgroundColor: colors.primary }]}
+                    accessibilityRole="button"
+                    onPress={handleOpenInBrowser}
+                    style={[styles.openBrowserBtn, dynamicStyles.openBrowserBtn]}
                   >
-                    <Text style={[buzzTypography.label, { color: colors.onPrimary }]}>
-                      在浏览器中打开终端
+                    <Text
+                      style={[
+                        buzzTypography.label,
+                        dynamicStyles.openBrowserText,
+                      ]}
+                    >
+                      {t(
+                        'agents:terminal.openTerminalInBrowser',
+                        'Open terminal in browser',
+                      )}
                     </Text>
                   </Pressable>
                 )}
@@ -339,19 +994,20 @@ export default function TerminalScreen() {
 
           {/* Status Footer */}
           <View style={styles.statusBar}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+            <View style={styles.statusLeft}>
               <View
                 style={[
                   styles.dot,
-                  { backgroundColor: isLive ? '#22c55e' : '#6b7280' },
+                  dynamicStyles.statusDot,
+                  !isLive && styles.dotMuted,
                 ]}
               />
               <Text style={styles.statusText}>
-                {busyOp ? `${busyOp}…` : sessionState}
+                {busyLabel ?? displayLabel(sessionState)}
               </Text>
-              {!!activeSession?.workingDir && (
+              {Boolean(activeSession?.workingDir) && (
                 <Text style={styles.dirText} numberOfLines={1}>
-                  {activeSession.workingDir}
+                  {activeSession?.workingDir}
                 </Text>
               )}
             </View>
@@ -360,161 +1016,68 @@ export default function TerminalScreen() {
         </View>
       </View>
 
-      {/* Mobile Touch Shortcut Bar */}
-      <View
-        style={[
-          styles.shortcutBar,
-          {
-            backgroundColor: colors.surfaceContainerLow,
-            borderTopColor: colors.outline,
-            paddingBottom: Math.max(insets.bottom, 8),
-          },
-        ]}
-      >
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.shortcutScroll}
-        >
-          {TOUCH_KEYS.map((spec) => (
-            <Pressable
-              key={spec.label}
-              onPress={() => sendTouchKey(spec)}
-              style={({ pressed }) => [
-                styles.keyBtn,
-                {
-                  backgroundColor: pressed ? colors.surfaceContainer : colors.surfaceContainerLowest,
-                  borderColor: colors.outlineVariant,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  buzzTypography.caption,
-                  {
-                    color: colors.onSurface,
-                    fontWeight: '600',
-                    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
-                  },
-                ]}
-              >
-                {spec.label}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </View>
+      <TerminalShortcutBar
+        bottomInset={insets.bottom}
+        onSendTouchKey={sendTouchKey}
+      />
 
-      {/* Session Switcher Modal */}
-      <BuzzPageModal
-        visible={switcherOpen}
-        onClose={() => setSwitcherOpen(false)}
-        title={`切换会话 (${siblingSessions.length})`}
-        closePlacement="right"
-        headerBorder
-      >
-        <ScrollView contentContainerStyle={{ padding: buzzGrid.gutter, paddingBottom: 20, gap: 10 }}>
-          {siblingSessions.map((s) => {
-            const st = (s.state || s.status || 'active').toLowerCase();
-            const isCurrent = s.sessionId === sessionId;
-            return (
-              <Pressable
-                key={s.sessionId}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isCurrent }}
-                onPress={() => {
-                  void Haptics.selectionAsync().catch(() => {});
-                  setSessionId(s.sessionId);
-                  setShowHistory(false);
-                  setSwitcherOpen(false);
-                }}
-                style={({ pressed }) => [
-                  styles.switchRow,
-                  {
-                    backgroundColor: pressed
-                      ? colors.surfaceContainerHigh
-                      : isCurrent
-                        ? colors.surfaceContainerLowest
-                        : colors.surfaceContainerLow,
-                    borderColor: isCurrent ? colors.primary : colors.outline,
-                    borderWidth: isCurrent ? 1.5 : StyleSheet.hairlineWidth,
-                  },
-                ]}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text
-                    style={[
-                      buzzTypography.titleSmall,
-                      { color: isCurrent ? colors.primary : colors.onSurface },
-                    ]}
-                  >
-                    {s.title || s.sessionId.slice(0, 8)}
-                  </Text>
-                  <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}>
-                    {s.sessionId}
-                  </Text>
-                </View>
-                <BuzzBadge label={displayLabel(st)} tone={st !== 'closed' ? 'success' : 'neutral'} />
-                {isCurrent && <Ionicons name="checkmark-circle" size={20} color={colors.primary} />}
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </BuzzPageModal>
-    </View>
+      {actionsOpen && (
+        <TerminalActionsSheet
+          showHistory={showHistory}
+          isClosed={isClosed}
+          busy={busyOp !== null}
+          hasAgent={Boolean(agent)}
+          hasTerminalUrl={Boolean(terminalUrl)}
+          onClose={handleCloseActions}
+          onToggleHistory={handleToggleHistory}
+          onRestart={handleRestart}
+          onToggleSessionState={handleToggleSessionState}
+          onOpenAgent={handleOpenAgent}
+          onOpenInBrowser={handleOpenInBrowser}
+        />
+      )}
+
+      {switcherOpen && (
+        <SessionSwitcherSheet
+          sessions={siblingSessions}
+          currentSessionId={sessionId}
+          onClose={handleCloseSwitcher}
+          onSelect={handleSelectSession}
+        />
+      )}
+    </SafeAreaView>
   );
-}
+});
+
+export default TerminalScreen;
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
-    height: 52,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  iconBtn: { padding: 6 },
-  identity: {
+  root: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minWidth: 0,
-    overflow: 'hidden',
   },
-  agentBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexShrink: 1,
-    minWidth: 0,
+  titleSlot: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: buzzRadii.xs,
+    gap: 1,
   },
-  agentName: {
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  sessionPill: {
+  titleMainRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: buzzRadii.pill,
-    flexShrink: 1,
-    maxWidth: 112,
-    minWidth: 0,
   },
-  sessionTitle: {
+  titleText: {
     flexShrink: 1,
-    minWidth: 0,
   },
-  actions: {
+  titleSubRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    flexShrink: 0,
+    gap: 5,
+  },
+  subText: {
+    flexShrink: 1,
   },
   stage: {
     flex: 1,
@@ -522,19 +1085,27 @@ const styles = StyleSheet.create({
   },
   frame: {
     flex: 1,
-    borderRadius: 16,
+    borderRadius: buzzRadii.md,
     borderWidth: StyleSheet.hairlineWidth,
-    backgroundColor: '#0d1016',
+    backgroundColor: '#0D1016',
     overflow: 'hidden',
   },
   viewport: {
     flex: 1,
   },
+  darkCanvas: {
+    flex: 1,
+    backgroundColor: '#0D1016',
+  },
+  errorOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: '#0D1016',
+  },
   placeholder: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+    padding: buzzGrid.sm,
     gap: 10,
   },
   placeholderText: {
@@ -543,68 +1114,112 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   openBrowserBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: buzzRadii.pill,
+    minHeight: 44,
+    paddingHorizontal: 18,
+    borderRadius: buzzRadii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginTop: 6,
   },
+  historyContent: {
+    padding: 14,
+  },
   historyText: {
-    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
+    fontFamily: Platform.select({
+      ios: 'Menlo',
+      android: 'monospace',
+      default: 'monospace',
+    }),
     fontSize: 11.5,
     lineHeight: 17,
     color: 'rgba(240,244,248,0.9)',
   },
+  truncatedNotice: {
+    fontSize: 11,
+    color: 'rgba(245,158,11,0.9)',
+    marginBottom: 8,
+  },
   statusBar: {
-    height: 30,
-    paddingHorizontal: 12,
+    height: 28,
+    paddingHorizontal: buzzGrid.twelve,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: buzzGrid.xxs,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(255,255,255,0.08)',
     backgroundColor: 'rgba(255,255,255,0.03)',
+  },
+  statusLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
   },
   dot: {
     width: 6,
     height: 6,
     borderRadius: 3,
   },
+  dotMuted: {
+    opacity: 0.55,
+  },
   statusText: {
-    color: 'rgba(255,255,255,0.8)',
+    color: 'rgba(255,255,255,0.82)',
     fontSize: 11,
     fontWeight: '600',
   },
   dirText: {
     color: 'rgba(255,255,255,0.48)',
     fontSize: 11,
-    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
+    fontFamily: Platform.select({
+      ios: 'Menlo',
+      android: 'monospace',
+      default: 'monospace',
+    }),
     flex: 1,
   },
   sidText: {
-    color: 'rgba(255,255,255,0.5)',
+    color: 'rgba(255,255,255,0.52)',
     fontSize: 11,
-    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
+    fontFamily: Platform.select({
+      ios: 'Menlo',
+      android: 'monospace',
+      default: 'monospace',
+    }),
+    fontVariant: ['tabular-nums'],
   },
   shortcutBar: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 8,
+    paddingTop: 8,
   },
   shortcutScroll: {
-    paddingHorizontal: 12,
-    gap: 8,
+    paddingHorizontal: buzzGrid.twelve,
+    gap: buzzGrid.xxs,
   },
   keyBtn: {
+    minHeight: 34,
     paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 10,
+    borderRadius: buzzRadii.sm,
     borderWidth: StyleSheet.hairlineWidth,
-  },
-  switchRow: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    padding: 14,
-    borderRadius: buzzRadii.md,
-    borderWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'center',
+  },
+  keyLabel: {
+    fontWeight: '600',
+    fontFamily: Platform.select({
+      ios: 'Menlo',
+      android: 'monospace',
+      default: 'monospace',
+    }),
+  },
+  sheetBody: {
+    paddingHorizontal: buzzGrid.xs,
+    paddingTop: buzzGrid.xs,
+    paddingBottom: buzzGrid.xs,
+  },
+  switcherSheet: {
+    maxHeight: '72%',
   },
 });

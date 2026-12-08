@@ -1,4 +1,4 @@
-import { MessageUnconfirmedError, MessageDisconnectedError, UploadHttpError, type MessageAttachment } from '@buzz-botmux/chat-client';
+import { MessageUnconfirmedError, MessageDisconnectedError, UploadHttpError, type MessageAttachment } from '@bubai/chat-client';
 import type { OutboxEntry, OutgoingMessage } from './outbox';
 import type { StagedAttachment } from './reconcileTimeline';
 

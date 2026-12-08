@@ -2,14 +2,14 @@ import {
   buzzGrid,
   buzzRadii,
   buzzTypography,
-} from '@buzz-botmux/design-tokens';
+} from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
-  Animated,
   BackHandler,
   Keyboard,
   ScrollView,
@@ -21,8 +21,17 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, {
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DEFAULT_SERVER_URL, useBubai } from '@/store/BubaiProvider';
+import {
+  DEFAULT_SERVER_URL,
+  useBubaiActions,
+  useBubaiAuth,
+} from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
 import { BubaiLogo } from '@/components/BubaiLogo';
@@ -34,26 +43,34 @@ type ConnectStep =
   'welcome' | 'scan' | 'server' | 'email' | 'otp' | 'password' | 'signup';
 
 export default function ConnectScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { resume } = useLocalSearchParams<{ resume?: string }>();
   const insets = useSafeAreaInsets();
   const { colors, mode } = useBuzzTheme();
+  const { serverUrl, instance } = useBubaiAuth();
   const {
-    serverUrl,
-    authRequired,
-    authToken,
-    instance,
     signUpWithPassword,
     connectToServer,
     sendEmailOtp,
     signInWithOtp,
     signInWithPassword,
-  } = useBubai();
+  } = useBubaiActions();
   const [inputUrl, setInputUrl] = useState(serverUrl || DEFAULT_SERVER_URL);
   const [invitation, setInvitation] = useState<string | null>(null);
   // QR scan and manual server URL entry points are temporarily disabled; land directly on login.
   const [step, setStep] = useState<ConnectStep>('email');
-  const scanProgress = useRef(new Animated.Value(0)).current;
+  const scanProgress = useSharedValue(0);
+  const scanning = step === 'scan';
+  const welcomeAnimatedStyle = useAnimatedStyle(() => {
+    if (!scanning) {
+      return { opacity: 1, transform: [{ scale: 1 }] };
+    }
+    return {
+      opacity: interpolate(scanProgress.value, [0, 1], [1, 0]),
+      transform: [{ scale: interpolate(scanProgress.value, [0, 1], [1, 0.96]) }],
+    };
+  }, [scanning]);
   const finish = (invite = invitation) => {
     if (invite) {
       setInvitation(null);
@@ -107,7 +124,11 @@ export default function ConnectScreen() {
       }
     } catch (err) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      setError(err instanceof Error ? err.message : '无法连接到 Bubai 服务端');
+      setError(
+        err instanceof Error
+          ? err.message
+          : t('auth:connect.serverError', 'Unable to connect to BubAI server'),
+      );
     } finally {
       setBusy(false);
     }
@@ -120,7 +141,11 @@ export default function ConnectScreen() {
       await sendEmailOtp(email);
       setStep('otp');
     } catch (err) {
-      setError(err instanceof Error ? err.message : '发送验证码失败');
+      setError(
+        err instanceof Error
+          ? err.message
+          : t('auth:connect.sendOtpFailed', 'Failed to send verification code'),
+      );
     } finally {
       setBusy(false);
     }
@@ -135,7 +160,14 @@ export default function ConnectScreen() {
       finish();
     } catch (err) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      setError(err instanceof Error ? err.message : '验证码无效或已过期');
+      setError(
+        err instanceof Error
+          ? err.message
+          : t(
+              'auth:connect.invalidOtp',
+              'Verification code is invalid or expired',
+            ),
+      );
     } finally {
       setBusy(false);
     }
@@ -149,7 +181,7 @@ export default function ConnectScreen() {
         if (!(await signUpWithPassword(email, password, name))) {
           setPassword('');
           setStep('email');
-          setError('请查收验证邮件，验证后登录。');
+          setError(t('auth:verifyEmailPending'));
           return;
         }
       } else {
@@ -159,23 +191,23 @@ export default function ConnectScreen() {
       finish();
     } catch (err) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      setError(err instanceof Error ? err.message : '邮箱或密码错误');
+      setError(
+        err instanceof Error
+          ? err.message
+          : t('server:errors.AUTH_INVALID_CREDENTIALS'),
+      );
     } finally {
       setBusy(false);
     }
   };
 
   if (step === 'welcome' || step === 'server' || step === 'scan') {
-    const scanning = step === 'scan';
     const Scanner: typeof import('@/components/CommunityScanner').default | null =
       scanning ? require('@/components/CommunityScanner').default : null;
     return (
       <View style={[styles.root, { backgroundColor: '#d7d72e' }]}>
         <Animated.View
-          style={[styles.root, scanning && {
-            opacity: scanProgress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
-            transform: [{ scale: scanProgress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.96] }) }],
-          }]}
+          style={[styles.root, welcomeAnimatedStyle]}
           pointerEvents={scanning ? 'none' : 'auto'}
           accessibilityElementsHidden={scanning}
           importantForAccessibility={scanning ? 'no-hide-descendants' : 'auto'}
@@ -192,7 +224,7 @@ export default function ConnectScreen() {
             }}
             onEdit={() => setStep('server')}
             onScan={() => {
-              scanProgress.setValue(0);
+              scanProgress.value = 0;
               setStep('scan');
             }}
             onBack={goBack}
@@ -209,7 +241,14 @@ export default function ConnectScreen() {
                 readCommunityLink(value, serverUrl);
                 setError(null);
               } catch (err) {
-                setError(err instanceof Error ? err.message : '无效的社区链接');
+                setError(
+                  err instanceof Error
+                    ? err.message
+                    : t(
+                        'auth:connect.invalidCommunityLink',
+                        'Invalid community link',
+                      ),
+                );
               }
               setStep('server');
             }}
@@ -238,7 +277,7 @@ export default function ConnectScreen() {
             <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="返回"
+                accessibilityLabel={t('common:actions.back')}
                 testID="change-server"
                 onPress={goBack}
                 style={({ pressed }) => [
@@ -256,7 +295,7 @@ export default function ConnectScreen() {
           {router.canGoBack() && (
             <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
               <Pressable
-                accessibilityLabel="关闭"
+                accessibilityLabel={t('common:actions.close')}
                 onPress={() => router.back()}
                 style={({ pressed }) => [
                   styles.closeBtn,
@@ -279,7 +318,9 @@ export default function ConnectScreen() {
             <Text
               style={[buzzTypography.largeTitle, { color: colors.onSurface }]}
             >
-              {step === 'signup' ? '创建 Bubai 账号' : '登录 Bubai'}
+              {step === 'signup'
+                ? t('auth:connect.createAccount', 'Create a BubAI account')
+                : t('auth:title')}
             </Text>
             <Text
               style={[
@@ -288,8 +329,11 @@ export default function ConnectScreen() {
               ]}
             >
               {step === 'otp'
-                ? `已发送 6 位验证码至 ${email}`
-                : '登录你的账号以同步社区、频道与智能体协作。'}
+                ? t('auth:otpSent', { email })
+                : t(
+                    'auth:connect.subtitle',
+                    'Sign in to sync your communities, channels, and agent collaborations.',
+                  )}
             </Text>
           </View>
 
@@ -301,7 +345,7 @@ export default function ConnectScreen() {
                   { color: colors.onSurfaceVariant },
                 ]}
               >
-                邮箱地址
+                {t('auth:emailLabel')}
               </Text>
               <TextInput
                 testID="auth-email"
@@ -312,7 +356,7 @@ export default function ConnectScreen() {
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="email-address"
-                placeholder="name@company.com"
+                placeholder={t('auth:emailPlaceholder')}
                 placeholderTextColor={colors.onSurfaceVariant}
                 style={[
                   styles.input,
@@ -354,7 +398,7 @@ export default function ConnectScreen() {
                       { color: colors.onPrimary },
                     ]}
                   >
-                    发送验证码
+                    {t('auth:sendCode')}
                   </Text>
                 )}
               </Pressable>
@@ -373,7 +417,10 @@ export default function ConnectScreen() {
                       { color: colors.onSurfaceVariant },
                     ]}
                   >
-                    使用邮箱密码登录
+                    {t(
+                      'auth:connect.signInWithPassword',
+                      'Sign in with email & password',
+                    )}
                   </Text>
                 </Pressable>
               )}
@@ -382,7 +429,7 @@ export default function ConnectScreen() {
                   onPress={() => setStep('signup')}
                   style={styles.linkBtn}
                 >
-                  <Text style={{ color: colors.onSurface }}>注册账号</Text>
+                  <Text style={{ color: colors.onSurface }}>{t('auth:signUp')}</Text>
                 </Pressable>
               )}
             </View>
@@ -396,7 +443,7 @@ export default function ConnectScreen() {
                   { color: colors.onSurfaceVariant },
                 ]}
               >
-                六位验证码
+                {t('auth:otpLabel')}
               </Text>
               <TextInput
                 testID="auth-otp"
@@ -446,7 +493,7 @@ export default function ConnectScreen() {
                       { color: colors.onPrimary },
                     ]}
                   >
-                    验证并登录
+                    {t('auth:connect.verifyAndSignIn', 'Verify and sign in')}
                   </Text>
                 )}
               </Pressable>
@@ -461,7 +508,7 @@ export default function ConnectScreen() {
                   { color: colors.onSurfaceVariant },
                 ]}
               >
-                邮箱
+                {t('auth:emailLabel')}
               </Text>
               <TextInput
                 testID="auth-email"
@@ -470,7 +517,7 @@ export default function ConnectScreen() {
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="email-address"
-                placeholder="name@company.com"
+                placeholder={t('auth:emailPlaceholder')}
                 placeholderTextColor={colors.onSurfaceVariant}
                 style={[
                   styles.input,
@@ -491,11 +538,11 @@ export default function ConnectScreen() {
                       { color: colors.onSurfaceVariant },
                     ]}
                   >
-                    名字
+                    {t('auth:connect.nameLabel', 'Name')}
                   </Text>
                   <TextInput
                     testID="auth-name"
-                    placeholder="名字"
+                    placeholder={t('auth:connect.namePlaceholder', 'Name')}
                     value={name}
                     onChangeText={setName}
                     style={[
@@ -515,7 +562,7 @@ export default function ConnectScreen() {
                   { color: colors.onSurfaceVariant },
                 ]}
               >
-                密码
+                {t('auth:passwordLabel')}
               </Text>
               <TextInput
                 testID="auth-password"
@@ -523,7 +570,7 @@ export default function ConnectScreen() {
                 onChangeText={setPassword}
                 returnKeyType="go"
                 secureTextEntry
-                placeholder="输入密码"
+                placeholder={t('auth:passwordPlaceholder')}
                 placeholderTextColor={colors.onSurfaceVariant}
                 style={[
                   styles.input,
@@ -569,7 +616,7 @@ export default function ConnectScreen() {
                       { color: colors.onPrimary },
                     ]}
                   >
-                    {step === 'signup' ? '注册' : '登录'}
+                    {step === 'signup' ? t('auth:signUp') : t('auth:signIn')}
                   </Text>
                 )}
               </Pressable>
@@ -586,7 +633,7 @@ export default function ConnectScreen() {
                     { color: colors.onSurfaceVariant },
                   ]}
                 >
-                  返回邮箱验证码登录
+                  {t('auth:connect.backToOtp', 'Back to email code sign-in')}
                 </Text>
               </Pressable>
             </View>

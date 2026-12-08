@@ -1,0 +1,5 @@
+{
+  "NSCameraUsageDescription": "允许 BubAI 使用相机扫描工作区二维码。",
+  "NSPhotoLibraryUsageDescription": "允许 BubAI 访问相册以发送图片和视频。",
+  "NSMicrophoneUsageDescription": "允许 BubAI 录制语音消息发送给智能体。"
+}

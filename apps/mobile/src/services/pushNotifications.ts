@@ -2,7 +2,8 @@ import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import type { BubaiClient } from '@buzz-botmux/chat-client';
+import type { BubaiClient } from '@bubai/chat-client';
+import { getActiveLocale, mobileI18n } from '@/i18n';
 
 type PushDevice = { token: string; owner: string | null };
 function readDevice(value: string | null): PushDevice | null {
@@ -35,33 +36,77 @@ export async function deviceIsRegistered(storageKey: string, owner: string) {
   return (await Notifications.getPermissionsAsync()).granted;
 }
 
-export async function registerDevice(
+export async function registerPushDevice(
   client: BubaiClient,
   storageKey: string,
   owner: string,
+  locale?: string | null,
 ) {
-  if (Platform.OS !== 'android' && Platform.OS !== 'ios')
-    throw new Error('此平台不支持推送');
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
+    throw new Error(
+      mobileI18n.t(
+        'settings:notifications.unsupportedPlatform',
+        'Push notifications are not supported on this platform',
+      ),
+    );
+  }
   const projectId =
     Constants.easConfig?.projectId ||
     Constants.expoConfig?.extra?.eas?.projectId;
-  if (!projectId)
+  if (!projectId) {
     throw new Error(
-      '此构建未设置 EXPO_PUBLIC_EAS_PROJECT_ID，无法启用推送通知。',
+      mobileI18n.t(
+        'settings:notifications.missingProjectId',
+        'EXPO_PUBLIC_EAS_PROJECT_ID is not configured for this build.',
+      ),
     );
-  if (Platform.OS === 'android')
+  }
+  if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('messages', {
-      name: 'Messages',
+      name: mobileI18n.t('settings:notifications.channelMessages', 'Messages'),
       importance: Notifications.AndroidImportance.DEFAULT,
     });
+  }
   const permission = await Notifications.requestPermissionsAsync();
-  if (!permission.granted) throw new Error('请在系统设置中允许通知');
+  if (!permission.granted) {
+    throw new Error(
+      mobileI18n.t(
+        'settings:notifications.permissionRequired',
+        'Please allow notifications in system settings',
+      ),
+    );
+  }
   const device = await Notifications.getExpoPushTokenAsync({ projectId });
-  await client.registerPush(String(device.data), Platform.OS);
+  const activeLocale = locale ?? getActiveLocale();
+  await client.registerPushDevice({
+    token: String(device.data),
+    platform: Platform.OS,
+    locale: activeLocale,
+  });
   await SecureStore.setItemAsync(
     storageKey,
     JSON.stringify({ token: String(device.data), owner }),
   );
+}
+
+export const registerDevice = registerPushDevice;
+
+export async function syncPushDeviceLocale(
+  client: BubaiClient,
+  storageKey: string,
+  owner: string,
+  locale?: string | null,
+) {
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
+  const device = readDevice(await SecureStore.getItemAsync(storageKey));
+  if (!device || device.owner !== owner) return;
+  const permission = await Notifications.getPermissionsAsync();
+  if (!permission.granted) return;
+  await client.registerPushDevice({
+    token: device.token,
+    platform: Platform.OS,
+    locale: locale ?? getActiveLocale(),
+  });
 }
 
 export async function unregisterDevice(

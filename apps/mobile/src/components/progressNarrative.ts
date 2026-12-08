@@ -3,14 +3,16 @@ import type {
   AgentProgressSnapshot,
   AgentProgressStep,
   AgentProgressStepStatus,
-} from '@buzz-botmux/chat-client';
+} from '@bubai/chat-client';
+import { mobileI18n } from '@/i18n';
 
 function extractShortTarget(step: AgentProgressStep): string | null {
   const raw = (step.detail || step.label || '').trim();
   if (!raw) return null;
   const stripped = raw
     .replace(
-      /^(?:读取|查看|查阅|编辑|修改|搜索|检索|调用|运行|执行|read|view|edit|write|search|grep|find)\s+/iu,
+      // Strip leading English or CJK action verbs from server-provided step labels.
+      /^(?:\u8bfb\u53d6|\u67e5\u770b|\u67e5\u9605|\u7f16\u8f91|\u4fee\u6539|\u641c\u7d22|\u68c0\u7d22|\u8c03\u7528|\u8fd0\u884c|\u6267\u884c|read|view|edit|write|search|grep|find)\s+/iu,
       '',
     )
     .trim();
@@ -26,25 +28,30 @@ function extractShortTarget(step: AgentProgressStep): string | null {
   return null;
 }
 
-function classifyShellIntent(step: AgentProgressStep): { key: string; label: string } {
+function classifyShellIntent(step: AgentProgressStep): {
+  key: string;
+  i18nKey: string;
+} {
   const text = `${step.label} ${step.detail ?? ''}`.toLowerCase();
   if (
     /\b(test|vitest|jest|pytest|playwright|maestro|spec)\b/.test(text) ||
-    text.includes('测试')
+    text.includes('\u6d4b\u8bd5')
   ) {
-    return { key: 'shell:test', label: '运行测试验证' };
+    return { key: 'shell:test', i18nKey: 'agents:progress.actions.shellTest' };
   }
   if (
-    /\b(tsc|typecheck|build|vite|webpack|esbuild|lint|eslint|biome|prettier|check)\b/.test(text) ||
-    text.includes('构建') ||
-    text.includes('类型')
+    /\b(tsc|typecheck|build|vite|webpack|esbuild|lint|eslint|biome|prettier|check)\b/.test(
+      text,
+    ) ||
+    text.includes('\u6784\u5efa') ||
+    text.includes('\u7c7b\u578b')
   ) {
-    return { key: 'shell:build', label: '检查类型与构建' };
+    return { key: 'shell:build', i18nKey: 'agents:progress.actions.shellBuild' };
   }
   if (/\bgit\b/.test(text) || text.includes('diff') || text.includes('commit')) {
-    return { key: 'shell:git', label: '检查代码变更' };
+    return { key: 'shell:git', i18nKey: 'agents:progress.actions.shellGit' };
   }
-  return { key: 'shell:exec', label: '执行终端命令' };
+  return { key: 'shell:exec', i18nKey: 'agents:progress.actions.shellExec' };
 }
 
 interface SemanticGroup {
@@ -93,30 +100,32 @@ function formatGroupText(group: SemanticGroup): string {
   if (group.groupKey === 'read_search') {
     if (count === 1) {
       const target = extractShortTarget(first);
-      if (target) return `查阅 ${target}`;
-      return '查阅相关代码与文件';
+      if (target) {
+        return mobileI18n.t('agents:progress.actions.readTarget', { target });
+      }
     }
-    return `查阅相关代码与文件 (${count})`;
+    return mobileI18n.t('agents:progress.actions.read', { count });
   }
   if (group.groupKey === 'edit') {
     if (count === 1) {
       const target = extractShortTarget(first);
-      if (target) return `修改 ${target}`;
-      return '修改代码文件';
+      if (target) {
+        return mobileI18n.t('agents:progress.actions.editTarget', { target });
+      }
     }
-    return `修改代码文件 (${count})`;
+    return mobileI18n.t('agents:progress.actions.edit', { count });
   }
   if (group.groupKey.startsWith('shell:')) {
-    const { label } = classifyShellIntent(first);
-    return count > 1 ? `${label} (${count})` : label;
+    const { i18nKey } = classifyShellIntent(first);
+    return mobileI18n.t(i18nKey, { count });
   }
   if (group.groupKey === 'web') {
-    return count > 1 ? `检索网页与页面 (${count})` : '检索网页与页面';
+    return mobileI18n.t('agents:progress.actions.web', { count });
   }
   if (group.groupKey === 'task') {
-    return count > 1 ? `执行子任务 (${count})` : '执行子任务';
+    return mobileI18n.t('agents:progress.actions.task', { count });
   }
-  return count > 1 ? `调用工具 (${count})` : '调用工具';
+  return mobileI18n.t('agents:progress.actions.tool', { count });
 }
 
 export function isVerboseRawCommand(label?: string): boolean {
@@ -124,7 +133,11 @@ export function isVerboseRawCommand(label?: string): boolean {
   const trimmed = label.trim();
   if (trimmed.length > 48) return true;
   if (/[|;&`$\n]/.test(trimmed)) return true;
-  if (/^(?:bash|sh|zsh|cd|ls|cat|rg|grep|sed|awk|find|pnpm|npm|bun|yarn|git|python|node)\s+/i.test(trimmed)) {
+  if (
+    /^(?:bash|sh|zsh|cd|ls|cat|rg|grep|sed|awk|find|pnpm|npm|bun|yarn|git|python|node)\s+/i.test(
+      trimmed,
+    )
+  ) {
     return true;
   }
   return false;

@@ -1,0 +1,5 @@
+{
+  "NSCameraUsageDescription": "BubAI がカメラを使用してワークスペースの QR コードをスキャンすることを許可します。",
+  "NSPhotoLibraryUsageDescription": "BubAI が写真ライブラリにアクセスして画像や動画を送信することを許可します。",
+  "NSMicrophoneUsageDescription": "BubAI がエージェントへ送信する音声メッセージを録音することを許可します。"
+}

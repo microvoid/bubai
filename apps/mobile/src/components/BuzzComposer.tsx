@@ -1,9 +1,15 @@
-import { useBubai } from '../store/BubaiProvider';
-import { buildMentionCandidates, filterMentionCandidates, type Channel, type ChatMessage, type Participant } from '@buzz-botmux/chat-client';
-import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
+import {
+  buildMentionCandidates,
+  filterMentionCandidates,
+  type Channel,
+  type ChatMessage,
+  type Participant,
+} from '@bubai/chat-client';
+import { buzzGrid, buzzRadii, buzzTypography } from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Pressable,
   ScrollView,
@@ -12,21 +18,37 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useBubaiActions, useBubaiParticipants } from '../store/BubaiProvider';
+import { useDraft, type DraftScope } from '../store/useDraft';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import { BuzzAvatar } from './BuzzAvatar';
 
-interface BuzzComposerProps {
-  value: string;
-  onChangeText: (text: string) => void;
-  onSend: () => void;
-  onPickAttachment?: () => void;
+const EMPTY_MESSAGES: ChatMessage[] = [];
+const EMPTY_DRAFT_SCOPE: DraftScope = [];
+
+export interface BuzzComposerProps {
+  /** Isolated mode: draft storage scope `[serverUrl, activeOrgId, currentUserId, channelId, threadId?]`. */
+  draftScope?: DraftScope;
+  /** Isolated mode: currently edited message (composer owns the edit text internally). */
+  editingMessage?: ChatMessage | null;
+  /** Isolated mode: send handler returning whether sending succeeded so draft can be cleared. */
+  onSendText?: (text: string) => Promise<boolean>;
+  /** Lazy message snapshot read only when user types `@` for mentions. */
+  messagesSnapshot?: () => ChatMessage[];
+  /** Lazy thread message snapshot read only when user types `@` in a thread. */
+  threadMessagesSnapshot?: () => ChatMessage[];
+  /** Optional controlled mode compatibility props. */
+  value?: string;
+  onChangeText?: (text: string) => void;
+  onSend?: () => void;
+  onPickAttachment?: (currentText: string) => Promise<boolean> | void;
   uploading?: boolean;
   hasAttachments?: boolean;
   placeholder: string;
-  participants: readonly Participant[];
+  participants?: readonly Participant[];
   channel?: Channel;
   currentUserId: string;
-  messages: ChatMessage[];
+  messages?: ChatMessage[];
   threadMessages?: ChatMessage[];
   editingLabel?: string | null;
   onCancelEdit?: () => void;
@@ -34,46 +56,123 @@ interface BuzzComposerProps {
   autoFocus?: boolean;
 }
 
-export function BuzzComposer({
-  value,
-  onChangeText,
-  onSend,
+function useIsolatedDraftValue(draftScope?: DraftScope): readonly [string, (next: string) => void] {
+  const scope = draftScope ?? EMPTY_DRAFT_SCOPE;
+  const [draft, setDraft] = useDraft(...scope);
+  const setDraftText = useCallback(
+    (next: string) => {
+      if (!draftScope) return;
+      setDraft(next);
+    },
+    [draftScope, setDraft],
+  );
+  return draftScope ? ([draft, setDraftText] as const) : (['', setDraftText] as const);
+}
+
+export const BuzzComposer = React.memo(function BuzzComposer({
+  draftScope,
+  editingMessage = null,
+  onSendText,
+  messagesSnapshot,
+  threadMessagesSnapshot,
+  value: controlledValue,
+  onChangeText: controlledOnChangeText,
+  onSend: controlledOnSend,
   onPickAttachment,
   uploading = false,
   hasAttachments = false,
   placeholder,
-  participants,
-  channel, currentUserId, messages, threadMessages,
+  participants: participantsProp,
+  channel,
+  currentUserId,
+  messages: staticMessages,
+  threadMessages: staticThreadMessages,
   editingLabel,
   onCancelEdit,
   disabled = false,
   autoFocus = false,
 }: BuzzComposerProps) {
+  const { t } = useTranslation();
   const { colors, accent } = useBuzzTheme();
+  const { sendTyping, subscribeWsEvents } = useBubaiActions();
+  const storeParticipants = useBubaiParticipants();
+  const participants = participantsProp ?? storeParticipants;
 
-  const { sendTyping, subscribeWsEvents } = useBubai();
+  const [isolatedDraft, setIsolatedDraft] = useIsolatedDraftValue(draftScope);
+  const [editText, setEditText] = useState('');
+  const editingIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const nextId = editingMessage?.id ?? null;
+    if (nextId !== editingIdRef.current) {
+      editingIdRef.current = nextId;
+      setEditText(editingMessage ? editingMessage.content : '');
+    }
+  }, [editingMessage]);
+
+  const isControlled = controlledValue !== undefined && draftScope === undefined;
+  const isEditing = Boolean(editingMessage);
+  const value = isControlled ? controlledValue : isEditing ? editText : isolatedDraft;
+
+  const effectiveEditingLabel =
+    editingLabel !== undefined
+      ? editingLabel
+      : editingMessage
+        ? t('chat:composer.editingMessage')
+        : null;
+
   const [typingUserId, setTypingUserId] = useState('');
   const [focused, setFocused] = useState(false);
-  const typingName = participants.find(p => p.id === typingUserId)?.name || typingUserId;
+  const typingName = useMemo(
+    () => (typingUserId ? participants.find((p) => p.id === typingUserId)?.name || typingUserId : ''),
+    [participants, typingUserId],
+  );
   const lastTyped = useRef(0);
   const inputRef = useRef<TextInput>(null);
+
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
   useEffect(() => {
     if (!autoFocus) return;
     const frame = requestAnimationFrame(() => inputRef.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [autoFocus]);
+
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     setTypingUserId('');
-    const unsubscribe = subscribeWsEvents(event => {
-      if (event.type !== 'typing.updated' || event.payload.channelId !== channel?.id || event.payload.userId === currentUserId) return;
+    const unsubscribe = subscribeWsEvents((event) => {
+      if (
+        event.type !== 'typing.updated' ||
+        event.payload.channelId !== channel?.id ||
+        event.payload.userId === currentUserId
+      ) {
+        return;
+      }
       const { userId } = event.payload;
       clearTimeout(timer);
       setTypingUserId(event.payload.typing ? userId : '');
       if (event.payload.typing) timer = setTimeout(() => setTypingUserId(''), 2500);
     });
-    return () => { clearTimeout(timer); unsubscribe(); };
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
   }, [channel?.id, currentUserId, subscribeWsEvents]);
+
+  const updateText = useCallback(
+    (next: string) => {
+      if (isControlled) {
+        controlledOnChangeText?.(next);
+      } else if (isEditing) {
+        setEditText(next);
+      } else {
+        setIsolatedDraft(next);
+      }
+    },
+    [controlledOnChangeText, isControlled, isEditing, setIsolatedDraft],
+  );
 
   // Detect active @mention query at the end of draft
   const mentionMatch = useMemo(() => {
@@ -83,18 +182,77 @@ export function BuzzComposer({
 
   const mentionCandidates = useMemo(() => {
     if (mentionMatch === null) return [];
+    const channelMessages = messagesSnapshot
+      ? messagesSnapshot()
+      : (staticMessages ?? EMPTY_MESSAGES);
+    const resolvedThreadMessages = threadMessagesSnapshot
+      ? threadMessagesSnapshot()
+      : staticThreadMessages;
     const candidates = buildMentionCandidates({
-      participants, currentUserId, channelKind: channel?.kind, dmKey: channel?.dmKey,
-      channelMemberIds: new Set(channel?.memberIds), channelMessages: messages, threadMessages,
+      participants,
+      currentUserId,
+      channelKind: channel?.kind,
+      dmKey: channel?.dmKey,
+      channelMemberIds: new Set(channel?.memberIds),
+      channelMessages,
+      threadMessages: resolvedThreadMessages,
     });
     return filterMentionCandidates(candidates, mentionMatch);
-  }, [mentionMatch, participants, currentUserId, channel, messages, threadMessages]);
+  }, [
+    mentionMatch,
+    participants,
+    currentUserId,
+    channel,
+    messagesSnapshot,
+    threadMessagesSnapshot,
+    staticMessages,
+    staticThreadMessages,
+  ]);
 
-  const handlePickMention = (participant: Participant) => {
+  const handlePickMention = useCallback(
+    (participant: Participant) => {
+      void Haptics.selectionAsync();
+      const replaced = valueRef.current.replace(/(^|\s)@([^\s@]*)$/, `$1@${participant.name} `);
+      updateText(replaced);
+    },
+    [updateText],
+  );
+
+  const handleChangeText = useCallback(
+    (text: string) => {
+      updateText(text);
+      if (channel && text && Date.now() - lastTyped.current > 1000) {
+        lastTyped.current = Date.now();
+        sendTyping(channel.id);
+      }
+    },
+    [channel, sendTyping, updateText],
+  );
+
+  const handleSendPress = useCallback(() => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (onSendText) {
+      const textToSend = valueRef.current;
+      void onSendText(textToSend).then((ok) => {
+        if (!ok) return;
+        if (isEditing) {
+          setEditText('');
+        } else if (!isControlled && valueRef.current.trim() === textToSend.trim()) {
+          setIsolatedDraft('');
+        }
+      });
+      return;
+    }
+    controlledOnSend?.();
+  }, [controlledOnSend, isControlled, isEditing, onSendText, setIsolatedDraft]);
+
+  const handleAttachPress = useCallback(() => {
     void Haptics.selectionAsync();
-    const replaced = value.replace(/(^|\s)@([^\s@]*)$/, `$1@${participant.name} `);
-    onChangeText(replaced);
-  };
+    void onPickAttachment?.(valueRef.current);
+  }, [onPickAttachment]);
+
+  const handleFocus = useCallback(() => setFocused(true), []);
+  const handleBlur = useCallback(() => setFocused(false), []);
 
   const canSend = !disabled && (Boolean(value.trim()) || hasAttachments);
 
@@ -104,11 +262,14 @@ export function BuzzComposer({
         styles.container,
         {
           backgroundColor: colors.surface,
-
         },
       ]}
     >
-      {Boolean(typingName) && <Text style={{ color: colors.onSurfaceVariant }}>{typingName} 正在输入…</Text>}
+      {Boolean(typingName) && (
+        <Text style={{ color: colors.onSurfaceVariant }}>
+          {t('chat:composer.typing', { defaultValue: '{name} is typing...', name: typingName })}
+        </Text>
+      )}
       {/* @Mention Autocomplete Popover */}
       {mentionCandidates.length > 0 && (
         <View
@@ -130,7 +291,11 @@ export function BuzzComposer({
               <Pressable
                 key={p.id}
                 accessibilityRole="button"
-                accessibilityLabel={(p.inChannel ? '' : '频道外 · ') + '@' + p.name}
+                accessibilityLabel={
+                  (p.inChannel ? '' : t('chat:composer.outsideChannelPrefix', 'Outside channel · ')) +
+                  '@' +
+                  p.name
+                }
                 onPress={() => handlePickMention(p)}
                 style={[
                   styles.mentionChip,
@@ -144,7 +309,7 @@ export function BuzzComposer({
                   isAgent={p.role === 'agent'}
                 />
                 <Text style={[buzzTypography.label, { color: colors.onSurface }]}>
-                  {p.inChannel ? '' : '频道外 · '}@{p.name}
+                  {p.inChannel ? '' : t('chat:composer.outsideChannelPrefix', 'Outside channel · ')}@{p.name}
                 </Text>
               </Pressable>
             ))}
@@ -153,7 +318,7 @@ export function BuzzComposer({
       )}
 
       {/* Editing Banner */}
-      {editingLabel && (
+      {effectiveEditingLabel && (
         <View
           style={[
             styles.editBanner,
@@ -165,9 +330,14 @@ export function BuzzComposer({
             style={[buzzTypography.caption, { color: colors.onSurfaceVariant, flex: 1 }]}
             numberOfLines={1}
           >
-            {editingLabel}
+            {effectiveEditingLabel}
           </Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="取消编辑" onPress={onCancelEdit} hitSlop={8}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('chat:composer.cancelEdit', 'Cancel editing')}
+            onPress={onCancelEdit}
+            hitSlop={8}
+          >
             <Ionicons name="close-circle" size={18} color={colors.onSurfaceVariant} />
           </Pressable>
         </View>
@@ -184,16 +354,12 @@ export function BuzzComposer({
           },
         ]}
       >
-
-        {onPickAttachment && !editingLabel && (
+        {onPickAttachment && !effectiveEditingLabel && (
           <Pressable
             disabled={disabled || uploading}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onPickAttachment();
-            }}
+            onPress={handleAttachPress}
             style={[styles.attachBtn, { backgroundColor: colors.surfaceContainerLow }]}
-            accessibilityLabel="添加附件"
+            accessibilityLabel={t('chat:composer.attach')}
           >
             <Ionicons
               name={uploading ? 'hourglass-outline' : 'add'}
@@ -202,17 +368,13 @@ export function BuzzComposer({
             />
           </Pressable>
         )}
-        <TextInput ref={inputRef} testID="message-input"
+        <TextInput
+          ref={inputRef}
+          testID="message-input"
           value={value}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onChangeText={text => {
-            onChangeText(text);
-            if (channel && text && Date.now() - lastTyped.current > 1000) {
-              lastTyped.current = Date.now();
-              sendTyping(channel.id);
-            }
-          }}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          onChangeText={handleChangeText}
           placeholder={placeholder}
           placeholderTextColor={colors.onSurfaceVariant}
           multiline
@@ -223,20 +385,17 @@ export function BuzzComposer({
         <Pressable
           testID="send-message"
           disabled={!canSend}
-          onPress={() => {
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            onSend();
-          }}
+          onPress={handleSendPress}
           style={[
             styles.sendBtn,
             {
               backgroundColor: canSend ? accent.fill : colors.onSurfaceVariant,
             },
           ]}
-          accessibilityLabel="发送消息"
+          accessibilityLabel={t('chat:composer.send')}
         >
           <Ionicons
-            name={editingLabel ? 'checkmark' : 'arrow-up'}
+            name={effectiveEditingLabel ? 'checkmark' : 'arrow-up'}
             size={18}
             color={canSend ? accent.foreground : colors.surface}
           />
@@ -244,7 +403,7 @@ export function BuzzComposer({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {
@@ -305,7 +464,7 @@ const styles = StyleSheet.create({
   attachBtn: {
     width: 36,
     height: 36,
-    borderRadius:18,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },

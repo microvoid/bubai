@@ -1,313 +1,529 @@
-import { buzzTypography } from '@buzz-botmux/design-tokens';
+import {
+  buzzGrid,
+  buzzRadii,
+  buzzTypography,
+} from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { memo, useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   Alert,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
+  type PressableStateCallbackType,
 } from 'react-native';
-import { useToast } from '@/components/CopyFeedback';
 import {
-  ProfileSheet,
-  useCloseProfileScreen,
-} from '@/components/ProfileSurface';
+  BuzzBottomSheet,
+  useSheetScrollOffset,
+} from '@/components/BuzzBottomSheet';
+import { useToast } from '@/components/CopyFeedback';
+import { useCloseProfileScreen } from '@/components/ProfileSurface';
+import {
+  SecondaryRow,
+  SecondarySection,
+  useSecondaryTokens,
+} from '@/components/SecondarySurface';
 import { mobileGetInvite, mobileInviteDecision } from '@/services/auth';
-import { useBubai } from '@/store/BubaiProvider';
-import { useBuzzTheme } from '@/theme/ThemeProvider';
+import { useBubaiActions, useBubaiAuth } from '@/store/BubaiProvider';
 
-export default function Invite() {
+const InviteScreen = memo(function InviteScreen() {
+  const { t } = useTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const {
     authToken,
     serverUrl,
-    reloadAccount,
     activeOrgId,
-    switchOrganization,
     currentUserId,
     authUser,
-  } = useBubai();
-  const { colors } = useBuzzTheme();
+  } = useBubaiAuth();
+  const { reloadAccount, switchOrganization } = useBubaiActions();
+  const tokens = useSecondaryTokens();
   const toast = useToast();
   const router = useRouter();
   const close = useCloseProfileScreen();
+  const sheetScroll = useSheetScrollOffset();
+
   const [refreshNeeded, setRefreshNeeded] = useState(false);
   const [joined, setJoined] = useState<{ id: string; name: string } | null>(
     null,
   );
   const [pending, setPending] = useState<'accept' | 'decline' | null>(null);
+
   const invite = useQuery({
     queryKey: ['invite', serverUrl, currentUserId, id],
     enabled: Boolean(authToken && serverUrl && id),
     queryFn: () => mobileGetInvite(serverUrl!, authToken!, id),
   });
-  async function decide(accept: boolean) {
-    if (!serverUrl || !authToken || !invite.data || pending) return;
-    setPending(accept ? 'accept' : 'decline');
-    try {
-      await mobileInviteDecision(serverUrl, authToken, id, accept);
-      if (!accept) {
-        router.dismissTo('/(tabs)');
-        return;
-      }
-      setJoined({
-        id: invite.data.organizationId,
-        name: invite.data.organizationName || '社区',
-      });
+
+  const decide = useCallback(
+    async (accept: boolean) => {
+      if (!serverUrl || !authToken || !invite.data || pending) return;
+      setPending(accept ? 'accept' : 'decline');
       try {
-        await reloadAccount();
-      } catch {
-        setRefreshNeeded(true);
-      }
-    } catch (error) {
-      toast(`处理邀请失败：${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      setPending(null);
-    }
-  }
-  let host = '';
-  if (serverUrl) {
-    try {
-      host = new URL(serverUrl).host;
-    } catch {
-      host = serverUrl;
-    }
-  }
-  const actionDisabled = Boolean(pending || !invite.data);
-  if (joined) {
-    const enter = async () => {
-      if (pending) return;
-      setPending('accept');
-      try {
-        if (refreshNeeded) await reloadAccount();
-        if (joined.id !== activeOrgId) await switchOrganization(joined.id);
-        router.dismissTo('/(tabs)');
-      } catch (err) {
-        toast(`已加入社区，刷新失败：${err instanceof Error ? err.message : String(err)}`);
+        await mobileInviteDecision(serverUrl, authToken, id, accept);
+        if (!accept) {
+          router.dismissTo('/(tabs)');
+          return;
+        }
+        setJoined({
+          id: invite.data.organizationId,
+          name:
+            invite.data.organizationName ||
+            t('auth:invite.defaultCommunity', 'Community'),
+        });
+        try {
+          await reloadAccount();
+        } catch {
+          setRefreshNeeded(true);
+        }
+      } catch (error) {
+        toast(
+          t('auth:invite.handleFailed', {
+            defaultValue: 'Failed to handle invitation: {message}',
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        );
       } finally {
         setPending(null);
       }
-    };
-    return (
-      <ProfileSheet
-        closeButton={false}
-        onClose={() => void enter()}
-        testID="invite-joined-sheet"
-      >
-        <View style={styles.header}>
-          <Ionicons
-            name="checkmark-circle-outline"
-            size={48}
-            color={colors.onSurface}
-          />
-        </View>
-        <Text
-          accessibilityRole="header"
-          style={[buzzTypography.title, { color: colors.onSurface }]}
-        >
-          已加入 {joined.name}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          testID="enter-community"
-          disabled={!!pending}
-          onPress={() => void enter()}
-          style={[
-            styles.continue,
-            { backgroundColor: colors.surfaceContainerLow },
-          ]}
-        >
-          <Text style={[buzzTypography.label, { color: colors.onSurface }]}>
-            进入社区
-          </Text>
-        </Pressable>
-      </ProfileSheet>
+    },
+    [
+      authToken,
+      id,
+      invite.data,
+      pending,
+      reloadAccount,
+      router,
+      serverUrl,
+      t,
+      toast,
+    ],
+  );
+
+  const handleEnterCommunity = useCallback(async () => {
+    if (!joined || pending) return;
+    setPending('accept');
+    try {
+      if (refreshNeeded) await reloadAccount();
+      if (joined.id !== activeOrgId) await switchOrganization(joined.id);
+      router.dismissTo('/(tabs)');
+    } catch (err) {
+      toast(
+        t('auth:invite.joinedRefreshFailed', {
+          defaultValue: 'Joined community, but refresh failed: {message}',
+          message: err instanceof Error ? err.message : String(err),
+        }),
+      );
+    } finally {
+      setPending(null);
+    }
+  }, [
+    activeOrgId,
+    joined,
+    pending,
+    refreshNeeded,
+    reloadAccount,
+    router,
+    switchOrganization,
+    t,
+    toast,
+  ]);
+
+  const handleCloseInvite = useCallback(() => {
+    if (!pending) close();
+  }, [close, pending]);
+
+  const handleEnterPress = useCallback(() => {
+    void handleEnterCommunity();
+  }, [handleEnterCommunity]);
+
+  const handlePrimaryPress = useCallback(() => {
+    if (authToken) {
+      void decide(true);
+    } else {
+      router.push('/connect?resume=1');
+    }
+  }, [authToken, decide, router]);
+
+  const handleDeclinePress = useCallback(() => {
+    Alert.alert(
+      t('auth:invite.declineConfirmTitle', 'Decline this invitation?'),
+      undefined,
+      [
+        { text: t('common:actions.cancel'), style: 'cancel' },
+        {
+          text: t('auth:invite.decline', 'Decline'),
+          style: 'destructive',
+          onPress: () => void decide(false),
+        },
+      ],
     );
-  }
-  return (
-    <ProfileSheet
-      closeButton={false}
-      onClose={() => {
-        if (!pending) close();
-      }}
-      testID="invite-sheet"
-    >
-      <View style={styles.header}>
-        <Ionicons
-          name="person-add-outline"
-          color={colors.onSurface}
-          size={40}
-        />
-      </View>
-      <Text
-        accessibilityRole="header"
-        style={[buzzTypography.title, { color: colors.onSurface }]}
+  }, [decide, t]);
+
+  const handleRetryPress = useCallback(() => {
+    void invite.refetch();
+  }, [invite]);
+
+  const host = useMemo(() => {
+    if (!serverUrl) return '';
+    try {
+      return new URL(serverUrl).host;
+    } catch {
+      return serverUrl;
+    }
+  }, [serverUrl]);
+
+  const actionDisabled = Boolean(pending || !invite.data);
+  const primaryDisabled = authToken ? actionDisabled : false;
+  const hasInfoCard = Boolean(
+    invite.data?.organizationName || host || authUser?.name,
+  );
+
+  const dynamicStyles = useMemo(
+    () => ({
+      iconCircle: { backgroundColor: tokens.rowPressedBg },
+      inkPrimary: { color: tokens.inkPrimary },
+      inkSecondary: { color: tokens.inkSecondary },
+      dangerInk: { color: tokens.dangerInk },
+      primaryBtn: { backgroundColor: tokens.primaryFill },
+      primaryBtnText: { color: tokens.primaryInk },
+      secondaryBtn: {
+        backgroundColor: tokens.sheetCardBg,
+        borderColor: tokens.cardBorder,
+      },
+      secondaryBtnPressed: {
+        backgroundColor: tokens.rowPressedBg,
+      },
+    }),
+    [
+      tokens.cardBorder,
+      tokens.dangerInk,
+      tokens.inkPrimary,
+      tokens.inkSecondary,
+      tokens.primaryFill,
+      tokens.primaryInk,
+      tokens.rowPressedBg,
+      tokens.sheetCardBg,
+    ],
+  );
+
+  const enterBtnStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.continueBtn,
+      dynamicStyles.primaryBtn,
+      Boolean(pending) && styles.disabled,
+      pressed && !pending && styles.pressedFade,
+    ],
+    [dynamicStyles.primaryBtn, pending],
+  );
+
+  const cancelBtnStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.actionBtn,
+      styles.secondaryBtnBase,
+      dynamicStyles.secondaryBtn,
+      pressed && !pending && dynamicStyles.secondaryBtnPressed,
+      Boolean(pending) && styles.disabled,
+    ],
+    [dynamicStyles.secondaryBtn, dynamicStyles.secondaryBtnPressed, pending],
+  );
+
+  const primaryBtnStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.actionBtn,
+      dynamicStyles.primaryBtn,
+      primaryDisabled && styles.disabled,
+      pressed && !primaryDisabled && styles.pressedFade,
+    ],
+    [dynamicStyles.primaryBtn, primaryDisabled],
+  );
+
+  const declineBtnStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.declineBtn,
+      actionDisabled && styles.disabled,
+      pressed && !actionDisabled && styles.pressedFade,
+    ],
+    [actionDisabled],
+  );
+
+  if (joined) {
+    return (
+      <BuzzBottomSheet
+        visible
+        mode="embedded"
+        onClose={handleEnterPress}
+        testID="invite-joined-sheet"
+        backdropLabel={t('auth:invite.enterCommunity', 'Enter community')}
+        surfaceColor={tokens.sheetBg}
+        scrollOffsetRef={sheetScroll.scrollOffsetRef}
+        scrollAtTop={sheetScroll.atTop}
+        bottomPadding={8}
       >
-        {authToken ? '加入这个社区？' : '社区邀请'}
-      </Text>
-      {!!invite.data?.organizationName && (
-        <Text style={[buzzTypography.body, { color: colors.onSurface }]}>
-          {invite.data.organizationName}
-        </Text>
-      )}
-      {!!host && (
-        <>
-          <Text
-            style={[
-              buzzTypography.body,
-              styles.explanation,
-              { color: colors.onSurfaceVariant },
-            ]}
-          >
-            加入前，请核对社区服务器地址。
-          </Text>
-          <View
-            style={[
-              styles.host,
-              {
-                backgroundColor: colors.surfaceContainerLowest,
-                borderColor: colors.outlineVariant,
-              },
-            ]}
-          >
-            <Ionicons name="globe-outline" size={16} color={colors.onSurfaceVariant} />
+        <ScrollView
+          bounces={false}
+          keyboardShouldPersistTaps="handled"
+          onScroll={sheetScroll.onScroll}
+          scrollEventThrottle={sheetScroll.scrollEventThrottle}
+          contentContainerStyle={styles.sheetContent}
+        >
+          <View style={styles.hero}>
+            <View style={[styles.iconCircle, dynamicStyles.iconCircle]}>
+              <Ionicons
+                name="checkmark-circle-outline"
+                size={24}
+                color={tokens.statusOnline}
+              />
+            </View>
             <Text
-              selectable
-              numberOfLines={1}
-              style={[styles.hostText, { color: colors.onSurface }]}
+              accessibilityRole="header"
+              style={[
+                buzzTypography.title,
+                styles.heroTitle,
+                dynamicStyles.inkPrimary,
+              ]}
             >
-              {host}
+              {t('auth:invite.joinedTitle', {
+                defaultValue: 'Joined {name}',
+                name: joined.name,
+              })}
             </Text>
           </View>
-        </>
-      )}
-      {!!authUser && (
-        <Text
-          style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}
-        >
-          你将以 {authUser.name} 的身份加入。
-        </Text>
-      )}
-      {invite.error && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => void invite.refetch()}
-        >
-          <Text style={[buzzTypography.bodySmall, { color: colors.error }]}>
-            {invite.error.message} · 重试
-          </Text>
-        </Pressable>
-      )}
-      {invite.isLoading && <ActivityIndicator />}
-      <View style={styles.actions}>
-        <Pressable
-          accessibilityRole="button"
-          disabled={!!pending}
-          style={({ pressed }) => [
-            styles.button,
-            {
-              backgroundColor: pressed ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
-              borderColor: colors.outlineVariant,
-              borderWidth: StyleSheet.hairlineWidth,
-            },
-          ]}
-          onPress={close}
-        >
-          <Text style={[buzzTypography.label, { color: colors.onSurface }]}>
-            取消
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={authToken ? '接受邀请' : '登录后查看邀请'}
-          disabled={authToken ? actionDisabled : false}
-          onPress={() =>
-            authToken ? void decide(true) : router.push('/connect?resume=1')
-          }
-          style={({ pressed }) => [
-            styles.button,
-            {
-              backgroundColor: colors.primary,
-              opacity: authToken && actionDisabled ? 0.45 : pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          {authToken && (
-            <Ionicons name="checkmark" size={18} color={colors.onPrimary} />
-          )}
-          <Text style={[buzzTypography.label, { color: colors.onPrimary }]}>
-            {authToken
-              ? pending === 'accept'
-                ? '正在加入…'
-                : '加入'
-              : '登录后查看邀请'}
-          </Text>
-        </Pressable>
-      </View>
-      {authToken && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={actionDisabled}
-          style={styles.decline}
-          onPress={() =>
-            Alert.alert('拒绝此邀请？', undefined, [
-              { text: '取消', style: 'cancel' },
-              {
-                text: '拒绝',
-                style: 'destructive',
-                onPress: () => void decide(false),
-              },
-            ])
-          }
-        >
-          <Text
-            style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}
+
+          <Pressable
+            accessibilityRole="button"
+            testID="enter-community"
+            disabled={Boolean(pending)}
+            onPress={handleEnterPress}
+            style={enterBtnStyle}
           >
-            拒绝邀请
+            <Text style={[buzzTypography.label, dynamicStyles.primaryBtnText]}>
+              {t('auth:invite.enterCommunity', 'Enter community')}
+            </Text>
+          </Pressable>
+        </ScrollView>
+      </BuzzBottomSheet>
+    );
+  }
+
+  return (
+    <BuzzBottomSheet
+      visible
+      mode="embedded"
+      onClose={handleCloseInvite}
+      testID="invite-sheet"
+      backdropLabel={t('auth:invite.closeInvite', 'Close invitation')}
+      surfaceColor={tokens.sheetBg}
+      scrollOffsetRef={sheetScroll.scrollOffsetRef}
+      scrollAtTop={sheetScroll.atTop}
+      bottomPadding={8}
+    >
+      <ScrollView
+        bounces={false}
+        keyboardShouldPersistTaps="handled"
+        onScroll={sheetScroll.onScroll}
+        scrollEventThrottle={sheetScroll.scrollEventThrottle}
+        contentContainerStyle={styles.sheetContent}
+      >
+        <View style={styles.hero}>
+          <View style={[styles.iconCircle, dynamicStyles.iconCircle]}>
+            <Ionicons
+              name="person-add-outline"
+              size={22}
+              color={tokens.inkPrimary}
+            />
+          </View>
+          <Text
+            accessibilityRole="header"
+            style={[
+              buzzTypography.title,
+              styles.heroTitle,
+              dynamicStyles.inkPrimary,
+            ]}
+          >
+            {authToken
+              ? t('auth:invite.joinQuestion', 'Join this community?')
+              : t('auth:invite.title', 'Community Invitation')}
           </Text>
-        </Pressable>
-      )}
-    </ProfileSheet>
+        </View>
+
+        {hasInfoCard && (
+          <SecondarySection inSheet style={styles.infoSection}>
+            {Boolean(invite.data?.organizationName) && (
+              <SecondaryRow
+                icon="people-outline"
+                title={t('auth:invite.communityLabel', 'Community')}
+                subtitle={invite.data?.organizationName}
+                showChevron={false}
+              />
+            )}
+            {Boolean(host) && (
+              <SecondaryRow
+                icon="globe-outline"
+                title={t('auth:invite.serverLabel', 'Server')}
+                subtitle={host}
+                showChevron={false}
+              />
+            )}
+            {Boolean(authUser?.name) && (
+              <SecondaryRow
+                icon="person-outline"
+                title={t('auth:invite.identityLabel', 'Signed in as')}
+                subtitle={authUser?.name}
+                showChevron={false}
+              />
+            )}
+          </SecondarySection>
+        )}
+
+        {invite.isLoading && (
+          <ActivityIndicator color={tokens.inkSecondary} style={styles.loader} />
+        )}
+
+        {Boolean(invite.error) && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={handleRetryPress}
+            style={styles.errorRow}
+          >
+            <Text style={[buzzTypography.bodySmall, dynamicStyles.dangerInk]}>
+              {t('auth:invite.errorRetry', {
+                defaultValue: '{message} · Retry',
+                message: invite.error?.message ?? '',
+              })}
+            </Text>
+          </Pressable>
+        )}
+
+        <View style={styles.actions}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={Boolean(pending)}
+            onPress={close}
+            style={cancelBtnStyle}
+          >
+            <Text style={[buzzTypography.label, dynamicStyles.inkPrimary]}>
+              {t('common:actions.cancel')}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              authToken
+                ? t('auth:invite.accept', 'Accept invitation')
+                : t('auth:invite.signInToView', 'Sign in to view invitation')
+            }
+            disabled={primaryDisabled}
+            onPress={handlePrimaryPress}
+            style={primaryBtnStyle}
+          >
+            {Boolean(authToken) && (
+              <Ionicons name="checkmark" size={18} color={tokens.primaryInk} />
+            )}
+            <Text style={[buzzTypography.label, dynamicStyles.primaryBtnText]}>
+              {authToken
+                ? pending === 'accept'
+                  ? t('auth:invite.joining', 'Joining...')
+                  : t('auth:invite.join', 'Join')
+                : t('auth:invite.signInToView', 'Sign in to view invitation')}
+            </Text>
+          </Pressable>
+        </View>
+
+        {Boolean(authToken) && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={actionDisabled}
+            onPress={handleDeclinePress}
+            style={declineBtnStyle}
+          >
+            <Text style={[buzzTypography.bodySmall, dynamicStyles.inkSecondary]}>
+              {t('auth:invite.declineAction', 'Decline invitation')}
+            </Text>
+          </Pressable>
+        )}
+      </ScrollView>
+    </BuzzBottomSheet>
   );
-}
+});
+
+export default InviteScreen;
+
 const styles = StyleSheet.create({
-  header: { paddingTop: 20, paddingBottom: 16, alignItems: 'center' },
-  explanation: { marginTop: 8 },
-  host: {
-    flexDirection: 'row',
+  sheetContent: {
+    paddingHorizontal: buzzGrid.xs,
+    paddingTop: buzzGrid.xxs,
+    paddingBottom: buzzGrid.xxs,
+    gap: buzzGrid.xs,
+  },
+  hero: {
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    marginVertical: 10,
+    gap: buzzGrid.twelve,
+    paddingTop: buzzGrid.half,
   },
-  hostText: {
-    fontSize: 14,
-    fontWeight: '600',
-    flex: 1,
+  iconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  actions: { flexDirection: 'row', gap: 12, marginTop: 24 },
-  button: {
-    flex: 1,
-    borderRadius: 12,
+  heroTitle: {
+    textAlign: 'center',
+  },
+  infoSection: {
+    marginTop: buzzGrid.half,
+  },
+  loader: {
+    paddingVertical: buzzGrid.xxs,
+  },
+  errorRow: {
     minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: buzzGrid.xxs,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: buzzGrid.twelve,
+    marginTop: buzzGrid.half,
+  },
+  actionBtn: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: buzzRadii.md,
     flexDirection: 'row',
     gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: buzzGrid.twelve,
   },
-  continue: {
+  secondaryBtnBase: {
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  continueBtn: {
     minHeight: 48,
+    borderRadius: buzzRadii.md,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 24,
-    borderRadius: 12,
+    marginTop: buzzGrid.xxs,
   },
-  decline: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  declineBtn: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  disabled: {
+    opacity: 0.45,
+  },
+  pressedFade: {
+    opacity: 0.82,
+  },
 });

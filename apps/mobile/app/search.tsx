@@ -2,11 +2,24 @@ import type {
   ChannelDirectoryEntry,
   ChatMessage,
   Participant,
-} from '@buzz-botmux/chat-client';
+} from '@bubai/chat-client';
+import {
+  buzzGrid,
+  buzzRadii,
+  buzzTypography,
+} from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
-import storage from 'expo-sqlite/kv-store';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import React, {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -17,93 +30,343 @@ import {
   Text,
   TextInput,
   View,
+  type PressableStateCallbackType,
+  type SectionListRenderItemInfo,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BuzzAvatar } from '@/components/BuzzAvatar';
-import { NavigationGlass } from '@/components/NavigationGlass';
+import { BuzzBadge } from '@/components/BuzzComponents';
 import { useToast } from '@/components/CopyFeedback';
+import {
+  SecondaryDivider,
+  SecondaryEmptyState,
+  SecondarySegmentedBar,
+  useSecondaryTokens,
+  type SecondarySegmentOption,
+} from '@/components/SecondarySurface';
 import { searchDirectory } from '@/services/search-channels';
-import { useBubai } from '@/store/BubaiProvider';
-import { useBuzzTheme } from '@/theme/ThemeProvider';
+import {
+  useBubaiActions,
+  useBubaiAuth,
+  useBubaiChannelMap,
+  useBubaiChannels,
+  useBubaiParticipantMap,
+} from '@/store/BubaiProvider';
+import { cached, saveSnapshot } from '@/store/localTimeline';
 
-const filters = {
-  all: '全部',
-  messages: '消息',
-  channels: '频道',
-  people: '人员',
-} as const;
-type Filter = keyof typeof filters;
+const SEARCH_DEBOUNCE_MS = 250;
+
+type Filter = 'all' | 'messages' | 'channels' | 'people';
+
 type Hit =
   | { type: 'channels'; value: ChannelDirectoryEntry }
   | { type: 'people'; value: Participant }
   | { type: 'messages'; value: ChatMessage };
 
-export default function SearchScreen() {
-  const { serverUrl, activeOrgId, currentUserId } = useBubai();
-  const scope = JSON.stringify([serverUrl, activeOrgId, currentUserId]);
-  return <WorkspaceSearch key={scope} scope={scope} />;
+type SearchSection = { key: string; title: string; data: Hit[] };
+
+const CLEAR_HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 } as const;
+
+function readCachedHistory(historyKey: string): string[] {
+  const stored = cached<unknown>(historyKey);
+  if (!Array.isArray(stored)) return [];
+  return stored
+    .filter((entry): entry is string => typeof entry === 'string')
+    .slice(0, 6);
 }
 
-function WorkspaceSearch({ scope }: { scope: string }) {
+const hitKeyExtractor = (hit: Hit) => `${hit.type}:${hit.value.id}`;
+
+const SearchSeparator = memo(function SearchSeparator() {
+  return <SecondaryDivider inset={52} />;
+});
+
+const SearchSectionHeader = memo(function SearchSectionHeader({
+  title,
+}: {
+  title: string;
+}) {
+  const tokens = useSecondaryTokens();
+  const textStyle = useMemo(
+    () => ({ color: tokens.inkSecondary }),
+    [tokens.inkSecondary],
+  );
+  return (
+    <View style={styles.sectionHeaderWrap}>
+      <Text style={[buzzTypography.sectionLabel, textStyle]}>{title}</Text>
+    </View>
+  );
+});
+
+const SearchResultRow = memo(function SearchResultRow({
+  item,
+  title,
+  sub,
+  avatarUri,
+  isAgent,
+  channelName,
+  onPress,
+}: {
+  item: Hit;
+  title: string;
+  sub: string;
+  avatarUri?: string;
+  isAgent: boolean;
+  channelName?: string;
+  onPress: (hit: Hit) => void;
+}) {
+  const { t } = useTranslation();
+  const tokens = useSecondaryTokens();
+  const handlePress = useCallback(() => {
+    onPress(item);
+  }, [item, onPress]);
+
+  const dynamicStyles = useMemo(
+    () => ({
+      pressed: { backgroundColor: tokens.rowPressedBg },
+      channelBadge: { backgroundColor: tokens.rowPressedBg },
+      inkPrimary: { color: tokens.inkPrimary },
+      inkSecondary: { color: tokens.inkSecondary },
+    }),
+    [tokens.inkPrimary, tokens.inkSecondary, tokens.rowPressedBg],
+  );
+
+  const pressableStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.resultRow,
+      pressed && dynamicStyles.pressed,
+    ],
+    [dynamicStyles.pressed],
+  );
+
+  return (
+    <Pressable
+      testID={
+        item.type === 'messages'
+          ? `search-result-${item.value.id}`
+          : `search-${item.type}-${item.value.id}`
+      }
+      accessibilityRole="button"
+      onPress={handlePress}
+      style={pressableStyle}
+    >
+      {item.type === 'channels' ? (
+        <View style={[styles.channelBadge, dynamicStyles.channelBadge]}>
+          <Text style={[styles.channelHash, dynamicStyles.inkPrimary]}>#</Text>
+        </View>
+      ) : (
+        <BuzzAvatar
+          name={title}
+          uri={avatarUri}
+          isAgent={isAgent}
+          size={36}
+          backgroundColor={tokens.rowPressedBg}
+        />
+      )}
+      <View style={styles.rowBody}>
+        <Text
+          numberOfLines={1}
+          style={[buzzTypography.titleSmall, dynamicStyles.inkPrimary]}
+        >
+          {title}
+        </Text>
+        {item.type === 'messages' && (
+          <Text
+            numberOfLines={1}
+            style={[buzzTypography.caption, dynamicStyles.inkSecondary]}
+          >
+            #{channelName || item.value.channelId}
+          </Text>
+        )}
+        {Boolean(sub) && (
+          <Text
+            numberOfLines={2}
+            style={[buzzTypography.bodySmall, dynamicStyles.inkSecondary]}
+          >
+            {sub}
+          </Text>
+        )}
+      </View>
+      {item.type === 'channels' &&
+        (!item.value.joined || item.value.archived) && (
+          <BuzzBadge
+            label={
+              item.value.archived
+                ? t('chat:channel.archived', 'Archived')
+                : t('chat:channel.open', 'Open')
+            }
+            tone="neutral"
+          />
+        )}
+    </Pressable>
+  );
+});
+
+const RecentSearchRow = memo(function RecentSearchRow({
+  entry,
+  showDivider,
+  onSelect,
+}: {
+  entry: string;
+  showDivider: boolean;
+  onSelect: (entry: string) => void;
+}) {
+  const tokens = useSecondaryTokens();
+  const handlePress = useCallback(() => {
+    onSelect(entry);
+  }, [entry, onSelect]);
+
+  const dynamicStyles = useMemo(
+    () => ({
+      pressed: { backgroundColor: tokens.rowPressedBg },
+      inkPrimary: { color: tokens.inkPrimary },
+    }),
+    [tokens.inkPrimary, tokens.rowPressedBg],
+  );
+
+  const pressableStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.recentRow,
+      pressed && dynamicStyles.pressed,
+    ],
+    [dynamicStyles.pressed],
+  );
+
+  return (
+    <View>
+      {showDivider && <SecondaryDivider inset={52} />}
+      <Pressable
+        accessibilityRole="button"
+        style={pressableStyle}
+        onPress={handlePress}
+      >
+        <Ionicons
+          name="time-outline"
+          size={18}
+          color={tokens.inkSecondary}
+          style={styles.recentIcon}
+        />
+        <Text
+          numberOfLines={1}
+          style={[buzzTypography.body, styles.flexOne, dynamicStyles.inkPrimary]}
+        >
+          {entry}
+        </Text>
+      </Pressable>
+    </View>
+  );
+});
+
+const WorkspaceSearch = memo(function WorkspaceSearch({
+  scope,
+}: {
+  scope: string;
+}) {
+  const { t } = useTranslation();
   const router = useRouter();
-  const { colors, mode } = useBuzzTheme();
-  const {
-    client,
-    currentUserId,
-    channels,
-    participants,
-  } = useBubai();
+  const tokens = useSecondaryTokens();
+  const filterLabels = useMemo<Record<Filter, string>>(
+    () => ({
+      all: t('chat:search.filterAll', 'All'),
+      messages: t('chat:search.filterMessages', 'Messages'),
+      channels: t('chat:channel.channels'),
+      people: t('chat:search.filterPeople', 'People'),
+    }),
+    [t],
+  );
+  const filterOptions = useMemo<readonly SecondarySegmentOption<Filter>[]>(
+    () => [
+      { id: 'all', label: filterLabels.all, testID: 'search-filter-all' },
+      {
+        id: 'messages',
+        label: filterLabels.messages,
+        testID: 'search-filter-messages',
+      },
+      {
+        id: 'channels',
+        label: filterLabels.channels,
+        testID: 'search-filter-channels',
+      },
+      {
+        id: 'people',
+        label: filterLabels.people,
+        testID: 'search-filter-people',
+      },
+    ],
+    [filterLabels],
+  );
+  const { currentUserId } = useBubaiAuth();
+  const channels = useBubaiChannels();
+  const channelMap = useBubaiChannelMap();
+  const participantMap = useBubaiParticipantMap();
+  const { client } = useBubaiActions();
+  const toast = useToast();
+
   const [query, setQuery] = useState('');
+  const [focused, setFocused] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
-  const input = useRef<TextInput>(null);
+  const inputRef = useRef<TextInput>(null);
   const opening = useRef(false);
-  useLayoutEffect(() => () => { opening.current = false; }, []);
+
+  useLayoutEffect(
+    () => () => {
+      opening.current = false;
+    },
+    [],
+  );
+
   const [response, setResponse] = useState<{
     key: string;
     messages: ChatMessage[];
     error?: string;
   }>();
+
   const trimmed = query.trim();
-  const toast = useToast();
-  const searchKey = JSON.stringify([scope, trimmed]);
-  const historyKey = 'recentSearches:' + scope;
-  const [history, setHistory] = useState<{ key: string; entries: string[] }>();
-  const recent = history?.key === historyKey ? history.entries : [];
+  const trimmedRef = useRef(trimmed);
+  trimmedRef.current = trimmed;
+
+  const searchKey = useMemo(
+    () => JSON.stringify([scope, trimmed]),
+    [scope, trimmed],
+  );
+  const historyKey = `recentSearches:${scope}`;
+  const [history, setHistory] = useState<{ key: string; entries: string[] }>(
+    () => ({
+      key: historyKey,
+      entries: readCachedHistory(historyKey),
+    }),
+  );
+  const recent = history.key === historyKey ? history.entries : [];
+
   useEffect(() => {
-    try {
-      const stored: unknown = JSON.parse(
-        storage.getItemSync(historyKey) ?? '[]',
-      );
-      setHistory({
-        key: historyKey,
-        entries: Array.isArray(stored)
-          ? stored
-              .filter((entry): entry is string => typeof entry === 'string')
-              .slice(0, 6)
-          : [],
-      });
-    } catch {
-      setHistory({ key: historyKey, entries: [] });
-    }
+    setHistory({
+      key: historyKey,
+      entries: readCachedHistory(historyKey),
+    });
   }, [historyKey]);
-  function updateHistory(value: string | null) {
-    const entries = value
-      ? [
-          value,
-          ...recent.filter(
-            (entry) => entry.toLowerCase() !== value.toLowerCase(),
-          ),
-        ].slice(0, 6)
-      : [];
-    setHistory({ key: historyKey, entries });
-    try {
-      storage.setItemSync(historyKey, JSON.stringify(entries));
-    } catch {
-      // Device storage may be full. Keep the current session's searches available.
-    }
-  }
+
+  const updateHistory = useCallback(
+    (value: string | null) => {
+      setHistory((prev) => {
+        const current = prev.key === historyKey ? prev.entries : [];
+        const entries = value
+          ? [
+              value,
+              ...current.filter(
+                (entry) => entry.toLowerCase() !== value.toLowerCase(),
+              ),
+            ].slice(0, 6)
+          : [];
+        saveSnapshot(historyKey, entries);
+        return { key: historyKey, entries };
+      });
+    },
+    [historyKey],
+  );
+
   const lower = trimmed.toLowerCase();
   const showMessages = filter === 'all' || filter === 'messages';
+
   useEffect(() => {
     if (!trimmed || !client || !showMessages) return;
     let active = true;
@@ -111,514 +374,695 @@ function WorkspaceSearch({ scope }: { scope: string }) {
       void client
         .searchMessages(trimmed, currentUserId)
         .then((res) => {
-          if (active)
+          if (active) {
             setResponse({
               key: searchKey,
               messages: res.results ?? res.messages ?? [],
             });
+          }
         })
         .catch((err: unknown) => {
-          if (active)
+          if (active) {
             setResponse({
               key: searchKey,
               messages: [],
-              error: err instanceof Error ? err.message : '消息搜索失败',
+              error:
+                err instanceof Error
+                  ? err.message
+                  : t('chat:search.searchFailed', 'Message search failed'),
             });
+          }
         });
-    }, 220);
+    }, SEARCH_DEBOUNCE_MS);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [client, currentUserId, searchKey, showMessages, trimmed]);
+  }, [client, currentUserId, searchKey, showMessages, t, trimmed]);
+
   const showChannels = filter === 'all' || filter === 'channels';
   const [directory, setDirectory] = useState<ChannelDirectoryEntry[]>();
   const [directoryFailed, setDirectoryFailed] = useState(false);
   const [retryDirectory, setRetryDirectory] = useState(0);
   const wantDirectory = Boolean(trimmed) && filter !== 'people';
-  useFocusEffect(useCallback(() => {
-    if (!client || !wantDirectory) return;
-    let active = true;
-    setDirectoryFailed(false);
-    void client.getChannelDirectory(currentUserId).then(result => {
-      if (active) setDirectory(result.channels);
-    }).catch(() => { if (active) setDirectoryFailed(true); });
-    return () => { active = false; };
-  }, [client, currentUserId, wantDirectory, retryDirectory]));
-  const localDirectory = useMemo(() => channels.filter(ch => ch.kind !== 'dm').map(ch => ({
-    id: ch.id, name: ch.name, visibility: ch.visibility ?? 'public', archived: Boolean(ch.archived),
-    joined: ch.createdByUserId === currentUserId || Boolean(ch.memberIds?.includes(currentUserId)),
-    memberCount: ch.memberIds?.length ?? 0,
-  })), [channels, currentUserId]);
-  const sections = useMemo(() => {
-    const groups: { key: string; title: string; data: Hit[] }[] = [];
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!client || !wantDirectory) return;
+      let active = true;
+      setDirectoryFailed(false);
+      void client
+        .getChannelDirectory(currentUserId)
+        .then((result) => {
+          if (active) setDirectory(result.channels);
+        })
+        .catch(() => {
+          if (active) setDirectoryFailed(true);
+        });
+      return () => {
+        active = false;
+      };
+    }, [client, currentUserId, wantDirectory, retryDirectory]),
+  );
+
+  const localDirectory = useMemo<ChannelDirectoryEntry[]>(
+    () =>
+      channels
+        .filter((ch) => ch.kind !== 'dm')
+        .map((ch) => ({
+          id: ch.id,
+          name: ch.name,
+          visibility: ch.visibility ?? 'public',
+          archived: Boolean(ch.archived),
+          joined:
+            ch.createdByUserId === currentUserId ||
+            Boolean(ch.memberIds?.includes(currentUserId)),
+          memberCount: ch.memberIds?.length ?? 0,
+        })),
+    [channels, currentUserId],
+  );
+
+  const directorySource = directory ?? localDirectory;
+
+  const directoryMap = useMemo(() => {
+    const map = new Map<string, ChannelDirectoryEntry>();
+    for (let i = 0; i < directorySource.length; i += 1) {
+      const entry = directorySource[i];
+      map.set(entry.id, entry);
+    }
+    return map;
+  }, [directorySource]);
+
+  const sections = useMemo<SearchSection[]>(() => {
+    const groups: SearchSection[] = [];
     if (!trimmed) return groups;
     if (filter === 'all' || filter === 'channels') {
-      const data = searchDirectory(directory ?? localDirectory, trimmed)
-        .map((value) => ({ type: 'channels' as const, value }));
-      if (data.length)
-        groups.push({ key: 'channels', title: filters.channels, data });
+      const data = searchDirectory(directorySource, trimmed).map((value) => ({
+        type: 'channels' as const,
+        value,
+      }));
+      if (data.length) {
+        groups.push({ key: 'channels', title: filterLabels.channels, data });
+      }
     }
     if (filter === 'all' || filter === 'people') {
-      const data = participants
-        .filter(
-          (p) =>
-            !p.archived &&
-            p.id !== currentUserId &&
-            (p.name.toLowerCase().includes(lower) ||
-              p.description?.toLowerCase().includes(lower)),
-        )
-        .slice(0, 8)
-        .map((value) => ({ type: 'people' as const, value }));
-      if (data.length)
-        groups.push({ key: 'people', title: filters.people, data });
+      const matched: Hit[] = [];
+      for (const p of participantMap.values()) {
+        if (
+          !p.archived &&
+          p.id !== currentUserId &&
+          (p.name.toLowerCase().includes(lower) ||
+            p.description?.toLowerCase().includes(lower))
+        ) {
+          matched.push({ type: 'people', value: p });
+          if (matched.length >= 8) break;
+        }
+      }
+      if (matched.length) {
+        groups.push({ key: 'people', title: filterLabels.people, data: matched });
+      }
     }
-    if (showMessages && response?.key === searchKey && response.messages.length)
+    if (showMessages && response?.key === searchKey && response.messages.length) {
       groups.push({
         key: 'messages',
-        title: filters.messages,
+        title: filterLabels.messages,
         data: response.messages.map((value) => ({ type: 'messages', value })),
       });
+    }
     return groups;
   }, [
-    directory,
-    localDirectory,
     currentUserId,
+    directorySource,
     filter,
+    filterLabels.channels,
+    filterLabels.messages,
+    filterLabels.people,
     lower,
-    participants,
+    participantMap,
     response,
     searchKey,
     showMessages,
     trimmed,
   ]);
-  const people = useMemo(
-    () => new Map(participants.map((p) => [p.role + ':' + p.id, p])),
-    [participants],
-  );
-  const names = useMemo(
-    () => new Map([...(directory ?? []), ...channels].map(ch => [ch.id, ch.name])),
-    [channels, directory],
-  );
-  async function open(hit: Hit) {
-    if (trimmed) updateHistory(trimmed);
-    if (hit.type === 'channels') {
-      const entry = hit.value;
-      router.push({ pathname: '/channel/[id]', params: {
-        id: entry.id, directory: '1', channelName: entry.name,
-        archived: entry.archived ? '1' : '0',
-      } });
-      return;
-    }
-    if (hit.type === 'people') {
-      if (!client || opening.current) return;
-      opening.current = true;
-      try {
-        const p = hit.value;
-        const { channel } = await client.openDm({
-          userId: currentUserId,
-          targetId: p.id,
-          targetRole: p.role,
-          targetName: p.name,
-        });
-        if (opening.current) {
-          router.push({ pathname: '/channel/[id]', params: { id: channel.id } });
-        }
-      } catch (err) {
-        if (opening.current) toast(`无法打开私聊：${err instanceof Error ? err.message : String(err)}`);
-      } finally {
-        opening.current = false;
-      }
-      return;
-    }
-    const msg = hit.value;
-    const conversation = channels.find(ch => ch.id === msg.channelId);
-    const entry = (directory ?? localDirectory).find(ch => ch.id === msg.channelId);
-    if (conversation?.kind !== 'dm' && (!entry?.joined || entry.archived)) {
-      // A reply found outside a joined room opens its root in the same read-only channel preview.
-      router.push({ pathname: '/channel/[id]', params: {
-        id: msg.channelId, directory: '1', channelName: entry?.name ?? conversation?.name,
-        archived: entry?.archived ? '1' : '0', messageId: msg.threadId ?? msg.id,
-      } });
-      return;
-    }
-    router.push(
-      msg.threadId
-        ? {
-            pathname: '/thread/[channelId]/[rootId]',
-            params: {
-              channelId: msg.channelId,
-              rootId: msg.threadId,
-              messageId: msg.id,
-            },
-          }
-        : {
-            pathname: '/channel/[id]',
-            params: { id: msg.channelId, messageId: msg.id },
+
+  const open = useCallback(
+    async (hit: Hit) => {
+      const currentTrimmed = trimmedRef.current;
+      if (currentTrimmed) updateHistory(currentTrimmed);
+      if (hit.type === 'channels') {
+        const entry = hit.value;
+        router.push({
+          pathname: '/channel/[id]',
+          params: {
+            id: entry.id,
+            directory: '1',
+            channelName: entry.name,
+            archived: entry.archived ? '1' : '0',
           },
-    );
-  }
+        });
+        return;
+      }
+      if (hit.type === 'people') {
+        if (!client || opening.current) return;
+        opening.current = true;
+        try {
+          const p = hit.value;
+          const { channel } = await client.openDm({
+            userId: currentUserId,
+            targetId: p.id,
+            targetRole: p.role,
+            targetName: p.name,
+          });
+          if (opening.current) {
+            router.push({ pathname: '/channel/[id]', params: { id: channel.id } });
+          }
+        } catch (err) {
+          if (opening.current) {
+            toast(
+              t('chat:search.openDmFailed', {
+                defaultValue: 'Unable to open direct message: {message}',
+                message: err instanceof Error ? err.message : String(err),
+              }),
+            );
+          }
+        } finally {
+          opening.current = false;
+        }
+        return;
+      }
+      const msg = hit.value;
+      const conversation = channelMap.get(msg.channelId);
+      const entry = directoryMap.get(msg.channelId);
+      if (conversation?.kind !== 'dm' && (!entry?.joined || entry.archived)) {
+        router.push({
+          pathname: '/channel/[id]',
+          params: {
+            id: msg.channelId,
+            directory: '1',
+            channelName: entry?.name ?? conversation?.name,
+            archived: entry?.archived ? '1' : '0',
+            messageId: msg.threadId ?? msg.id,
+          },
+        });
+        return;
+      }
+      router.push(
+        msg.threadId
+          ? {
+              pathname: '/thread/[channelId]/[rootId]',
+              params: {
+                channelId: msg.channelId,
+                rootId: msg.threadId,
+                messageId: msg.id,
+              },
+            }
+          : {
+              pathname: '/channel/[id]',
+              params: { id: msg.channelId, messageId: msg.id },
+            },
+      );
+    },
+    [
+      channelMap,
+      client,
+      currentUserId,
+      directoryMap,
+      router,
+      t,
+      toast,
+      updateHistory,
+    ],
+  );
+
+  const handleOpenHit = useCallback(
+    (hit: Hit) => {
+      void open(hit);
+    },
+    [open],
+  );
+
+  const handleClose = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }, [router]);
+
+  const handleClearQuery = useCallback(() => {
+    setQuery('');
+    inputRef.current?.focus();
+  }, []);
+
+  const handleFocus = useCallback(() => setFocused(true), []);
+  const handleBlur = useCallback(() => setFocused(false), []);
+
+  const handleSubmitEditing = useCallback(() => {
+    if (trimmedRef.current) updateHistory(trimmedRef.current);
+  }, [updateHistory]);
+
+  const handleSelectRecent = useCallback(
+    (entry: string) => {
+      setQuery(entry);
+      updateHistory(entry);
+    },
+    [updateHistory],
+  );
+
+  const handleClearHistory = useCallback(() => {
+    updateHistory(null);
+  }, [updateHistory]);
+
+  const handleRetryDirectory = useCallback(() => {
+    setRetryDirectory((n) => n + 1);
+  }, []);
+
+  const renderSectionHeader = useCallback(
+    ({ section }: { section: SearchSection }) => (
+      <SearchSectionHeader title={section.title} />
+    ),
+    [],
+  );
+
+  const renderItem = useCallback(
+    ({ item }: SectionListRenderItemInfo<Hit, SearchSection>) => {
+      const candidate =
+        item.type === 'people'
+          ? item.value
+          : item.type === 'messages'
+            ? participantMap.get(item.value.senderId)
+            : undefined;
+      const person =
+        item.type === 'messages'
+          ? candidate && candidate.role === item.value.senderRole
+            ? candidate
+            : undefined
+          : candidate;
+      const title =
+        item.type === 'messages'
+          ? person?.name || item.value.senderId
+          : item.value.name;
+      const sub =
+        item.type === 'messages'
+          ? item.value.content
+          : item.type === 'people'
+            ? item.value.description ||
+              (item.value.role === 'agent'
+                ? t('common:nav.agent')
+                : t('chat:search.memberRole', 'Member'))
+            : item.value.joined
+              ? t('chat:channel.membersCount', { count: item.value.memberCount })
+              : '';
+      const channelName =
+        item.type === 'messages'
+          ? channelMap.get(item.value.channelId)?.name ??
+            directoryMap.get(item.value.channelId)?.name
+          : undefined;
+      return (
+        <SearchResultRow
+          item={item}
+          title={title}
+          sub={sub}
+          avatarUri={person?.avatarUrl}
+          isAgent={person?.role === 'agent'}
+          channelName={channelName}
+          onPress={handleOpenHit}
+        />
+      );
+    },
+    [channelMap, directoryMap, handleOpenHit, participantMap, t],
+  );
+
   const loading =
-    !!trimmed && showMessages && !!client && response?.key !== searchKey;
+    Boolean(trimmed) && showMessages && Boolean(client) && response?.key !== searchKey;
   const error =
     showMessages && response?.key === searchKey ? response.error : undefined;
+
+  const dynamicStyles = useMemo(
+    () => ({
+      root: { backgroundColor: tokens.pageBg },
+      searchCapsule: {
+        backgroundColor: tokens.inputBg,
+        borderColor: focused ? tokens.primaryFill : tokens.cardBorder,
+        borderWidth: focused ? 1.5 : StyleSheet.hairlineWidth,
+      },
+      inkPrimary: { color: tokens.inkPrimary },
+      inkSecondary: { color: tokens.inkSecondary },
+      dangerInk: { color: tokens.dangerInk },
+      cancelPressed: { backgroundColor: tokens.rowPressedBg },
+    }),
+    [
+      focused,
+      tokens.cardBorder,
+      tokens.dangerInk,
+      tokens.inkPrimary,
+      tokens.inkSecondary,
+      tokens.inputBg,
+      tokens.pageBg,
+      tokens.primaryFill,
+      tokens.rowPressedBg,
+    ],
+  );
+
+  const cancelBtnStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.cancelBtn,
+      pressed && dynamicStyles.cancelPressed,
+    ],
+    [dynamicStyles.cancelPressed],
+  );
+
+  const listEmpty = useMemo(() => {
+    if (!trimmed && recent.length > 0) {
+      return (
+        <View style={styles.recentWrap}>
+          <View style={styles.recentHeader}>
+            <Text style={[buzzTypography.sectionLabel, dynamicStyles.inkSecondary]}>
+              {t('chat:search.recentTitle', 'Recent searches')}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(
+                'chat:search.clearRecentLabel',
+                'Clear recent searches',
+              )}
+              hitSlop={CLEAR_HIT_SLOP}
+              onPress={handleClearHistory}
+              style={styles.clearRecentBtn}
+            >
+              <Text style={[buzzTypography.caption, dynamicStyles.inkSecondary]}>
+                {t('common:actions.clear')}
+              </Text>
+            </Pressable>
+          </View>
+          {recent.map((entry, index) => (
+            <RecentSearchRow
+              key={entry}
+              entry={entry}
+              showDivider={index > 0}
+              onSelect={handleSelectRecent}
+            />
+          ))}
+        </View>
+      );
+    }
+
+    if (loading) {
+      return (
+        <View style={styles.loaderWrap}>
+          <ActivityIndicator color={tokens.inkSecondary} />
+        </View>
+      );
+    }
+
+    return (
+      <SecondaryEmptyState
+        icon={error ? 'alert-circle-outline' : 'search'}
+        title={
+          error
+            ? t('chat:search.errorTitle', 'Search failed')
+            : !trimmed
+              ? t('chat:search.emptyTitle', 'Search workspace')
+              : t('common:feedback.noResults')
+        }
+        description={
+          error ||
+          (!trimmed
+            ? t(
+                'chat:search.emptyDescription',
+                'Search messages, channels, and people',
+              )
+            : t(
+                'chat:search.noMatchesDescription',
+                'Try a different keyword or filter',
+              ))
+        }
+      />
+    );
+  }, [
+    dynamicStyles.inkSecondary,
+    error,
+    handleClearHistory,
+    handleSelectRecent,
+    loading,
+    recent,
+    t,
+    tokens.inkSecondary,
+    trimmed,
+  ]);
+
+  const listFooter = useMemo(() => {
+    if (showChannels && directoryFailed) {
+      return (
+        <Pressable
+          accessibilityRole="button"
+          onPress={handleRetryDirectory}
+          style={styles.footerNotice}
+        >
+          <Text style={[buzzTypography.bodySmall, dynamicStyles.inkSecondary]}>
+            {t(
+              'chat:search.directoryErrorRetry',
+              'Failed to load channel directory · Retry',
+            )}
+          </Text>
+        </Pressable>
+      );
+    }
+    if (sections.length > 0 && showMessages) {
+      if (loading) {
+        return (
+          <View style={styles.footerLoader}>
+            <ActivityIndicator color={tokens.inkSecondary} />
+          </View>
+        );
+      }
+      if (error) {
+        return (
+          <View style={styles.footerNotice}>
+            <Text style={[buzzTypography.bodySmall, dynamicStyles.dangerInk]}>
+              {error}
+            </Text>
+          </View>
+        );
+      }
+    }
+    return null;
+  }, [
+    directoryFailed,
+    dynamicStyles.dangerInk,
+    dynamicStyles.inkSecondary,
+    error,
+    handleRetryDirectory,
+    loading,
+    sections.length,
+    showChannels,
+    showMessages,
+    t,
+    tokens.inkSecondary,
+  ]);
+
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: colors.surface }]}>
+    <SafeAreaView style={[styles.root, dynamicStyles.root]}>
+      <Stack.Screen options={{ headerShown: false }} />
       <KeyboardAvoidingView
         style={styles.root}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+        {/* Native-feel 52px search bar */}
         <View style={styles.header}>
-          <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerHigh}>
-            <Pressable
-              style={({ pressed }) => [
-                styles.close,
-                Platform.OS !== 'ios' && pressed && { opacity: 0.65 },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="关闭搜索"
-              onPress={() =>
-                router.canGoBack() ? router.back() : router.replace('/')
-              }
-            >
-              <Ionicons name="close" size={20} color={colors.onSurface} />
-            </Pressable>
-          </NavigationGlass>
-          <View
-            style={[
-              styles.search,
-              {
-                backgroundColor: colors.surfaceContainerLowest,
-                borderColor: colors.outline,
-              },
-            ]}
-          >
-            <Ionicons name="search" size={18} color={colors.onSurfaceVariant} />
+          <View style={[styles.searchCapsule, dynamicStyles.searchCapsule]}>
+            <Ionicons name="search" size={18} color={tokens.inkSecondary} />
             <TextInput
-              ref={input}
+              ref={inputRef}
               testID="message-search-input"
               autoFocus
               autoCapitalize="none"
               autoCorrect={false}
               value={query}
               onChangeText={setQuery}
+              onFocus={handleFocus}
+              onBlur={handleBlur}
               returnKeyType="search"
-              onSubmitEditing={() => {
-                if (trimmed) updateHistory(trimmed);
-              }}
-              placeholder="搜索"
-              placeholderTextColor={colors.onSurfaceVariant}
-              style={[styles.input, { color: colors.onSurface }]}
+              onSubmitEditing={handleSubmitEditing}
+              placeholder={t('common:actions.search')}
+              placeholderTextColor={tokens.inkSecondary}
+              style={[buzzTypography.body, styles.input, dynamicStyles.inkPrimary]}
             />
-            {!!query && (
+            {Boolean(query) && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="清除搜索内容"
-                hitSlop={8}
-                onPress={() => {
-                  setQuery('');
-                  input.current?.focus();
-                }}
+                accessibilityLabel={t(
+                  'chat:search.clearQueryLabel',
+                  'Clear search query',
+                )}
+                hitSlop={CLEAR_HIT_SLOP}
+                onPress={handleClearQuery}
               >
                 <Ionicons
                   name="close-circle"
                   size={18}
-                  color={colors.onSurfaceVariant}
+                  color={tokens.inkSecondary}
                 />
               </Pressable>
             )}
           </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('chat:search.closeLabel', 'Close search')}
+            onPress={handleClose}
+            style={cancelBtnStyle}
+          >
+            <Text style={[buzzTypography.body, dynamicStyles.inkPrimary]}>
+              {t('common:actions.cancel')}
+            </Text>
+          </Pressable>
         </View>
-        <View style={styles.filters}>
-          {(Object.keys(filters) as Filter[]).map((key) => {
-            const active = key === filter;
-            return (
-              <NavigationGlass
-                key={key}
-                appearance={mode}
-                fallbackColor={active ? colors.primary : colors.surfaceContainerLowest}
-                style={styles.pillGlass}
-              >
-                <Pressable
-                  testID={'search-filter-' + key}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => setFilter(key)}
-                  style={({ pressed }) => [
-                    styles.pill,
-                    active && { backgroundColor: colors.primary },
-                    Platform.OS !== 'ios' && {
-                      borderWidth: StyleSheet.hairlineWidth,
-                      borderColor: active ? colors.primary : colors.outlineVariant,
-                      opacity: pressed ? 0.72 : 1,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color: active ? colors.onPrimary : colors.onSurface,
-                      fontSize: 14,
-                      fontWeight: '500',
-                    }}
-                  >
-                    {filters[key]}
-                  </Text>
-                </Pressable>
-              </NavigationGlass>
-            );
-          })}
-        </View>
+
+        <SecondarySegmentedBar
+          variant="underline"
+          options={filterOptions}
+          value={filter}
+          onChange={setFilter}
+        />
+
         <SectionList
           sections={sections}
+          keyExtractor={hitKeyExtractor}
+          renderItem={renderItem}
+          renderSectionHeader={renderSectionHeader}
+          ItemSeparatorComponent={SearchSeparator}
           keyboardShouldPersistTaps="handled"
           stickySectionHeadersEnabled={false}
           keyboardDismissMode="on-drag"
-          keyExtractor={(hit) => hit.type + ':' + hit.value.id}
-          contentContainerStyle={
-            sections.length ? styles.results : styles.emptyContainer
-          }
-          ListEmptyComponent={
-            !trimmed && recent.length ? (
-              <View style={styles.recentList}>
-                <View style={styles.recentHeader}>
-                  <Text style={[styles.title, { color: colors.onSurface }]}>
-                    最近搜索
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    hitSlop={8}
-                    onPress={() => updateHistory(null)}
-                  >
-                    <Text style={{ color: colors.onSurfaceVariant }}>清空</Text>
-                  </Pressable>
-                </View>
-                {recent.map((entry) => (
-                  <Pressable
-                    key={entry}
-                    accessibilityRole="button"
-                    style={styles.row}
-                    onPress={() => {
-                      setQuery(entry);
-                      updateHistory(entry);
-                    }}
-                  >
-                    <Ionicons
-                      name="time-outline"
-                      size={18}
-                      color={colors.onSurfaceVariant}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      style={{ flex: 1, color: colors.onSurface }}
-                    >
-                      {entry}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : (
-              <View style={styles.empty}>
-                {loading ? (
-                  <ActivityIndicator color={colors.onSurface} />
-                ) : (
-                  <>
-                    <View
-                      style={[
-                        styles.emptyIcon,
-                        { backgroundColor: colors.surfaceContainerLow },
-                      ]}
-                    >
-                      <Ionicons
-                        name="search"
-                        size={32}
-                        color={colors.onSurface}
-                      />
-                    </View>
-                    <Text
-                      style={{ color: colors.onSurfaceVariant, marginTop: 12 }}
-                    >
-                      {error ||
-                        (!trimmed ? '搜索消息、频道和人员' : '没有匹配结果')}
-                    </Text>
-                  </>
-                )}
-              </View>
-            )
-          }
-          ListFooterComponent={
-            showChannels && directoryFailed ? (
-              <Pressable accessibilityRole="button" onPress={() => setRetryDirectory(n => n + 1)}>
-                <Text style={{ color: colors.onSurfaceVariant, textAlign: 'center' }}>频道目录加载失败 · 重试</Text>
-              </Pressable>
-            ) : sections.length && showMessages ? (
-              loading ? (
-                <ActivityIndicator color={colors.onSurface} />
-              ) : error ? (
-                <Text style={{ color: colors.error }}>{error}</Text>
-              ) : null
-            ) : null
-          }
-          renderSectionHeader={({ section }) => (
-            <Text
-              style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
-            >
-              {section.title}
-            </Text>
-          )}
-          renderItem={({ item }) => {
-            const person =
-              item.type === 'people'
-                ? item.value
-                : item.type === 'messages'
-                  ? people.get(
-                      item.value.senderRole + ':' + item.value.senderId,
-                    )
-                  : undefined;
-            const title =
-              item.type === 'messages'
-                ? person?.name || item.value.senderId
-                : item.value.name;
-            const sub =
-              item.type === 'messages'
-                ? item.value.content
-                : item.type === 'people'
-                  ? item.value.description ||
-                    (item.value.role === 'agent' ? '智能体' : '成员')
-                  : item.value.joined ? item.value.memberCount + ' 名成员' : '';
-            return (
-              <Pressable
-                testID={
-                  item.type === 'messages'
-                    ? 'search-result-' + item.value.id
-                    : 'search-' + item.type + '-' + item.value.id
-                }
-                accessibilityRole="button"
-                onPress={() => void open(item)}
-                style={styles.row}
-              >
-                {item.type === 'channels' ? (
-                  <Text style={[styles.hash, { color: colors.onSurface }]}>
-                    #
-                  </Text>
-                ) : (
-                  <BuzzAvatar
-                    name={title}
-                    uri={person?.avatarUrl}
-                    isAgent={person?.role === 'agent'}
-                    size={38}
-                  />
-                )}
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[styles.title, { color: colors.onSurface }]}>
-                    {title}
-                  </Text>
-                  {item.type === 'messages' && (
-                    <Text
-                      style={{ fontSize: 12, color: colors.onSurfaceVariant }}
-                    >
-                      #{names.get(item.value.channelId) || item.value.channelId}
-                    </Text>
-                  )}
-                  {!!sub && (
-                    <Text
-                      numberOfLines={2}
-                      style={{ fontSize: 14, color: colors.onSurfaceVariant }}
-                    >
-                      {sub}
-                    </Text>
-                  )}
-                </View>
-                {item.type === 'channels' && (!item.value.joined || item.value.archived) && (
-                  <Text style={{ color: colors.primary, paddingHorizontal: 8, paddingVertical: 3,
-                    borderRadius: 6, backgroundColor: colors.surfaceContainerHigh }}>
-                    {item.value.archived ? '已归档' : '开放'}
-                  </Text>
-                )}
-              </Pressable>
-            );
-          }}
+          removeClippedSubviews={Platform.OS === 'android'}
+          initialNumToRender={12}
+          maxToRenderPerBatch={12}
+          windowSize={7}
+          contentContainerStyle={styles.listContent}
+          ListEmptyComponent={listEmpty}
+          ListFooterComponent={listFooter}
         />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
-}
+});
+
+const SearchScreen = memo(function SearchScreen() {
+  const { serverUrl, activeOrgId, currentUserId } = useBubaiAuth();
+  const scope = useMemo(
+    () => JSON.stringify([serverUrl, activeOrgId, currentUserId]),
+    [serverUrl, activeOrgId, currentUserId],
+  );
+  return <WorkspaceSearch key={scope} scope={scope} />;
+});
+
+export default SearchScreen;
+
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  root: {
+    flex: 1,
+  },
+  flexOne: {
+    flex: 1,
+  },
   header: {
+    height: 52,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
+    gap: buzzGrid.xxs,
+    paddingLeft: buzzGrid.xs,
+    paddingRight: buzzGrid.xxs,
   },
-  close: {
-    width: 40,
+  searchCapsule: {
+    flex: 1,
     height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  search: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: buzzGrid.xxs,
+    borderRadius: buzzRadii.md,
+    paddingHorizontal: buzzGrid.twelve,
+  },
+  input: {
+    flex: 1,
+    paddingVertical: 0,
+  },
+  cancelBtn: {
     minHeight: 44,
-    borderRadius: 22,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-  },
-  input: { flex: 1, paddingVertical: 6, fontSize: 15.5 },
-  filters: {
-    flexDirection: 'row',
-    gap: 6,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  pillGlass: {
-    flex: 1,
-  },
-  pill: {
+    paddingHorizontal: buzzGrid.xxs,
+    borderRadius: buzzRadii.xs,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 34,
-    borderRadius: 999,
   },
-  results: { paddingHorizontal: 18, paddingBottom: 24 },
-  sectionTitle: {
-    fontSize: 13,
+  listContent: {
+    paddingBottom: buzzGrid.lg,
+    flexGrow: 1,
+  },
+  sectionHeaderWrap: {
+    paddingHorizontal: buzzGrid.xs,
+    paddingTop: buzzGrid.twelve,
+    paddingBottom: 6,
+  },
+  resultRow: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: buzzGrid.twelve,
+    paddingHorizontal: buzzGrid.xs,
+    paddingVertical: 10,
+  },
+  channelBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: buzzRadii.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  channelHash: {
+    fontSize: 18,
     fontWeight: '600',
-    marginTop: 16,
-    marginBottom: 8,
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 52,
-    paddingVertical: 6,
-  },
-  hash: { textAlign: 'center', width: 38, fontSize: 20 },
-  title: { fontSize: 16, fontWeight: '600' },
-  emptyContainer: { flexGrow: 1 },
-  empty: {
+  rowBody: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 12,
+    minWidth: 0,
+    gap: 2,
   },
-  recentList: { paddingHorizontal: 20, paddingTop: 14 },
+  recentWrap: {
+    paddingTop: buzzGrid.twelve,
+  },
   recentHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 42,
+    paddingHorizontal: buzzGrid.xs,
+    paddingBottom: 6,
   },
-  emptyIcon: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+  clearRecentBtn: {
+    minHeight: 32,
+    paddingHorizontal: buzzGrid.half,
+    justifyContent: 'center',
+  },
+  recentRow: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: buzzGrid.twelve,
+    paddingHorizontal: buzzGrid.xs,
+    paddingVertical: 10,
+  },
+  recentIcon: {
+    width: 20,
+    textAlign: 'center',
+  },
+  loaderWrap: {
+    paddingVertical: buzzGrid.xl,
+    alignItems: 'center',
+  },
+  footerNotice: {
+    minHeight: 44,
+    paddingHorizontal: buzzGrid.xs,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  footerLoader: {
+    paddingVertical: buzzGrid.xs,
+    alignItems: 'center',
   },
 });

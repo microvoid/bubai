@@ -1,91 +1,160 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import React, { useRef } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
+import React, { useCallback, useMemo, useRef } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { BUZZ_MOTION, rubberBandDistance } from '../theme/motion';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 
 const { threshold, maxDistance, springBack } = BUZZ_MOTION.swipeReply;
 
-export function SwipeReply({
-  onReply,
-  blockSwipeRef,
-  children,
-}: {
+export interface SwipeReplyProps {
   onReply?: () => void;
   /** When true (e.g. horizontal scrolling inside a Markdown table), suppresses swipe-to-reply. */
   blockSwipeRef?: React.MutableRefObject<boolean>;
+  /** Optional UI-thread SharedValue mirror of blockSwipeRef for zero-bridge suppression. */
+  blockSwipeShared?: SharedValue<boolean>;
   children: React.ReactNode;
-}) {
+}
+
+export const SwipeReply = React.memo(function SwipeReply({
+  onReply,
+  blockSwipeRef,
+  blockSwipeShared,
+  children,
+}: SwipeReplyProps) {
   const { colors } = useBuzzTheme();
-  const offset = useRef(new Animated.Value(0)).current;
-  const armed = useRef(false);
+  const offset = useSharedValue(0);
+  const armed = useSharedValue(false);
+  const blocked = useSharedValue(false);
 
-  const gesture = Gesture.Pan()
-    .enabled(Boolean(onReply))
-    .runOnJS(true)
-    .activeOffsetX(-14)
-    .failOffsetY([-12, 12])
-    .onUpdate(({ translationX }) => {
-      if (blockSwipeRef?.current) {
-        armed.current = false;
-        offset.setValue(0);
-        return;
-      }
-      const pull = Math.max(0, -translationX);
-      const damped = rubberBandDistance(pull, threshold, maxDistance);
-      offset.setValue(-damped);
-      const isNowArmed = pull >= threshold;
-      if (isNowArmed && !armed.current) {
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      }
-      armed.current = isNowArmed;
-    })
-    .onEnd((_, success) => {
-      if (success && armed.current && !blockSwipeRef?.current) onReply?.();
-    })
-    .onFinalize(() => {
-      armed.current = false;
-      Animated.spring(offset, {
-        toValue: 0,
-        ...springBack,
-        useNativeDriver: true,
-      }).start();
-    });
+  const onReplyRef = useRef(onReply);
+  onReplyRef.current = onReply;
+  const blockSwipeRefLatest = useRef(blockSwipeRef);
+  blockSwipeRefLatest.current = blockSwipeRef;
 
-  const iconOpacity = offset.interpolate({
-    inputRange: [-threshold, -10, 0],
-    outputRange: [1, 0.25, 0],
-    extrapolate: 'clamp',
+  const hasReply = Boolean(onReply);
+  const hasBlockSwipeRef = Boolean(blockSwipeRef);
+
+  const syncBlockSwipe = useCallback(() => {
+    blocked.value = Boolean(blockSwipeRefLatest.current?.current);
+  }, [blocked]);
+
+  const triggerHaptic = useCallback(() => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  }, []);
+
+  const triggerReply = useCallback(() => {
+    if (blockSwipeRefLatest.current?.current) return;
+    onReplyRef.current?.();
+  }, []);
+
+  const gesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(hasReply)
+        .activeOffsetX(-14)
+        .failOffsetY([-12, 12])
+        .onBegin(() => {
+          if (blockSwipeShared) {
+            blocked.value = blockSwipeShared.value;
+          } else if (hasBlockSwipeRef) {
+            runOnJS(syncBlockSwipe)();
+          }
+        })
+        .onStart(() => {
+          if (blockSwipeShared) {
+            blocked.value = blockSwipeShared.value;
+          } else if (hasBlockSwipeRef) {
+            runOnJS(syncBlockSwipe)();
+          }
+        })
+        .onUpdate(({ translationX }) => {
+          const isBlocked = blockSwipeShared ? blockSwipeShared.value : blocked.value;
+          if (isBlocked) {
+            armed.value = false;
+            offset.value = 0;
+            return;
+          }
+          const pull = Math.max(0, -translationX);
+          const damped = rubberBandDistance(pull, threshold, maxDistance);
+          offset.value = -damped;
+          const isNowArmed = pull >= threshold;
+          if (isNowArmed && !armed.value) {
+            runOnJS(triggerHaptic)();
+          }
+          armed.value = isNowArmed;
+        })
+        .onEnd((_, success) => {
+          const isBlocked = blockSwipeShared ? blockSwipeShared.value : blocked.value;
+          if (success && armed.value && !isBlocked) {
+            runOnJS(triggerReply)();
+          }
+        })
+        .onFinalize(() => {
+          armed.value = false;
+          blocked.value = false;
+          offset.value = withSpring(0, springBack);
+        }),
+    [
+      armed,
+      blocked,
+      blockSwipeShared,
+      hasBlockSwipeRef,
+      hasReply,
+      offset,
+      syncBlockSwipe,
+      triggerHaptic,
+      triggerReply,
+    ],
+  );
+
+  const iconAnimatedStyle = useAnimatedStyle(() => {
+    const opacity = interpolate(
+      offset.value,
+      [-threshold, -10, 0],
+      [1, 0.25, 0],
+      Extrapolation.CLAMP,
+    );
+    const scale = interpolate(
+      offset.value,
+      [-maxDistance, -threshold, -16, 0],
+      [1.14, 1.06, 0.78, 0.65],
+      Extrapolation.CLAMP,
+    );
+    return {
+      opacity,
+      transform: [{ scale }],
+    };
   });
 
-  const iconScale = offset.interpolate({
-    inputRange: [-maxDistance, -threshold, -16, 0],
-    outputRange: [1.14, 1.06, 0.78, 0.65],
-    extrapolate: 'clamp',
-  });
+  const contentAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: offset.value }],
+  }));
 
   return (
     <View>
       <Animated.View
         pointerEvents="none"
-        style={[
-          styles.icon,
-          {
-            opacity: iconOpacity,
-            transform: [{ scale: iconScale }],
-          },
-        ]}
+        style={[styles.icon, iconAnimatedStyle]}
       >
         <Ionicons name="arrow-undo" size={22} color={colors.onSurfaceVariant} />
       </Animated.View>
       <GestureDetector gesture={gesture}>
-        <Animated.View style={{ transform: [{ translateX: offset }] }}>{children}</Animated.View>
+        <Animated.View style={contentAnimatedStyle}>{children}</Animated.View>
       </GestureDetector>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   icon: { position: 'absolute', right: 18, top: '40%' },

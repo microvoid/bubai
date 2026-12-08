@@ -1,0 +1,5 @@
+{
+  "NSCameraUsageDescription": "Разрешите BubAI использовать камеру для сканирования QR-кодов рабочего пространства.",
+  "NSPhotoLibraryUsageDescription": "Разрешите BubAI доступ к медиатеке для отправки изображений и видео.",
+  "NSMicrophoneUsageDescription": "Разрешите BubAI записывать голосовые сообщения для отправки агентам."
+}

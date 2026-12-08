@@ -1,4 +1,4 @@
-import type { MessageAttachment } from '@buzz-botmux/chat-client';
+import type { MessageAttachment } from '@bubai/chat-client';
 import { cached, saveSnapshot } from './localTimeline';
 import type { StagedAttachment } from './reconcileTimeline';
 

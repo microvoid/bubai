@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@buzz-botmux/chat-client';
+import type { ChatMessage } from '@bubai/chat-client';
 
 export type StagedAttachment = { id: string; name: string; mimeType: string };
 export type LocalMessage = ChatMessage & {

@@ -1,14 +1,24 @@
-import { isPermissionAskFor, type BotmuxPendingAsk } from '@buzz-botmux/chat-client';
-import { buzzGrid, buzzRadii, buzzTypography } from '@buzz-botmux/design-tokens';
+import { isPermissionAskFor, type BotmuxPendingAsk } from '@bubai/chat-client';
+import { buzzGrid, buzzRadii, buzzTypography } from '@bubai/design-tokens';
 import * as Haptics from 'expo-haptics';
-import { useState } from 'react';
+import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useToast } from '@/components/CopyFeedback';
-import { useBubai } from '@/store/BubaiProvider';
+import { useBubaiActions, useBubaiAsks, useBubaiAuth } from '@/store/BubaiProvider';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
-export function ConversationAsks({ channelId, threadId }: { channelId: string; threadId?: string }) {
-  const { asks, currentUserId, answerAsk } = useBubai();
+export const ConversationAsks = React.memo(function ConversationAsks({
+  channelId,
+  threadId,
+}: {
+  channelId: string;
+  threadId?: string;
+}) {
+  const { t } = useTranslation();
+  const asks = useBubaiAsks();
+  const { currentUserId } = useBubaiAuth();
+  const { answerAsk } = useBubaiActions();
   const { colors } = useBuzzTheme();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
@@ -23,7 +33,12 @@ export function ConversationAsks({ channelId, threadId }: { channelId: string; t
     try {
       await answerAsk(ask, key);
     } catch (error) {
-      toast(`提交失败：${error instanceof Error ? error.message : String(error)}`);
+      toast(
+        t('agents:approvals.submitFailedWithReason', {
+          defaultValue: 'Failed to submit: {reason}',
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      );
     } finally {
       setBusy(null);
     }
@@ -35,11 +50,14 @@ export function ConversationAsks({ channelId, threadId }: { channelId: string; t
         const q = ask.questions?.[0];
         const options = ask.permissionOwnerId
           ? (q?.options ?? [])
-          : [q?.options?.[0] ?? { key: 'approve', label: '批准' }];
+          : [q?.options?.[0] ?? { key: 'approve', label: t('agents:approvals.approve') }];
         return (
           <View key={ask.askId} style={[styles.card, { backgroundColor: colors.surfaceContainerLow, borderBottomColor: colors.outline }]}>
             <Text style={[buzzTypography.label, { color: colors.onSurface }]}>
-              {ask.botName || ask.larkAppId} 等待审批
+              {t('agents:approvals.waitingApproval', {
+                defaultValue: '{name} is waiting for approval',
+                name: ask.botName || ask.larkAppId,
+              })}
             </Text>
             <Text selectable numberOfLines={ask.permissionOwnerId ? undefined : 1} style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
               {q?.question || ask.prompt || ask.title || ask.askId}
@@ -58,7 +76,7 @@ export function ConversationAsks({ channelId, threadId }: { channelId: string; t
       })}
     </ScrollView>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: { paddingHorizontal: buzzGrid.xs, paddingVertical: 8, gap: 6, borderBottomWidth: StyleSheet.hairlineWidth },

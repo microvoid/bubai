@@ -1,4 +1,4 @@
-import type { ChannelDirectoryEntry } from '@buzz-botmux/chat-client';
+import type { ChannelDirectoryEntry } from '@bubai/chat-client';
 
 const wordCharacter = /[\p{L}\p{N}]/u;
 

@@ -1,0 +1,5 @@
+{
+  "NSCameraUsageDescription": "Allow BubAI to use the camera to scan workspace QR codes.",
+  "NSPhotoLibraryUsageDescription": "Allow BubAI to access your photo library to send images and videos.",
+  "NSMicrophoneUsageDescription": "Allow BubAI to record voice messages to send to agents."
+}

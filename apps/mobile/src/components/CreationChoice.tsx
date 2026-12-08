@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { memo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Keyboard, Pressable, Text, View } from 'react-native';
+import { mobileI18n } from '@/i18n';
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 
-export function CreationChoice<T extends string | number>({ id, label, options, value, select, disabled }: {
+function CreationChoiceInner<T extends string | number>({ id, label, options, value, select, disabled }: {
   id: string;
   label: string;
   options: readonly { value: T; label: string }[];
@@ -11,6 +13,7 @@ export function CreationChoice<T extends string | number>({ id, label, options, 
   select: (value: T) => void;
   disabled?: boolean;
 }) {
+  useTranslation();
   const { colors } = useBuzzTheme();
   const [expanded, setExpanded] = useState(false);
   return (
@@ -35,8 +38,16 @@ export function CreationChoice<T extends string | number>({ id, label, options, 
   );
 }
 
-export const channelDurations = [
-  { value: 1800, label: '30 分钟' }, { value: 3600, label: '1 小时' }, { value: 21600, label: '6 小时' },
-  { value: 43200, label: '12 小时' }, { value: 86400, label: '1 天' }, { value: 259200, label: '3 天' },
-  { value: 604800, label: '7 天' }, { value: 1209600, label: '14 天' }, { value: 2592000, label: '30 天' },
+export const CreationChoice = memo(CreationChoiceInner) as typeof CreationChoiceInner;
+
+export const channelDurations: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 1800, get label() { return mobileI18n.t('chat:channel.duration.minutes30', '30 minutes'); } },
+  { value: 3600, get label() { return mobileI18n.t('chat:channel.duration.hours1', '1 hour'); } },
+  { value: 21600, get label() { return mobileI18n.t('chat:channel.duration.hours6', '6 hours'); } },
+  { value: 43200, get label() { return mobileI18n.t('chat:channel.duration.hours12', '12 hours'); } },
+  { value: 86400, get label() { return mobileI18n.t('chat:channel.duration.days1', '1 day'); } },
+  { value: 259200, get label() { return mobileI18n.t('chat:channel.duration.days3', '3 days'); } },
+  { value: 604800, get label() { return mobileI18n.t('chat:channel.duration.days7', '7 days'); } },
+  { value: 1209600, get label() { return mobileI18n.t('chat:channel.duration.days14', '14 days'); } },
+  { value: 2592000, get label() { return mobileI18n.t('chat:channel.duration.days30', '30 days'); } },
 ];

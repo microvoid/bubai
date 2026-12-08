@@ -1,4 +1,5 @@
-import type { MessageAttachment } from '@buzz-botmux/chat-client';
+import { mobileI18n } from '@/i18n';
+import type { MessageAttachment } from '@bubai/chat-client';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Linking } from 'react-native';
@@ -46,7 +47,7 @@ export function attachmentSource(
   token: string | null,
 ): ResolvedMediaSource {
   const resolved = resolveUploadSource(path, serverUrl, token);
-  if (!resolved) throw new Error('无效的附件链接');
+  if (!resolved) throw new Error(mobileI18n.t('chat:attachments.invalidLink', 'Invalid attachment link'));
   return resolved;
 }
 
@@ -96,7 +97,12 @@ export async function resolveCachedAttachmentUri(
         headers ? { headers } : undefined,
       );
       if (result.status !== 200) {
-        throw new Error('下载失败 (HTTP ' + result.status + ')');
+        throw new Error(
+          mobileI18n.t('chat:attachments.downloadFailed', {
+            defaultValue: 'Download failed (HTTP {status})',
+            status: result.status,
+          }),
+        );
       }
       await FileSystem.deleteAsync(target, { idempotent: true });
       await FileSystem.moveAsync({ from: tmp, to: target });

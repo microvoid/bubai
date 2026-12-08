@@ -18,7 +18,15 @@ config.resolver.resolveRequest = (context, name, platform) => {
   const from = name === 'react' || name.startsWith('react/')
     ? { ...context, originModulePath: path.join(projectRoot, 'package.json') }
     : context;
-  return (resolveRequest ?? context.resolveRequest)(from, name, platform);
+  const resolve = resolveRequest ?? context.resolveRequest;
+  try {
+    return resolve(from, name, platform);
+  } catch (err) {
+    if (name.startsWith('.') && name.endsWith('.js')) {
+      return resolve(from, name.slice(0, -3), platform);
+    }
+    throw err;
+  }
 };
 
 module.exports = config;

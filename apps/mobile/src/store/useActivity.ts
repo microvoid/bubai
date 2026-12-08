@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { useBubai } from './BubaiProvider';
+import { useBubaiActions, useBubaiAuth } from './BubaiProvider';
 
 export function useActivity(includeRead = false) {
-  const { client, serverUrl, activeOrgId, currentUserId } = useBubai();
+  const { serverUrl, activeOrgId, currentUserId } = useBubaiAuth();
+  const { client } = useBubaiActions();
   return useQuery({
     queryKey: ['activity', serverUrl, activeOrgId, currentUserId, includeRead],
     enabled: Boolean(client && currentUserId),

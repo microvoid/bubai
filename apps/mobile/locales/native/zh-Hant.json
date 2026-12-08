@@ -1,0 +1,5 @@
+{
+  "NSCameraUsageDescription": "允許 BubAI 使用相機掃描工作區 QR Code。",
+  "NSPhotoLibraryUsageDescription": "允許 BubAI 存取相簿以傳送圖片與影片。",
+  "NSMicrophoneUsageDescription": "允許 BubAI 錄製語音訊息傳送給智能體。"
+}

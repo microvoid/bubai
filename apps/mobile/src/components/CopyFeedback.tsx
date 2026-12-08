@@ -1,5 +1,13 @@
 import * as Haptics from 'expo-haptics';
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   AccessibilityInfo, Clipboard, Easing, Platform, StyleSheet, Text, View,
   useColorScheme, useWindowDimensions,
@@ -12,18 +20,94 @@ import { useReduceMotion } from '../theme/motion';
 
 export type ToastTone = 'info' | 'success' | 'error';
 
-const CopyContext = createContext<((value: string, message: string) => void) | null>(null);
-const ToastContext = createContext<((message: string, tone?: ToastTone) => void) | null>(null);
-const ToastOverlayContext = createContext<{
-  feedback: React.ReactNode;
-  registerModalHost: () => () => void;
-} | null>(null);
+interface ToastNotice {
+  id: number;
+  message: string;
+  tone: ToastTone;
+}
+
+interface ToastSnapshot {
+  notice: ToastNotice | null;
+  modalHostCount: number;
+}
+
 const enter = Easing.bezier(0.2, 1.1, 0.4, 1);
+
+const ERROR_TONE_RE =
+  /\b(?:fail(?:ed|ure)?|unable|cannot|can't|error)\b|\u5931\u8d25|\u65e0\u6cd5|\u672a\u80fd/i;
 
 function inferToastTone(message: string, tone?: ToastTone): ToastTone {
   if (tone) return tone;
-  return /失败|无法|未能/.test(message) ? 'error' : 'info';
+  return ERROR_TONE_RE.test(message) ? 'error' : 'info';
 }
+
+class ToastStore {
+  private snapshot: ToastSnapshot = { notice: null, modalHostCount: 0 };
+  private serial = 0;
+  private listeners = new Set<() => void>();
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getSnapshot = () => this.snapshot;
+
+  private emit() {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+
+  show = (message: string, tone?: ToastTone) => {
+    const resolvedTone = inferToastTone(message, tone);
+    this.snapshot = {
+      ...this.snapshot,
+      notice: { id: ++this.serial, message, tone: resolvedTone },
+    };
+    this.emit();
+    AccessibilityInfo.announceForAccessibility(message);
+    if (resolvedTone === 'error') {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+    } else if (resolvedTone === 'success') {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    } else {
+      void Haptics.selectionAsync().catch(() => {});
+    }
+  };
+
+  dismiss = (id?: number) => {
+    if (!this.snapshot.notice) return;
+    if (id !== undefined && this.snapshot.notice.id !== id) return;
+    this.snapshot = { ...this.snapshot, notice: null };
+    this.emit();
+  };
+
+  registerModalHost = () => {
+    this.snapshot = {
+      ...this.snapshot,
+      modalHostCount: this.snapshot.modalHostCount + 1,
+    };
+    this.emit();
+    return () => {
+      this.snapshot = {
+        ...this.snapshot,
+        modalHostCount: Math.max(0, this.snapshot.modalHostCount - 1),
+      };
+      this.emit();
+    };
+  };
+}
+
+const EMPTY_SNAPSHOT: ToastSnapshot = { notice: null, modalHostCount: 0 };
+const noopSubscribe = () => () => {};
+const getEmptySnapshot = () => EMPTY_SNAPSHOT;
+
+const CopyContext = createContext<((value: string, message: string) => void) | null>(null);
+const ToastContext = createContext<((message: string, tone?: ToastTone) => void) | null>(null);
+const ToastStoreContext = createContext<ToastStore | null>(null);
 
 export function useCopyFeedback() {
   const copy = useContext(CopyContext);
@@ -37,67 +121,121 @@ export function useToast() {
   return toast;
 }
 
-/**
- * Renders the active toast inside an Android native Modal window so it is not
- * occluded behind the modal's separate Window layer. No-op on iOS (which uses FullWindowOverlay).
- */
-export function ToastModalHost() {
-  const overlay = useContext(ToastOverlayContext);
-  const register = overlay?.registerModalHost;
-  useEffect(() => {
-    if (Platform.OS !== 'android' || !register) return;
-    return register();
-  }, [register]);
-  if (Platform.OS !== 'android' || !overlay?.feedback) return null;
-  return <>{overlay.feedback}</>;
-}
-
-export function CopyFeedbackProvider({ children }: { children: React.ReactNode }) {
-  const [notice, setNotice] = useState<{ id: number; message: string; tone: ToastTone } | null>(null);
-  const [modalHostCount, setModalHostCount] = useState(0);
-  const serial = useRef(0);
-  const reduceMotion = useReduceMotion();
+function useScreenReaderEnabled(): boolean {
   const [screenReader, setScreenReader] = useState(false);
   useEffect(() => {
     let active = true;
     const reader = AccessibilityInfo.addEventListener('screenReaderChanged', setScreenReader);
-    void AccessibilityInfo.isScreenReaderEnabled().then(value => { if (active) setScreenReader(value); });
-    return () => { active = false; reader.remove(); };
+    void AccessibilityInfo.isScreenReaderEnabled().then((value) => {
+      if (active) setScreenReader(value);
+    });
+    return () => {
+      active = false;
+      reader.remove();
+    };
   }, []);
-  const registerModalHost = useCallback(() => {
-    setModalHostCount(count => count + 1);
-    return () => setModalHostCount(count => Math.max(0, count - 1));
-  }, []);
-  const showToast = useCallback((message: string, tone?: ToastTone) => {
-    const resolvedTone = inferToastTone(message, tone);
-    setNotice({ id: ++serial.current, message, tone: resolvedTone });
-    AccessibilityInfo.announceForAccessibility(message);
-    if (resolvedTone === 'error') {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
-    } else if (resolvedTone === 'success') {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    } else {
-      void Haptics.selectionAsync().catch(() => {});
-    }
-  }, []);
-  const copy = useCallback((value: string, message: string) => {
-    Clipboard.setString(value);
-    showToast(message, 'success');
-  }, [showToast]);
-  const dismiss = useCallback(() => setNotice(null), []);
-  const feedback = notice && (
-    <CopyToast key={notice.id} message={notice.message} reduceMotion={reduceMotion} screenReader={screenReader} dismiss={dismiss} />
-  );
+  return screenReader;
+}
+
+const RootToastRenderer = React.memo(function RootToastRenderer({ store }: { store: ToastStore }) {
+  const { notice, modalHostCount } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const reduceMotion = useReduceMotion();
+  const screenReader = useScreenReaderEnabled();
+  const noticeId = notice?.id;
+
+  const handleDismiss = useCallback(() => {
+    store.dismiss(noticeId);
+  }, [noticeId, store]);
+
   const showAtRoot = Platform.OS !== 'android' || modalHostCount === 0;
+  if (!showAtRoot || !notice) return null;
+
+  const feedback = (
+    <CopyToast
+      key={notice.id}
+      message={notice.message}
+      reduceMotion={reduceMotion}
+      screenReader={screenReader}
+      dismiss={handleDismiss}
+    />
+  );
+
+  return Platform.OS === 'ios' && !screenReader ? (
+    <FullWindowOverlay>{feedback}</FullWindowOverlay>
+  ) : (
+    feedback
+  );
+});
+
+/**
+ * Renders the active toast inside an Android native Modal window so it is not
+ * occluded behind the modal's separate Window layer. No-op on iOS (which uses FullWindowOverlay).
+ */
+export const ToastModalHost = React.memo(function ToastModalHost() {
+  const store = useContext(ToastStoreContext);
+  const isAndroid = Platform.OS === 'android' && store !== null;
+
+  const { notice } = useSyncExternalStore(
+    isAndroid ? store.subscribe : noopSubscribe,
+    isAndroid ? store.getSnapshot : getEmptySnapshot,
+  );
+  const reduceMotion = useReduceMotion();
+  const screenReader = useScreenReaderEnabled();
+  const noticeId = notice?.id;
+
+  const handleDismiss = useCallback(() => {
+    store?.dismiss(noticeId);
+  }, [noticeId, store]);
+
+  useEffect(() => {
+    if (!isAndroid || !store) return;
+    return store.registerModalHost();
+  }, [isAndroid, store]);
+
+  if (!isAndroid || !notice) return null;
+
   return (
-    <ToastOverlayContext.Provider value={{ feedback, registerModalHost }}>
+    <CopyToast
+      key={notice.id}
+      message={notice.message}
+      reduceMotion={reduceMotion}
+      screenReader={screenReader}
+      dismiss={handleDismiss}
+    />
+  );
+});
+
+export function CopyFeedbackProvider({ children }: { children: React.ReactNode }) {
+  const storeRef = useRef<ToastStore | null>(null);
+  if (!storeRef.current) {
+    storeRef.current = new ToastStore();
+  }
+  const store = storeRef.current;
+
+  const showToast = useCallback(
+    (message: string, tone?: ToastTone) => {
+      store.show(message, tone);
+    },
+    [store],
+  );
+
+  const copy = useCallback(
+    (value: string, message: string) => {
+      Clipboard.setString(value);
+      store.show(message, 'success');
+    },
+    [store],
+  );
+
+  return (
+    <ToastStoreContext.Provider value={store}>
       <ToastContext.Provider value={showToast}>
         <CopyContext.Provider value={copy}>
           {children}
-          {showAtRoot && feedback && (Platform.OS === 'ios' && !screenReader ? <FullWindowOverlay>{feedback}</FullWindowOverlay> : feedback)}
+          <RootToastRenderer store={store} />
         </CopyContext.Provider>
       </ToastContext.Provider>
-    </ToastOverlayContext.Provider>
+    </ToastStoreContext.Provider>
   );
 }
 

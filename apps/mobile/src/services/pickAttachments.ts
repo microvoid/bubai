@@ -1,8 +1,9 @@
+import { mobileI18n } from '@/i18n';
 import { Alert } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system';
-import type { BubaiClient } from '@buzz-botmux/chat-client';
+import type { BubaiClient } from '@bubai/chat-client';
 import type { StagedAttachment } from '../store/reconcileTimeline';
 import {
   MAX_ATTACHMENT_BYTES,
@@ -13,12 +14,23 @@ import {
 export { MAX_ATTACHMENT_BYTES, resolvePickedAssetMeta, type PickedAssetInput };
 
 function stagingDirectory() {
-  if (!FileSystem.documentDirectory) throw new Error('无法访问本地附件存储');
+  if (!FileSystem.documentDirectory) {
+    throw new Error(
+      mobileI18n.t(
+        'chat:attachments.storageUnavailable',
+        'Unable to access local attachment storage',
+      ),
+    );
+  }
   return FileSystem.documentDirectory + 'bubai-outbox/';
 }
 
 export function stagedUri(id: string) {
-  if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('无效的本地附件');
+  if (!/^[a-f0-9-]{36}$/i.test(id)) {
+    throw new Error(
+      mobileI18n.t('chat:attachments.invalidLocal', 'Invalid local attachment'),
+    );
+  }
   return stagingDirectory() + id;
 }
 
@@ -29,7 +41,14 @@ export async function removeStaged(files: StagedAttachment[] = []) {
 export async function uploadStaged(client: BubaiClient, file: StagedAttachment,
   target: string, signal?: AbortSignal) {
   const uri = stagedUri(file.id);
-  if (!(await FileSystem.getInfoAsync(uri)).exists) throw new Error('本地附件已丢失，请重新选择文件');
+  if (!(await FileSystem.getInfoAsync(uri)).exists) {
+    throw new Error(
+      mobileI18n.t(
+        'chat:attachments.localMissing',
+        'Local attachment is missing. Please select the file again.',
+      ),
+    );
+  }
   const nativeFile = { uri, name: file.name, type: file.mimeType } as unknown as Blob;
   const data = new FormData();
   data.append('channelId', target);
@@ -40,12 +59,22 @@ export async function uploadStaged(client: BubaiClient, file: StagedAttachment,
 export async function pickAttachments() {
   const source = await new Promise<'images' | 'files' | null>((resolve) => {
     Alert.alert(
-      '添加附件',
+      mobileI18n.t('chat:attachments.addTitle', 'Add attachment'),
       undefined,
       [
-        { text: '照片与视频', onPress: () => resolve('images') },
-        { text: '文件', onPress: () => resolve('files') },
-        { text: '取消', style: 'cancel', onPress: () => resolve(null) },
+        {
+          text: mobileI18n.t('chat:attachments.photosAndVideos', 'Photos & Videos'),
+          onPress: () => resolve('images'),
+        },
+        {
+          text: mobileI18n.t('chat:attachments.files', 'Files'),
+          onPress: () => resolve('files'),
+        },
+        {
+          text: mobileI18n.t('common:actions.cancel'),
+          style: 'cancel',
+          onPress: () => resolve(null),
+        },
       ],
       { cancelable: true, onDismiss: () => resolve(null) },
     );

@@ -1,10 +1,71 @@
-import type { Channel, ChatMessage, Participant } from '@buzz-botmux/chat-client';
+import { getActiveLocale, mobileI18n } from '@/i18n';
+import type { Channel, ChatMessage, Participant } from '@bubai/chat-client';
 
 export interface MessageSegment {
   kind: 'markdown' | 'image';
   text: string;
   alt?: string;
   url?: string;
+}
+
+const LRU_MAX_ENTRIES = 300;
+
+class LruCache<K, V> {
+  private readonly map = new Map<K, V>();
+  constructor(private readonly maxEntries: number) {}
+
+  get(key: K): V | undefined {
+    const value = this.map.get(key);
+    if (value === undefined) return undefined;
+    // Refresh recency
+    this.map.delete(key);
+    this.map.set(key, value);
+    return value;
+  }
+
+  set(key: K, value: V): void {
+    if (this.map.has(key)) {
+      this.map.delete(key);
+    } else if (this.map.size >= this.maxEntries) {
+      const oldest = this.map.keys().next().value;
+      if (oldest !== undefined) this.map.delete(oldest);
+    }
+    this.map.set(key, value);
+  }
+}
+
+const segmentsCache = new LruCache<string, MessageSegment[]>(LRU_MAX_ENTRIES);
+const inlineTokensCache = new LruCache<string, string>(LRU_MAX_ENTRIES);
+
+const arrayIds = new WeakMap<object, number>();
+let nextArrayId = 1;
+function getRefId(obj: object): number {
+  let id = arrayIds.get(obj);
+  if (id === undefined) {
+    id = nextArrayId++;
+    arrayIds.set(obj, id);
+  }
+  return id;
+}
+
+const PLAIN_TEXT_FORBIDDEN_CHARS_RE = /[`*_#[\]<>|~@\\]/;
+const PLAIN_TEXT_BLOCK_PREFIX_RE =
+  /^(?:[ \t]*(?:[-+]\s|\d+[.)]\s|[-=]{2,}[ \t]*$|(?:-[ \t]*){3,}$)| {4}|\t)/m;
+const PLAIN_TEXT_LINK_OR_DOMAIN_RE =
+  /(?:(?:https?|file|ftp):\/\/|mailto:|\bwww\.|[a-z0-9-]\.[a-z]{2,12}(?=$|[/?#:\s)\]}"'.,!?;:，。！？：；、]))/i;
+
+/**
+ * Strictly determines whether a message body is pure plain text that can bypass
+ * Markdown parsing (`react-native-markdown-display` / `markdown-it`) without
+ * losing any Markdown formatting, links, mentions, or channel references.
+ * Multi-line plain text with newlines is allowed.
+ */
+export function isPlainTextMessage(content: string): boolean {
+  if (!content) return true;
+  if (PLAIN_TEXT_FORBIDDEN_CHARS_RE.test(content)) return false;
+  if (PLAIN_TEXT_BLOCK_PREFIX_RE.test(content)) return false;
+  if (PLAIN_TEXT_LINK_OR_DOMAIN_RE.test(content)) return false;
+  return true;
 }
 
 const STANDALONE_IMAGE_RE = /^!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)$/;
@@ -14,6 +75,10 @@ const STANDALONE_IMAGE_RE = /^!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)$/;
  * breaking fenced code blocks, lists, or blockquotes (aligned with Buzz bubble_segments.dart).
  */
 export function splitMessageSegments(content: string): MessageSegment[] {
+  const cacheKey = `${getActiveLocale()}\0${content}`;
+  const cached = segmentsCache.get(cacheKey);
+  if (cached) return cached;
+
   const result: MessageSegment[] = [];
   const lines: string[] = [];
   let fence: string | null = null;
@@ -51,7 +116,7 @@ export function splitMessageSegments(content: string): MessageSegment[] {
       result.push({
         kind: 'image',
         text: line.trim(),
-        alt: imageMatch[1] || '图片',
+        alt: imageMatch[1] || mobileI18n.t('chat:message.imageAlt', 'Image'),
         url: imageMatch[2],
       });
     } else {
@@ -59,6 +124,7 @@ export function splitMessageSegments(content: string): MessageSegment[] {
     }
   }
   flushText();
+  segmentsCache.set(cacheKey, result);
   return result;
 }
 
@@ -71,17 +137,21 @@ export interface InlineTokenContext {
   channels: ReadonlyArray<Pick<Channel, 'id' | 'name' | 'kind'>>;
 }
 
-/**
- * Converts recognized @mentions and #channel tokens in plain Markdown text into
- * internal bubai-mention:// and bubai-channel:// links so the Markdown renderer
- * can style them as interactive Buzz token pills while leaving fenced code,
- * inline code, and existing Markdown links untouched.
- */
-export function preprocessInlineTokens(
-  markdown: string,
+interface CompiledTokenMatchers {
+  mentionRe: RegExp | null;
+  channelRe: RegExp | null;
+  participantByLower: Map<string, Pick<Participant, 'id' | 'name' | 'role'>>;
+  channelByLower: Map<string, Pick<Channel, 'id' | 'name' | 'kind'>>;
+}
+
+const matcherCache = new LruCache<string, CompiledTokenMatchers>(32);
+
+function getCompiledMatchers(
   ctx: InlineTokenContext,
-): string {
-  if (!markdown || (!ctx.participants.length && !ctx.channels.length)) return markdown;
+  ctxKey: string,
+): CompiledTokenMatchers {
+  const cached = matcherCache.get(ctxKey);
+  if (cached) return cached;
 
   const participantEntries = [...ctx.participants]
     .filter((p) => p.name.trim().length > 0)
@@ -110,16 +180,52 @@ export function preprocessInlineTokens(
       )
     : null;
 
+  const compiled: CompiledTokenMatchers = {
+    mentionRe,
+    channelRe,
+    participantByLower,
+    channelByLower,
+  };
+  matcherCache.set(ctxKey, compiled);
+  return compiled;
+}
+
+/**
+ * Converts recognized @mentions and #channel tokens in plain Markdown text into
+ * internal bubai-mention:// and bubai-channel:// links so the Markdown renderer
+ * can style them as interactive Buzz token pills while leaving fenced code,
+ * inline code, and existing Markdown links untouched.
+ */
+export function preprocessInlineTokens(
+  markdown: string,
+  ctx: InlineTokenContext,
+): string {
+  if (!markdown) return markdown;
+  const hasAt = markdown.includes('@');
+  const hasHash = markdown.includes('#');
+  if (!hasAt && !hasHash) return markdown;
+  if (!ctx.participants.length && !ctx.channels.length) return markdown;
+
+  const ctxKey = `${getRefId(ctx.participants)}:${getRefId(ctx.channels)}`;
+  const cacheKey = `${ctxKey}\0${markdown}`;
+  const cached = inlineTokensCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const { mentionRe, channelRe, participantByLower, channelByLower } =
+    getCompiledMatchers(ctx, ctxKey);
+
   const transformPlainChunk = (chunk: string): string => {
     let out = chunk;
-    if (mentionRe) {
+    if (hasAt && mentionRe) {
+      mentionRe.lastIndex = 0;
       out = out.replace(mentionRe, (full, prefix: string, name: string) => {
         const hit = participantByLower.get(name.toLowerCase());
         if (!hit) return full;
         return `${prefix}[@${hit.name}](bubai-mention://${encodeURIComponent(hit.id)}?role=${hit.role})`;
       });
     }
-    if (channelRe) {
+    if (hasHash && channelRe) {
+      channelRe.lastIndex = 0;
       out = out.replace(channelRe, (full, prefix: string, name: string) => {
         const hit = channelByLower.get(name.toLowerCase());
         if (!hit) return full;
@@ -144,6 +250,7 @@ export function preprocessInlineTokens(
   if (lastIndex < markdown.length) {
     result += transformPlainChunk(markdown.slice(lastIndex));
   }
+  inlineTokensCache.set(cacheKey, result);
   return result;
 }
 
@@ -196,7 +303,9 @@ export function stripMarkdownPreview(raw?: string | null): string {
   if (!raw) return '';
   return raw
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, (_, alt: string) =>
-      alt.trim() ? `[${alt.trim()}]` : '[图片]',
+      alt.trim()
+        ? `[${alt.trim()}]`
+        : mobileI18n.t('chat:message.imagePlaceholder', '[Image]'),
     )
     .replace(/\[([^\]]+)\]\((?:https?|file|mailto|bubai-[a-z-]+):[^)]+\)/gi, '$1')
     .replace(/```[^\n]*\n?/g, '')

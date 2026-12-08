@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import { buzzTypography } from '@buzz-botmux/design-tokens';
+import { buzzTypography } from '@bubai/design-tokens';
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -33,7 +34,7 @@ export interface BuzzPageModalProps {
  * Unified pageSheet modal shell with consistent header bar, safe-area insets,
  * and optional keyboard avoidance.
  */
-export function BuzzPageModal({
+export const BuzzPageModal = React.memo(function BuzzPageModal({
   visible,
   onClose,
   title,
@@ -46,13 +47,17 @@ export function BuzzPageModal({
   safeAreaEdges = ['top', 'bottom'],
   children,
 }: BuzzPageModalProps) {
+  const { t } = useTranslation();
   const { colors, mode } = useBuzzTheme();
+
+  if (!visible) return null;
 
   const closeButton = (
     <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerHigh}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="关闭"
+        accessibilityLabel={t('common:actions.close')}
+        hitSlop={6}
         onPress={onClose}
         style={({ pressed }) => [
           styles.closeButton,
@@ -128,11 +133,11 @@ export function BuzzPageModal({
         ) : (
           body
         )}
-        {visible && <ToastModalHost />}
+        <ToastModalHost />
       </SafeAreaView>
     </Modal>
   );
-}
+});
 
 const styles = StyleSheet.create({
   root: {

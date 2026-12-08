@@ -47,6 +47,7 @@ const resource = {
       "guideStep1": "Feishu Open Platform → Events & Callbacks에서 \"Receive events via persistent connection\"을 선택하세요.",
       "guideStep2": "im.message.receive_v1 이벤트를 구독하고 앱 버전을 게시하세요.",
       "guideStep3": "공개 Webhook URL은 필요하지 않습니다 — BubAI가 자동으로 아웃바운드 연결을 수립합니다.",
+      "guideStep4": "선택: im:message.group_msg 및 im:resource 권한을 활성화하면 최근 그룹 대화 기록과 이미지 첨부 파일이 자동으로 보완됩니다.",
       "checksTitle": "연결 점검",
       "checkPass": "통과",
       "checkFail": "실패",

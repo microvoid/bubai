@@ -47,6 +47,7 @@ const resource = {
       "guideStep1": "In Feishu Open Platform → Events & Callbacks, choose \"Receive events via persistent connection\".",
       "guideStep2": "Subscribe to the im.message.receive_v1 event and publish the app version.",
       "guideStep3": "No public Webhook URL is needed — BubAI connects outbound automatically.",
+      "guideStep4": "Optional: enable im:message.group_msg and im:resource permissions to auto-backfill recent group history and image attachments.",
       "checksTitle": "Connection checks",
       "checkPass": "Pass",
       "checkFail": "Fail",

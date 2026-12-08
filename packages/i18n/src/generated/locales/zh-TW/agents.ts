@@ -47,6 +47,7 @@ const resource = {
       "guideStep1": "在飛書開放平台「事件與回呼」中選擇「使用長連線接收事件」。",
       "guideStep2": "訂閱 im.message.receive_v1 事件並發佈應用版本。",
       "guideStep3": "無需設定公網 Webhook URL，BubAI 將自動建立出站長連線。",
+      "guideStep4": "選填：開通 im:message.group_msg 與 im:resource 權限，自動補拉近期群聊歷史與圖片附件。",
       "checksTitle": "連線檢查項",
       "checkPass": "通過",
       "checkFail": "失敗",

@@ -47,6 +47,7 @@ const resource = {
       "guideStep1": "Wähle in Feishu Open Platform → Events & Callbacks die Option „Receive events via persistent connection“.",
       "guideStep2": "Abonniere das Ereignis im.message.receive_v1 und veröffentliche die App-Version.",
       "guideStep3": "Keine öffentliche Webhook URL erforderlich — BubAI baut automatisch eine ausgehende Verbindung auf.",
+      "guideStep4": "Optional: Aktiviere die Berechtigungen im:message.group_msg und im:resource, um den aktuellen Gruppenverlauf und Bildanhänge automatisch nachzuladen.",
       "checksTitle": "Verbindungsprüfungen",
       "checkPass": "OK",
       "checkFail": "Fehler",

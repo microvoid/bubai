@@ -213,6 +213,53 @@ describe('createBubaiI18n, ICU plurals & fallback chains', () => {
     expect(i18n.t('onlyEn')).toBe('English fallback');
     expect(i18n.t('onlyCn')).toBe('English value');
   });
+
+  test('renders home promptDialog ICU templates cleanly across all 10 locales', () => {
+    const autoParams = {
+      serverUrl: 'https://bubai.app',
+      permission: 'workspace-write',
+      installCmd: 'curl -fsSL https://bubai.app/install.sh | bash -s -- --cwd "$PWD" --permission workspace-write --yes',
+      setupCmd: 'bub setup --cwd "$PWD" --permission workspace-write --yes',
+      statusCmd: 'bub status',
+      docsLlmsUrl: 'https://docs.bubai.app/llms.txt',
+      workspaceUrl: 'https://bubai.app/app',
+    };
+    const specificParams = {
+      cliName: 'Claude Code',
+      cliBinary: 'claude',
+      ...autoParams,
+      installCmd: 'curl -fsSL https://bubai.app/install.sh | bash -s -- --cli claude --cwd "$PWD" --permission read-only --yes',
+      setupCmd: 'bub setup --cli claude --cwd "$PWD" --permission read-only --yes',
+      permission: 'read-only',
+    };
+
+    for (const locale of SUPPORTED_LOCALES) {
+      const i18n = createBubaiI18n({ locale, defaultNS: 'common' });
+
+      const autoPrompt = i18n.t('common:home.promptDialog.promptAuto', autoParams);
+      for (const value of Object.values(autoParams)) {
+        expect(autoPrompt).toContain(value);
+      }
+      expect(autoPrompt).not.toMatch(/[{}]/);
+
+      const specificPrompt = i18n.t('common:home.promptDialog.promptSpecific', specificParams);
+      for (const value of Object.values(specificParams)) {
+        expect(specificPrompt).toContain(value);
+      }
+      expect(specificPrompt.split('`claude`').length - 1).toBe(2);
+      expect(specificPrompt).not.toMatch(/[{}]/);
+
+      if (locale === 'fr') {
+        expect(autoPrompt).toContain('l’autorisation');
+        expect(autoPrompt).toContain('S’il');
+        expect(autoPrompt).toContain('l’installateur');
+        expect(autoPrompt).toContain('n’utilisez');
+        expect(autoPrompt).toContain('l’espace de travail');
+        expect(specificPrompt).toContain('l’autorisation');
+        expect(specificPrompt).toContain('l’espace de travail');
+      }
+    }
+  });
 });
 
 describe('translateServer', () => {

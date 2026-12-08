@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { writeClipboardText } from '../../shared/clipboard';
 import { BUBAI_DESKTOP_DOWNLOAD_URL } from '../../shared/desktop-bridge';
 import { LanguageSelect, useLocale } from '../../shared/i18n';
 import { appearance, useAppearance } from '../../shared/theme/service';
+import { CopyPromptDialog } from './CopyPromptDialog';
 import {
   buildCliInstallCommand,
   detectDesktopPlatform,
@@ -178,6 +179,26 @@ function DownloadIcon() {
   );
 }
 
+function PromptSparkleIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+      <path d="M20 3v4" />
+      <path d="M22 5h-4" />
+    </svg>
+  );
+}
+
 function ArrowRightIcon() {
   return (
     <svg
@@ -207,7 +228,13 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
   const [runtimeTab, setRuntimeTab] = useState<RuntimeTabId>('auto');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [healthy, setHealthy] = useState<boolean>(true);
+  const [copyPromptOpen, setCopyPromptOpen] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+  const copyPromptTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const handleCloseCopyPrompt = useCallback(() => {
+    setCopyPromptOpen(false);
+  }, []);
 
   const desktopPlatform = useMemo<DesktopPlatform>(
     () =>
@@ -217,10 +244,9 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
     [],
   );
 
-  const cliInstallCmd = useMemo(
-    () => buildCliInstallCommand(typeof window !== 'undefined' ? window.location.origin : undefined),
-    [],
-  );
+  const pageOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
+
+  const cliInstallCmd = useMemo(() => buildCliInstallCommand(pageOrigin), [pageOrigin]);
 
   const desktopDownloadLabels: Record<DesktopPlatform, string> = {
     macos: tr('common:home.onboarding.downloadMac', 'Download for macOS'),
@@ -256,16 +282,14 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
       desktopDownload: desktopDownloadLabels[desktopPlatform],
       desktopPlatforms: tr('common:home.onboarding.desktopPlatforms', 'macOS · Windows · Linux'),
       cliTitle: tr('common:home.onboarding.cliTitle', 'CLI Quick Setup'),
-      cliBadge: tr('common:home.onboarding.cliBadge', 'One-liner'),
+      cliBadge: tr('common:home.onboarding.cliBadge', 'Prompt-first'),
       cliDesc: tr(
         'common:home.onboarding.cliDesc',
-        'One bash command installs @bubx/cli, signs you in, and connects your local agents as online bots.',
+        'Copy a setup prompt for Claude Code, Codex, or Antigravity to install @bubx/cli, sign in, and bring local agents online.',
       ),
+      cliCopyPromptCta: tr('common:home.onboarding.cliCopyPromptCta', 'Copy Prompt'),
+      cliManualFallback: tr('common:home.onboarding.cliManualFallback', 'Or run in terminal'),
       cliCopyAria: tr('common:home.onboarding.cliCopyAria', 'Copy CLI install command'),
-      cliFlow: tr(
-        'common:home.onboarding.cliFlow',
-        'Install CLI → Sign in → Auto-detect local agents',
-      ),
       cliRequirements: tr('common:home.onboarding.cliRequirements', 'Node.js ≥ 22 · macOS / Linux'),
       workspaceCtaGuest: tr(
         'common:home.onboarding.workspaceCtaGuest',
@@ -497,12 +521,31 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                     </span>
                     <h2 className={styles.choiceTitle}>{t.onboarding.cliTitle}</h2>
                   </div>
-                  <span className={styles.choiceBadge}>{t.onboarding.cliBadge}</span>
+                  <span className={`${styles.choiceBadge} ${styles.choiceBadgeRecommended}`}>
+                    {t.onboarding.cliBadge}
+                  </span>
                 </div>
 
                 <p className={styles.choiceDesc}>{t.onboarding.cliDesc}</p>
 
                 <div className={styles.choiceAction}>
+                  <button
+                    ref={copyPromptTriggerRef}
+                    type="button"
+                    className={styles.choicePrimaryBtn}
+                    data-testid="home-cli-copy-prompt-trigger"
+                    data-copy-prompt=""
+                    aria-haspopup="dialog"
+                    aria-expanded={copyPromptOpen}
+                    onClick={() => setCopyPromptOpen(true)}
+                  >
+                    <PromptSparkleIcon />
+                    <span>{t.onboarding.cliCopyPromptCta}</span>
+                  </button>
+                </div>
+
+                <div className={`${styles.choiceMeta} ${styles.choiceMetaCli}`}>
+                  <span className={styles.cliFallbackLabel}>{t.onboarding.cliManualFallback}</span>
                   <div className={styles.cliCommandBox}>
                     <div className={styles.cliCommandScroll}>
                       <span className={styles.cliPrompt} aria-hidden="true">
@@ -534,10 +577,6 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                       )}
                     </button>
                   </div>
-                </div>
-
-                <div className={styles.choiceMeta}>
-                  <span>{t.onboarding.cliFlow}</span>
                   <span className={`${styles.choiceMetaSub} ${styles.tabular}`}>
                     {t.onboarding.cliRequirements}
                   </span>
@@ -1012,6 +1051,14 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
           </div>
         </footer>
       </div>
+
+      <CopyPromptDialog
+        open={copyPromptOpen}
+        onClose={handleCloseCopyPrompt}
+        colorMode={mode}
+        origin={pageOrigin}
+        triggerRef={copyPromptTriggerRef}
+      />
     </div>
   );
 }

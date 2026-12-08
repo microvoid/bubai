@@ -305,7 +305,7 @@
   min-width: 0;
   align-self: stretch;
   display: flex;
-  align-items: center;
+  align-items: stretch;
 }
 
 .choicePrimaryBtn {
@@ -345,11 +345,11 @@
 .cliCommandBox {
   width: 100%;
   min-width: 0;
-  min-height: 46px;
-  padding: 6px 6px 6px 14px;
-  border-radius: 10px;
+  min-height: 36px;
+  padding: 4px 5px 4px 11px;
+  border-radius: 8px;
   background: var(--home-surface-quiet);
-  border: 1px solid var(--home-border-soft);
+  border: 1px solid var(--home-border);
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -367,15 +367,15 @@
   overflow: visible;
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 7px 2px 7px 0;
+  gap: 7px;
+  padding: 4px 2px 4px 0;
 }
 
 .cliPrompt {
   font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--home-ink-secondary);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--home-ink-muted);
   user-select: none;
   flex-shrink: 0;
 }
@@ -384,27 +384,33 @@
   flex: 1;
   min-width: 0;
   font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--home-ink);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--home-ink-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
   user-select: all;
+  transition: color 140ms ease-out;
+}
+
+.cliCommandBox:hover .cliCommandText,
+.cliCommandBox:focus-within .cliCommandText {
+  color: var(--home-ink);
 }
 
 .cliCopyAction {
-  height: 34px;
-  min-width: 34px;
-  padding: 0 9px;
-  border-radius: 7px;
-  border: 1px solid var(--home-border-soft);
+  height: 26px;
+  min-width: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--home-border);
   background: var(--home-surface);
-  color: var(--home-ink-secondary);
+  color: var(--home-ink-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   cursor: pointer;
   flex-shrink: 0;
   white-space: nowrap;
@@ -412,6 +418,16 @@
     border-color 140ms ease-out,
     color 140ms ease-out,
     background-color 140ms ease-out;
+}
+
+.cliCopyAction svg {
+  width: 12.5px;
+  height: 12.5px;
+  flex-shrink: 0;
+}
+
+.cliCopyAction .copiedLabel {
+  font-size: 11.5px;
 }
 
 .cliCopyAction:hover {
@@ -433,6 +449,18 @@
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--home-ink-secondary);
+}
+
+.choiceMetaCli {
+  width: 100%;
+  min-width: 0;
+  gap: 7px;
+}
+
+.cliFallbackLabel {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--home-ink-muted);
 }
 
 .choiceMetaSub {
@@ -1343,6 +1371,7 @@
   .homeRoot a,
   .choiceCard,
   .cliCommandBox,
+  .cliCommandText,
   .heroWorkspaceArrow {
     transition: none;
   }

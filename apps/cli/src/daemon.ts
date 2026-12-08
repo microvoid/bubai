@@ -24,7 +24,9 @@ import {
   verifyPostToken,
 } from '@bubx/bot-adapters/runtimes/cli';
 import { normalizeProgressSnapshot, type AgentProgressSnapshot } from '@bubx/bot-adapters/progress';
-import type { MessageAttachment } from '@buzz-botmux/chat-client';
+import type { MessageAttachment } from '@bubai/chat-client';
+import { cliLogger } from './telemetry/logger';
+import { shutdownCliTelemetry, trackCliEvent } from './telemetry/reporter';
 
 export type Status = { version?: string; supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; supportsDrain?: boolean; draining?: boolean; restartScheduled?: boolean; activeTurns?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
 
@@ -405,6 +407,31 @@ export async function runDaemon(
   let bridge: Awaited<ReturnType<typeof startRuntime>> | undefined;
   let draining = false;
   let restartScheduled = false;
+  let bridgeState: 'starting' | 'connecting' | 'online' | 'disconnected' | 'reconnecting' | 'draining' | 'stopped' = 'starting';
+  let reconnectAttempt = 0;
+
+  function recordBridgeState(
+    toState: typeof bridgeState,
+    extra?: { reconnectAttempt?: number },
+  ) {
+    if (toState === bridgeState && extra?.reconnectAttempt === undefined) return;
+    const fromState = bridgeState;
+    bridgeState = toState;
+    const onlineAgents = online.size;
+    const attempt = extra?.reconnectAttempt ?? reconnectAttempt;
+    cliLogger.info('bridge_state_changed', {
+      from_state: fromState,
+      to_state: toState,
+      online_agents: onlineAgents,
+      reconnect_attempt: attempt,
+    });
+    trackCliEvent('bridge_state_changed', {
+      from_state: fromState,
+      to_state: toState,
+      online_agents: onlineAgents,
+      reconnect_attempt: attempt,
+    });
+  }
 
   function pruneExpiredDelegateSessions(now = Date.now()) {
     for (const [key, entry] of delegateSessions) {
@@ -739,6 +766,7 @@ export async function runDaemon(
 
     const startedAt = Date.now();
     const subId = randomUUID().slice(0, 8);
+    const turnId = claims?.turnId || `delegate:${subId}`;
     const explicitTitle = typeof raw.title === 'string' ? raw.title.replace(/\s+/g, ' ').trim() : '';
     const milestoneLabel = explicitTitle
       ? (explicitTitle.length > DELEGATE_MILESTONE_MAX_LEN
@@ -885,6 +913,16 @@ export async function runDaemon(
       }
 
       void bubbleProgress(undefined);
+      cliLogger.info('agent_turn_started', {
+        'bubai.turn_id': turnId,
+        cli_id: target.cliId,
+        adapter_type: 'delegate',
+      });
+      trackCliEvent('agent_turn_started', {
+        turn_id: turnId,
+        cli_id: target.cliId,
+        adapter_type: 'delegate',
+      });
       const limiter = delegateLimiterFor(effectiveTarget);
       const reply = await limiter.run(sessionPoolKey, controller.signal, async () => {
         const existingEntry = persistSession ? delegateSessions.get(sessionPoolKey) : undefined;
@@ -1035,6 +1073,24 @@ export async function runDaemon(
         }
       }
 
+      const durationMs = Date.now() - startedAt;
+      cliLogger.info('agent_turn_finished', {
+        'bubai.turn_id': turnId,
+        cli_id: target.cliId,
+        adapter_type: 'delegate',
+        status: 'completed',
+        duration_ms: durationMs,
+        artifact_count: artifacts.length,
+      });
+      trackCliEvent('agent_turn_finished', {
+        turn_id: turnId,
+        cli_id: target.cliId,
+        adapter_type: 'delegate',
+        status: 'completed',
+        duration_ms: durationMs,
+        artifact_count: artifacts.length,
+      });
+
       return {
         ok: true,
         agent: {
@@ -1048,9 +1104,35 @@ export async function runDaemon(
         ...(settledMessageId ? { messageId: settledMessageId } : {}),
         content: reply.content,
         ...(artifacts.length ? { artifacts } : {}),
-        durationMs: Date.now() - startedAt,
+        durationMs,
       };
     } catch (err) {
+      const durationMs = Date.now() - startedAt;
+      const reasonText =
+        controller.signal.reason instanceof Error
+          ? controller.signal.reason.message
+          : err instanceof Error
+            ? err.message
+            : String(err);
+      const turnStatus: 'failed' | 'timeout' | 'cancelled' = controller.signal.aborted
+        ? (/timed out/i.test(reasonText) ? 'timeout' : 'cancelled')
+        : 'failed';
+      cliLogger.info('agent_turn_finished', {
+        'bubai.turn_id': turnId,
+        cli_id: target.cliId,
+        adapter_type: 'delegate',
+        status: turnStatus,
+        duration_ms: durationMs,
+        artifact_count: 0,
+      });
+      trackCliEvent('agent_turn_finished', {
+        turn_id: turnId,
+        cli_id: target.cliId,
+        adapter_type: 'delegate',
+        status: turnStatus,
+        duration_ms: durationMs,
+        artifact_count: 0,
+      });
       placeholderSettled = true;
       if (pendingPlaceholderTimer) {
         clearTimeout(pendingPlaceholderTimer);
@@ -1360,6 +1442,8 @@ export async function runDaemon(
     }
     await waitForProcessGroups();
     logDaemonEvent('bridge.stopped', { socketHandedOver });
+    recordBridgeState('stopped');
+    await shutdownCliTelemetry();
     process.exit(0);
   }
   async function shutdown() {
@@ -1373,6 +1457,7 @@ export async function runDaemon(
     if (closing) return;
     closing = true;
     draining = true;
+    recordBridgeState('draining');
     const drainTimeoutMs = opts.timeoutMs ?? 300_000;
     logDaemonEvent('bridge.draining', {
       activeTurns: bridge?.activeTurnCount() ?? 0,
@@ -1430,17 +1515,23 @@ export async function runDaemon(
     void shutdown();
   });
   try {
+    recordBridgeState('connecting');
     bridge = await startRuntime({
       ...options,
       postSocketPath: socket,
       onReady: info => {
         info.agentIds.forEach(id => online.add(id));
         disconnectedSince = null;
+        reconnectAttempt = 0;
+        recordBridgeState('online');
       },
       onDisconnect: ids => {
         ids.forEach(id => online.delete(id));
-        if (online.size === 0 && disconnectedSince === null) {
-          disconnectedSince = Date.now();
+        if (online.size === 0) {
+          if (disconnectedSince === null) {
+            disconnectedSince = Date.now();
+          }
+          recordBridgeState('disconnected');
         }
       },
     }, mode, concurrency, selectedAgents);
@@ -1462,7 +1553,9 @@ export async function runDaemon(
       const offlineMs = now - disconnectedSince;
       if (offlineMs >= RECONNECT_WATCHDOG_MS && now - lastWatchdogReconnectAt >= RECONNECT_WATCHDOG_MS) {
         lastWatchdogReconnectAt = now;
+        reconnectAttempt += 1;
         logDaemonEvent('bridge.reconnect_watchdog', { offlineMs, expectedAgents });
+        recordBridgeState('reconnecting', { reconnectAttempt });
         bridge.reconnectAll();
       }
     }, 30_000);
@@ -1520,6 +1613,8 @@ export async function runDaemon(
     clearTimeout(configReloadTimer);
     configWatcher?.close();
     server.close();
+    recordBridgeState('stopped');
+    await shutdownCliTelemetry();
     throw err;
   }
 }

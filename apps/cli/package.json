@@ -1,6 +1,6 @@
 {
   "name": "@bubx/cli",
-  "version": "0.1.23",
+  "version": "0.1.24",
   "description": "BubAI CLI and Botmux bridge",
   "type": "module",
   "bin": {
@@ -29,9 +29,11 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@buzz-botmux/chat-client": "workspace:*",
+    "@bubai/chat-client": "workspace:*",
+    "@bubai/telemetry": "workspace:*",
     "@types/bun": "^1.2.15",
     "esbuild": "0.28.2",
+    "posthog-node": "^6.8.0",
     "typescript": "^5.8.2",
     "@bubx/agent": "workspace:*",
     "@bubx/bot-adapters": "workspace:*"

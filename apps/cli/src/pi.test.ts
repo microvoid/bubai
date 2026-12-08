@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { BotTurnRequestedEvent } from '@buzz-botmux/chat-client';
+import type { BotTurnRequestedEvent } from '@bubai/chat-client';
 
 function turn(botId: string, messageId: string): BotTurnRequestedEvent {
   return {

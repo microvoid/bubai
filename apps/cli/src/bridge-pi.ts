@@ -1,7 +1,7 @@
 import { createBubAgentRunner, resolveProfile } from '@bubx/agent';
 import { TurnLimiter } from '@bubx/bot-adapters/process';
 import { askRegistry, turnHost } from './pi-host';
-import { normalizeServerUrl } from '@buzz-botmux/chat-client';
+import { normalizeServerUrl } from '@bubai/chat-client';
 import { randomUUID } from 'node:crypto';
 import { openTurnJournal, startRuntimeBridge, type GatewayOptions, type LocalRuntimeProvider } from '@bubx/bot-adapters/transports/gateway';
 import {

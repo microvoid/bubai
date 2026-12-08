@@ -2,7 +2,7 @@
 import { dirname } from 'node:path';
 import { waitForProcessGroups } from '@bubx/bot-adapters/process';
 import { configurePiAgent, detectedProfiles } from './pi-profiles';
-import { BubaiClient } from '@buzz-botmux/chat-client';
+import { BubaiClient } from '@bubai/chat-client';
 import { version } from '../package.json';
 import { getConfigPath, loadCliConfig, saveCliConfig, resolvePiModel } from './config';
 import {
@@ -37,6 +37,8 @@ import {
   formatCommunities,
   formatConfigSet,
 } from './format';
+import { uploadCliDiagnostics } from './telemetry/diagnostics';
+import { shutdownCliTelemetry } from './telemetry/reporter';
 
 interface ParsedArgs {
   positionals: string[];
@@ -174,6 +176,7 @@ Usage:
   bub agent policy set --agent <id> [--channel <name|id>] [--mode mention|always|smart|inherit] [--smart-guide <text>] [--accept-users all|owner_only|allowlist] [--allow-users <id,id>] [--block-users <id,id>] [--acting-turn <turnId>] [--confirm] [--json]
   bub bridge botmux [--server <url>] [--token <token>] [--botmux <url>] [--bots <id,id>] [--community <name|slug|id>] [--channel <name|id>] [--auto-reply]
   bub chat send --channel <name|id> --text <text> [--bot <agentId>] [--thread <threadId>] [--json]
+  bub diagnostics upload [--endpoint <url>] [--token <token>] [--dry-run] [--json]
 `);
 }
 
@@ -415,6 +418,29 @@ async function main() {
 
   if (!cmd || cmd === 'help' || flags.help) {
     printHelp();
+    return;
+  }
+
+  if (cmd === 'diagnostics' && sub === 'upload') {
+    const result = await uploadCliDiagnostics({
+      endpoint: getStringFlag(flags, 'endpoint'),
+      token: getStringFlag(flags, 'token'),
+      dryRun: Boolean(flags['dry-run']),
+    });
+    if (flags.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else if ('dryRun' in result) {
+      console.log(
+        `Dry run diagnostics bundle ready (${result.files.length} file(s), ${result.rawBytes} B raw, ${result.gzipBytes} B gzip)`,
+      );
+      for (const file of result.files) {
+        console.log(`- ${file.name}: ${file.bytes} B${file.truncated ? ' (truncated)' : ''}`);
+      }
+      console.log(`Target: ${result.endpoint} (valid: ${result.valid})`);
+    } else {
+      console.log(`Diagnostics uploaded: ticket=${result.ticketId} (${result.uploadedBytes} B)`);
+      console.log(`Key: ${result.key}`);
+    }
     return;
   }
 
@@ -1106,14 +1132,16 @@ async function main() {
         : selectedFlag === true
           ? []
           : undefined;
+      keepTelemetryOpen = true;
       return runDaemon(runtimeOptions, mode, concurrency, selected);
     }
     const selection = await selectRuntime({ ...flags, mode: sub }, botmuxEndpoint);
     const bridge = await startRuntime(runtimeOptions, selection.mode, concurrency, selection.selectedAgents);
+    keepTelemetryOpen = true;
 
     const shutdown = () => {
       bridge.stop();
-      void waitForProcessGroups().then(() => process.exit(0));
+      void Promise.allSettled([waitForProcessGroups(), shutdownCliTelemetry()]).then(() => process.exit(0));
     };
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);
@@ -1122,11 +1150,21 @@ async function main() {
 
   console.error(`Unknown command: ${positionals.join(' ')}`);
   printHelp();
+  await shutdownCliTelemetry();
   process.exit(1);
 }
 
-main().catch((err) => {
-  if (process.connected && process.send) process.send(err instanceof Error ? err.message : String(err));
-  console.error(err instanceof Error ? err.message : String(err));
-  process.exit(1);
-});
+let keepTelemetryOpen = false;
+
+main()
+  .then(async () => {
+    if (!keepTelemetryOpen) {
+      await shutdownCliTelemetry();
+    }
+  })
+  .catch(async (err) => {
+    if (process.connected && process.send) process.send(err instanceof Error ? err.message : String(err));
+    console.error(err instanceof Error ? err.message : String(err));
+    await shutdownCliTelemetry();
+    process.exit(1);
+  });

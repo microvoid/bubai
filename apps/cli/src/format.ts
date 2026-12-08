@@ -1,4 +1,4 @@
-import type { AgentProvisionResult, ChannelMemberRow, ChatMessage, Participant } from '@buzz-botmux/chat-client';
+import type { AgentProvisionResult, ChannelMemberRow, ChatMessage, Participant } from '@bubai/chat-client';
 import type { BubaiCliConfig, DirectCliAgentConfig, PiAgentConfig } from './config';
 import type { CliCommunity } from './community';
 

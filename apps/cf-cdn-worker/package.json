@@ -9,9 +9,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "tsc -p tsconfig.json && node --test test/worker.test.mjs",
-    "worker:dev": "tsc -p tsconfig.json && npx -y wrangler dev",
-    "deploy": "tsc -p tsconfig.json && npx -y wrangler deploy",
-    "deploy:public": "tsc -p tsconfig.json && npx -y wrangler deploy --config wrangler.public.toml"
+    "worker:dev": "tsc -p tsconfig.json && npx -y wrangler dev --config ../deploy-cloudflare/bubai-cf-cdn-worker.toml",
+    "deploy": "tsc -p tsconfig.json && npx -y wrangler deploy --config ../deploy-cloudflare/bubai-cf-cdn-worker.toml",
+    "deploy:public": "tsc -p tsconfig.json && npx -y wrangler deploy --config ../deploy-cloudflare/bubai-cf-public-worker.toml"
   },
   "devDependencies": {
     "typescript": "^5.8.2"

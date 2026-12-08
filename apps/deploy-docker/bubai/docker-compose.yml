@@ -1,12 +1,12 @@
 services:
   bubai:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../../..
+      dockerfile: apps/deploy-docker/bubai/Dockerfile
     container_name: bubai-server
     restart: unless-stopped
     env_file:
-      - .env
+      - ../../../.env
     environment:
       PORT: ${PORT:-4000}
       STATIC_DIR: /app/apps/web/dist

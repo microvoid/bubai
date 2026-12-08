@@ -1,5 +1,5 @@
 name = "bubai-cf-cdn-dashboard"
-main = "src/worker.ts"
+main = "../cf-cdn-dashboard/src/worker.ts"
 compatibility_date = "2025-05-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
@@ -24,3 +24,4 @@ crons = ["0 * * * *"]
 binding = "CDN_DB"
 database_name = "bubai-cdn-dashboard-db"
 database_id = "04fd9418-f9e9-42cf-9307-10cd9224821f"
+migrations_dir = "../cf-cdn-dashboard/migrations"

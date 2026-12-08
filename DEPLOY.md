@@ -1,6 +1,8 @@
 # Bubai 发布与生产部署指南
 
 > 线上应用入口：[Coolify Bubai 应用](https://dev-hk-coolify.vsh.cc/project/q6iikamchztszcenemj99civ/environment/pqgk4fueczc1bo6zmaas0nio/application/iqghnb5oh9f3afhresce3qbb) · 线上健康检查：`https://bubai.app/healthz`
+>
+> **部署配置目录**：仓库内所有部署配置文件统一收口至 [apps/deploy-cloudflare/](apps/deploy-cloudflare/README.md)（全部 5 个 Cloudflare Workers `.toml`）与 [apps/deploy-docker/](apps/deploy-docker/README.md)（主服务 / Telemetry Dockerfile、Compose 及 GCE Caddy / GCP 护栏；根目录 `.dockerignore` 保留不动）。
 
 ---
 
@@ -99,7 +101,7 @@ node -e 'const m=require("fs").readFileSync(".env","utf8").match(/^COOLIFY_TOKEN
 ### 1. 在 Coolify 控制台手动点 Redeploy
 
 1. 确认目标提交已在远端 `main` 上，记下 SHA。
-2. 打开 `beta-bubai → production → Bubai`，点 **Redeploy**（使用根目录 [Dockerfile](Dockerfile)，容器端口 `4000`）。
+2. 打开 `beta-bubai → production → Bubai`，点 **Redeploy**（使用 [apps/deploy-docker/bubai/Dockerfile](apps/deploy-docker/bubai/Dockerfile)，容器端口 `4000`）。
 3. 在 **Deployment Logs** 核对提交 SHA，等待状态变为 `Success`。
 
 ### 2. 从本机直接调 Deploy Webhook
@@ -133,6 +135,6 @@ node -e 'const m=require("fs").readFileSync(".env","utf8").match(/^COOLIFY_TOKEN
 ## 四、滚动更新验证与回滚
 
 - **容器配置**：**Advanced → Container naming** 保持 `Generated name (rolling updates)`，容器内端口 `4000` 经 Coolify 代理对外服务。
-- **健康检查**：使用 [Dockerfile](Dockerfile#L50-L53) 内置 `HEALTHCHECK`（每 5s 请求 `GET /healthz`，超时 3s，连续失败 3 次判不健康）。
+- **健康检查**：使用 [apps/deploy-docker/bubai/Dockerfile](apps/deploy-docker/bubai/Dockerfile#L73-L74) 内置 `HEALTHCHECK`（每 5s 请求 `GET /healthz`，超时 3s，连续失败 3 次判不健康）。
 - **上线验收**：确认 `https://bubai.app/healthz` 返回 `200`，在 **Deployment Logs** 确认新容器先就绪、旧容器再退出，刷新页面验证登录、收发消息与 WS 重连。
 - **快速回滚**：在 Coolify 应用的 **Rollback** 页面按提交 SHA 选中上一个稳定镜像，点 **Roll back to this image**（若含数据库变更，先备份 PostgreSQL）。

@@ -119,7 +119,7 @@ alignedUnixSec = floor(nowSec / bucketSec) * bucketSec
    * 同一私有 R2 桶（统一前缀 `S3_PREFIX=bubai`）通过两个子域名隔离鉴权边界（数据库持久化的 `/api/uploads/<objectKey>` 与 S3 Object Key 一一对应）：
      - **`files.marktion.cn`**（强鉴权域，腾讯云标准 CDN 全站开启 Type D 防盗链）：对应 `bubai/organization/`、`bubai/user/`（`SIGNED_PREFIXES`），即 `bubai/organization/{orgId}/uploads/channel/{channelId}/{yyyy}/{mm}/{storedName}`、`bubai/organization/{orgId}/uploads/misc/{yyyy}/{mm}/{storedName}`、`bubai/user/{userId}/uploads/avatar/{storedName}`，方便按 `bubai/organization/{orgId}/` 一键统计容量或清理整租户数据。
      - **`cdn.marktion.cn`**（免鉴权域，腾讯云标准 CDN 不开防盗链）：对应 `bubai/public/`（`PUBLIC_PREFIXES`），用于 Web 静态资源（`bubai/public/web/...`）、公开素材/安装包等，优先透传 R2 对象自身的 `Cache-Control`。
-   * 使用同一份 Worker 源码的两套部署：`wrangler.toml` 部署 `bubai-cf-cdn-worker`，承接 Custom Domain `r2-cdn.microvoid.io` 与路由 `files.marktion.cn/*`；`wrangler.public.toml` 部署 `bubai-cf-public-worker`，承接 `r2-public.microvoid.io/*` 与 `cdn.marktion.cn/*`。
+   * 使用同一份 Worker 源码的两套部署：`apps/deploy-cloudflare/bubai-cf-cdn-worker.toml` 部署 `bubai-cf-cdn-worker`，承接 Custom Domain `r2-cdn.microvoid.io` 与路由 `files.marktion.cn/*`；`apps/deploy-cloudflare/bubai-cf-public-worker.toml` 部署 `bubai-cf-public-worker`，承接 `r2-public.microvoid.io/*` 与 `cdn.marktion.cn/*`。
    * 公开 Worker 设置 `PUBLIC_PREFIXES=bubai/public/`、`SIGNED_PREFIXES=""`，不设置 `CDN_SIGN_KEY` 或 `ORIGIN_SECRET`。即使请求携带有效签名或回源密钥，私有路径仍在读取缓存或 R2 前返回 `403`。
    * 腾讯公开 CDN 的源站、回源 HOST 和 SNI 均使用 `r2-public.microvoid.io`，不能与私有 CDN 共用 `r2-cdn.microvoid.io`：否则有效签名可能把附件写入无需验签的公开边缘缓存，后续访问绕过源站鉴权。
    * `r2-cdn.microvoid.io` 当前已绑定私有 Worker Custom Domain，其托管 DNS 和 SaaS Fallback Origin 已在控制台验证有效，保留此配置。公开回源 `r2-public.microvoid.io` 配橙云 `AAAA → 100::` 与对应 Worker Route。Cloudflare for SaaS 使用 `r2-cdn.microvoid.io` 作为 Fallback Origin，由精确的 `files.marktion.cn/*` 与 `cdn.marktion.cn/*` 路由选择不同 Worker。
@@ -172,5 +172,5 @@ signed-r2-cdn/
 * S3 / R2 存储与签名入口：[apps/api/src/storage/s3-upload.storage.ts](../apps/api/src/storage/s3-upload.storage.ts)
 * 鉴权后 `302` 跳转：[apps/api/src/modules/uploads/services/uploads.service.ts](../apps/api/src/modules/uploads/services/uploads.service.ts)
 * Cloudflare Worker 边缘网关：[apps/cf-cdn-worker/src/worker.ts](../apps/cf-cdn-worker/src/worker.ts)（构建产物 `dist/worker.js`）
-* 私有部署配置：[wrangler.toml](../apps/cf-cdn-worker/wrangler.toml)；公开部署配置：[wrangler.public.toml](../apps/cf-cdn-worker/wrangler.public.toml)
+* 私有部署配置：[bubai-cf-cdn-worker.toml](../apps/deploy-cloudflare/bubai-cf-cdn-worker.toml)；公开部署配置：[bubai-cf-public-worker.toml](../apps/deploy-cloudflare/bubai-cf-public-worker.toml)
 * 交叉验证测试：[apps/api/src/storage/storage.spec.ts](../apps/api/src/storage/storage.spec.ts)、[apps/cf-cdn-worker/test/worker.test.mjs](../apps/cf-cdn-worker/test/worker.test.mjs)

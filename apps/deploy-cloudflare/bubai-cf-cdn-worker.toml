@@ -1,5 +1,5 @@
 name = "bubai-cf-cdn-worker"
-main = "dist/worker.js"
+main = "../cf-cdn-worker/dist/worker.js"
 compatibility_date = "2025-05-01"
 keep_vars = true
 

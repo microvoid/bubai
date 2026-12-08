@@ -16,6 +16,8 @@
 | `apps/mobile` | React Native / Expo 移动端（本地凭据与缓存统一使用应用私有 `expo-sqlite/kv-store`） |
 | `apps/docs` | 文档站（Cloudflare Nimbus / Astro 7，独立部署至 `https://docs.bubai.app`，中英双语） |
 | `apps/cf-cdn-worker` | Cloudflare Edge CDN Worker |
+| `apps/deploy-cloudflare` | Cloudflare Workers 部署配置收口（`bubai-cf-cdn-worker` / `bubai-cf-public-worker` / `bubai-cf-cdn-dashboard` / `bubai-docs` / `bubai-telemetry-worker`） |
+| `apps/deploy-docker` | Docker 与 GCE 部署配置收口（`bubai` / `telemetry` Dockerfile 与 Compose、`gce/` Caddyfile 与 GCP 护栏） |
 | `packages/i18n` | `@bubai/i18n` 全端共享多语言内核与 10 语种词典（`en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `pt-BR` / `ru`） |
 | `packages/bot-adapters` | Direct CLI / Botmux / Gateway / Webhook 运行时与适配器（含 `codex-app` Chrome 集成与 `DirectSessionPool`） |
 | `packages/chat-client` | `@bubai/chat-client` BubAI HTTP/WS SDK |

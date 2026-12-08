@@ -1,7 +1,11 @@
 # Independent stateless BubAI Telemetry Gateway container on GCE `bubai-app`
 # Isolated from `bubai` (apps/api) so client errors & 502 reports survive main API restarts/outages.
 #
-# Usage on GCE `/opt/bubai`:
+# Repo path: apps/deploy-docker/telemetry/docker-compose.telemetry.yml
+# Build image from repo root:
+#   docker build -f apps/deploy-docker/telemetry/Dockerfile -t bubai-telemetry:local .
+#
+# Usage on GCE `/opt/bubai` (after syncing this file to `/opt/bubai/docker-compose.telemetry.yml`):
 #   docker compose -f docker-compose.telemetry.yml up -d
 #   # Rolling deploy:
 #   TELEMETRY_IMAGE_TAG=sha-xxxxxxxxxxxx docker compose -f docker-compose.telemetry.yml up -d --no-deps --scale telemetry=2 --no-recreate telemetry

@@ -13,9 +13,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "echo 'ok'",
     "test": "vitest run",
-    "worker:dev": "npx --yes wrangler@4 dev --config wrangler.toml",
-    "worker:dry-run": "npx --yes wrangler@4 deploy --config wrangler.toml --dry-run --outdir /tmp/bubai-telemetry-worker-dryrun",
-    "worker:deploy": "npx --yes wrangler@4 deploy --config wrangler.toml --keep-vars",
+    "worker:dev": "npx --yes wrangler@4 dev --config ../deploy-cloudflare/bubai-telemetry-worker.toml",
+    "worker:dry-run": "npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --dry-run --outdir /tmp/bubai-telemetry-worker-dryrun",
+    "worker:deploy": "npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-telemetry-worker.toml --keep-vars",
     "worker:test": "vitest run src/worker/worker.spec.ts"
   },
   "dependencies": {

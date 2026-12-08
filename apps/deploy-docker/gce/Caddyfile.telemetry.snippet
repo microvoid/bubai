@@ -1,0 +1,40 @@
+# Caddyfile snippet for BubAI Telemetry Gateway (telemetry.bubai.app)
+# Append to `/opt/bubai/Caddyfile` on GCE `bubai-app`.
+#
+# Primary production architecture:
+#   Client -> telemetry.bubai.app (GCE Caddy TLS edge) -> Cloudflare Worker (`bubai-telemetry-worker`)
+#   Physically isolated from `bubai.app` (apps/api) so main API outages never affect telemetry ingestion.
+#   Set `TELEMETRY_ORIGIN_SECRET` in `/opt/bubai/.env` (matching Worker secret `ORIGIN_SECRET`)
+#   to prevent direct abuse of `bubai-telemetry-worker.whistleyz.workers.dev`.
+
+telemetry.bubai.app {
+	# Never expose SourceMap files publicly even if any static path is mounted
+	@sourcemaps path *.map
+	respond @sourcemaps 404
+
+	# Security headers
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# Primary production upstream: Cloudflare Worker (`bubai-telemetry-worker`)
+	reverse_proxy https://bubai-telemetry-worker.whistleyz.workers.dev {
+		header_up Host {upstream_hostport}
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Origin-Secret {$TELEMETRY_ORIGIN_SECRET}
+	}
+
+	# Optional self-hosted Docker compatibility mode (NestJS apps/telemetry container on Port 4100):
+	# Replace the `reverse_proxy` block above with:
+	# reverse_proxy {
+	# 	dynamic a telemetry 4100
+	# 	lb_policy round_robin
+	# 	health_uri /healthz
+	# 	health_interval 5s
+	# 	health_timeout 2s
+	# 	header_up X-Real-IP {remote_host}
+	# }
+}

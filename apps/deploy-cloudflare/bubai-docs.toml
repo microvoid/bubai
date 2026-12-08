@@ -1,0 +1,11 @@
+name = "bubai-docs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[routes]]
+pattern = "docs.bubai.app"
+custom_domain = true
+
+[assets]
+directory = "../docs/dist"
+not_found_handling = "404-page"

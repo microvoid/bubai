@@ -1,5 +1,5 @@
 name = "bubai-telemetry-worker"
-main = "src/worker/index.ts"
+main = "../telemetry/src/worker/index.ts"
 compatibility_date = "2025-05-01"
 keep_vars = true
 

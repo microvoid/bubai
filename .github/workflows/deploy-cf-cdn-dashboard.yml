@@ -59,4 +59,4 @@ jobs:
             echo "Error: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets must be configured."
             exit 1
           fi
-          npx --yes wrangler@4 deploy --keep-vars
+          npx --yes wrangler@4 deploy --config ../deploy-cloudflare/bubai-cf-cdn-dashboard.toml --keep-vars

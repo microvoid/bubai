@@ -1,5 +1,5 @@
 name = "bubai-cf-public-worker"
-main = "dist/worker.js"
+main = "../cf-cdn-worker/dist/worker.js"
 compatibility_date = "2025-05-01"
 workers_dev = true
 
@@ -19,4 +19,4 @@ binding = "CDN_ANALYTICS"
 dataset = "bubai_cdn_metrics"
 
 # Route r2-public.microvoid.io/* and cdn.marktion.cn/* to this Worker.
-# The authenticated files.marktion.cn domain uses wrangler.toml instead.
+# The authenticated files.marktion.cn domain uses bubai-cf-cdn-worker.toml instead.

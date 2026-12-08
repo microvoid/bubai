@@ -27,8 +27,8 @@ The same private R2 bucket (`cyber-express`) is served via **two subdomains and 
 
 | Deployment | Config | Origin hostname | Allowed paths |
 | --- | --- | --- | --- |
-| `bubai-cf-cdn-worker` | `wrangler.toml` | `r2-cdn.microvoid.io` | Public prefixes, or signed prefixes after authentication |
-| `bubai-cf-public-worker` | `wrangler.public.toml` | `r2-public.microvoid.io` | **Only `bubai/public/`** (`SIGNED_PREFIXES=""`) |
+| `bubai-cf-cdn-worker` | `apps/deploy-cloudflare/bubai-cf-cdn-worker.toml` | `r2-cdn.microvoid.io` | Public prefixes, or signed prefixes after authentication |
+| `bubai-cf-public-worker` | `apps/deploy-cloudflare/bubai-cf-public-worker.toml` | `r2-public.microvoid.io` | **Only `bubai/public/`** (`SIGNED_PREFIXES=""`) |
 
 Any path outside a deployment's allowed prefixes (or containing `..`) is rejected with `403` before accessing cache or R2. The public deployment has **no signing or origin secrets** and rejects private paths even if a valid signed URL is copied to the public hostname. Never point the unsigned Tencent CDN at the authenticated origin: a valid signature could otherwise populate its public cache with a private attachment.
 
@@ -61,8 +61,8 @@ pnpm test
 #   openssl rand -hex 16   -> CDN_SIGN_KEY   (32 chars — Tencent Cloud CDN Type D max length is 32)
 #   openssl rand -hex 32   -> ORIGIN_SECRET  (64 chars — custom origin pull header)
 
-npx wrangler secret put CDN_SIGN_KEY
-npx wrangler secret put ORIGIN_SECRET
+npx wrangler secret put CDN_SIGN_KEY --config ../deploy-cloudflare/bubai-cf-cdn-worker.toml
+npx wrangler secret put ORIGIN_SECRET --config ../deploy-cloudflare/bubai-cf-cdn-worker.toml
 pnpm run deploy
 
 # Separate public-only deployment; do not copy secrets to this Worker.

@@ -14,8 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "openapi:export": "prisma generate && nest build && node dist/openapi/export-openapi.js",
-    "worker:dev": "npx -y wrangler@4 dev",
-    "deploy:worker": "npx -y wrangler@4 deploy --keep-vars"
+    "worker:dev": "npx -y wrangler@4 dev --config ../deploy-cloudflare/bubai-cf-cdn-dashboard.toml",
+    "deploy:worker": "npx -y wrangler@4 deploy --config ../deploy-cloudflare/bubai-cf-cdn-dashboard.toml --keep-vars"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",

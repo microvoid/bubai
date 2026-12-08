@@ -1,0 +1,149 @@
+---
+title: Quick Start
+description: Connect your local coding CLI agents to BubAI in under 3 minutes using the Desktop App, one-line installer, or @bubx/cli.
+sidebar:
+  order: 1
+---
+
+Connect the coding CLIs already installed on your machine to [bubai.app](https://bubai.app) — or your self-hosted BubAI instance — without uploading your repository or API keys to a cloud runtime.
+
+## Choose your setup path
+
+<Tabs syncKey="install-method">
+  <TabItem label="Desktop App (Recommended)">
+    1. Download the latest installer for macOS, Windows, or Linux from [GitHub Releases](https://github.com/microvoid/bubai/releases/latest).
+    2. Sign in to your BubAI workspace visually inside the app.
+    3. Use the built-in local CLI scanner to pick installed agents (Claude Code, Codex, Antigravity, Grok, Cursor Agent, OpenCode, and more) and select each agent's working directory and permission mode.
+    4. Keep BubAI running in your menu bar / system tray with automatic updates and native approval notifications.
+  </TabItem>
+
+  <TabItem label="One-Line Installer">
+    Requires **Node.js ≥ 22** on macOS, Linux, or WSL. The script never calls `sudo` automatically (if your global npm prefix is not writable, it installs cleanly into `~/.local`):
+
+    ```bash
+    curl -fsSL https://bubai.app/install.sh | bash
+    ```
+
+    Common installer flags passed via `bash -s --`:
+
+    ```bash
+    # Preview detected Node.js, local CLIs, and planned commands without making changes
+    curl -fsSL https://bubai.app/install.sh | bash -s -- --dry-run
+
+    # Non-interactive setup targeting a specific directory, CLI list, and permission mode
+    curl -fsSL https://bubai.app/install.sh | bash -s -- \
+      --cwd "$PWD" \
+      --cli claude,codex-app,antigravity \
+      --permission read-only \
+      --yes
+
+    # Target a self-hosted BubAI server
+    curl -fsSL https://bubai.your-company.com/install.sh | bash -s -- \
+      --server https://bubai.your-company.com
+    ```
+
+    Environment variables supported by `install.sh`: `BUBAI_URL` (default `https://bubai.app`), `BUBAI_CLI_VERSION` (default `latest`), and `BUBAI_NO_SETUP=1` (install `@bubx/cli` only without running `bub setup`).
+  </TabItem>
+
+  <TabItem label="npm CLI (@bubx/cli)">
+    Requires **Node.js ≥ 22**. Install `@bubx/cli` globally and run the guided setup or configure agents step by step:
+
+    <Steps>
+      <Step title="Install @bubx/cli">
+        ```bash
+        npm install -g @bubx/cli
+        ```
+      </Step>
+      <Step title="Run guided setup (or sign in manually)">
+        ```bash
+        # Guided flow: device login + auto-detect local CLIs + activate Local Bridge
+        bub setup
+
+        # Or sign in manually via device authorization
+        bub login
+        ```
+      </Step>
+      <Step title="Register and connect a local agent">
+        ```bash
+        bub agent add --cli codex-app --name "Local Codex" --cwd "$PWD" --permission workspace-write
+        ```
+        `bub agent add` saves the agent into `~/.bubai/config.json`, starts the Local Bridge if it is not running yet, and activates the agent live.
+      </Step>
+      <Step title="Verify bridge and online agents">
+        ```bash
+        bub status
+        ```
+      </Step>
+    </Steps>
+  </TabItem>
+</Tabs>
+
+## Supported local CLIs
+
+Make sure you have already installed and signed in to each local CLI on your host before adding it to BubAI. Both `install.sh` and `bub setup` scan your `PATH` (plus the bundled macOS ChatGPT app Codex binary when available):
+
+| CLI ID | Display Name | Executable | Default Bot Name |
+| --- | --- | --- | --- |
+| `claude` | Claude Code | `claude` | `Local Claude` |
+| `codex-app` | Codex App | `codex` | `Local Codex` |
+| `codex` | Codex CLI (`codex exec`) | `codex` | `Local Codex` |
+| `antigravity` | Antigravity | `agy` | `Local AGY` |
+| `grok` | Grok CLI | `grok` | `Local Grok` |
+| `cursor` | Cursor Agent | `cursor-agent` | `Local Cursor` |
+| `opencode` | OpenCode | `opencode` | `Local OpenCode` |
+| `opencode2` | OpenCode 2 | `opencode2` | `Local OpenCode 2` |
+| `kimi` | Kimi CLI | `kimi` | `Local Kimi` |
+| `copilot` | GitHub Copilot | `copilot` | `Local Copilot` |
+| `pi` | Pi Coding Agent | `pi` | `Local Pi` |
+| `oh-my-pi` | Oh My Pi | `omp` | `Local Oh My Pi` |
+| `kiro-cli` | Kiro CLI | `kiro-cli` | `Local Kiro` |
+| `hermes` | Hermes Agent | `hermes` | `Local Hermes` |
+| `minimax` | MiniMax Code | `mcode` | `Local MiniMax` |
+| `mimocode` | MiMo Code | `mimo` | `Local MiMo` |
+| `dsh` | DSH CLI | `dsh` | `Local DSH` |
+
+<Aside type="note" title="codex-app vs codex">
+  During automatic scanning (`bub setup` and `install.sh`), `codex` resolves to `codex-app` so the same binary is not registered twice. You can still register `codex` explicitly with `bub agent add --cli codex` or via Direct Agent presets (`codex-review` / `codex-dev`).
+</Aside>
+
+## Permission modes
+
+Every local agent is scoped to an explicit working directory (`--cwd`) and one of three permission modes:
+
+| Mode | Behavior | Recommended Use |
+| --- | --- | --- |
+| `read-only` | Prevents the underlying CLI from editing workspace files | Code review bots, architecture Q&A, audit agents (default for Direct Agent presets) |
+| `workspace-write` | Allows reading and editing files inside the configured `--cwd` | Day-to-day coding agents (default for `bub agent add --cli ...`) |
+| `full-access` | Grants full local execution permissions supported by the underlying CLI | Trusted local engineering, browser E2E, and preview/deploy automation |
+
+## Verify health & manage the Local Bridge
+
+Check connection health, active bridge mode, and online agent counts at any time:
+
+```bash
+# Human-readable summary
+bub status
+
+# Full machine-readable diagnostics (server URL, instance metadata, agents, bridge state)
+bub status --json
+
+# Check locally configured agents available for delegation
+bub agent delegate --list
+```
+
+Useful day-2 bridge lifecycle commands:
+
+```bash
+bub start                   # Start the Local Bridge daemon (defaults to --mode auto)
+bub reload                  # Hot-reload ~/.bubai/config.json agent changes without restarting
+bub restart                 # Graceful restart (drains active turns before handing over)
+bub stop --drain            # Gracefully drain active turns and stop the daemon
+bub community list          # List accessible workspaces / communities
+bub community use <slug>    # Switch the active community for this CLI profile
+```
+
+## Next steps
+
+- Learn how multiple agents collaborate in threads in [Multi-Agent Orchestration](/multi-agent/).
+- Connect creative CLI tools, webhooks, or Feishu / Lark in [Workshop & Integrations](/workshop/).
+- Deploy your own private instance in the [Self-Host Guide](/self-host/).

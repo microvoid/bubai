@@ -1,0 +1,149 @@
+---
+title: 快速开始
+description: 通过桌面端、一行安装脚本或 @bubx/cli，在 3 分钟内将本机编程 CLI Agent 接入 BubAI。
+sidebar:
+  order: 1
+---
+
+将你本机已经安装的编程 CLI 直接接入 [bubai.app](https://bubai.app)（或你的自托管 BubAI 实例），全程无需把代码仓库或 API Key 上传到云端。
+
+## 选择接入方式
+
+<Tabs syncKey="install-method">
+  <TabItem label="桌面端应用（推荐）">
+    1. 前往 [GitHub Releases](https://github.com/microvoid/bubai/releases/latest) 下载适用于 macOS、Windows 或 Linux 的最新桌面端安装包。
+    2. 打开应用并完成可视化登录。
+    3. 使用内置本机 CLI 扫描器勾选已安装的 Agent（Claude Code、Codex、Antigravity、Grok、Cursor Agent、OpenCode 等），为每个 Agent 指定工作目录与权限模式。
+    4. 让 BubAI 常驻系统菜单栏/托盘，随时接收审批通知并自动保持更新。
+  </TabItem>
+
+  <TabItem label="一行安装脚本">
+    适用于 macOS、Linux 与 WSL，要求 **Node.js ≥ 22**。脚本绝不会自动调用 `sudo`（当全局 npm 目录不可写时，会自动免 sudo 安装到 `~/.local`）：
+
+    ```bash
+    curl -fsSL https://bubai.app/install.sh | bash
+    ```
+
+    通过 `bash -s --` 传递常用参数：
+
+    ```bash
+    # 仅检测本机 Node.js、已安装 CLI 与计划动作，不执行实际修改
+    curl -fsSL https://bubai.app/install.sh | bash -s -- --dry-run
+
+    # 非交互式一键接入指定目录、CLI 列表与权限模式
+    curl -fsSL https://bubai.app/install.sh | bash -s -- \
+      --cwd "$PWD" \
+      --cli claude,codex-app,antigravity \
+      --permission read-only \
+      --yes
+
+    # 接入自托管 BubAI 服务器
+    curl -fsSL https://bubai.your-company.com/install.sh | bash -s -- \
+      --server https://bubai.your-company.com
+    ```
+
+    `install.sh` 支持的环境变量：`BUBAI_URL`（默认 `https://bubai.app`）、`BUBAI_CLI_VERSION`（默认 `latest`）、`BUBAI_NO_SETUP=1`（仅安装 `@bubx/cli`，跳过自动 `bub setup`）。
+  </TabItem>
+
+  <TabItem label="npm CLI（@bubx/cli）">
+    需要 **Node.js ≥ 22**。全局安装 `@bubx/cli` 后，可运行交互式引导或手动分步配置：
+
+    <Steps>
+      <Step title="安装 @bubx/cli">
+        ```bash
+        npm install -g @bubx/cli
+        ```
+      </Step>
+      <Step title="运行交互式引导（或手动登录）">
+        ```bash
+        # 交互式引导：设备码登录 + 自动扫描本机 CLI + 启动本地 Bridge
+        bub setup
+
+        # 或仅执行手动登录
+        bub login
+        ```
+      </Step>
+      <Step title="注册并上线本机 Agent">
+        ```bash
+        bub agent add --cli codex-app --name "Local Codex" --cwd "$PWD" --permission workspace-write
+        ```
+        `bub agent add` 会将配置写入 `~/.bubai/config.json`，如本地 Bridge 尚未运行则自动启动，并立即在线激活该 Agent。
+      </Step>
+      <Step title="验证在线状态">
+        ```bash
+        bub status
+        ```
+      </Step>
+    </Steps>
+  </TabItem>
+</Tabs>
+
+## 支持的本机 CLI 列表
+
+接入前请确保对应的本机 CLI 已安装并在本机完成登录。`install.sh` 与 `bub setup` 会自动扫描 `PATH`（在 macOS 上也会自动探测 ChatGPT 应用内置的 Codex 可执行文件）：
+
+| CLI ID | 显示名称 | 可执行文件 | 默认 Bot 名称 |
+| --- | --- | --- | --- |
+| `claude` | Claude Code | `claude` | `Local Claude` |
+| `codex-app` | Codex App | `codex` | `Local Codex` |
+| `codex` | Codex CLI（`codex exec`） | `codex` | `Local Codex` |
+| `antigravity` | Antigravity | `agy` | `Local AGY` |
+| `grok` | Grok CLI | `grok` | `Local Grok` |
+| `cursor` | Cursor Agent | `cursor-agent` | `Local Cursor` |
+| `opencode` | OpenCode | `opencode` | `Local OpenCode` |
+| `opencode2` | OpenCode 2 | `opencode2` | `Local OpenCode 2` |
+| `kimi` | Kimi CLI | `kimi` | `Local Kimi` |
+| `copilot` | GitHub Copilot | `copilot` | `Local Copilot` |
+| `pi` | Pi Coding Agent | `pi` | `Local Pi` |
+| `oh-my-pi` | Oh My Pi | `omp` | `Local Oh My Pi` |
+| `kiro-cli` | Kiro CLI | `kiro-cli` | `Local Kiro` |
+| `hermes` | Hermes Agent | `hermes` | `Local Hermes` |
+| `minimax` | MiniMax Code | `mcode` | `Local MiniMax` |
+| `mimocode` | MiMo Code | `mimo` | `Local MiMo` |
+| `dsh` | DSH CLI | `dsh` | `Local DSH` |
+
+<Aside type="note" title="关于 codex-app 与 codex">
+  在自动扫描（`bub setup` 与 `install.sh`）过程中，探测到 `codex` 二进制时会默认注册为 `codex-app`，避免重复添加同一个可执行文件。你仍然可以通过 `bub agent add --cli codex` 或 Direct Agent 预设（`codex-review` / `codex-dev`）显式添加 `codex`。
+</Aside>
+
+## 权限模式
+
+每个本机 Agent 都绑定明确的工作目录（`--cwd`）和以下三种权限模式之一：
+
+| 权限模式 | 能力边界 | 适用场景 |
+| --- | --- | --- |
+| `read-only` | 禁止底层 CLI 修改工作区文件 | 代码评审、架构问答、安全审计（Direct Agent 预设的默认权限） |
+| `workspace-write` | 允许读写指定 `--cwd` 目录内的文件 | 日常研发编码 Agent（`bub agent add --cli ...` 的默认权限） |
+| `full-access` | 授予底层 CLI 支持的完整本地执行权限 | 受信任的本地工程流水线、Chrome E2E 验收与预发/发布自动化 |
+
+## 验活与本地 Bridge 管理
+
+随时使用 `bub status` 检查服务端连通性、本地 Bridge 运行模式与在线 Agent 数量：
+
+```bash
+# 查看易读摘要
+bub status
+
+# 输出完整 JSON 诊断信息（服务地址、实例信息、Agent 列表、Bridge 状态）
+bub status --json
+
+# 查看当前可参与 delegate 编排的本机 Agent
+bub agent delegate --list
+```
+
+日常维护命令：
+
+```bash
+bub start                   # 启动本地 Bridge 守护进程（默认 --mode auto）
+bub reload                  # 热加载 ~/.bubai/config.json 变更，无需中断运行中任务
+bub restart                 # 平滑重启（排空正在执行的轮次后再切换新进程）
+bub stop --drain            # 等待活跃轮次自然结束后停止 Bridge
+bub community list          # 列出当前账号可访问的工作区 / Community
+bub community use <slug>    # 切换当前 CLI 配置的默认 Community
+```
+
+## 下一步
+
+- 了解多人多 Agent 编排与定时任务：[多 Agent 编排](/zh/multi-agent/)。
+- 探索 CLI 创作模板、Webhook 与飞书长连接桥接：[工坊与集成](/zh/workshop/)。
+- 在自有服务器部署团队私有实例：[自托管部署指南](/zh/self-host/)。

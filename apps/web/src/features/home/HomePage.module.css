@@ -305,6 +305,7 @@
   min-width: 0;
   align-self: stretch;
   display: flex;
+  align-items: center;
 }
 
 .choicePrimaryBtn {
@@ -345,12 +346,12 @@
   width: 100%;
   min-width: 0;
   min-height: 46px;
-  padding: 5px 5px 5px 14px;
+  padding: 6px 6px 6px 14px;
   border-radius: 10px;
   background: var(--home-surface-quiet);
   border: 1px solid var(--home-border-soft);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   transition: border-color 140ms ease-out;
 }
@@ -363,44 +364,32 @@
 .cliCommandScroll {
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: visible;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  padding: 4px 2px 4px 0;
-  scrollbar-width: thin;
-  scrollbar-color: var(--home-border-soft) transparent;
-}
-
-.cliCommandScroll::-webkit-scrollbar {
-  height: 4px;
-}
-
-.cliCommandScroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.cliCommandScroll::-webkit-scrollbar-thumb {
-  background: var(--home-border-soft);
-  border-radius: 999px;
+  padding: 7px 2px 7px 0;
 }
 
 .cliPrompt {
   font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
-  font-size: 12.5px;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 1.55;
   color: var(--home-ink-secondary);
   user-select: none;
   flex-shrink: 0;
 }
 
 .cliCommandText {
+  flex: 1;
+  min-width: 0;
   font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.55;
   color: var(--home-ink);
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   user-select: all;
 }
 
@@ -1074,16 +1063,31 @@
 
 .codeLinesWrap {
   position: relative;
-  padding: 26px 30px;
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
   font-size: 13.5px;
-  line-height: 2.15;
+  line-height: 1.6;
   color: var(--home-ink);
-  overflow-x: auto;
 }
 
 .codeLine {
-  white-space: nowrap;
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.codeLineText {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .codeComment {
@@ -1094,6 +1098,7 @@
   color: var(--home-ink-muted);
   margin-right: 12px;
   user-select: none;
+  flex-shrink: 0;
 }
 
 .arg {

@@ -201,6 +201,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
   const { t: tr } = useTranslation(['common', 'settings', 'chat']);
   const { locale } = useLocale();
   const docsUrl = getBubaiDocsUrl(locale);
+  const selfHostDocsUrl = getBubaiDocsUrl(locale, 'self-host');
   const { mode } = useAppearance();
   const [stageTab, setStageTab] = useState<StageTabId>('workspace');
   const [runtimeTab, setRuntimeTab] = useState<RuntimeTabId>('auto');
@@ -232,6 +233,13 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
     docs: tr('common:home.docs', 'Docs'),
     github: tr('common:home.github', 'GitHub'),
     enterWorkspace: tr('common:home.enterWorkspace', 'Open Workspace'),
+    aria: {
+      brandHome: tr('common:home.aria.brandHome', 'BubAI Home'),
+      primaryNav: tr('common:home.aria.primaryNav', 'Primary navigation'),
+      productViews: tr('common:home.aria.productViews', 'Product views'),
+      workspaceSidebar: tr('common:home.aria.workspaceSidebar', 'Workspace sidebar preview'),
+      localRuntimes: tr('common:home.aria.localRuntimes', 'Local CLI runtimes'),
+    },
     heroTitle: tr('common:home.heroTitle', 'Bring local agents into your team workspace'),
     heroLead: tr(
       'common:home.heroLead',
@@ -283,6 +291,9 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
       msg1: tr('common:home.stage.msg1', 'Fix the mobile drawer bounce and verify with a Preview screenshot before release.'),
       msg2: tr('common:home.stage.msg2', 'Delegated fix and Chrome E2E verification on Preview passed. Ready for your approval.'),
       threadTitle: tr('common:home.stage.threadTitle', 'Thread · Live progress & E2E screenshot'),
+      passBadge: tr('common:home.stage.passBadge', 'PASS'),
+      doneBadge: tr('common:home.stage.doneBadge', 'DONE'),
+      readyBadge: tr('common:home.stage.readyBadge', 'READY'),
       composerPlaceholder: tr('common:home.stage.composerPlaceholder', 'Message #bubai-web or @mention a local agent…'),
       orchTitle: tr('common:home.stage.orchTitle', 'Thread · Multi-Agent Delegation Pipeline'),
       orchMeta: tr('common:home.stage.orchMeta', '1 prompt · zero channel noise'),
@@ -381,7 +392,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
   const isHeroCliCopied = copiedKey === 'hero-cli';
 
   const selfHostSnippet = [
-    'docker compose up -d --wait bubai',
+    'docker compose -f apps/deploy-docker/bubai/docker-compose.yml up -d --wait bubai',
     'bub login --server https://bubai.your-company.com',
   ].join('\n');
 
@@ -394,13 +405,13 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
       <div className={styles.container}>
         {/* Minimal Header (4 items only) */}
         <header className={styles.header}>
-          <a href="/" className={styles.brand} aria-label="BubAI Home">
+          <a href="/" className={styles.brand} aria-label={t.aria.brandHome}>
             <span className={styles.brandMark} aria-hidden="true">
               b
             </span>
             <span>BubAI</span>
           </a>
-          <nav className={styles.navRight} aria-label="Primary">
+          <nav className={styles.navRight} aria-label={t.aria.primaryNav}>
             <a
               className={`${styles.navLink} ${styles.navHideMobile}`}
               href={docsUrl}
@@ -553,7 +564,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
             </div>
 
             {/* 4 Quiet Text-Only Tabs */}
-            <div className={styles.tabsNav} role="tablist" aria-label="Product views">
+            <div className={styles.tabsNav} role="tablist" aria-label={t.aria.productViews}>
               {STAGE_TAB_IDS.map((tabId) => (
                 <button
                   key={tabId}
@@ -578,7 +589,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
             >
               {stageTab === 'workspace' && (
                 <div className={styles.wsGrid}>
-                  <aside className={styles.wsRail} aria-label="Workspace sidebar preview">
+                  <aside className={styles.wsRail} aria-label={t.aria.workspaceSidebar}>
                     <div>
                       <div className={styles.railTitle}>{t.stage.channels}</div>
                       <div className={`${styles.railItem} ${styles.railItemActive}`}>
@@ -643,7 +654,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                             </div>
                             <span className={styles.liveStatus}>
                               <i className={styles.dotLive} />
-                              PASS
+                              {t.stage.passBadge}
                             </span>
                           </div>
                         </div>
@@ -675,14 +686,14 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                         <span className={styles.pipeRole}>dev / ui</span>
                         <span className={styles.pipeDesc}>{t.stage.orchStep1}</span>
                       </div>
-                      <span className={styles.liveStatus}>DONE</span>
+                      <span className={styles.liveStatus}>{t.stage.doneBadge}</span>
                     </div>
                     <div className={styles.pipeRow}>
                       <div className={styles.pipeLeft}>
                         <span className={styles.pipeRole}>ops · preview</span>
                         <span className={styles.pipeDesc}>{t.stage.orchStep2}</span>
                       </div>
-                      <span className={styles.liveStatus}>READY</span>
+                      <span className={styles.liveStatus}>{t.stage.readyBadge}</span>
                     </div>
                     <div className={styles.pipeRow}>
                       <div className={styles.pipeLeft}>
@@ -691,7 +702,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                       </div>
                       <span className={styles.liveStatus}>
                         <i className={styles.dotLive} />
-                        PASS
+                        {t.stage.passBadge}
                       </span>
                     </div>
                   </div>
@@ -786,7 +797,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
 
             <div className={styles.codeSurface}>
               <div className={styles.codeHead}>
-                <div className={styles.codeTabs} role="tablist" aria-label="Local CLI runtimes">
+                <div className={styles.codeTabs} role="tablist" aria-label={t.aria.localRuntimes}>
                   {RUNTIME_SPECS.map((spec) => (
                     <button
                       key={spec.id}
@@ -830,7 +841,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                     </div>
                     <div className={styles.codeLine}>
                       <span className={styles.prompt}>$</span>
-                      {cliInstallCmd}
+                      <span className={styles.codeLineText}>{cliInstallCmd}</span>
                     </div>
                     <div className={`${styles.codeLine} ${styles.codeComment}`}>
                       # {t.byoaAutoRescanComment}
@@ -839,15 +850,19 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                 ) : (
                   <>
                     <div className={styles.codeLine}>
-                      <span className={styles.prompt}>$</span>npm i -g @bubx/cli
-                    </div>
-                    <div className={styles.codeLine}>
-                      <span className={styles.prompt}>$</span>bub login
+                      <span className={styles.prompt}>$</span>
+                      <span className={styles.codeLineText}>npm i -g @bubx/cli</span>
                     </div>
                     <div className={styles.codeLine}>
                       <span className={styles.prompt}>$</span>
-                      {activeRuntime.addCmd}{' '}
-                      <span className={styles.arg}>{activeRuntime.addArgs}</span>
+                      <span className={styles.codeLineText}>bub login</span>
+                    </div>
+                    <div className={styles.codeLine}>
+                      <span className={styles.prompt}>$</span>
+                      <span className={styles.codeLineText}>
+                        {activeRuntime.addCmd}{' '}
+                        <span className={styles.arg}>{activeRuntime.addArgs}</span>
+                      </span>
                     </div>
                   </>
                 )}
@@ -891,11 +906,21 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
             <div className={styles.codeSurface}>
               <div className={styles.codeLinesWrap}>
                 <div className={styles.codeLine}>
-                  <span className={styles.prompt}>$</span>docker compose up -d --wait bubai
+                  <span className={styles.prompt}>$</span>
+                  <span className={styles.codeLineText}>
+                    docker compose{' '}
+                    <span className={styles.arg}>
+                      -f apps/deploy-docker/bubai/docker-compose.yml
+                    </span>{' '}
+                    up -d --wait bubai
+                  </span>
                 </div>
                 <div className={styles.codeLine}>
-                  <span className={styles.prompt}>$</span>bub login{' '}
-                  <span className={styles.arg}>--server https://bubai.your-company.com</span>
+                  <span className={styles.prompt}>$</span>
+                  <span className={styles.codeLineText}>
+                    bub login{' '}
+                    <span className={styles.arg}>--server https://bubai.your-company.com</span>
+                  </span>
                 </div>
               </div>
 
@@ -931,7 +956,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
               </button>
               <a
                 className={styles.linkQuiet}
-                href="https://github.com/microvoid/bubai/blob/main/DEPLOY.md"
+                href={selfHostDocsUrl}
                 data-testid="home-selfhost-docs"
                 target="_blank"
                 rel="noopener noreferrer"

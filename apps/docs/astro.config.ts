@@ -9,7 +9,7 @@ const nimbusConfig = defineNimbusConfig({
   site: "https://docs.bubai.app",
   title: "BubAI",
   description:
-    "BubAI documentation — human-AI team workspace, local CLI agents, and deployment guides.",
+    "Multiplayer workspace for local coding agents — quickstart, orchestration, and self-hosting guides.",
   locale: "en",
   github: "https://github.com/microvoid/bubai",
   socialImageAlt: "BubAI documentation preview",

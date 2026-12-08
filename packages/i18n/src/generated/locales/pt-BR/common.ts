@@ -118,6 +118,13 @@ const resource = {
     "docs": "Documentação",
     "github": "GitHub",
     "enterWorkspace": "Abrir espaço de trabalho",
+    "aria": {
+      "brandHome": "Início do BubAI",
+      "primaryNav": "Navegação principal",
+      "productViews": "Visualizações do produto",
+      "workspaceSidebar": "Prévia da barra lateral do espaço de trabalho",
+      "localRuntimes": "Runtimes CLI locais"
+    },
     "heroTitle": "Traga agentes locais para o espaço de trabalho da equipe",
     "heroLead": "Conecte os agentes de código da sua máquina a canais compartilhados para delegar, revisar e publicar juntos.",
     "heroCtaGuest": "Começar",
@@ -152,6 +159,9 @@ const resource = {
       "msg1": "Corrija o efeito de rebote do menu mobile e valide com uma captura do Preview antes do lançamento.",
       "msg2": "Correção delegada e verificação Chrome E2E no Preview aprovadas. Pronto para sua aprovação.",
       "threadTitle": "Tópico · Progresso ao vivo e captura E2E",
+      "passBadge": "PASSOU",
+      "doneBadge": "FEITO",
+      "readyBadge": "PRONTO",
       "composerPlaceholder": "Envie mensagem em #bubai-web ou @mencione um agente local…",
       "orchTitle": "Tópico · Pipeline de delegação multiagente",
       "orchMeta": "1 prompt · zero ruído no canal",

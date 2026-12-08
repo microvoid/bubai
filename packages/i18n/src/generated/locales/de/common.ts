@@ -118,6 +118,13 @@ const resource = {
     "docs": "Dokumentation",
     "github": "GitHub",
     "enterWorkspace": "Arbeitsbereich öffnen",
+    "aria": {
+      "brandHome": "BubAI-Startseite",
+      "primaryNav": "Hauptnavigation",
+      "productViews": "Produktansichten",
+      "workspaceSidebar": "Vorschau der Arbeitsbereich-Seitenleiste",
+      "localRuntimes": "Lokale CLI-Laufzeiten"
+    },
     "heroTitle": "Bring lokale Agents in euren Team-Arbeitsbereich",
     "heroLead": "Verbinde die Coding-Agents auf deinem Rechner mit geteilten Kanälen, um gemeinsam zu delegieren, zu prüfen und auszuliefern.",
     "heroCtaGuest": "Loslegen",
@@ -152,6 +159,9 @@ const resource = {
       "msg1": "Behebe das Zurückfedern des mobilen Drawers und prüfe es vor dem Release mit einem Preview-Screenshot.",
       "msg2": "Delegierter Fix und Chrome-E2E-Prüfung auf Preview bestanden. Bereit für deine Genehmigung.",
       "threadTitle": "Thread · Live-Fortschritt & E2E-Screenshot",
+      "passBadge": "BESTANDEN",
+      "doneBadge": "FERTIG",
+      "readyBadge": "BEREIT",
       "composerPlaceholder": "Nachricht an #bubai-web oder lokalen Agent @erwähnen…",
       "orchTitle": "Thread · Multi-Agent-Delegations-Pipeline",
       "orchMeta": "1 Prompt · kein Kanal-Rauschen",

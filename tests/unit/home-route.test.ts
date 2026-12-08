@@ -68,6 +68,36 @@ describe('home-route', () => {
     expect(getBubaiDocsUrl('   ')).toBe('https://docs.bubai.app/');
   });
 
+  test('resolves BubAI docs URL with normalized slugs across English and Chinese locales', () => {
+    // Standard slugs for English & Chinese locales
+    expect(getBubaiDocsUrl('en', 'self-host')).toBe('https://docs.bubai.app/self-host/');
+    expect(getBubaiDocsUrl('ja', 'self-host')).toBe('https://docs.bubai.app/self-host/');
+    expect(getBubaiDocsUrl(undefined, 'self-host')).toBe('https://docs.bubai.app/self-host/');
+    expect(getBubaiDocsUrl(null, 'quickstart')).toBe('https://docs.bubai.app/quickstart/');
+    expect(getBubaiDocsUrl('zh', 'self-host')).toBe('https://docs.bubai.app/zh/self-host/');
+    expect(getBubaiDocsUrl('zh-CN', 'self-host')).toBe('https://docs.bubai.app/zh/self-host/');
+    expect(getBubaiDocsUrl('zh-TW', 'workshop')).toBe('https://docs.bubai.app/zh/workshop/');
+    expect(getBubaiDocsUrl('  ZH_cn ', 'multi-agent')).toBe('https://docs.bubai.app/zh/multi-agent/');
+
+    // Leading/trailing slashes and surrounding whitespace are stripped
+    expect(getBubaiDocsUrl('en', '/self-host/')).toBe('https://docs.bubai.app/self-host/');
+    expect(getBubaiDocsUrl('en', '  ///self-host///  ')).toBe('https://docs.bubai.app/self-host/');
+    expect(getBubaiDocsUrl('zh-CN', '/self-host')).toBe('https://docs.bubai.app/zh/self-host/');
+    expect(getBubaiDocsUrl('zh-CN', 'self-host///')).toBe('https://docs.bubai.app/zh/self-host/');
+    expect(getBubaiDocsUrl('en', '/guides/self-host/')).toBe('https://docs.bubai.app/guides/self-host/');
+    expect(getBubaiDocsUrl('zh', '/guides/self-host/')).toBe('https://docs.bubai.app/zh/guides/self-host/');
+
+    // Empty / slash-only / nullish slugs preserve root docs URL behavior
+    expect(getBubaiDocsUrl('en', '')).toBe('https://docs.bubai.app/');
+    expect(getBubaiDocsUrl('en', '   ')).toBe('https://docs.bubai.app/');
+    expect(getBubaiDocsUrl('en', '/')).toBe('https://docs.bubai.app/');
+    expect(getBubaiDocsUrl('en', ' /// ')).toBe('https://docs.bubai.app/');
+    expect(getBubaiDocsUrl('en', null)).toBe('https://docs.bubai.app/');
+    expect(getBubaiDocsUrl('zh-CN', '')).toBe('https://docs.bubai.app/zh/');
+    expect(getBubaiDocsUrl('zh-CN', '///')).toBe('https://docs.bubai.app/zh/');
+    expect(getBubaiDocsUrl('zh-CN', undefined)).toBe('https://docs.bubai.app/zh/');
+  });
+
   test('detects desktop platforms accurately and treats mobile/tablet as unknown', () => {
     // macOS
     expect(

@@ -115,6 +115,13 @@
     "docs": "Documentation",
     "github": "GitHub",
     "enterWorkspace": "Ouvrir l'espace de travail",
+    "aria": {
+      "brandHome": "Accueil BubAI",
+      "primaryNav": "Navigation principale",
+      "productViews": "Vues du produit",
+      "workspaceSidebar": "Aperçu de la barre latérale de l'espace de travail",
+      "localRuntimes": "Environnements CLI locaux"
+    },
     "heroTitle": "Intégrez vos agents locaux dans l'espace de travail de votre équipe",
     "heroLead": "Connectez les agents de code sur votre machine à des canaux partagés pour déléguer, relire et livrer ensemble.",
     "heroCtaGuest": "Commencer",
@@ -149,6 +156,9 @@
       "msg1": "Corrige le rebond du tiroir mobile et vérifie avec une capture Preview avant la mise en ligne.",
       "msg2": "Correctif délégué et vérification Chrome E2E sur Preview validés. Prêt pour votre approbation.",
       "threadTitle": "Fil de discussion · Suivi en direct & capture E2E",
+      "passBadge": "VALIDÉ",
+      "doneBadge": "TERMINÉ",
+      "readyBadge": "PRÊT",
       "composerPlaceholder": "Écrire dans #bubai-web ou @mentionner un agent local…",
       "orchTitle": "Fil de discussion · Pipeline de délégation multi-agents",
       "orchMeta": "1 prompt · zéro bruit dans le canal",

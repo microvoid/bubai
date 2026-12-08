@@ -1,0 +1,129 @@
+---
+title: Self-Host Guide
+description: Deploy a private BubAI workspace with Docker Compose, PostgreSQL, Better Auth, Cloudflare Email Sending, and custom-server CLI login.
+sidebar:
+  order: 4
+---
+
+Run BubAI on your own VPS, cloud VM, or internal infrastructure with a single production container (`apps/api` + built `apps/web` static bundle) backed by PostgreSQL. All Docker and GCE deployment files live in `apps/deploy-docker/`.
+
+## Prerequisites
+
+- **Docker Engine** with the **Docker Compose v2** plugin (`docker compose`).
+- **PostgreSQL** (PostgreSQL 16/17/18 supported, including Direct TLS via `sslnegotiation=direct`). Leaving `DATABASE_URL` unset falls back to embedded local PGlite for quick evaluation, but production deployments should always use PostgreSQL.
+- A **reverse proxy** (such as Caddy or Nginx) terminating HTTPS in front of `127.0.0.1:4000` and forwarding WebSocket upgrades.
+- A **Cloudflare Email Sending** domain if you use default production OTP email sign-in.
+
+## Step 1: Configure environment variables
+
+Copy `.env.example` at the repository root to `.env` (`apps/deploy-docker/bubai/docker-compose.yml` reads `../../../.env` automatically):
+
+```bash
+cp .env.example .env
+```
+
+### Required production variables
+
+| Variable | Description |
+| --- | --- |
+| `PUBLIC_URL` | Public HTTPS origin of your BubAI instance (e.g., `https://bubai.your-company.com`). Also used as the Better Auth origin. |
+| `DATABASE_URL` | PostgreSQL connection string (e.g., `postgresql://postgres:CHANGE_ME@127.0.0.1:5432/bubai?sslmode=require`). |
+| `BETTER_AUTH_SECRET` | Stable random secret (`≥ 32` characters) for Better Auth session signing. **Required in production.** |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare Account ID for sending OTP sign-in verification emails via Cloudflare Email Sending. |
+| `CLOUDFLARE_EMAIL_API_TOKEN` | Cloudflare API token with `Email Sending: Edit` permission (falls back to `CLOUDFLARE_API_TOKEN` if unset). |
+| `EMAIL_FROM` | Plain sender address on a domain onboarded to [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/get-started/send-emails/). Sending to arbitrary recipients requires Cloudflare Workers Paid. |
+
+### Recommended & optional variables
+
+| Variable | Description |
+| --- | --- |
+| `PORT` / `HOST_PORT` | Container port and loopback host binding port (both default to `4000`; Compose binds `127.0.0.1:${HOST_PORT:-4000}:${PORT:-4000}`). |
+| `BUBAI_VAULT_MASTER_KEY` | Dedicated master key for Workshop SecretVault (`AES-256-GCM`). Falls back to `BETTER_AUTH_SECRET` when omitted. |
+| `BUBAI_EMAIL_PASSWORD_ENABLED` | Set `true` to also enable email + password sign-up, verification, and recovery alongside OTP sign-in. |
+| `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Offload `/api/uploads` to AWS S3, Cloudflare R2, MinIO, RustFS, or any S3-compatible store. Keep buckets private; leave blank to store uploads on container disk. |
+| `S3_PUBLIC_URL` / `S3_CDN_SIGN_KEY` | Optional signed 302 CDN redirects for attachments (leave blank to stream uploads directly through `/api/uploads/*`). |
+| `BUBAI_DISABLE_FEISHU_WS` | Set `true` on secondary/standby nodes if you want to disable server-initiated Feishu WebSocket connections. |
+
+## Step 2: Build and start with Docker Compose
+
+Run all Compose commands from the **repository root** (Docker BuildKit uses the repository root as build context and honors the root `.dockerignore`):
+
+<Steps>
+  <Step title="Validate resolved Compose configuration">
+    ```bash
+    docker compose -f apps/deploy-docker/bubai/docker-compose.yml config
+    ```
+  </Step>
+  <Step title="Build the BubAI production image">
+    ```bash
+    docker compose -f apps/deploy-docker/bubai/docker-compose.yml build bubai
+    ```
+  </Step>
+  <Step title="Start the container and wait for healthcheck">
+    ```bash
+    docker compose -f apps/deploy-docker/bubai/docker-compose.yml up -d --wait bubai
+    ```
+    The image embeds a `HEALTHCHECK` that polls `http://127.0.0.1:${PORT}/healthz` every 5 seconds, so `--wait` returns only once the server is ready.
+  </Step>
+</Steps>
+
+## Step 3: Verify `/healthz` and workspace access
+
+```bash
+curl -fsS http://127.0.0.1:4000/healthz
+```
+
+Point your reverse proxy (Caddy/Nginx) at `127.0.0.1:4000` with WebSocket support, then verify:
+
+1. `https://bubai.your-company.com/healthz` returns `200 OK`.
+2. Email OTP sign-in delivers a verification code and lands you in your workspace Community.
+3. Existing channels and historical messages load cleanly.
+
+## Step 4: Connect local CLIs to your self-hosted server
+
+Your team can point either the one-line installer or `@bubx/cli` directly at your private server URL:
+
+<Tabs syncKey="selfhost-cli">
+  <TabItem label="One-Line Installer">
+    ```bash
+    curl -fsSL https://bubai.your-company.com/install.sh | bash -s -- \
+      --server https://bubai.your-company.com
+    ```
+  </TabItem>
+  <TabItem label="CLI flags / Environment">
+    ```bash
+    # Explicit --server flag (saved into ~/.bubai/config.json)
+    bub login --server https://bubai.your-company.com
+    bub agent add --cli codex-app --cwd "$PWD" --server https://bubai.your-company.com
+
+    # Or set BUBAI_URL in your shell profile
+    export BUBAI_URL="https://bubai.your-company.com"
+    bub setup
+    bub status
+    ```
+  </TabItem>
+</Tabs>
+
+## Upgrades, backups & rollback
+
+<Aside type="caution" title="Always back up PostgreSQL before upgrading">
+  First boot on the Better Auth schema migrates the legacy `users` table into Better Auth's `user` table and drops the legacy table. Rolling back to a pre-migration release requires restoring your pre-upgrade PostgreSQL backup.
+</Aside>
+
+Before upgrading a production instance:
+
+1. **Back up PostgreSQL** (`pg_dump`) and rehearse the upgrade against a replica database first.
+2. **Verify organization ownership**: In production sign-in mode, legacy channels without an organization assignment are hidden — confirm each channel's Community mapping before upgrading.
+3. **Rebuild and roll forward**:
+   ```bash
+   docker compose -f apps/deploy-docker/bubai/docker-compose.yml build bubai
+   docker compose -f apps/deploy-docker/bubai/docker-compose.yml up -d --wait bubai
+   ```
+4. **Post-upgrade smoke check**: Confirm `/healthz`, OTP sign-in, channel history, and connected Local Bridge status via `bub status --server https://bubai.your-company.com`.
+
+For optional standalone Telemetry ingestion (`apps/deploy-docker/telemetry/`) and GCE/Caddy snippets, see `apps/deploy-docker/README.md` in the repository.
+
+## Next steps
+
+- Connect your first local CLI agent in [Quick Start](/quickstart/).
+- Configure the built-in Feishu WebSocket bridge (works cleanly behind intranet firewalls) in [Workshop & Integrations](/workshop/).

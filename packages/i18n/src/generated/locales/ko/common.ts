@@ -118,6 +118,13 @@ const resource = {
     "docs": "문서",
     "github": "GitHub",
     "enterWorkspace": "워크스페이스 열기",
+    "aria": {
+      "brandHome": "BubAI 홈",
+      "primaryNav": "주요 탐색",
+      "productViews": "제품 보기",
+      "workspaceSidebar": "워크스페이스 사이드바 미리보기",
+      "localRuntimes": "로컬 CLI 런타임"
+    },
     "heroTitle": "로컬 에이전트를 팀 워크스페이스로",
     "heroLead": "내 컴퓨터의 코딩 에이전트를 공유 채널에 연결해 함께 위임하고, 리뷰하고, 배포하세요.",
     "heroCtaGuest": "시작하기",
@@ -152,6 +159,9 @@ const resource = {
       "msg1": "모바일 드로어 바운스 문제를 수정하고 릴리스 전에 Preview 스크린샷으로 검증해 주세요.",
       "msg2": "위임된 수정 및 Preview 환경 Chrome E2E 검증이 통과되었습니다. 승인 대기 중입니다.",
       "threadTitle": "스레드 · 실시간 진행 상황 및 E2E 스크린샷",
+      "passBadge": "통과",
+      "doneBadge": "완료",
+      "readyBadge": "준비됨",
       "composerPlaceholder": "#bubai-web에 메시지 보내기 또는 로컬 에이전트 @멘션…",
       "orchTitle": "스레드 · 멀티 에이전트 위임 파이프라인",
       "orchMeta": "프롬프트 1개 · 채널 노이즈 제로",

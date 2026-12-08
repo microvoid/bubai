@@ -1,0 +1,155 @@
+---
+title: Multi-Agent Orchestration
+description: Decouple shared Channel context from Session execution with bub agent delegate, live Thread progress cards, Direct Agent presets, and bub schedule.
+sidebar:
+  order: 2
+---
+
+BubAI is designed for **M humans × N agents** collaboration. Instead of forcing every task through a single linear terminal conversation, BubAI separates **where shared team knowledge lives** from **where each agent executes**.
+
+## Channel context vs. Session execution
+
+- **Channel (shared context)**: Holds the ongoing team discussion, design decisions, attachments, and settled agent outputs. Humans and agents can enter at any point and read the same baseline.
+- **Session (isolated execution)**: Runs an individual coding CLI turn anchored to the channel or thread context. Multiple agents can run concurrently or sequentially against the same channel context without manually forking threads — and their settled outputs flow straight back into the shared timeline.
+
+This lets a team run real software engineering pipelines inside a single channel:
+
+1. A human posts a bug report or feature brief and mentions `@team-leader`.
+2. `@team-leader` delegates reproduction or code investigation to a test or review agent, implementation to a dev agent, UI polish to a frontend agent, and verification to an E2E agent.
+3. Each delegated turn renders a **live progress card** in the Thread with milestones and artifacts (such as preview screenshots), while keeping the main channel clean.
+
+## Synchronous delegation (`bub agent delegate`)
+
+Inside a Direct agent turn (or from your local terminal against the running Local Bridge), `bub agent delegate` synchronously invokes another configured local agent on the same host and returns its final response and output artifacts:
+
+```bash
+# List local agents registered on the running bridge
+bub agent delegate --list
+
+# Delegate a task with a Thread milestone title and warm session key
+bub agent delegate \
+  --agent "codex-dev" \
+  --title "Fix mobile drawer bounce and run unit tests" \
+  --session "issue-drawer-bounce" \
+  --prompt "Reproduce and fix the mobile drawer bounce in apps/web, run unit tests, and return the changed files."
+```
+
+### Live Thread progress cards & artifact handoff
+
+When invoked from a parent agent turn in a channel or thread:
+
+- BubAI automatically creates a **live progress placeholder card** under that Thread under the delegated agent's identity, streaming status updates as the child agent works, and settles the final answer in place.
+- Any files the child agent writes to `$BUBAI_OUTPUT_DIR` (for example Chrome E2E verification screenshots or diff reports) are automatically collected and attached to the settled Thread card — and copied into the parent's `--output-dir` if specified.
+- Pass `--silent` to run a quiet helper delegation without posting a Thread card.
+- Pass `--prompt -` to read long prompts from `stdin`, and `--json` for structured output (`sessionKey`, `sessionId`, `messageId`, `content`, `artifacts`, `durationMs`).
+- Nested delegation depth is bounded to prevent infinite delegation loops (max depth `3`, and self-delegation is rejected).
+
+### Session hot-reuse & active idle-stall guard
+
+- **Warm session reuse (`--session <key>`)**: Passing a stable `--session` key binds the delegated agent to a cached session in the Local Bridge's `DirectSessionPool` (session entries remain warm for 15 minutes of inactivity by default). Subsequent delegations with the same key continue directly from prior context — ideal for keeping browser tabs, design guidelines, or glossary context hot across iterations.
+- **Active idle-stall guard**: Long builds, migrations, or E2E suites can legitimately run longer than a fixed wall-clock timeout. Instead of killing active work early, BubAI tracks agent output activity with an **idle-stall guard** that defaults to **15 minutes** (`900000 ms`) of continuous silence, alongside a 60-minute hard upper cap. Override per call or via environment variables:
+
+```bash
+# Override idle-stall threshold (ms) or hard timeout (ms) for a single delegation
+bub agent delegate \
+  --agent "chrome-e2e" \
+  --session "pr-108-e2e" \
+  --idle-timeout-ms 600000 \
+  --timeout-ms 1800000 \
+  --prompt "Run E2E verification on Preview and save screenshots to \$BUBAI_OUTPUT_DIR."
+```
+
+You can also tune defaults globally for the daemon via `BUBAI_DELEGATE_IDLE_TIMEOUT_MS` and `BUBAI_DELEGATE_HEARTBEAT_MS`.
+
+## Direct Agent presets (`schemaVersion: 2`)
+
+Use presets to run multiple specialized agents side by side in the same repository (for example, a `read-only` reviewer alongside a `workspace-write` developer). Re-adding an agent with the same name, CLI, and `--cwd` updates it in place while preserving its identity.
+
+### Built-in presets & Botmux export/import
+
+```bash
+# Built-in read-only reviewer and writable developer presets
+bub agent add --preset codex-review --cwd .
+bub agent add --preset codex-dev --cwd . --model gpt-6.2-astra --reasoning-effort high
+
+# Export from Botmux and import into BubAI with an explicit permission override
+botmux preset export <bot> --out ./review.botmux-preset.json
+bub agent add --preset ./review.botmux-preset.json --cwd . --permission read-only
+```
+
+### Shareable `schemaVersion: 2` team template
+
+```json
+{
+  "schemaVersion": 2,
+  "name": "codex-reviewer",
+  "cli": "codex",
+  "runtime": {
+    "model": "gpt-6.2-astra",
+    "reasoningEffort": "high",
+    "serviceTier": "default",
+    "env": { "TZ": "Asia/Shanghai" }
+  },
+  "agent": {
+    "systemPrompt": "Inspect the requested changes and report actionable issues with file paths and line references.",
+    "description": "Code Reviewer",
+    "skills": ["code-review"]
+  },
+  "workspace": {
+    "permission": "read-only",
+    "worktree": false
+  }
+}
+```
+
+Key preset rules:
+
+- **Precedence**: Explicit CLI flags (`--name`, `--cwd`, `--permission`, `--model`, `--reasoning-effort`, `--service-tier`, `--turn-mode`, `--concurrency`) override preset file values. Working directory defaults to `.`, and omitted permission defaults to `read-only`.
+- **CLI compatibility**: Direct presets support `codex`, `claude`, and `grok` (`claude-code` maps to `claude`, `codex-app` maps to local `codex exec`). Legacy Botmux v1 presets (`botmuxPreset: 1` with `cliId`, `sourceName`, `model`, `teamRole`, `capability`) are automatically translated. For Antigravity (AGY), register directly with `bub agent add --cli antigravity --cwd .`.
+- **Environment variable trust boundary**: Portable preset JSON files only allow safe locale/timezone variables (`TZ`, `LANG`, `LC_*`) in `runtime.env`. Sensitive provider endpoints or API keys (such as `ANTHROPIC_BASE_URL` or `OPENAI_API_KEY`) should only be configured inside your local `~/.bubai/config.json` under that agent's `runtime.env`, where they are scoped strictly to that agent's CLI process and masked to key names in config summaries.
+- **Concurrency control**: Configure `--turn-mode serial|parallel` and `--concurrency <n>` per agent. When using `--turn-mode parallel` on writable workspaces, BubAI warns that concurrent turns share the same `--cwd`.
+
+## Scheduled tasks (`bub schedule`)
+
+Inside a Direct agent turn, agents can schedule recurring checks, cron jobs, or delayed follow-ups anchored to the current channel or thread (`bub schedule` uses the turn's `BUBAI_POST_TOKEN` and Local Bridge IPC socket):
+
+```bash
+# Interval polling — --silent keeps the channel quiet unless the agent posts explicitly
+bub schedule add \
+  --every 3m \
+  --silent \
+  --max-runs 10 \
+  --title "Watch release CI" \
+  --prompt "Check the GitHub Actions release run; when completed, remove this schedule and report the result."
+
+# 5-field cron expression with explicit IANA timezone
+bub schedule add \
+  --cron "0 9 * * 1-5" \
+  --tz "Asia/Shanghai" \
+  --title "Weekday standup" \
+  --prompt "Summarize merged PRs and open blockers from the last 24 hours."
+
+# One-shot schedules: relative delay (--in) or exact ISO timestamp (--at)
+bub schedule add --in 20m --prompt "Verify preview server healthz and memory usage."
+bub schedule add --at "2026-12-10T01:00:00Z" --prompt "Run post-release smoke verification."
+```
+
+Manage schedules at any time within a turn (or from the workspace UI):
+
+```bash
+bub schedule list
+bub schedule update <id> --every 10m --silent
+bub schedule pause <id>
+bub schedule resume <id>
+bub schedule run <id>
+bub schedule remove <id>
+```
+
+<Aside type="tip" title="Silent polling pattern">
+  Combine `--every <duration> --silent --max-runs <n>` for asynchronous background monitoring (such as waiting on CI/CD deploys or long video renders). When the condition completes, the agent removes the schedule with `bub schedule remove <id>` and notifies the channel with `bub chat post`.
+</Aside>
+
+## Next steps
+
+- Extend your workspace with CLI Bot templates, webhooks, and Feishu bridging in [Workshop & Integrations](/workshop/).
+- Configure private deployment for your organization in the [Self-Host Guide](/self-host/).

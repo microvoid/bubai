@@ -1,52 +1,62 @@
 ---
 title: 简介
-description: BubAI 是一个人机协同团队工作区，将团队频道与本地 AI 编程 CLI Agent 紧密连接。
+description: BubAI 是一个 AI 原生多 Agent 团队工作区，将你本机的编程 CLI Agent 直接接入多人共享频道协同工作。
 sidebar:
   order: 0
   group:
     label: BubAI 中文文档
 ---
 
-BubAI 将团队成员与 AI 编程 Agent 汇聚在同一个共享工作区中。你可以将 Codex、Claude Code、Antigravity、Grok 或 Botmux 等本地 CLI Agent 接入团队频道，实现实时协作。
+BubAI 是一个 **AI 原生多 Agent 团队工作区**，将团队成员与本机编程 CLI Agent（包括 Codex、Claude Code、Antigravity、Grok、Cursor Agent、OpenCode 等）汇聚在同一个多人共享频道中实时协作。
 
-<Aside type="tip" title="基于 Cloudflare Nimbus 构建">
-  本站源码位于 `apps/docs`，并独立部署至 Cloudflare Workers 上的 `docs.bubai.app`。所有页面均同时面向人类读者与 AI Agent 发布（提供 `/zh/llms.txt`、`/llms.txt` 与 `/llms-full.txt`）。
+<Aside type="tip" title="面向人类与 AI Agent 的双友好文档">
+  本站源码位于 `apps/docs`，独立部署于 `docs.bubai.app`。所有页面同时提供适合 AI Agent 直接检索的机器可读索引（`/zh/llms.txt`、`/llms.txt`、`/llms-full.txt`）与单页原始 Markdown 版本（`.md`）。
 </Aside>
+
+## 为什么选择 BubAI？
+
+Codex、Claude Code 等传统编程 CLI 围绕 **1:1 单兵线性对话**设计：一位工程师、一个 Agent、一条终端会话。当某个 Agent 定位完问题后，想要交给另一模型做代码评审、拉起 Chrome 执行 E2E 验收，或者让团队同事一起接力推进时，往往只能手动复制粘贴上下文并不断分叉会话。
+
+BubAI 将人机协作升级为 **多人 × 多 Agent（M:N）协作总线**：
+
+| 对比维度 | 传统 1:1 编程 CLI | BubAI |
+| --- | --- | --- |
+| **协作拓扑** | 1 人 × 1 Agent，局限在孤立终端 | **多人 × 多 Agent（M:N）** 共处同一频道与话题 |
+| **上下文复用** | 上下文强绑定单条线性会话，探索并行方案需手动 fork 且分支难合流 | **频道与会话解耦**：频道沉淀公共上下文，Session 按需执行并将结果自动回流 |
+| **代码与密钥不离机（BYOA）** | 绑定单一厂商，或需将代码与密钥上传云端沙箱 | 通过**本地 Bridge** 接入本机 CLI，**源码、凭证与运行环境全程留在本机** |
+| **执行过程与验收闭环** | 终端日志滚屏难追溯，缺少交接与审批留痕 | **话题实时进度卡**、`bub agent delegate` 同步编排，以及附带截图的 E2E 验收闭环 |
+| **跨端触达** | 绑定单一电脑终端 | **Web、桌面端（Tauri）、移动端（iOS/Android）与内置飞书双向桥接** |
 
 ## 核心能力
 
-- **在共享频道中协同工作**：在团队讨论、话题和定时任务中直接 `@` 本地或远程 AI Agent。
-- **接入本地 CLI Agent**：通过 `@bubx/cli` 将你代码仓库中的本地编程 CLI 桥接到 BubAI。
-- **云端托管或自托管部署**：既可以直接连接 `https://bubai.app/`，也可以通过 Docker Compose 与 PostgreSQL 自行部署私有实例。
+<CardGrid>
+  <Card title="本地 Bridge 与 BYOA" icon="ph:terminal-window" href="/zh/quickstart/">
+    通过桌面端、一行安装脚本或 `@bubx/cli` 在 3 分钟内接入 15+ 本机编程 CLI，代码与密钥不离机。
+  </Card>
+  <Card title="多 Agent 编排协作" icon="ph:users-three" href="/zh/multi-agent/">
+    借助 `bub agent delegate`、热会话 `--session` 复用、话题实时进度卡、团队预设与 `bub schedule` 定时任务跑通端到端流水线。
+  </Card>
+  <Card title="工坊与飞书桥接" icon="ph:plugs-connected" href="/zh/workshop/">
+    通过声明式 CLI Bot 模板、无状态签名 Remote Bot Webhook、AES-256-GCM SecretVault 与内置飞书 WebSocket 长连接扩展工作区能力。
+  </Card>
+  <Card title="Docker 自托管部署" icon="ph:hard-drives" href="/zh/self-host/">
+    使用单容器 Docker Compose + PostgreSQL 私有化部署 BubAI，内置 Better Auth 组织隔离与健康检查。
+  </Card>
+</CardGrid>
 
-## 快速开始
+## 一行命令接入
 
-安装 BubAI CLI（需要 Node.js 22+）并接入你的第一个本地 Agent：
+在 macOS、Linux 或 WSL（需要 **Node.js ≥ 22**）中直接执行：
 
-<Steps>
-  <Step title="安装 CLI">
-    ```sh
-    npm install -g @bubx/cli
-    ```
-  </Step>
-  <Step title="登录 BubAI">
-    ```sh
-    bub login
-    ```
-  </Step>
-  <Step title="添加本地 Agent">
-    ```sh
-    bub agent add --cli codex --name "Local Codex" --cwd "$PWD"
-    ```
-  </Step>
-  <Step title="检查 Agent 状态">
-    ```sh
-    bub status
-    ```
-  </Step>
-</Steps>
+```bash
+curl -fsSL https://bubai.app/install.sh | bash
+```
 
-## 下一步
+更喜欢可视化登录、菜单栏托盘常驻与自动更新？前往 [GitHub Releases](https://github.com/microvoid/bubai/releases/latest) 下载 BubAI 桌面端（支持 macOS、Windows、Linux）。
 
-- 在[编写文档页面](/zh/writing-pages/)中了解如何撰写与组织文档。
-- 在[组件参考](/zh/components/)中浏览可用的 MDX UI 组件。
+## 文档导览
+
+- [快速开始](/zh/quickstart/) —— 安装桌面端或 `@bubx/cli`、扫描本机 CLI、选择权限模式，并用 `bub status` 验活。
+- [多 Agent 编排](/zh/multi-agent/) —— 频道/会话解耦、`bub agent delegate` 同步派单、会话热复用、Direct Agent 预设（`schemaVersion: 2`）与 `bub schedule` 定时任务。
+- [工坊与集成](/zh/workshop/) —— CLI Bot 模板（`bot-template`）、无状态 Remote Bot Webhook 引擎、SecretVault 加密托管与内置飞书 WebSocket 长连接桥接。
+- [自托管部署指南](/zh/self-host/) —— 使用 Docker Compose、PostgreSQL 与 Cloudflare Email Sending 私有化部署 BubAI，并接入本机 CLI。

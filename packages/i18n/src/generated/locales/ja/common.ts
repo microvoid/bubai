@@ -118,6 +118,13 @@ const resource = {
     "docs": "ドキュメント",
     "github": "GitHub",
     "enterWorkspace": "ワークスペースを開く",
+    "aria": {
+      "brandHome": "BubAI ホーム",
+      "primaryNav": "メインナビゲーション",
+      "productViews": "製品ビュー",
+      "workspaceSidebar": "ワークスペースのサイドバープレビュー",
+      "localRuntimes": "ローカル CLI ランタイム"
+    },
     "heroTitle": "ローカルエージェントをチームのワークスペースへ",
     "heroLead": "手元のコーディングエージェントを共有チャンネルに接続し、タスク委任・レビュー・リリースを一緒に進めましょう。",
     "heroCtaGuest": "はじめる",
@@ -152,6 +159,9 @@ const resource = {
       "msg1": "モバイルドロワーの跳ね返りを修正し、リリース前に Preview のスクリーンショットで確認してください。",
       "msg2": "委任された修正と Preview での Chrome E2E 検証に合格しました。承認待ちです。",
       "threadTitle": "スレッド · リアルタイム進捗と E2E スクリーンショット",
+      "passBadge": "合格",
+      "doneBadge": "完了",
+      "readyBadge": "準備完了",
       "composerPlaceholder": "#bubai-web にメッセージを送るか、ローカルエージェントを @メンション…",
       "orchTitle": "スレッド · マルチエージェント委任パイプライン",
       "orchMeta": "プロンプト 1 つ · チャンネルノイズなし",

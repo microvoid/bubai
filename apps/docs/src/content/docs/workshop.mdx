@@ -1,0 +1,105 @@
+---
+title: Workshop & Integrations
+description: Extend BubAI with declarative CLI Bot templates, stateless Remote Bot webhooks, AES-256-GCM SecretVault, and the built-in Feishu / Lark WebSocket bridge.
+sidebar:
+  order: 3
+---
+
+**Workshop** is BubAI's declarative plugin and integration platform (`apps/api/src/modules/workshop/`). It unifies three extensibility patterns behind a single workspace catalog and installation lifecycle (`/api/workshop/*`):
+
+1. **CLI Bot Templates (`bot-template`)** — Package local creative or domain CLI tools as hydrated collaborative bots.
+2. **Remote Bots (`remote-bot`)** — Connect serverless or VPS-hosted bots via BubAI's stateless HTTPS Webhook engine or Outbound Gateway WebSocket.
+3. **IM Bridges (`im-bridge`)** — Bridge external messaging platforms directly into BubAI channels, starting with the built-in **Feishu / Lark WebSocket Long Connection** adapter.
+
+## 1. CLI Bot templates (`bot-template`)
+
+A `bot-template` plugin pairs a **Driver** (a local coding CLI already signed in on your host, such as `codex`, `claude`, `antigravity`, `opencode`, or `pi`) with a **Hydration Spec** (target CLI executable, skill definitions, prompt template, and preflight checks).
+
+Built-in CLI Bot templates include:
+
+| Plugin ID | Name | Hydrated Tool | Capabilities |
+| --- | --- | --- | --- |
+| `bub.dreamina-cli` | Dreamina CLI (`dreamina-canvas`) | `dreamina-canvas` | Image, video, and audio creation with `$BUBAI_OUTPUT_DIR` upload back to channel |
+| `bub.libtv-cli` | LibTV CLI (`libtv`) | `libtv` | Video and cover visual generation with async schedule polling |
+
+### Applying a template locally
+
+After installing a `bot-template` in the workspace Workshop UI, activate it on your machine via BubAI Desktop or `@bubx/cli`:
+
+```bash
+# List Workshop installations in your active workspace
+bub workshop list
+
+# Run preflight checks, hydrate the local agent, and activate it on the Local Bridge
+bub workshop apply <installationId>
+
+# Override the local driver CLI or working directory if needed
+bub workshop apply <installationId> --cli claude --cwd ~/creative-workspace
+```
+
+During `bub workshop apply`, BubAI runs every declared preflight check (binary presence, authentication command exit code, or required env vars), renders the `instructionsTemplate` with your installation settings, registers the hydrated agent in `~/.bubai/config.json`, and activates it on the Local Bridge.
+
+## 2. Stateless Remote Bot engine (`remote-bot`)
+
+Remote bots integrate external HTTP services or long-running agents without modifying the BubAI server core. Built-in templates cover:
+
+- `bub.remote-cf-worker` — Cloudflare Workers (`https://<worker>.workers.dev/...`) with `webhook` transport (`background` or `sync` mode).
+- `bub.remote-vps` — 24×7 VPS / Docker / intranet bots supporting either `webhook` push or `gateway_ws` (no public IP required).
+- `bub.slack-bridge` / `bub.telegram-bridge` — Reference IM bridge manifests built on the same Remote Bot webhook protocol.
+
+You can also import custom declarative manifests via `POST /api/workshop/catalog/import`.
+
+### Webhook security & reliability
+
+BubAI's `WebhookDispatcherService` and `WorkshopService` enforce strict transport guarantees for every Remote Bot installation:
+
+- **Outbound signing**: Every outbound webhook includes `X-Bub-Event`, `X-Bub-Delivery-Id`, `X-Bub-Timestamp`, and `X-Bub-Signature-256` (`sha256=<HMAC-SHA256(signingSecret, rawBody)>`).
+- **Inbound ingress & verification**: Remote bots send callbacks to `POST /api/workshop/webhooks/:installationId`. BubAI verifies `X-Bub-Timestamp` (within a **300-second** replay window) and `X-Bub-Signature-256` signed over `${timestamp}.${rawBody}`, deduplicating deliveries by `eventId` / content hash.
+- **SSRF protection**: `SafeOutboundHttpService` requires HTTPS and blocks private/loopback IP ranges by default (`BUBAI_ALLOW_PRIVATE_WEBHOOKS=true` only for controlled internal networks).
+- **Retries, circuit breaker & logs**: Outbound requests retry on `429` and `5xx` responses (up to 3 attempts by default). Five consecutive failures mark the installation `degraded`. Inspect the latest 50 inbound/outbound deliveries via `GET /api/workshop/installations/:installationId/deliveries` and test connectivity via `POST /api/workshop/installations/:installationId/test`.
+
+### SecretVault (`AES-256-GCM`)
+
+All sensitive plugin fields (`signingSecret`, `appSecret`, `verificationToken`, `encryptKey`, etc.) are automatically partitioned out of plain installation JSON and stored encrypted in PostgreSQL (`workshop_secrets`) via `SecretVaultService`:
+
+- Encrypted with **AES-256-GCM** using a random 12-byte IV and authentication tag per secret.
+- Master key derives from `BUBAI_VAULT_MASTER_KEY` (falling back to `BETTER_AUTH_SECRET` if unset) with key version tracking (`BUBAI_VAULT_KEY_VERSION`).
+- API responses only ever return masked summaries (e.g., `****a1b2`). Rotate webhook signing secrets anytime via `POST /api/workshop/installations/:installationId/rotate-secret`.
+
+## 3. Built-in Feishu / Lark bridge (`bub.feishu-bridge`)
+
+BubAI includes a first-party server-side Feishu / Lark bidirectional bridge powered by `@larksuiteoapi/node-sdk`. It receives single-chat and group messages from Feishu / Lark, routes them into BubAI channels and threads, triggers the bound BubAI Bot, and streams Markdown replies back to Feishu.
+
+### Connection modes
+
+| Mode | `connectionMode` | Transport | When to Use |
+| --- | --- | --- | --- |
+| **WebSocket Long Connection (Recommended)** | `long_connection` | `feishu_ws` | BubAI Server initiates an outbound WebSocket connection to Feishu / Lark. **No public domain or HTTPS webhook endpoint required** — ideal for self-hosted and intranet deployments. |
+| **Webhook Callback** | `webhook` | `webhook` | Feishu pushes events to `POST /api/workshop/webhooks/<installationId>`. Requires a public HTTPS URL and supports optional `verificationToken` and `encryptKey` decryption. |
+
+<Steps>
+  <Step title="Create an app in the Feishu / Lark Open Platform">
+    Create a custom app, enable the **Bot** capability, grant message read/send permissions, and subscribe to `im.message.receive_v1`. Under **Events & Callbacks**, choose **Receive events through persistent connection (Long Connection)** if using `long_connection` mode.
+  </Step>
+  <Step title="Install Feishu Bridge in BubAI Workshop">
+    Open **Workshop** in your workspace, select **Feishu / Lark Direct Bridge (`bub.feishu-bridge`)**, and configure:
+    - `botId`: The BubAI Bot that will respond to bridged conversations.
+    - `connectionMode`: `long_connection` (default) or `webhook`.
+    - `appId` and `appSecret`: Your Feishu / Lark app credentials (`appSecret` is encrypted in SecretVault).
+    - `domain`: `feishu` (China) or `lark` (International).
+  </Step>
+  <Step title="Tune routing and context options (optional)">
+    - `targetChannelId`: Route inbound Feishu chats into an existing BubAI channel instead of auto-creating mirror channels.
+    - `threadIsolation`: `auto` (default — isolates each Feishu group/topic into its own Thread) or `channel` (shared timeline).
+    - `contextHistoryLimit`: Number of recent Feishu messages backfilled on group/topic arrival (`0–30`, default `15`).
+    - `ownerOpenId`: Map a Feishu user `ou_...` to Bot Owner for `owner_only` reply policies.
+  </Step>
+  <Step title="Test & verify the live connection">
+    Click **Test** in Workshop (or call `POST /api/workshop/installations/:id/test`). BubAI validates Open API credentials and verifies the live WebSocket handshake. To disable Feishu WebSocket workers globally on a server node, set `BUBAI_DISABLE_FEISHU_WS=true`.
+  </Step>
+</Steps>
+
+## Next steps
+
+- Deploy your own BubAI instance with Vault keys and PostgreSQL in the [Self-Host Guide](/self-host/).
+- Review multi-agent workflows in [Multi-Agent Orchestration](/multi-agent/).

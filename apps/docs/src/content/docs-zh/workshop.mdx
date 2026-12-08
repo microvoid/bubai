@@ -1,0 +1,105 @@
+---
+title: 工坊与集成
+description: 了解 BubAI 工坊（Workshop）架构：声明式 CLI Bot 模板、无状态 Remote Bot Webhook 引擎、AES-256-GCM SecretVault 与内置飞书 WebSocket 长连接双向桥接。
+sidebar:
+  order: 3
+---
+
+**工坊（Workshop）** 是 BubAI 的声明式插件与外部生态集成平台（源码位于 `apps/api/src/modules/workshop/`），通过统一的目录与安装生命周期（`/api/workshop/*`）承载三类扩展能力：
+
+1. **CLI Bot 模板（`bot-template`）** —— 将本机垂类或创作 CLI 工具封装为可协作的注水（Hydrated）Bot。
+2. **远程机器人（`remote-bot`）** —— 基于统一无状态 HTTPS Webhook 引擎或 Outbound Gateway WebSocket 接入云端/VPS Bot。
+3. **外部 IM 桥接（`im-bridge`）** —— 将外部聊天工具直接双向桥接到 BubAI 频道，原生内置**飞书 / Lark WebSocket 长连接**适配器。
+
+## 1. CLI Bot 模板（`bot-template`）
+
+`bot-template` 插件采用 **Driver × Hydration Spec** 架构：用你本机已登录的编程 CLI（如 `codex`、`claude`、`antigravity`、`opencode`、`pi`）作为推理驱动大脑（Driver），结合声明式注水配置（目标二进制、技能文件路径、提示词模板与前置环境检查），快速装配出专职 Bot。
+
+内置 CLI Bot 模板：
+
+| 插件 ID | 名称 | 封装工具 | 核心能力 |
+| --- | --- | --- | --- |
+| `bub.dreamina-cli` | 即梦创作助手（Dreamina CLI） | `dreamina-canvas` | 文生图、图生图、视频与配音创作，产物写入 `$BUBAI_OUTPUT_DIR` 自动回传频道 |
+| `bub.libtv-cli` | LibTV 创作助手（LibTV CLI） | `libtv` | 视频与封面视觉生成，配合静默定时任务跟踪长任务渲染进度 |
+
+### 在本机应用模板
+
+在工作区工坊界面完成安装后，通过 BubAI 桌面端或 `@bubx/cli` 一键在本机激活：
+
+```bash
+# 查看当前工作区的工坊安装列表
+bub workshop list
+
+# 执行前置环境检查、渲染注水配置并在本地 Bridge 上线
+bub workshop apply <installationId>
+
+# 按需覆盖本机驱动大脑 CLI 或工作目录
+bub workshop apply <installationId> --cli claude --cwd ~/creative-workspace
+```
+
+执行 `bub workshop apply` 时，CLI 会依次运行模板声明的所有 `preflight` 检查（二进制存在性、鉴权命令退出码、必要环境变量），按安装参数渲染 `instructionsTemplate`，将配置写入 `~/.bubai/config.json` 并在本地 Bridge 上热激活上线。
+
+## 2. Remote Bot 无状态 Webhook 引擎（`remote-bot`）
+
+无需修改 BubAI 服务端内核，即可通过标准化协议接入无服务器或常驻远程机器人。内置远程插件包括：
+
+- `bub.remote-cf-worker` —— 接入部署在 Cloudflare Workers 上的无服务器 Bot（支持 `background` / `sync` 响应模式）。
+- `bub.remote-vps` —— 接入 VPS / Docker / 内网常驻 Bot，支持公网 `webhook` 推送与免公网暴露的 `gateway_ws` 双模式。
+- `bub.slack-bridge` / `bub.telegram-bridge` —— 基于同一套 Remote Bot Webhook 协议的 Slack / Telegram 桥接参考模板。
+
+同时支持通过 `POST /api/workshop/catalog/import` 导入团队自定义的声明式插件清单。
+
+### Webhook 安全校验与可靠性保障
+
+`WebhookDispatcherService` 与 `WorkshopService` 为每个 Remote Bot 安装实例提供端到端传输护栏：
+
+- **出站签名**：每次出站推送自动携带 `X-Bub-Event`、`X-Bub-Delivery-Id`、`X-Bub-Timestamp` 与 `X-Bub-Signature-256`（`sha256=<HMAC-SHA256(signingSecret, rawBody)>`）。
+- **入站统一入口与防重放**：外部服务向 `POST /api/workshop/webhooks/:installationId` 投递事件；服务端校验 `X-Bub-Timestamp`（**300 秒**时间窗）与基于 `${timestamp}.${rawBody}` 的 `X-Bub-Signature-256` 签名，并按 `eventId` / 内容哈希自动去重。
+- **出站 SSRF 防护**：`SafeOutboundHttpService` 默认强制 HTTPS 并阻断内网/回环地址（仅在受控内网环境显式开启 `BUBAI_ALLOW_PRIVATE_WEBHOOKS=true` 才放行）。
+- **重试、熔断与日志**：遇到 `429` 或 `5xx` 响应自动退避重试（默认最多 3 次）；连续失败 5 次将实例标记为 `degraded` 熔断降级。可通过 `GET /api/workshop/installations/:installationId/deliveries` 查看最近 50 条投递日志，并通过 `POST /api/workshop/installations/:installationId/test` 发起连通性 Ping。
+
+### SecretVault 加密凭证托管（`AES-256-GCM`）
+
+所有声明在 `secretFields` 中的敏感字段（如 `signingSecret`、`appSecret`、`verificationToken`、`encryptKey`）会自动从普通配置 JSON 中剥离，经 `SecretVaultService` 加密后落盘至数据库 `workshop_secrets` 表：
+
+- 采用 **AES-256-GCM** 算法，每条密钥生成独立 12 字节随机 IV 与认证标签（AuthTag）。
+- 主密钥由环境变量 `BUBAI_VAULT_MASTER_KEY` 派生（未配置时回退至 `BETTER_AUTH_SECRET`），并记录 `BUBAI_VAULT_KEY_VERSION` 密钥版本。
+- 接口列表与详情永远只返回脱敏摘要（例如 `****a1b2`）；可随时调用 `POST /api/workshop/installations/:installationId/rotate-secret` 轮换 Webhook 签名密钥。
+
+## 3. 内置飞书 / Lark 双向桥接（`bub.feishu-bridge`）
+
+BubAI 服务端原生集成 `@larksuiteoapi/node-sdk`，提供开箱即用的 `bub.feishu-bridge` 双向桥接：接收飞书单聊与群聊消息、自动路由到 BubAI 频道或话题、拉起绑定的 BubAI Bot，并将回复以 Markdown 形式回写飞书。
+
+### 接收模式对比
+
+| 模式 | `connectionMode` | 传输方式 | 适用场景 |
+| --- | --- | --- | --- |
+| **WebSocket 长连接（推荐）** | `long_connection` | `feishu_ws` | 由 BubAI 服务端主动与飞书建立出向长连接，**无需公网域名与 HTTPS 回调地址**，最适合内网与自托管部署 |
+| **Webhook 回调** | `webhook` | `webhook` | 飞书推送至 `POST /api/workshop/webhooks/<installationId>`，需公网 HTTPS，支持 `verificationToken` 与 `encryptKey` 解密校验 |
+
+<Steps>
+  <Step title="在飞书 / Lark 开放平台创建应用">
+    创建企业自建应用并开启**机器人**能力，开通消息收发权限，订阅 `im.message.receive_v1` 事件。如使用默认 `long_connection` 模式，在「事件与回调」中选择**使用长连接接收事件**。
+  </Step>
+  <Step title="在 BubAI 工坊安装飞书直连桥接">
+    打开工作区的**工坊**，选择 **飞书直连桥接（`bub.feishu-bridge`）** 并填写基础参数：
+    - `botId`：绑定负责响应飞书会话的 BubAI Bot。
+    - `connectionMode`：选择 `long_connection`（默认）或 `webhook`。
+    - `appId` 与 `appSecret`：飞书应用凭证（`appSecret` 自动由 SecretVault 使用 AES-256-GCM 加密托管）。
+    - `domain`：按需选择 `feishu`（国内飞书）或 `lark`（海外 Lark）。
+  </Step>
+  <Step title="按需调整路由与上下文高级项">
+    - `targetChannelId`：填入已有 BubAI 频道 ID 可将入站会话直接路由至该频道；留空则按飞书会话自动创建镜像频道。
+    - `threadIsolation`：`auto`（默认，按飞书群/话题自动创建独立话题避免串台）或 `channel`（共享频道时间线）。
+    - `contextHistoryLimit`：收到群聊/话题消息时自动补拉的近期历史消息条数（`0–30`，默认 `15`）。
+    - `ownerOpenId`：将指定飞书用户 `ou_...` 映射为 Bot Owner，配合 `owner_only` 回复策略生效。
+  </Step>
+  <Step title="测试并验证长连接状态">
+    在工坊界面点击**测试连接**（或调用 `POST /api/workshop/installations/:id/test`），服务端会依次校验飞书 Open API 凭证与实时 WebSocket 握手状态。若需在备用节点全局禁用飞书长连接，可设置环境变量 `BUBAI_DISABLE_FEISHU_WS=true`。
+  </Step>
+</Steps>
+
+## 下一步
+
+- 了解自托管环境中的数据库、密钥与 Docker Compose 配置：[自托管部署指南](/zh/self-host/)。
+- 回顾团队多 Agent 编排实践：[多 Agent 编排](/zh/multi-agent/)。

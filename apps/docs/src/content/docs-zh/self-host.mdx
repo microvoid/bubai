@@ -1,0 +1,129 @@
+---
+title: 自托管部署指南
+description: 使用 Docker Compose、PostgreSQL、Better Auth 与 Cloudflare Email Sending 私有化部署 BubAI，并将本机 CLI 接入自有服务器。
+sidebar:
+  order: 4
+---
+
+通过单个生产容器（内置 `apps/api` 与编译后的 `apps/web` 静态资源）配合 PostgreSQL，即可在自有 VPS、云服务器或企业内网完成 BubAI 自托管部署。所有 Docker 与 GCE 部署配置统一收口在仓库的 `apps/deploy-docker/` 目录。
+
+## 前置条件
+
+- 已安装 **Docker Engine** 与 **Docker Compose v2**（`docker compose`）。
+- **PostgreSQL 数据库**（支持 PostgreSQL 16/17/18 及 Direct TLS `sslnegotiation=direct`）。不设置 `DATABASE_URL` 时会回退到本地嵌入式 PGlite，仅建议用于快速体验；生产环境请务必使用独立 PostgreSQL。
+- **反向代理**（如 Caddy 或 Nginx），用于终止 HTTPS 并将流量与 WebSocket 升级转发至 `127.0.0.1:4000`。
+- 若使用生产环境默认的邮箱验证码（OTP）登录，需准备已接入 **Cloudflare Email Sending** 的发件域名。
+
+## 第一步：配置环境变量
+
+在仓库根目录复制 `.env.example` 为 `.env`（`apps/deploy-docker/bubai/docker-compose.yml` 默认自动加载仓库根目录 `../../../.env`）：
+
+```bash
+cp .env.example .env
+```
+
+### 生产必填环境变量
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `PUBLIC_URL` | 实例对外公开的 HTTPS 访问地址（如 `https://bubai.your-company.com`），同时作为 Better Auth 鉴权源地址 |
+| `DATABASE_URL` | PostgreSQL 连接串（如 `postgresql://postgres:CHANGE_ME@127.0.0.1:5432/bubai?sslmode=require`） |
+| `BETTER_AUTH_SECRET` | Better Auth 会话签名密钥（建议 ≥ 32 位稳定随机字符串），**生产环境必填** |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 账号 ID，用于通过 Cloudflare Email Sending 发送邮箱登录验证码 |
+| `CLOUDFLARE_EMAIL_API_TOKEN` | 拥有 `Email Sending: Edit` 权限的 Cloudflare API Token（未设置时会回退读取 `CLOUDFLARE_API_TOKEN`） |
+| `EMAIL_FROM` | 已接入 [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/get-started/send-emails/) 的发件域名邮箱；向任意收件人发信需 Cloudflare Workers Paid |
+
+### 推荐与可选环境变量
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `PORT` / `HOST_PORT` | 容器内监听端口与宿主机回环映射端口（默认均为 `4000`，Compose 绑定 `127.0.0.1:${HOST_PORT:-4000}:${PORT:-4000}`） |
+| `BUBAI_VAULT_MASTER_KEY` | 工坊 SecretVault（`AES-256-GCM`）独立加密主密钥；未设置时默认回退使用 `BETTER_AUTH_SECRET` |
+| `BUBAI_EMAIL_PASSWORD_ENABLED` | 设为 `true` 可在邮箱 OTP 之外同时启用邮箱密码注册、验证与找回 |
+| `S3_BUCKET`、`S3_ENDPOINT`、`S3_REGION`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY` | 将 `/api/uploads` 附件托管至 AWS S3、Cloudflare R2、MinIO、RustFS 或其他 S3 兼容存储（存储桶保持私有；留空则存于容器磁盘） |
+| `S3_PUBLIC_URL` / `S3_CDN_SIGN_KEY` | 可选的附件签名 302 CDN 重定向配置（留空则直接经 `/api/uploads/*` 流式代理） |
+| `BUBAI_DISABLE_FEISHU_WS` | 在从节点或灾备节点设为 `true`，可关闭服务端主动发起的飞书 WebSocket 长连接 |
+
+## 第二步：构建并启动 Docker Compose 服务
+
+请在**仓库根目录**下执行所有构建与编排命令（Docker BuildKit 以仓库根目录为上下文并读取根目录 `.dockerignore`）：
+
+<Steps>
+  <Step title="校验 Compose 解析结果">
+    ```bash
+    docker compose -f apps/deploy-docker/bubai/docker-compose.yml config
+    ```
+  </Step>
+  <Step title="构建 BubAI 主服务镜像">
+    ```bash
+    docker compose -f apps/deploy-docker/bubai/docker-compose.yml build bubai
+    ```
+  </Step>
+  <Step title="启动容器并等待健康检查就绪">
+    ```bash
+    docker compose -f apps/deploy-docker/bubai/docker-compose.yml up -d --wait bubai
+    ```
+    镜像内置了每 5 秒轮询 `http://127.0.0.1:${PORT}/healthz` 的 `HEALTHCHECK`，`--wait` 会在服务健康就绪后才返回。
+  </Step>
+</Steps>
+
+## 第三步：检查 `/healthz` 与功能验收
+
+```bash
+curl -fsS http://127.0.0.1:4000/healthz
+```
+
+在反向代理（Caddy / Nginx）将公网域名反代到 `127.0.0.1:4000` 并开启 WebSocket 透传后，依次确认：
+
+1. `https://bubai.your-company.com/healthz` 返回 `200 OK`。
+2. 邮箱验证码登录能够正常收到邮件并进入工作区 Community。
+3. 已有频道与历史消息完整加载。
+
+## 第四步：将本机 CLI 接入自托管服务器
+
+团队成员可通过一行安装脚本或 `@bubx/cli` 参数与环境变量直接连接私有实例：
+
+<Tabs syncKey="selfhost-cli">
+  <TabItem label="一行安装脚本">
+    ```bash
+    curl -fsSL https://bubai.your-company.com/install.sh | bash -s -- \
+      --server https://bubai.your-company.com
+    ```
+  </TabItem>
+  <TabItem label="CLI 参数 / 环境变量">
+    ```bash
+    # 使用 --server 参数（会自动写入 ~/.bubai/config.json）
+    bub login --server https://bubai.your-company.com
+    bub agent add --cli codex-app --cwd "$PWD" --server https://bubai.your-company.com
+
+    # 或在 Shell 配置中声明 BUBAI_URL
+    export BUBAI_URL="https://bubai.your-company.com"
+    bub setup
+    bub status
+    ```
+  </TabItem>
+</Tabs>
+
+## 升级、备份与回滚注意事项
+
+<Aside type="caution" title="升级前务必先备份 PostgreSQL">
+  升级至 Better Auth 架构后，首次启动会将旧 `users` 表迁入 Better Auth 的 `user` 表并删除旧表。如需回滚到旧版本，必须恢复升级前的数据库备份。
+</Aside>
+
+升级已有生产实例前，请严格遵循以下检查单：
+
+1. **备份数据库并演练**：先用 `pg_dump` 完整备份 PostgreSQL，并在副本库上先行演练升级。
+2. **核对频道组织归属**：生产登录模式下，没有组织归属的旧频道将不可见，升级前请确认各频道对应的 Community。
+3. **重新构建并滚动上线**：
+   ```bash
+   docker compose -f apps/deploy-docker/bubai/docker-compose.yml build bubai
+   docker compose -f apps/deploy-docker/bubai/docker-compose.yml up -d --wait bubai
+   ```
+4. **升级后冒烟检查**：确认 `/healthz`、邮件 OTP 登录、频道历史消息，以及通过 `bub status --server https://bubai.your-company.com` 确认本地 Bridge 正常重连。
+
+如需部署可选的独立 Telemetry 采集网关（`apps/deploy-docker/telemetry/`）或参考 GCE Caddy 与 GCP 成本护栏配置，请参阅仓库内的 `apps/deploy-docker/README.md`。
+
+## 下一步
+
+- 接入你的第一个本机 CLI Agent：[快速开始](/zh/quickstart/)。
+- 在内网免公网回调接入飞书长连接：[工坊与集成](/zh/workshop/)。

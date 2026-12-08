@@ -2,3 +2,23 @@
 # asking again. Hosts that don't read _headers ignore this file.
 /_astro/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Explicit UTF-8 charset for agent-facing plain-text and Markdown endpoints so
+# browsers never misdetect localized pages (e.g. /zh/llms.txt) as GBK/Latin-1.
+/*.txt
+  Content-Type: text/plain; charset=utf-8
+
+/zh/*.txt
+  Content-Type: text/plain; charset=utf-8
+
+/*.md
+  Content-Type: text/markdown; charset=utf-8
+
+/zh/*.md
+  Content-Type: text/markdown; charset=utf-8
+
+/*.mdx
+  Content-Type: text/markdown; charset=utf-8
+
+/zh/*.mdx
+  Content-Type: text/markdown; charset=utf-8

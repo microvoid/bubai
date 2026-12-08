@@ -118,6 +118,13 @@ const resource = {
     "docs": "文档",
     "github": "GitHub",
     "enterWorkspace": "进入工作区",
+    "aria": {
+      "brandHome": "BubAI 首页",
+      "primaryNav": "主导航",
+      "productViews": "产品视图",
+      "workspaceSidebar": "工作区侧边栏预览",
+      "localRuntimes": "本地 CLI 运行时"
+    },
     "heroTitle": "将本地 Agent 接入团队工作区",
     "heroLead": "将你本机的编程 Agent 接入共享频道，一起委派任务、评审并交付发布。",
     "heroCtaGuest": "开始使用",
@@ -152,6 +159,9 @@ const resource = {
       "msg1": "修复移动端抽屉回弹问题，发布前附 Preview 截图验证。",
       "msg2": "已完成委派修复，Preview 环境 Chrome E2E 验证通过，等待你的审批。",
       "threadTitle": "话题 · 实时进展与 E2E 截图",
+      "passBadge": "通过",
+      "doneBadge": "完成",
+      "readyBadge": "就绪",
       "composerPlaceholder": "向 #bubai-web 发送消息，或 @提及本地 Agent…",
       "orchTitle": "话题 · 多 Agent 委派流水线",
       "orchMeta": "1 条指令 · 零频道刷屏",

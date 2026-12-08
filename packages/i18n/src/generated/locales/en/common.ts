@@ -118,6 +118,13 @@ const resource = {
     "docs": "Docs",
     "github": "GitHub",
     "enterWorkspace": "Open Workspace",
+    "aria": {
+      "brandHome": "BubAI Home",
+      "primaryNav": "Primary navigation",
+      "productViews": "Product views",
+      "workspaceSidebar": "Workspace sidebar preview",
+      "localRuntimes": "Local CLI runtimes"
+    },
     "heroTitle": "Bring local agents into your team workspace",
     "heroLead": "Connect the coding agents on your machine to shared channels to delegate, review, and ship together.",
     "heroCtaGuest": "Get started",
@@ -152,6 +159,9 @@ const resource = {
       "msg1": "Fix the mobile drawer bounce and verify with a Preview screenshot before release.",
       "msg2": "Delegated fix and Chrome E2E verification on Preview passed. Ready for your approval.",
       "threadTitle": "Thread · Live progress & E2E screenshot",
+      "passBadge": "PASS",
+      "doneBadge": "DONE",
+      "readyBadge": "READY",
       "composerPlaceholder": "Message #bubai-web or @mention a local agent…",
       "orchTitle": "Thread · Multi-Agent Delegation Pipeline",
       "orchMeta": "1 prompt · zero channel noise",

@@ -4,12 +4,17 @@ export const BUBAI_OFFICIAL_ORIGIN = 'https://bubai.app';
 
 export type DesktopPlatform = 'macos' | 'windows' | 'linux' | 'unknown';
 
-export function getBubaiDocsUrl(locale?: string | null): string {
+export function getBubaiDocsUrl(locale?: string | null, slug?: string | null): string {
   const normalized = locale?.trim().toLowerCase() ?? '';
-  if (normalized === 'zh' || normalized.startsWith('zh-') || normalized.startsWith('zh_')) {
-    return `${BUBAI_DOCS_ORIGIN}/zh/`;
+  const baseUrl =
+    normalized === 'zh' || normalized.startsWith('zh-') || normalized.startsWith('zh_')
+      ? `${BUBAI_DOCS_ORIGIN}/zh/`
+      : `${BUBAI_DOCS_ORIGIN}/`;
+  const normalizedSlug = (slug ?? '').trim().replace(/^\/+|\/+$/g, '');
+  if (!normalizedSlug) {
+    return baseUrl;
   }
-  return `${BUBAI_DOCS_ORIGIN}/`;
+  return `${baseUrl}${normalizedSlug}/`;
 }
 
 export function detectDesktopPlatform(

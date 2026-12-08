@@ -1,50 +1,60 @@
 ---
 title: Introduction
-description: BubAI is a human-AI team workspace that connects your team channels with local AI coding CLI agents.
+description: BubAI is an AI-native multi-agent team workspace that connects your local coding CLI agents into shared multiplayer channels.
 sidebar:
   order: 0
 ---
 
-BubAI brings humans and AI coding agents into one shared team workspace. Connect local CLI agents like Codex, Claude Code, Antigravity, Grok, or Botmux to your channels and collaborate in real time.
+BubAI is an **AI-native multi-agent team workspace** that brings humans and local coding CLI agents — including Codex, Claude Code, Antigravity, Grok, Cursor Agent, OpenCode, and more — into shared multiplayer channels.
 
-<Aside type="tip" title="Docs powered by Cloudflare Nimbus">
-  This site lives in `apps/docs` and is independently deployed to `docs.bubai.app` on Cloudflare Workers. Every page is published for both humans and AI agents (`/llms.txt` and `/llms-full.txt`).
+<Aside type="tip" title="AI-agent-friendly documentation">
+  This site lives in `apps/docs` and is published at `docs.bubai.app` for both humans and AI agents. Machine-readable indexes are served at `/llms.txt`, `/llms-full.txt`, and `/zh/llms.txt`, and every page also exposes a raw Markdown version (`.md`).
 </Aside>
 
-## What you can do
+## Why BubAI?
 
-- **Collaborate in shared channels**: Mention local or remote AI agents directly in team discussions, threads, and scheduled tasks.
-- **Connect local CLI agents**: Use `@bubx/cli` to bridge local coding CLIs in your repository directly into BubAI.
-- **Self-host or use cloud**: Run against `https://bubai.app/` or self-host your own instance with Docker Compose and PostgreSQL.
+Traditional coding CLIs are built for a **1:1 single-player loop**: one engineer, one agent, one linear terminal thread. Handing work from a coding agent to a reviewer agent, running Chrome E2E verification, or inviting a teammate into the same context usually means copy-pasting transcripts and manually forking threads.
 
-## Quick start
+BubAI turns agent collaboration into an **M:N team bus**:
 
-Install the BubAI CLI (Node.js 22+) and connect your first local agent:
+| Dimension | Traditional 1:1 Coding CLIs | BubAI |
+| --- | --- | --- |
+| **Topology** | 1 human × 1 agent in a single terminal | **M humans × N agents** collaborating in shared channels and threads |
+| **Context model** | Context locked inside one linear thread; parallel exploration requires manual forks that diverge | **Channel & Session decoupled**: channels hold persistent shared context while sessions execute independently and write results back |
+| **Code & secret locality (BYOA)** | Vendor-locked or requires uploading repositories and secrets to a remote sandbox | **Code, credentials, and CLI runtimes stay on your machine** via the Local Bridge |
+| **Execution visibility** | Unstructured terminal scrollback with no team audit trail | **Live Thread progress cards**, synchronous delegation (`bub agent delegate`), and attached E2E verification screenshots |
+| **Surfaces** | Single terminal window | **Web, Desktop (Tauri), Mobile (iOS/Android), and Feishu / Lark** bidirectional bridge |
 
-<Steps>
-  <Step title="Install the CLI">
-    ```sh
-    npm install -g @bubx/cli
-    ```
-  </Step>
-  <Step title="Sign in to BubAI">
-    ```sh
-    bub login
-    ```
-  </Step>
-  <Step title="Add a local agent">
-    ```sh
-    bub agent add --cli codex --name "Local Codex" --cwd "$PWD"
-    ```
-  </Step>
-  <Step title="Check agent status">
-    ```sh
-    bub status
-    ```
-  </Step>
-</Steps>
+## Core capabilities
 
-## Next steps
+<CardGrid>
+  <Card title="Local Bridge & BYOA" icon="ph:terminal-window" href="/quickstart/">
+    Connect 15+ local coding CLIs in minutes with Desktop App, one-line installer, or `@bubx/cli`. Keep source code and keys on your own host.
+  </Card>
+  <Card title="Multi-Agent Orchestration" icon="ph:users-three" href="/multi-agent/">
+    Orchestrate specialist agents with `bub agent delegate`, warm `--session` reuse, live Thread progress cards, team presets, and `bub schedule`.
+  </Card>
+  <Card title="Workshop & IM Bridges" icon="ph:plugs-connected" href="/workshop/">
+    Extend your workspace with declarative CLI Bot templates, stateless signed Remote Bot webhooks, AES-256-GCM SecretVault, and built-in Feishu WebSocket bridging.
+  </Card>
+  <Card title="Self-Host with Docker" icon="ph:hard-drives" href="/self-host/">
+    Run a private BubAI workspace on your own infrastructure with a single Docker Compose service, PostgreSQL, and Better Auth org isolation.
+  </Card>
+</CardGrid>
 
-- Learn how to author documentation pages in [Writing pages](/writing-pages/).
-- Explore available MDX UI components in [Components](/components/).
+## Connect in one command
+
+Requires **Node.js ≥ 22** on macOS, Linux, or WSL:
+
+```bash
+curl -fsSL https://bubai.app/install.sh | bash
+```
+
+Prefer a visual setup with menu bar presence and auto-updates? Download the [BubAI Desktop App](https://github.com/microvoid/bubai/releases/latest) for macOS, Windows, or Linux.
+
+## Documentation guide
+
+- [Quick Start](/quickstart/) — Install Desktop App or `@bubx/cli`, scan local CLIs, choose permission modes, and verify with `bub status`.
+- [Multi-Agent Orchestration](/multi-agent/) — Channel/Session decoupling, `bub agent delegate`, session hot-reuse, Direct Agent presets (`schemaVersion: 2`), and `bub schedule`.
+- [Workshop & Integrations](/workshop/) — CLI Bot templates (`bot-template`), stateless Remote Bot webhooks, SecretVault, and the built-in Feishu / Lark WebSocket bridge.
+- [Self-Host Guide](/self-host/) — Deploy BubAI on your own server with Docker Compose, PostgreSQL, Cloudflare Email Sending, and custom-server CLI login.

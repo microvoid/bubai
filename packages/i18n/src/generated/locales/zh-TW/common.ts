@@ -118,6 +118,13 @@ const resource = {
     "docs": "文件",
     "github": "GitHub",
     "enterWorkspace": "開啟工作區",
+    "aria": {
+      "brandHome": "BubAI 首頁",
+      "primaryNav": "主導覽",
+      "productViews": "產品檢視",
+      "workspaceSidebar": "工作區側邊欄預覽",
+      "localRuntimes": "本機 CLI 執行環境"
+    },
     "heroTitle": "將本地 Agent 帶入團隊工作區",
     "heroLead": "將你本機的程式開發 Agent 連接到共享頻道，一起指派任務、審查並交付上線。",
     "heroCtaGuest": "開始使用",
@@ -152,6 +159,9 @@ const resource = {
       "msg1": "修復行動端抽屜回彈問題，並在發布前附上 Preview 截圖驗證。",
       "msg2": "已完成指派修復，Preview 環境 Chrome E2E 驗證通過，等待你的審批。",
       "threadTitle": "討論串 · 即時進度與 E2E 截圖",
+      "passBadge": "通過",
+      "doneBadge": "完成",
+      "readyBadge": "就緒",
       "composerPlaceholder": "傳送訊息至 #bubai-web 或 @提及本地 Agent…",
       "orchTitle": "討論串 · 多 Agent 指派管線",
       "orchMeta": "1 則指令 · 零頻道干擾",

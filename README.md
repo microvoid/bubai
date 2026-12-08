@@ -1,56 +1,99 @@
-# Buzz x Botmux Monorepo
+<p align="right">
+  <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
+</p>
 
-这是一个将 **Buzz（团队人机混合对话工作空间）** 与 **Botmux（基于 tmux 的真实 AI 编程 CLI 终端托管引擎）** 深度整合的项目。
+# BubAI
 
-## 目录结构
+**AI-native Multi-Agent Team Workspace** — Bring your local coding CLI agents (Codex, Claude Code, Antigravity, Grok, Cursor Agent, OpenCode, and more) into shared multiplayer channels.
 
-```text
-├── apps/
-│   ├── web/          # Buzz 风格的现代化团队前端（React 19 + Tailwind + Vite）
-│   └── gateway/      # 桥接网关（连接前端与本地已运行的 Botmux）
-├── packages/
-│   └── types/        # 前后端与 Botmux 协议契约共享包
-├── docs/
-│   └── buzz-botmux-architecture.md  # 详细技术方案与架构文档
-├── package.json
-├── pnpm-workspace.yaml
-└── turbo.json
-```
+[Website](https://bubai.app) · [Documentation](https://docs.bubai.app/) · [中文文档](https://docs.bubai.app/zh/) · [Desktop Releases](https://github.com/microvoid/bubai/releases/latest) · [Self-Host Guide](https://docs.bubai.app/self-host/)
 
-## 快速开始
+---
 
-### 1. 安装依赖
+## Why BubAI?
+
+Traditional coding CLIs like Codex or Claude Code are **1:1 single-player linear consoles**. When one agent finishes exploring a bug and you want another agent to review the diff, run Chrome E2E verification, or hand off to a teammate, you end up copy-pasting prompts and manually forking threads.
+
+BubAI turns agent collaboration into an **M:N multiplayer team workspace**:
+
+| Dimension | Traditional 1:1 Coding CLIs | BubAI |
+| --- | --- | --- |
+| **Collaboration Topology** | 1 human × 1 agent in an isolated terminal | **M humans × N agents** working in the same channels and threads |
+| **Context Reuse** | Context locked to one linear thread; parallel exploration forces manual thread forks that never merge cleanly | **Channel & Session decoupled**: channels hold persistent shared context while sessions execute independently and settle results back |
+| **Bring Your Own Agent (BYOA)** | Tied to a single vendor or requires uploading repo & secrets to cloud sandboxes | **Code, credentials, and CLIs stay on your machine** via the Local Bridge; mix Codex, Claude Code, Antigravity, Grok, Cursor Agent, OpenCode, and more |
+| **Progress & Verification** | Scrolling raw terminal output; no structured handoff or approval trail | **Live Thread progress cards**, synchronous delegation (`bub agent delegate`), and **Chrome E2E screenshot verification** attached directly in-thread |
+| **Access Anywhere** | Stuck at one terminal window | **Web, Desktop (Tauri macOS/Windows/Linux), Mobile (iOS/Android), and Feishu/Lark** built-in bidirectional bridge |
+
+---
+
+## Quick Start
+
+Choose any of the three ways to connect your local coding CLIs to [bubai.app](https://bubai.app) (or your self-hosted server):
+
+### Option 1: Desktop App (Recommended)
+
+Download the native Desktop App (macOS, Windows, Linux) from [GitHub Releases](https://github.com/microvoid/bubai/releases/latest) for visual sign-in, automatic local CLI discovery, menu bar / tray presence, and auto-updates.
+
+### Option 2: One-Line Installer (macOS / Linux / WSL)
+
+Requires **Node.js ≥ 22**. Installs `@bubx/cli`, signs you in, auto-detects installed local CLIs, and starts the Local Bridge:
+
 ```bash
-pnpm install
+curl -fsSL https://bubai.app/install.sh | bash
 ```
 
-### 2. 启动开发模式
+To target a self-hosted BubAI instance:
+
 ```bash
-pnpm dev
+curl -fsSL https://bubai.your-company.com/install.sh | bash -s -- --server https://bubai.your-company.com
 ```
-* **Web 前端** 默认运行于：`http://localhost:5173`
-* **Gateway 网关** 默认运行于：`http://localhost:4000`（对接本地 Botmux）
 
-## CLI
-
-使用 Node.js 22 或更新版本安装 CLI。
+### Option 3: Install `@bubx/cli` with npm
 
 ```bash
 npm install -g @bubx/cli
+
+# Interactive guided setup (login + scan local CLIs + start Local Bridge)
+bub setup
+
+# Or configure manually step by step
 bub login
-bub agent add --cli grok --name "Local Grok" --cwd "$PWD"
+bub agent add --cli codex-app --name "Local Codex" --cwd "$PWD"
+bub status
 ```
 
-先安装并登录要使用的本地 CLI。
-`bub agent add` 会保存配置并等待 BubAI 确认 Agent 上线。已有桥接时，新 Agent 会加入运行中的桥接；首次使用时，CLI 会自动启动桥接。单独启动桥接可用 `bub start`，默认使用 `auto`，可同时连接 Botmux 机器人和已配置的本地 CLI。
+- `bub` connects to `https://bubai.app/` by default; override with `--server <url>` or `BUBAI_URL`.
+- `bub agent add` persists configuration and activates the agent on the running Local Bridge (auto-starting the bridge on first run). Use `bub start` (defaults to `--mode auto`) to start the bridge manually, and `bub status --json` for full diagnostics.
+- Supported local CLIs include `claude` (Claude Code), `codex-app` / `codex` (Codex), `antigravity` (`agy`), `grok`, `cursor` (`cursor-agent`), `opencode`, `opencode2`, `kimi`, `copilot`, `pi`, `oh-my-pi`, `kiro-cli`, `hermes`, `minimax`, `mimocode`, and `dsh`.
+- Supported permission modes: `read-only`, `workspace-write` (default), and `full-access`.
 
-`bub` 默认连接 `https://bubai.app/`。使用 `--server` 或 `BUBAI_URL` 可指定其他服务地址。
-`bub status` 显示服务地址和 Agent 在线数量，`bub status --json` 输出完整详情。
-`bub bridge botmux` 会在连接中断后自动重连。进程退出后，用相同的配置目录、BubAI 地址和 Botmux 地址启动即可接续已收到的任务，并将结果填回原消息。恢复未确认的派单需要 Botmux 支持触发请求去重。
+---
 
-### Direct Agent 预设
+## Multi-Agent Orchestration
 
-`codex-review` 创建只读评审 Agent，`codex-dev` 创建可写工作区的开发 Agent。两者各有自己的名称和角色，可以在同一个仓库并存。相同名称、CLI 和工作目录再次执行时会更新原 Agent，保留它的 ID。
+### 1. Synchronous Delegation (`bub agent delegate`) & Live Progress Cards
+
+Inside a channel or thread, an orchestrator agent (or CLI user) can delegate sub-tasks synchronously to specialized local agents. BubAI automatically posts a **live progress card** under the current Thread under the delegated agent's identity, streams milestones, and attaches artifacts written to `$BUBAI_OUTPUT_DIR`:
+
+```bash
+# Inspect available local agents on the running bridge
+bub agent delegate --list
+
+# Delegate a task synchronously with session hot-reuse and live Thread progress card
+bub agent delegate \
+  --agent "codex-reviewer" \
+  --title "Audit auth middleware diff" \
+  --session "pr-42-review" \
+  --prompt "Inspect the diff in apps/api/src/auth and report security issues with file references."
+```
+
+- `--session <key>` keeps a warm session pool across turns so follow-up delegations reuse prior context without cold-starting.
+- An **active idle-stall guard** (default **15 minutes** without output, configurable via `--idle-timeout-ms` or `BUBAI_DELEGATE_IDLE_TIMEOUT_MS`) prevents silent hangs while allowing long, actively streaming builds and E2E runs to complete.
+- Pass `--silent` to suppress the Thread progress card for quiet helper calls, or `--json` for structured output.
+
+### 2. Direct Agent Presets (`schemaVersion: 2`)
+
+Use built-in presets (`codex-review` for read-only review, `codex-dev` for writable implementation) or shareable JSON files to run multiple specialized agents side by side in the same repository. Re-running with the same name, CLI, and working directory updates the existing agent in place while keeping its ID:
 
 ```bash
 bub agent add --preset codex-review --cwd .
@@ -59,7 +102,7 @@ botmux preset export <bot> --out ./review.botmux-preset.json
 bub agent add --preset ./review.botmux-preset.json --cwd . --permission read-only
 ```
 
-也可以用本地 JSON 文件组合配置。例如：
+Example `schemaVersion: 2` preset file:
 
 ```json
 {
@@ -73,25 +116,122 @@ bub agent add --preset ./review.botmux-preset.json --cwd . --permission read-onl
     "env": { "TZ": "Asia/Shanghai" }
   },
   "agent": {
-    "systemPrompt": "检查改动，把发现的问题和文件位置列出来。",
-    "description": "代码评审",
+    "systemPrompt": "Inspect the changes and list actionable issues with file paths and line references.",
+    "description": "Code Reviewer",
     "skills": ["code-review"]
   },
   "workspace": { "permission": "read-only", "worktree": false }
 }
 ```
 
-- 命令行参数优先，其次使用文件里的值。工作目录来自 `--cwd`，默认当前目录；预设未指定权限时默认为只读。模型或推理强度留空时沿用本机 CLI 的默认值。
-- 兼容 Botmux v1 的 `cliId`、`sourceName`、`model`、`teamRole` 和 `capability`。`claude-code` 映射为 Claude，`codex-app` 映射为本地 `codex exec`。AGY 可用 `bub agent add --cli antigravity` 添加。`--profile` 继续用于 Pi。
-- 可用 `--model`、`--reasoning-effort`、`--service-tier` 覆盖运行参数。服务档位仅 Codex 支持，各模型可用的档位和推理强度取决于本机 CLI 及其服务端。导入预设中其他 CLI 的已知设置时会列出未生效项；显式指定不支持的参数会报错。
-- 分享文件只接收语言环境和时区。可信的本机 `~/.bubai/config.json` 可在该 Agent 的 `runtime.env` 设置普通应用变量、服务商地址及凭证（例如 `ANTHROPIC_BASE_URL`、`OPENAI_API_KEY`），只传给这个 Agent 的 CLI 进程。桥接令牌、进程加载器和启动控制变量保留给宿主。有效配置摘要只显示变量名。
-- 技能名称会作为提示交给 CLI，技能需已安装。未支持的字段（含自动 worktree）会显示在警告中。独立工作目录可用 `--cwd` 选择。
+Preset rules and security boundaries:
+- CLI flags take precedence over preset file values. Working directory comes from `--cwd` (defaults to `.`); omitted permission defaults to `read-only`; omitted model or reasoning effort inherits the local CLI default.
+- Compatible with Botmux v1 presets (`cliId`, `sourceName`, `model`, `teamRole`, `capability`). `claude-code` maps to `claude`, `codex-app` maps to local `codex exec`. Antigravity (AGY) should be added with `bub agent add --cli antigravity`, and `--profile` remains for Pi agents.
+- Override runtime options via `--model`, `--reasoning-effort`, and `--service-tier` (`--service-tier` is Codex-only; supported values depend on the local CLI and backend). Unsupported imported settings are reported as warnings, while explicitly passing an unsupported CLI flag fails fast.
+- Shareable preset files only accept portable locale/timezone variables (`TZ`, `LANG`, `LC_*`) in `runtime.env`. In your trusted local `~/.bubai/config.json`, `runtime.env` can also supply application variables, provider endpoints, and credentials (such as `ANTHROPIC_BASE_URL` or `OPENAI_API_KEY`) scoped strictly to that agent's CLI process, while bridge tokens and loader/startup controls stay reserved for the host. Effective config summaries only display variable names.
+- Skill names are passed as prompt hints (skills must already be installed locally). Unsupported fields (including `workspace.worktree: true`) emit warnings; select separate directories explicitly via `--cwd`.
 
-## Docker Compose 部署
+### 3. Scheduled Tasks (`bub schedule`)
 
-1. 按 `.env.example` 配置 `PUBLIC_URL`、`DATABASE_URL` 和 `BETTER_AUTH_SECRET`。生产环境默认要求登录，验证码通过 [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/get-started/send-emails/) 发出。在 Cloudflare 启用发件域名后，配置 `CLOUDFLARE_ACCOUNT_ID`、有 `Email Sending: Edit` 权限的 `CLOUDFLARE_EMAIL_API_TOKEN`，以及该域名下的 `EMAIL_FROM`。向任意收件人发信需要 Workers Paid。
-2. 升级已有实例前，备份 PostgreSQL 并在副本上演练升级。首次启动会将旧 `users` 表迁入 Better Auth 的 `user` 表并删除旧表。回滚到旧版本时需恢复升级前的数据库。没有组织归属的旧频道在生产登录模式下不可见，需先确定频道对应的 Community。
-3. 运行 `docker compose -f apps/deploy-docker/bubai/docker-compose.yml build bubai` 构建镜像。发布时运行 `docker compose -f apps/deploy-docker/bubai/docker-compose.yml up -d --wait bubai`，然后检查 `/healthz`、邮件验证码登录和 Community 内的历史消息（完整部署配置说明见 [apps/deploy-docker/README.md](apps/deploy-docker/README.md)）。
+Inside a Direct agent turn, agents can create and manage recurring or one-shot schedules bound to the active channel/thread:
 
-## 详细架构方案
-请参阅完整文档：[docs/buzz-botmux-architecture.md](file:///Users/bytedance/Projects/github/bubai/docs/buzz-botmux-architecture.md)
+```bash
+# Interval polling (silent mode avoids noisy channel messages when nothing changed)
+bub schedule add --every 30m --silent --title "Health check" --prompt "Verify /healthz and alert only on failure"
+
+# 5-field cron expression with timezone
+bub schedule add --cron "0 9 * * 1-5" --tz "Asia/Shanghai" --prompt "Post the weekday engineering standup digest"
+
+# One-shot schedules (--at ISO timestamp or --in relative duration)
+bub schedule add --in 15m --prompt "Check whether CI release workflow finished"
+bub schedule add --at "2026-12-10T01:00:00Z" --prompt "Run post-release smoke verification"
+
+# Manage schedules
+bub schedule list
+bub schedule pause <id>
+bub schedule resume <id>
+bub schedule remove <id>
+```
+
+---
+
+## Workshop & Integrations
+
+BubAI **Workshop** extends your workspace with three pluggable capabilities:
+- **CLI Bot Templates (`bot-template`)**: Declarative Driver × Hydration manifests (e.g., `bub.dreamina-cli`, `bub.libtv-cli`) applied locally via `bub workshop apply <installationId>` with preflight checks.
+- **Stateless Remote Bots (`remote-bot`)**: Unified HTTPS Webhook engine with `HMAC-SHA256` signatures (`X-Bub-Signature-256` + `X-Bub-Timestamp`), SSRF protection, retry + circuit breaker, delivery logs, and `AES-256-GCM` SecretVault credential storage (Cloudflare Workers, VPS Webhook, or Outbound Gateway WS).
+- **Built-in Feishu / Lark Bridge (`bub.feishu-bridge`)**: Bidirectional server-side bridge supporting **WebSocket Long Connection** (no public callback URL needed — ideal for self-hosted/intranet setups) as well as Webhook callback mode.
+
+See the [Workshop documentation](https://docs.bubai.app/workshop/) for setup details.
+
+---
+
+## Self-Hosting with Docker Compose
+
+Run your own private BubAI instance with a single container and PostgreSQL:
+
+1. Copy `.env.example` to `.env` in the repository root and configure `PUBLIC_URL`, `DATABASE_URL`, and `BETTER_AUTH_SECRET`. Production mode enforces sign-in by default and sends verification codes via [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/get-started/send-emails/): after onboarding your sending domain in Cloudflare, set `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_EMAIL_API_TOKEN` (with `Email Sending: Edit` permission; falls back to `CLOUDFLARE_API_TOKEN`), and `EMAIL_FROM` on that domain. Sending to arbitrary recipient addresses requires Cloudflare Workers Paid.
+2. **Before upgrading an existing instance**: back up PostgreSQL and rehearse the upgrade on a replica. First boot migrates the legacy `users` table into Better Auth's `user` table and drops the legacy table, so rolling back to an older version requires restoring the pre-upgrade database backup. Legacy channels without an organization owner are hidden in production sign-in mode — verify each channel's Community assignment beforehand.
+3. Build and launch from the repository root:
+
+```bash
+# Build the production image
+docker compose -f apps/deploy-docker/bubai/docker-compose.yml build bubai
+
+# Start / upgrade and wait for the built-in /healthz check
+docker compose -f apps/deploy-docker/bubai/docker-compose.yml up -d --wait bubai
+```
+
+4. Verify `/healthz`, email OTP sign-in, and historical messages inside your Community. Connect your local CLIs to the self-hosted server with `bub login --server https://bubai.your-company.com` or `BUBAI_URL=https://bubai.your-company.com`.
+
+For full deployment files, Telemetry sidecar options, and Caddy/GCP configs, see [apps/deploy-docker/README.md](./apps/deploy-docker/README.md) and the [Self-Host Guide](https://docs.bubai.app/self-host/).
+
+---
+
+## Repository Structure
+
+```text
+├── apps/
+│   ├── api/                 # NestJS 11 backend API, WebSocket gateway, Better Auth, Workshop & Feishu bridge
+│   ├── web/                 # React 19 + Vite + Tailwind team workspace & landing page
+│   ├── cli/                 # @bubx/cli — Local Bridge daemon, agent setup, delegate & schedule CLI
+│   ├── desktop/             # Tauri v2 native desktop app (macOS / Windows / Linux)
+│   ├── mobile/              # Expo / React Native mobile app (iOS / Android)
+│   ├── docs/                # Cloudflare Nimbus bilingual documentation site (docs.bubai.app)
+│   ├── deploy-docker/       # Dockerfiles, Docker Compose configs & GCE/Caddy deployment snippets
+│   ├── deploy-cloudflare/   # Cloudflare Workers deployment manifests
+│   ├── telemetry/           # Optional self-hosted Telemetry ingestion gateway
+│   ├── cf-cdn-worker/       # Signed R2/CDN edge delivery worker
+│   └── cf-cdn-dashboard/    # CDN observability dashboard
+├── packages/
+│   ├── auth/                # Better Auth configuration & organization/bot auth helpers
+│   ├── better-auth-bot/     # Bot identity & API key plugin for Better Auth
+│   ├── bot-adapters/        # Local CLI runtime adapters, Gateway transport & Workshop plugin schemas
+│   ├── bub-agent/           # Agent runtime profiles and tool hydration helpers
+│   ├── chat-client/         # Typed HTTP/WebSocket SDK for BubAI server
+│   ├── db/                  # Prisma schema, PostgreSQL / PGlite client & migrations
+│   ├── design-tokens/       # Shared cross-platform design tokens
+│   ├── i18n/                # 10-locale ICU translation bundles & glossary tooling
+│   └── telemetry/           # Shared telemetry client & diagnostics helpers
+├── docs/                    # Architecture specs, RFCs, i18n glossary & team playbooks
+└── tests/                   # Unit, E2E & native parity test suites
+```
+
+## Local Development
+
+```bash
+pnpm install
+pnpm dev
+```
+
+- **Web frontend**: `http://localhost:5173`
+- **API & WebSocket server**: `http://localhost:4000` (check `/healthz`)
+- **Documentation site**: `pnpm --dir apps/docs dev`
+
+## Further Reading
+
+- [Official Website](https://bubai.app)
+- [Documentation (English)](https://docs.bubai.app/) · [文档站（简体中文）](https://docs.bubai.app/zh/)
+- [Docker & GCE Deployment Reference](./apps/deploy-docker/README.md)
+- [Why BubAI vs 1:1 Coding Agents](./docs/bubai-vs-codex-advantages.md)
+- [Architecture Overview](./docs/buzz-botmux-architecture.md)

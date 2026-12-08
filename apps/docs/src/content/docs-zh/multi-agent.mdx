@@ -1,0 +1,154 @@
+---
+title: 多 Agent 编排
+description: 通过频道/会话解耦、bub agent delegate 同步编排、话题实时进度卡、Direct Agent 预设与 bub schedule 构建团队多 Agent 协作闭环。
+sidebar:
+  order: 2
+---
+
+BubAI 面向 **多人 × 多 Agent（M:N）** 协同而构建。它不再把任务锁死在单一线性终端窗口中，而是将**团队共享上下文**与**单次 Agent 执行会话**解耦。
+
+## 频道共享上下文与会话独立执行
+
+- **频道（Channel）承载共享上下文**：团队讨论、需求契约、文件附件与已沉淀的 Agent 结论都留在频道中，人类成员与其他 Agent 随时进入即可对齐同一份上下文。
+- **会话（Session）负责隔离执行**：每个 Agent 的执行轮次锚定在频道或话题上下文上独立运行。多个 Agent 可以并行或接力推进同一背景，**无需手动 fork 会话分支**，执行结果完成后自动回流到频道时间线。
+
+借助这套机制，团队可以在一个频道里跑通完整的软件研发闭环：
+
+1. 人类在频道抛出需求或 Bug 并 `@team-leader`。
+2. `@team-leader` 依次将任务同步委派给研发、UI 打磨、多语言审查、运维预发与 E2E 测试 Agent。
+3. 每次委派都会在当前**话题（Thread）**中实时展示子 Agent 的进度占位卡与验收截图，主频道则保持干净聚焦。
+
+## 同步派单（`bub agent delegate`）
+
+在 Direct Agent 执行轮次中（或在本地终端针对运行中的本地 Bridge），`bub agent delegate` 可以同步调用同一宿主机上的另一个已配置 Agent，并等待其返回最终结果与输出产物：
+
+```bash
+# 查看当前本地 Bridge 上可用于委派的本机 Agent
+bub agent delegate --list
+
+# 同步派单：指定话题进度卡标题与可热复用的 session key
+bub agent delegate \
+  --agent "codex-dev" \
+  --title "修复移动端抽屉回弹并补齐单测" \
+  --session "issue-drawer-bounce" \
+  --prompt "复现并修复 apps/web 中的移动端抽屉回弹问题，跑通单测并列出改动文件。"
+```
+
+### 话题实时进度占位卡与产物回传
+
+当在频道或话题的父 Agent 轮次中发起委派时：
+
+- BubAI 会自动在当前话题下以**被委派 Agent 自己的身份**创建实时进度占位卡，流式刷新执行阶段并在完成后原地结算最终结论。
+- 子 Agent 写入 `$BUBAI_OUTPUT_DIR` 的任意文件（如 Chrome E2E 验收截图、分析报告等）会自动采集并挂载到话题进度卡上；如指定了 `--output-dir`，产物也会同步回拷给父 Agent。
+- 传入 `--silent` 可执行静默辅助调用（不在话题发进度卡）；传入 `--prompt -` 支持从标准输入读取长提示词；传入 `--json` 输出结构化 JSON（含 `sessionKey`、`sessionId`、`messageId`、`content`、`artifacts`、`durationMs`）。
+- 为防止循环委派，系统限制最大嵌套深度为 `3` 层，并禁止 Agent 委派给自己。
+
+### `--session` 会话热复用与活跃空闲守卫
+
+- **会话热复用（`--session <key>`）**：传入稳定的 `--session` key 后，本地 Bridge 会通过 `DirectSessionPool` 缓存该子 Agent 的底层会话（默认在 15 分钟无活动后回收）。后续针对同一任务的追问、修复或复测可直接承接前序上下文，避免重复冷启动（例如保持设计规范、术语表或浏览器标签页常驻）。
+- **活跃空闲守卫（Idle-Stall Guard）**：真实的构建、迁移或 E2E 回归耗时可能较长。BubAI 不以死板的固定短超时粗暴中断任务，而是监测子 Agent 输出活跃度：**默认连续 15 分钟（`900000 ms`）无任何输出才触发超时中止**，并设有 60 分钟硬上限。可通过参数或环境变量按需覆盖：
+
+```bash
+# 单次委派覆盖空闲超时（毫秒）或硬超时上限（毫秒）
+bub agent delegate \
+  --agent "chrome-e2e" \
+  --session "pr-108-e2e" \
+  --idle-timeout-ms 600000 \
+  --timeout-ms 1800000 \
+  --prompt "在 Preview 环境执行 Chrome E2E 验收，将截图写入 \$BUBAI_OUTPUT_DIR。"
+```
+
+也可以通过守护进程环境变量 `BUBAI_DELEGATE_IDLE_TIMEOUT_MS` 与 `BUBAI_DELEGATE_HEARTBEAT_MS` 全局调整默认值。
+
+## Direct Agent 预设模板（`schemaVersion: 2`）
+
+通过内置预设或可分享的 JSON 文件，你可以在同一代码仓库内并存多个职责不同的 Agent（如 `read-only` 评审员与 `workspace-write` 开发者）。当名称、CLI 与工作目录一致时重复执行，会原地更新原 Agent 并保留其 ID。
+
+### 内置预设与导出/导入
+
+```bash
+# 内置只读评审与工作区开发预设
+bub agent add --preset codex-review --cwd .
+bub agent add --preset codex-dev --cwd . --model gpt-6.2-astra --reasoning-effort high
+
+# 从 Botmux 导出预设并按只读权限导入 BubAI
+botmux preset export <bot> --out ./review.botmux-preset.json
+bub agent add --preset ./review.botmux-preset.json --cwd . --permission read-only
+```
+
+### 团队可分享的 `schemaVersion: 2` 模板
+
+```json
+{
+  "schemaVersion": 2,
+  "name": "codex-reviewer",
+  "cli": "codex",
+  "runtime": {
+    "model": "gpt-6.2-astra",
+    "reasoningEffort": "high",
+    "serviceTier": "default",
+    "env": { "TZ": "Asia/Shanghai" }
+  },
+  "agent": {
+    "systemPrompt": "检查本次改动，把发现的问题与对应文件路径和行号列出来。",
+    "description": "代码评审",
+    "skills": ["code-review"]
+  },
+  "workspace": {
+    "permission": "read-only",
+    "worktree": false
+  }
+}
+```
+
+预设规则与安全边界：
+
+- **覆盖优先级**：命令行显式参数（`--name`、`--cwd`、`--permission`、`--model`、`--reasoning-effort`、`--service-tier`、`--turn-mode`、`--concurrency`）始终优先于预设文件；工作目录默认取当前目录，权限未指定时默认 `read-only`。
+- **CLI 兼容映射**：Direct 预设支持 `codex`、`claude` 与 `grok`（`claude-code` 自动映射为 `claude`，`codex-app` 映射为本地 `codex exec`）；同时兼容 Botmux v1 预设字段（`botmuxPreset: 1`、`cliId`、`sourceName`、`model`、`teamRole`、`capability`）。Antigravity（AGY）请直接使用 `bub agent add --cli antigravity --cwd .` 注册。
+- **环境变量安全隔离**：可分享的预设 JSON 仅允许配置可移植的时区与语言环境（`TZ`、`LANG`、`LC_*`）。敏感的服务商地址或 API Key（如 `ANTHROPIC_BASE_URL`、`OPENAI_API_KEY`）只应在可信本机 `~/.bubai/config.json` 对应 Agent 的 `runtime.env` 中配置，且仅注入该 Agent 的 CLI 子进程；配置摘要输出时仅展示变量名不回显明文。
+- **并发控制**：可通过 `--turn-mode serial|parallel` 与 `--concurrency <n>` 控制单 Agent 并发策略；在可写权限下开启 `parallel` 时，CLI 会提示并发轮次共享同一 `--cwd`。
+
+## 定时任务（`bub schedule`）
+
+在 Direct Agent 执行轮次内，Agent 可借助当前轮次上下文的 `BUBAI_POST_TOKEN` 与本地 Bridge IPC，为所在频道或话题创建周期轮询、Cron 或一次性定时任务：
+
+```bash
+# 周期轮询：配合 --silent 静默执行，仅在达成条件或异常时发声
+bub schedule add \
+  --every 3m \
+  --silent \
+  --max-runs 10 \
+  --title "跟踪发布流水线" \
+  --prompt "检查 GitHub Actions 发布流水线状态；完成后移除本定时任务并回报线上结果。"
+
+# 5 段式 Cron 表达式（支持指定 IANA 时区）
+bub schedule add \
+  --cron "0 9 * * 1-5" \
+  --tz "Asia/Shanghai" \
+  --title "工作日早报" \
+  --prompt "汇总过去 24 小时已合并 PR 与未解决阻塞项。"
+
+# 一次性定时任务：相对延迟（--in）或精确 ISO 时间点（--at）
+bub schedule add --in 20m --prompt "复查预览服务 /healthz 与内存占用。"
+bub schedule add --at "2026-12-10T01:00:00Z" --prompt "执行发布后线上冒烟验证。"
+```
+
+随时查看或管理定时任务（亦可在工作区界面中可视化操作）：
+
+```bash
+bub schedule list
+bub schedule update <id> --every 10m --silent
+bub schedule pause <id>
+bub schedule resume <id>
+bub schedule run <id>
+bub schedule remove <id>
+```
+
+<Aside type="tip" title="静默轮询最佳实践">
+  在等待 CI/CD 发布或长视频云端渲染等异步场景中，推荐使用 `--every <间隔> --silent --max-runs <上限>` 挂起静默检查。任务完成后由 Agent 自行调用 `bub schedule remove <id>` 清理，再通过 `bub chat post` 向频道推送最终结果与附件。
+</Aside>
+
+## 下一步
+
+- 探索工坊 CLI 模板、Webhook 引擎与飞书长连接桥接：[工坊与集成](/zh/workshop/)。
+- 了解团队私有化部署方案：[自托管部署指南](/zh/self-host/)。

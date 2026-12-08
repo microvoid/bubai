@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'bun:test';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   ascPublish,
   buildExportOptionsPlist,
   createAscJwt,
+  installProfile,
   parseMobileProvision,
   parseTag,
   parseXmlPlist,
@@ -149,18 +155,154 @@ describe('ios-testflight helpers', () => {
     });
   });
 
-  describe('patchPbxprojReleaseConfig', () => {
-    const projectReleaseBlock = `\t\t83CBBA211A601CBA00E9B192 /* Release */ = {
-\t\t\tisa = XCBuildConfiguration;
-\t\t\tbuildSettings = {
-\t\t\t\tALWAYS_SEARCH_USER_PATHS = NO;
-\t\t\t\tCLANG_ENABLE_MODULES = YES;
-\t\t\t};
-\t\t\tname = Release;
-\t\t};`;
+  describe('installProfile', () => {
+    const fixedNow = new Date('2026-06-01T00:00:00Z');
+    const profileUuid = '11111111-2222-3333-4444-555555555555';
+    const profileBuf = makeFakeMobileProvisionBuffer({
+      uuid: profileUuid,
+      name: 'Bub AI App Store 20261010',
+      teamId: '6N936X468K',
+      expirationDate: '2027-06-01T12:00:00Z',
+    });
+    const base64Content = profileBuf.toString('base64');
 
+    it('writes to both Xcode 16+/26 and legacy directories by default and returns profilePaths', () => {
+      const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-ios-profile-home-'));
+      try {
+        const installed = installProfile({
+          base64Content,
+          homeDir: tmpHome,
+          expectedName: 'Bub AI App Store 20261010',
+          expectedTeam: '6N936X468K',
+          now: fixedNow,
+        });
+
+        const expectedPrimary = path.join(
+          tmpHome,
+          'Library',
+          'Developer',
+          'Xcode',
+          'UserData',
+          'Provisioning Profiles',
+          `${profileUuid}.mobileprovision`,
+        );
+        const expectedLegacy = path.join(
+          tmpHome,
+          'Library',
+          'MobileDevice',
+          'Provisioning Profiles',
+          `${profileUuid}.mobileprovision`,
+        );
+
+        expect(installed.profilePath).toBe(expectedPrimary);
+        expect(installed.legacyProfilePath).toBe(expectedLegacy);
+        expect(installed.profilePaths).toEqual([expectedPrimary, expectedLegacy]);
+
+        for (const p of installed.profilePaths) {
+          expect(fs.existsSync(p)).toBe(true);
+          expect(fs.readFileSync(p).equals(profileBuf)).toBe(true);
+          expect(fs.statSync(p).mode & 0o777).toBe(0o600);
+        }
+      } finally {
+        fs.rmSync(tmpHome, { recursive: true, force: true });
+      }
+    });
+
+    it('writes only to the custom outputDir when specified', () => {
+      const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-ios-profile-custom-'));
+      try {
+        const installed = installProfile({
+          base64Content,
+          outputDir: customDir,
+          expectedName: 'Bub AI App Store 20261010',
+          expectedTeam: '6N936X468K',
+          now: fixedNow,
+        });
+
+        const expectedPath = path.join(customDir, `${profileUuid}.mobileprovision`);
+        expect(installed.profilePath).toBe(expectedPath);
+        expect(installed.legacyProfilePath).toBeNull();
+        expect(installed.profilePaths).toEqual([expectedPath]);
+        expect(fs.existsSync(expectedPath)).toBe(true);
+        expect(fs.readFileSync(expectedPath).equals(profileBuf)).toBe(true);
+        expect(fs.statSync(expectedPath).mode & 0o777).toBe(0o600);
+      } finally {
+        fs.rmSync(customDir, { recursive: true, force: true });
+      }
+    });
+
+    it('writes profile_path and legacy_profile_path to --github-output in default mode', () => {
+      const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'bubai-ios-profile-cli-'));
+      const githubOutputFile = path.join(tmpHome, 'github-output.txt');
+      const scriptPath = fileURLToPath(new URL('./ios-testflight.mjs', import.meta.url));
+      try {
+        execFileSync(
+          'node',
+          [
+            scriptPath,
+            'install-profile',
+            '--base64-env',
+            'TEST_PROFILE_B64',
+            '--expected-name',
+            'Bub AI App Store 20261010',
+            '--expected-team',
+            '6N936X468K',
+            '--github-output',
+            githubOutputFile,
+          ],
+          {
+            env: {
+              ...process.env,
+              HOME: tmpHome,
+              TEST_PROFILE_B64: base64Content,
+            },
+            encoding: 'utf8',
+          },
+        );
+
+        const expectedPrimary = path.join(
+          tmpHome,
+          'Library',
+          'Developer',
+          'Xcode',
+          'UserData',
+          'Provisioning Profiles',
+          `${profileUuid}.mobileprovision`,
+        );
+        const expectedLegacy = path.join(
+          tmpHome,
+          'Library',
+          'MobileDevice',
+          'Provisioning Profiles',
+          `${profileUuid}.mobileprovision`,
+        );
+
+        const outputText = fs.readFileSync(githubOutputFile, 'utf8');
+        expect(outputText).toContain(`profile_path=${expectedPrimary}\n`);
+        expect(outputText).toContain(`legacy_profile_path=${expectedLegacy}\n`);
+        expect(fs.existsSync(expectedPrimary)).toBe(true);
+        expect(fs.existsSync(expectedLegacy)).toBe(true);
+      } finally {
+        fs.rmSync(tmpHome, { recursive: true, force: true });
+      }
+    });
+
+    it('never invokes the macOS security CLI (no keychain/cms shell-outs)', () => {
+      const scriptSource = fs.readFileSync(
+        new URL('./ios-testflight.mjs', import.meta.url),
+        'utf8',
+      );
+      expect(scriptSource).not.toMatch(/\bsecurity\s+cms\b/);
+      expect(scriptSource).not.toMatch(
+        /\b(?:execFileSync|execFile|execSync|exec|spawnSync|spawn)\s*\(\s*['"`]security['"`]/,
+      );
+    });
+  });
+
+  describe('patchPbxprojReleaseConfig', () => {
     const appDebugBlock = `\t\t13B07F941A680F5B00A75B9A /* Debug */ = {
 \t\t\tisa = XCBuildConfiguration;
+\t\t\tbaseConfigurationReference = CF097EE63A0BF6551ACE89A0 /* Pods-Bubai.debug.xcconfig */;
 \t\t\tbuildSettings = {
 \t\t\t\tCODE_SIGN_STYLE = Automatic;
 \t\t\t\tCURRENT_PROJECT_VERSION = 1;
@@ -173,6 +315,7 @@ describe('ios-testflight helpers', () => {
 
     const appReleaseBlock = `\t\t13B07F951A680F5B00A75B9A /* Release */ = {
 \t\t\tisa = XCBuildConfiguration;
+\t\t\tbaseConfigurationReference = 7A104265CC2DF193ED830BDA /* Pods-Bubai.release.xcconfig */;
 \t\t\tbuildSettings = {
 \t\t\t\tASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 \t\t\t\tCODE_SIGN_STYLE = Automatic;
@@ -197,41 +340,94 @@ describe('ios-testflight helpers', () => {
 \t\t\tname = Release;
 \t\t};`;
 
+    const projectDebugBlock = `\t\t83CBBA201A601CBA00E9B192 /* Debug */ = {
+\t\t\tisa = XCBuildConfiguration;
+\t\t\tbuildSettings = {
+\t\t\t\tALWAYS_SEARCH_USER_PATHS = NO;
+\t\t\t\tCLANG_ENABLE_MODULES = YES;
+\t\t\t};
+\t\t\tname = Debug;
+\t\t};`;
+
+    const projectReleaseBlock = `\t\t83CBBA211A601CBA00E9B192 /* Release */ = {
+\t\t\tisa = XCBuildConfiguration;
+\t\t\tbuildSettings = {
+\t\t\t\tALWAYS_SEARCH_USER_PATHS = NO;
+\t\t\t\tCLANG_ENABLE_MODULES = YES;
+\t\t\t};
+\t\t\tname = Release;
+\t\t};`;
+
     const samplePbxproj = `// !$*UTF8*$!
 {
+\tarchiveVersion = 1;
+\tclasses = {
+\t};
+\tobjectVersion = 54;
 \tobjects = {
+
+/* Begin PBXBuildFile section */
+\t\t10DC113C779A3A34094E2514 /* libPods-Bubai.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 9C9794DBA0A77F5ABA3E639F /* libPods-Bubai.a */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXProject section */
+\t\t83CBB9F71A601CBA00E9B192 /* Project object */ = {
+\t\t\tisa = PBXProject;
+\t\t\tbuildConfigurationList = 83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "Bubai" */;
+\t\t\tcompatibilityVersion = "Xcode 3.2";
+\t\t\ttargets = (
+\t\t\t\t13B07F861A680F5B00A75B9A /* Bubai */,
+\t\t\t);
+\t\t};
+/* End PBXProject section */
+
 /* Begin XCBuildConfiguration section */
-${projectReleaseBlock}
 ${appDebugBlock}
 ${appReleaseBlock}
 ${otherTargetReleaseBlock}
+${projectDebugBlock}
+${projectReleaseBlock}
 /* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+\t\t13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "Bubai" */ = {
+\t\t\tisa = XCConfigurationList;
+\t\t\tbuildConfigurations = (
+\t\t\t\t13B07F941A680F5B00A75B9A /* Debug */,
+\t\t\t\t13B07F951A680F5B00A75B9A /* Release */,
+\t\t\t);
+\t\t\tdefaultConfigurationIsVisible = 0;
+\t\t\tdefaultConfigurationName = Release;
+\t\t};
+/* End XCConfigurationList section */
 \t};
+\trootObject = 83CBB9F71A601CBA00E9B192 /* Project object */;
 }
 `;
 
-    it('updates only the target Release config block and is idempotent on repeat calls', () => {
-      const options = {
-        version: '1.0.0',
-        build: '26',
-        teamId: 'TEAM123456',
-        profileName: 'Bubai App Store',
-      };
-
-      const patchedOnce = patchPbxprojReleaseConfig(samplePbxproj, options);
-
+    function assertPatchedPbxproj(patchedOnce: string) {
       // Untouched configs must remain byte-for-byte identical
-      expect(patchedOnce).toContain(projectReleaseBlock);
       expect(patchedOnce).toContain(appDebugBlock);
       expect(patchedOnce).toContain(otherTargetReleaseBlock);
+      expect(patchedOnce).toContain(projectDebugBlock);
+      expect(patchedOnce).toContain(projectReleaseBlock);
 
-      // Extract the patched target Release block
+      // Extract the Debug block and explicitly assert it was NOT corrupted
+      const debugStart = patchedOnce.indexOf('13B07F941A680F5B00A75B9A /* Debug */ = {');
       const targetStart = patchedOnce.indexOf('13B07F951A680F5B00A75B9A /* Release */ = {');
       const targetEnd = patchedOnce.indexOf('22B07F951A680F5B00A75B9B /* Release */ = {');
-      expect(targetStart).toBeGreaterThan(-1);
+      expect(debugStart).toBeGreaterThan(-1);
+      expect(targetStart).toBeGreaterThan(debugStart);
       expect(targetEnd).toBeGreaterThan(targetStart);
-      const patchedReleaseBlock = patchedOnce.slice(targetStart, targetEnd);
 
+      const patchedDebugBlock = patchedOnce.slice(debugStart, targetStart);
+      expect(patchedDebugBlock).toContain('CURRENT_PROJECT_VERSION = 1;');
+      expect(patchedDebugBlock).toContain('MARKETING_VERSION = 0.9.0;');
+      expect(patchedDebugBlock).not.toContain('PROVISIONING_PROFILE_SPECIFIER');
+      expect(patchedDebugBlock).not.toContain('CODE_SIGN_STYLE = Manual');
+
+      // Extract the target Release block and assert all 7 settings were written
+      const patchedReleaseBlock = patchedOnce.slice(targetStart, targetEnd);
       expect(patchedReleaseBlock).toContain('DEVELOPMENT_TEAM = TEAM123456;');
       expect(patchedReleaseBlock).toContain('CODE_SIGN_STYLE = Manual;');
       expect(patchedReleaseBlock).toContain('CODE_SIGN_IDENTITY = "Apple Distribution";');
@@ -243,8 +439,38 @@ ${otherTargetReleaseBlock}
       expect(patchedReleaseBlock).toContain('CURRENT_PROJECT_VERSION = 26;');
       expect(patchedReleaseBlock).toContain('PRODUCT_BUNDLE_IDENTIFIER = com.bubai.app;');
       expect(patchedReleaseBlock).toContain('INFOPLIST_FILE = Bubai/Info.plist;');
+    }
+
+    it('updates only the target Release config block in a realistic Xcode pbxproj and is idempotent', () => {
+      const options = {
+        version: '1.0.0',
+        build: '26',
+        teamId: 'TEAM123456',
+        profileName: 'Bubai App Store',
+      };
+
+      const patchedOnce = patchPbxprojReleaseConfig(samplePbxproj, options);
+      assertPatchedPbxproj(patchedOnce);
 
       // Repeated invocation must be strictly idempotent
+      const patchedTwice = patchPbxprojReleaseConfig(patchedOnce, options);
+      expect(patchedTwice).toBe(patchedOnce);
+    });
+
+    it('rejects outer objects = { container even when XCBuildConfiguration section comments are absent', () => {
+      const options = {
+        version: '1.0.0',
+        build: '26',
+        teamId: 'TEAM123456',
+        profileName: 'Bubai App Store',
+      };
+      const noSectionComments = samplePbxproj
+        .replace('/* Begin XCBuildConfiguration section */\n', '')
+        .replace('/* End XCBuildConfiguration section */\n', '');
+
+      const patchedOnce = patchPbxprojReleaseConfig(noSectionComments, options);
+      assertPatchedPbxproj(patchedOnce);
+
       const patchedTwice = patchPbxprojReleaseConfig(patchedOnce, options);
       expect(patchedTwice).toBe(patchedOnce);
     });

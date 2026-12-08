@@ -493,11 +493,18 @@ export function parseMobileProvision(bufferOrBytes, now = new Date()) {
 
 /**
  * Decodes a base64 `.mobileprovision`, validates name/team/expiration, and
- * installs it to `<outputDir>/<UUID>.mobileprovision` with mode 0600.
+ * installs it with mode 0600.
+ *
+ * When `outputDir` is omitted, installs to both the Xcode 16+/26 primary path
+ * (`~/Library/Developer/Xcode/UserData/Provisioning Profiles/<UUID>.mobileprovision`)
+ * and the legacy compatibility path
+ * (`~/Library/MobileDevice/Provisioning Profiles/<UUID>.mobileprovision`).
+ * When a custom `outputDir` is provided, writes only to that directory.
  */
 export function installProfile({
   base64Content,
-  outputDir = path.join(os.homedir(), 'Library', 'MobileDevice', 'Provisioning Profiles'),
+  outputDir,
+  homeDir = os.homedir(),
   expectedName,
   expectedTeam,
   now = new Date(),
@@ -529,15 +536,31 @@ export function installProfile({
     );
   }
 
-  const resolvedDir = path.resolve(outputDir);
-  fs.mkdirSync(resolvedDir, { recursive: true });
-  const profilePath = path.join(resolvedDir, `${meta.uuid}.mobileprovision`);
-  fs.writeFileSync(profilePath, rawBuffer, { mode: 0o600 });
-  fs.chmodSync(profilePath, 0o600);
+  const hasCustomOutputDir = typeof outputDir === 'string' && outputDir.trim().length > 0;
+  const targetDirs = hasCustomOutputDir
+    ? [path.resolve(outputDir.trim())]
+    : [
+        path.resolve(homeDir, 'Library', 'Developer', 'Xcode', 'UserData', 'Provisioning Profiles'),
+        path.resolve(homeDir, 'Library', 'MobileDevice', 'Provisioning Profiles'),
+      ];
+
+  const profilePaths = [];
+  for (const dir of targetDirs) {
+    fs.mkdirSync(dir, { recursive: true });
+    const targetPath = path.join(dir, `${meta.uuid}.mobileprovision`);
+    fs.writeFileSync(targetPath, rawBuffer, { mode: 0o600 });
+    fs.chmodSync(targetPath, 0o600);
+    profilePaths.push(targetPath);
+  }
+
+  const profilePath = profilePaths[0];
+  const legacyProfilePath = profilePaths[1] ?? null;
 
   return {
     ...meta,
     profilePath,
+    legacyProfilePath,
+    profilePaths,
   };
 }
 
@@ -614,6 +637,61 @@ function findMatchingBrace(text, openBraceIdx) {
     }
   }
   return -1;
+}
+
+/**
+ * Returns true if `text` contains any `{` outside double-quoted strings and
+ * C-style comments. Used to ensure we only match leaf `XCBuildConfiguration`
+ * blocks and never outer containers such as `objects = { ... }`.
+ */
+function hasNestedBrace(text) {
+  let inString = false;
+  let inBlockComment = false;
+  let inLineComment = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    const next = text[i + 1];
+
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i += 1;
+      }
+      continue;
+    }
+    if (inString) {
+      if (ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '{') {
+      return true;
+    }
+  }
+  return false;
 }
 
 function upsertBuildSettings(buildSettingsBody, updates) {
@@ -714,35 +792,53 @@ export function patchPbxprojReleaseConfig(
   const releaseNameRegex = /^[ \t]*name[ \t]*=[ \t]*"?Release"?[ \t]*;/m;
   const isaRegex = /^[ \t]*isa[ \t]*=[ \t]*XCBuildConfiguration[ \t]*;/m;
 
-  // Locate XCBuildConfiguration entries via brace-balanced scanning
-  const entryHeaderRe = /^[ \t]*[0-9A-Za-z_]+(?:[ \t]*\/\*[^*]*\*\/)?[ \t]*=[ \t]*\{/gm;
+  const beginMarker = '/* Begin XCBuildConfiguration section */';
+  const endMarker = '/* End XCBuildConfiguration section */';
+  let scanStart = 0;
+  let scanEnd = pbxprojContent.length;
+  const beginIdx = pbxprojContent.indexOf(beginMarker);
+  if (beginIdx !== -1) {
+    const afterBegin = beginIdx + beginMarker.length;
+    const endIdx = pbxprojContent.indexOf(endMarker, afterBegin);
+    if (endIdx !== -1) {
+      scanStart = afterBegin;
+      scanEnd = endIdx;
+    }
+  }
+
+  const scanText = pbxprojContent.slice(scanStart, scanEnd);
+
+  // Locate leaf XCBuildConfiguration entries via brace-balanced scanning
+  const entryHeaderRe = /^[ \t]*[0-9A-Za-z_]+(?:[ \t]*\/\*[^*\r\n]*\*\/)?[ \t]*=[ \t]*\{/gm;
   const replacements = [];
 
   let match;
-  while ((match = entryHeaderRe.exec(pbxprojContent)) !== null) {
+  while ((match = entryHeaderRe.exec(scanText)) !== null) {
     const openBraceIdx = match.index + match[0].length - 1;
-    const closeBraceIdx = findMatchingBrace(pbxprojContent, openBraceIdx);
+    const closeBraceIdx = findMatchingBrace(scanText, openBraceIdx);
     if (closeBraceIdx === -1) continue;
 
-    const blockText = pbxprojContent.slice(openBraceIdx + 1, closeBraceIdx);
-    if (!isaRegex.test(blockText)) continue;
+    const blockText = scanText.slice(openBraceIdx + 1, closeBraceIdx);
 
     // Locate inner buildSettings = { ... };
-    const bsHeaderMatch = /[ \t]*buildSettings[ \t]*=[ \t]*\{/.exec(blockText);
+    const bsHeaderMatch = /^[ \t]*buildSettings[ \t]*=[ \t]*\{/m.exec(blockText);
     if (!bsHeaderMatch) continue;
     const bsOpenRel = bsHeaderMatch.index + bsHeaderMatch[0].length - 1;
     const bsCloseRel = findMatchingBrace(blockText, bsOpenRel);
     if (bsCloseRel === -1) continue;
 
     const outerOnly = blockText.slice(0, bsOpenRel) + blockText.slice(bsCloseRel + 1);
+    // Reject outer containers such as `objects = { ... }` that enclose nested blocks
+    if (hasNestedBrace(outerOnly)) continue;
+    if (!isaRegex.test(outerOnly)) continue;
     if (!releaseNameRegex.test(outerOnly)) continue;
 
     const bsBody = blockText.slice(bsOpenRel + 1, bsCloseRel);
     if (!bundleIdRegex.test(bsBody)) continue;
 
     const patchedBsBody = upsertBuildSettings(bsBody, updates);
-    const absStart = openBraceIdx + 1 + bsOpenRel + 1;
-    const absEnd = openBraceIdx + 1 + bsCloseRel;
+    const absStart = scanStart + openBraceIdx + 1 + bsOpenRel + 1;
+    const absEnd = scanStart + openBraceIdx + 1 + bsCloseRel;
     replacements.push({ start: absStart, end: absEnd, text: patchedBsBody });
     entryHeaderRe.lastIndex = closeBraceIdx + 1;
   }
@@ -1585,19 +1681,26 @@ async function main(argv) {
       }
       const installed = installProfile({
         base64Content,
-        outputDir: typeof flags['output-dir'] === 'string' ? flags['output-dir'] : undefined,
+        outputDir:
+          typeof flags['output-dir'] === 'string' && flags['output-dir'].trim()
+            ? flags['output-dir'].trim()
+            : undefined,
         expectedName:
           typeof flags['expected-name'] === 'string' ? flags['expected-name'] : undefined,
         expectedTeam:
           typeof flags['expected-team'] === 'string' ? flags['expected-team'] : undefined,
       });
       if (typeof flags['github-output'] === 'string' && flags['github-output'].trim()) {
-        appendGithubOutput(flags['github-output'], {
+        const githubOutputs = {
           profile_uuid: installed.uuid,
           profile_name: installed.name,
           profile_path: installed.profilePath,
           team_id: installed.teamId,
-        });
+        };
+        if (installed.legacyProfilePath) {
+          githubOutputs.legacy_profile_path = installed.legacyProfilePath;
+        }
+        appendGithubOutput(flags['github-output'], githubOutputs);
       }
       console.log(JSON.stringify(installed, null, 2));
       return;

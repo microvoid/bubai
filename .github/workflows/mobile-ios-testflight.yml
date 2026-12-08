@@ -187,6 +187,7 @@ jobs:
             --team-id "$IOS_TEAM_ID" \
             --profile-name "$IOS_PROFILE_NAME" \
             --export-options "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -workspace apps/mobile/ios/Bubai.xcworkspace -scheme Bubai -configuration Release -destination 'generic/platform=iOS' -showBuildSettings | grep -E '^\s*(CODE_SIGN_STYLE|CODE_SIGN_IDENTITY|DEVELOPMENT_TEAM|PROVISIONING_PROFILE_SPECIFIER|MARKETING_VERSION|CURRENT_PROJECT_VERSION|PRODUCT_BUNDLE_IDENTIFIER) ='
 
       - name: Archive iOS Release build
         if: steps.asc_check.outputs.already_uploaded != 'true'
@@ -287,8 +288,12 @@ jobs:
         if: always()
         env:
           INSTALLED_PROFILE_PATH: ${{ steps.ios_signing.outputs.profile_path }}
+          INSTALLED_LEGACY_PROFILE_PATH: ${{ steps.ios_signing.outputs.legacy_profile_path }}
         run: |
           rm -rf "$RUNNER_TEMP/asc-keys"
           if [ -n "${INSTALLED_PROFILE_PATH:-}" ] && [ -f "$INSTALLED_PROFILE_PATH" ]; then
             rm -f "$INSTALLED_PROFILE_PATH"
+          fi
+          if [ -n "${INSTALLED_LEGACY_PROFILE_PATH:-}" ] && [ -f "$INSTALLED_LEGACY_PROFILE_PATH" ]; then
+            rm -f "$INSTALLED_LEGACY_PROFILE_PATH"
           fi

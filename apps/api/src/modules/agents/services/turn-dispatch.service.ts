@@ -1,24 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import {
-  Prisma,
-  type AsyncAgentTurnContext,
-  type ChatPrismaClient,
-} from '@buzz-botmux/db';
+import { Prisma, type AsyncAgentTurnContext, type ChatPrismaClient } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
-import {
-  BOTMUX_TRIGGER_SUMMARY_PREFIX,
-  type ReplyMode,
-} from '../../../common/constants/patterns.js';
-import {
-  SessionsChangedEvent,
-  type ChannelRow,
-  type MessageRow,
-  type StructuredMentionPayload,
-} from '../../../common/events/domain-events.js';
+import { BOTMUX_TRIGGER_SUMMARY_PREFIX, type ReplyMode } from '../../../common/constants/patterns.js';
+import { SessionsChangedEvent, type ChannelRow, type MessageRow, type StructuredMentionPayload } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
+import { ServerLoggerService } from '../../../logging/server-logger.service.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { ChannelMapper } from '../../channels/mappers/channel.mapper.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
@@ -29,10 +18,7 @@ import { BotmuxAgentAdapter } from '../adapters/botmux-agent.adapter.js';
 import { AgentMentionPolicy } from '../policies/agent-mention.policy.js';
 import { ReplyPolicy } from '../policies/reply.policy.js';
 import { SmartGateService } from './smart-gate.service.js';
-import {
-  TurnContextBuilderService,
-  type BuiltTurnContext,
-} from './turn-context-builder.service.js';
+import { TurnContextBuilderService, type BuiltTurnContext } from './turn-context-builder.service.js';
 import { TurnReactionsService } from './turn-reactions.service.js';
 import { TurnSettlementService } from './turn-settlement.service.js';
 import { TurnStateService } from './turn-state.service.js';
@@ -51,6 +37,7 @@ export interface SingleAgentDispatchParams {
   turnStartedAt: number;
   baseOutboundUrl: string;
   smartSilentDispatch?: boolean;
+  triggerMode?: string;
 }
 
 @Injectable()
@@ -73,6 +60,7 @@ export class TurnDispatchService {
     private readonly turnState: TurnStateService,
     private readonly turnSettlement: TurnSettlementService,
     private readonly smartGate: SmartGateService,
+    @Optional() private readonly serverLogger?: ServerLoggerService,
   ) {}
 
   async dispatchAgentTurnsForMessage(params: {
@@ -211,6 +199,7 @@ export class TurnDispatchService {
         turnStartedAt,
         baseOutboundUrl,
         smartSilentDispatch,
+        triggerMode: policyByAgentId.get(agent.id)?.triggerMode,
       };
       if (useAsyncPush) {
         await this.dispatchAsyncPushTurn(payload);
@@ -222,6 +211,11 @@ export class TurnDispatchService {
 
   private async dispatchAsyncPushTurn(p: SingleAgentDispatchParams) {
     const turnId = randomUUID();
+    this.serverLogger?.logAgentTurnStarted({
+      turnId, cliId: p.agent.cliId, adapterType: p.agent.adapterType,
+      triggerMode: p.triggerMode ?? (p.smartSilentDispatch ? 'smart' : undefined),
+      botId: p.agent.id, channelId: p.channelRow.id,
+    });
     const context: AsyncAgentTurnContext = {
       threadId: p.replyThreadId,
       triggerMessageId: p.saved.id,
@@ -311,6 +305,10 @@ export class TurnDispatchService {
   }
 
   async dispatchExistingPlaceholderTurn(placeholder: MessageRow, p: SingleAgentDispatchParams) {
+    this.serverLogger?.logAgentTurnStarted({
+      turnId: placeholder.id, cliId: p.agent.cliId, adapterType: p.agent.adapterType,
+      triggerMode: p.triggerMode, botId: p.agent.id, channelId: p.channelRow.id,
+    });
     const dispatched = await this.dispatcher.dispatchTurn(this.buildDispatchRequest(p, placeholder.id, false));
     if (!dispatched.ok) {
       const errMsg = dispatched.error || 'Agent 派发失败';
@@ -326,6 +324,11 @@ export class TurnDispatchService {
       });
       const failed = failedRows[0] as unknown as MessageRow | undefined;
       if (!failed) return { dispatched: false, message: this.messageMapper.formatMessageRow(placeholder), error: errMsg };
+      this.serverLogger?.logAgentTurnFinished({
+        turnId: placeholder.id, status: 'dispatch_failed', durationMs: Date.now() - p.turnStartedAt,
+        cliId: p.agent.cliId, adapterType: dispatched.adapterType || p.agent.adapterType,
+        botId: p.agent.id, channelId: p.channelRow.id,
+      });
       const reactions = (await this.messageMapper.getReactionsForMessages([failed.id])).get(failed.id) || [];
       const formatted = this.messageMapper.formatMessageRow(failed, 0, reactions);
       await this.broadcast.broadcastChannel({ type: 'message.updated', payload: formatted }, p.channelRow);

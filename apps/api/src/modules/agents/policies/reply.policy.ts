@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { AcceptUserPolicy, TriggerMode } from '@buzz-botmux/db';
+import type { AcceptUserPolicy, TriggerMode } from '@bubai/db';
 import type { ResolvedAgent } from '../adapters/agent-adapter.interface.js';
 import {
   NO_REPLY_SENTINEL,

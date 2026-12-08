@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 
 export type AgentScheduleRow = NonNullable<
   Awaited<ReturnType<ChatPrismaClient['agentSchedule']['findUnique']>>

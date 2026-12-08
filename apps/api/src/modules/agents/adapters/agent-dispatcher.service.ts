@@ -6,7 +6,7 @@ import {
 import type {
   BotmuxHealthStatus, BotmuxPendingAsk, BotmuxSession, DashboardAskAnswerRequest,
 } from '@bubx/bot-adapters/runtimes/botmux/client';
-import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type {
   AgentAdapterType, AgentRegistrationInput, ResolvedAgent, TurnDispatchRequest, TurnDispatchResult,

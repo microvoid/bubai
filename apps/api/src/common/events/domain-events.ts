@@ -1,4 +1,4 @@
-import type { ChannelRecord, MessageRecord } from '@buzz-botmux/db';
+import type { ChannelRecord, MessageRecord } from '@bubai/db';
 import type { BotmuxPendingAsk, BotmuxSession } from '@bubx/bot-adapters/runtimes/botmux/client';
 
 export type ChannelRow = ChannelRecord;

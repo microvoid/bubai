@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { botCredentials } from '@bubai/auth';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import { AuthService } from '../../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';

@@ -46,7 +46,7 @@ export class AppConfigService {
   }
 
   get instanceName(): string {
-    return this.env.BUBAI_INSTANCE_NAME?.trim() || 'Bubai';
+    return this.env.BUBAI_INSTANCE_NAME?.trim() || 'BubAI';
   }
 
   get publicUrl(): string | undefined {
@@ -332,5 +332,33 @@ export class AppConfigService {
       this.env.BUBAI_ALLOW_PRIVATE_WEBHOOKS === 'true' ||
       this.env.BUBAI_ALLOW_LOCAL_WEBHOOKS === 'true'
     );
+  }
+
+  get logLevel(): string {
+    return this.env.LOG_LEVEL.trim().toLowerCase() || 'info';
+  }
+
+  get slowQueryMs(): number {
+    return this.env.SLOW_QUERY_MS;
+  }
+
+  get gcpProjectId(): string | undefined {
+    return this.env.GCP_PROJECT_ID?.trim() || undefined;
+  }
+
+  get appVersion(): string {
+    return this.env.BUBAI_APP_VERSION.trim() || '0.1.0';
+  }
+
+  get apiGcpLogSink(): 'stdout' | 'gcp-api' {
+    return this.env.API_GCP_LOG_SINK;
+  }
+
+  get gcpLogName(): string {
+    return this.env.GCP_LOG_NAME.trim() || 'bubai-telemetry';
+  }
+
+  get gcpAuthMode(): 'adc' | 'gcloud' {
+    return this.env.GCP_AUTH_MODE;
   }
 }

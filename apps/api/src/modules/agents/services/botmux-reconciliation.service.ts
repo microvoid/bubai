@@ -5,7 +5,7 @@ import {
   type AgentProgressSnapshot,
   type ChatPrismaClient,
   type MessageCardData,
-} from '@buzz-botmux/db';
+} from '@bubai/db';
 import type { BotmuxSession } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { finalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';

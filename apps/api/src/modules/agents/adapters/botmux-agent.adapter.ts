@@ -10,7 +10,7 @@ import {
   type DashboardAskAnswerRequest,
   type TriggerResponse,
 } from '@bubx/bot-adapters/runtimes/botmux/client';
-import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import type {

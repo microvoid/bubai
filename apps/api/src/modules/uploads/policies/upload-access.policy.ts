@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import { PRISMA_CLIENT, UPLOAD_STORAGE } from '../../../common/constants/injection-tokens.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import { UploadPathService } from '../../../storage/upload-path.service.js';

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import { WebSocket } from 'ws';
 import { PRISMA_CLIENT } from '../common/constants/injection-tokens.js';
 import type { ChannelRow } from '../common/events/domain-events.js';

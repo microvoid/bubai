@@ -4,7 +4,7 @@ import {
   type ChatPrismaClient,
   type MessageAttachment,
   type MessageCardData,
-} from '@buzz-botmux/db';
+} from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 import type {

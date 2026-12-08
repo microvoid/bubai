@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Observable, lastValueFrom } from 'rxjs';
-import { runWithDbMetrics } from '@buzz-botmux/db';
+import { runWithDbMetrics } from '@bubai/db';
 import { AppConfigService } from '../../config/app-config.service.js';
 
 @Injectable()

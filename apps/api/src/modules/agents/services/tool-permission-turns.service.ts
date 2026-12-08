@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Prisma, type ChatPrismaClient, type MessageCardData } from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient, type MessageCardData } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 
 export interface RunningPermissionTurnRow {

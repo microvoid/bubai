@@ -7,7 +7,7 @@ import {
   Prisma,
   type ChatPrismaClient,
   type MessageCardData,
-} from '@buzz-botmux/db';
+} from '@bubai/db';
 import { finalizeProgressSnapshot, normalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
 import type { BotAuthResult } from '../../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';

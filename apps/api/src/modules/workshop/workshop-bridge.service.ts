@@ -1,4 +1,4 @@
-import type { ChannelRecord, ChatPrismaClient, MessageRecord } from '@buzz-botmux/db';
+import type { ChannelRecord, ChatPrismaClient, MessageRecord } from '@bubai/db';
 import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';

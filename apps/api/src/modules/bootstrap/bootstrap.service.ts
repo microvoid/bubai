@@ -1,5 +1,5 @@
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
-import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { WorkspaceAccessPolicy } from '../../auth/workspace-access.policy.js';
 import {
   CHANNEL_READ_REPOSITORY,
@@ -61,7 +61,7 @@ export class BootstrapService {
       await this.runtimeProvider.syncBotmuxAndSeedDefaults();
     }
 
-    const [initialChannelList, participants, sessions, asks, botmuxStatus, groupRows] =
+    const [initialChannelList, participants, sessions, asks, botmuxStatus, groupRows, userRow] =
       await Promise.all([
         this.channelsService.listChannelsWithUnread(userId, organizationId),
         this.runtimeProvider
@@ -77,6 +77,10 @@ export class BootstrapService {
           ? this.runtimeProvider.checkBotmuxHealth()
           : Promise.resolve({ connected: false, authenticated: false }),
         this.channelReadRepo.listSidebarGroups(userId, organizationId),
+        this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { locale: true },
+        }),
       ]);
 
     let channelList = initialChannelList;
@@ -103,6 +107,7 @@ export class BootstrapService {
         authenticated,
         userId,
         organizationId,
+        locale: userRow?.locale ?? null,
       },
     };
   }

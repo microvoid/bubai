@@ -8,7 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { finalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
 import type { BotAuthResult } from '../../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
@@ -121,6 +121,7 @@ export class BotMessagesService {
                   requestedMessageId
                     ? Prisma.sql`AND id = ${requestedMessageId}::uuid`
                     : Prisma.sql`
+                        AND COALESCE(adapter_meta->>'silent', 'false') <> 'true'
                         ${requestedSessionId ? Prisma.sql`AND botmux_session_id = ${requestedSessionId}` : Prisma.empty}
                         ${resolvedThreadId ? Prisma.sql`AND thread_id = ${resolvedThreadId}::uuid` : Prisma.sql`AND thread_id IS NULL`}
                       `
@@ -131,8 +132,49 @@ export class BotMessagesService {
           )[0];
 
     if (pendingPlaceholder) {
-      const settledProgress = finalizeProgressSnapshot(pendingPlaceholder.card?.progress, 'completed');
+      const isSilentPlaceholder = Boolean(
+        (pendingPlaceholder.adapterMeta as Record<string, unknown> | null)?.silent,
+      );
       const finishedAt = Date.now();
+      if (isSilentPlaceholder) {
+        const result = await this.prisma.$transaction(async (tx) => {
+          const [settled] = await tx.$queryRaw<MessageRow[]>(Prisma.sql`
+            UPDATE messages
+            SET
+              deleted_at = ${new Date(finishedAt)},
+              updated_at = ${new Date(finishedAt)}
+            WHERE id = ${pendingPlaceholder.id}::uuid
+              AND deleted_at IS NULL
+              AND card->>'status' = 'running'
+            RETURNING ${MESSAGE_SELECT_COLS}
+          `);
+          const schedule = settled
+            ? await this.scheduleSettlement.settleRunInTransaction(tx, {
+                turnId: settled.id,
+                status: 'completed',
+                messageId: null,
+                finishedAt: new Date(finishedAt),
+              })
+            : null;
+          return { settled, schedule };
+        });
+        await this.scheduleSettlement.emitUpdated(result.schedule);
+
+        if (result.settled) {
+          await (this.gatewayAdapter ?? this.dispatcher.gateway)?.removeTurnPermissions(result.settled.id);
+          await this.turnReactions.settleTurnReaction({
+            messageId: pendingPlaceholder.card?.triggerMessageId,
+            channel: channelRow,
+            botId,
+            status: 'completed',
+            useAsyncPush: false,
+          });
+          return { status: 200, body: { message: null, settledPlaceholder: true } };
+        }
+        return { status: 200, body: { message: null, settledPlaceholder: false } };
+      }
+
+      const settledProgress = finalizeProgressSnapshot(pendingPlaceholder.card?.progress, 'completed');
       const startedAt = pendingPlaceholder.card?.startedAt ?? pendingPlaceholder.createdAt.getTime();
       const nextAttachments = hasFiles ? body.attachments! : pendingPlaceholder.attachments;
       const nextAdapterMeta = this.mentionPolicy.mergeAgentMentionHop(

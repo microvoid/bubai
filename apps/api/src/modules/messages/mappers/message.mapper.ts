@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { formatLegacyBotmuxTurnFailure } from '@bubx/bot-adapters/runtimes/botmux/client';
-import type { MessageCardData, MessageRecord } from '@buzz-botmux/db';
+import type { MessageCardData, MessageRecord } from '@bubai/db';
 import { MESSAGE_REPOSITORY } from '../../../common/constants/injection-tokens.js';
 import {
   THREAD_REPLY_PREVIEW_LIMIT,

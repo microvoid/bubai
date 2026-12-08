@@ -65,7 +65,14 @@ class ServerBootstrap {
         callback(null, authService.isOriginTrusted(origin));
       },
       credentials: true,
-      allowedHeaders: ['Content-Type', 'Authorization'],
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'X-Request-Id',
+        'traceparent',
+        'X-Bubai-Turn-Id',
+      ],
+      exposedHeaders: ['X-Request-Id', 'traceparent'],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     });
 
@@ -102,6 +109,21 @@ class ServerBootstrap {
 
   private configureStaticFrontend(app: NestExpressApplication, staticDir: string): void {
     const expressApp = app.getHttpAdapter().getInstance();
+    expressApp.use((req: Request, res: Response, next: NextFunction) => {
+      let pathname: string;
+      try {
+        pathname = decodeURIComponent(req.path);
+      } catch {
+        res.sendStatus(400);
+        return;
+      }
+      // Keep source maps private, before either static files or the SPA fallback can serve them.
+      if (/\.map(?:\/|$)/i.test(pathname)) {
+        res.sendStatus(404);
+        return;
+      }
+      next();
+    });
     expressApp.use(
       express.static(staticDir, {
         index: 'index.html',

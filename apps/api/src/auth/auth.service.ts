@@ -7,8 +7,10 @@ import {
   resolveDisplayName,
   type Auth,
 } from '@bubai/auth';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
+import { DEFAULT_LOCALE, resolveLocale, type SupportedLocale } from '@bubai/i18n';
 import { PRISMA_CLIENT } from '../common/constants/injection-tokens.js';
+import { RequestLocaleContext } from '../common/i18n/locale.util.js';
 import { AppConfigService } from '../config/app-config.service.js';
 import type { AuthRequestContext } from '../common/decorators/current-user.decorator.js';
 import { AccountEmailService } from './account-email.service.js';
@@ -46,7 +48,7 @@ export class AuthService {
   private readonly trustedOriginSet: Set<string>;
 
   constructor(
-    @Inject(PRISMA_CLIENT) prisma: ChatPrismaClient,
+    @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly accountEmail: AccountEmailService,
   ) {
@@ -59,9 +61,34 @@ export class AuthService {
       baseURL: this.config.betterAuthBaseUrl,
       trustedOrigins: this.trustedOriginList,
       emailAndPassword: this.config.emailPasswordEnabled,
-      sendAccountLink: (kind, email, url) => this.accountEmail.sendAccountLink(kind, email, url),
-      sendVerificationOTP: (params) => this.accountEmail.sendVerificationOtp(params),
+      sendAccountLink: async (kind, email, url) => {
+        const locale = await this.resolveEmailLocale(email);
+        return this.accountEmail.sendAccountLink(kind, email, url, locale);
+      },
+      sendVerificationOTP: async (params) => {
+        const locale = await this.resolveEmailLocale(params.email);
+        return this.accountEmail.sendVerificationOtp({ ...params, locale });
+      },
     });
+  }
+
+  private async resolveEmailLocale(email: string): Promise<SupportedLocale> {
+    const ambient = RequestLocaleContext.getAmbientLocaleContext();
+    if (ambient?.explicitLocale) {
+      return ambient.explicitLocale;
+    }
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { email },
+        select: { locale: true },
+      });
+      if (user?.locale) {
+        return resolveLocale(user.locale, DEFAULT_LOCALE);
+      }
+    } catch {
+      // Fall back to Accept-Language / default locale if DB lookup fails.
+    }
+    return ambient?.acceptLanguageLocale ?? DEFAULT_LOCALE;
   }
 
   get auth(): Auth {

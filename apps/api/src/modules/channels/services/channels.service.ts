@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import { AuthService } from '../../../auth/auth.service.js';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
 import {

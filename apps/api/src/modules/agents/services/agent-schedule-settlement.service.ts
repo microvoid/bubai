@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { type ChatPrismaClient, type Prisma } from '@buzz-botmux/db';
+import { type ChatPrismaClient, type Prisma } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { AgentScheduleMapper, type AgentScheduleRow } from '../mappers/agent-schedule.mapper.js';

@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type { AcceptUserPolicy, ChatPrismaClient, TriggerMode } from '@buzz-botmux/db';
+import type { AcceptUserPolicy, ChatPrismaClient, TriggerMode } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { ReactionUpdatedEvent, type ChannelRow } from '../../../common/events/domain-events.js';

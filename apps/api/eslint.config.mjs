@@ -87,8 +87,8 @@ export default tseslint.config(
         {
           paths: [
             {
-              name: '@buzz-botmux/db',
-              message: 'Controller 必须保持薄层，禁止直接导入 @buzz-botmux/db 执行查询。',
+              name: '@bubai/db',
+              message: 'Controller 必须保持薄层，禁止直接导入 @bubai/db 执行查询。',
             },
             {
               name: '@prisma/client',

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -9,6 +9,8 @@ import { NoStoreCacheInterceptor } from './common/interceptors/no-store-cache.in
 import { AppZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
 import { AppConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
+import { LoggingModule } from './logging/logging.module.js';
+import { RequestContextMiddleware } from './logging/request-context.middleware.js';
 import { AgentsModule } from './modules/agents/agents.module.js';
 import { BootstrapModule } from './modules/bootstrap/bootstrap.module.js';
 import { BotApiModule } from './modules/bot-api/bot-api.module.js';
@@ -30,6 +32,7 @@ import { StorageModule } from './storage/storage.module.js';
     EventEmitterModule.forRoot(),
     ScheduleModule.forRoot(),
     AppConfigModule,
+    LoggingModule,
     DatabaseModule,
     AuthModule,
     StorageModule,
@@ -67,4 +70,10 @@ import { StorageModule } from './storage/storage.module.js';
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(RequestContextMiddleware)
+      .forRoutes({ path: '/{*splat}', method: RequestMethod.ALL });
+  }
+}

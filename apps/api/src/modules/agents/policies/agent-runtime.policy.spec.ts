@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import type { AppConfigService } from '../../../config/app-config.service.js';
 import { AgentRuntimePolicy } from './agent-runtime.policy.js';
 

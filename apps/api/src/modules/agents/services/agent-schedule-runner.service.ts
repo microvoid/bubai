@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { Prisma, type AsyncAgentTurnContext, type ChatPrismaClient } from '@buzz-botmux/db';
+import { Prisma, type AsyncAgentTurnContext, type ChatPrismaClient } from '@bubai/db';
 import type { BuzzTurnContext } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { BOTMUX_TRIGGER_SUMMARY_PREFIX } from '../../../common/constants/patterns.js';
@@ -137,7 +137,12 @@ export class AgentScheduleRunnerService {
     const hitMaxRuns = (schedule.maxRuns !== null && nextRunCount >= schedule.maxRuns) || schedule.scheduleKind === 'once';
     const nextRunAt = hitMaxRuns ? null : this.computeNextAfterRun(schedule, now);
     const shouldDisableAfter = hitMaxRuns || nextRunAt === null;
-    const adapterMeta = { scheduleId: schedule.id, scheduleRun: nextRunCount, scheduleRunId: runId };
+    const adapterMeta = {
+      scheduleId: schedule.id,
+      scheduleRun: nextRunCount,
+      scheduleRunId: runId,
+      ...(schedule.silent ? { silent: true } : {}),
+    };
     const context: AsyncAgentTurnContext = {
       threadId: replyThreadId,
       triggerMessageId,
@@ -148,6 +153,7 @@ export class AgentScheduleRunnerService {
       phase: 'connecting',
       initialAdapterMeta: adapterMeta,
       nextHop: 0,
+      ...(schedule.silent ? { silent: true } : {}),
     };
 
     // The claim, durable running lock, and turn are one transaction. A restart
@@ -197,7 +203,11 @@ export class AgentScheduleRunnerService {
     const channelReplyMode = (channelRow.replyMode === 'channel' || channelRow.replyMode === 'thread' || channelRow.replyMode === 'auto')
       ? channelRow.replyMode
       : this.config.defaultReplyMode;
-    const prompt = `${ScheduleSpecPolicy.formatSchedulePromptHeader(schedule, nextRunCount, schedule.title)}\n${schedule.prompt}`;
+    const scheduleHeader = ScheduleSpecPolicy.formatSchedulePromptHeader(schedule, nextRunCount, schedule.title);
+    const silentNote = schedule.silent
+      ? '\n[静默模式] 该定时任务运行在 silent 静默模式，常规最终回复文本会被自动静默抑制，仅在确需通知人类时调用 `bub chat post`。'
+      : '';
+    const prompt = `${scheduleHeader}${silentNote}\n${schedule.prompt}`;
     let dispatchError: string | undefined;
     try {
       if (!schedule.silent) {

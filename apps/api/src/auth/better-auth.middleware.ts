@@ -1,5 +1,6 @@
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
+import { RequestLocaleContext } from '../common/i18n/locale.util.js';
 import { AuthService } from './auth.service.js';
 
 @Injectable()
@@ -29,7 +30,7 @@ export class BetterAuthMiddleware implements NestMiddleware {
         body: body && body.byteLength > 0 ? Buffer.from(body) : undefined,
       });
 
-      const webRes = await this.authService.auth.handler(webReq);
+      const webRes = await RequestLocaleContext.runWithRequestLocale(req, () => this.authService.auth.handler(webReq));
       if (req.method === 'POST') {
         this.authService.clearSessionCache();
       }

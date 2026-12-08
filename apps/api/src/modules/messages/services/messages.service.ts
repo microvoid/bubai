@@ -8,7 +8,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type { MessageAttachment } from '@buzz-botmux/db';
+import type { MessageAttachment } from '@bubai/db';
 import { WebSocket } from 'ws';
 import { MESSAGE_REPOSITORY } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
@@ -347,7 +347,6 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
         new ChannelUpdatedEvent(channelRow, {
           ...this.channelMapper.toChannelInfo(channelRow),
           archived: false,
-          unreadCount: 1,
         }),
       );
     }

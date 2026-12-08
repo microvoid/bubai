@@ -2,6 +2,7 @@ import {
   CanActivate,
   ExecutionContext,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -9,6 +10,7 @@ import { ALLOW_TURN_UPLOAD_AUTH_KEY } from '../../common/decorators/allow-turn-u
 import { IS_BOT_ROUTE_KEY } from '../../common/decorators/bot-route.decorator.js';
 import type { AuthenticatedRequest } from '../../common/decorators/current-user.decorator.js';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator.js';
+import { RequestContextService } from '../../logging/request-context.service.js';
 import { AuthService } from '../auth.service.js';
 
 @Injectable()
@@ -16,6 +18,7 @@ export class SessionAuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly authService: AuthService,
+    @Optional() private readonly requestContext?: RequestContextService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -62,6 +65,12 @@ export class SessionAuthGuard implements CanActivate {
     req.bubai.authUserId = identity.authenticated ? identity.userId : null;
     req.bubai.authOrgId = identity.organizationId;
     req.bubai.authenticated = identity.authenticated;
+    if (identity.authenticated || identity.organizationId) {
+      this.requestContext?.patch({
+        ...(identity.authenticated ? { userId: identity.userId } : {}),
+        ...(identity.organizationId ? { orgId: identity.organizationId } : {}),
+      });
+    }
     return true;
   }
 }

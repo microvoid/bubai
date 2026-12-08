@@ -2,7 +2,7 @@ import type {
   AgentRuntimeConfig,
   AgentRuntimeSchema,
 } from '@bubx/bot-adapters/runtimes/cli/schema';
-import type { MessageAttachment } from '@buzz-botmux/db';
+import type { MessageAttachment } from '@bubai/db';
 import type {
   BotGatewayWsData,
   GatewaySocket,

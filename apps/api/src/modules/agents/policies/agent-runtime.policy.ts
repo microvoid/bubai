@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import type { ResolvedAgent } from '../adapters/agent-adapter.interface.js';

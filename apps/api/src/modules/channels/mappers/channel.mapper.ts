@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { ChannelReadRecord } from '@buzz-botmux/db';
+import type { ChannelReadRecord } from '@bubai/db';
 import { REPLY_MODES, type ReplyMode } from '../../../common/constants/patterns.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';

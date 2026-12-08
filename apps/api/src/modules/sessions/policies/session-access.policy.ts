@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import type { BotmuxPendingAsk, BotmuxSession } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';

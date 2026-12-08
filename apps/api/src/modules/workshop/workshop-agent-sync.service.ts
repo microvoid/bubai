@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { WorkshopPluginManifest } from '@bubx/bot-adapters/workshop';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';

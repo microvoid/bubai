@@ -1,14 +1,12 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import {
-  Prisma,
-  type ChatPrismaClient,
-  type MessageAttachment,
-} from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient, type MessageAttachment } from '@bubai/db';
 import { finalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { MessageCreatedEvent, type MessageRow } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
+import { RequestContextService } from '../../../logging/request-context.service.js';
+import { ServerLoggerService } from '../../../logging/server-logger.service.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 import { MessageMapper } from '../../messages/mappers/message.mapper.js';
@@ -41,6 +39,8 @@ export class TurnSettlementService {
     private readonly mentionPolicy: AgentMentionPolicy,
     private readonly gatewayAdapter: BotGatewayAdapter,
     private readonly scheduleSettlement: AgentScheduleSettlementService,
+    @Optional() private readonly requestContext?: RequestContextService,
+    @Optional() private readonly serverLogger?: ServerLoggerService,
   ) {}
 
   async completeActiveWorkingTurn(
@@ -48,6 +48,7 @@ export class TurnSettlementService {
     { content, status, adapterMeta, attachments }: BotTurnCompletion,
     options?: { requireChannelMembership: boolean },
   ) {
+    this.requestContext?.patch({ turnId: turn.turnId });
     if (
       options?.requireChannelMembership &&
       !(await this.channelAccess.isBotChannelMember(turn.channelId, turn.botId))
@@ -55,7 +56,12 @@ export class TurnSettlementService {
       return { forbidden: true as const };
     }
     const trimmed = content.trim();
-    const silent = status === 'completed' && ReplyPolicy.isNoReplyContent(trimmed) && !attachments?.length;
+    const isSilentTurn = Boolean(
+      turn.silent || (turn.initialAdapterMeta as Record<string, unknown> | null)?.silent,
+    );
+    const silent =
+      status === 'completed' &&
+      (isSilentTurn || (ReplyPolicy.isNoReplyContent(trimmed) && !attachments?.length));
     const progress = finalizeProgressSnapshot(
       turn.progress,
       status === 'completed' ? 'completed' : 'failed',
@@ -156,6 +162,13 @@ export class TurnSettlementService {
 
     this.turnState.deleteActiveTurn(turn.turnId);
     await this.gatewayAdapter.removeTurnPermissions(turn.turnId);
+    const activeAdapter =
+      adapterMeta?.adapter ?? (turn.initialAdapterMeta as Record<string, unknown> | null)?.adapter;
+    this.serverLogger?.logAgentTurnFinished({
+      turnId: turn.turnId, status, durationMs: finishedAt - turn.startedAt,
+      adapterType: typeof activeAdapter === 'string' ? activeAdapter : undefined,
+      botId: turn.botId, channelId: turn.channelId,
+    });
     const clearedTurns: ActiveWorkingTurnRecord[] = [turn];
     if (status === 'completed' && !turn.parallel) {
       for (const [otherId, other] of this.turnState.entries()) {
@@ -173,18 +186,15 @@ export class TurnSettlementService {
       }
     }
     for (const cleared of clearedTurns) {
-      await this.broadcast.broadcastChannel(
-        {
-          type: 'agent.idle',
-          payload: {
-            turnId: cleared.turnId,
-            channelId: cleared.channelId,
-            threadId: cleared.threadId,
-            botId: cleared.botId,
-          },
-        },
-        cleared.channelId,
+      const clearedSilent = Boolean(
+        cleared.silent || (cleared.initialAdapterMeta as Record<string, unknown> | null)?.silent,
       );
+      if (!clearedSilent) {
+        await this.broadcast.broadcastChannel(
+          { type: 'agent.idle', payload: { turnId: cleared.turnId, channelId: cleared.channelId, threadId: cleared.threadId, botId: cleared.botId } },
+          cleared.channelId,
+        );
+      }
       await this.turnReactions.settleTurnReaction({
         messageId: cleared.triggerMessageId,
         channel: cleared.channelId,
@@ -210,8 +220,12 @@ export class TurnSettlementService {
     options?: { requireChannelMembership: boolean },
   ) {
     if (!row.senderAgentId || row.card?.status !== 'running') return undefined;
+    this.requestContext?.patch({ turnId: row.id });
     const trimmed = content.trim();
-    const silent = status === 'completed' && ReplyPolicy.isNoReplyContent(trimmed) && !attachments?.length;
+    const isSilentTurn = Boolean((row.adapterMeta as Record<string, unknown> | null)?.silent);
+    const silent =
+      status === 'completed' &&
+      (isSilentTurn || (ReplyPolicy.isNoReplyContent(trimmed) && !attachments?.length));
     const progress = finalizeProgressSnapshot(
       row.card.progress,
       status === 'completed' ? 'completed' : 'failed',
@@ -267,21 +281,24 @@ export class TurnSettlementService {
     });
     const settled = result.settled;
     if (!settled) return undefined;
+    const settledAdapter =
+      (settled.adapterMeta as Record<string, unknown> | null)?.adapter ??
+      (settled.botmuxSessionId ? 'botmux' : undefined);
+    this.serverLogger?.logAgentTurnFinished({
+      turnId: settled.id, status, durationMs: finishedAt - (row.card.startedAt ?? row.createdAt.getTime()),
+      adapterType: typeof settledAdapter === 'string' ? settledAdapter : undefined,
+      botId: settled.senderAgentId ?? undefined, channelId: settled.channelId,
+    });
     await this.scheduleSettlement.emitUpdated(result.schedule);
     await this.gatewayAdapter.removeTurnPermissions(settled.id);
 
     if (silent) {
-      await this.broadcast.broadcastChannel(
-        {
-          type: 'message.deleted',
-          payload: {
-            id: settled.id,
-            channelId: settled.channelId,
-            threadId: settled.threadId || undefined,
-          },
-        },
-        settled.channelId,
-      );
+      if (!isSilentTurn) {
+        await this.broadcast.broadcastChannel(
+          { type: 'message.deleted', payload: { id: settled.id, channelId: settled.channelId, threadId: settled.threadId || undefined } },
+          settled.channelId,
+        );
+      }
     } else {
       const reactions = (await this.messageMapper.getReactionsForMessages([settled.id])).get(settled.id) || [];
       const message = { ...this.messageMapper.formatMessageRow(settled, 0, reactions), justCompleted: true };
@@ -295,9 +312,6 @@ export class TurnSettlementService {
       useAsyncPush: false,
     });
 
-    const settledAdapter =
-      (settled.adapterMeta as Record<string, unknown> | null)?.adapter ??
-      (settled.botmuxSessionId ? 'botmux' : undefined);
     // Only serial Botmux turns can coalesce earlier overlapping placeholders into one reply.
     // Gateway, webhook, and overflow-parallel turns run independently and may finish out of order.
     if (
@@ -353,22 +367,11 @@ export class TurnSettlementService {
       for (const stale of stalePlaceholders) {
         await this.gatewayAdapter.removeTurnPermissions(stale.id);
         await this.broadcast.broadcastChannel(
-          {
-            type: 'message.deleted',
-            payload: {
-              id: stale.id,
-              channelId: stale.channelId,
-              threadId: stale.threadId || undefined,
-            },
-          },
+          { type: 'message.deleted', payload: { id: stale.id, channelId: stale.channelId, threadId: stale.threadId || undefined } },
           stale.channelId,
         );
         await this.turnReactions.settleTurnReaction({
-          messageId: stale.card?.triggerMessageId,
-          channel: stale.channelId,
-          botId: stale.senderAgentId!,
-          status,
-          useAsyncPush: false,
+          messageId: stale.card?.triggerMessageId, channel: stale.channelId, botId: stale.senderAgentId!, status, useAsyncPush: false,
         });
       }
     }

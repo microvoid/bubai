@@ -9,7 +9,7 @@ import type {
   BuzzTurnContext,
   DashboardAskAnswerRequest,
 } from '@bubx/bot-adapters/runtimes/botmux/client';
-import type { MessageAttachment } from '@buzz-botmux/db';
+import type { MessageAttachment } from '@bubai/db';
 
 export type AgentAdapterType = 'botmux' | 'gateway' | 'webhook';
 

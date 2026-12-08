@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type { ChatPrismaClient, MessageCardStatus } from '@buzz-botmux/db';
+import type { ChatPrismaClient, MessageCardStatus } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import {
   ReactionUpdatedEvent,

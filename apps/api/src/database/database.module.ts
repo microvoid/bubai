@@ -1,12 +1,13 @@
 import { Global, Module } from '@nestjs/common';
 import { AUTH_DDL } from '@bubai/auth';
-import { openChatDatabase } from '@buzz-botmux/db';
+import { openChatDatabase } from '@bubai/db';
 import {
   DATABASE_DRIVER,
   DATABASE_HANDLE,
   PRISMA_CLIENT,
 } from '../common/constants/injection-tokens.js';
 import { AppConfigService } from '../config/app-config.service.js';
+import { ServerLoggerService } from '../logging/server-logger.service.js';
 import { DatabaseLifecycleService } from './database-lifecycle.service.js';
 
 @Global()
@@ -14,13 +15,22 @@ import { DatabaseLifecycleService } from './database-lifecycle.service.js';
   providers: [
     {
       provide: DATABASE_HANDLE,
-      inject: [AppConfigService],
-      useFactory: async (config: AppConfigService) => {
+      inject: [AppConfigService, { token: ServerLoggerService, optional: true }],
+      useFactory: async (
+        config: AppConfigService,
+        serverLogger?: ServerLoggerService,
+      ) => {
         return openChatDatabase({
           beforeDdl: AUTH_DDL,
           databaseUrl: config.databaseUrl,
           dataDir: config.dataDir,
           enableMetrics: config.dbMetricsEnabled,
+          slowQueryThresholdMs: config.slowQueryMs,
+          onSlowQuery: serverLogger
+            ? (info) => {
+                serverLogger.logSlowQuery(info);
+              }
+            : undefined,
         });
       },
     },

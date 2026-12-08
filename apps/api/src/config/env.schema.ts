@@ -62,6 +62,31 @@ export const EnvSchema = z.object({
   BOTMUX_PROXY_TERMINAL: z.string().optional(),
   EXPO_PUSH_ENDPOINT: z.string().optional(),
   EXPO_ACCESS_TOKEN: z.string().optional(),
+  LOG_LEVEL: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional().default('info'),
+  ),
+  SLOW_QUERY_MS: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().positive().default(200),
+  ),
+  GCP_PROJECT_ID: z.string().optional(),
+  BUBAI_APP_VERSION: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional().default('0.1.0'),
+  ),
+  API_GCP_LOG_SINK: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.enum(['stdout', 'gcp-api']).optional().default('stdout'),
+  ),
+  GCP_LOG_NAME: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional().default('bubai-telemetry'),
+  ),
+  GCP_AUTH_MODE: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.enum(['adc', 'gcloud']).optional().default('adc'),
+  ),
 });
 
 export type AppEnvConfig = z.infer<typeof EnvSchema>;

@@ -13,7 +13,7 @@ import {
   type ChatPrismaClient,
   type MessageCardData,
   type TriggerMode,
-} from '@buzz-botmux/db';
+} from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type { BotAuthResult } from '../../../auth/auth.service.js';
 import { ReplyPolicy } from '../policies/reply.policy.js';

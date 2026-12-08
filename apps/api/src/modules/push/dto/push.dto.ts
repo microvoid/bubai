@@ -4,6 +4,7 @@ import { z } from 'zod';
 export const RegisterPushDeviceSchema = z.object({
   token: z.string().optional(),
   platform: z.string().optional(),
+  locale: z.string().nullable().optional(),
 });
 
 export const UnregisterPushDeviceSchema = z.object({

@@ -1,5 +1,6 @@
 import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
-import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@bubai/db';
+import { normalizeLocale, translateServer } from '@bubai/i18n';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import type { ChannelRow, MessageRow } from '../../common/events/domain-events.js';
 import { AppConfigService } from '../../config/app-config.service.js';
@@ -11,27 +12,37 @@ export class PushNotificationService {
     private readonly config: AppConfigService,
   ) {}
 
-  async registerDevice(userId: string | null, token?: string, platform?: string) {
-    if (!userId) throw new UnauthorizedException('Sign in to register notifications');
+  async registerDevice(
+    userId: string | null,
+    token?: string,
+    platform?: string,
+    locale?: string | null,
+  ) {
+    if (!userId) throw new UnauthorizedException({ code: 'AUTH_SIGN_IN_REQUIRED' });
     if (
       typeof token !== 'string' ||
       !/^(?:Expo|Exponent)PushToken\[[\w-]+\]$/.test(token) ||
       token.length > 4096 ||
       (platform !== 'ios' && platform !== 'android')
     ) {
-      throw new BadRequestException('Invalid device registration');
+      throw new BadRequestException({ code: 'PUSH_INVALID_DEVICE' });
     }
+    const normalizedLocale = locale ? normalizeLocale(locale) : null;
     await this.prisma.pushDevice.upsert({
       where: { token },
-      create: { token, userId, platform },
-      update: { userId, platform },
+      create: { token, userId, platform, locale: normalizedLocale },
+      update: {
+        userId,
+        platform,
+        ...(locale !== undefined ? { locale: normalizedLocale } : {}),
+      },
     });
     return { ok: true };
   }
 
   async unregisterDevice(userId: string | null, token?: string) {
-    if (!userId) throw new UnauthorizedException('Sign in to manage notifications');
-    if (typeof token !== 'string') throw new BadRequestException('Missing token');
+    if (!userId) throw new UnauthorizedException({ code: 'AUTH_SIGN_IN_REQUIRED' });
+    if (typeof token !== 'string') throw new BadRequestException({ code: 'PUSH_MISSING_TOKEN' });
     await this.prisma.pushDevice.deleteMany({
       where: { token, userId },
     });
@@ -59,11 +70,13 @@ export class PushNotificationService {
     if (!peers.length) return;
 
     const peerList = Prisma.join(peers);
-    const devices = await this.prisma.$queryRaw<{ token: string }[]>(Prisma.sql`
-      SELECT pd.token
+    const devices = await this.prisma.$queryRaw<{ token: string; locale: string }[]>(Prisma.sql`
+      SELECT pd.token, COALESCE(u.locale, pd.locale, 'en') AS locale
       FROM push_devices pd
       INNER JOIN "member" m
         ON m.user_id = pd.user_id AND m.organization_id = ${channel.organizationId}
+      LEFT JOIN "user" u
+        ON u.id = pd.user_id
       LEFT JOIN channel_reads cr
         ON cr.user_id = pd.user_id AND cr.channel_id = ${channel.id}::uuid
       WHERE pd.user_id IN (${peerList})
@@ -77,10 +90,10 @@ export class PushNotificationService {
     }
 
     for (let offset = 0; offset < devices.length; offset += 100) {
-      const batch = devices.slice(offset, offset + 100).map(({ token }) => ({
+      const batch = devices.slice(offset, offset + 100).map(({ token, locale }) => ({
         to: token,
-        title: 'Bubai',
-        body: '你有一条新消息',
+        title: translateServer(locale, 'server:push.newMessage.title'),
+        body: translateServer(locale, 'server:push.newMessage.body'),
         channelId: 'messages',
         sound: 'default',
         data: {

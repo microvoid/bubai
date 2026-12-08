@@ -1,11 +1,12 @@
 import type { IncomingMessage } from 'node:http';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import type { ChatPrismaClient, MessageAttachment } from '@buzz-botmux/db';
+import type { ChatPrismaClient, MessageAttachment } from '@bubai/db';
 import { WebSocket } from 'ws';
 import { AuthService } from '../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import type { ChannelRow, StructuredMentionPayload } from '../../common/events/domain-events.js';
 import { AppConfigService } from '../../config/app-config.service.js';
+import { ServerLoggerService } from '../../logging/server-logger.service.js';
 import { BroadcastService } from '../broadcast.service.js';
 import type { ChatWsData, GatewaySocket } from '../interfaces/gateway-socket.interface.js';
 
@@ -37,6 +38,7 @@ export class ChatWsGateway {
     private readonly authService: AuthService,
     private readonly broadcast: BroadcastService,
     @Optional() private readonly config?: AppConfigService,
+    @Optional() private readonly serverLogger?: ServerLoggerService,
   ) {}
 
   registerIngress(ingress: ChatWsMessageIngress): void {
@@ -57,6 +59,13 @@ export class ChatWsGateway {
 
   handleOpen(ws: GatewaySocket<ChatWsData>): void {
     this.broadcast.addClient(ws);
+    this.serverLogger?.info('Chat WebSocket connected', {
+      event: 'ws_connected',
+      ws_kind: 'chat',
+      authenticated: ws.data.authenticated,
+      ...(ws.data.userId ? { user_id: ws.data.userId } : {}),
+      ...(ws.data.organizationId ? { org_id: ws.data.organizationId } : {}),
+    });
   }
 
   async handleMessage(ws: GatewaySocket<ChatWsData>, raw: string | Buffer | Uint8Array): Promise<void> {
@@ -160,6 +169,13 @@ export class ChatWsGateway {
 
   async handleClose(ws: GatewaySocket<ChatWsData>): Promise<void> {
     this.broadcast.removeClient(ws);
+    this.serverLogger?.info('Chat WebSocket disconnected', {
+      event: 'ws_disconnected',
+      ws_kind: 'chat',
+      authenticated: ws.data.authenticated,
+      ...(ws.data.userId ? { user_id: ws.data.userId } : {}),
+      ...(ws.data.organizationId ? { org_id: ws.data.organizationId } : {}),
+    });
     await this.broadcast.broadcastPresenceUpdated(ws.data.organizationId ?? null);
   }
 }

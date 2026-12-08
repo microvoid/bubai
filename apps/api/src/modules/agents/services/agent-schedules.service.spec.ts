@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import type { AppConfigService } from '../../../config/app-config.service.js';
 import type { BroadcastService } from '../../../realtime/broadcast.service.js';
 import type { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';

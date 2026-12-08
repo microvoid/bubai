@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { PresenceChangedEvent } from '../../common/events/domain-events.js';
 import { EventNames } from '../../common/events/event-names.js';

@@ -1,4 +1,4 @@
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import {
   BUILTIN_WORKSHOP_PLUGINS,

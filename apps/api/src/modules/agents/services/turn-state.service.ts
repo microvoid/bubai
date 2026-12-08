@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Prisma, type AsyncAgentTurnContext, type ChatPrismaClient } from '@buzz-botmux/db';
+import { Prisma, type AsyncAgentTurnContext, type ChatPrismaClient } from '@bubai/db';
 import {
   normalizeProgressSnapshot,
   progressSnapshotEquals,
@@ -154,9 +154,16 @@ export class TurnStateService {
     };
   }
 
+  private isSilentTurn(turn: ActiveWorkingTurnRecord): boolean {
+    return Boolean(
+      turn.silent || (turn.initialAdapterMeta as Record<string, unknown> | null)?.silent,
+    );
+  }
+
   listPublicWorkingTurns(visibleChannelIds: Set<string>) {
     const out: ReturnType<TurnStateService['toPublicWorkingTurn']>[] = [];
     for (const turn of this.activeWorkingTurns.values()) {
+      if (this.isSilentTurn(turn)) continue;
       if (visibleChannelIds.has(turn.channelId)) {
         out.push(this.toPublicWorkingTurn(turn));
       }
@@ -175,18 +182,20 @@ export class TurnStateService {
       }
     }
     for (const turn of removed) {
-      await this.broadcast.broadcastChannel(
-        {
-          type: 'agent.idle',
-          payload: {
-            turnId: turn.turnId,
-            channelId: turn.channelId,
-            threadId: turn.threadId,
-            botId: turn.botId,
+      if (!this.isSilentTurn(turn)) {
+        await this.broadcast.broadcastChannel(
+          {
+            type: 'agent.idle',
+            payload: {
+              turnId: turn.turnId,
+              channelId: turn.channelId,
+              threadId: turn.threadId,
+              botId: turn.botId,
+            },
           },
-        },
-        turn.channelId,
-      );
+          turn.channelId,
+        );
+      }
       await this.turnReactions.settleTurnReaction({
         messageId: turn.triggerMessageId,
         channel: turn.channelId,
@@ -245,7 +254,9 @@ export class TurnStateService {
       `);
     }
     const payload = this.toPublicWorkingTurn(turn);
-    await this.broadcast.broadcastChannel({ type: 'agent.working', payload }, turn.channelId);
+    if (!this.isSilentTurn(turn)) {
+      await this.broadcast.broadcastChannel({ type: 'agent.working', payload }, turn.channelId);
+    }
     return payload;
   }
 
@@ -275,14 +286,20 @@ export class TurnStateService {
     const updated = updatedRows[0] as unknown as MessageRow | undefined;
 
     if (updated) {
-      const reactions = (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
-      await this.broadcast.broadcastChannel(
-        {
-          type: 'message.updated',
-          payload: this.messageMapper.formatMessageRow(updated, 0, reactions),
-        },
-        updated.channelId,
+      const isSilentMessage = Boolean(
+        (row.adapterMeta as Record<string, unknown> | null)?.silent ||
+        (updated.adapterMeta as Record<string, unknown> | null)?.silent,
       );
+      if (!isSilentMessage) {
+        const reactions = (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
+        await this.broadcast.broadcastChannel(
+          {
+            type: 'message.updated',
+            payload: this.messageMapper.formatMessageRow(updated, 0, reactions),
+          },
+          updated.channelId,
+        );
+      }
       return updated;
     }
     return null;

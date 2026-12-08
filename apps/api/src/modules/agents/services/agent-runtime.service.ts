@@ -10,7 +10,7 @@ import {
   applyAgentRuntimePatch,
   type AgentRuntimeConfig,
 } from '@bubx/bot-adapters/runtimes/cli/schema';
-import { Prisma, type ChatPrismaClient } from '@buzz-botmux/db';
+import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { PresenceChangedEvent } from '../../../common/events/domain-events.js';

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { NotFoundException } from '@nestjs/common';
 import { describe, expect, test } from 'vitest';
 import { AUTH_DDL } from '@bubai/auth';
-import { openChatDatabase } from '@buzz-botmux/db';
+import { openChatDatabase } from '@bubai/db';
 import { PrismaChannelReadRepository } from '../channels/repositories/prisma-channel-read.repository.js';
 import { SidebarGroupsService } from './sidebar-groups.service.js';
 

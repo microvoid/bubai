@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 import { ForbiddenException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import type { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
 import type { AppConfigService } from '../../../config/app-config.service.js';
 import type { MediaProbeService } from '../../../storage/media-probe.service.js';

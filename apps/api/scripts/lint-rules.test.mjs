@@ -114,7 +114,7 @@ test('ESLint rejects top-level exported procedural functions, process.env, forwa
       export const helperArrow = () => 1;
     `,
     'src/modules/bad/bad.controller.ts': `
-      import { db } from '@buzz-botmux/db';
+      import { db } from '@bubai/db';
       export class BadController {
         readonly x = db;
       }
@@ -127,7 +127,7 @@ test('ESLint rejects top-level exported procedural functions, process.env, forwa
     assert.match(result.output, /process\.env/);
     assert.match(result.output, /forwardRef/);
     assert.match(result.output, /bun/);
-    assert.match(result.output, /@buzz-botmux\/db/);
+    assert.match(result.output, /@bubai\/db/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

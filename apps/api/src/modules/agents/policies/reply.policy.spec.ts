@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ForbiddenException } from '@nestjs/common';
-import { openChatDatabase } from '@buzz-botmux/db';
+import { openChatDatabase } from '@bubai/db';
 import { AUTH_DDL } from '@bubai/auth';
 import { NO_REPLY_SENTINEL, ReplyPolicy } from './reply.policy.js';
 import { ReplyPolicyService } from '../services/reply-policy.service.js';

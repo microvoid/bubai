@@ -3,7 +3,7 @@ import type {
   MessageCardData,
   MessageReactionRecord,
   MessageRecord,
-} from '@buzz-botmux/db';
+} from '@bubai/db';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 
 export type MessageTableRow = MessageRecord;

@@ -19,7 +19,7 @@ export class PushController {
     @CurrentUser({ allowFallback: false }) userId: string | null,
     @Body() body: RegisterPushDeviceDto,
   ) {
-    return this.service.registerDevice(userId, body?.token, body?.platform);
+    return this.service.registerDevice(userId, body?.token, body?.platform, body?.locale);
   }
 
   @Delete('register')

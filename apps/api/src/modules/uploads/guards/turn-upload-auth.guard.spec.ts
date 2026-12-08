@@ -1,5 +1,5 @@
 import type { ExecutionContext } from '@nestjs/common';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthService } from '../../../auth/auth.service.js';
 import type { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';

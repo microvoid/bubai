@@ -4,63 +4,166 @@ import {
   ExceptionFilter,
   HttpException,
   HttpStatus,
+  Optional,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
+import { translateServer, type SupportedLocale } from '@bubai/i18n';
 import { ZodValidationException } from 'nestjs-zod';
+import { GcpErrorReporterService } from '../../logging/gcp-error-reporter.service.js';
+import { RequestLocaleContext } from '../i18n/locale.util.js';
+
+const GENERIC_HTTP_MESSAGES = new Set([
+  'Bad Request',
+  'Unauthorized',
+  'Forbidden',
+  'Not Found',
+  'Conflict',
+  'Too Many Requests',
+  'Internal Server Error',
+  'Http Exception',
+]);
+
+function statusToErrorCode(status: number): string {
+  switch (status) {
+    case HttpStatus.BAD_REQUEST:
+      return 'BAD_REQUEST';
+    case HttpStatus.UNAUTHORIZED:
+      return 'UNAUTHORIZED';
+    case HttpStatus.FORBIDDEN:
+      return 'FORBIDDEN';
+    case HttpStatus.NOT_FOUND:
+      return 'NOT_FOUND';
+    case HttpStatus.CONFLICT:
+      return 'CONFLICT';
+    case HttpStatus.TOO_MANY_REQUESTS:
+      return 'RATE_LIMITED';
+    default:
+      return status >= 500 ? 'INTERNAL_SERVER_ERROR' : 'BAD_REQUEST';
+  }
+}
+
+function translateErrorCode(
+  locale: SupportedLocale,
+  code: string,
+  params?: Record<string, unknown>,
+): string | null {
+  const key = `server:errors.${code}`;
+  const translated = translateServer(locale, key, params);
+  if (translated === key || translated === `errors.${code}`) {
+    return null;
+  }
+  return translated;
+}
 
 @Catch()
 export class GlobalHttpExceptionFilter implements ExceptionFilter {
+  constructor(
+    @Optional() private readonly errorReporter?: GcpErrorReporterService,
+  ) {}
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
+    const req = ctx.getRequest<Request>();
     const res = ctx.getResponse<Response>();
 
     if (res.headersSent) {
       return;
     }
 
+    const locale = RequestLocaleContext.extractRequestLocale(req);
+
     if (exception instanceof ZodValidationException) {
       const zodError = exception.getZodError();
       const firstIssue = zodError.issues[0];
-      const message = firstIssue?.message || 'Invalid request payload';
-      res.status(HttpStatus.BAD_REQUEST).json({ error: message });
+      const code = 'VALIDATION_FAILED';
+      const translated = translateErrorCode(locale, code);
+      const message = translated || firstIssue?.message || 'Invalid request payload';
+      res.status(HttpStatus.BAD_REQUEST).json({ error: message, code });
       return;
     }
 
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
+      if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+        this.errorReporter?.reportHttpError(exception, req, status);
+      }
       const body = exception.getResponse();
+      const defaultCode = statusToErrorCode(status);
 
       if (typeof body === 'string') {
-        res.status(status).json({ error: body });
+        const trimmed = body.trim();
+        const error =
+          !trimmed || GENERIC_HTTP_MESSAGES.has(trimmed)
+            ? (translateErrorCode(locale, defaultCode) ?? (trimmed || 'Request failed'))
+            : trimmed;
+        res.status(status).json({ error, code: defaultCode });
         return;
       }
 
       if (body && typeof body === 'object') {
         const record = body as Record<string, unknown>;
+        const explicitCode =
+          typeof record.code === 'string' && record.code.trim() ? record.code.trim() : null;
+        const params =
+          record.params && typeof record.params === 'object' && !Array.isArray(record.params)
+            ? (record.params as Record<string, unknown>)
+            : undefined;
+        const code = explicitCode ?? defaultCode;
+
+        if (explicitCode) {
+          const translated = translateErrorCode(locale, explicitCode, params);
+          const fallbackMsg =
+            (typeof record.error === 'string' && record.error.trim()) ||
+            (typeof record.message === 'string' && record.message.trim()) ||
+            translateErrorCode(locale, defaultCode) ||
+            exception.message ||
+            'Request failed';
+          const payload: Record<string, unknown> = {
+            ...(!('statusCode' in record) ? record : {}),
+            error: translated ?? fallbackMsg,
+            code,
+            ...(params ? { params } : {}),
+          };
+          res.status(status).json(payload);
+          return;
+        }
+
         if (typeof record.error === 'string' && !('statusCode' in record)) {
-          res.status(status).json(record);
+          res.status(status).json({ ...record, code });
           return;
         }
+
         const msg = record.message;
+        let rawMsg: string | null = null;
         if (Array.isArray(msg) && msg.length > 0 && typeof msg[0] === 'string') {
-          res.status(status).json({ error: msg[0] });
-          return;
+          rawMsg = msg[0];
+        } else if (typeof msg === 'string' && msg.trim().length > 0) {
+          rawMsg = msg.trim();
+        } else if (typeof record.error === 'string' && record.error.trim().length > 0) {
+          rawMsg = record.error.trim();
         }
-        if (typeof msg === 'string' && msg.trim().length > 0) {
-          res.status(status).json({ error: msg });
-          return;
-        }
-        if (typeof record.error === 'string') {
-          res.status(status).json({ error: record.error });
-          return;
-        }
+
+        const error =
+          !rawMsg || GENERIC_HTTP_MESSAGES.has(rawMsg)
+            ? (translateErrorCode(locale, code) ?? rawMsg ?? exception.message ?? 'Request failed')
+            : rawMsg;
+        res.status(status).json({ error, code });
+        return;
       }
 
-      res.status(status).json({ error: exception.message || 'Request failed' });
+      const fallbackError =
+        translateErrorCode(locale, defaultCode) ?? exception.message ?? 'Request failed';
+      res.status(status).json({ error: fallbackError, code: defaultCode });
       return;
     }
 
-    console.error('[Api] Unhandled exception:', exception);
-    res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ error: 'Internal server error' });
+    if (this.errorReporter) {
+      this.errorReporter.reportHttpError(exception, req, HttpStatus.INTERNAL_SERVER_ERROR);
+    } else {
+      console.error('[Api] Unhandled exception:', exception);
+    }
+    const code = 'INTERNAL_SERVER_ERROR';
+    const error = translateErrorCode(locale, code) ?? 'Internal server error';
+    res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ error, code });
   }
 }

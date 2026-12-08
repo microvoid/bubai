@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EventEmitter2 } from '@nestjs/event-emitter';
-import type { ChatPrismaClient } from '@buzz-botmux/db';
+import type { ChatPrismaClient } from '@bubai/db';
 import type { AppConfigService } from '../../../config/app-config.service.js';
 import type { MessageMapper } from '../../messages/mappers/message.mapper.js';
 import { TurnReactionsService } from './turn-reactions.service.js';

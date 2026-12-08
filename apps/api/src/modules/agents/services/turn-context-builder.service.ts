@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import type { ChatPrismaClient, MessageAttachment } from '@buzz-botmux/db';
+import type { ChatPrismaClient, MessageAttachment } from '@bubai/db';
 import type { BuzzTurnContext } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { AuthService } from '../../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';

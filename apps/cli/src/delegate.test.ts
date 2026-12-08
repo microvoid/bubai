@@ -803,3 +803,187 @@ rl.on('line', (line) => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }, 30_000);
+
+test('bub agent delegate: idle stall guard keeps active turns alive, aborts silent hangs, honors --timeout-ms, and keeps --json stdout clean of heartbeats', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-delegate-idle-test-'));
+  const configDir = path.join(dir, 'config');
+  fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+
+  const bundle = path.join(dir, 'bub.mjs');
+  execFileSync(path.join(cliRoot, 'node_modules/.bin/esbuild'), [
+    path.join(cliRoot, 'src/index.ts'),
+    '--bundle',
+    '--platform=node',
+    '--format=esm',
+    '--target=node22',
+    '--outfile=' + bundle,
+    '--banner:js=import { createRequire as __bubRequire } from "node:module"; const require = __bubRequire(import.meta.url);',
+  ]);
+
+  const codexBin = path.join(dir, 'codex');
+  fs.writeFileSync(
+    codexBin,
+    `#!/usr/bin/env node
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
+let turnCount = 0;
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { ok: true } });
+  if (msg.method === 'thread/start') return send({ id: msg.id, result: { thread: { id: 'thr-idle-1' } } });
+  if (msg.method === 'thread/resume') return send({ id: msg.id, result: { thread: { id: msg.params.threadId } } });
+  if (msg.method === 'turn/start') {
+    turnCount += 1;
+    const text = msg.params.input[0].text;
+    send({ id: msg.id, result: { turnId: 't-' + turnCount } });
+    if (text.includes('silent-stall-turn')) {
+      // Stay completely silent so idle stall guard fires.
+      return;
+    }
+    if (text.includes('active-long-turn') || text.includes('explicit-hard-timeout')) {
+      let step = 0;
+      const totalSteps = text.includes('explicit-hard-timeout') ? 30 : 8;
+      const emitTick = () => {
+        step += 1;
+        send({
+          method: 'item/started',
+          params: { item: { id: 'step-' + turnCount + '-' + step, type: 'mcpToolCall', tool: 'tick_' + step, status: 'in_progress' } },
+        });
+        send({
+          method: 'item/completed',
+          params: { item: { id: 'step-' + turnCount + '-' + step, type: 'mcpToolCall', tool: 'tick_' + step, status: 'completed' } },
+        });
+        if (step >= totalSteps) {
+          clearInterval(timer);
+          send({
+            method: 'item/completed',
+            params: { item: { id: 'm-' + turnCount, type: 'agentMessage', phase: 'final_answer', text: 'ACTIVE_TURN_OK' } },
+          });
+          send({ method: 'turn/completed', params: { turn: { id: 't-' + turnCount, status: 'completed' } } });
+        }
+      };
+      const timer = setInterval(emitTick, 250);
+      emitTick();
+      return;
+    }
+  }
+});
+`,
+    { mode: 0o700 },
+  );
+
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname === '/api/instance') return Response.json({ name: 'test' });
+      if (url.pathname === '/api/agents') return Response.json({ agents: [] });
+      if (url.pathname === '/api/agents/provision' && req.method === 'POST') {
+        const body = (await req.json()) as { externalId?: string; agentId?: string; name?: string };
+        const id = body.externalId || body.agentId || 'ag-1';
+        return Response.json({ agent: { id, name: body.name || 'agent' }, apiKey: `key:${id}` });
+      }
+      return Response.json({ ok: true });
+    },
+  });
+
+  const config = {
+    serverUrl: `http://127.0.0.1:${server.port}`,
+    token: 'test-token',
+    localAgents: [
+      {
+        externalId: 'direct-codex-idle-worker',
+        cliId: 'codex-app',
+        executable: codexBin,
+        workingDir: dir,
+        name: 'Idle Worker',
+        permissionMode: 'full-access',
+      },
+    ],
+  };
+  fs.writeFileSync(path.join(configDir, 'config.json'), JSON.stringify(config, null, 2), { mode: 0o600 });
+
+  const baseEnv: Record<string, string | undefined> = {
+    ...process.env,
+    BUBAI_CONFIG_DIR: configDir,
+    BUBAI_DELEGATE_IDLE_TIMEOUT_MS: '1200',
+    BUBAI_DELEGATE_HEARTBEAT_MS: '150',
+  };
+  delete baseEnv.BUBAI_IPC_SOCKET;
+  delete baseEnv.BUBAI_POST_TOKEN;
+  delete baseEnv.BUBAI_DELEGATE_DEPTH;
+
+  const nodeBin = 'node';
+  const daemon = spawn(nodeBin, [bundle, '_desktop', 'run'], {
+    env: baseEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let daemonStderr = '';
+  daemon.stderr?.on('data', chunk => { daemonStderr += String(chunk); });
+
+  try {
+    await until(async () => {
+      const res = await runCli(nodeBin, [bundle, 'agent', 'delegate', '--list', '--json'], baseEnv);
+      if (res.code !== 0) return undefined;
+      try {
+        const parsed = JSON.parse(res.stdout);
+        return parsed?.agents?.every((a: any) => Boolean(a.agentId)) ? parsed : undefined;
+      } catch {
+        return undefined;
+      }
+    }, 'daemon ready for idle guard tests (stderr: ' + daemonStderr + ')');
+
+    // 1) Active turn exceeding idleTimeoutMs (1200ms) and spanning multiple IPC heartbeats (150ms) succeeds with pure JSON stdout
+    const activeProc = await runCli(
+      nodeBin,
+      [bundle, 'agent', 'delegate', '--agent', 'Idle Worker', '--prompt', 'active-long-turn', '--silent', '--json'],
+      baseEnv,
+    );
+    if (activeProc.code !== 0) {
+      throw new Error(`activeProc failed (code=${activeProc.code}): ${activeProc.stderr}`);
+    }
+    expect(activeProc.code).toBe(0);
+    const activeJson = JSON.parse(activeProc.stdout);
+    expect(activeJson.ok).toBe(true);
+    expect(activeJson.content).toBe('ACTIVE_TURN_OK');
+
+    // 2) Truly silent hung turn aborts after idleTimeoutMs with 'no agent activity'
+    const stallProc = await runCli(
+      nodeBin,
+      [bundle, 'agent', 'delegate', '--agent', 'Idle Worker', '--prompt', 'silent-stall-turn', '--silent', '--json'],
+      baseEnv,
+    );
+    expect(stallProc.code).not.toBe(0);
+    expect(stallProc.stderr).toContain('no agent activity');
+
+    // 3) Explicit --timeout-ms hard wall-clock cap still aborts even when agent stays active
+    const hardTimeoutProc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'Idle Worker',
+        '--prompt', 'explicit-hard-timeout',
+        '--idle-timeout-ms', '5000',
+        '--timeout-ms', '900',
+        '--silent',
+        '--json',
+      ],
+      baseEnv,
+    );
+    expect(hardTimeoutProc.code).not.toBe(0);
+    expect(hardTimeoutProc.stderr).toContain('Delegate timed out after 900ms');
+
+    // 4) Invalid --idle-timeout-ms is rejected by CLI
+    const badIdle = await runCli(
+      nodeBin,
+      [bundle, 'agent', 'delegate', '--agent', 'Idle Worker', '--prompt', 'hi', '--idle-timeout-ms', '0'],
+      baseEnv,
+    );
+    expect(badIdle.code).not.toBe(0);
+    expect(badIdle.stderr).toContain('Invalid --idle-timeout-ms');
+  } finally {
+    daemon.kill('SIGTERM');
+    server.stop(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);

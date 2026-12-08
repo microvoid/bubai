@@ -1,4 +1,5 @@
 import { rewriteInlineMarkdownImageUrls, type InlineImageAttachmentLike } from '@bubx/bot-adapters';
+import { createIdleStallGuard, DEFAULT_TURN_IDLE_TIMEOUT_MS } from '@bubx/bot-adapters/transports/gateway';
 import { TurnLimiter, waitForProcessGroups } from '@bubx/bot-adapters/process';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -122,6 +123,8 @@ export interface DaemonDelegateRequest {
   title?: string;
   session?: string;
   timeoutMs?: number;
+  idleTimeoutMs?: number;
+  streamKeepalive?: boolean;
   depth?: number;
   reasoningEffort?: string;
   model?: string;
@@ -160,10 +163,31 @@ export interface DaemonDelegateResponse {
   durationMs?: number;
 }
 
-const DELEGATE_DEFAULT_TIMEOUT_MS = 360_000;
-const DELEGATE_MAX_TIMEOUT_MS = 900_000;
+const DELEGATE_DEFAULT_IDLE_TIMEOUT_MS = DEFAULT_TURN_IDLE_TIMEOUT_MS;
+const DELEGATE_HARD_MAX_TIMEOUT_MS = 60 * 60_000;
+const DELEGATE_MIN_HARD_TIMEOUT_MS = 500;
+const DELEGATE_DEFAULT_HEARTBEAT_MS = 30_000;
 const DELEGATE_MAX_DEPTH = 3;
 const CHILD_PLACEHOLDER_THROTTLE_MS = 1_200;
+
+function resolveDelegateIdleTimeoutMs(explicitMs?: number): number {
+  if (typeof explicitMs === 'number' && Number.isFinite(explicitMs) && explicitMs > 0) {
+    return Math.min(Math.max(Math.floor(explicitMs), 100), DELEGATE_HARD_MAX_TIMEOUT_MS);
+  }
+  const envMs = Number(process.env.BUBAI_DELEGATE_IDLE_TIMEOUT_MS);
+  if (Number.isFinite(envMs) && envMs > 0) {
+    return Math.min(Math.max(Math.floor(envMs), 100), DELEGATE_HARD_MAX_TIMEOUT_MS);
+  }
+  return DELEGATE_DEFAULT_IDLE_TIMEOUT_MS;
+}
+
+function resolveDelegateHeartbeatMs(): number {
+  const envMs = Number(process.env.BUBAI_DELEGATE_HEARTBEAT_MS);
+  if (Number.isFinite(envMs) && envMs > 0) {
+    return Math.max(50, Math.floor(envMs));
+  }
+  return DELEGATE_DEFAULT_HEARTBEAT_MS;
+}
 
 const DELEGATE_MILESTONE_MAX_LEN = 64;
 
@@ -346,6 +370,84 @@ export async function scheduleViaDaemon(
   return response;
 }
 
+function sendDelegateDaemonCommand(
+  command: string,
+  sock: string,
+  watchdogMs: number,
+): Promise<DaemonDelegateResponse | null> {
+  return new Promise((resolve, reject) => {
+    const req = net.createConnection(sock, () => req.write(command + '\n'));
+    let buffer = '';
+    let settled = false;
+    const finishResolve = (val: DaemonDelegateResponse | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const finishReject = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    const handleFrame = (rawLine: string) => {
+      const trimmed = rawLine.trim();
+      if (!trimmed) return;
+      let frame: Record<string, unknown>;
+      try {
+        frame = JSON.parse(trimmed) as Record<string, unknown>;
+      } catch (err) {
+        req.destroy();
+        finishReject(err);
+        return;
+      }
+      if (frame && frame.type === 'heartbeat') {
+        req.setTimeout(watchdogMs);
+        return;
+      }
+      if (frame && typeof frame.error === 'string') {
+        finishReject(new Error(frame.error));
+        return;
+      }
+      finishResolve(frame as unknown as DaemonDelegateResponse);
+    };
+
+    req.setEncoding('utf8').on('data', (chunk: string) => {
+      buffer += chunk;
+      let newlineIdx = buffer.indexOf('\n');
+      while (newlineIdx !== -1) {
+        const line = buffer.slice(0, newlineIdx);
+        buffer = buffer.slice(newlineIdx + 1);
+        handleFrame(line);
+        if (settled) return;
+        newlineIdx = buffer.indexOf('\n');
+      }
+    });
+    req.on('end', () => {
+      if (settled) return;
+      if (buffer.trim()) {
+        // Backward compatibility: older daemon sends a single JSON object without trailing newline.
+        handleFrame(buffer);
+        return;
+      }
+      finishResolve(null);
+    });
+    req.on('error', (err: NodeJS.ErrnoException) => {
+      if (settled) return;
+      if (
+        err.code === 'ENOENT' ||
+        err.code === 'ECONNREFUSED' ||
+        err.code === 'ECONNRESET' ||
+        err.code === 'EPIPE'
+      ) {
+        finishResolve(null);
+      } else {
+        finishReject(err);
+      }
+    });
+    req.setTimeout(watchdogMs, () => req.destroy(new Error('Local bridge did not respond')));
+  });
+}
+
 export async function delegateViaDaemon(
   payload: DaemonDelegateRequest,
   customSocketPath?: string,
@@ -355,16 +457,25 @@ export async function delegateViaDaemon(
     payload.token !== undefined
       ? payload
       : { ...payload, token: signLocalCliDelegateToken() };
-  const timeoutMs =
-    typeof payload.timeoutMs === 'number' && Number.isFinite(payload.timeoutMs)
-      ? Math.min(Math.max(payload.timeoutMs, 5_000), DELEGATE_MAX_TIMEOUT_MS)
-      : payload.action === 'list'
-        ? 10_000
-        : DELEGATE_DEFAULT_TIMEOUT_MS;
-  const response = await sendRawDaemonCommand<DaemonDelegateResponse>(
-    'delegate ' + JSON.stringify(authenticatedPayload),
+  if (payload.action === 'list') {
+    const response = await sendRawDaemonCommand<DaemonDelegateResponse>(
+      'delegate ' + JSON.stringify(authenticatedPayload),
+      sock,
+      25_000,
+    );
+    if (!response?.ok) throw new Error('Local bridge is not running or did not accept the delegate request.');
+    return response;
+  }
+  const wirePayload: DaemonDelegateRequest = {
+    ...authenticatedPayload,
+    streamKeepalive: authenticatedPayload.streamKeepalive ?? true,
+  };
+  const hbIntervalMs = resolveDelegateHeartbeatMs();
+  const heartbeatWatchdogMs = Math.max(120_000, hbIntervalMs * 4);
+  const response = await sendDelegateDaemonCommand(
+    'delegate ' + JSON.stringify(wirePayload),
     sock,
-    timeoutMs + 15_000,
+    heartbeatWatchdogMs,
   );
   if (!response?.ok) throw new Error('Local bridge is not running or did not accept the delegate request.');
   return response;
@@ -753,10 +864,12 @@ export async function runDaemon(
     }
     const baseTarget = effectiveRuntime !== target.runtime ? { ...target, runtime: effectiveRuntime } : target;
 
-    const timeoutMs =
-      typeof raw.timeoutMs === 'number' && Number.isFinite(raw.timeoutMs)
-        ? Math.min(Math.max(Math.floor(raw.timeoutMs), 5_000), DELEGATE_MAX_TIMEOUT_MS)
-        : DELEGATE_DEFAULT_TIMEOUT_MS;
+    const hasExplicitTimeout =
+      typeof raw.timeoutMs === 'number' && Number.isFinite(raw.timeoutMs) && raw.timeoutMs > 0;
+    const hardTimeoutMs = hasExplicitTimeout
+      ? Math.min(Math.max(Math.floor(raw.timeoutMs!), DELEGATE_MIN_HARD_TIMEOUT_MS), DELEGATE_HARD_MAX_TIMEOUT_MS)
+      : DELEGATE_HARD_MAX_TIMEOUT_MS;
+    const idleTimeoutMs = resolveDelegateIdleTimeoutMs(raw.idleTimeoutMs);
     const explicitSession = typeof raw.session === 'string' ? raw.session.trim() : '';
     const persistSession = Boolean(explicitSession || claims?.turnId);
     const sessionKey = explicitSession || (claims?.turnId ? `turn:${claims.turnId}` : `oneshot:${randomUUID()}`);
@@ -846,8 +959,25 @@ export async function runDaemon(
     const onClientAbort = () => controller.abort(clientSignal.reason ?? new Error('Delegate aborted'));
     if (clientSignal.aborted) onClientAbort();
     else clientSignal.addEventListener('abort', onClientAbort, { once: true });
-    const timer = setTimeout(() => controller.abort(new Error(`Delegate timed out after ${timeoutMs}ms`)), timeoutMs);
+    const timer = setTimeout(() => {
+      controller.abort(
+        new Error(
+          hasExplicitTimeout
+            ? `Delegate timed out after ${hardTimeoutMs}ms`
+            : `Delegate exceeded maximum duration (${Math.round(hardTimeoutMs / 60_000)}m)`,
+        ),
+      );
+    }, hardTimeoutMs);
     timer.unref?.();
+    const idleGuard = createIdleStallGuard(idleTimeoutMs, (elapsedMs) => {
+      const mins = Math.max(1, Math.round(elapsedMs / 60_000));
+      controller.abort(new Error(`Delegate timed out: no agent activity for ${mins}m`));
+    });
+    const idleCheckIntervalMs = Math.min(5_000, Math.max(50, Math.floor(idleTimeoutMs / 4)));
+    const idleCheckTimer = setInterval(() => {
+      idleGuard.checkHeartbeatAllowed();
+    }, idleCheckIntervalMs);
+    idleCheckTimer.unref?.();
 
     const startedAt = Date.now();
     const subId = randomUUID().slice(0, 8);
@@ -914,6 +1044,7 @@ export async function runDaemon(
       snapshot: AgentProgressSnapshot | undefined,
       outcome?: 'done' | 'failed',
     ) => {
+      idleGuard.touch();
       if (snapshot) lastChildSnapshot = snapshot;
       if (!outcome && snapshot) {
         queuePlaceholderProgress(snapshot);
@@ -1010,6 +1141,7 @@ export async function runDaemon(
       });
       const limiter = delegateLimiterFor(effectiveTarget);
       const reply = await limiter.run(sessionPoolKey, controller.signal, async () => {
+        idleGuard.start();
         const existingEntry = persistSession ? delegateSessions.get(sessionPoolKey) : undefined;
         if (existingEntry) existingEntry.updatedAt = Date.now();
         const existingSessionId = existingEntry?.sessionId;
@@ -1027,6 +1159,9 @@ export async function runDaemon(
               turnEnv,
               sessionPool: delegatePool,
               sessionPoolKey,
+              onActivity: () => {
+                idleGuard.touch();
+              },
             },
           );
         const out = await invoke(existingSessionId).catch(err => {
@@ -1040,6 +1175,7 @@ export async function runDaemon(
         }
         return out;
       });
+      clearInterval(idleCheckTimer);
       placeholderSettled = true;
       if (pendingPlaceholderTimer) {
         clearTimeout(pendingPlaceholderTimer);
@@ -1253,6 +1389,7 @@ export async function runDaemon(
         clearTimeout(pendingPlaceholderTimer);
         pendingPlaceholderTimer = undefined;
       }
+      clearInterval(idleCheckTimer);
       clearTimeout(timer);
       clientSignal.removeEventListener('abort', onClientAbort);
       if (!persistSession) delegatePool.evict(sessionPoolKey);
@@ -1324,32 +1461,64 @@ export async function runDaemon(
       }
       if (command.startsWith('delegate ')) {
         busyIpcSockets.add(client);
-        let reqTimeoutMs = DELEGATE_DEFAULT_TIMEOUT_MS;
+        let isList = false;
+        let streamKeepalive = false;
         try {
           const parsed = JSON.parse(command.slice('delegate '.length)) as Partial<DaemonDelegateRequest>;
-          if (parsed.action === 'list') reqTimeoutMs = 10_000;
-          else if (typeof parsed.timeoutMs === 'number' && Number.isFinite(parsed.timeoutMs)) {
-            reqTimeoutMs = Math.min(Math.max(Math.floor(parsed.timeoutMs), 5_000), DELEGATE_MAX_TIMEOUT_MS);
-          }
+          isList = parsed.action === 'list';
+          streamKeepalive = parsed.streamKeepalive === true && !isList;
         } catch { /* handleDelegate will report parse error */ }
-        client.setTimeout(reqTimeoutMs + 15_000);
+        if (isList) {
+          client.setTimeout(25_000);
+        } else {
+          client.setTimeout(0);
+        }
         const delegateAbort = new AbortController();
         let responded = false;
+        let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+        const stopHeartbeat = () => {
+          if (heartbeatTimer) {
+            clearInterval(heartbeatTimer);
+            heartbeatTimer = undefined;
+          }
+        };
+        if (streamKeepalive) {
+          const hbStartedAt = Date.now();
+          const hbIntervalMs = resolveDelegateHeartbeatMs();
+          heartbeatTimer = setInterval(() => {
+            if (responded || client.destroyed || !client.writable) {
+              stopHeartbeat();
+              return;
+            }
+            const elapsedSec = Math.floor((Date.now() - hbStartedAt) / 1000);
+            try {
+              client.write(JSON.stringify({ type: 'heartbeat', elapsedSec }) + '\n');
+            } catch {
+              stopHeartbeat();
+            }
+          }, hbIntervalMs);
+          heartbeatTimer.unref?.();
+        }
         client.once('close', () => {
+          stopHeartbeat();
           if (!responded) delegateAbort.abort(new Error('Delegate client disconnected'));
         });
+        const suffix = streamKeepalive ? '\n' : '';
         void handleDelegate(command, delegateAbort.signal)
           .then(
             result => {
               responded = true;
-              client.end(JSON.stringify(result));
+              stopHeartbeat();
+              client.end(JSON.stringify(result) + suffix);
             },
             error => {
               responded = true;
-              client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+              stopHeartbeat();
+              client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }) + suffix);
             },
           )
           .finally(() => {
+            stopHeartbeat();
             busyIpcSockets.delete(client);
           });
         return;

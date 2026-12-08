@@ -1,4 +1,4 @@
-export { startRuntimeBridge } from './gateway.js';
+export { createIdleStallGuard, DEFAULT_TURN_IDLE_TIMEOUT_MS, startRuntimeBridge } from './gateway.js';
 export { turnAbortSignal } from './provider.js';
 export type { GatewayOptions, LocalAgentDescriptor, LocalRuntimeProvider, TurnContext } from './provider.js';
 export { isOwnedByAnotherLiveProcess, isPidAlive, openTurnJournal } from './turn-journal.js';

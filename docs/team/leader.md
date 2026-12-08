@@ -9,7 +9,7 @@
 - **`bubai-team-i18n`**（`antigravity`，**每次需求开发与 Bugfix 必过的多语言守门专家**）：负责审查 diff 消除硬编码文案与写死地区格式、同步补齐 `@bubai/i18n` 10 语种词典与 `apps/docs` 中英双语文档、运行 `pnpm i18n:check` 并返回 `I18N_VERDICT: PASS/FAIL`。**调用时必须固定绑定 `--session "bubai-i18n-glossary"` 以热复用 `docs/i18n/GLOSSARY.md` 术语上下文**。
 - **`bubai-team-运维`**（`codex-app` · `gpt-6-astra` · `ultra`，构建、预览环境与发布专家）：严格拆分为 **Stage A（Preview 预览环境拉起，验收前）** 与 **Stage B（Release 生产发布，E2E 验收 PASS + 确认门禁后）** 两阶段执行。
 
-> 说明：`bub agent delegate` 派单瞬间会自动在当前 Thread 下以子 Bot 身份创建**实时进度占位卡**，执行期间实时刷新工具步骤，完成后原地结算为子 Bot 的最终汇报与 `$BUBAI_OUTPUT_DIR` 截图附件。
+> 说明：`bub agent delegate` 派单瞬间会自动在当前 Thread 下以子 Bot 身份创建**实时进度占位卡**，执行期间实时刷新工具步骤，完成后原地结算为子 Bot 的最终汇报与 `$BUBAI_OUTPUT_DIR` 截图附件。超时机制默认基于**活跃输出空闲守卫**（持续有工具/输出活动时不会中断，默认连续 15 分钟无输出才判定假死超时，支持 `--idle-timeout-ms <ms>` 调整）；仅短探针任务需要显式传 `--timeout-ms <ms>` 设置硬墙钟上限。
 
 ---
 
@@ -30,14 +30,14 @@
      ```bash
      bub agent delegate --agent "bubai-team-dev" --prompt "<复现步骤/契约 + 期望行为，要求修复并跑通相关 typecheck 与单测>"
      ```
-   - **界面 / 交互 / 视觉 / 引导 / 样式任务** → 委派 `bubai-team-ui`（**必须传固定 `--session "bubai-ui-impeccable"`** 缓存 `impeccable` 上下文，冷启动建议 `--timeout-ms 360000`）：
+   - **界面 / 交互 / 视觉 / 引导 / 样式任务** → 委派 `bubai-team-ui`（**必须传固定 `--session "bubai-ui-impeccable"`** 缓存 `impeccable` 上下文）：
      ```bash
-     bub agent delegate --agent "bubai-team-ui" --session "bubai-ui-impeccable" --timeout-ms 360000 --prompt "<契约/复现现象 + 目标页面/组件 + UX期望，要求调用 impeccable skill（若当前会话已加载过核心规范则直接热复用并走局部 edit_file 增量修改）并跑通 typecheck>"
+     bub agent delegate --agent "bubai-team-ui" --session "bubai-ui-impeccable" --prompt "<契约/复现现象 + 目标页面/组件 + UX期望，要求调用 impeccable skill（若当前会话已加载过核心规范则直接热复用并走局部 edit_file 增量修改）并跑通 typecheck>"
      ```
 4. **【强制卡点】多语言审查与全语种补齐（`dev`/`ui` 完成后串行必跑）**：
    - 凡涉及 `apps/web`、`apps/mobile`、`apps/desktop`、`apps/api`（含错误码/邮件/推送）、`packages/chat-client`、`packages/i18n` 或 `apps/docs` 的需求开发与 Bugfix，进入 Preview 前**必须串行委派 `bubai-team-i18n`**（固定 `--session "bubai-i18n-glossary"` 复用术语表）：
      ```bash
-     bub agent delegate --agent "bubai-team-i18n" --session "bubai-i18n-glossary" --timeout-ms 360000 --prompt "<本次改动范围与目标文件，要求审校 diff 消除硬编码与写死地区格式、按 GLOSSARY 补齐 10 语种词条（及 Docs 中英双语同步）、运行 pnpm i18n:check 与相关包 typecheck，并明确返回 I18N_VERDICT: PASS 或 FAIL>"
+     bub agent delegate --agent "bubai-team-i18n" --session "bubai-i18n-glossary" --prompt "<本次改动范围与目标文件，要求审校 diff 消除硬编码与写死地区格式、按 GLOSSARY 补齐 10 语种词条（及 Docs 中英双语同步）、运行 pnpm i18n:check 与相关包 typecheck，并明确返回 I18N_VERDICT: PASS 或 FAIL>"
      ```
    - 仅当明确为纯基础设施/CI/纯内部重构且 diff 不含任何面向用户的文案或文档时，Leader 可在记录中显式标注 `i18n-exempt` 跳过。
    - 若返回 `I18N_VERDICT: FAIL`，必须打回修复直至 `I18N_VERDICT: PASS` 方可进入 Preview。
@@ -48,7 +48,7 @@
      ```
 6. **Chrome E2E 截图验收**：委派 `bubai-team-test`（复用同一 `--session "<issue-key>"`）针对 Preview URL 走真实 Chrome E2E 并截图验收（涉及 UI 文案变动时一并抽查非默认语种显示与防溢出）：
    ```bash
-   bub agent delegate --agent "bubai-team-test" --session "<issue-key>" --timeout-ms 360000 --prompt "<基于 Preview URL 的端到端验收步骤（含多语言切换抽查），把关键截图写入 $BUBAI_OUTPUT_DIR（无需手写 bub chat post，系统自动挂载到你的卡片），并明确返回 VERDICT: PASS 或 VERDICT: FAIL>"
+   bub agent delegate --agent "bubai-team-test" --session "<issue-key>" --prompt "<基于 Preview URL 的端到端验收步骤（含多语言切换抽查），把关键截图写入 $BUBAI_OUTPUT_DIR（无需手写 bub chat post，系统自动挂载到你的卡片），并明确返回 VERDICT: PASS 或 VERDICT: FAIL>"
    ```
    - 若返回 `VERDICT: FAIL`，根据失败原因打回 `bubai-team-dev` / `bubai-team-ui` / `bubai-team-i18n` 修复，更新 Preview 后重新验收，直至 `VERDICT: PASS`。
 7. **发布确认门禁 + 运维 Stage B — Release 生产上线（E2E 验收 PASS 后）**：

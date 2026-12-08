@@ -174,7 +174,7 @@ Usage:
                 [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--json]
   bub agent remove <externalId|name> [--json]
   bub agent delegate --list [--json]
-  bub agent delegate --agent <name|id> --prompt <task|-> [--title <summary>] [--session <key>] [--workspace inherit|local|worktree|worktree-auto] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--channel <id>] [--thread <id>] [--silent] [--timeout-ms <ms>] [--json]
+  bub agent delegate --agent <name|id> --prompt <task|-> [--title <summary>] [--session <key>] [--workspace inherit|local|worktree|worktree-auto] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--channel <id>] [--thread <id>] [--silent] [--idle-timeout-ms <ms>] [--timeout-ms <ms>] [--json]
   bub worktree list [--json]
   bub worktree prune [--dry-run] [--max-age-hours <n>] [--force] [--json]
   bub reload [--json]
@@ -678,7 +678,7 @@ async function main() {
     }
     if (!agent || !prompt?.trim()) {
       throw new Error(
-        'Usage: bub agent delegate --agent <name|id> --prompt <task> [--title <summary>] [--session <key>] [--workspace <inherit|local|worktree|worktree-auto>] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--timeout-ms <ms>] [--json]',
+        'Usage: bub agent delegate --agent <name|id> --prompt <task> [--title <summary>] [--session <key>] [--workspace <inherit|local|worktree|worktree-auto>] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--idle-timeout-ms <ms>] [--timeout-ms <ms>] [--json]',
       );
     }
     const title = getStringFlag(flags, 'title');
@@ -710,6 +710,11 @@ async function main() {
     if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
       throw new Error('Invalid --timeout-ms');
     }
+    const idleTimeoutRaw = getStringFlag(flags, 'idle-timeout-ms');
+    const idleTimeoutMs = idleTimeoutRaw !== undefined ? Number(idleTimeoutRaw) : undefined;
+    if (idleTimeoutMs !== undefined && (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0)) {
+      throw new Error('Invalid --idle-timeout-ms');
+    }
     const res = await delegateViaDaemon(
       {
         token,
@@ -727,6 +732,7 @@ async function main() {
         ...(channelId ? { channelId } : {}),
         ...(threadId ? { threadId } : {}),
         ...(silent ? { silent: true } : {}),
+        ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
         depth: Number.isFinite(depth) ? depth : 0,
       },

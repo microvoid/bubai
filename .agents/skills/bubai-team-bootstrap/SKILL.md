@@ -37,11 +37,11 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
      3. **开发修复 / UI 打磨（遵循共享文件串并行纪律）**：
         - 在同一 Git 工作目录中，触碰共享类型/公共包/同一构建产物时**默认串行**（先 `dev` 后 `ui`）；仅当文件物理隔离互不重叠时才并行派单。
         - 逻辑 / 接口 / CLI 类任务：`bub agent delegate --agent "<prefix>-team-dev" --prompt "<契约/复现上下文 + 修复要求 + 必跑单测>"`；
-        - 界面 / 交互 / 视觉 / 引导类任务（**必须绑定项目固定 `--session "<prefix>-ui-impeccable"` 缓存 `impeccable` 上下文**，冷启动传 `--timeout-ms 360000`）：
-          `bub agent delegate --agent "<prefix>-team-ui" --session "<prefix>-ui-impeccable" --timeout-ms 360000 --prompt "<契约/复现上下文 + UI目标，要求调用 impeccable skill（已加载核心规范时直接会话热复用 + edit_file 增量修改）>"`；
-     4. **【强制卡点】多语言审查与词条同步（`dev`/`ui` 完成后串行必跑）**：`bub agent delegate --agent "<prefix>-team-i18n" --session "<prefix>-i18n-glossary" --timeout-ms 360000 --prompt "<审校本次 diff 消除硬编码与写死 locale、补齐多语言词典与双语文档、跑通 pnpm i18n:check，返回 I18N_VERDICT: PASS/FAIL>"`（仅纯基础设施且无任何面向用户文案时可显式豁免）；
+        - 界面 / 交互 / 视觉 / 引导类任务（**必须绑定项目固定 `--session "<prefix>-ui-impeccable"` 缓存 `impeccable` 上下文**）：
+          `bub agent delegate --agent "<prefix>-team-ui" --session "<prefix>-ui-impeccable" --prompt "<契约/复现上下文 + UI目标，要求调用 impeccable skill（已加载核心规范时直接会话热复用 + edit_file 增量修改）>"`；
+     4. **【强制卡点】多语言审查与词条同步（`dev`/`ui` 完成后串行必跑）**：`bub agent delegate --agent "<prefix>-team-i18n" --session "<prefix>-i18n-glossary" --prompt "<审校本次 diff 消除硬编码与写死 locale、补齐多语言词典与双语文档、跑通 pnpm i18n:check，返回 I18N_VERDICT: PASS/FAIL>"`（仅纯基础设施且无任何面向用户文案时可显式豁免）；
      5. **运维 Stage A — Preview 预览环境部署（验收前）**：`bub agent delegate --agent "<prefix>-team-运维" --prompt "STAGE: PREVIEW — <拉起/更新本地或预发预览服务并校验 /healthz，返回 Preview URL，严禁推生产>"`；
-     6. **E2E 截图验收**：`bub agent delegate --agent "<prefix>-team-test" --session "<issue-key>" --timeout-ms 360000 --prompt "<基于 Preview URL 的验收步骤（含多语种切换抽查） + 截图写入 $BUBAI_OUTPUT_DIR + 返回 VERDICT: PASS/FAIL>"` → 若 `FAIL` 则打回 `dev`/`ui`/`i18n` 修复并更新 Preview 后再验，直至 `VERDICT: PASS`；
+     6. **E2E 截图验收**：`bub agent delegate --agent "<prefix>-team-test" --session "<issue-key>" --prompt "<基于 Preview URL 的验收步骤（含多语种切换抽查） + 截图写入 $BUBAI_OUTPUT_DIR + 返回 VERDICT: PASS/FAIL>"` → 若 `FAIL` 则打回 `dev`/`ui`/`i18n` 修复并更新 Preview 后再验，直至 `VERDICT: PASS`；
      7. **发布确认门禁 + 运维 Stage B — Release 生产上线（验收 PASS 后）**：仅当 `test` 返回 `VERDICT: PASS` **且**经过人类/Leader 明确发布门禁确认后，才执行 `bub agent delegate --agent "<prefix>-team-运维" --prompt "STAGE: RELEASE — <生产发布范围 + 线上健康检查 + Workflow Run ID + 回滚点>"`；
      8. **发布后自动跟踪与线上闭环复核（强制默认行为，严禁反问人类）**：若 `STAGE: RELEASE` 触发的 CI/CD 部署流水线仍处于 `pending`/`queued`/`in_progress`，Leader 必须立即用 `bub schedule add --every 3m --silent --max-runs 10` 挂起静默轮询，直至 Workflow 完成（`completed`）后自动移除该定时任务：成功则复核线上 `/healthz` 与必要线上冒烟并通过 `bub chat post` 主动回报最终生效结果，失败则抓日志第一时间告警并附回滚方案；
      9. **面向人类汇报**：简洁清晰总结「原因/需求 → 核心改动 → 多语言审查结论 → Preview E2E 验收结论（Thread 内含完整进度卡与截图证据链）→ Release 状态与自动跟踪/线上复核闭环结论」。

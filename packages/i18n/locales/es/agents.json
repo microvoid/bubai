@@ -23,7 +23,33 @@
     "title": "Taller",
     "install": "Instalar",
     "installed": "Instalado",
-    "uninstall": "Desinstalar"
+    "uninstall": "Desinstalar",
+    "feishuWs": {
+      "title": "Conexión persistente de Feishu",
+      "testAndReconnect": "Probar y reconectar",
+      "testing": "Probando…",
+      "state": {
+        "connected": "Conectado",
+        "connecting": "Conectando",
+        "reconnecting": "Reconectando",
+        "disconnected": "Desconectado",
+        "error": "Error de conexión"
+      },
+      "connectedAt": "Conectado el",
+      "lastEventAt": "Último evento",
+      "reconnectCount": "Reconexiones",
+      "lastError": "Último error",
+      "notYet": "—",
+      "guideTitle": "Configuración en consola de Feishu",
+      "guideStep1": "En Feishu Open Platform → Events & Callbacks, elige \"Receive events via persistent connection\".",
+      "guideStep2": "Suscríbete al evento im.message.receive_v1 y publica la versión de la app.",
+      "guideStep3": "No se necesita una Webhook URL pública: BubAI establece la conexión saliente automáticamente.",
+      "checksTitle": "Comprobaciones de conexión",
+      "checkPass": "Correcto",
+      "checkFail": "Error",
+      "checkPassed": "Comprobación superada.",
+      "checkFailed": "Comprobación fallida."
+    }
   },
   "schedule": {
     "title": "Programación",

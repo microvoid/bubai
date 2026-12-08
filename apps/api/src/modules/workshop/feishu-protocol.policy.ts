@@ -1,10 +1,14 @@
 import { createDecipheriv, createHash } from 'node:crypto';
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 
+export type FeishuConnectionMode = 'long_connection' | 'webhook';
+
 export interface FeishuInstallationConfig {
   appId?: string;
   domain?: 'feishu' | 'lark';
   groupTrigger?: 'mention' | 'all';
+  connectionMode?: FeishuConnectionMode;
+  targetChannelId?: string;
 }
 
 @Injectable()
@@ -22,6 +26,34 @@ export class FeishuProtocol {
     } catch {
       return {};
     }
+  }
+
+  static resolveConnectionMode(
+    config?: FeishuInstallationConfig | Record<string, unknown> | null,
+    transportMode?: string | null,
+  ): FeishuConnectionMode {
+    const mode = config && typeof config === 'object' ? config.connectionMode : undefined;
+    if (mode === 'long_connection') return 'long_connection';
+    if (mode === 'webhook') return 'webhook';
+    if (transportMode === 'feishu_ws') return 'long_connection';
+    return 'webhook';
+  }
+
+  static resolveTransportMode(
+    config?: FeishuInstallationConfig | Record<string, unknown> | null,
+    requestedTransportMode?: string | null,
+    existingTransportMode?: string | null,
+    hasConfigUpdate = true,
+  ): 'feishu_ws' | 'webhook' {
+    const explicitMode =
+      hasConfigUpdate && config && typeof config === 'object' ? config.connectionMode : undefined;
+    if (explicitMode === 'long_connection') return 'feishu_ws';
+    if (explicitMode === 'webhook') return 'webhook';
+    if (requestedTransportMode === 'feishu_ws') return 'feishu_ws';
+    if (requestedTransportMode === 'webhook') return 'webhook';
+    return FeishuProtocol.resolveConnectionMode(config, existingTransportMode) === 'long_connection'
+      ? 'feishu_ws'
+      : 'webhook';
   }
 
   static decryptPayload(encryptBase64: string, encryptKey: string): Record<string, unknown> {

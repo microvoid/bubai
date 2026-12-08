@@ -43,6 +43,16 @@ export interface WorkshopSchemaProperty {
   'x-widget'?: string;
   'x-placeholder'?: string;
   'x-group'?: 'basic' | 'advanced';
+  'x-enum-labels'?: Record<string, string>;
+}
+
+export interface WorkshopRuntimeConnectionStatus {
+  mode: 'long_connection';
+  state: 'connected' | 'connecting' | 'reconnecting' | 'disconnected' | 'error';
+  connectedAt?: string | null;
+  lastEventAt?: string | null;
+  lastError?: string | null;
+  reconnectCount?: number;
 }
 
 export interface WorkshopConfigSchema {

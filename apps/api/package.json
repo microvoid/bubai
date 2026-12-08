@@ -23,6 +23,7 @@
     "@bubai/telemetry": "workspace:*",
     "@bubx/bot-adapters": "workspace:*",
     "@google-cloud/logging": "^12.3.1",
+    "@larksuiteoapi/node-sdk": "^1.77.0",
     "@nestjs/common": "^11.1.0",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.1.0",

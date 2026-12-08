@@ -26,7 +26,33 @@ const resource = {
     "title": "Oficina",
     "install": "Instalar",
     "installed": "Instalado",
-    "uninstall": "Desinstalar"
+    "uninstall": "Desinstalar",
+    "feishuWs": {
+      "title": "Conexão persistente do Feishu",
+      "testAndReconnect": "Testar e reconectar",
+      "testing": "Testando…",
+      "state": {
+        "connected": "Conectado",
+        "connecting": "Conectando",
+        "reconnecting": "Reconectando",
+        "disconnected": "Desconectado",
+        "error": "Erro de conexão"
+      },
+      "connectedAt": "Conectado em",
+      "lastEventAt": "Último evento",
+      "reconnectCount": "Reconexões",
+      "lastError": "Último erro",
+      "notYet": "—",
+      "guideTitle": "Configuração no console do Feishu",
+      "guideStep1": "No Feishu Open Platform → Events & Callbacks, escolha \"Receive events via persistent connection\".",
+      "guideStep2": "Inscreva-se no evento im.message.receive_v1 e publique a versão do app.",
+      "guideStep3": "Não é necessária uma Webhook URL pública — o BubAI estabelece a conexão de saída automaticamente.",
+      "checksTitle": "Verificações de conexão",
+      "checkPass": "Aprovado",
+      "checkFail": "Falha",
+      "checkPassed": "Verificação aprovada.",
+      "checkFailed": "Verificação falhou."
+    }
   },
   "schedule": {
     "title": "Agendamentos",

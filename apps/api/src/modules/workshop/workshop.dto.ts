@@ -15,7 +15,7 @@ const CreateInstallationSchema = z.object({
   secrets: z.record(z.string()).optional(),
   botId: z.string().min(1).max(128).optional(),
   endpointUrl: z.string().url().optional(),
-  transportMode: z.enum(['webhook', 'gateway_ws', 'cli']).optional(),
+  transportMode: z.enum(['webhook', 'gateway_ws', 'cli', 'feishu_ws']).optional(),
 });
 
 export class CreateWorkshopInstallationDto extends createZodDto(CreateInstallationSchema) {}
@@ -26,7 +26,7 @@ const UpdateInstallationSchema = z.object({
   config: z.record(z.unknown()).optional(),
   secrets: z.record(z.string()).optional(),
   endpointUrl: z.string().url().nullable().optional(),
-  transportMode: z.enum(['webhook', 'gateway_ws', 'cli']).optional(),
+  transportMode: z.enum(['webhook', 'gateway_ws', 'cli', 'feishu_ws']).optional(),
 });
 
 export class UpdateWorkshopInstallationDto extends createZodDto(UpdateInstallationSchema) {}

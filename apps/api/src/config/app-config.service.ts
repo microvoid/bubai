@@ -334,6 +334,10 @@ export class AppConfigService {
     );
   }
 
+  get feishuWsDisabled(): boolean {
+    return this.env.BUBAI_DISABLE_FEISHU_WS === 'true';
+  }
+
   get logLevel(): string {
     return this.env.LOG_LEVEL.trim().toLowerCase() || 'info';
   }

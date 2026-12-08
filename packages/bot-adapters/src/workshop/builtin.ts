@@ -272,9 +272,9 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
     kind: 'remote-bot',
     category: 'im-bridge',
     name: '飞书直连桥接 (Feishu / Lark)',
-    tagline: '纯 Server 端无状态对接飞书单聊与群聊，零本地 CLI / 零 Worker',
+    tagline: '纯 Server 端对接飞书单聊与群聊，支持长连接（WebSocket，免公网回调，内网/自托管推荐）与 Webhook 回调',
     description:
-      '直接在 BubAI Server 接收飞书事件订阅 Webhook（https://bubai.app/api/workshop/webhooks/<installationId>），自动拉起绑定的 Bub Bot 并以 Markdown 卡片回写飞书，支持可选 Encrypt Key 解密与 Verification Token 校验。',
+      '支持在 BubAI Server 内置飞书长连接（WebSocket，免公网回调，内网/自托管推荐）或 Webhook 回调（/api/workshop/webhooks/<installationId>）接收飞书消息，自动拉起绑定的 Bub Bot 并以 Markdown 卡片回写飞书，支持路由到已有 BubAI 频道及 Webhook 模式的 Encrypt Key / Verification Token 校验。',
     icon: { type: 'emoji', value: '🪶', background: '#0090FF', glyph: 'chats', tone: 'blue' },
     author: { name: 'BubAI Official' },
     source: { type: 'builtin' },
@@ -286,6 +286,18 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
       properties: {
         displayName: { type: 'string', title: '桥接名称', default: '飞书直连桥接' },
         botId: { type: 'string', title: '绑定的 Bub Bot', 'x-widget': 'bot-picker' },
+        connectionMode: {
+          type: 'string',
+          title: '接收方式',
+          enum: ['long_connection', 'webhook'],
+          default: 'long_connection',
+          'x-enum-labels': {
+            long_connection: '长连接 (WebSocket · 内网推荐)',
+            webhook: 'Webhook 回调 (需公网 HTTPS)',
+          },
+          description:
+            '长连接由 BubAI 服务端主动连向飞书，无需公网域名或 HTTPS 回调；Webhook 需公网可达地址。',
+        },
         appId: {
           type: 'string',
           title: '飞书 App ID',
@@ -304,6 +316,13 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
           enum: ['feishu', 'lark'],
           default: 'feishu',
         },
+        targetChannelId: {
+          type: 'string',
+          title: '绑定已有 BubAI 频道 ID（可选）',
+          placeholder: '留空则按飞书会话自动创建镜像频道',
+          description: '填写已有 BubAI 频道 ID 后，入站飞书会话将直接路由到该频道。',
+          'x-group': 'advanced',
+        },
         ownerOpenId: {
           type: 'string',
           title: 'Owner 飞书 open_id（可选）',
@@ -315,6 +334,7 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
           type: 'string',
           title: 'Verification Token（可选）',
           format: 'password',
+          description: '仅 Webhook 回调模式需要，用于校验飞书推送事件的 Verification Token。',
           'x-secret': true,
           'x-placeholder': '飞书事件与回调页的 Verification Token',
           'x-group': 'advanced',
@@ -323,6 +343,7 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
           type: 'string',
           title: 'Encrypt Key（可选，开启消息加密时填写）',
           format: 'password',
+          description: '仅 Webhook 回调模式需要，开启飞书消息加密时用于解密回调请求。',
           'x-secret': true,
           'x-placeholder': '飞书事件与回调页的 Encrypt Key',
           'x-group': 'advanced',

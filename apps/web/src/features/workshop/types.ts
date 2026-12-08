@@ -8,8 +8,11 @@ export type {
   WorkshopPluginManifest,
   WorkshopPluginOnboarding,
   WorkshopPreflightCheck,
+  WorkshopRuntimeConnectionStatus,
   WorkshopSchemaProperty,
 } from '@bubx/bot-adapters/workshop';
+
+import type { WorkshopRuntimeConnectionStatus } from '@bubx/bot-adapters/workshop';
 
 export interface MaskedSecretSummary {
   key: string;
@@ -35,6 +38,7 @@ export interface WorkshopInstallation {
   lastError: string | null;
   lastTestedAt: string | null;
   deliveryCount?: number;
+  runtimeConnection?: WorkshopRuntimeConnectionStatus | null;
   createdAt: string;
   updatedAt: string;
   secrets: MaskedSecretSummary[];
@@ -82,5 +86,11 @@ export interface WorkshopTestResult {
     available: boolean;
     hint?: string;
   }>;
+  checks?: Array<{
+    name: string;
+    status: 'pass' | 'fail';
+    detail: string;
+  }>;
+  runtimeConnection?: WorkshopRuntimeConnectionStatus | null;
   message?: string;
 }

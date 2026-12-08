@@ -26,7 +26,33 @@ const resource = {
     "title": "워크숍",
     "install": "설치",
     "installed": "설치됨",
-    "uninstall": "제거"
+    "uninstall": "제거",
+    "feishuWs": {
+      "title": "Feishu 장시간 연결",
+      "testAndReconnect": "테스트 및 재연결",
+      "testing": "테스트 중…",
+      "state": {
+        "connected": "연결됨",
+        "connecting": "연결 중",
+        "reconnecting": "재연결 중",
+        "disconnected": "연결 끊김",
+        "error": "연결 오류"
+      },
+      "connectedAt": "연결 시각",
+      "lastEventAt": "최근 이벤트",
+      "reconnectCount": "재연결 횟수",
+      "lastError": "최근 오류",
+      "notYet": "—",
+      "guideTitle": "Feishu 콘솔 설정",
+      "guideStep1": "Feishu Open Platform → Events & Callbacks에서 \"Receive events via persistent connection\"을 선택하세요.",
+      "guideStep2": "im.message.receive_v1 이벤트를 구독하고 앱 버전을 게시하세요.",
+      "guideStep3": "공개 Webhook URL은 필요하지 않습니다 — BubAI가 자동으로 아웃바운드 연결을 수립합니다.",
+      "checksTitle": "연결 점검",
+      "checkPass": "통과",
+      "checkFail": "실패",
+      "checkPassed": "점검을 통과했습니다.",
+      "checkFailed": "점검에 실패했습니다."
+    }
   },
   "schedule": {
     "title": "예약 작업",

@@ -90,38 +90,67 @@ export class WorkshopBridgeService {
       };
     }
 
+    let configObj: Record<string, unknown> = {};
+    try {
+      configObj = JSON.parse(installation.configJson || '{}') as Record<string, unknown>;
+    } catch {
+      // ignore invalid configJson
+    }
+
     let binding = existingBinding;
     let channelRecord: ChannelRecord | null = null;
     if (!binding) {
-      const channelName =
-        dto.externalChatName?.trim() ||
-        `${dto.provider}-${dto.externalChatId.slice(0, 12)}`;
-      const channel = await this.prisma.channel.create({
-        data: {
-          name: channelName,
-          topic: `Bridged from ${dto.provider} (${dto.externalChatId})`,
-          organizationId: installation.organizationId,
-          createdByUserId: actorUserId,
-          visibility: dto.chatType === 'dm' ? 'private' : 'public',
-          kind: 'channel',
-        },
-      });
-      if (dto.chatType === 'dm' && actorUserId) {
-        await this.prisma.channelMember.create({
+      const targetChannelId =
+        typeof configObj.targetChannelId === 'string' ? configObj.targetChannelId.trim() : '';
+      if (targetChannelId && this.prisma.channel?.findUnique) {
+        try {
+          const existingChannel = await this.prisma.channel.findUnique({
+            where: { id: targetChannelId },
+          });
+          const sameOrg =
+            existingChannel &&
+            existingChannel.archived !== true &&
+            (existingChannel.organizationId ?? null) === (installation.organizationId ?? null);
+          if (sameOrg) {
+            channelRecord = existingChannel as unknown as ChannelRecord;
+          }
+        } catch {
+          // Invalid channel UUID or lookup failure: fall back to creating a mirror channel
+        }
+      }
+
+      if (!channelRecord) {
+        const channelName =
+          dto.externalChatName?.trim() ||
+          `${dto.provider}-${dto.externalChatId.slice(0, 12)}`;
+        const channel = await this.prisma.channel.create({
           data: {
-            channelId: channel.id,
-            userId: actorUserId,
+            name: channelName,
+            topic: `Bridged from ${dto.provider} (${dto.externalChatId})`,
+            organizationId: installation.organizationId,
+            createdByUserId: actorUserId,
+            visibility: dto.chatType === 'dm' ? 'private' : 'public',
+            kind: 'channel',
           },
         });
+        if (dto.chatType === 'dm' && actorUserId) {
+          await this.prisma.channelMember.create({
+            data: {
+              channelId: channel.id,
+              userId: actorUserId,
+            },
+          });
+        }
+        channelRecord = channel as unknown as ChannelRecord;
       }
-      channelRecord = channel as unknown as ChannelRecord;
+
       binding = await this.prisma.externalChannelBinding.create({
         data: {
           organizationId: installation.organizationId,
           installationId: installation.id,
           platform: dto.provider,
           externalChatId: dto.externalChatId,
-          bubChannelId: channel.id,
+          bubChannelId: channelRecord.id,
           botId: dto.targetBotId ?? installation.botId ?? null,
         },
       });
@@ -150,14 +179,8 @@ export class WorkshopBridgeService {
       }
     }
 
-    let ownerExternalId = '';
-    try {
-      const cfg = JSON.parse(installation.configJson || '{}') as Record<string, unknown>;
-      const rawOwner = cfg.ownerExternalId ?? cfg.ownerOpenId;
-      if (typeof rawOwner === 'string') ownerExternalId = rawOwner.trim();
-    } catch {
-      // ignore invalid configJson
-    }
+    const rawOwner = configObj.ownerExternalId ?? configObj.ownerOpenId;
+    const ownerExternalId = typeof rawOwner === 'string' ? rawOwner.trim() : '';
     const resolvedSenderUserId = dto.senderExternalId
       ? ownerExternalId && dto.senderExternalId === ownerExternalId
         ? actorUserId

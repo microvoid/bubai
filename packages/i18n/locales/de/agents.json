@@ -23,7 +23,33 @@
     "title": "Workshop",
     "install": "Installieren",
     "installed": "Installiert",
-    "uninstall": "Deinstallieren"
+    "uninstall": "Deinstallieren",
+    "feishuWs": {
+      "title": "Feishu-Dauerverbindung",
+      "testAndReconnect": "Testen & neu verbinden",
+      "testing": "Wird getestet…",
+      "state": {
+        "connected": "Verbunden",
+        "connecting": "Verbindet",
+        "reconnecting": "Verbindet neu",
+        "disconnected": "Getrennt",
+        "error": "Verbindungsfehler"
+      },
+      "connectedAt": "Verbunden am",
+      "lastEventAt": "Letztes Ereignis",
+      "reconnectCount": "Neuverbindungen",
+      "lastError": "Letzter Fehler",
+      "notYet": "—",
+      "guideTitle": "Feishu-Konsole einrichten",
+      "guideStep1": "Wähle in Feishu Open Platform → Events & Callbacks die Option „Receive events via persistent connection“.",
+      "guideStep2": "Abonniere das Ereignis im.message.receive_v1 und veröffentliche die App-Version.",
+      "guideStep3": "Keine öffentliche Webhook URL erforderlich — BubAI baut automatisch eine ausgehende Verbindung auf.",
+      "checksTitle": "Verbindungsprüfungen",
+      "checkPass": "OK",
+      "checkFail": "Fehler",
+      "checkPassed": "Prüfung bestanden.",
+      "checkFailed": "Prüfung fehlgeschlagen."
+    }
   },
   "schedule": {
     "title": "Zeitpläne",

@@ -26,7 +26,33 @@ const resource = {
     "title": "工坊",
     "install": "安裝",
     "installed": "已安裝",
-    "uninstall": "解除安裝"
+    "uninstall": "解除安裝",
+    "feishuWs": {
+      "title": "飛書長連線",
+      "testAndReconnect": "測試並重連",
+      "testing": "測試中…",
+      "state": {
+        "connected": "已連線",
+        "connecting": "連線中",
+        "reconnecting": "重連中",
+        "disconnected": "未連線",
+        "error": "連線異常"
+      },
+      "connectedAt": "連線時間",
+      "lastEventAt": "最近事件",
+      "reconnectCount": "重連次數",
+      "lastError": "最近錯誤",
+      "notYet": "—",
+      "guideTitle": "飛書開放平台設定指引",
+      "guideStep1": "在飛書開放平台「事件與回呼」中選擇「使用長連線接收事件」。",
+      "guideStep2": "訂閱 im.message.receive_v1 事件並發佈應用版本。",
+      "guideStep3": "無需設定公網 Webhook URL，BubAI 將自動建立出站長連線。",
+      "checksTitle": "連線檢查項",
+      "checkPass": "通過",
+      "checkFail": "失敗",
+      "checkPassed": "檢查通過。",
+      "checkFailed": "檢查失敗。"
+    }
   },
   "schedule": {
     "title": "排程任務",

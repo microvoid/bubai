@@ -1,17 +1,466 @@
+import { useTranslation } from 'react-i18next';
+import { formatDateTime, formatNumber, formatTime } from '@bubai/i18n';
 import {
   pluginRequiresEndpointUrl,
   resolveRemoteBotStatus,
 } from '@bubx/bot-adapters/workshop';
 import {
+  CheckCircleIcon,
   CheckIcon,
   CopyIcon,
   PlugIcon,
+  WarningCircleIcon,
 } from '../../../design-system/icons';
 import { Badge } from '../../../design-system/ui/Badge';
 import { Button } from '../../../design-system/ui/Button';
 import { IconButton } from '../../../design-system/ui/IconButton';
+import { translate, useLocale } from '../../../shared/i18n/service';
+import type {
+  WorkshopInstallation,
+  WorkshopRuntimeConnectionStatus,
+  WorkshopTestResult,
+} from '../types';
 import styles from '../WorkshopPage.module.css';
-import type { WorkshopKindAdapter } from './types';
+import type { WorkshopAdapterContext, WorkshopKindAdapter } from './types';
+
+function isFeishuLongConnection(installation: WorkshopInstallation): boolean {
+  return (
+    installation.transportMode === 'feishu_ws' ||
+    (installation.pluginId === 'bub.feishu-bridge' &&
+      installation.config?.connectionMode === 'long_connection')
+  );
+}
+
+function mapRuntimeDotState(
+  state?: WorkshopRuntimeConnectionStatus['state'],
+): 'active' | 'pending' | 'offline' | 'degraded' {
+  switch (state) {
+    case 'connected':
+      return 'active';
+    case 'connecting':
+    case 'reconnecting':
+      return 'pending';
+    case 'error':
+      return 'degraded';
+    default:
+      return 'offline';
+  }
+}
+
+function WorkshopTestChecksList({
+  checks,
+}: {
+  checks: NonNullable<WorkshopTestResult['checks']>;
+}) {
+  const { t } = useTranslation('agents');
+
+  return (
+    <div
+      className={styles.preflightList}
+      data-testid="workshop-test-checks"
+      aria-label={t('workshop.feishuWs.checksTitle', 'Connection checks')}
+    >
+      {checks.map((item, idx) => {
+        const passed = item.status === 'pass';
+        return (
+          <div
+            key={`${item.name}-${idx}`}
+            className={styles.preflightRow}
+            data-state={passed ? 'pass' : 'fail'}
+          >
+            <div className={styles.preflightRowTop}>
+              <span className={styles.preflightLabelWrap}>
+                {passed ? (
+                  <CheckCircleIcon size={14} className={styles.preflightIconPass} />
+                ) : (
+                  <WarningCircleIcon size={14} className={styles.preflightIconFail} />
+                )}
+                <span className={styles.deliveryEvent}>{item.name}</span>
+              </span>
+              <span
+                className={styles.preflightStatusBadge}
+                data-state={passed ? 'pass' : 'fail'}
+              >
+                {passed
+                  ? t('workshop.feishuWs.checkPass', 'Pass')
+                  : t('workshop.feishuWs.checkFail', 'Fail')}
+              </span>
+            </div>
+            {item.detail && (
+              <div className={styles.preflightHint}>{item.detail}</div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function FeishuWsStatusCard({
+  runtimeConnection,
+  testing,
+  onTest,
+}: {
+  runtimeConnection?: WorkshopRuntimeConnectionStatus | null;
+  testing: boolean;
+  onTest: () => void;
+}) {
+  const { t } = useTranslation('agents');
+  const { locale } = useLocale();
+  const state = runtimeConnection?.state ?? 'disconnected';
+  const dotState = mapRuntimeDotState(state);
+
+  const stateLabels: Record<WorkshopRuntimeConnectionStatus['state'], string> = {
+    connected: t('workshop.feishuWs.state.connected', 'Connected'),
+    connecting: t('workshop.feishuWs.state.connecting', 'Connecting'),
+    reconnecting: t('workshop.feishuWs.state.reconnecting', 'Reconnecting'),
+    disconnected: t('workshop.feishuWs.state.disconnected', 'Disconnected'),
+    error: t('workshop.feishuWs.state.error', 'Connection error'),
+  };
+
+  const notYet = t('workshop.feishuWs.notYet', '—');
+  const connectedAtText = runtimeConnection?.connectedAt
+    ? formatDateTime(locale, runtimeConnection.connectedAt) || notYet
+    : notYet;
+  const lastEventAtText = runtimeConnection?.lastEventAt
+    ? formatDateTime(locale, runtimeConnection.lastEventAt) || notYet
+    : notYet;
+  const reconnectCount = runtimeConnection?.reconnectCount ?? 0;
+
+  return (
+    <div className={styles.feishuWsCard} data-testid="workshop-feishu-ws-card">
+      <div className={styles.activationHeader}>
+        <span className={styles.activationTitle}>
+          {t('workshop.feishuWs.title', 'Feishu Long Connection')}
+        </span>
+        <span
+          className={styles.statusDot}
+          data-state={dotState}
+          data-testid="workshop-feishu-ws-state"
+        >
+          {stateLabels[state]}
+        </span>
+      </div>
+
+      <dl className={styles.feishuWsMetaList}>
+        <div className={styles.feishuWsMetaRow}>
+          <dt className={styles.feishuWsMetaLabel}>
+            {t('workshop.feishuWs.connectedAt', 'Connected at')}
+          </dt>
+          <dd className={styles.feishuWsMetaValue}>{connectedAtText}</dd>
+        </div>
+        <div className={styles.feishuWsMetaRow}>
+          <dt className={styles.feishuWsMetaLabel}>
+            {t('workshop.feishuWs.lastEventAt', 'Last event')}
+          </dt>
+          <dd className={styles.feishuWsMetaValue}>{lastEventAtText}</dd>
+        </div>
+        <div className={styles.feishuWsMetaRow}>
+          <dt className={styles.feishuWsMetaLabel}>
+            {t('workshop.feishuWs.reconnectCount', 'Reconnects')}
+          </dt>
+          <dd className={styles.feishuWsMetaValue}>{formatNumber(locale, reconnectCount)}</dd>
+        </div>
+      </dl>
+
+      {runtimeConnection?.lastError && (
+        <div className={styles.feishuWsError}>
+          <span className={styles.feishuWsErrorLabel}>
+            {t('workshop.feishuWs.lastError', 'Last error')}:
+          </span>{' '}
+          {runtimeConnection.lastError}
+        </div>
+      )}
+
+      <div className={styles.feishuWsGuide}>
+        <div className={styles.feishuWsGuideTitle}>
+          {t('workshop.feishuWs.guideTitle', 'Feishu console setup')}
+        </div>
+        <ol className={styles.feishuWsSteps}>
+          <li>
+            {t(
+              'workshop.feishuWs.guideStep1',
+              'In Feishu Open Platform → Events & Callbacks, choose "Receive events via persistent connection".',
+            )}
+          </li>
+          <li>
+            {t(
+              'workshop.feishuWs.guideStep2',
+              'Subscribe to the im.message.receive_v1 event and publish the app version.',
+            )}
+          </li>
+          <li>
+            {t(
+              'workshop.feishuWs.guideStep3',
+              'No public Webhook URL is needed — BubAI connects outbound automatically.',
+            )}
+          </li>
+        </ol>
+      </div>
+
+      <div className={styles.actionsRow}>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={testing}
+          onClick={onTest}
+          data-testid="workshop-feishu-test-btn"
+        >
+          <PlugIcon size={14} />
+          {testing
+            ? t('workshop.feishuWs.testing', 'Testing…')
+            : t('workshop.feishuWs.testAndReconnect', 'Test & reconnect')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function RemoteBotActivation({ ctx }: { ctx: WorkshopAdapterContext }) {
+  const { t } = useTranslation('agents');
+  const {
+    serverHttp,
+    installation,
+    issuedCredentials,
+    copiedKey,
+    copyText,
+    testing,
+    onTest,
+    testResult,
+  } = ctx;
+  const isFeishuLongConn = isFeishuLongConnection(installation);
+  const runtimeConnection =
+    testResult?.runtimeConnection ?? installation.runtimeConnection;
+  const inboundWebhookUrl = `${serverHttp}/api/workshop/webhooks/${installation.id}`;
+
+  if (isFeishuLongConn) {
+    return (
+      <div className={styles.feishuWsStack}>
+        <FeishuWsStatusCard
+          runtimeConnection={runtimeConnection}
+          testing={testing}
+          onTest={onTest}
+        />
+
+        {testResult && (
+          <div
+            className={styles.statusBanner}
+            data-tone={testResult.ok ? 'success' : 'error'}
+          >
+            {testResult.message ||
+              (testResult.ok
+                ? t('workshop.feishuWs.checkPassed', 'Check passed.')
+                : t('workshop.feishuWs.checkFailed', 'Check failed.'))}
+          </div>
+        )}
+
+        {testResult?.checks && testResult.checks.length > 0 && (
+          <WorkshopTestChecksList checks={testResult.checks} />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.activationBlock}>
+      {issuedCredentials?.signingSecret && (
+        <div className={styles.credentialBox}>
+          <span className={styles.credentialTitle}>
+            One-time Signing Secret (save now — never shown again)
+          </span>
+          <div className={styles.codeRow}>
+            <span className={styles.codeText}>{issuedCredentials.signingSecret}</span>
+            <IconButton
+              aria-label="Copy signing secret"
+              title={copiedKey === 'secret' ? 'Copied' : 'Copy'}
+              icon={copiedKey === 'secret' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+              onClick={() => copyText('secret', issuedCredentials.signingSecret ?? '')}
+            />
+          </div>
+        </div>
+      )}
+
+      <div className={styles.field}>
+        <span className={styles.fieldLabel}>Inbound Webhook URL</span>
+        <div className={styles.codeRow}>
+          <span className={styles.codeText}>{inboundWebhookUrl}</span>
+          <IconButton
+            aria-label="Copy inbound webhook URL"
+            title={copiedKey === 'inbound' ? 'Copied' : 'Copy'}
+            icon={copiedKey === 'inbound' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+            onClick={() => copyText('inbound', inboundWebhookUrl)}
+          />
+        </div>
+      </div>
+
+      <div className={styles.actionsRow}>
+        <Button variant="primary" size="sm" disabled={testing} onClick={onTest}>
+          <PlugIcon size={14} />
+          {testing ? 'Testing…' : 'Send test ping'}
+        </Button>
+      </div>
+
+      {testResult && (
+        <div
+          className={styles.statusBanner}
+          data-tone={testResult.ok ? 'success' : 'error'}
+        >
+          {testResult.delivery ? (
+            <>
+              <strong>{testResult.ok ? 'Ping succeeded' : 'Ping failed'}</strong>
+              {' · '}
+              HTTP {testResult.delivery.httpStatus ?? 'N/A'} ({testResult.delivery.latencyMs}ms)
+              {testResult.delivery.error ? ` — ${testResult.delivery.error}` : ''}
+            </>
+          ) : (
+            testResult.message ||
+            (testResult.ok
+              ? t('workshop.feishuWs.checkPassed', 'Check passed.')
+              : t('workshop.feishuWs.checkFailed', 'Check failed.'))
+          )}
+        </div>
+      )}
+
+      {testResult?.checks && testResult.checks.length > 0 && (
+        <WorkshopTestChecksList checks={testResult.checks} />
+      )}
+    </div>
+  );
+}
+
+function RemoteBotDiagnostics({ ctx }: { ctx: WorkshopAdapterContext }) {
+  const { t } = useTranslation('agents');
+  const { locale } = useLocale();
+  const {
+    serverHttp,
+    installation,
+    deliveries,
+    testResult,
+    testing,
+    copiedKey,
+    copyText,
+    onTest,
+    onRefreshDeliveries,
+  } = ctx;
+  const isFeishuLongConn = isFeishuLongConnection(installation);
+  const runtimeConnection =
+    testResult?.runtimeConnection ?? installation.runtimeConnection;
+  const inboundWebhookUrl = `${serverHttp}/api/workshop/webhooks/${installation.id}`;
+
+  return (
+    <>
+      {isFeishuLongConn ? (
+        <FeishuWsStatusCard
+          runtimeConnection={runtimeConnection}
+          testing={testing}
+          onTest={onTest}
+        />
+      ) : (
+        <>
+          <div className={styles.healthCard}>
+            <div className={styles.healthMeta}>
+              <span className={styles.fieldLabel}>Webhook Endpoint Health</span>
+              <span
+                className={styles.healthUrl}
+                title={installation.endpointUrl || inboundWebhookUrl}
+              >
+                {installation.endpointUrl || inboundWebhookUrl}
+              </span>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={testing}
+              onClick={onTest}
+            >
+              <PlugIcon size={14} />
+              {testing ? 'Testing…' : 'Send test ping'}
+            </Button>
+          </div>
+
+          <div className={styles.field}>
+            <span className={styles.fieldLabel}>Inbound Webhook URL</span>
+            <div className={styles.codeRow}>
+              <span className={styles.codeText}>{inboundWebhookUrl}</span>
+              <IconButton
+                aria-label="Copy inbound webhook URL"
+                title={copiedKey === 'inbound-diag' ? 'Copied' : 'Copy'}
+                icon={copiedKey === 'inbound-diag' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                onClick={() => copyText('inbound-diag', inboundWebhookUrl)}
+              />
+            </div>
+          </div>
+        </>
+      )}
+
+      {testResult && (
+        <div
+          className={styles.statusBanner}
+          data-tone={testResult.ok ? 'success' : 'error'}
+        >
+          {testResult.delivery ? (
+            <>
+              <strong>{testResult.ok ? 'Ping succeeded' : 'Ping failed'}</strong>
+              {' · '}
+              HTTP {testResult.delivery.httpStatus ?? 'N/A'} ({testResult.delivery.latencyMs}ms)
+              {testResult.delivery.error ? ` — ${testResult.delivery.error}` : ''}
+            </>
+          ) : (
+            testResult.message ||
+            (testResult.ok
+              ? t('workshop.feishuWs.checkPassed', 'Check passed.')
+              : t('workshop.feishuWs.checkFailed', 'Check failed.'))
+          )}
+        </div>
+      )}
+
+      {testResult?.checks && testResult.checks.length > 0 && (
+        <WorkshopTestChecksList checks={testResult.checks} />
+      )}
+
+      <div className={styles.section}>
+        <div className={styles.sectionHeaderRow}>
+          <h4 className={styles.sectionTitle}>Delivery Inspector</h4>
+          <Button variant="quiet" size="xs" onClick={onRefreshDeliveries}>
+            Refresh
+          </Button>
+        </div>
+        {deliveries.length === 0 ? (
+          <span className={styles.fieldHint}>
+            No webhook deliveries yet. Click &ldquo;Send test ping&rdquo; to verify your endpoint.
+          </span>
+        ) : (
+          <div className={styles.deliveryList}>
+            {deliveries.slice(0, 10).map((log) => (
+              <div className={styles.deliveryRow} key={log.id}>
+                <div className={styles.deliveryRowTop}>
+                  <span className={styles.deliveryEvent}>
+                    {log.direction === 'inbound' ? '↓' : '↑'} {log.eventType}
+                  </span>
+                  <Badge tone={log.ok ? 'success' : 'neutral'}>
+                    {log.httpStatus ?? (log.ok ? 'OK' : 'ERR')}
+                  </Badge>
+                </div>
+                <div className={styles.deliveryMeta}>
+                  {log.latencyMs != null ? `${log.latencyMs}ms · ` : ''}
+                  attempt {log.attempt} ·{' '}
+                  {formatTime(locale, log.createdAt, {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                  })}
+                </div>
+                {log.error && (
+                  <div className={styles.deliveryError}>{log.error}</div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
 
 export const remoteBotAdapter: WorkshopKindAdapter = {
   kind: 'remote-bot',
@@ -40,6 +489,16 @@ export const remoteBotAdapter: WorkshopKindAdapter = {
   },
 
   getPrimaryAction(ctx) {
+    if (isFeishuLongConnection(ctx.installation)) {
+      return {
+        label: ctx.testing
+          ? translate('agents:workshop.feishuWs.testing', 'Testing…')
+          : translate('agents:workshop.feishuWs.testAndReconnect', 'Test & reconnect'),
+        icon: <PlugIcon size={15} />,
+        disabled: ctx.testing,
+        onClick: ctx.onTest,
+      };
+    }
     return {
       label: ctx.testing ? 'Testing…' : 'Send test ping',
       icon: <PlugIcon size={15} />,
@@ -53,179 +512,10 @@ export const remoteBotAdapter: WorkshopKindAdapter = {
   },
 
   renderActivation(ctx) {
-    const {
-      serverHttp,
-      installation,
-      issuedCredentials,
-      copiedKey,
-      copyText,
-      testing,
-      onTest,
-      testResult,
-    } = ctx;
-    const inboundWebhookUrl = `${serverHttp}/api/workshop/webhooks/${installation.id}`;
-
-    return (
-      <div className={styles.activationBlock}>
-        {issuedCredentials?.signingSecret && (
-          <div className={styles.credentialBox}>
-            <span className={styles.credentialTitle}>
-              One-time Signing Secret (save now — never shown again)
-            </span>
-            <div className={styles.codeRow}>
-              <span className={styles.codeText}>{issuedCredentials.signingSecret}</span>
-              <IconButton
-                aria-label="Copy signing secret"
-                title={copiedKey === 'secret' ? 'Copied' : 'Copy'}
-                icon={copiedKey === 'secret' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-                onClick={() => copyText('secret', issuedCredentials.signingSecret ?? '')}
-              />
-            </div>
-          </div>
-        )}
-
-        <div className={styles.field}>
-          <span className={styles.fieldLabel}>Inbound Webhook URL</span>
-          <div className={styles.codeRow}>
-            <span className={styles.codeText}>{inboundWebhookUrl}</span>
-            <IconButton
-              aria-label="Copy inbound webhook URL"
-              title={copiedKey === 'inbound' ? 'Copied' : 'Copy'}
-              icon={copiedKey === 'inbound' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-              onClick={() => copyText('inbound', inboundWebhookUrl)}
-            />
-          </div>
-        </div>
-
-        <div className={styles.actionsRow}>
-          <Button variant="primary" size="sm" disabled={testing} onClick={onTest}>
-            <PlugIcon size={14} />
-            {testing ? 'Testing…' : 'Send test ping'}
-          </Button>
-        </div>
-
-        {testResult && (
-          <div
-            className={styles.statusBanner}
-            data-tone={testResult.ok ? 'success' : 'error'}
-          >
-            {testResult.delivery ? (
-              <>
-                <strong>{testResult.ok ? 'Ping succeeded' : 'Ping failed'}</strong>
-                {' · '}
-                HTTP {testResult.delivery.httpStatus ?? 'N/A'} ({testResult.delivery.latencyMs}ms)
-                {testResult.delivery.error ? ` — ${testResult.delivery.error}` : ''}
-              </>
-            ) : (
-              testResult.message || (testResult.ok ? 'Check passed.' : 'Check failed.')
-            )}
-          </div>
-        )}
-      </div>
-    );
+    return <RemoteBotActivation ctx={ctx} />;
   },
 
   renderDiagnostics(ctx) {
-    const {
-      serverHttp,
-      installation,
-      deliveries,
-      testResult,
-      testing,
-      copiedKey,
-      copyText,
-      onTest,
-      onRefreshDeliveries,
-    } = ctx;
-    const inboundWebhookUrl = `${serverHttp}/api/workshop/webhooks/${installation.id}`;
-
-    return (
-      <>
-        <div className={styles.healthCard}>
-          <div className={styles.healthMeta}>
-            <span className={styles.fieldLabel}>Webhook Endpoint Health</span>
-            <span className={styles.healthUrl} title={installation.endpointUrl || inboundWebhookUrl}>
-              {installation.endpointUrl || inboundWebhookUrl}
-            </span>
-          </div>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={testing}
-            onClick={onTest}
-          >
-            <PlugIcon size={14} />
-            {testing ? 'Testing…' : 'Send test ping'}
-          </Button>
-        </div>
-
-        <div className={styles.field}>
-          <span className={styles.fieldLabel}>Inbound Webhook URL</span>
-          <div className={styles.codeRow}>
-            <span className={styles.codeText}>{inboundWebhookUrl}</span>
-            <IconButton
-              aria-label="Copy inbound webhook URL"
-              title={copiedKey === 'inbound-diag' ? 'Copied' : 'Copy'}
-              icon={copiedKey === 'inbound-diag' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-              onClick={() => copyText('inbound-diag', inboundWebhookUrl)}
-            />
-          </div>
-        </div>
-
-        {testResult && (
-          <div
-            className={styles.statusBanner}
-            data-tone={testResult.ok ? 'success' : 'error'}
-          >
-            {testResult.delivery ? (
-              <>
-                <strong>{testResult.ok ? 'Ping succeeded' : 'Ping failed'}</strong>
-                {' · '}
-                HTTP {testResult.delivery.httpStatus ?? 'N/A'} ({testResult.delivery.latencyMs}ms)
-                {testResult.delivery.error ? ` — ${testResult.delivery.error}` : ''}
-              </>
-            ) : (
-              testResult.message || (testResult.ok ? 'Check passed.' : 'Check failed.')
-            )}
-          </div>
-        )}
-
-        <div className={styles.section}>
-          <div className={styles.sectionHeaderRow}>
-            <h4 className={styles.sectionTitle}>Delivery Inspector</h4>
-            <Button variant="quiet" size="xs" onClick={onRefreshDeliveries}>
-              Refresh
-            </Button>
-          </div>
-          {deliveries.length === 0 ? (
-            <span className={styles.fieldHint}>
-              No webhook deliveries yet. Click &ldquo;Send test ping&rdquo; to verify your endpoint.
-            </span>
-          ) : (
-            <div className={styles.deliveryList}>
-              {deliveries.slice(0, 10).map((log) => (
-                <div className={styles.deliveryRow} key={log.id}>
-                  <div className={styles.deliveryRowTop}>
-                    <span className={styles.deliveryEvent}>
-                      {log.direction === 'inbound' ? '↓' : '↑'} {log.eventType}
-                    </span>
-                    <Badge tone={log.ok ? 'success' : 'neutral'}>
-                      {log.httpStatus ?? (log.ok ? 'OK' : 'ERR')}
-                    </Badge>
-                  </div>
-                  <div className={styles.deliveryMeta}>
-                    {log.latencyMs != null ? `${log.latencyMs}ms · ` : ''}
-                    attempt {log.attempt} · {new Date(log.createdAt).toLocaleTimeString()}
-                  </div>
-                  {log.error && (
-                    <div className={styles.deliveryError}>{log.error}</div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </>
-    );
+    return <RemoteBotDiagnostics ctx={ctx} />;
   },
 };

@@ -23,7 +23,33 @@
     "title": "Atelier",
     "install": "Installer",
     "installed": "Installé",
-    "uninstall": "Désinstaller"
+    "uninstall": "Désinstaller",
+    "feishuWs": {
+      "title": "Connexion persistante Feishu",
+      "testAndReconnect": "Tester et reconnecter",
+      "testing": "Test en cours…",
+      "state": {
+        "connected": "Connecté",
+        "connecting": "Connexion",
+        "reconnecting": "Reconnexion",
+        "disconnected": "Déconnecté",
+        "error": "Erreur de connexion"
+      },
+      "connectedAt": "Connecté le",
+      "lastEventAt": "Dernier événement",
+      "reconnectCount": "Reconnexions",
+      "lastError": "Dernière erreur",
+      "notYet": "—",
+      "guideTitle": "Configuration dans la console Feishu",
+      "guideStep1": "Dans Feishu Open Platform → Events & Callbacks, choisissez « Receive events via persistent connection ».",
+      "guideStep2": "Abonnez-vous à l'événement im.message.receive_v1 et publiez la version de l'application.",
+      "guideStep3": "Aucune Webhook URL publique n'est requise — BubAI établit automatiquement une connexion sortante.",
+      "checksTitle": "Vérifications de connexion",
+      "checkPass": "Réussi",
+      "checkFail": "Échec",
+      "checkPassed": "Vérification réussie.",
+      "checkFailed": "Échec de la vérification."
+    }
   },
   "schedule": {
     "title": "Tâches planifiées",

@@ -259,6 +259,11 @@ export function WorkshopConfigPanel({
         setFeedback('Changes saved.');
         onChanged(res.installation);
       } else {
+        const resolvedTransportMode =
+          plugin.id === 'bub.feishu-bridge' &&
+          nextConfig.connectionMode === 'long_connection'
+            ? 'feishu_ws'
+            : adapter.resolveTransportMode(plugin);
         const res = await createWorkshopInstallation(serverHttp, {
           pluginId: plugin.id,
           name: trimmedName,
@@ -266,7 +271,7 @@ export function WorkshopConfigPanel({
           secrets: Object.keys(cleanedSecrets).length > 0 ? cleanedSecrets : undefined,
           botId: botId || undefined,
           endpointUrl: endpointUrl.trim() || undefined,
-          transportMode: adapter.resolveTransportMode(plugin),
+          transportMode: resolvedTransportMode,
         });
         setSecrets({});
         justCreatedIdRef.current = res.installation.id;
@@ -288,13 +293,21 @@ export function WorkshopConfigPanel({
     try {
       const res = await testWorkshopInstallation(serverHttp, installation.id);
       setTestResult(res);
+      if (res.runtimeConnection) {
+        onChanged({
+          ...installation,
+          runtimeConnection: res.runtimeConnection,
+          lastTestedAt: new Date().toISOString(),
+          status: res.ok ? 'active' : 'degraded',
+        });
+      }
       await loadDeliveries();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Connectivity test failed');
     } finally {
       setTesting(false);
     }
-  }, [installation, serverHttp, loadDeliveries]);
+  }, [installation, serverHttp, loadDeliveries, onChanged]);
 
   const handleRotateSecret = async () => {
     if (!installation) return;
@@ -367,7 +380,11 @@ export function WorkshopConfigPanel({
 
     if (isSecretField) {
       return (
-        <div className={styles.field} key={key}>
+        <div
+          className={styles.field}
+          key={key}
+          data-testid={`workshop-field-${key}`}
+        >
           <label className={styles.fieldLabel} htmlFor={`ws-secret-${key}`}>
             <span>
               {label}
@@ -397,32 +414,37 @@ export function WorkshopConfigPanel({
 
     if (prop['x-widget'] === 'bot-picker') {
       return (
-        <Select
-          key={key}
-          variant="field"
-          id={`ws-field-${key}`}
-          label={label}
-          description={prop.description}
-          placeholder="Select an agent…"
-          value={String(config[key] ?? botId ?? '')}
-          groups={[
-            {
-              label: '',
-              options: agents.map((a) => ({ value: a.id, label: a.name })),
-            },
-          ]}
-          onValueChange={(next) => {
-            setConfig((prev) => ({ ...prev, [key]: next }));
-            setBotId(next);
-          }}
-        />
+        <div key={key} data-testid={`workshop-field-${key}`}>
+          <Select
+            variant="field"
+            id={`ws-field-${key}`}
+            label={label}
+            description={prop.description}
+            placeholder="Select an agent…"
+            value={String(config[key] ?? botId ?? '')}
+            groups={[
+              {
+                label: '',
+                options: agents.map((a) => ({ value: a.id, label: a.name })),
+              },
+            ]}
+            onValueChange={(next) => {
+              setConfig((prev) => ({ ...prev, [key]: next }));
+              setBotId(next);
+            }}
+          />
+        </div>
       );
     }
 
     if (prop.type === 'boolean') {
       const checked = Boolean(config[key]);
       return (
-        <div className={styles.checkboxRow} key={key}>
+        <div
+          className={styles.checkboxRow}
+          key={key}
+          data-testid={`workshop-field-${key}`}
+        >
           <span>
             <span className={styles.fieldLabel}>{label}</span>
             {prop.description && (
@@ -442,33 +464,38 @@ export function WorkshopConfigPanel({
 
     if (Array.isArray(prop.enum) && prop.enum.length > 0) {
       return (
-        <Select
-          key={key}
-          variant="field"
-          id={`ws-field-${key}`}
-          label={label}
-          description={prop.description}
-          value={String(config[key] ?? '')}
-          groups={[
-            {
-              label: '',
-              options: prop.enum.map((opt) => ({
-                value: String(opt),
-                label: String(opt),
-              })),
-            },
-          ]}
-          onValueChange={(next) =>
-            setConfig((prev) => ({ ...prev, [key]: next }))
-          }
-        />
+        <div key={key} data-testid={`workshop-field-${key}`}>
+          <Select
+            variant="field"
+            id={`ws-field-${key}`}
+            label={label}
+            description={prop.description}
+            value={String(config[key] ?? '')}
+            groups={[
+              {
+                label: '',
+                options: prop.enum.map((opt) => ({
+                  value: String(opt),
+                  label: prop['x-enum-labels']?.[String(opt)] ?? String(opt),
+                })),
+              },
+            ]}
+            onValueChange={(next) =>
+              setConfig((prev) => ({ ...prev, [key]: next }))
+            }
+          />
+        </div>
       );
     }
 
     const value = key === 'endpointUrl' ? endpointUrl : String(config[key] ?? '');
 
     return (
-      <div className={styles.field} key={key}>
+      <div
+        className={styles.field}
+        key={key}
+        data-testid={`workshop-field-${key}`}
+      >
         <label className={styles.fieldLabel} htmlFor={`ws-field-${key}`}>
           {label}
           {isRequired ? ' *' : ''}

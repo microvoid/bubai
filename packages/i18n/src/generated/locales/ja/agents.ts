@@ -26,7 +26,33 @@ const resource = {
     "title": "ワークショップ",
     "install": "インストール",
     "installed": "インストール済み",
-    "uninstall": "アンインストール"
+    "uninstall": "アンインストール",
+    "feishuWs": {
+      "title": "Feishu 長時間接続",
+      "testAndReconnect": "テストして再接続",
+      "testing": "テスト中…",
+      "state": {
+        "connected": "接続済み",
+        "connecting": "接続中",
+        "reconnecting": "再接続中",
+        "disconnected": "未接続",
+        "error": "接続エラー"
+      },
+      "connectedAt": "接続日時",
+      "lastEventAt": "最新イベント",
+      "reconnectCount": "再接続回数",
+      "lastError": "最新のエラー",
+      "notYet": "—",
+      "guideTitle": "Feishu コンソール設定ガイド",
+      "guideStep1": "Feishu Open Platform の「Events & Callbacks」で「Receive events via persistent connection」を選択します。",
+      "guideStep2": "im.message.receive_v1 イベントを購読し、アプリバージョンを公開します。",
+      "guideStep3": "公開 Webhook URL は不要です — BubAI が自動でアウトバウンド接続を確立します。",
+      "checksTitle": "接続チェック",
+      "checkPass": "合格",
+      "checkFail": "失敗",
+      "checkPassed": "チェックに合格しました。",
+      "checkFailed": "チェックに失敗しました。"
+    }
   },
   "schedule": {
     "title": "スケジュール",

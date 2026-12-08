@@ -899,6 +899,90 @@
   color: var(--text-subtle);
 }
 
+/* Feishu long-connection status card */
+.feishuWsStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.feishuWsCard {
+  border-radius: 12px;
+  border: 1px solid var(--border-standard);
+  background: var(--surface-inset);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.feishuWsMetaList {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.feishuWsMetaRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.feishuWsMetaLabel {
+  color: var(--text-metadata);
+  flex-shrink: 0;
+}
+
+.feishuWsMetaValue {
+  margin: 0;
+  color: var(--text-standard);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feishuWsError {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-danger);
+  word-break: break-word;
+}
+
+.feishuWsErrorLabel {
+  font-weight: 500;
+}
+
+.feishuWsGuide {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-standard);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.feishuWsGuideTitle {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-standard);
+}
+
+.feishuWsSteps {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-subtle);
+}
+
 .deliveryList {
   display: flex;
   flex-direction: column;

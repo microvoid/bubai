@@ -61,7 +61,7 @@ export async function createWorkshopInstallation(
     secrets?: Record<string, string>;
     botId?: string;
     endpointUrl?: string;
-    transportMode?: 'webhook' | 'gateway_ws' | 'cli';
+    transportMode?: 'webhook' | 'gateway_ws' | 'cli' | 'feishu_ws';
   },
 ): Promise<{ installation: WorkshopInstallation; issuedCredentials?: IssuedCredentials }> {
   const res = await apiFetch(`${serverHttp}/api/workshop/installations`, {
@@ -81,7 +81,7 @@ export async function updateWorkshopInstallation(
     config?: Record<string, unknown>;
     secrets?: Record<string, string>;
     endpointUrl?: string | null;
-    transportMode?: 'webhook' | 'gateway_ws' | 'cli';
+    transportMode?: 'webhook' | 'gateway_ws' | 'cli' | 'feishu_ws';
   },
 ): Promise<{ installation: WorkshopInstallation }> {
   const res = await apiFetch(

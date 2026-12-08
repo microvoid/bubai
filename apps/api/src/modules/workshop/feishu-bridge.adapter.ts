@@ -179,22 +179,45 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter {
       return { kind: 'ignore', reason: eventType || 'unknown' };
     }
 
-    const event = payload.event as
-      | {
-          sender?: {
-            sender_type?: string;
-            sender_id?: { open_id?: string; user_id?: string };
-          };
-          message?: {
-            message_id?: string;
-            chat_id?: string;
-            chat_type?: string;
-            message_type?: string;
-            content?: string;
-            mentions?: Array<{ key?: string; name?: string; id?: { open_id?: string } }>;
-          };
-        }
-      | undefined;
+    return this.parseMessageReceiveEvent(installation, payload);
+  }
+
+  async parseMessageReceiveEvent(
+    installation: ImBridgeInstallationContext,
+    rawEvent: Record<string, unknown>,
+  ): Promise<ImBridgeInboundResult> {
+    const cfg = FeishuProtocol.parseConfig(installation.configJson);
+    const header =
+      rawEvent.header && typeof rawEvent.header === 'object'
+        ? (rawEvent.header as { app_id?: string })
+        : undefined;
+    const nestedEvent =
+      rawEvent.event && typeof rawEvent.event === 'object'
+        ? (rawEvent.event as Record<string, unknown>)
+        : undefined;
+    const event = (nestedEvent ?? rawEvent) as {
+      app_id?: string;
+      sender?: {
+        sender_type?: string;
+        sender_id?: { open_id?: string; user_id?: string };
+      };
+      message?: {
+        message_id?: string;
+        chat_id?: string;
+        chat_type?: string;
+        message_type?: string;
+        content?: string;
+        mentions?: Array<{ key?: string; name?: string; id?: { open_id?: string } }>;
+      };
+    };
+
+    const incomingAppId =
+      header?.app_id ||
+      (typeof rawEvent.app_id === 'string' ? rawEvent.app_id : undefined) ||
+      (typeof event.app_id === 'string' ? event.app_id : undefined);
+    if (cfg.appId?.trim() && incomingAppId && incomingAppId !== cfg.appId.trim()) {
+      return { kind: 'ignore', reason: 'app_id_mismatch' };
+    }
 
     if (event?.sender?.sender_type === 'app') {
       return { kind: 'ignore', reason: 'bot_message' };

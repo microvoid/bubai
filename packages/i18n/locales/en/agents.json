@@ -23,7 +23,33 @@
     "title": "Workshop",
     "install": "Install",
     "installed": "Installed",
-    "uninstall": "Uninstall"
+    "uninstall": "Uninstall",
+    "feishuWs": {
+      "title": "Feishu Long Connection",
+      "testAndReconnect": "Test & reconnect",
+      "testing": "Testing…",
+      "state": {
+        "connected": "Connected",
+        "connecting": "Connecting",
+        "reconnecting": "Reconnecting",
+        "disconnected": "Disconnected",
+        "error": "Connection error"
+      },
+      "connectedAt": "Connected at",
+      "lastEventAt": "Last event",
+      "reconnectCount": "Reconnects",
+      "lastError": "Last error",
+      "notYet": "—",
+      "guideTitle": "Feishu console setup",
+      "guideStep1": "In Feishu Open Platform → Events & Callbacks, choose \"Receive events via persistent connection\".",
+      "guideStep2": "Subscribe to the im.message.receive_v1 event and publish the app version.",
+      "guideStep3": "No public Webhook URL is needed — BubAI connects outbound automatically.",
+      "checksTitle": "Connection checks",
+      "checkPass": "Pass",
+      "checkFail": "Fail",
+      "checkPassed": "Check passed.",
+      "checkFailed": "Check failed."
+    }
   },
   "schedule": {
     "title": "Schedules",

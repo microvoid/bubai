@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AgentsModule } from '../agents/agents.module.js';
 import { MessagesModule } from '../messages/messages.module.js';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
+import { FeishuWsManagerService } from './feishu-ws-manager.service.js';
 import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
 import { SafeOutboundHttpService } from './safe-http.service.js';
 import { SecretVaultService } from './secret-vault.service.js';
@@ -24,6 +25,7 @@ import { WorkshopService } from './workshop.service.js';
     WorkshopAgentSyncService,
     FeishuBridgeAdapter,
     ImBridgeDispatcherService,
+    FeishuWsManagerService,
     WorkshopService,
   ],
   exports: [
@@ -35,6 +37,7 @@ import { WorkshopService } from './workshop.service.js';
     WorkshopAgentSyncService,
     FeishuBridgeAdapter,
     ImBridgeDispatcherService,
+    FeishuWsManagerService,
     WorkshopService,
   ],
 })

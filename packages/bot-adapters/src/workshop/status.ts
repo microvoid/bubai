@@ -1,4 +1,4 @@
-import type { WorkshopPluginManifest } from './types.js';
+import type { WorkshopPluginManifest, WorkshopRuntimeConnectionStatus } from './types.js';
 
 export type WorkshopConnectionState = 'active' | 'pending' | 'offline' | 'degraded';
 
@@ -16,9 +16,11 @@ export interface WorkshopStatusInstallation {
   endpointUrl: string | null;
   transportMode: string | null;
   status: string;
+  enabled?: boolean;
   lastError: string | null;
   lastTestedAt: string | null;
   deliveryCount?: number;
+  runtimeConnection?: WorkshopRuntimeConnectionStatus | null;
 }
 
 export interface WorkshopResolvedStatusResult<TAgent extends WorkshopStatusAgent = WorkshopStatusAgent> {
@@ -77,6 +79,53 @@ export function resolveRemoteBotStatus(
   plugin?: Pick<WorkshopPluginManifest, 'spec'> | null,
   options?: { deliveryCount?: number },
 ): WorkshopResolvedStatusResult<never> {
+  if (installation.transportMode === 'feishu_ws') {
+    if (installation.enabled === false) {
+      return {
+        state: 'offline',
+        label: 'Disabled',
+        detail: 'Long connection paused',
+      };
+    }
+
+    const runtimeConnection = installation.runtimeConnection;
+    if (runtimeConnection?.state === 'connected') {
+      return {
+        state: 'active',
+        label: 'Connected',
+        detail: 'Feishu WebSocket long connection active',
+      };
+    }
+
+    if (
+      runtimeConnection?.state === 'connecting' ||
+      runtimeConnection?.state === 'reconnecting'
+    ) {
+      return {
+        state: 'pending',
+        label: 'Connecting',
+        detail: runtimeConnection.lastError || 'Connecting to Feishu WebSocket…',
+      };
+    }
+
+    if (runtimeConnection?.state === 'error' || installation.status === 'degraded') {
+      return {
+        state: 'degraded',
+        label: 'Degraded',
+        detail:
+          runtimeConnection?.lastError ||
+          installation.lastError ||
+          'Feishu WebSocket connection failed',
+      };
+    }
+
+    return {
+      state: 'pending',
+      label: 'Connecting',
+      detail: 'Starting Feishu WebSocket long connection…',
+    };
+  }
+
   if (installation.status === 'degraded') {
     return {
       state: 'degraded',

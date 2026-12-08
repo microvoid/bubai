@@ -12,7 +12,9 @@ import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
 import { FeishuProtocol } from './feishu-protocol.policy.js';
 import type {
   ImBridgeAdapter,
+  ImBridgeInboundResult,
   ImBridgeInstallationContext,
+  ImBridgePlatform,
 } from './im-bridge-adapter.interface.js';
 import { WorkshopBridgeService } from './workshop-bridge.service.js';
 
@@ -76,6 +78,14 @@ export class ImBridgeDispatcherService {
     }
 
     const parsed = await adapter.parseInbound(installation, rawBody, headers);
+    return this.handleInboundEvent(installation, parsed, adapter.platform);
+  }
+
+  async handleInboundEvent(
+    installation: ImBridgeInstallationContext,
+    parsed: ImBridgeInboundResult,
+    platformOverride?: ImBridgePlatform,
+  ): Promise<Record<string, unknown>> {
     if (parsed.kind === 'challenge') {
       await this.prisma.workshopDeliveryLog.create({
         data: {
@@ -96,9 +106,14 @@ export class ImBridgeDispatcherService {
       return { ok: true, ignored: parsed.reason };
     }
 
+    const provider = platformOverride ?? this.byPluginId.get(installation.pluginId)?.platform;
+    if (!provider) {
+      throw new NotFoundException(`No IM bridge adapter registered for "${installation.pluginId}"`);
+    }
+
     return this.bridge.ingestMessage(installation.organizationId, installation.createdBy, {
       installationId: installation.id,
-      provider: adapter.platform,
+      provider,
       externalChatId: parsed.message.externalChatId,
       externalChatName: parsed.message.externalChatName,
       externalMessageId: parsed.message.externalMessageId,
@@ -174,10 +189,18 @@ export class ImBridgeDispatcherService {
     const replyToId = FeishuProtocol.extractExternalMessageId(triggerMsg?.adapterMeta);
     if (!replyToId) return false;
 
+    const triggerBridgeMeta = (
+      triggerMsg?.adapterMeta as { bridge?: { externalChatId?: unknown } } | null | undefined
+    )?.bridge;
+    const replyChatId =
+      typeof triggerBridgeMeta?.externalChatId === 'string' && triggerBridgeMeta.externalChatId.trim()
+        ? triggerBridgeMeta.externalChatId.trim()
+        : binding.externalChatId;
+
     const started = Date.now();
     try {
       const { httpStatus } = await adapter.sendReply(installation, {
-        chatId: binding.externalChatId,
+        chatId: replyChatId,
         replyToMessageId: replyToId,
         content,
       });

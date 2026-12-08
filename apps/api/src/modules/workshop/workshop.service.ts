@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { ChatPrismaClient } from '@bubai/db';
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
+import { FeishuProtocol } from './feishu-protocol.policy.js';
+import { FeishuWsManagerService } from './feishu-ws-manager.service.js';
 import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
 import { SafeOutboundHttpService } from './safe-http.service.js';
 import { SecretVaultService } from './secret-vault.service.js';
@@ -32,6 +34,7 @@ export class WorkshopService {
     private readonly dispatcher: WebhookDispatcherService,
     private readonly imBridge: ImBridgeDispatcherService,
     @Optional() agentSync?: WorkshopAgentSyncService,
+    @Optional() private readonly feishuWs?: FeishuWsManagerService,
   ) {
     this.agentSync = agentSync ?? new WorkshopAgentSyncService(prisma);
   }
@@ -54,6 +57,14 @@ export class WorkshopService {
     return { cleanConfig, extractedSecrets };
   }
 
+  private async requireInstallation(organizationId: string | null, installationId: string) {
+    const existing = await this.prisma.workshopInstallation.findFirst({
+      where: { id: installationId, organizationId: organizationId ?? null },
+    });
+    if (!existing) throw new NotFoundException('Workshop installation not found');
+    return existing;
+  }
+
   private async persistSecrets(
     organizationId: string | null,
     installationId: string,
@@ -61,12 +72,7 @@ export class WorkshopService {
   ) {
     for (const [secretKey, plaintext] of Object.entries(secrets)) {
       if (plaintext.trim()) {
-        await this.vault.putSecret({
-          organizationId,
-          installationId,
-          secretKey,
-          plaintext: plaintext.trim(),
-        });
+        await this.vault.putSecret({ organizationId, installationId, secretKey, plaintext: plaintext.trim() });
       }
     }
   }
@@ -98,6 +104,7 @@ export class WorkshopService {
       status: row.status, consecutiveFailures: row.consecutiveFailures,
       lastError: row.lastError, lastTestedAt: row.lastTestedAt,
       deliveryCount, createdAt: row.createdAt, updatedAt: row.updatedAt, secrets,
+      runtimeConnection: this.feishuWs?.getConnectionStatus(row.id) ?? null,
     };
   }
 
@@ -127,9 +134,7 @@ export class WorkshopService {
 
     if (endpointUrl) {
       const urlCheck = await this.safeHttp.validateUrl(endpointUrl);
-      if (!urlCheck.ok) {
-        throw new BadRequestException(urlCheck.reason);
-      }
+      if (!urlCheck.ok) throw new BadRequestException(urlCheck.reason);
     }
 
     const displayName =
@@ -138,13 +143,19 @@ export class WorkshopService {
         ? dto.config.displayName.trim()
         : plugin.name);
 
+    const { cleanConfig, extractedSecrets } = this.partitionSecrets(dto.config, dto.secrets, plugin.secretFields);
+
     const transportMode =
-      dto.transportMode ||
-      (plugin.kind === 'bot-template'
-        ? 'cli'
-        : typeof dto.config?.transport === 'string' && dto.config.transport === 'gateway_ws'
-          ? 'gateway_ws'
-          : 'webhook');
+      plugin.id === 'bub.feishu-bridge'
+        ? FeishuProtocol.resolveConnectionMode(cleanConfig, dto.transportMode) === 'long_connection'
+          ? 'feishu_ws'
+          : 'webhook'
+        : dto.transportMode ||
+          (plugin.kind === 'bot-template'
+            ? 'cli'
+            : typeof dto.config?.transport === 'string' && dto.config.transport === 'gateway_ws'
+              ? 'gateway_ws'
+              : 'webhook');
 
     const explicitExistingBot = Boolean(
       dto.botId || (typeof dto.config?.botId === 'string' && dto.config.botId.trim()),
@@ -157,8 +168,6 @@ export class WorkshopService {
     if (explicitExistingBot) {
       await this.assertBotBelongsToOrg(organizationId, botId);
     }
-
-    const { cleanConfig, extractedSecrets } = this.partitionSecrets(dto.config, dto.secrets, plugin.secretFields);
 
     const row = await this.prisma.workshopInstallation.create({
       data: {
@@ -176,30 +185,18 @@ export class WorkshopService {
 
     await this.persistSecrets(organizationId, row.id, extractedSecrets);
     await this.agentSync.syncRemoteBot({
-      plugin,
-      organizationId,
-      actorUserId: userId,
-      botId,
-      explicitExistingBot,
-      displayName,
-      config: cleanConfig,
-      endpointUrl,
-      transportMode,
-      signingSecret: extractedSecrets.signingSecret,
-      enabled: true,
+      plugin, organizationId, actorUserId: userId, botId, explicitExistingBot, displayName,
+      config: cleanConfig, endpointUrl, transportMode, signingSecret: extractedSecrets.signingSecret, enabled: true,
     });
+    if (plugin.id === 'bub.feishu-bridge') void this.feishuWs?.syncInstallation(row.id);
 
     return {
       installation: await this.formatInstallation(row),
       issuedCredentials: issuedSigningSecret
-        ? {
-            signingSecret: issuedSigningSecret,
-            inboundWebhookPath: `/api/workshop/webhooks/${row.id}`,
-          }
+        ? { signingSecret: issuedSigningSecret, inboundWebhookPath: `/api/workshop/webhooks/${row.id}` }
         : {
             inboundWebhookPath: `/api/workshop/webhooks/${row.id}`,
-            applyCommand:
-              plugin.kind === 'bot-template' ? `bub workshop apply ${row.id}` : undefined,
+            applyCommand: plugin.kind === 'bot-template' ? `bub workshop apply ${row.id}` : undefined,
           },
     };
   }
@@ -209,34 +206,30 @@ export class WorkshopService {
     installationId: string,
     dto: UpdateWorkshopInstallationDto,
   ) {
-    const existing = await this.prisma.workshopInstallation.findFirst({
-      where: { id: installationId, organizationId: organizationId ?? null },
-    });
-    if (!existing) {
-      throw new NotFoundException('Workshop installation not found');
-    }
-
+    const existing = await this.requireInstallation(organizationId, installationId);
     if (typeof dto.endpointUrl === 'string' && dto.endpointUrl.trim()) {
       const urlCheck = await this.safeHttp.validateUrl(dto.endpointUrl.trim());
-      if (!urlCheck.ok) {
-        throw new BadRequestException(urlCheck.reason);
-      }
+      if (!urlCheck.ok) throw new BadRequestException(urlCheck.reason);
     }
 
     const plugin = await this.resolvePlugin(organizationId, existing.pluginId);
-    const { cleanConfig, extractedSecrets } = this.partitionSecrets(
-      dto.config,
-      dto.secrets,
-      plugin?.secretFields,
-    );
+    const { cleanConfig, extractedSecrets } = this.partitionSecrets(dto.config, dto.secrets, plugin?.secretFields);
     const nextConfigJson = dto.config ? JSON.stringify(cleanConfig) : existing.configJson;
     const nextBotId =
       dto.config && typeof cleanConfig.botId === 'string' && cleanConfig.botId.trim()
         ? cleanConfig.botId.trim()
         : existing.botId;
-    if (nextBotId && nextBotId !== existing.botId) {
-      await this.assertBotBelongsToOrg(organizationId, nextBotId);
-    }
+    if (nextBotId && nextBotId !== existing.botId) await this.assertBotBelongsToOrg(organizationId, nextBotId);
+
+    const nextTransportMode =
+      existing.pluginId === 'bub.feishu-bridge'
+        ? FeishuProtocol.resolveConnectionMode(
+            FeishuProtocol.parseConfig(nextConfigJson),
+            dto.transportMode ?? existing.transportMode,
+          ) === 'long_connection'
+          ? 'feishu_ws'
+          : 'webhook'
+        : dto.transportMode ?? existing.transportMode;
 
     const updated = await this.prisma.workshopInstallation.update({
       where: { id: existing.id },
@@ -245,50 +238,57 @@ export class WorkshopService {
         enabled: dto.enabled ?? existing.enabled,
         configJson: nextConfigJson,
         botId: nextBotId,
-        endpointUrl:
-          dto.endpointUrl !== undefined ? dto.endpointUrl : existing.endpointUrl,
-        transportMode: dto.transportMode ?? existing.transportMode,
+        endpointUrl: dto.endpointUrl !== undefined ? dto.endpointUrl : existing.endpointUrl,
+        transportMode: nextTransportMode,
         updatedAt: new Date(),
       },
     });
 
     await this.persistSecrets(organizationId, existing.id, extractedSecrets);
     await this.agentSync.syncRemoteBot({
-      plugin,
-      organizationId,
-      actorUserId: existing.createdBy,
-      botId: updated.botId,
+      plugin, organizationId, actorUserId: existing.createdBy, botId: updated.botId,
       explicitExistingBot: Boolean(dto.config && typeof cleanConfig.botId === 'string' && cleanConfig.botId.trim()),
-      displayName: updated.name,
-      config: safeJsonParse<Record<string, unknown>>(updated.configJson, {}),
-      endpointUrl: updated.endpointUrl,
-      transportMode: updated.transportMode,
-      signingSecret: extractedSecrets.signingSecret,
-      enabled: updated.enabled,
+      displayName: updated.name, config: safeJsonParse<Record<string, unknown>>(updated.configJson, {}),
+      endpointUrl: updated.endpointUrl, transportMode: updated.transportMode,
+      signingSecret: extractedSecrets.signingSecret, enabled: updated.enabled,
     });
+    if (existing.pluginId === 'bub.feishu-bridge') void this.feishuWs?.syncInstallation(updated.id);
 
     return { installation: await this.formatInstallation(updated) };
   }
 
   async deleteInstallation(organizationId: string | null, installationId: string) {
-    const existing = await this.prisma.workshopInstallation.findFirst({
-      where: { id: installationId, organizationId: organizationId ?? null },
-    });
-    if (!existing) {
-      throw new NotFoundException('Workshop installation not found');
-    }
+    const existing = await this.requireInstallation(organizationId, installationId);
     const plugin = await this.resolvePlugin(organizationId, existing.pluginId);
+    await this.feishuWs?.stopInstallation(existing.id);
     await this.prisma.workshopInstallation.delete({ where: { id: existing.id } });
     await this.agentSync.teardownRemoteBot(organizationId, plugin, existing.botId);
     return { ok: true, id: existing.id };
   }
 
   async testInstallation(organizationId: string | null, installationId: string) {
-    const existing = await this.prisma.workshopInstallation.findFirst({
-      where: { id: installationId, organizationId: organizationId ?? null },
-    });
-    if (!existing) {
-      throw new NotFoundException('Workshop installation not found');
+    const existing = await this.requireInstallation(organizationId, installationId);
+
+    if (
+      existing.pluginId === 'bub.feishu-bridge' &&
+      FeishuProtocol.resolveConnectionMode(
+        FeishuProtocol.parseConfig(existing.configJson),
+        existing.transportMode,
+      ) === 'long_connection' &&
+      this.feishuWs
+    ) {
+      const wsRes = await this.feishuWs.testAndReconnect(existing.id);
+      await this.prisma.workshopInstallation.update({
+        where: { id: existing.id },
+        data: {
+          lastTestedAt: new Date(),
+          lastError: wsRes.ok
+            ? null
+            : (wsRes.checks.find((c) => c.status === 'fail')?.detail ?? 'Feishu WebSocket check failed'),
+          status: wsRes.ok ? 'active' : 'degraded',
+        },
+      });
+      return wsRes;
     }
 
     if (this.imBridge.hasAdapter(existing.pluginId) && !existing.endpointUrl) {
@@ -297,48 +297,35 @@ export class WorkshopService {
 
     if (existing.kind === 'remote-bot' && existing.endpointUrl) {
       const result = await this.dispatcher.sendPing({
-        id: existing.id,
-        organizationId: existing.organizationId,
-        endpointUrl: existing.endpointUrl,
-        pluginId: existing.pluginId,
+        id: existing.id, organizationId: existing.organizationId,
+        endpointUrl: existing.endpointUrl, pluginId: existing.pluginId,
       });
       return {
         ok: result.ok,
-        checks: [
-          {
-            name: 'Webhook Ping',
-            status: result.ok ? 'pass' : 'fail',
-            detail: result.ok
-              ? `HTTP ${result.httpStatus} (${result.latencyMs}ms)`
-              : result.error || 'Ping failed',
-          },
-        ],
+        checks: [{
+          name: 'Webhook Ping',
+          status: result.ok ? 'pass' : 'fail',
+          detail: result.ok ? `HTTP ${result.httpStatus} (${result.latencyMs}ms)` : result.error || 'Ping failed',
+        }],
         delivery: result,
       };
     }
 
     return {
       ok: true,
-      checks: [
-        {
-          name: 'Configuration',
-          status: 'pass',
-          detail:
-            existing.kind === 'bot-template'
-              ? 'Open this plugin in BubAI Desktop to run local environment checks and activate.'
-              : 'Gateway WS mode ready. Connect with your issued bot token.',
-        },
-      ],
+      checks: [{
+        name: 'Configuration',
+        status: 'pass',
+        detail:
+          existing.kind === 'bot-template'
+            ? 'Open this plugin in BubAI Desktop to run local environment checks and activate.'
+            : 'Gateway WS mode ready. Connect with your issued bot token.',
+      }],
     };
   }
 
   async rotateSecret(organizationId: string | null, installationId: string) {
-    const existing = await this.prisma.workshopInstallation.findFirst({
-      where: { id: installationId, organizationId: organizationId ?? null },
-    });
-    if (!existing) {
-      throw new NotFoundException('Workshop installation not found');
-    }
+    const existing = await this.requireInstallation(organizationId, installationId);
     const { plaintext, summary } = await this.vault.rotateSigningSecret(organizationId, existing.id);
     const plugin = await this.resolvePlugin(organizationId, existing.pluginId);
     await this.agentSync.syncRotatedSecret(organizationId, plugin, existing.botId, plaintext);
@@ -346,16 +333,9 @@ export class WorkshopService {
   }
 
   async listDeliveries(organizationId: string | null, installationId: string) {
-    const existing = await this.prisma.workshopInstallation.findFirst({
-      where: { id: installationId, organizationId: organizationId ?? null },
-    });
-    if (!existing) {
-      throw new NotFoundException('Workshop installation not found');
-    }
+    const existing = await this.requireInstallation(organizationId, installationId);
     const deliveries = await this.prisma.workshopDeliveryLog.findMany({
-      where: { installationId: existing.id },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
+      where: { installationId: existing.id }, orderBy: { createdAt: 'desc' }, take: 50,
     });
     return { deliveries };
   }
@@ -365,29 +345,20 @@ export class WorkshopService {
     headers: Record<string, string | string[] | undefined>,
     body: Record<string, unknown>,
   ) {
-    const installation = await this.prisma.workshopInstallation.findUnique({
-      where: { id: installationId },
-    });
+    const installation = await this.prisma.workshopInstallation.findUnique({ where: { id: installationId } });
     if (!installation || !installation.enabled) {
       throw new NotFoundException('Workshop webhook endpoint not found or disabled');
     }
-
     if (this.imBridge.hasAdapter(installation.pluginId)) {
       return this.imBridge.handleInboundWebhook(installation, body, headers);
     }
 
-    // Support Feishu / Slack URL verification challenge out of the box
     if (body.type === 'url_verification' && typeof body.challenge === 'string') {
       await this.prisma.workshopDeliveryLog.create({
         data: {
-          organizationId: installation.organizationId,
-          installationId: installation.id,
-          direction: 'inbound',
-          eventType: 'url_verification',
-          deliveryId: randomUUID(),
-          httpStatus: 200,
-          latencyMs: 0,
-          ok: true,
+          organizationId: installation.organizationId, installationId: installation.id,
+          direction: 'inbound', eventType: 'url_verification', deliveryId: randomUUID(),
+          httpStatus: 200, latencyMs: 0, ok: true,
         },
       });
       return { challenge: body.challenge };
@@ -400,18 +371,11 @@ export class WorkshopService {
         ? String((body.header as Record<string, unknown>).event_id)
         : randomUUID());
 
-    // Idempotency dedup check
     const duplicate = await this.prisma.workshopDeliveryLog.findFirst({
-      where: {
-        installationId: installation.id,
-        direction: 'inbound',
-        deliveryId: headerDeliveryId,
-      },
+      where: { installationId: installation.id, direction: 'inbound', deliveryId: headerDeliveryId },
       select: { id: true },
     });
-    if (duplicate) {
-      return { ok: true, duplicate: true, deliveryId: headerDeliveryId };
-    }
+    if (duplicate) return { ok: true, duplicate: true, deliveryId: headerDeliveryId };
 
     const eventType =
       (typeof headers['x-bub-event'] === 'string' && headers['x-bub-event']) ||
@@ -420,18 +384,11 @@ export class WorkshopService {
 
     await this.prisma.workshopDeliveryLog.create({
       data: {
-        organizationId: installation.organizationId,
-        installationId: installation.id,
-        direction: 'inbound',
-        eventType,
-        deliveryId: headerDeliveryId,
-        httpStatus: 200,
-        latencyMs: 0,
-        ok: true,
-        requestPreview: JSON.stringify(body).slice(0, 500),
+        organizationId: installation.organizationId, installationId: installation.id,
+        direction: 'inbound', eventType, deliveryId: headerDeliveryId,
+        httpStatus: 200, latencyMs: 0, ok: true, requestPreview: JSON.stringify(body).slice(0, 500),
       },
     });
-
     return { ok: true, accepted: true, deliveryId: headerDeliveryId };
   }
 

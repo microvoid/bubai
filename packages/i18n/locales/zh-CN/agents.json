@@ -23,7 +23,33 @@
     "title": "工坊",
     "install": "安装",
     "installed": "已安装",
-    "uninstall": "卸载"
+    "uninstall": "卸载",
+    "feishuWs": {
+      "title": "飞书长连接",
+      "testAndReconnect": "测试并重连",
+      "testing": "测试中…",
+      "state": {
+        "connected": "已连接",
+        "connecting": "连接中",
+        "reconnecting": "重连中",
+        "disconnected": "未连接",
+        "error": "连接异常"
+      },
+      "connectedAt": "连接时间",
+      "lastEventAt": "最近事件",
+      "reconnectCount": "重连次数",
+      "lastError": "最近错误",
+      "notYet": "—",
+      "guideTitle": "飞书开放平台配置指引",
+      "guideStep1": "在飞书开放平台「事件与回调」中选择「使用长连接接收事件」。",
+      "guideStep2": "订阅 im.message.receive_v1 事件并发布应用版本。",
+      "guideStep3": "无需配置公网 Webhook URL，BubAI 将自动建立出站长连接。",
+      "checksTitle": "连接检查项",
+      "checkPass": "通过",
+      "checkFail": "失败",
+      "checkPassed": "检查通过。",
+      "checkFailed": "检查失败。"
+    }
   },
   "schedule": {
     "title": "定时任务",

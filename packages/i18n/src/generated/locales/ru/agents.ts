@@ -26,7 +26,33 @@ const resource = {
     "title": "Мастерская",
     "install": "Установить",
     "installed": "Установлено",
-    "uninstall": "Удалить"
+    "uninstall": "Удалить",
+    "feishuWs": {
+      "title": "Постоянное соединение Feishu",
+      "testAndReconnect": "Проверить и переподключить",
+      "testing": "Проверка…",
+      "state": {
+        "connected": "Подключено",
+        "connecting": "Подключение",
+        "reconnecting": "Переподключение",
+        "disconnected": "Отключено",
+        "error": "Ошибка подключения"
+      },
+      "connectedAt": "Подключено",
+      "lastEventAt": "Последнее событие",
+      "reconnectCount": "Переподключения",
+      "lastError": "Последняя ошибка",
+      "notYet": "—",
+      "guideTitle": "Настройка в консоли Feishu",
+      "guideStep1": "В Feishu Open Platform → Events & Callbacks выберите «Receive events via persistent connection».",
+      "guideStep2": "Подпишитесь на событие im.message.receive_v1 и опубликуйте версию приложения.",
+      "guideStep3": "Публичный Webhook URL не требуется — BubAI автоматически устанавливает исходящее соединение.",
+      "checksTitle": "Проверки соединения",
+      "checkPass": "Пройдено",
+      "checkFail": "Ошибка",
+      "checkPassed": "Проверка пройдена.",
+      "checkFailed": "Проверка не пройдена."
+    }
   },
   "schedule": {
     "title": "Расписания",

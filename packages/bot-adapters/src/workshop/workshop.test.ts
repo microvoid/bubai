@@ -5,6 +5,7 @@ import {
   resolveBotTemplateStatus,
   resolveRemoteBotStatus,
   validateWorkshopManifest,
+  type WorkshopRuntimeConnectionStatus,
   type WorkshopStatusInstallation,
 } from './index.js';
 
@@ -59,10 +60,31 @@ describe('Workshop manifest validation & builtins', () => {
     }
   });
 
-  test('feishu bridge explicitly declares requiresEndpointUrl: false', () => {
+  test('feishu bridge explicitly declares requiresEndpointUrl: false and long_connection schema fields', () => {
     const feishu = BUILTIN_WORKSHOP_PLUGINS.find((p) => p.id === 'bub.feishu-bridge');
     expect(feishu).toBeDefined();
     expect(pluginRequiresEndpointUrl(feishu?.spec)).toBe(false);
+    expect(feishu?.tagline).toContain('长连接');
+    expect(feishu?.description).toContain('Webhook');
+
+    const props = feishu?.configSchema.properties;
+    expect(props?.connectionMode).toMatchObject({
+      type: 'string',
+      enum: ['long_connection', 'webhook'],
+      default: 'long_connection',
+      'x-enum-labels': {
+        long_connection: '长连接 (WebSocket · 内网推荐)',
+        webhook: 'Webhook 回调 (需公网 HTTPS)',
+      },
+    });
+    expect(props?.targetChannelId).toMatchObject({
+      type: 'string',
+      'x-group': 'advanced',
+    });
+    expect(props?.verificationToken?.['x-group']).toBe('advanced');
+    expect(props?.verificationToken?.description).toContain('Webhook');
+    expect(props?.encryptKey?.['x-group']).toBe('advanced');
+    expect(props?.encryptKey?.description).toContain('Webhook');
   });
 });
 
@@ -130,5 +152,112 @@ describe('Workshop status resolution', () => {
     );
     expect(res.state).toBe('degraded');
     expect(res.detail).toBe('HTTP 502');
+  });
+
+  test('feishu_ws transport resolves status from enabled flag and runtimeConnection', () => {
+    const base = makeInstallation({
+      kind: 'remote-bot',
+      transportMode: 'feishu_ws',
+      endpointUrl: null,
+      enabled: true,
+    });
+    const spec = { spec: { transport: 'webhook', requiresEndpointUrl: false } };
+
+    expect(resolveRemoteBotStatus({ ...base, enabled: false }, spec)).toEqual({
+      state: 'offline',
+      label: 'Disabled',
+      detail: 'Long connection paused',
+    });
+
+    const connected: WorkshopRuntimeConnectionStatus = {
+      mode: 'long_connection',
+      state: 'connected',
+      connectedAt: '2026-12-08T00:00:00Z',
+    };
+    expect(resolveRemoteBotStatus({ ...base, runtimeConnection: connected }, spec)).toEqual({
+      state: 'active',
+      label: 'Connected',
+      detail: 'Feishu WebSocket long connection active',
+    });
+
+    expect(
+      resolveRemoteBotStatus(
+        {
+          ...base,
+          runtimeConnection: { mode: 'long_connection', state: 'connecting' },
+        },
+        spec,
+      ),
+    ).toEqual({
+      state: 'pending',
+      label: 'Connecting',
+      detail: 'Connecting to Feishu WebSocket…',
+    });
+
+    expect(
+      resolveRemoteBotStatus(
+        {
+          ...base,
+          runtimeConnection: {
+            mode: 'long_connection',
+            state: 'reconnecting',
+            lastError: 'Temporary disconnect',
+          },
+        },
+        spec,
+      ),
+    ).toEqual({
+      state: 'pending',
+      label: 'Connecting',
+      detail: 'Temporary disconnect',
+    });
+
+    expect(
+      resolveRemoteBotStatus(
+        {
+          ...base,
+          runtimeConnection: {
+            mode: 'long_connection',
+            state: 'error',
+            lastError: 'Invalid app secret',
+          },
+        },
+        spec,
+      ),
+    ).toEqual({
+      state: 'degraded',
+      label: 'Degraded',
+      detail: 'Invalid app secret',
+    });
+
+    expect(
+      resolveRemoteBotStatus(
+        {
+          ...base,
+          status: 'degraded',
+          lastError: 'Last test failed',
+          runtimeConnection: null,
+        },
+        spec,
+      ),
+    ).toEqual({
+      state: 'degraded',
+      label: 'Degraded',
+      detail: 'Last test failed',
+    });
+
+    expect(
+      resolveRemoteBotStatus(
+        {
+          ...base,
+          runtimeConnection: null,
+        },
+        spec,
+      ),
+    ).toEqual({
+      state: 'pending',
+      label: 'Connecting',
+      detail: 'Starting Feishu WebSocket long connection…',
+    });
   });
 });

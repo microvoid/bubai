@@ -44,6 +44,7 @@
       "guideStep1": "No Feishu Open Platform → Events & Callbacks, escolha \"Receive events via persistent connection\".",
       "guideStep2": "Inscreva-se no evento im.message.receive_v1 e publique a versão do app.",
       "guideStep3": "Não é necessária uma Webhook URL pública — o BubAI estabelece a conexão de saída automaticamente.",
+      "guideStep4": "Opcional: habilite as permissões im:message.group_msg e im:resource para preencher automaticamente o histórico recente do grupo e os anexos de imagem.",
       "checksTitle": "Verificações de conexão",
       "checkPass": "Aprovado",
       "checkFail": "Falha",

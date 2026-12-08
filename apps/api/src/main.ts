@@ -71,6 +71,7 @@ class ServerBootstrap {
         'X-Request-Id',
         'traceparent',
         'X-Bubai-Turn-Id',
+        'X-Bubai-Locale',
       ],
       exposedHeaders: ['X-Request-Id', 'traceparent'],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

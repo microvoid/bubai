@@ -18,11 +18,28 @@ export interface BuiltTurnContext {
   historyMessages: BuzzTurnContext['messages'];
 }
 
+const MAX_TRIGGER_ATTACHMENTS = 8;
+
 function formatInFlightHint(triggerContent?: string): string {
   const cleaned = triggerContent?.replace(/\s+/g, ' ').trim();
   if (!cleaned) return '[正在处理上一条消息，尚未完成]';
   const snippet = cleaned.length > 40 ? `${cleaned.slice(0, 40)}…` : cleaned;
   return `[正在处理「${snippet}」，尚未完成]`;
+}
+
+function isIsolatedBridgeThread(root?: MessageRow): boolean {
+  return (
+    (root?.adapterMeta as { bridge?: { isolatedThread?: unknown } } | null)?.bridge
+      ?.isolatedThread === true
+  );
+}
+
+function extractContextAttachmentIds(saved: MessageRow): string[] {
+  const raw = (
+    saved.adapterMeta as { bridge?: { contextAttachmentMessageIds?: unknown } } | null
+  )?.bridge?.contextAttachmentMessageIds;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).slice(0, 16);
 }
 
 @Injectable()
@@ -49,34 +66,11 @@ export class TurnContextBuilderService {
     const botNameMap = new Map(knownAgents.map((a) => [a.id, a.name]));
     const { senderId, senderName } = await this.resolveSender(senderAgentId, saved.senderUserId, botNameMap);
 
-    const contextLimit = this.config.contextHistoryLimit;
-
-    const [historyRowsDescRaw, threadRootRow, allUsers] = await Promise.all([
-      this.prisma.message.findMany({
-        where: {
-          channelId,
-          threadId: threadId ?? null,
-          deletedAt: null,
-        },
-        orderBy: { createdAt: 'desc' },
-        take: contextLimit + 1,
-      }),
-      threadId
-        ? this.prisma.message.findFirst({
-            where: { id: threadId, channelId, deletedAt: null },
-          })
-        : Promise.resolve(null),
-      this.prisma.user.findMany({
-        select: { id: true, name: true, email: true },
-      }),
-    ]);
-
-    const historyRowsDesc = historyRowsDescRaw as unknown as MessageRow[];
-    const threadRootRows = threadRootRow ? [threadRootRow as unknown as MessageRow] : [];
-
-    const userNameMap = new Map(
-      allUsers.map((u) => [u.id, this.authService.resolveDisplayName(u.name, u.email)]),
-    );
+    const loaded = await this.loadRawHistory({
+      channelId,
+      threadId,
+      excludeMessageId: saved.id,
+    });
 
     const bareMention =
       !hasFiles &&
@@ -86,66 +80,32 @@ export class TurnContextBuilderService {
           (name) => trimmed.toLowerCase() === `@${name.toLowerCase()}`,
         ),
       );
-    const triggerIndex = historyRowsDesc.findIndex((row) => row.id === saved.id);
-    const preceding = triggerIndex >= 0 ? historyRowsDesc[triggerIndex + 1] : undefined;
+    const triggerIndex = loaded.historyRowsDesc.findIndex((row) => row.id === saved.id);
+    const preceding = triggerIndex >= 0 ? loaded.historyRowsDesc[triggerIndex + 1] : undefined;
     const request =
       bareMention && preceding?.senderUserId === saved.senderUserId && preceding.createdAt < saved.createdAt
         ? preceding
         : saved;
     const inheritedAttachments =
       !hasFiles && request.id !== saved.id && request.attachments?.length ? request.attachments : [];
-    const triggerAttachments = hasFiles ? attachments : inheritedAttachments;
+    const baseTriggerAttachments = hasFiles ? attachments : inheritedAttachments;
+    const triggerAttachments = await this.mergeContextAttachments({
+      channelId,
+      threadId: threadId ?? null,
+      saved,
+      base: baseTriggerAttachments,
+    });
     const attachmentSourceId = inheritedAttachments.length ? request.id : null;
     const attachmentNote = triggerAttachments.length
       ? `\n\n[附件]\n${triggerAttachments.map((a) => `- ${a.name} (${a.mimeType}, http://localhost:${this.config.port}${a.url})`).join('\n')}`
       : '';
 
-    const [root] = threadRootRows;
-    const originRow = root?.agentRequestId
-      ? await this.prisma.message.findFirst({
-          where: { id: root.agentRequestId, channelId, deletedAt: null },
-        })
-      : null;
-    const origin = (originRow as unknown as MessageRow | null) ?? undefined;
-    const forkAnchor = origin ?? root;
-    const ancestorRowsDesc = (
-      threadId && forkAnchor && this.config.threadAncestorHistoryLimit > 0
-        ? await this.prisma.message.findMany({
-            where: {
-              channelId,
-              threadId: null,
-              deletedAt: null,
-              createdAt: { lt: forkAnchor.createdAt },
-            },
-            orderBy: { createdAt: 'desc' },
-            take: this.config.threadAncestorHistoryLimit,
-          })
-        : []
-    ) as unknown as MessageRow[];
-
-    const seenHistoryIds = new Set<string>();
-    const rawHistoryRows = [
-      ...ancestorRowsDesc.filter((r) => r.id !== saved.id && r.id !== threadId && r.id !== origin?.id).reverse(),
-      ...(origin ? [origin] : []),
-      ...threadRootRows,
-      ...historyRowsDesc
-        .filter((r) => r.id !== saved.id && r.id !== threadId && r.id !== origin?.id)
-        .slice(0, contextLimit)
-        .reverse(),
-    ].filter((r) => {
-      if (seenHistoryIds.has(r.id)) return false;
-      seenHistoryIds.add(r.id);
-      return true;
-    });
-
     const historyMessages = this.formatHistoryMessages({
       channelId,
       threadId: threadId ?? null,
-      rawHistoryRows,
-      origin,
-      request,
+      rawHistoryRows: loaded.rawHistoryRows,
       botNameMap,
-      userNameMap,
+      userNameMap: loaded.userNameMap,
       excludeMessageId: saved.id,
     });
 
@@ -169,8 +129,32 @@ export class TurnContextBuilderService {
   }): Promise<BuzzTurnContext['messages']> {
     const { channelId, excludeMessageId, excludeTurnId, knownAgents = [] } = params;
     const threadId = params.threadId ?? undefined;
-    const contextLimit = this.config.contextHistoryLimit;
     const botNameMap = new Map(knownAgents.map((a) => [a.id, a.name]));
+
+    const loaded = await this.loadRawHistory({
+      channelId,
+      threadId,
+      excludeMessageId,
+    });
+
+    return this.formatHistoryMessages({
+      channelId,
+      threadId: threadId ?? null,
+      rawHistoryRows: loaded.rawHistoryRows,
+      botNameMap,
+      userNameMap: loaded.userNameMap,
+      excludeMessageId,
+      excludeTurnId,
+    });
+  }
+
+  private async loadRawHistory(params: {
+    channelId: string;
+    threadId?: string;
+    excludeMessageId?: string;
+  }) {
+    const { channelId, threadId, excludeMessageId } = params;
+    const contextLimit = this.config.contextHistoryLimit;
 
     const [historyRowsDescRaw, threadRootRow, allUsers] = await Promise.all([
       this.prisma.message.findMany({
@@ -206,8 +190,9 @@ export class TurnContextBuilderService {
       : null;
     const origin = (originRow as unknown as MessageRow | null) ?? undefined;
     const forkAnchor = origin ?? root;
+    const skipAncestors = isIsolatedBridgeThread(root);
     const ancestorRowsDesc = (
-      threadId && forkAnchor && this.config.threadAncestorHistoryLimit > 0
+      !skipAncestors && threadId && forkAnchor && this.config.threadAncestorHistoryLimit > 0
         ? await this.prisma.message.findMany({
             where: {
               channelId,
@@ -238,24 +223,56 @@ export class TurnContextBuilderService {
       return true;
     });
 
-    return this.formatHistoryMessages({
-      channelId,
-      threadId: threadId ?? null,
-      rawHistoryRows,
-      origin,
-      botNameMap,
-      userNameMap,
-      excludeMessageId,
-      excludeTurnId,
+    return { historyRowsDesc, rawHistoryRows, userNameMap };
+  }
+
+  private async mergeContextAttachments(params: {
+    channelId: string;
+    threadId: string | null;
+    saved: MessageRow;
+    base: MessageAttachment[];
+  }): Promise<MessageAttachment[]> {
+    const contextIds = extractContextAttachmentIds(params.saved);
+    if (contextIds.length === 0) return params.base;
+
+    const rows = await this.prisma.message.findMany({
+      where: {
+        id: { in: contextIds },
+        channelId: params.channelId,
+        threadId: params.threadId,
+        deletedAt: null,
+      },
+      select: { id: true, attachments: true },
     });
+    const byId = new Map(
+      rows.map((r) => [r.id, (r.attachments as unknown as MessageAttachment[] | null) ?? []]),
+    );
+
+    const merged: MessageAttachment[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (list: MessageAttachment[]) => {
+      for (const att of list) {
+        if (merged.length >= MAX_TRIGGER_ATTACHMENTS) return;
+        const key = att.id || att.url;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(att);
+      }
+    };
+
+    pushUnique(params.base);
+    for (const id of contextIds) {
+      const list = byId.get(id);
+      if (list?.length) pushUnique(list);
+      if (merged.length >= MAX_TRIGGER_ATTACHMENTS) break;
+    }
+    return merged;
   }
 
   private formatHistoryMessages(params: {
     channelId: string;
     threadId: string | null;
     rawHistoryRows: MessageRow[];
-    origin?: MessageRow;
-    request?: MessageRow;
     botNameMap: Map<string, string>;
     userNameMap: Map<string, string>;
     excludeMessageId?: string;
@@ -265,8 +282,6 @@ export class TurnContextBuilderService {
       channelId,
       threadId,
       rawHistoryRows,
-      origin,
-      request,
       botNameMap,
       userNameMap,
       excludeMessageId,
@@ -282,19 +297,18 @@ export class TurnContextBuilderService {
     const historyMessages: BuzzTurnContext['messages'] = [];
 
     for (const rawRow of rawHistoryRows) {
-      const row =
-        (rawRow.id === origin?.id || rawRow.id === request?.id) && rawRow.attachments?.length
-          ? {
-              ...rawRow,
-              content: [
-                rawRow.content,
-                '[附件]',
-                ...rawRow.attachments.map((a) => `- ${a.name} (${a.mimeType}, ${a.url})`),
-              ]
-                .join('\n')
-                .trim(),
-            }
-          : rawRow;
+      const row = rawRow.attachments?.length
+        ? {
+            ...rawRow,
+            content: [
+              rawRow.content,
+              '[附件]',
+              ...rawRow.attachments.map((a) => `- ${a.name} (${a.mimeType}, ${a.url})`),
+            ]
+              .join('\n')
+              .trim(),
+          }
+        : rawRow;
 
       if (row.card?.status === 'running') {
         if (!row.senderAgentId) continue;

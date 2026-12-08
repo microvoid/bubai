@@ -111,18 +111,24 @@ export class ImBridgeDispatcherService {
       throw new NotFoundException(`No IM bridge adapter registered for "${installation.pluginId}"`);
     }
 
+    const m = parsed.message;
     return this.bridge.ingestMessage(installation.organizationId, installation.createdBy, {
       installationId: installation.id,
       provider,
-      externalChatId: parsed.message.externalChatId,
-      externalChatName: parsed.message.externalChatName,
-      externalMessageId: parsed.message.externalMessageId,
-      senderExternalId: parsed.message.senderExternalId,
-      senderName: parsed.message.senderName,
-      content: parsed.message.content,
+      externalChatId: m.externalChatId,
+      externalChatName: m.externalChatName,
+      externalMessageId: m.externalMessageId,
+      ...(m.externalThreadId ? { externalThreadId: m.externalThreadId } : {}),
+      ...(m.externalRootId ? { externalRootId: m.externalRootId } : {}),
+      ...(m.externalParentId ? { externalParentId: m.externalParentId } : {}),
+      senderExternalId: m.senderExternalId,
+      senderName: m.senderName,
+      content: m.content,
       targetBotId: installation.botId ?? undefined,
-      chatType: parsed.message.chatType,
-      mentionedBot: parsed.message.mentionedBot,
+      chatType: m.chatType,
+      mentionedBot: m.mentionedBot,
+      ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+      ...(m.contextMessages?.length ? { contextMessages: m.contextMessages } : {}),
     });
   }
 
@@ -146,36 +152,6 @@ export class ImBridgeDispatcherService {
     const content = typeof payload.content === 'string' ? payload.content.trim() : '';
     if (!messageId || !content) return false;
 
-    const binding = await this.prisma.externalChannelBinding.findFirst({
-      where: { bubChannelId: channelId },
-    });
-    if (!binding) return false;
-
-    const adapter = this.byPlatform.get(binding.platform);
-    if (!adapter) return false;
-
-    if (binding.botId && typeof payload.senderId === 'string' && payload.senderId !== binding.botId) {
-      return false;
-    }
-
-    const installation = await this.prisma.workshopInstallation.findUnique({
-      where: { id: binding.installationId },
-    });
-    if (!installation || !installation.enabled || installation.pluginId !== adapter.pluginId) {
-      return false;
-    }
-
-    const alreadySent = await this.prisma.workshopDeliveryLog.findFirst({
-      where: {
-        installationId: installation.id,
-        direction: 'outbound',
-        deliveryId: messageId,
-        ok: true,
-      },
-      select: { id: true },
-    });
-    if (alreadySent) return false;
-
     const agentMsg = await this.prisma.message.findUnique({
       where: { id: messageId },
       select: { agentRequestId: true },
@@ -190,12 +166,71 @@ export class ImBridgeDispatcherService {
     if (!replyToId) return false;
 
     const triggerBridgeMeta = (
-      triggerMsg?.adapterMeta as { bridge?: { externalChatId?: unknown } } | null | undefined
+      triggerMsg?.adapterMeta as
+        | { bridge?: { installationId?: unknown; externalChatId?: unknown } }
+        | null
+        | undefined
     )?.bridge;
-    const replyChatId =
+    const triggerInstallationId =
+      typeof triggerBridgeMeta?.installationId === 'string' && triggerBridgeMeta.installationId.trim()
+        ? triggerBridgeMeta.installationId.trim()
+        : null;
+    const triggerExternalChatId =
       typeof triggerBridgeMeta?.externalChatId === 'string' && triggerBridgeMeta.externalChatId.trim()
         ? triggerBridgeMeta.externalChatId.trim()
-        : binding.externalChatId;
+        : null;
+
+    let adapter: ImBridgeAdapter | undefined;
+    let installation: ImBridgeInstallationContext & { enabled: boolean } | null = null;
+    let replyChatId = triggerExternalChatId;
+
+    if (triggerInstallationId) {
+      const found = await this.prisma.workshopInstallation.findUnique({
+        where: { id: triggerInstallationId },
+      });
+      if (!found || !found.enabled) return false;
+      adapter = this.byPluginId.get(found.pluginId);
+      if (!adapter) return false;
+      if (found.botId && typeof payload.senderId === 'string' && payload.senderId !== found.botId) {
+        return false;
+      }
+      installation = found;
+      if (!replyChatId) {
+        const binding = await this.prisma.externalChannelBinding.findFirst({
+          where: { installationId: found.id, bubChannelId: channelId },
+        });
+        replyChatId = binding?.externalChatId ?? null;
+      }
+    } else {
+      const binding = await this.prisma.externalChannelBinding.findFirst({
+        where: { bubChannelId: channelId },
+      });
+      if (!binding) return false;
+      adapter = this.byPlatform.get(binding.platform);
+      if (!adapter) return false;
+      if (binding.botId && typeof payload.senderId === 'string' && payload.senderId !== binding.botId) {
+        return false;
+      }
+      const found = await this.prisma.workshopInstallation.findUnique({
+        where: { id: binding.installationId },
+      });
+      if (!found || !found.enabled || found.pluginId !== adapter.pluginId) return false;
+      installation = found;
+      replyChatId = replyChatId ?? binding.externalChatId;
+    }
+
+    if (!installation || !adapter || !replyChatId) return false;
+
+    const alreadySent = await this.prisma.workshopDeliveryLog.findFirst({
+      where: {
+        installationId: installation.id,
+        direction: 'outbound',
+        deliveryId: messageId,
+        ok: true,
+      },
+      select: { id: true },
+    });
+    if (alreadySent) return false;
 
     const started = Date.now();
     try {

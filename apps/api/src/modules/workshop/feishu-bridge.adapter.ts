@@ -1,9 +1,12 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { FeishuProtocol } from './feishu-protocol.policy.js';
+import { BadRequestException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
+import { FeishuContextService, type FeishuApiClient } from './feishu-context.service.js';
+import { FeishuProtocol, type FeishuMention } from './feishu-protocol.policy.js';
 import type {
   ImBridgeAdapter,
   ImBridgeInboundResult,
   ImBridgeInstallationContext,
+  InboundAttachmentPayload,
+  InboundContextMessage,
 } from './im-bridge-adapter.interface.js';
 import { SecretVaultService } from './secret-vault.service.js';
 
@@ -13,7 +16,7 @@ interface FeishuTokenCacheEntry {
 }
 
 @Injectable()
-export class FeishuBridgeAdapter implements ImBridgeAdapter {
+export class FeishuBridgeAdapter implements ImBridgeAdapter, FeishuApiClient {
   readonly pluginId = 'bub.feishu-bridge';
   readonly platform = 'feishu' as const;
 
@@ -21,10 +24,17 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter {
   private readonly botOpenIdCache = new Map<string, string>();
   private fetchImpl: typeof fetch = fetch;
 
-  constructor(private readonly vault: SecretVaultService) {}
+  constructor(
+    private readonly vault: SecretVaultService,
+    @Optional() private readonly contextService?: FeishuContextService,
+  ) {}
 
   setFetchForTest(fn: typeof fetch): void {
     this.fetchImpl = fn;
+  }
+
+  getFetch(): typeof fetch {
+    return this.fetchImpl;
   }
 
   async fetchTenantAccessToken(
@@ -207,7 +217,11 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter {
         chat_type?: string;
         message_type?: string;
         content?: string;
-        mentions?: Array<{ key?: string; name?: string; id?: { open_id?: string } }>;
+        parent_id?: string;
+        root_id?: string;
+        thread_id?: string;
+        create_time?: string | number;
+        mentions?: FeishuMention[];
       };
     };
 
@@ -228,30 +242,84 @@ export class FeishuBridgeAdapter implements ImBridgeAdapter {
       return { kind: 'ignore', reason: 'missing_message_fields' };
     }
 
-    const text = FeishuProtocol.extractText(msg.message_type, msg.content);
-    if (!text) return { kind: 'ignore', reason: 'empty_text' };
-
     const senderExternalId =
       event?.sender?.sender_id?.open_id || event?.sender?.sender_id?.user_id || undefined;
     const chatType: 'dm' | 'group' = msg.chat_type === 'p2p' ? 'dm' : 'group';
+
+    const appId = cfg.appId?.trim();
+    const needsSecret = Boolean(appId && (msg.mentions?.length || this.contextService));
+    const appSecret = needsSecret ? await this.vault.getSecret(installation.id, 'appSecret') : null;
+    const botOpenId =
+      appId && appSecret && msg.mentions && msg.mentions.length > 0
+        ? await this.getBotOpenId(appId, appSecret, cfg.domain)
+        : null;
+
     let mentionedBot = false;
     if (msg.mentions && msg.mentions.length > 0) {
-      const appId = cfg.appId?.trim();
-      const appSecret = appId ? await this.vault.getSecret(installation.id, 'appSecret') : null;
-      const botOpenId =
-        appId && appSecret ? await this.getBotOpenId(appId, appSecret, cfg.domain) : null;
-      mentionedBot = botOpenId ? msg.mentions.some((m) => m.id?.open_id === botOpenId) : true;
+      mentionedBot = botOpenId
+        ? msg.mentions.some((m) =>
+            typeof m.id === 'string' ? m.id === botOpenId : m.id?.open_id === botOpenId,
+          )
+        : true;
+    }
+
+    const extracted = FeishuProtocol.extractMessagePayload(msg.message_type, msg.content, {
+      mentions: msg.mentions,
+      botOpenId,
+    });
+
+    let content = extracted.text;
+    let externalChatName: string | undefined;
+    let senderName: string | undefined;
+    let attachments: InboundAttachmentPayload[] = [];
+    let contextMessages: InboundContextMessage[] = [];
+
+    if (this.contextService && appId && appSecret) {
+      const enriched = await this.contextService.enrichInboundContext(
+        this,
+        { appId, appSecret, domain: cfg.domain },
+        {
+          chatId: msg.chat_id,
+          chatType,
+          messageId: msg.message_id,
+          threadId: msg.thread_id?.trim() || undefined,
+          parentId: msg.parent_id?.trim() || undefined,
+          createTimeRaw: msg.create_time,
+          senderExternalId,
+          botOpenId,
+          mentions: msg.mentions,
+          triggerText: extracted.text,
+          triggerMediaRefs: extracted.mediaRefs,
+          contextHistoryLimit: FeishuProtocol.resolveContextHistoryLimit(cfg),
+        },
+      );
+      externalChatName = enriched.externalChatName;
+      senderName = enriched.senderName;
+      content = enriched.content;
+      attachments = enriched.attachments;
+      contextMessages = enriched.contextMessages;
+    }
+
+    if (!content.trim() && attachments.length === 0) {
+      return { kind: 'ignore', reason: 'empty_text' };
     }
 
     return {
       kind: 'message',
       message: {
         externalChatId: msg.chat_id,
+        externalChatName,
         externalMessageId: msg.message_id,
+        externalThreadId: msg.thread_id?.trim() || undefined,
+        externalRootId: msg.root_id?.trim() || undefined,
+        externalParentId: msg.parent_id?.trim() || undefined,
         senderExternalId,
-        content: text,
+        senderName,
+        content,
         chatType,
         mentionedBot,
+        ...(attachments.length > 0 ? { attachments } : {}),
+        ...(contextMessages.length > 0 ? { contextMessages } : {}),
       },
     };
   }

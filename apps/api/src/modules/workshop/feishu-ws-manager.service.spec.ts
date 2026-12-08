@@ -620,9 +620,20 @@ describe('FeishuWsManagerService', () => {
         }),
       }),
     );
-    expect(h.messages).toHaveLength(1);
+    expect(h.messages).toHaveLength(2);
     expect(h.messages[0]).toMatchObject({
       channelId: 'ch-existing-42',
+      threadId: null,
+      adapterMeta: {
+        bridge: expect.objectContaining({
+          isolatedThread: true,
+          isThreadAnchor: true,
+        }),
+      },
+    });
+    expect(h.messages[1]).toMatchObject({
+      channelId: 'ch-existing-42',
+      threadId: h.messages[0].id,
       content: 'route to existing channel',
     });
   });

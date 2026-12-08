@@ -9,15 +9,36 @@ export interface ImBridgeInstallationContext {
   createdBy: string | null;
 }
 
+export interface InboundAttachmentPayload {
+  name: string;
+  mimeType: string;
+  buffer: Buffer;
+}
+
+export interface InboundContextMessage {
+  externalMessageId: string;
+  senderExternalId?: string;
+  senderName?: string;
+  content: string;
+  createdAtMs?: number;
+  isQuotedParent?: boolean;
+  attachments?: InboundAttachmentPayload[];
+}
+
 export interface NormalizedInboundMessage {
   externalChatId: string;
   externalChatName?: string;
   externalMessageId: string;
+  externalThreadId?: string;
+  externalRootId?: string;
+  externalParentId?: string;
   senderExternalId?: string;
   senderName?: string;
   content: string;
   chatType: 'dm' | 'group';
   mentionedBot: boolean;
+  attachments?: InboundAttachmentPayload[];
+  contextMessages?: InboundContextMessage[];
 }
 
 export type ImBridgeInboundResult =

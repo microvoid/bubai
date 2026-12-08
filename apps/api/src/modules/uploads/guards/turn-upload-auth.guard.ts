@@ -22,10 +22,12 @@ import { ChannelAccessPolicy } from '../../channels/policies/channel-access.poli
 
 interface TurnMessageRecord {
   channelId: string;
+  threadId: string | null;
   senderAgentId: string | null;
   agentRequestId: string | null;
   card: MessageCardData | null;
   attachments: MessageAttachment[] | null;
+  adapterMeta: Record<string, unknown> | null;
 }
 
 @Injectable()
@@ -86,7 +88,9 @@ export class TurnUploadAuthGuard implements CanActivate {
         where: { storedName: filename },
       });
 
-      const matchesFile = (msg: TurnMessageRecord | null) =>
+      const matchesFile = (
+        msg: Pick<TurnMessageRecord, 'channelId' | 'attachments'> | null,
+      ) =>
         msg?.channelId === turn.channelId &&
         Boolean(
           msg.attachments?.some(
@@ -104,11 +108,36 @@ export class TurnUploadAuthGuard implements CanActivate {
           ? await this.findMessage(turn.attachmentSourceId)
           : null;
 
-      if (
-        !upload ||
-        upload.organizationId !== (org ?? null) ||
-        (!matchesFile(source) && !matchesFile(inheritedSource))
-      ) {
+      let matched = matchesFile(source) || matchesFile(inheritedSource);
+      if (!matched && source?.channelId === turn.channelId) {
+        const rawCtxIds = (
+          source.adapterMeta as { bridge?: { contextAttachmentMessageIds?: unknown } } | null
+        )?.bridge?.contextAttachmentMessageIds;
+        const ctxIds = Array.isArray(rawCtxIds)
+          ? rawCtxIds
+              .filter((id): id is string => typeof id === 'string' && UUID_REGEX.test(id))
+              .slice(0, 16)
+          : [];
+        if (ctxIds.length > 0) {
+          const ctxRows = await this.prisma.message.findMany({
+            where: {
+              id: { in: ctxIds },
+              channelId: turn.channelId,
+              threadId: source.threadId ?? null,
+              deletedAt: null,
+            },
+            select: { channelId: true, attachments: true },
+          });
+          matched = ctxRows.some((row) =>
+            matchesFile({
+              channelId: row.channelId,
+              attachments: (row.attachments as unknown as MessageAttachment[] | null) ?? null,
+            }),
+          );
+        }
+      }
+
+      if (!upload || upload.organizationId !== (org ?? null) || !matched) {
         throw new ForbiddenException('Forbidden');
       }
     }
@@ -155,10 +184,12 @@ export class TurnUploadAuthGuard implements CanActivate {
       where: { id: messageId },
       select: {
         channelId: true,
+        threadId: true,
         senderAgentId: true,
         agentRequestId: true,
         card: true,
         attachments: true,
+        adapterMeta: true,
       },
     });
     return (row as unknown as TurnMessageRecord | null) ?? null;

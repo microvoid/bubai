@@ -81,6 +81,17 @@ describe('Workshop manifest validation & builtins', () => {
       type: 'string',
       'x-group': 'advanced',
     });
+    expect(props?.contextHistoryLimit).toMatchObject({
+      type: 'integer',
+      default: 15,
+      'x-group': 'advanced',
+    });
+    expect(props?.threadIsolation).toMatchObject({
+      type: 'string',
+      enum: ['auto', 'channel'],
+      default: 'auto',
+      'x-group': 'advanced',
+    });
     expect(props?.verificationToken?.['x-group']).toBe('advanced');
     expect(props?.verificationToken?.description).toContain('Webhook');
     expect(props?.encryptKey?.['x-group']).toBe('advanced');

@@ -195,6 +195,12 @@ function FeishuWsStatusCard({
               'No public Webhook URL is needed — BubAI connects outbound automatically.',
             )}
           </li>
+          <li data-testid="workshop-feishu-guide-context">
+            {t(
+              'workshop.feishuWs.guideStep4',
+              'Optional: enable im:message.group_msg and im:resource permissions to auto-backfill recent group history and image attachments.',
+            )}
+          </li>
         </ol>
       </div>
 

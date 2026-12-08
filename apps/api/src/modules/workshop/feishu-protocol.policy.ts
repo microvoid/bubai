@@ -1,7 +1,17 @@
 import { createDecipheriv, createHash } from 'node:crypto';
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  FeishuContentParser,
+  type FeishuExtractedPayload,
+  type FeishuExtractOptions,
+  type FeishuMediaRef,
+  type FeishuMention,
+} from './feishu-content.policy.js';
+
+export type { FeishuExtractedPayload, FeishuExtractOptions, FeishuMediaRef, FeishuMention };
 
 export type FeishuConnectionMode = 'long_connection' | 'webhook';
+export type FeishuThreadIsolation = 'auto' | 'channel';
 
 export interface FeishuInstallationConfig {
   appId?: string;
@@ -9,12 +19,16 @@ export interface FeishuInstallationConfig {
   groupTrigger?: 'mention' | 'all';
   connectionMode?: FeishuConnectionMode;
   targetChannelId?: string;
+  contextHistoryLimit?: number;
+  threadIsolation?: FeishuThreadIsolation;
 }
 
 @Injectable()
 export class FeishuProtocol {
   static readonly FEISHU_HOST = 'https://open.feishu.cn';
   static readonly LARK_HOST = 'https://open.larksuite.com';
+  static readonly DEFAULT_CONTEXT_HISTORY_LIMIT = 15;
+  static readonly MAX_CONTEXT_HISTORY_LIMIT = 30;
 
   static apiBase(domain?: string): string {
     return domain === 'lark' ? FeishuProtocol.LARK_HOST : FeishuProtocol.FEISHU_HOST;
@@ -26,6 +40,31 @@ export class FeishuProtocol {
     } catch {
       return {};
     }
+  }
+
+  static resolveContextHistoryLimit(
+    config?: FeishuInstallationConfig | Record<string, unknown> | null,
+  ): number {
+    const raw =
+      config && typeof config === 'object'
+        ? (config as Record<string, unknown>).contextHistoryLimit
+        : undefined;
+    if (raw === undefined || raw === null || raw === '') {
+      return FeishuProtocol.DEFAULT_CONTEXT_HISTORY_LIMIT;
+    }
+    const num = typeof raw === 'number' ? raw : Number(raw);
+    if (!Number.isFinite(num)) return FeishuProtocol.DEFAULT_CONTEXT_HISTORY_LIMIT;
+    return Math.max(0, Math.min(FeishuProtocol.MAX_CONTEXT_HISTORY_LIMIT, Math.floor(num)));
+  }
+
+  static resolveThreadIsolation(
+    config?: FeishuInstallationConfig | Record<string, unknown> | null,
+  ): FeishuThreadIsolation {
+    const mode =
+      config && typeof config === 'object'
+        ? (config as Record<string, unknown>).threadIsolation
+        : undefined;
+    return mode === 'channel' ? 'channel' : 'auto';
   }
 
   static resolveConnectionMode(
@@ -70,48 +109,15 @@ export class FeishuProtocol {
   }
 
   static extractText(messageType: string | undefined, rawContent: string | undefined): string {
-    if (!rawContent) return '';
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(rawContent) as Record<string, unknown>;
-    } catch {
-      return rawContent.trim();
-    }
+    return FeishuProtocol.extractMessagePayload(messageType, rawContent).text;
+  }
 
-    let text = '';
-    if (messageType === 'text' || typeof parsed.text === 'string') {
-      text = typeof parsed.text === 'string' ? parsed.text : '';
-    } else if (messageType === 'post') {
-      const body =
-        (parsed.zh_cn as Record<string, unknown> | undefined) ??
-        (parsed.en_us as Record<string, unknown> | undefined) ??
-        parsed;
-      const title = typeof body?.title === 'string' ? body.title.trim() : '';
-      const paragraphs = Array.isArray(body?.content) ? body.content : [];
-      const lines: string[] = [];
-      if (title) lines.push(title);
-      for (const para of paragraphs) {
-        if (!Array.isArray(para)) continue;
-        const line = para
-          .map((node) => {
-            if (!node || typeof node !== 'object') return '';
-            const rec = node as Record<string, unknown>;
-            if (rec.tag === 'a' && typeof rec.href === 'string') {
-              return typeof rec.text === 'string' ? `[${rec.text}](${rec.href})` : rec.href;
-            }
-            if (typeof rec.text === 'string') return rec.text;
-            return '';
-          })
-          .join('')
-          .trim();
-        if (line) lines.push(line);
-      }
-      text = lines.join('\n');
-    } else {
-      text = `[Unsupported Feishu message type: ${messageType || 'unknown'}]`;
-    }
-
-    return text.replace(/@_user_\d+\s*/g, '').trim();
+  static extractMessagePayload(
+    messageType: string | undefined,
+    rawContent: string | undefined,
+    options?: FeishuExtractOptions,
+  ): FeishuExtractedPayload {
+    return FeishuContentParser.extractMessagePayload(messageType, rawContent, options);
   }
 
   static isTerminalAgentPayload(payload: Record<string, unknown>): boolean {

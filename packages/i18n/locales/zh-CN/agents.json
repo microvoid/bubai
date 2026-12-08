@@ -44,6 +44,7 @@
       "guideStep1": "在飞书开放平台「事件与回调」中选择「使用长连接接收事件」。",
       "guideStep2": "订阅 im.message.receive_v1 事件并发布应用版本。",
       "guideStep3": "无需配置公网 Webhook URL，BubAI 将自动建立出站长连接。",
+      "guideStep4": "可选：开通 im:message.group_msg 与 im:resource 权限，自动补拉近期群聊历史与图片附件。",
       "checksTitle": "连接检查项",
       "checkPass": "通过",
       "checkFail": "失败",

@@ -488,6 +488,46 @@ export function WorkshopConfigPanel({
       );
     }
 
+    if (prop.type === 'integer' || prop.type === 'number') {
+      const numericValue =
+        config[key] === undefined || config[key] === null ? '' : String(config[key]);
+      return (
+        <div
+          className={styles.field}
+          key={key}
+          data-testid={`workshop-field-${key}`}
+        >
+          <label className={styles.fieldLabel} htmlFor={`ws-field-${key}`}>
+            {label}
+            {isRequired ? ' *' : ''}
+          </label>
+          <Input
+            id={`ws-field-${key}`}
+            type="number"
+            inputMode="numeric"
+            step={prop.type === 'integer' ? 1 : 'any'}
+            min={prop.minimum ?? (prop.type === 'integer' ? 0 : undefined)}
+            max={prop.maximum}
+            value={numericValue}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw === '') {
+                setConfig((prev) => ({ ...prev, [key]: undefined }));
+                return;
+              }
+              const parsed =
+                prop.type === 'integer' ? Number.parseInt(raw, 10) : Number(raw);
+              if (Number.isFinite(parsed)) {
+                setConfig((prev) => ({ ...prev, [key]: parsed }));
+              }
+            }}
+            placeholder={prop['x-placeholder'] || prop.placeholder || prop.description || ''}
+          />
+          {prop.description && <span className={styles.fieldHint}>{prop.description}</span>}
+        </div>
+      );
+    }
+
     const value = key === 'endpointUrl' ? endpointUrl : String(config[key] ?? '');
 
     return (

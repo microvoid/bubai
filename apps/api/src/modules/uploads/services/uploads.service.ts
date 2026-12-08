@@ -7,7 +7,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, type ChatPrismaClient } from '@bubai/db';
+import { Prisma, type ChatPrismaClient, type MessageAttachment } from '@bubai/db';
 import { WorkspaceAccessPolicy } from '../../../auth/workspace-access.policy.js';
 import { PRISMA_CLIENT, UPLOAD_STORAGE } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
@@ -132,6 +132,64 @@ export class UploadsService {
     });
 
     return { attachment: { ...fileInfo, url } };
+  }
+
+  async storeServerUpload(params: {
+    file: UploadedFileInput;
+    channelId: string | null;
+    organizationId: string | null;
+    privateChannelId: string | null;
+    uploadedByUserId: string | null;
+  }): Promise<MessageAttachment> {
+    const { file, channelId, organizationId, privateChannelId, uploadedByUserId } = params;
+    const id = randomUUID();
+    const safeName = file.originalname.replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]+/g, '_').slice(0, 120);
+    const storedName = `${id}-${safeName}`;
+    const mimeType = file.mimetype || 'application/octet-stream';
+    const sha256 = createHash('sha256').update(file.buffer).digest('hex');
+    const dims = this.mediaProbe.probe(file.buffer, mimeType);
+    const objectPath = this.uploadPath.buildObjectPath({
+      scope: 'chat',
+      storedName,
+      organizationId,
+      channelId: channelId ?? undefined,
+      userId: uploadedByUserId,
+    });
+
+    const { url, objectKey } = await this.storage.put(storedName, file.buffer, mimeType, {
+      objectPath,
+    });
+
+    await this.prisma.upload.create({
+      data: {
+        storedName,
+        objectKey,
+        originalName: file.originalname,
+        size: file.size,
+        channelId,
+        scope: 'chat',
+        sha256,
+        width: dims.width ?? null,
+        height: dims.height ?? null,
+        durationMs: dims.durationMs ?? null,
+        mimeType,
+        privateChannelId,
+        organizationId,
+        uploadedByUserId,
+        pendingAttachment: Prisma.DbNull as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    return {
+      id,
+      name: file.originalname,
+      mimeType,
+      size: file.size,
+      url,
+      ...(dims.width ? { width: dims.width } : {}),
+      ...(dims.height ? { height: dims.height } : {}),
+      ...(dims.durationMs ? { durationMs: dims.durationMs } : {}),
+    };
   }
 
   async readFile(params: {

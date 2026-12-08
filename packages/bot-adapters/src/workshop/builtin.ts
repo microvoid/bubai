@@ -321,6 +321,25 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
           description: '填写已有 BubAI 频道 ID 后，入站飞书会话将直接路由到该频道。',
           'x-group': 'advanced',
         },
+        contextHistoryLimit: {
+          type: 'integer',
+          title: '历史上下文补拉条数',
+          default: 15,
+          description: '收到群聊或话题消息时自动补拉的飞书近期历史消息条数（0 表示关闭，有效范围 0–30）。',
+          'x-group': 'advanced',
+        },
+        threadIsolation: {
+          type: 'string',
+          title: '会话 Thread 隔离模式',
+          enum: ['auto', 'channel'],
+          default: 'auto',
+          'x-enum-labels': {
+            auto: '自动隔离（按飞书群/话题创建独立 Thread，推荐）',
+            channel: '共享频道时间线（不自动建隔离 Thread）',
+          },
+          description: '绑定已有频道时按飞书群或话题隔离 Thread，避免多群上下文串台。',
+          'x-group': 'advanced',
+        },
         ownerOpenId: {
           type: 'string',
           title: 'Owner 飞书 open_id（可选）',

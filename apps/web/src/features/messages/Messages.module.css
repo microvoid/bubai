@@ -1097,11 +1097,25 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
   gap: var(--space-1);
   flex-shrink: 0;
 }
+.composerAttachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  max-height: var(--composer-attachments-max-height, min(7.5rem, 18dvh));
+  padding-inline: var(--space-2);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex-shrink: 0;
+}
 .composerContent {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
+  min-height: 0;
   padding-block-start: var(--space-1);
   padding-inline-start: var(--space-1);
 }
@@ -1111,7 +1125,22 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
   position: relative;
   min-width: 0;
   width: 100%;
-  padding-inline: var(--space-1);
+  max-height: var(--composer-input-max-height, min(18rem, 36dvh));
+  padding-inline: var(--space-1) var(--space-2);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-1);
+}
+.composerInput :global(.ProseMirror) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.composerInput :global(.ProseMirror) pre {
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
 .composer .composerInput [data-placeholder]::before {
   color: var(--text-metadata);
@@ -1143,6 +1172,7 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  flex-shrink: 0;
   gap: var(--space-2);
   padding-top: var(--space-1);
 }
@@ -5065,7 +5095,13 @@ html[data-keyboard-navigation]
   font-size: 12px;
   cursor: pointer;
 }
-.topicFooter { border-bottom: 0; border-top: 1px solid var(--border-standard); }
+.topicFooter {
+  --composer-input-max-height: min(14rem, 30dvh);
+  --composer-attachments-max-height: min(6.5rem, 16dvh);
+  flex-shrink: 0;
+  border-bottom: 0;
+  border-top: 1px solid var(--border-standard);
+}
 .topicFooter [data-composer-dock] { margin: 0; width: 100%; }
 .shareReply { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .newReplies { align-self: center; padding: 5px 12px; border-radius: 12px; background: var(--surface-popover); }
@@ -5690,5 +5726,20 @@ html[data-keyboard-navigation]
   }
   .composer {
     border-radius: 14px;
+  }
+  .composerInput {
+    --composer-input-max-height: min(10rem, 26dvh);
+  }
+  .composerAttachments {
+    --composer-attachments-max-height: min(5.5rem, 15dvh);
+  }
+}
+
+@media (max-height: 40rem) {
+  .composerInput {
+    --composer-input-max-height: min(10rem, 26dvh);
+  }
+  .composerAttachments {
+    --composer-attachments-max-height: min(5.5rem, 15dvh);
   }
 }

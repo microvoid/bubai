@@ -600,6 +600,7 @@ export function ProseMirrorComposer({
   replyContext?: ReplyContextTarget | null;
   autoFocus?: boolean;
 }) {
+  const inputRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -736,7 +737,7 @@ export function ProseMirrorComposer({
       schema.text('\u00a0'),
     ]);
     tr.setSelection(TextSelection.create(tr.doc, ms.from + 2));
-    view.dispatch(tr);
+    view.dispatch(tr.scrollIntoView());
     view.focus();
     setMentionState(null);
     setMentionIndex(0);
@@ -1036,7 +1037,7 @@ export function ProseMirrorComposer({
               if (!view.hasFocus()) return;
               const end = Selection.atEnd(view.state.doc);
               if (!view.state.selection.eq(end)) {
-                view.dispatch(view.state.tr.setSelection(end));
+                view.dispatch(view.state.tr.setSelection(end).scrollIntoView());
               }
               view.focus(); // Apply the restored ProseMirror selection to the newly focused DOM.
             };
@@ -1111,6 +1112,7 @@ export function ProseMirrorComposer({
       plugins: view.state.plugins,
     });
     view.updateState(nextState);
+    if (inputRef.current) inputRef.current.scrollTop = 0;
     restoreCaretOnFocus.current = Boolean(restored.doc) && !view.hasFocus();
     skipNextAttachmentsPersistRef.current = true;
     stateRef.current.attachments = restored.attachments;
@@ -1208,12 +1210,8 @@ export function ProseMirrorComposer({
 
           {attachments.length > 0 && (
             <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: 8,
-                paddingInline: 'var(--space-2)',
-              }}
+              className={styles.composerAttachments}
+              data-composer-attachments=""
             >
               {attachments.map((att) => (
                 <div
@@ -1312,14 +1310,19 @@ export function ProseMirrorComposer({
           )}
 
           <div className={styles.composerContent}>
-            <div className={styles.composerInput}>
+            <div
+              ref={inputRef}
+              className={styles.composerInput}
+              data-composer-input=""
+            >
               {isEmpty && (
                 <div
                   aria-hidden="true"
                   style={{
                     position: 'absolute',
                     insetBlockStart: 0,
-                    insetInline: 'var(--space-1)',
+                    insetInlineStart: 'var(--space-1)',
+                    insetInlineEnd: 'var(--space-2)',
                     overflow: 'hidden',
                     whiteSpace: 'nowrap',
                     textOverflow: 'ellipsis',

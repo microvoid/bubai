@@ -159,10 +159,10 @@ export function configureHydratedAgent(flags: Flags, warnings: string[] = []): D
 
   const timeoutMs =
     flags['timeout-ms'] !== undefined
-      ? Number(flags['timeout-ms'])
-      : builtin
-        ? 25 * 60_000
-        : undefined;
+      ? typeof flags['timeout-ms'] === 'string' && flags['timeout-ms'].trim()
+        ? Number(flags['timeout-ms'])
+        : Number.NaN
+      : undefined;
   if (
     timeoutMs !== undefined &&
     (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)

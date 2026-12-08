@@ -86,6 +86,21 @@ describe('Workshop manifest validation & builtins', () => {
     expect(props?.encryptKey?.['x-group']).toBe('advanced');
     expect(props?.encryptKey?.description).toContain('Webhook');
   });
+
+  test('dreamina-cli and libtv-cli omit fixed timeoutMs and include async polling guidance', () => {
+    for (const id of ['bub.dreamina-cli', 'bub.libtv-cli']) {
+      const plugin = BUILTIN_WORKSHOP_PLUGINS.find((p) => p.id === id);
+      expect(plugin).toBeDefined();
+      expect(plugin?.kind).toBe('bot-template');
+      const defaults = plugin?.spec.defaults as { timeoutMs?: number } | undefined;
+      const hydration = plugin?.spec.hydration as { instructionsTemplate?: string } | undefined;
+      expect(defaults?.timeoutMs).toBeUndefined();
+      const instructions = hydration?.instructionsTemplate ?? '';
+      expect(instructions).toContain('bub schedule add');
+      expect(instructions).toContain('bub schedule remove');
+      expect(instructions).toContain('bub chat post');
+    }
+  });
 });
 
 describe('Workshop status resolution', () => {

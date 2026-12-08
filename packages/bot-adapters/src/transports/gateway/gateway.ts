@@ -209,6 +209,41 @@ export function formatErrorWithCause(err: unknown): string {
   return parts.join(': ') || 'Unknown error';
 }
 
+const GENERIC_ABORT_OR_TIMEOUT_RE =
+  /^(?:the operation was aborted(?:\s+due to timeout)?|this operation was aborted(?:\s+due to timeout)?|the operation timed out|operation timed out|signal is aborted without reason|(?:request|turn) (?:was )?aborted|turn timed out|timed out|aborted|aborterror|timeouterror|unknown error)\.?$/i;
+
+function isGenericAbortOrTimeoutError(err: unknown, formatted: string): boolean {
+  const trimmed = formatted.trim();
+  if (!trimmed) return true;
+  if (GENERIC_ABORT_OR_TIMEOUT_RE.test(trimmed)) return true;
+  if (/(?:the|this) operation was aborted(?:\s+due to timeout)?/i.test(trimmed)) return true;
+  if (err instanceof Error && err.name === 'AbortError') return true;
+  if (
+    err instanceof Error &&
+    err.name === 'TimeoutError' &&
+    (!err.message.trim() || GENERIC_ABORT_OR_TIMEOUT_RE.test(err.message.trim()))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function resolveTurnErrorContent(err: unknown, turnSignal?: AbortSignal): string {
+  const errText = formatErrorWithCause(err);
+  const reason = turnSignal?.aborted ? turnSignal.reason : undefined;
+  const isTimeoutReason =
+    Boolean(reason && typeof reason === 'object' && (reason as { name?: unknown }).name === 'TimeoutError');
+  if (!isTimeoutReason) return errText;
+
+  const reasonText = formatErrorWithCause(reason);
+  if (!reasonText || isGenericAbortOrTimeoutError(reason, reasonText)) return errText;
+  if (errText === reasonText || errText.includes(reasonText)) return errText;
+  if (isGenericAbortOrTimeoutError(err, errText) || errText.length < reasonText.length) {
+    return reasonText;
+  }
+  return errText;
+}
+
 export async function startRuntimeBridge(
   options: GatewayOptions,
   provider: LocalRuntimeProvider,
@@ -329,10 +364,12 @@ export async function startRuntimeBridge(
             new DOMException(`Turn timed out: no agent activity for ${mins}m`, 'TimeoutError'),
           );
         });
+        const turnLifecycleController = new AbortController();
+        const turnParentSignal = AbortSignal.any([signal, turnLifecycleController.signal]);
         const initialDeadline =
           turn.stage === 'dispatch' || turn.stage === 'poll' || local ? undefined : turn.deadline;
         let activeTurnSignal = AbortSignal.any([
-          turnAbortSignal(signal, initialDeadline),
+          turnAbortSignal(turnParentSignal, initialDeadline, turn.timeoutMs),
           idleController.signal,
         ]);
         const reportProgress = async (snapshot: AgentProgressSnapshot, progressSignal: AbortSignal) => {
@@ -404,10 +441,10 @@ export async function startRuntimeBridge(
         let wasQueued = false;
         const settleError = (err: unknown): TurnCompletion => {
           const status =
-            activeTurnSignal.reason?.name === 'TimeoutError'
+            activeTurnSignal.aborted && activeTurnSignal.reason?.name === 'TimeoutError'
               ? ('timeout' as const)
               : ('failed' as const);
-          const content = formatErrorWithCause(err);
+          const content = resolveTurnErrorContent(err, activeTurnSignal);
           if (!signal.aborted) {
             console.error(
               JSON.stringify({
@@ -425,32 +462,39 @@ export async function startRuntimeBridge(
         const runLocal = async (): Promise<TurnCompletion> => {
           const effectiveDeadline =
             turn.timeoutMs !== undefined ? Date.now() + turn.timeoutMs : turn.deadline;
+          const localTurnController = new AbortController();
+          const localParentSignal = AbortSignal.any([signal, localTurnController.signal]);
           const execSignal = AbortSignal.any([
-            turnAbortSignal(signal, effectiveDeadline),
+            turnAbortSignal(localParentSignal, effectiveDeadline, turn.timeoutMs),
             idleController.signal,
           ]);
           activeTurnSignal = execSignal;
           let effectiveEvent = event!;
-          if (wasQueued && typeof sdk.getBotTurnHistory === 'function') {
-            try {
-              const refreshed = await sdk.getBotTurnHistory(
-                messageId,
-                AbortSignal.any([execSignal, AbortSignal.timeout(3000)]),
-              );
-              if (refreshed?.ok && Array.isArray(refreshed.history)) {
-                effectiveEvent = { ...effectiveEvent, history: refreshed.history };
+          let result: TurnCompletion;
+          try {
+            if (wasQueued && typeof sdk.getBotTurnHistory === 'function') {
+              try {
+                const refreshed = await sdk.getBotTurnHistory(
+                  messageId,
+                  AbortSignal.any([execSignal, AbortSignal.timeout(3000)]),
+                );
+                if (refreshed?.ok && Array.isArray(refreshed.history)) {
+                  effectiveEvent = { ...effectiveEvent, history: refreshed.history };
+                }
+              } catch {
+                /* Fall back to the original history snapshot if refresh fails. */
               }
-            } catch {
-              /* Fall back to the original history snapshot if refresh fails. */
             }
+            result = await withTurnFiles(effectiveEvent, sdk, execSignal, async (files) => {
+              const out = await execute(files, execSignal, effectiveEvent);
+              if (out.status === 'completed' && files.artifacts.length) {
+                out.attachments = await uploadArtifacts(files, sdk, messageId, execSignal);
+              }
+              return out;
+            }).catch(settleError);
+          } finally {
+            localTurnController.abort();
           }
-          const result = await withTurnFiles(effectiveEvent, sdk, execSignal, async (files) => {
-            const out = await execute(files, execSignal, effectiveEvent);
-            if (out.status === 'completed' && files.artifacts.length) {
-              out.attachments = await uploadArtifacts(files, sdk, messageId, execSignal);
-            }
-            return out;
-          }).catch(settleError);
           if (!signal.aborted) {
             stopHeartbeat();
             turn = { ...turn, ownerPid: process.pid, stage: 'deliver', completion: result };
@@ -476,6 +520,7 @@ export async function startRuntimeBridge(
           completion = await pending.catch(settleError);
         } finally {
           stopHeartbeat();
+          turnLifecycleController.abort();
         }
         signal.throwIfAborted();
         if (!deliveredInLimiter) {

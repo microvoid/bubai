@@ -10,11 +10,70 @@ import type {
 import type { AgentProgressSnapshot } from '../../core/progress/index.js';
 import type { PendingTurn, TurnCompletion } from './turn-journal.js';
 
-export function turnAbortSignal(signal: AbortSignal, deadline?: number): AbortSignal {
-  if (deadline === undefined || signal.aborted) return signal;
+const MAX_SET_TIMEOUT_MS = 2_147_483_647;
+
+export function formatTimeoutDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '0ms';
+  if (ms < 1_000) return `${Math.max(1, Math.round(ms))}ms`;
+  if (ms % 3_600_000 === 0) return `${ms / 3_600_000}h`;
+  if (ms % 60_000 === 0) return `${ms / 60_000}m`;
+  if (ms % 1_000 === 0) return `${ms / 1_000}s`;
+  if (ms < 60_000) return `${(ms / 1_000).toFixed(1).replace(/\.0$/, '')}s`;
+  return `${Math.round(ms / 1_000)}s`;
+}
+
+function buildTurnTimeoutError(maxDurationMs?: number): DOMException {
+  if (maxDurationMs !== undefined && Number.isFinite(maxDurationMs) && maxDurationMs > 0) {
+    return new DOMException(
+      `Turn timed out: exceeded configured max duration limit (${formatTimeoutDuration(maxDurationMs)}) while still running`,
+      'TimeoutError',
+    );
+  }
+  return new DOMException('Turn timed out: exceeded turn deadline', 'TimeoutError');
+}
+
+export function turnAbortSignal(
+  signal: AbortSignal,
+  deadline?: number,
+  maxDurationMs?: number,
+): AbortSignal {
+  if (deadline === undefined || !Number.isFinite(deadline) || signal.aborted) return signal;
   const remaining = deadline - Date.now();
-  if (remaining <= 0) return AbortSignal.abort(new DOMException('Turn timed out', 'TimeoutError'));
-  return AbortSignal.any([signal, AbortSignal.timeout(remaining)]);
+  if (remaining <= 0) return AbortSignal.abort(buildTurnTimeoutError(maxDurationMs));
+
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onParentAbort = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    controller.abort(signal.reason);
+  };
+  const schedule = (waitMs: number) => {
+    if (waitMs > MAX_SET_TIMEOUT_MS) {
+      timer = setTimeout(() => {
+        timer = undefined;
+        const nextLeft = deadline - Date.now();
+        if (nextLeft <= 0) {
+          signal.removeEventListener('abort', onParentAbort);
+          controller.abort(buildTurnTimeoutError(maxDurationMs));
+        } else {
+          schedule(nextLeft);
+        }
+      }, MAX_SET_TIMEOUT_MS);
+    } else {
+      timer = setTimeout(() => {
+        timer = undefined;
+        signal.removeEventListener('abort', onParentAbort);
+        controller.abort(buildTurnTimeoutError(maxDurationMs));
+      }, waitMs);
+    }
+    timer.unref?.();
+  };
+  signal.addEventListener('abort', onParentAbort, { once: true });
+  schedule(remaining);
+  return controller.signal;
 }
 
 export type LocalAgentDescriptor = BotGatewayAgentDescriptor & { systemPrompt?: string };

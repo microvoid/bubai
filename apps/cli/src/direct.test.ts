@@ -77,6 +77,27 @@ test('configureHydratedAgent wraps a standalone CLI tool with a chosen direct ad
     const reloaded = loadCliConfig(dir).localAgents ?? [];
     expect(reloaded).toHaveLength(1);
     expect(reloaded[0]?.externalId).toBe(saved.externalId);
+
+    // Builtin hydrated profile without --timeout-ms leaves timeoutMs undefined (no implicit 25m hard cap)
+    const fakeDreamina = path.join(binDir, 'dreamina-canvas');
+    fs.writeFileSync(fakeDreamina, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const dreaminaSaved = configureHydratedAgent({
+      adapter: 'codex',
+      profile: 'dreamina',
+      name: 'Dreamina No Cap',
+      cwd: dir,
+    });
+    expect(dreaminaSaved.timeoutMs).toBeUndefined();
+
+    // Empty or whitespace --timeout-ms is rejected
+    expect(() =>
+      configureHydratedAgent({
+        adapter: 'codex',
+        bin: 'my-tool',
+        name: 'Bad Timeout Bot',
+        'timeout-ms': '   ',
+      }),
+    ).toThrow('Invalid --timeout-ms');
   } finally {
     if (prevConfigDir === undefined) delete process.env.BUBAI_CONFIG_DIR;
     else process.env.BUBAI_CONFIG_DIR = prevConfigDir;

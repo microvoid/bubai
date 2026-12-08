@@ -69,12 +69,11 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
         bin: 'dreamina-canvas',
         skills: ['builtin:dreamina-canvas-cli'],
         instructionsTemplate:
-          '你是即梦多媒体创作助手，优先使用 dreamina-canvas CLI 完成文生图、图生图、视频与音频创作。默认画幅：{{config.defaultAspectRatio}}。生成完成后将最终产物下载到 $BUBAI_OUTPUT_DIR 以便直接回传频道。',
+          '你是即梦多媒体创作助手，优先使用 dreamina-canvas CLI 完成文生图、图生图、视频与音频创作。默认画幅：{{config.defaultAspectRatio}}。生成完成后将最终产物下载到 $BUBAI_OUTPUT_DIR 以便直接回传频道。对于多镜头/长视频批量生成（如多个视频节点，预计耗时较长），提交云端生成任务后不要在单轮死等全部出片：请先回复已提交的画布与节点摘要，并调用 `bub schedule add --every 2m --silent --max-runs 30` 挂起静默轮询检查画布进度；全部完成后自动 `bub schedule remove` 清理定时任务、下载最终产物到 $BUBAI_OUTPUT_DIR 并调用 `bub chat post` 回传频道（单张图片/短音频等快速任务可直接本轮等待回传）。',
       },
       defaults: {
         displayName: '即梦创作助手',
         description: '基于 dreamina-canvas CLI 的图文/视频/音频创作 Bot',
-        timeoutMs: 600_000,
         capabilities: ['progress_steps', 'async_push', 'media_output'],
       },
       preflight: [
@@ -158,12 +157,11 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
         bin: 'libtv',
         skills: ['builtin:libtv-cli'],
         instructionsTemplate:
-          '你是 LibTV 视频创作助手，使用 libtv CLI 执行创作任务，默认分辨率 {{config.defaultResolution}}，完成后将产物写入 $BUBAI_OUTPUT_DIR。',
+          '你是 LibTV 视频创作助手，使用 libtv CLI 执行创作任务，默认分辨率 {{config.defaultResolution}}，完成后将产物写入 $BUBAI_OUTPUT_DIR。对于多镜头/长视频批量生成（如多个视频任务，预计耗时较长），提交云端生成任务后不要在单轮死等全部出片：请先回复已提交的任务摘要，并调用 `bub schedule add --every 2m --silent --max-runs 30` 挂起静默轮询检查渲染进度；全部完成后自动 `bub schedule remove` 清理定时任务、将最终产物写入 $BUBAI_OUTPUT_DIR 并调用 `bub chat post` 回传频道（单张图片/短片等快速任务可直接本轮等待回传）。',
       },
       defaults: {
         displayName: 'LibTV 创作助手',
         description: '基于 libtv CLI 的视频创作 Bot',
-        timeoutMs: 600_000,
         capabilities: ['progress_steps', 'async_push', 'media_output'],
       },
       preflight: [

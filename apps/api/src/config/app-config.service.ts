@@ -64,6 +64,10 @@ export class AppConfigService {
     return this.env.BUBAI_EMAIL_PASSWORD_ENABLED === 'true';
   }
 
+  get homeEnabled(): boolean {
+    return this.env.BUBAI_HOME_ENABLED?.trim().toLowerCase() !== 'false';
+  }
+
   get explicitBetterAuthBaseUrl(): string | undefined {
     const explicit = this.env.BETTER_AUTH_URL?.trim() || this.env.PUBLIC_URL?.trim() || '';
     return explicit ? explicit.replace(/\/+$/, '') : undefined;

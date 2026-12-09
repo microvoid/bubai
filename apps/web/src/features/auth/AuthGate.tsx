@@ -40,10 +40,13 @@ import { identifyUser, resetTelemetry, trackEvent } from '../../shared/telemetry
 import { SessionExpiredOverlay } from './SessionExpiredOverlay';
 import { HomePage } from '../home/HomePage';
 import {
-  isHomePathname,
+  isHomeEnabledByEnv,
   isLoginPathname,
+  shouldRenderHomePage,
   WORKSPACE_ENTRY_PATH,
 } from '../home/home-route';
+
+const BUILD_HOME_ENABLED = isHomeEnabledByEnv(import.meta.env.VITE_HOME_ENABLED);
 
 export { useBubaiAuth, type AuthContextValue, type AuthOrgSummary, type AuthUserSummary };
 
@@ -144,11 +147,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
             data?.emailAndPasswordEnabled !== undefined
               ? Boolean(data.emailAndPasswordEnabled)
               : true,
+          homeEnabled:
+            data?.homeEnabled !== undefined ? Boolean(data.homeEnabled) : true,
         });
       })
       .catch(() => {
         if (!cancelled) {
-          setInstanceInfo({ name: 'BubAI', authRequired: true, emailAndPasswordEnabled: true });
+          setInstanceInfo({
+            name: 'BubAI',
+            authRequired: true,
+            emailAndPasswordEnabled: true,
+            homeEnabled: BUILD_HOME_ENABLED,
+          });
         }
       });
     return () => {
@@ -412,7 +422,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
   }, [pathname, instanceInfo, user, sessionExpired, activeOrgId, organizations.length, navigatePath]);
 
-  if (!isTauriDesktop() && isHomePathname(pathname) && !deviceRouteActive && !inviteId && !signingOut) {
+  if (
+    shouldRenderHomePage({
+      isDesktop: isTauriDesktop(),
+      pathname,
+      deviceRouteActive,
+      inviteId,
+      signingOut,
+      buildHomeEnabled: BUILD_HOME_ENABLED,
+      instanceHomeEnabled: instanceInfo?.homeEnabled,
+    })
+  ) {
     const canEnterDirectly = Boolean(user) || instanceInfo?.authRequired === false;
     return (
       <AuthContext.Provider value={contextValue}>

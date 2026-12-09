@@ -224,6 +224,7 @@ export interface InstanceAuthInfo {
   name: string;
   authRequired: boolean;
   emailAndPasswordEnabled: boolean;
+  homeEnabled?: boolean;
 }
 
 export function resolveDisplayName(

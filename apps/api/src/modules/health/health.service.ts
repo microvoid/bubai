@@ -62,6 +62,7 @@ export class HealthService {
       name: this.config.instanceName,
       authRequired: this.config.authRequired,
       emailAndPasswordEnabled: this.config.emailPasswordEnabled,
+      homeEnabled: this.config.homeEnabled,
     };
     if (authOnly) return authInfo;
     const botmuxStatus = await this.getBotmuxStatus();

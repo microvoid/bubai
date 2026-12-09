@@ -205,3 +205,29 @@ export function isHomePathname(pathname: string): boolean {
 export function isLoginPathname(pathname: string): boolean {
   return normalizeHomePathname(pathname) === '/login';
 }
+
+export function isHomeEnabledByEnv(raw?: string | null): boolean {
+  return raw?.trim().toLowerCase() !== 'false';
+}
+
+export interface ShouldRenderHomePageOptions {
+  isDesktop: boolean;
+  pathname: string;
+  deviceRouteActive: boolean;
+  inviteId: string | null;
+  signingOut: boolean;
+  buildHomeEnabled: boolean;
+  instanceHomeEnabled?: boolean | null;
+}
+
+export function shouldRenderHomePage(options: ShouldRenderHomePageOptions): boolean {
+  if (!options.buildHomeEnabled) return false;
+  if (options.instanceHomeEnabled !== true) return false;
+  return (
+    !options.isDesktop &&
+    isHomePathname(options.pathname) &&
+    !options.deviceRouteActive &&
+    !options.inviteId &&
+    !options.signingOut
+  );
+}

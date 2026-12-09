@@ -11,10 +11,12 @@ import {
   detectDesktopPlatform,
   getBubaiDocsLlmsUrl,
   getBubaiDocsUrl,
+  isHomeEnabledByEnv,
   isHomePathname,
   isLoginPathname,
   normalizeHomePathname,
   resolveBubaiServerOrigin,
+  shouldRenderHomePage,
   WORKSPACE_ENTRY_PATH,
 } from '../../apps/web/src/features/home/home-route';
 import { parseWorkspaceRoute } from '../../apps/web/src/features/channel-navigation/workspace-route';
@@ -433,5 +435,61 @@ describe('home-route', () => {
         'bub setup --server http://localhost:4000 --cwd "$PWD" --permission read-only --yes',
       statusCmd: 'bub status --server http://localhost:4000',
     });
+  });
+
+  test('parses build-time home toggle env values cleanly', () => {
+    expect(isHomeEnabledByEnv()).toBe(true);
+    expect(isHomeEnabledByEnv(undefined)).toBe(true);
+    expect(isHomeEnabledByEnv(null)).toBe(true);
+    expect(isHomeEnabledByEnv('')).toBe(true);
+    expect(isHomeEnabledByEnv('   ')).toBe(true);
+    expect(isHomeEnabledByEnv('true')).toBe(true);
+    expect(isHomeEnabledByEnv('TRUE')).toBe(true);
+    expect(isHomeEnabledByEnv(' true ')).toBe(true);
+    expect(isHomeEnabledByEnv('1')).toBe(true);
+    expect(isHomeEnabledByEnv('0')).toBe(true);
+    expect(isHomeEnabledByEnv('falsehood')).toBe(true);
+
+    expect(isHomeEnabledByEnv('false')).toBe(false);
+    expect(isHomeEnabledByEnv('FALSE')).toBe(false);
+    expect(isHomeEnabledByEnv('False')).toBe(false);
+    expect(isHomeEnabledByEnv('  false  ')).toBe(false);
+    expect(isHomeEnabledByEnv('\tFALSE\n')).toBe(false);
+  });
+
+  test('decides whether to render HomePage across env, instance, anti-flash, and route guards', () => {
+    const base = {
+      isDesktop: false,
+      pathname: '/',
+      deviceRouteActive: false,
+      inviteId: null,
+      signingOut: false,
+      buildHomeEnabled: true,
+      instanceHomeEnabled: true as boolean | null | undefined,
+    };
+
+    // Normal enabled root paths render HomePage
+    expect(shouldRenderHomePage(base)).toBe(true);
+    expect(shouldRenderHomePage({ ...base, pathname: '' })).toBe(true);
+    expect(shouldRenderHomePage({ ...base, pathname: '///' })).toBe(true);
+
+    // Build-time disable overrides even when instance reports true
+    expect(shouldRenderHomePage({ ...base, buildHomeEnabled: false })).toBe(false);
+
+    // Instance-level disable prevents rendering HomePage
+    expect(shouldRenderHomePage({ ...base, instanceHomeEnabled: false })).toBe(false);
+
+    // Unresolved /api/instance (undefined or null) prevents initial HomePage flash
+    expect(shouldRenderHomePage({ ...base, instanceHomeEnabled: undefined })).toBe(false);
+    expect(shouldRenderHomePage({ ...base, instanceHomeEnabled: null })).toBe(false);
+
+    // Existing route / desktop / auth flow exclusions still apply
+    expect(shouldRenderHomePage({ ...base, isDesktop: true })).toBe(false);
+    expect(shouldRenderHomePage({ ...base, pathname: '/app' })).toBe(false);
+    expect(shouldRenderHomePage({ ...base, pathname: '/login' })).toBe(false);
+    expect(shouldRenderHomePage({ ...base, pathname: '/channel/general' })).toBe(false);
+    expect(shouldRenderHomePage({ ...base, deviceRouteActive: true })).toBe(false);
+    expect(shouldRenderHomePage({ ...base, inviteId: 'inv-123' })).toBe(false);
+    expect(shouldRenderHomePage({ ...base, signingOut: true })).toBe(false);
   });
 });

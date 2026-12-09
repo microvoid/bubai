@@ -1,19 +1,32 @@
 import { createHash } from 'node:crypto';
 import openapiDoc from '../openapi.json' with { type: 'json' };
 import { constantTimeEqual } from './common/constant-time-equal.js';
+import {
+  ProbeQueryError,
+  type ProbeQueryExecutionOptions,
+  type ProbeSqlExecutor,
+  aggregateNodeHistory,
+  aggregateProbeSamples,
+  computeAvailableWindowFromSamples,
+  mapSqlRowToProbeSample,
+  parseNodeHistoryQuery,
+  parseProbesQuery,
+  queryNodeHistoryFromSql,
+  queryProbesFromSql,
+} from './common/probe-analytics.js';
 import { callTencentTc3Api } from './providers/tencent-tc3.core.js';
 import { renderDashboardHtml } from './ui/dashboard-html.js';
 
 export { constantTimeEqual };
 
-interface D1PreparedStatementLike {
+export interface D1PreparedStatementLike {
   bind(...values: unknown[]): D1PreparedStatementLike;
   all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
   first<T = Record<string, unknown>>(): Promise<T | null>;
   run(): Promise<{ success: boolean }>;
 }
 
-interface D1DatabaseLike {
+export interface D1DatabaseLike {
   prepare(query: string): D1PreparedStatementLike;
   exec(query: string): Promise<unknown>;
 }
@@ -73,20 +86,121 @@ interface TcHourlyRow {
 const memProbes: ProbeRow[] = [];
 const memTcHourly = new Map<number, TcHourlyRow>();
 let memLastVerify: Record<string, unknown> | null = null;
-let schemaBootstrapped = false;
+const bootstrappedDbs = new WeakSet<D1DatabaseLike>();
 
 const D1_DDL = [
   `CREATE TABLE IF NOT EXISTS probe_samples (id TEXT PRIMARY KEY, provider TEXT NOT NULL, target_host TEXT NOT NULL, region TEXT NOT NULL, city TEXT NOT NULL, isp TEXT NOT NULL, status_code INTEGER NOT NULL, dns_ms INTEGER, tcp_ms INTEGER, tls_ms INTEGER, ttfb_ms INTEGER NOT NULL, total_ms INTEGER NOT NULL, cache_status TEXT, resolved_ip TEXT, checked_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_probe_checked_at ON probe_samples (checked_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_probe_region ON probe_samples (region, checked_at)`,
   `CREATE TABLE IF NOT EXISTS tencent_cdn_hourly (hour_ts INTEGER PRIMARY KEY, domain TEXT NOT NULL, flux_bytes INTEGER NOT NULL, requests INTEGER NOT NULL, hit_flux_bytes INTEGER NOT NULL, bandwidth_bps INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_tencent_cdn_domain_hour ON tencent_cdn_hourly (domain, hour_ts)`,
   `CREATE TABLE IF NOT EXISTS health_events (id TEXT PRIMARY KEY, kind TEXT NOT NULL, severity TEXT NOT NULL, summary TEXT NOT NULL, payload_json TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_health_kind_created ON health_events (kind, created_at)`,
 ];
 
 async function ensureSchema(db?: D1DatabaseLike): Promise<void> {
-  if (!db || schemaBootstrapped) return;
+  if (!db || bootstrappedDbs.has(db)) return;
   for (const sql of D1_DDL) {
     await db.prepare(sql).run();
   }
-  schemaBootstrapped = true;
+  bootstrappedDbs.add(db);
+}
+
+export function createD1SqlExecutor(db: D1DatabaseLike): ProbeSqlExecutor {
+  return {
+    queryAll: async <T = Record<string, unknown>>(
+      sql: string,
+      params: unknown[] = [],
+    ): Promise<T[]> => {
+      const stmt = params.length > 0 ? db.prepare(sql).bind(...params) : db.prepare(sql);
+      return (await stmt.all<T>()).results;
+    },
+    queryFirst: async <T = Record<string, unknown>>(
+      sql: string,
+      params: unknown[] = [],
+    ): Promise<T | null> => {
+      const stmt = params.length > 0 ? db.prepare(sql).bind(...params) : db.prepare(sql);
+      return stmt.first<T>();
+    },
+  };
+}
+
+export async function handleProbesRequest(
+  url: URL,
+  env: DashboardWorkerEnv,
+  options: ProbeQueryExecutionOptions = {},
+): Promise<Response> {
+  let parsed;
+  try {
+    parsed = parseProbesQuery({
+      range: url.searchParams.get('range'),
+      scope: url.searchParams.get('scope'),
+      from: url.searchParams.get('from'),
+      to: url.searchParams.get('to'),
+      bucket: url.searchParams.get('bucket'),
+      nowMs: options.nowMs,
+    });
+  } catch (err) {
+    if (err instanceof ProbeQueryError) {
+      return jsonResponse({ message: err.message }, err.statusCode);
+    }
+    throw err;
+  }
+
+  if (env.CDN_DB) {
+    await ensureSchema(env.CDN_DB);
+    const data = await queryProbesFromSql(createD1SqlExecutor(env.CDN_DB), parsed, options);
+    return jsonResponse(data);
+  }
+
+  const allSamples = memProbes.map(mapSqlRowToProbeSample);
+  const availableWindow = computeAvailableWindowFromSamples(allSamples);
+  return jsonResponse(
+    aggregateProbeSamples({
+      samples: allSamples,
+      range: parsed.range,
+      scope: parsed.scope,
+      fromMs: parsed.fromMs,
+      toMs: parsed.toMs,
+      bucketMs: parsed.bucketMs,
+      availableWindow,
+    }),
+  );
+}
+
+export async function handleProbeNodeHistoryRequest(
+  url: URL,
+  env: DashboardWorkerEnv,
+  options: ProbeQueryExecutionOptions = {},
+): Promise<Response> {
+  let parsed;
+  try {
+    parsed = parseNodeHistoryQuery({
+      region: url.searchParams.get('region'),
+      city: url.searchParams.get('city'),
+      isp: url.searchParams.get('isp'),
+      provider: url.searchParams.get('provider'),
+      range: url.searchParams.get('range'),
+      from: url.searchParams.get('from'),
+      to: url.searchParams.get('to'),
+      limit: url.searchParams.get('limit'),
+      nowMs: options.nowMs,
+    });
+  } catch (err) {
+    if (err instanceof ProbeQueryError) {
+      return jsonResponse({ message: err.message }, err.statusCode);
+    }
+    throw err;
+  }
+
+  if (env.CDN_DB) {
+    await ensureSchema(env.CDN_DB);
+    const data = await queryNodeHistoryFromSql(createD1SqlExecutor(env.CDN_DB), parsed, options);
+    return jsonResponse(data);
+  }
+
+  const allSamples = memProbes.map(mapSqlRowToProbeSample);
+  return jsonResponse(aggregateNodeHistory({ samples: allSamples, query: parsed }));
 }
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -934,91 +1048,11 @@ export default {
     }
 
     if (request.method === 'GET' && url.pathname === '/api/probes') {
-      const range = url.searchParams.get('range') === '7d' ? '7d' : '24h';
-      const rawScope = url.searchParams.get('scope');
-      const scope = rawScope === 'cn' || rawScope === 'overseas' ? rawScope : 'all';
-      const sinceMs = Date.now() - (range === '7d' ? 168 : 24) * 3600 * 1000;
+      return handleProbesRequest(url, env);
+    }
 
-      if (env.CDN_DB) await ensureSchema(env.CDN_DB);
-      const samples: ProbeRow[] = env.CDN_DB
-        ? (await env.CDN_DB.prepare(`SELECT * FROM probe_samples WHERE checked_at >= ? ORDER BY checked_at DESC LIMIT 400`).bind(sinceMs).all<ProbeRow>()).results
-        : memProbes.filter((s) => s.checked_at >= sinceMs);
-
-      const filtered = samples.filter((s) => {
-        const isCn = s.region.startsWith('CN');
-        if (scope === 'cn') return isCn;
-        if (scope === 'overseas') return !isCn;
-        return true;
-      });
-
-      const latestMap = new Map<string, ProbeRow>();
-      for (const s of filtered) {
-        const k = `${s.provider}::${s.region}::${s.city}::${s.isp}`;
-        if (!latestMap.has(k)) latestMap.set(k, s);
-      }
-
-      const latestByNode = [...latestMap.values()].map((s) => {
-        const isChina = s.region.startsWith('CN');
-        const ok = s.status_code >= 200 && s.status_code < 400;
-        const grade = !ok ? 'down' : s.ttfb_ms <= 80 ? 'good' : s.ttfb_ms <= 220 ? 'fair' : 'poor';
-        const routingLabel =
-          s.provider === 'tencent-cat'
-            ? '腾讯云边缘'
-            : isChina
-              ? s.cache_status
-                ? `腾讯云边缘 (${s.cache_status})`
-                : '腾讯云边缘'
-              : s.cache_status
-                ? `CF Edge (${s.cache_status})`
-                : 'CF Edge';
-        return {
-          id: s.id,
-          targetHost: s.target_host,
-          region: s.region,
-          city: s.city,
-          isp: s.isp,
-          provider: s.provider,
-          isChina,
-          statusCode: s.status_code,
-          ttfbMs: s.ttfb_ms,
-          totalMs: s.total_ms,
-          dnsMs: s.dns_ms,
-          tcpMs: s.tcp_ms,
-          tlsMs: s.tls_ms,
-          cacheStatus: s.cache_status,
-          resolvedIp: s.resolved_ip,
-          routingLabel,
-          grade,
-          checkedAt: s.checked_at,
-        };
-      });
-
-      const groupStats = new Map<string, { ttfb: number; total: number; count: number }>();
-      for (const s of filtered) {
-        if (s.status_code < 200 || s.status_code >= 400) continue;
-        const g = s.region.startsWith('CN')
-          ? '中国内地'
-          : ['HK', 'TW', 'JP', 'KR', 'SG', 'MY', 'TH', 'VN', 'ID', 'PH', 'IN', 'BD', 'AU', 'NZ'].includes(s.region)
-            ? '亚太'
-            : '欧美';
-        const cur = groupStats.get(g) ?? { ttfb: 0, total: 0, count: 0 };
-        cur.ttfb += s.ttfb_ms;
-        cur.total += s.total_ms;
-        cur.count += 1;
-        groupStats.set(g, cur);
-      }
-
-      return jsonResponse({
-        range,
-        scope,
-        latestByNode,
-        regionAverages: [...groupStats.entries()].map(([group, st]) => ({
-          group,
-          avgTtfbMs: Math.round(st.ttfb / st.count),
-          avgTotalMs: Math.round(st.total / st.count),
-          sampleCount: st.count,
-        })),
-      });
+    if (request.method === 'GET' && url.pathname === '/api/probes/node-history') {
+      return handleProbeNodeHistoryRequest(url, env);
     }
 
     if (request.method === 'POST' && url.pathname === '/api/verify') {

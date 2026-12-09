@@ -1,4 +1,17 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import {
+  type ParseNodeHistoryQueryInput,
+  type ParseProbesQueryInput,
+  type ProbeNodeHistoryResponse,
+  ProbeQueryError,
+  type ProbeQueryExecutionOptions,
+  type ProbesResponse,
+  type ProbeSqlExecutor,
+  parseNodeHistoryQuery,
+  parseProbesQuery,
+  queryNodeHistoryFromSql,
+  queryProbesFromSql,
+} from '../../common/probe-analytics.js';
 import { AppConfigService } from '../../config/app-config.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import { CloudflareAnalyticsService } from '../../providers/cloudflare-analytics.service.js';
@@ -152,93 +165,59 @@ export class DashboardService {
     };
   }
 
-  async getProbes(range: '24h' | '7d', scope: 'all' | 'cn' | 'overseas') {
-    const hours = range === '7d' ? 168 : 24;
-    const sinceMs = Date.now() - hours * 3600 * 1000;
-
-    const samples = await this.prisma.client.probeSample.findMany({
-      where: { checkedAt: { gte: sinceMs } },
-      orderBy: { checkedAt: 'desc' },
-      take: 400,
-    });
-
-    const filtered = samples.filter((s) => {
-      const isCn = s.region.startsWith('CN');
-      if (scope === 'cn') return isCn;
-      if (scope === 'overseas') return !isCn;
-      return true;
-    });
-
-    const latestMap = new Map<string, (typeof filtered)[number]>();
-    for (const s of filtered) {
-      const key = `${s.provider}::${s.region}::${s.city}::${s.isp}`;
-      if (!latestMap.has(key)) latestMap.set(key, s);
-    }
-
-    const latestByNode = [...latestMap.values()].map((s) => {
-      const isChina = s.region.startsWith('CN');
-      const ok = s.statusCode >= 200 && s.statusCode < 400;
-      const grade: 'good' | 'fair' | 'poor' | 'down' = !ok
-        ? 'down'
-        : s.ttfbMs <= 80
-          ? 'good'
-          : s.ttfbMs <= 220
-            ? 'fair'
-            : 'poor';
-      const routingLabel =
-        s.provider === 'tencent-cat' || (isChina && s.cacheStatus?.toUpperCase().includes('TC'))
-          ? '腾讯云边缘'
-          : s.cacheStatus
-            ? `CF Edge (${s.cacheStatus})`
-            : isChina
-              ? '境内节点'
-              : 'CF Edge';
-      return {
-        region: s.region,
-        city: s.city,
-        isp: s.isp,
-        provider: s.provider,
-        isChina,
-        statusCode: s.statusCode,
-        ttfbMs: s.ttfbMs,
-        totalMs: s.totalMs,
-        dnsMs: s.dnsMs,
-        tlsMs: s.tlsMs,
-        cacheStatus: s.cacheStatus,
-        resolvedIp: s.resolvedIp,
-        routingLabel,
-        grade,
-        checkedAt: s.checkedAt,
-      };
-    });
-
-    const groupStats = new Map<string, { ttfbSum: number; totalSum: number; count: number }>();
-    for (const s of filtered) {
-      if (s.statusCode < 200 || s.statusCode >= 400) continue;
-      const group = s.region.startsWith('CN')
-        ? '中国内地'
-        : ['HK', 'SG', 'JP'].includes(s.region)
-          ? '亚太'
-          : '欧美';
-      const cur = groupStats.get(group) ?? { ttfbSum: 0, totalSum: 0, count: 0 };
-      cur.ttfbSum += s.ttfbMs;
-      cur.totalSum += s.totalMs;
-      cur.count += 1;
-      groupStats.set(group, cur);
-    }
-
-    const regionAverages = [...groupStats.entries()].map(([group, st]) => ({
-      group,
-      avgTtfbMs: Math.round(st.ttfbSum / st.count),
-      avgTotalMs: Math.round(st.totalSum / st.count),
-      sampleCount: st.count,
-    }));
-
+  private createProbeSqlExecutor(): ProbeSqlExecutor {
     return {
-      range,
-      scope,
-      latestByNode,
-      regionAverages,
+      queryAll: async <T = Record<string, unknown>>(
+        sql: string,
+        params: unknown[] = [],
+      ): Promise<T[]> => {
+        return this.prisma.client.$queryRawUnsafe<T[]>(sql, ...params);
+      },
+      queryFirst: async <T = Record<string, unknown>>(
+        sql: string,
+        params: unknown[] = [],
+      ): Promise<T | null> => {
+        const rows = await this.prisma.client.$queryRawUnsafe<T[]>(sql, ...params);
+        return rows[0] ?? null;
+      },
     };
+  }
+
+  async getProbes(
+    input: ParseProbesQueryInput = {},
+    options: ProbeQueryExecutionOptions = {},
+  ): Promise<ProbesResponse> {
+    let parsed;
+    try {
+      parsed = parseProbesQuery({
+        ...input,
+        nowMs: options.nowMs ?? input.nowMs,
+      });
+    } catch (err) {
+      if (err instanceof ProbeQueryError) {
+        throw new BadRequestException(err.message);
+      }
+      throw err;
+    }
+    return queryProbesFromSql(this.createProbeSqlExecutor(), parsed, options);
+  }
+
+  async getProbeNodeHistory(
+    input: ParseNodeHistoryQueryInput,
+    options: ProbeQueryExecutionOptions = {},
+  ): Promise<ProbeNodeHistoryResponse> {
+    let parsed;
+    try {
+      parsed = parseNodeHistoryQuery({
+        ...input,
+        nowMs: options.nowMs ?? input.nowMs,
+      });
+    } catch (err) {
+      if (err instanceof ProbeQueryError) {
+        throw new BadRequestException(err.message);
+      }
+      throw err;
+    }
+    return queryNodeHistoryFromSql(this.createProbeSqlExecutor(), parsed, options);
   }
 }

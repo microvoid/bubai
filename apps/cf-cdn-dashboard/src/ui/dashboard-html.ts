@@ -9,11 +9,13 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%3E%3Crect%20width='24'%20height='24'%20rx='6'%20fill='%2309090b'/%3E%3Cpath%20d='M5.5%2016.5L12%205.5L18.5%2016.5H5.5Z'%20stroke='%23fafafa'%20stroke-width='1.8'%20stroke-linejoin='round'/%3E%3Ccircle%20cx='12'%20cy='13.6'%20r='1.5'%20fill='%23fafafa'/%3E%3C/svg%3E" />
   <title>BubAI Edge CDN · ${safeDomain}</title>
   <style>
     :root,
     [data-theme="light"] {
       color-scheme: light;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
       --bg: #fafafa;
       --surface: #ffffff;
       --surface-subtle: #f4f4f5;
@@ -85,6 +87,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     }
 
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
 
     html, body {
       margin: 0;
@@ -464,6 +467,8 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       position: absolute;
       top: 0;
       left: 0;
+      display: none;
+      visibility: hidden;
       pointer-events: none;
       opacity: 0;
       padding: 6px 10px;
@@ -480,8 +485,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     /* Section 2: Global Edge Map */
     .map-stage {
       position: relative;
-      border-top: 1px solid var(--border);
-      padding-top: 14px;
+      padding-top: 2px;
     }
 
     .map-canvas {
@@ -547,6 +551,10 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       font-size: 10px;
       font-weight: 500;
       fill: var(--fg-2);
+      paint-order: stroke;
+      stroke: var(--map-bg);
+      stroke-width: 2.5px;
+      stroke-linejoin: round;
       pointer-events: none;
       user-select: none;
     }
@@ -555,6 +563,8 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       position: absolute;
       top: 0;
       left: 0;
+      display: none;
+      visibility: hidden;
       pointer-events: none;
       opacity: 0;
       padding: 7px 11px;
@@ -601,8 +611,515 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     .map-legend {
       display: inline-flex;
       align-items: center;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 6px 12px;
       font-size: 11px;
+      color: var(--fg-3);
+    }
+
+    /* Section 2: Independent Speed Time Toolbar & Popover */
+    .speed-controls-zone {
+      cursor: default;
+    }
+
+    .speed-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px 12px;
+      padding: 12px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .speed-toolbar-left,
+    .speed-toolbar-right {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .speed-window-pill {
+      appearance: none;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--fg-2);
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      max-width: 100%;
+      transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+    }
+
+    .speed-window-pill:hover {
+      background: var(--hover);
+      border-color: var(--border-strong);
+      color: var(--fg);
+    }
+
+    .speed-window-pill.is-custom {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .speed-window-pill-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .speed-undo-btn {
+      height: 30px;
+      padding: 0 9px;
+      font-size: 11px;
+    }
+
+    .speed-custom-popover {
+      margin-bottom: 14px;
+      padding: 14px 16px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .speed-custom-popover[hidden] {
+      display: none;
+    }
+
+    .speed-popover-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+    }
+
+    .speed-popover-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--fg);
+    }
+
+    .speed-available-window {
+      font-size: 11px;
+      color: var(--fg-2);
+    }
+
+    .speed-quick-presets {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .preset-chip {
+      appearance: none;
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg-2);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+    }
+
+    .preset-chip:hover {
+      background: var(--hover);
+      border-color: var(--border-strong);
+      color: var(--fg);
+    }
+
+    .preset-chip.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .speed-datetime-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 12px;
+    }
+
+    .speed-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .speed-field-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--fg-2);
+    }
+
+    .speed-dt-input {
+      width: 100%;
+      min-width: 0;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg);
+      font-size: 12px;
+      transition: border-color 150ms ease;
+    }
+
+    .speed-dt-input:hover {
+      border-color: var(--border-strong);
+    }
+
+    .speed-dt-input:focus {
+      border-color: var(--accent);
+      outline: none;
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+
+    .speed-popover-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+    }
+
+    .speed-range-error {
+      font-size: 12px;
+      color: var(--err);
+      font-weight: 500;
+      flex: 1;
+      min-width: 180px;
+    }
+
+    .speed-range-error[hidden] {
+      display: none;
+    }
+
+    .speed-popover-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: auto;
+    }
+
+    /* Section 2 & Drawer: Global Speed Multi-Region Trend Chart */
+    .speed-trend-block {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      cursor: default;
+    }
+
+    .speed-trend-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      margin-bottom: 10px;
+    }
+
+    .speed-trend-title-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .speed-trend-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--fg);
+    }
+
+    .speed-trend-sub {
+      font-size: 11px;
+      color: var(--fg-3);
+    }
+
+    .speed-trend-legend {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-size: 11px;
+      color: var(--fg-2);
+    }
+
+    .speed-trend-hint {
+      font-size: 11px;
+      color: var(--fg-3);
+    }
+
+    .speed-trend-stage {
+      position: relative;
+      user-select: none;
+    }
+
+    .speed-trend-svg {
+      display: block;
+      width: 100%;
+      height: 176px;
+      cursor: crosshair;
+      overflow: visible;
+    }
+
+    .speed-trend-svg.compact {
+      height: 148px;
+    }
+
+    .trend-axis-label {
+      font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      font-size: 10.5px;
+      fill: #5f5f68;
+      user-select: none;
+    }
+
+    [data-theme="dark"] .trend-axis-label {
+      fill: var(--fg-2);
+    }
+
+    .trend-brush-badge {
+      position: absolute;
+      top: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 500;
+      pointer-events: none;
+      white-space: nowrap;
+      z-index: 8;
+      visibility: hidden;
+      opacity: 0;
+      transition: opacity 100ms ease;
+    }
+
+    .trend-brush-badge.visible {
+      visibility: visible;
+      opacity: 1;
+    }
+
+    .speed-trend-tooltip {
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: none;
+      visibility: hidden;
+      pointer-events: none;
+      opacity: 0;
+      min-width: 196px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      background: var(--fg);
+      color: var(--surface);
+      font-size: 11px;
+      line-height: 1.5;
+      white-space: nowrap;
+      transition: opacity 100ms ease;
+      z-index: 7;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+    }
+
+    .trend-tip-head {
+      font-weight: 600;
+      margin-bottom: 4px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid rgba(128, 128, 128, 0.28);
+    }
+
+    .trend-tip-meta {
+      font-size: 10px;
+      opacity: 0.78;
+      margin-bottom: 4px;
+    }
+
+    .trend-tip-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .trend-tip-grp {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .speed-empty-box {
+      padding: 24px 16px;
+      border: 1px dashed var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface-subtle);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 8px;
+    }
+
+    .speed-empty-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--fg);
+    }
+
+    .speed-empty-sub {
+      font-size: 12px;
+      color: var(--fg-2);
+    }
+
+    .map-region-sub {
+      font-size: 11px;
+      color: var(--fg-3);
+      font-weight: 400;
+    }
+
+    /* Speed Drawer KPI Strip & Node History Sparkline */
+    .drawer-speed-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .drawer-speed-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .speed-kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 0;
+    }
+
+    .speed-kpi-col {
+      padding: 0 12px;
+      border-left: 1px solid var(--border);
+      min-width: 0;
+    }
+
+    .speed-kpi-col:first-child {
+      padding-left: 0;
+      border-left: 0;
+    }
+
+    .speed-kpi-col:last-child {
+      padding-right: 0;
+    }
+
+    .speed-kpi-label {
+      font-size: 11px;
+      color: var(--fg-2);
+      margin-bottom: 3px;
+    }
+
+    .speed-kpi-val {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--fg);
+      line-height: 1.25;
+    }
+
+    .speed-kpi-sub {
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--fg-3);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .node-history-block {
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .node-history-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+    }
+
+    .node-history-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--fg);
+    }
+
+    .node-history-stats {
+      font-size: 11px;
+      color: var(--fg-2);
+    }
+
+    .node-history-stage {
+      position: relative;
+      min-height: 92px;
+    }
+
+    .node-history-svg {
+      display: block;
+      width: 100%;
+      height: 108px;
+      overflow: visible;
+    }
+
+    .node-history-tip {
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: none;
+      visibility: hidden;
+      pointer-events: none;
+      opacity: 0;
+      padding: 6px 9px;
+      border-radius: 7px;
+      background: var(--fg);
+      color: var(--surface);
+      font-size: 11px;
+      line-height: 1.45;
+      white-space: nowrap;
+      z-index: 6;
+      transition: opacity 90ms ease;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+    }
+
+    .node-history-empty {
+      padding: 14px 0;
+      font-size: 12px;
       color: var(--fg-3);
     }
 
@@ -792,7 +1309,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       right: 0;
       bottom: 0;
       z-index: 50;
-      width: min(600px, 100vw);
+      width: min(640px, 100vw);
       background: var(--surface);
       border-left: 1px solid var(--border);
       box-shadow: var(--drawer-shadow);
@@ -833,9 +1350,14 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       padding: 20px 24px 40px;
       overflow-y: auto;
       flex: 1;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       gap: 24px;
+    }
+
+    .drawer-body > * {
+      flex-shrink: 0;
     }
 
     .drawer-block-title {
@@ -856,6 +1378,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     /* Tables inside drawer */
     .table-wrap {
+      flex-shrink: 0;
       overflow-x: auto;
       border-top: 1px solid var(--border);
     }
@@ -1038,12 +1561,24 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       .brand-domains, .brand-sep { display: none; }
       .main { padding: 20px 16px 48px; }
       .section { padding: 18px 16px; }
+      .section-head { flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 14px; }
+      .section-title-group { flex-wrap: wrap; gap: 4px 10px; }
+      .section-title { white-space: nowrap; }
+      .section-meta { white-space: normal; }
+      .section-right { width: 100%; justify-content: space-between; gap: 8px; }
+      .section-summary { font-size: 12px; }
       .metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 0; }
       .metric-col:nth-child(3) { padding-left: 0; border-left: 0; }
       .region-row { grid-template-columns: 96px 1fr 64px; gap: 10px; }
       .region-route, .region-count { display: none; }
       .security-grid { grid-template-columns: 1fr; gap: 18px; }
       .security-right { border-left: 0; border-top: 1px solid var(--border); padding-left: 0; padding-top: 16px; }
+      .speed-toolbar { gap: 8px; }
+      .speed-toolbar .seg-btn { padding: 4px 8px; }
+      .speed-datetime-row { grid-template-columns: 1fr; }
+      .speed-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 0; }
+      .speed-kpi-col:nth-child(3) { padding-left: 0; border-left: 0; }
+      .speed-trend-hint { display: none; }
     }
   </style>
 </head>
@@ -1143,15 +1678,83 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       <div class="section-head">
         <div class="section-title-group">
           <h2 class="section-title">全球速度与分流</h2>
-          <span class="section-meta" id="speedMeta">加载中…</span>
+          <span class="section-meta mono" id="speedMeta">加载中…</span>
         </div>
         <div class="section-right">
-          <span class="section-summary" id="speedSummary">—</span>
+          <span class="section-summary mono" id="speedSummary">—</span>
           <span class="section-cta">节点明细
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8L6 12.5"/></svg>
           </span>
         </div>
       </div>
+
+      <div class="speed-controls-zone" data-stop-drawer="true">
+        <div class="speed-toolbar" id="speedTimeToolbar" data-testid="speed-time-toolbar">
+          <div class="speed-toolbar-left">
+            <div class="segmented" role="group" aria-label="全球速度时间范围">
+              <button type="button" class="seg-btn" data-speed-range="6h" data-testid="speed-preset-6h" aria-pressed="false">6h</button>
+              <button type="button" class="seg-btn" data-speed-range="24h" data-testid="speed-preset-24h" aria-pressed="true">24h</button>
+              <button type="button" class="seg-btn" data-speed-range="7d" data-testid="speed-preset-7d" aria-pressed="false">7d</button>
+              <button type="button" class="seg-btn" data-speed-range="30d" data-testid="speed-preset-30d" aria-pressed="false">30d</button>
+              <button type="button" class="seg-btn" data-speed-range="custom" data-testid="speed-preset-custom" aria-pressed="false" aria-expanded="false" aria-controls="speedCustomPopover">自定义</button>
+            </div>
+            <button type="button" class="speed-window-pill mono" id="speedWindowPill" aria-expanded="false" aria-controls="speedCustomPopover" title="点击选择自定义时间段">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="3" width="12" height="11" rx="2"/>
+                <path d="M5 1.75V4M11 1.75V4M2 6.5H14"/>
+              </svg>
+              <span class="speed-window-pill-text" id="speedWindowPillText">最近 24 小时</span>
+            </button>
+            <button type="button" class="btn speed-undo-btn" id="speedUndoZoomBtn" hidden>
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6.5 4L3 7.5L6.5 11"/>
+                <path d="M3.5 7.5H10C11.9 7.5 13.5 9.1 13.5 11V12"/>
+              </svg>
+              <span>返回上一时段</span>
+            </button>
+          </div>
+          <div class="speed-toolbar-right">
+            <div class="segmented" role="group" aria-label="地图指标口径" data-testid="speed-metric-mode">
+              <button type="button" class="seg-btn" data-speed-metric="avg" data-testid="speed-metric-avg" aria-pressed="true">时段均值</button>
+              <button type="button" class="seg-btn" data-speed-metric="p95" data-testid="speed-metric-p95" aria-pressed="false">P95</button>
+              <button type="button" class="seg-btn" data-speed-metric="latest" data-testid="speed-metric-latest" aria-pressed="false">时段最新</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="speed-custom-popover" id="speedCustomPopover" data-testid="speed-custom-popover" hidden>
+          <div class="speed-popover-top">
+            <span class="speed-popover-title">自定义查询时间段 <span class="speed-available-window mono" id="speedLocalTz"></span></span>
+            <span class="speed-available-window mono" id="speedAvailableWindow" data-testid="speed-available-window">已存历史：加载中…</span>
+          </div>
+          <div class="speed-quick-presets" id="speedQuickPresets" data-testid="speed-quick-presets">
+            <button type="button" class="preset-chip" data-quick="6h">近 6 小时</button>
+            <button type="button" class="preset-chip" data-quick="today">今天</button>
+            <button type="button" class="preset-chip" data-quick="yesterday">昨天</button>
+            <button type="button" class="preset-chip" data-quick="last-peak" data-testid="speed-quick-peak">昨晚高峰 (20:00–23:00)</button>
+            <button type="button" class="preset-chip" data-quick="3d">近 3 天</button>
+            <button type="button" class="preset-chip" data-quick="all-available">全部已有数据</button>
+          </div>
+          <div class="speed-datetime-row">
+            <label class="speed-field">
+              <span class="speed-field-label">开始时间</span>
+              <input type="datetime-local" class="speed-dt-input mono" id="speedFromInput" data-testid="speed-from-input" />
+            </label>
+            <label class="speed-field">
+              <span class="speed-field-label">结束时间</span>
+              <input type="datetime-local" class="speed-dt-input mono" id="speedToInput" data-testid="speed-to-input" />
+            </label>
+          </div>
+          <div class="speed-popover-foot">
+            <span class="speed-range-error" id="speedRangeError" data-testid="speed-range-error" role="alert" hidden></span>
+            <div class="speed-popover-actions">
+              <button type="button" class="btn" id="speedRangeReset" data-testid="speed-range-reset">重置</button>
+              <button type="button" class="btn btn-primary" id="speedRangeApply" data-testid="speed-range-apply">应用范围</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="map-stage">
         <div class="map-canvas">
           <svg class="world-map-svg" id="speedMapSvg" viewBox="0 25 1000 430" aria-label="全球边缘节点与境内外分流地图"></svg>
@@ -1162,10 +1765,29 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           <div class="map-legend">
             <span class="legend-item"><i class="swatch" style="background:var(--accent)"></i>境内腾讯云</span>
             <span class="legend-item"><i class="swatch" style="background:var(--accent-2)"></i>境外 Cloudflare</span>
-            <span class="legend-item"><i class="dot ok"></i>&lt;80ms</span>
-            <span class="legend-item"><i class="dot warn"></i>&lt;200ms</span>
-            <span class="legend-item"><i class="dot err"></i>&ge;200ms</span>
+            <span class="legend-item"><i class="dot ok"></i>&le;80ms</span>
+            <span class="legend-item"><i class="dot warn"></i>&le;220ms</span>
+            <span class="legend-item"><i class="dot err"></i>&gt;220ms</span>
           </div>
+        </div>
+      </div>
+
+      <div class="speed-trend-block" id="speedTrendChart" data-testid="speed-trend-chart" data-stop-drawer="true">
+        <div class="speed-trend-head">
+          <div class="speed-trend-title-wrap">
+            <span class="speed-trend-title">全球访问速度趋势</span>
+            <span class="speed-trend-sub mono" id="speedTrendSub">均值 TTFB</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+            <div class="speed-trend-legend" id="speedTrendLegend"></div>
+            <span class="speed-trend-hint">拖拽选区缩放</span>
+          </div>
+        </div>
+        <div class="speed-trend-stage" id="speedTrendStage">
+          <svg class="speed-trend-svg" id="speedTrendSvg" viewBox="0 0 950 184" aria-label="全球多区域访问速度时间趋势"></svg>
+          <div class="trend-brush-badge mono" id="speedTrendBrushBadge"></div>
+          <div class="speed-trend-tooltip mono" id="speedTrendTooltip" data-testid="speed-trend-tooltip"></div>
+          <div id="speedTrendEmpty" hidden></div>
         </div>
       </div>
     </section>
@@ -1224,8 +1846,24 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     const state = {
       range: '24h',
+      speedRange: '24h',
+      speedFrom: null,
+      speedTo: null,
+      speedMetric: 'avg',
+      speedPopoverOpen: false,
+      drawerPopoverOpen: false,
+      speedRangeError: '',
+      speedQuickActive: '',
+      speedWindowHistory: [],
+      probesReqId: 0,
+      probesLoading: false,
       probeScope: 'all',
       selectedProbeKey: null,
+      nodeHistoryCacheKey: '',
+      nodeHistoryReqId: 0,
+      nodeHistoryLoading: false,
+      nodeHistoryError: '',
+      nodeHistory: null,
       drawerSection: null,
       overview: null,
       probes: null,
@@ -1233,8 +1871,399 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       busyAction: false,
     };
 
+    const SPEED_MAX_WINDOW_MS = 90 * 24 * 3600 * 1000;
+    const SPEED_RANGE_DURATION_MS = {
+      '6h': 6 * 3600 * 1000,
+      '24h': 24 * 3600 * 1000,
+      '7d': 7 * 24 * 3600 * 1000,
+      '30d': 30 * 24 * 3600 * 1000,
+    };
+    const SPEED_SERIES_DEFS = [
+      { group: '中国内地', color: 'var(--accent)', alwaysShow: true },
+      { group: '亚太', color: 'var(--accent-2)', alwaysShow: true },
+      { group: '欧美', color: '#8b5cf6', alwaysShow: true },
+      { group: '其他', color: '#f59e0b', alwaysShow: false },
+    ];
+
     function probeKey(n) {
-      return [n.region || '', n.city || '', n.isp || ''].join('|');
+      return [n.provider || '', n.region || '', n.city || '', n.isp || ''].join('|');
+    }
+
+    function pad2(v) {
+      return String(v).padStart(2, '0');
+    }
+
+    function getLocalTzLabel() {
+      const offsetMin = -new Date().getTimezoneOffset();
+      const sign = offsetMin >= 0 ? '+' : '-';
+      const absMin = Math.abs(offsetMin);
+      const hrs = Math.floor(absMin / 60);
+      const mins = absMin % 60;
+      return 'UTC' + sign + hrs + (mins ? (':' + pad2(mins)) : '');
+    }
+
+    function fmtMs(val, spaced = false) {
+      if (val == null || !Number.isFinite(Number(val))) return '—';
+      return Number(val) + (spaced ? ' ms' : 'ms');
+    }
+
+    function localizeProbeError(msg) {
+      const raw = String(msg || '').trim();
+      if (!raw) return '时间段参数无效';
+      if (/cannot exceed 90 days/i.test(raw)) return '单次查询跨度不能超过 90 天';
+      if (/"from" must be earlier than "to"/i.test(raw)) return '开始时间必须早于结束时间';
+      if (/"from" must be earlier than current time/i.test(raw)) return '开始时间必须早于当前时间';
+      if (/requires "from" or "to"/i.test(raw)) return '自定义范围需要提供开始或结束时间';
+      if (/calendar date does not exist|time component out of range|timezone offset|Invalid "(from|to)"/i.test(raw)) {
+        return '时间格式或日期无效，请重新选择';
+      }
+      if (/Invalid "range"/i.test(raw)) return '时间范围参数无效';
+      if (/Invalid "bucket"/i.test(raw)) return '时间聚合粒度参数无效';
+      return raw;
+    }
+
+    function toLocalDateTimeInputValue(ms) {
+      if (!Number.isFinite(ms)) return '';
+      const d = new Date(ms);
+      return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) +
+        'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    }
+
+    function parseLocalDateTimeInput(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return null;
+      const m = /^(\\d{4})-(\\d{2})-(\\d{2})[T ](\\d{2}):(\\d{2})(?::(\\d{2}))?$/.exec(s);
+      if (!m) return null;
+      const year = Number(m[1]);
+      const month = Number(m[2]);
+      const day = Number(m[3]);
+      const hour = Number(m[4]);
+      const minute = Number(m[5]);
+      const sec = m[6] ? Number(m[6]) : 0;
+      if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || sec > 59) return null;
+      const d = new Date(year, month - 1, day, hour, minute, sec, 0);
+      if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
+      const ms = d.getTime();
+      return Number.isFinite(ms) && ms > 0 ? ms : null;
+    }
+
+    const ISO_8601_URL_RE = /^(\\d{4})-(\\d{2})-(\\d{2})(?:[T ](\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.(\\d{1,9}))?)?(?:Z|([+-])(\\d{2}):?(\\d{2}))?)?$/i;
+
+    function parseUrlTimestampMs(raw) {
+      if (raw == null) return null;
+      const s = String(raw).trim();
+      if (!s) return null;
+      if (/^\\d+$/.test(s)) {
+        const ms = Number(s);
+        return Number.isSafeInteger(ms) && ms > 0 ? ms : null;
+      }
+      const m = ISO_8601_URL_RE.exec(s);
+      if (!m) return null;
+      const year = Number(m[1]);
+      const month = Number(m[2]);
+      const day = Number(m[3]);
+      const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      if (month < 1 || month > 12 || day < 1 || day > maxDay) return null;
+      const hour = m[4] !== undefined ? Number(m[4]) : 0;
+      const minute = m[5] !== undefined ? Number(m[5]) : 0;
+      const sec = m[6] !== undefined ? Number(m[6]) : 0;
+      if (hour > 23 || minute > 59 || sec > 59) return null;
+      const fracMs = m[7] !== undefined ? Number(m[7].slice(0, 3).padEnd(3, '0')) : 0;
+      let tzOffsetMs = 0;
+      if (m[8] !== undefined) {
+        const tzHour = Number(m[9]);
+        const tzMin = Number(m[10]);
+        if (tzHour > 23 || tzMin > 59) return null;
+        tzOffsetMs = (m[8] === '+' ? 1 : -1) * (tzHour * 60 + tzMin) * 60000;
+      }
+      const parsed = Date.UTC(year, month - 1, day, hour, minute, sec, fracMs) - tzOffsetMs;
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    }
+
+    function fmtDateTimeShort(ms, includeYear) {
+      if (!Number.isFinite(ms)) return '—';
+      const d = new Date(ms);
+      const base = pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+      return includeYear ? (d.getFullYear() + '-' + base) : base;
+    }
+
+    function fmtDateTimeWithSec(ms) {
+      if (!Number.isFinite(ms)) return '—';
+      const d = new Date(ms);
+      const base = pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' +
+        pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+      return d.getFullYear() !== new Date().getFullYear() ? (d.getFullYear() + '-' + base) : base;
+    }
+
+    function fmtWindowRange(fromMs, toMs) {
+      if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) return '—';
+      const nowYear = new Date().getFullYear();
+      const fy = new Date(fromMs).getFullYear();
+      const ty = new Date(toMs).getFullYear();
+      const incYear = fy !== ty || fy !== nowYear;
+      return fmtDateTimeShort(fromMs, incYear) + ' ~ ' + fmtDateTimeShort(toMs, incYear);
+    }
+
+    function fmtBucketSpan(bucketMs) {
+      if (!Number.isFinite(bucketMs) || bucketMs <= 0) return '自动';
+      const mins = Math.round(bucketMs / 60000);
+      if (mins < 60) return mins + 'm';
+      const hrs = mins / 60;
+      if (hrs < 24) return (Number.isInteger(hrs) ? hrs : hrs.toFixed(1)) + 'h';
+      const days = hrs / 24;
+      return (Number.isInteger(days) ? days : days.toFixed(1)) + 'd';
+    }
+
+    function fmtAxisTick(ms, spanMs, isEdge, isNarrow) {
+      if (!Number.isFinite(ms)) return '';
+      const d = new Date(ms);
+      if (isNarrow) {
+        if (spanMs <= 24 * 3600 * 1000) {
+          return isEdge
+            ? (pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()))
+            : (pad2(d.getHours()) + ':' + pad2(d.getMinutes()));
+        }
+        return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+      }
+      if (spanMs <= 24 * 3600 * 1000 && !isEdge) {
+        return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+      }
+      if (spanMs > 14 * 24 * 3600 * 1000 && !isEdge) {
+        return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+      }
+      return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    }
+
+    function estimateSvgTextWidth(str, fontSize) {
+      let w = 0;
+      const s = String(str || '');
+      for (let i = 0; i < s.length; i++) {
+        w += s.charCodeAt(i) > 127 ? fontSize * 1.02 : fontSize * 0.62;
+      }
+      return w;
+    }
+
+    function mapPinGeoBucket(p) {
+      const r = String(p.region || '').toUpperCase();
+      if (p.isChina || r.startsWith('CN')) return 'cn';
+      if (r.startsWith('US') || r === 'CA' || r === 'MX' || r === 'BR' || r === 'CL' || r === 'AR') return 'americas';
+      if (r.startsWith('EU') || ['GB', 'IE', 'DE', 'FR', 'NL', 'ES', 'PT', 'IT', 'CH', 'PL', 'SE', 'FI', 'NO'].includes(r)) return 'europe';
+      if (['HK', 'TW', 'JP', 'KR', 'SG', 'MY', 'TH', 'VN', 'ID', 'PH', 'IN', 'BD', 'AU', 'NZ'].includes(r)) return 'apac';
+      return 'other';
+    }
+
+    function getCurrentSpeedWindowMs() {
+      if (state.speedRange === 'custom' && Number.isFinite(state.speedFrom) && Number.isFinite(state.speedTo)) {
+        return { fromMs: state.speedFrom, toMs: state.speedTo };
+      }
+      const win = state.probes?.window;
+      if (win && Number.isFinite(win.fromMs) && Number.isFinite(win.toMs)) {
+        return { fromMs: win.fromMs, toMs: win.toMs };
+      }
+      const now = Date.now();
+      const dur = SPEED_RANGE_DURATION_MS[state.speedRange] || SPEED_RANGE_DURATION_MS['24h'];
+      return { fromMs: now - dur, toMs: now };
+    }
+
+    function getMetricLabel(metric) {
+      if (metric === 'p95') return 'P95 TTFB';
+      if (metric === 'latest') return '最新 TTFB';
+      return '均值 TTFB';
+    }
+
+    function getNodeMetricValue(n, metric) {
+      if (metric === 'p95') return n.p95TtfbMs != null ? Number(n.p95TtfbMs) : null;
+      if (metric === 'latest') {
+        if (n.statusCode < 200 || n.statusCode >= 400) return null;
+        return Number.isFinite(Number(n.ttfbMs)) ? Number(n.ttfbMs) : null;
+      }
+      return n.avgTtfbMs != null ? Number(n.avgTtfbMs) : null;
+    }
+
+    function getGradeFromMs(ms) {
+      if (ms == null || !Number.isFinite(ms)) return 'down';
+      if (ms <= 80) return 'good';
+      if (ms <= 220) return 'fair';
+      return 'poor';
+    }
+
+    function getNodeMetricGrade(n, metric) {
+      if (metric === 'latest') {
+        if (n.statusCode < 200 || n.statusCode >= 400) return 'down';
+        return n.grade || getGradeFromMs(Number(n.ttfbMs));
+      }
+      if (metric === 'p95') {
+        if (n.okCount === 0 || n.p95TtfbMs == null) return 'down';
+        return getGradeFromMs(Number(n.p95TtfbMs));
+      }
+      if (n.okCount === 0 || n.avgTtfbMs == null) return 'down';
+      return n.avgGrade || getGradeFromMs(Number(n.avgTtfbMs));
+    }
+
+    function gradeToDotClass(grade) {
+      if (grade === 'good') return 'ok';
+      if (grade === 'fair') return 'warn';
+      return 'err';
+    }
+
+    function gradeToColor(grade) {
+      if (grade === 'good') return 'var(--ok-dot)';
+      if (grade === 'fair') return 'var(--warn-dot)';
+      return 'var(--err-dot)';
+    }
+
+    function syncSpeedUrl() {
+      try {
+        const url = new URL(location.href);
+        url.searchParams.set('speedRange', state.speedRange);
+        if (state.speedRange === 'custom' && Number.isFinite(state.speedFrom) && Number.isFinite(state.speedTo)) {
+          url.searchParams.set('speedFrom', String(state.speedFrom));
+          url.searchParams.set('speedTo', String(state.speedTo));
+        } else {
+          url.searchParams.delete('speedFrom');
+          url.searchParams.delete('speedTo');
+        }
+        url.searchParams.set('speedMetric', state.speedMetric);
+        history.replaceState(null, '', url.pathname + url.search + url.hash);
+      } catch {}
+    }
+
+    function initSpeedStateFromUrl() {
+      try {
+        const q = new URLSearchParams(location.search);
+        const metric = q.get('speedMetric');
+        if (metric === 'avg' || metric === 'p95' || metric === 'latest') {
+          state.speedMetric = metric;
+        }
+        const sRange = q.get('speedRange');
+        const fromMs = parseUrlTimestampMs(q.get('speedFrom'));
+        const toMs = parseUrlTimestampMs(q.get('speedTo'));
+        if (fromMs != null && toMs != null && fromMs < toMs && (toMs - fromMs) <= SPEED_MAX_WINDOW_MS) {
+          state.speedRange = 'custom';
+          state.speedFrom = fromMs;
+          state.speedTo = toMs;
+        } else if (sRange === '6h' || sRange === '24h' || sRange === '7d' || sRange === '30d') {
+          state.speedRange = sRange;
+          state.speedFrom = null;
+          state.speedTo = null;
+        } else {
+          state.speedRange = state.range;
+        }
+      } catch {}
+    }
+
+    function buildProbesApiUrl() {
+      const params = new URLSearchParams();
+      params.set('scope', 'all');
+      params.set('bucket', 'auto');
+      if (state.speedRange === 'custom' && Number.isFinite(state.speedFrom) && Number.isFinite(state.speedTo)) {
+        params.set('range', 'custom');
+        params.set('from', String(state.speedFrom));
+        params.set('to', String(state.speedTo));
+      } else {
+        const r = ['6h', '24h', '7d', '30d'].includes(state.speedRange) ? state.speedRange : '24h';
+        params.set('range', r);
+      }
+      return '/api/probes?' + params.toString();
+    }
+
+    function buildNodeHistoryApiUrl(node) {
+      const params = new URLSearchParams();
+      params.set('region', node.region || '');
+      params.set('city', node.city || '');
+      if (node.isp) params.set('isp', node.isp);
+      if (node.provider) params.set('provider', node.provider);
+      const win = state.probes?.window;
+      if (state.speedRange === 'custom' && Number.isFinite(state.speedFrom) && Number.isFinite(state.speedTo)) {
+        params.set('range', 'custom');
+        params.set('from', String(state.speedFrom));
+        params.set('to', String(state.speedTo));
+      } else if (win && Number.isFinite(win.fromMs) && Number.isFinite(win.toMs)) {
+        params.set('from', String(win.fromMs));
+        params.set('to', String(win.toMs));
+      } else {
+        params.set('range', ['6h', '24h', '7d', '30d'].includes(state.speedRange) ? state.speedRange : '24h');
+      }
+      params.set('limit', '240');
+      return '/api/probes/node-history?' + params.toString();
+    }
+
+    function validateCustomInputs(fromVal, toVal) {
+      if (!String(fromVal || '').trim() || !String(toVal || '').trim()) {
+        return { error: '请选择完整的开始时间与结束时间' };
+      }
+      const fromMs = parseLocalDateTimeInput(fromVal);
+      const toMs = parseLocalDateTimeInput(toVal);
+      if (fromMs == null || toMs == null) {
+        return { error: '时间格式无效，请重新选择' };
+      }
+      if (fromMs >= toMs) {
+        return { error: '开始时间必须早于结束时间' };
+      }
+      if (toMs - fromMs > SPEED_MAX_WINDOW_MS) {
+        return { error: '单次查询跨度不能超过 90 天' };
+      }
+      return { fromMs, toMs, error: '' };
+    }
+
+    function computeQuickPresetWindow(presetKey) {
+      const now = Date.now();
+      const nowEnd = Math.ceil(now / 60000) * 60000;
+      if (presetKey === '6h') {
+        return { fromMs: nowEnd - 6 * 3600 * 1000, toMs: nowEnd };
+      }
+      if (presetKey === 'today') {
+        const d = new Date(now);
+        let start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0).getTime();
+        if (nowEnd <= start) start = nowEnd - 3600 * 1000;
+        return { fromMs: start, toMs: nowEnd };
+      }
+      if (presetKey === 'yesterday') {
+        const d = new Date(now);
+        const end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0).getTime();
+        const start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 0, 0, 0, 0).getTime();
+        return { fromMs: start, toMs: end };
+      }
+      if (presetKey === 'last-peak') {
+        const d = new Date(now);
+        d.setDate(d.getDate() - 1);
+        const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 20, 0, 0, 0).getTime();
+        const end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 0, 0, 0).getTime();
+        return { fromMs: start, toMs: end };
+      }
+      if (presetKey === '3d') {
+        return { fromMs: nowEnd - 3 * 24 * 3600 * 1000, toMs: nowEnd };
+      }
+      if (presetKey === 'all-available') {
+        const avail = state.probes?.availableWindow;
+        if (!avail || avail.minCheckedAt == null || avail.maxCheckedAt == null) {
+          return { error: '当前数据库暂无已存历史拨测样本' };
+        }
+        let fromMs = Math.floor(avail.minCheckedAt / 60000) * 60000;
+        let toMs = Math.ceil(avail.maxCheckedAt / 60000) * 60000;
+        if (toMs <= fromMs) {
+          fromMs -= 30 * 60 * 1000;
+          toMs += 30 * 60 * 1000;
+        }
+        if (toMs - fromMs > SPEED_MAX_WINDOW_MS) {
+          fromMs = toMs - SPEED_MAX_WINDOW_MS;
+          return { fromMs, toMs, notice: '历史跨度超过 90 天，已自动截取最近 90 天' };
+        }
+        return { fromMs, toMs };
+      }
+      return { error: '未知的时间预设' };
+    }
+
+    function pushSpeedWindowHistory() {
+      const cur = getCurrentSpeedWindowMs();
+      state.speedWindowHistory.push({
+        range: state.speedRange,
+        fromMs: state.speedRange === 'custom' ? state.speedFrom : cur.fromMs,
+        toMs: state.speedRange === 'custom' ? state.speedTo : cur.toMs,
+      });
+      if (state.speedWindowHistory.length > 10) {
+        state.speedWindowHistory.shift();
+      }
     }
 
     async function copyText(text, successMsg) {
@@ -1257,11 +2286,23 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     const BT = String.fromCharCode(96);
     const FENCE = BT + BT + BT;
 
+    function buildWindowPromptMeta() {
+      const win = getCurrentSpeedWindowMs();
+      return {
+        range: state.speedRange,
+        from: Number.isFinite(win.fromMs) ? new Date(win.fromMs).toISOString() : null,
+        to: Number.isFinite(win.toMs) ? new Date(win.toMs).toISOString() : null,
+        label: fmtWindowRange(win.fromMs, win.toMs),
+      };
+    }
+
     function buildSingleNodeAiPrompt(n) {
       const target = n.targetHost || state.overview?.domain || '${safeDomain}';
       const expectedRoute = n.isChina ? '中国内地 → 腾讯云 CDN（回源 r2-cdn.microvoid.io）' : '海外 → Cloudflare for SaaS（r2-cdn.microvoid.io Worker 直连 R2）';
+      const winMeta = buildWindowPromptMeta();
       const payload = {
         targetHost: target,
+        queryWindow: winMeta,
         region: n.region,
         city: n.city,
         isp: n.isp,
@@ -1269,10 +2310,21 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         provider: n.provider,
         statusCode: n.statusCode,
         grade: n.grade,
+        avgGrade: n.avgGrade || null,
         routingLabel: n.routingLabel,
         resolvedIp: n.resolvedIp || null,
         serverHeader: n.serverHeader || null,
         cacheStatus: n.cacheStatus || null,
+        windowStats: {
+          sampleCount: n.sampleCount ?? null,
+          okCount: n.okCount ?? null,
+          availabilityPct: n.availabilityPct ?? null,
+          avgTtfbMs: n.avgTtfbMs ?? null,
+          p95TtfbMs: n.p95TtfbMs ?? null,
+          minTtfbMs: n.minTtfbMs ?? null,
+          maxTtfbMs: n.maxTtfbMs ?? null,
+          avgTotalMs: n.avgTotalMs ?? null,
+        },
         timingsMs: {
           dns: n.dnsMs ?? null,
           tcp: n.tcpMs ?? null,
@@ -1286,11 +2338,13 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         '请帮我排查这个 CDN 拨测节点的异常/延迟问题：',
         '',
         '- 目标域名：' + BT + target + BT,
+        '- 查询时间段：' + BT + winMeta.label + BT + ' (' + (winMeta.from || '—') + ' ~ ' + (winMeta.to || '—') + ')',
         '- 预期分流：' + expectedRoute,
         '- 节点位置：' + n.city + ' (' + n.region + ') · ' + n.isp,
-        '- 实测结果：HTTP ' + BT + n.statusCode + BT + ' · TTFB ' + BT + n.ttfbMs + ' ms' + BT + ' · 总耗时 ' + BT + n.totalMs + ' ms' + BT + ' · 解析 IP ' + BT + (n.resolvedIp || '—') + BT,
+        '- 时段统计：均值 TTFB ' + BT + fmtMs(n.avgTtfbMs, true) + BT + ' · P95 ' + BT + fmtMs(n.p95TtfbMs, true) + BT + ' · 可用率 ' + BT + (n.availabilityPct != null ? (n.availabilityPct + '%') : '—') + BT + ' (' + (n.okCount ?? 0) + '/' + (n.sampleCount ?? 0) + ' 样本)',
+        '- 最新实测：HTTP ' + BT + n.statusCode + BT + ' · TTFB ' + BT + n.ttfbMs + ' ms' + BT + ' · 总耗时 ' + BT + n.totalMs + ' ms' + BT + ' · 解析 IP ' + BT + (n.resolvedIp || '—') + BT,
         '- 命中与缓存：' + n.routingLabel + (n.serverHeader ? (' · Server: ' + BT + n.serverHeader + BT) : '') + (n.cacheStatus ? (' · Cache: ' + BT + n.cacheStatus + BT) : ''),
-        '- 耗时拆解：DNS ' + BT + (n.dnsMs ?? '—') + 'ms' + BT + ' / TCP ' + BT + (n.tcpMs ?? '—') + 'ms' + BT + ' / TLS ' + BT + (n.tlsMs ?? '—') + 'ms' + BT + ' / TTFB ' + BT + n.ttfbMs + 'ms' + BT,
+        '- 耗时拆解：DNS ' + BT + fmtMs(n.dnsMs) + BT + ' / TCP ' + BT + fmtMs(n.tcpMs) + BT + ' / TLS ' + BT + fmtMs(n.tlsMs) + BT + ' / TTFB ' + BT + n.ttfbMs + 'ms' + BT,
         '',
         FENCE + 'json',
         JSON.stringify(payload, null, 2),
@@ -1302,19 +2356,23 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     function buildAnomalousNodesAiPrompt(allNodes) {
       const target = state.overview?.domain || '${safeDomain}';
-      const abnormal = allNodes.filter((n) => n.grade === 'down' || n.grade === 'poor' || n.statusCode < 200 || n.statusCode >= 400);
-      const list = abnormal.length ? abnormal : allNodes.slice().sort((a, b) => (b.ttfbMs || 0) - (a.ttfbMs || 0)).slice(0, 8);
+      const winMeta = buildWindowPromptMeta();
+      const abnormal = allNodes.filter((n) => n.grade === 'down' || n.grade === 'poor' || n.avgGrade === 'down' || n.avgGrade === 'poor' || n.statusCode < 200 || n.statusCode >= 400);
+      const list = abnormal.length ? abnormal : allNodes.slice().sort((a, b) => (b.avgTtfbMs ?? b.ttfbMs ?? 0) - (a.avgTtfbMs ?? a.ttfbMs ?? 0)).slice(0, 8);
       const header = abnormal.length
-        ? '以下是 ' + BT + target + BT + ' 最新全球拨测中的 ' + abnormal.length + ' 个异常/高延迟节点（共 ' + allNodes.length + ' 个节点）：'
-        : '当前无明显异常节点，以下是 ' + BT + target + BT + ' 最新拨测中延迟最高的 ' + list.length + ' 个节点（共 ' + allNodes.length + ' 个节点）：';
+        ? '以下是 ' + BT + target + BT + ' 在 ' + BT + winMeta.label + BT + ' 时段内的 ' + abnormal.length + ' 个异常/高延迟节点（共 ' + allNodes.length + ' 个节点）：'
+        : '在 ' + BT + winMeta.label + BT + ' 时段内无明显异常节点，以下是 ' + BT + target + BT + ' 平均延迟最高的 ' + list.length + ' 个节点（共 ' + allNodes.length + ' 个节点）：';
       return [
         '请帮我分析以下 CDN 全球拨测结果并给出排查/优化建议：',
         '',
         header,
+        '- 查询时间段（ISO）：' + BT + (winMeta.from || '—') + ' ~ ' + (winMeta.to || '—') + BT,
         '',
         FENCE + 'json',
         JSON.stringify({
           targetHost: target,
+          queryWindow: winMeta,
+          summary: state.probes?.summary || null,
           regionAverages: state.probes?.regionAverages || [],
           nodes: list.map((n) => ({
             region: n.region,
@@ -1323,9 +2381,13 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
             isChina: n.isChina,
             statusCode: n.statusCode,
             grade: n.grade,
+            avgGrade: n.avgGrade || null,
             resolvedIp: n.resolvedIp || null,
-            serverHeader: n.serverHeader || null,
             cacheStatus: n.cacheStatus || null,
+            sampleCount: n.sampleCount ?? null,
+            availabilityPct: n.availabilityPct ?? null,
+            avgTtfbMs: n.avgTtfbMs ?? null,
+            p95TtfbMs: n.p95TtfbMs ?? null,
             dnsMs: n.dnsMs ?? null,
             tcpMs: n.tcpMs ?? null,
             tlsMs: n.tlsMs ?? null,
@@ -1338,6 +2400,33 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     }
 
     const $ = (id) => document.getElementById(id);
+
+    function hideTip(el) {
+      if (!el) return;
+      el.style.opacity = '0';
+      el.style.visibility = 'hidden';
+      el.style.display = 'none';
+      el.style.left = '0px';
+      el.style.top = '0px';
+    }
+
+    function showTip(el, html, computePos) {
+      if (!el) return;
+      el.innerHTML = html;
+      el.style.left = '0px';
+      el.style.top = '0px';
+      el.style.visibility = 'hidden';
+      el.style.display = 'block';
+      const pos = computePos(el.offsetWidth || 200, el.offsetHeight || 60);
+      el.style.left = pos.left + 'px';
+      el.style.top = pos.top + 'px';
+      el.style.visibility = 'visible';
+      el.style.opacity = '1';
+    }
+
+    function hideAllTooltips() {
+      document.querySelectorAll('.chart-tooltip, .map-tooltip, .speed-trend-tooltip, .node-history-tip').forEach(hideTip);
+    }
 
     function esc(s) {
       return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1393,7 +2482,11 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         throw new Error('需要访问口令');
       }
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || ('HTTP ' + res.status));
+      if (!res.ok) {
+        const err = new Error(data.message || ('HTTP ' + res.status));
+        err.status = res.status;
+        throw err;
+      }
       return data;
     }
 
@@ -1491,18 +2584,18 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
       svg.onmousemove = (e) => {
         const col = e.target.closest('.hit-col');
-        if (!col) { tip.style.opacity = '0'; return; }
+        if (!col) { hideTip(tip); return; }
         const h = hourly[Number(col.dataset.idx)];
         if (!h) return;
-        tip.innerHTML = esc(fmtTimeShort(h.hourTs)) + '<br/>境内 ' + fmtBytes(h.cnBytes) + ' · 境外 ' + fmtBytes(h.cfBytes) + (h.originPullBytes ? '<br/>回源 ' + fmtBytes(h.originPullBytes) : '');
         const rect = svg.getBoundingClientRect();
         const relX = e.clientX - rect.left;
-        const left = Math.min(Math.max(8, relX - 70), rect.width - 170);
-        tip.style.left = left + 'px';
-        tip.style.top = '4px';
-        tip.style.opacity = '1';
+        showTip(
+          tip,
+          esc(fmtTimeShort(h.hourTs)) + '<br/>境内 ' + fmtBytes(h.cnBytes) + ' · 境外 ' + fmtBytes(h.cfBytes) + (h.originPullBytes ? '<br/>回源 ' + fmtBytes(h.originPullBytes) : ''),
+          (tipW) => ({ left: Math.min(Math.max(8, relX - tipW / 2), Math.max(8, rect.width - tipW - 8)), top: 4 }),
+        );
       };
-      svg.onmouseleave = () => { tip.style.opacity = '0'; };
+      svg.onmouseleave = () => { hideTip(tip); };
     }
 
     /* Render Section 2: Interactive Natural Earth World / China Map */
@@ -1589,28 +2682,547 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       return n.isChina ? [116.4, 35.0] : [10.0, 48.0];
     }
 
+    function niceAxisMax(v) {
+      const target = Math.max(40, Number(v || 0) * 1.15);
+      const steps = [10, 20, 25, 50, 100, 150, 200, 250, 500, 1000];
+      for (const s of steps) {
+        if (target <= s * 4) return s * 4;
+      }
+      return Math.ceil(target / 400) * 400;
+    }
+
+    function fmtAvailableWindowText(avail) {
+      if (!avail || avail.minCheckedAt == null || avail.maxCheckedAt == null || !avail.totalSamples) {
+        return '已存历史：暂无历史拨测样本';
+      }
+      return '已存历史：' + fmtWindowRange(avail.minCheckedAt, avail.maxCheckedAt) + '（共 ' + avail.totalSamples + ' 条）';
+    }
+
+    function prefillCustomInputs(fromInputEl, toInputEl) {
+      if (!fromInputEl || !toInputEl) return;
+      const win = getCurrentSpeedWindowMs();
+      fromInputEl.value = toLocalDateTimeInputValue(win.fromMs);
+      toInputEl.value = toLocalDateTimeInputValue(win.toMs);
+    }
+
+    function syncSpeedToolbarUI() {
+      const toolbar = $('speedTimeToolbar');
+      if (!toolbar) return;
+      toolbar.querySelectorAll('[data-speed-range]').forEach((btn) => {
+        const r = btn.dataset.speedRange;
+        btn.setAttribute('aria-pressed', String(state.speedRange === r));
+        if (r === 'custom') {
+          btn.setAttribute('aria-expanded', String(state.speedPopoverOpen));
+        }
+      });
+      toolbar.querySelectorAll('[data-speed-metric]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(state.speedMetric === btn.dataset.speedMetric));
+      });
+
+      const pill = $('speedWindowPill');
+      const pillText = $('speedWindowPillText');
+      if (pill && pillText) {
+        const win = getCurrentSpeedWindowMs();
+        pillText.textContent = fmtWindowRange(win.fromMs, win.toMs);
+        pill.classList.toggle('is-custom', state.speedRange === 'custom');
+        pill.setAttribute('aria-expanded', String(state.speedPopoverOpen));
+      }
+
+      const undoBtn = $('speedUndoZoomBtn');
+      if (undoBtn) {
+        undoBtn.hidden = state.speedWindowHistory.length === 0;
+      }
+
+      const pop = $('speedCustomPopover');
+      if (pop) {
+        pop.hidden = !state.speedPopoverOpen;
+        pop.querySelectorAll('[data-quick]').forEach((chip) => {
+          chip.classList.toggle('active', state.speedQuickActive === chip.dataset.quick);
+        });
+      }
+
+      const tzEl = $('speedLocalTz');
+      if (tzEl) {
+        tzEl.textContent = '（本地 ' + getLocalTzLabel() + '）';
+      }
+
+      const availEl = $('speedAvailableWindow');
+      if (availEl) {
+        availEl.textContent = fmtAvailableWindowText(state.probes?.availableWindow);
+      }
+
+      const errEl = $('speedRangeError');
+      if (errEl) {
+        if (state.speedRangeError) {
+          errEl.textContent = state.speedRangeError;
+          errEl.hidden = false;
+        } else {
+          errEl.textContent = '';
+          errEl.hidden = true;
+        }
+      }
+    }
+
+    async function refreshProbesOnly(opts = {}) {
+      const reqId = ++state.probesReqId;
+      state.probesLoading = true;
+      try {
+        const probes = await api(buildProbesApiUrl());
+        if (reqId !== state.probesReqId) return false;
+        state.probes = probes;
+        state.speedRangeError = '';
+        state.nodeHistoryCacheKey = '';
+        state.nodeHistory = null;
+        $('authBar').classList.remove('visible');
+        renderSpeed();
+        if (state.drawerSection === 'speed') renderDrawer();
+        return true;
+      } catch (e) {
+        if (reqId !== state.probesReqId) return false;
+        if (e.message === '需要访问口令') return false;
+        if (e.status === 400) {
+          state.speedRangeError = localizeProbeError(e.message);
+          if (state.drawerSection === 'speed') {
+            state.drawerPopoverOpen = true;
+            renderDrawer();
+          } else {
+            state.speedPopoverOpen = true;
+          }
+          syncSpeedToolbarUI();
+          if (!opts.silentToast) showToast(state.speedRangeError, true);
+        } else if (!opts.silentToast) {
+          showToast('加载全球速度失败：' + e.message, true);
+        }
+        return false;
+      } finally {
+        if (reqId === state.probesReqId) {
+          state.probesLoading = false;
+        }
+      }
+    }
+
+    async function selectSpeedPresetRange(rangeKey, opts = {}) {
+      if (opts.pushHistory) pushSpeedWindowHistory();
+      state.speedRange = rangeKey;
+      state.speedFrom = null;
+      state.speedTo = null;
+      state.speedQuickActive = '';
+      state.speedRangeError = '';
+      state.speedPopoverOpen = false;
+      state.drawerPopoverOpen = false;
+      syncSpeedUrl();
+      syncSpeedToolbarUI();
+      await refreshProbesOnly();
+    }
+
+    async function applyCustomSpeedWindow(fromMs, toMs, opts = {}) {
+      if (opts.pushHistory) pushSpeedWindowHistory();
+      state.speedRange = 'custom';
+      state.speedFrom = fromMs;
+      state.speedTo = toMs;
+      state.speedRangeError = '';
+      if (opts.quickKey !== undefined) state.speedQuickActive = opts.quickKey;
+      if (opts.closePopover) {
+        state.speedPopoverOpen = false;
+        state.drawerPopoverOpen = false;
+      }
+      const fromEl = $('speedFromInput');
+      const toEl = $('speedToInput');
+      if (fromEl && toEl) {
+        fromEl.value = toLocalDateTimeInputValue(fromMs);
+        toEl.value = toLocalDateTimeInputValue(toMs);
+      }
+      syncSpeedUrl();
+      syncSpeedToolbarUI();
+      const ok = await refreshProbesOnly();
+      if (ok && opts.toastMsg) showToast(opts.toastMsg);
+      return ok;
+    }
+
+    async function undoSpeedZoom() {
+      if (!state.speedWindowHistory.length) return;
+      const prev = state.speedWindowHistory.pop();
+      state.speedQuickActive = '';
+      state.speedRangeError = '';
+      if (prev.range === 'custom' && Number.isFinite(prev.fromMs) && Number.isFinite(prev.toMs)) {
+        state.speedRange = 'custom';
+        state.speedFrom = prev.fromMs;
+        state.speedTo = prev.toMs;
+      } else {
+        state.speedRange = ['6h', '24h', '7d', '30d'].includes(prev.range) ? prev.range : '24h';
+        state.speedFrom = null;
+        state.speedTo = null;
+      }
+      syncSpeedUrl();
+      syncSpeedToolbarUI();
+      await refreshProbesOnly();
+    }
+
+    async function resetSpeedRange() {
+      state.speedRange = state.range;
+      state.speedFrom = null;
+      state.speedTo = null;
+      state.speedQuickActive = '';
+      state.speedRangeError = '';
+      state.speedWindowHistory = [];
+      state.speedPopoverOpen = false;
+      state.drawerPopoverOpen = false;
+      syncSpeedUrl();
+      syncSpeedToolbarUI();
+      await refreshProbesOnly();
+    }
+
+    async function jumpToLatestAvailableWindow() {
+      const avail = state.probes?.availableWindow;
+      if (!avail || avail.maxCheckedAt == null) return;
+      const toMs = avail.maxCheckedAt;
+      const fromMs = toMs - 24 * 3600 * 1000;
+      await applyCustomSpeedWindow(fromMs, toMs, {
+        pushHistory: true,
+        closePopover: true,
+        quickKey: '',
+        toastMsg: '已跳转到最近有数据的 24 小时时段',
+      });
+    }
+
+    function setSpeedMetric(metric) {
+      if (metric !== 'avg' && metric !== 'p95' && metric !== 'latest') return;
+      state.speedMetric = metric;
+      syncSpeedUrl();
+      renderSpeed();
+      if (state.drawerSection === 'speed') renderDrawer();
+    }
+
+    function renderSpeedTrendChart(opts) {
+      const { svgEl, tipEl, emptyEl, legendEl, subEl, badgeEl, emptyJumpTestId, compact } = opts;
+      const pr = state.probes;
+      if (!pr || !svgEl || !tipEl || !emptyEl) return;
+
+      const ts = pr.timeseries || [];
+      const win = pr.window || {};
+      const avail = pr.availableWindow || {};
+      const bucketMs = Number(win.bucketMs || 3600000);
+      const useP95 = state.speedMetric === 'p95';
+      const hasOther = ts.some((pt) => pt.byGroup && pt.byGroup['其他'] && pt.byGroup['其他'].sampleCount > 0) ||
+        (pr.regionAverages || []).some((r) => r.group === '其他' && r.sampleCount > 0);
+      const activeSeries = SPEED_SERIES_DEFS.filter((s) => s.alwaysShow || (s.group === '其他' && hasOther));
+
+      if (subEl) {
+        subEl.textContent = (useP95 ? 'P95 TTFB' : '均值 TTFB') + ' · ' + fmtBucketSpan(bucketMs) + ' 粒度';
+      }
+      if (legendEl) {
+        legendEl.innerHTML = activeSeries.map((s) =>
+          '<span class="legend-item"><i class="swatch" style="background:' + s.color + '"></i>' + esc(s.group) + '</span>'
+        ).join('');
+      }
+
+      if (!ts.length || win.totalSamples === 0) {
+        svgEl.style.display = 'none';
+        svgEl.innerHTML = '';
+        hideTip(tipEl);
+        if (badgeEl) badgeEl.classList.remove('visible');
+        emptyEl.hidden = false;
+        const winLabel = Number.isFinite(win.fromMs) && Number.isFinite(win.toMs)
+          ? fmtWindowRange(win.fromMs, win.toMs)
+          : '所选时间段';
+        const hasAvail = avail && avail.maxCheckedAt != null;
+        emptyEl.innerHTML =
+          '<div class="speed-empty-box">' +
+            '<div class="speed-empty-title">当前时间段暂无全球访问速度样本</div>' +
+            '<div class="speed-empty-sub mono">' + esc(winLabel) + (hasAvail ? (' · ' + esc(fmtAvailableWindowText(avail))) : ' · 数据库暂无历史拨测记录') + '</div>' +
+            (hasAvail
+              ? '<button type="button" class="btn btn-primary js-empty-jump" data-testid="' + esc(emptyJumpTestId) + '">跳到最近有数据的时段</button>'
+              : '') +
+          '</div>';
+        const jumpBtn = emptyEl.querySelector('.js-empty-jump');
+        if (jumpBtn) {
+          jumpBtn.onclick = (e) => {
+            e.stopPropagation();
+            void jumpToLatestAvailableWindow();
+          };
+        }
+        return;
+      }
+
+      emptyEl.hidden = true;
+      emptyEl.innerHTML = '';
+      svgEl.style.display = 'block';
+
+      const stageEl = svgEl.parentElement;
+      const measuredW = Math.round(
+        svgEl.getBoundingClientRect().width ||
+        (stageEl ? stageEl.getBoundingClientRect().width : 0) ||
+        (compact ? 540 : 900)
+      );
+      const W = Math.max(280, measuredW);
+      const isNarrow = W < 520;
+      const H = compact ? (isNarrow ? 156 : 148) : (isNarrow ? 168 : 184);
+      const axisFontSize = isNarrow ? 11 : 10.5;
+      const padL = isNarrow ? 48 : (compact ? 46 : 50);
+      const padR = isNarrow ? 10 : 14;
+      const padT = 14;
+      const padB = 26;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      svgEl.style.height = H + 'px';
+      svgEl.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+
+      const winFrom = Number.isFinite(win.fromMs) ? win.fromMs : ts[0].bucketTs;
+      const winTo = Number.isFinite(win.toMs) ? win.toMs : (ts[ts.length - 1].bucketTs + bucketMs);
+      const spanMs = Math.max(1, winTo - winFrom);
+      const xOf = (ms) => padL + ((Math.min(winTo, Math.max(winFrom, ms)) - winFrom) / spanMs) * plotW;
+
+      const allVals = [];
+      for (const pt of ts) {
+        const bg = pt.byGroup || {};
+        for (const s of activeSeries) {
+          const g = bg[s.group];
+          if (!g) continue;
+          const v = useP95 ? g.p95TtfbMs : g.avgTtfbMs;
+          if (v != null && Number.isFinite(Number(v))) allVals.push(Number(v));
+        }
+      }
+      const yMax = niceAxisMax(allVals.length ? Math.max(...allVals) : 100);
+      const yOf = (val) => padT + plotH - (Math.min(yMax, Math.max(0, Number(val))) / yMax) * plotH;
+
+      const pts = ts.map((pt) => {
+        const centerMs = Math.min(winTo, Math.max(winFrom, pt.bucketTs + bucketMs / 2));
+        return { raw: pt, centerMs, x: xOf(centerMs) };
+      });
+
+      let html = '';
+      // Horizontal gridlines + Y-axis labels
+      const yFracs = (compact || isNarrow) ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
+      for (const frac of yFracs) {
+        const val = Math.round(yMax * frac);
+        const y = yOf(val);
+        const isBase = frac === 0;
+        html += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (padL + plotW) + '" y2="' + y.toFixed(1) + '" stroke="var(--border)" stroke-width="1"' + (isBase ? '' : ' stroke-dasharray="2 4" opacity="0.75"') + '/>';
+        html += '<text class="trend-axis-label" style="font-size:' + axisFontSize + 'px" x="' + (padL - 8) + '" y="' + (y + 3.8).toFixed(1) + '" text-anchor="end">' + val + 'ms</text>';
+      }
+
+      // X-axis ticks (start, midpoints, end)
+      const xFracs = (compact || isNarrow) ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
+      for (const frac of xFracs) {
+        const t = winFrom + spanMs * frac;
+        const x = padL + plotW * frac;
+        const anchor = frac === 0 ? 'start' : frac === 1 ? 'end' : 'middle';
+        const isEdge = frac === 0 || frac === 1;
+        html += '<text class="trend-axis-label" style="font-size:' + axisFontSize + 'px" x="' + x.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + anchor + '">' + esc(fmtAxisTick(t, spanMs, isEdge, isNarrow)) + '</text>';
+      }
+
+      // Series lines & markers
+      const showNodes = pts.length <= 28;
+      for (const s of activeSeries) {
+        const segments = [];
+        let curSeg = [];
+        for (const p of pts) {
+          const g = p.raw.byGroup && p.raw.byGroup[s.group];
+          const val = g ? (useP95 ? g.p95TtfbMs : g.avgTtfbMs) : null;
+          if (val != null && Number.isFinite(Number(val))) {
+            curSeg.push({ x: p.x, y: yOf(val) });
+          } else if (curSeg.length) {
+            segments.push(curSeg);
+            curSeg = [];
+          }
+        }
+        if (curSeg.length) segments.push(curSeg);
+
+        for (const seg of segments) {
+          if (seg.length >= 2) {
+            const d = seg.map((pt, idx) => (idx === 0 ? 'M' : 'L') + pt.x.toFixed(1) + ',' + pt.y.toFixed(1)).join(' ');
+            html += '<path d="' + d + '" fill="none" stroke="' + s.color + '" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>';
+          }
+          if (seg.length === 1 || showNodes) {
+            for (const pt of seg) {
+              const r = seg.length === 1 ? '3.4' : '2.2';
+              html += '<circle cx="' + pt.x.toFixed(1) + '" cy="' + pt.y.toFixed(1) + '" r="' + r + '" fill="' + s.color + '" stroke="var(--surface)" stroke-width="1"/>';
+            }
+          }
+        }
+      }
+
+      // Crosshair, hover dots, brush selection rect
+      html += '<line class="js-crosshair" x1="0" y1="' + padT + '" x2="0" y2="' + (padT + plotH) + '" stroke="var(--border-strong)" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>';
+      html += '<g class="js-hover-dots"></g>';
+      html += '<rect class="js-brush-rect" x="' + padL + '" y="' + padT + '" width="0" height="' + plotH + '" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1" stroke-dasharray="3 2" opacity="0"/>';
+
+      svgEl.innerHTML = html;
+
+      const crosshair = svgEl.querySelector('.js-crosshair');
+      const hoverDots = svgEl.querySelector('.js-hover-dots');
+      const brushRect = svgEl.querySelector('.js-brush-rect');
+      let brushing = false;
+
+      function clientXToSvgX(clientX) {
+        const rect = svgEl.getBoundingClientRect();
+        if (!rect.width) return padL;
+        const raw = ((clientX - rect.left) / rect.width) * W;
+        return Math.min(padL + plotW, Math.max(padL, raw));
+      }
+
+      svgEl.onmousemove = (e) => {
+        if (brushing) return;
+        const rect = svgEl.getBoundingClientRect();
+        if (!rect.width) return;
+        const svgX = clientXToSvgX(e.clientX);
+        let nearest = pts[0];
+        let bestDist = Infinity;
+        for (const p of pts) {
+          const dist = Math.abs(p.x - svgX);
+          if (dist < bestDist) {
+            bestDist = dist;
+            nearest = p;
+          }
+        }
+        if (!nearest) return;
+
+        crosshair.setAttribute('x1', nearest.x.toFixed(1));
+        crosshair.setAttribute('x2', nearest.x.toFixed(1));
+        crosshair.setAttribute('opacity', '1');
+
+        const pt = nearest.raw;
+        const bg = pt.byGroup || {};
+        let dotsHtml = '';
+        let rowsHtml = '';
+        for (const s of activeSeries) {
+          const g = bg[s.group];
+          if (!g) continue;
+          const plotVal = useP95 ? g.p95TtfbMs : g.avgTtfbMs;
+          if (plotVal != null && Number.isFinite(Number(plotVal))) {
+            dotsHtml += '<circle cx="' + nearest.x.toFixed(1) + '" cy="' + yOf(plotVal).toFixed(1) + '" r="4.2" fill="' + s.color + '" stroke="var(--surface)" stroke-width="1.6"/>';
+          }
+          rowsHtml += '<div class="trend-tip-row">' +
+            '<span class="trend-tip-grp"><i class="swatch" style="background:' + s.color + '"></i>' + esc(s.group) + '</span>' +
+            '<span>均 ' + (g.avgTtfbMs != null ? (g.avgTtfbMs + 'ms') : '—') + ' · P95 ' + (g.p95TtfbMs != null ? (g.p95TtfbMs + 'ms') : '—') + '</span>' +
+          '</div>';
+        }
+        hoverDots.innerHTML = dotsHtml;
+
+        const bEnd = Math.min(winTo, pt.bucketTs + bucketMs);
+        const availTxt = pt.availabilityPct != null ? (pt.availabilityPct + '%') : '—';
+        const totalTxt = pt.avgTotalMs != null ? (pt.avgTotalMs + 'ms') : '—';
+        const relX = e.clientX - rect.left;
+        showTip(
+          tipEl,
+          '<div class="trend-tip-head">' + esc(fmtWindowRange(pt.bucketTs, bEnd)) + '</div>' +
+            '<div class="trend-tip-meta">可用率 ' + esc(availTxt) + ' · ' + pt.sampleCount + ' 样本 · 总耗时 ' + esc(totalTxt) + '</div>' +
+            (rowsHtml || '<div class="trend-tip-meta">该桶无有效分组数据</div>'),
+          (tipW) => ({
+            left: relX > rect.width * 0.56
+              ? Math.max(6, relX - tipW - 14)
+              : Math.min(Math.max(6, relX + 14), Math.max(6, rect.width - tipW - 6)),
+            top: 8,
+          }),
+        );
+      };
+
+      svgEl.onmouseleave = () => {
+        if (brushing) return;
+        crosshair.setAttribute('opacity', '0');
+        hoverDots.innerHTML = '';
+        hideTip(tipEl);
+      };
+
+      svgEl.onclick = (e) => {
+        e.stopPropagation();
+      };
+
+      svgEl.onmousedown = (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        brushing = true;
+        crosshair.setAttribute('opacity', '0');
+        hoverDots.innerHTML = '';
+        hideTip(tipEl);
+
+        const startX = clientXToSvgX(e.clientX);
+        let curX = startX;
+
+        const onMove = (ev) => {
+          curX = clientXToSvgX(ev.clientX);
+          const x1 = Math.min(startX, curX);
+          const x2 = Math.max(startX, curX);
+          const w = x2 - x1;
+          if (w >= 4) {
+            brushRect.setAttribute('x', x1.toFixed(1));
+            brushRect.setAttribute('width', w.toFixed(1));
+            brushRect.setAttribute('opacity', '1');
+            const bFrom = winFrom + ((x1 - padL) / plotW) * spanMs;
+            const bTo = winFrom + ((x2 - padL) / plotW) * spanMs;
+            if (badgeEl) {
+              badgeEl.textContent = '缩放到 ' + fmtWindowRange(bFrom, bTo);
+              badgeEl.classList.add('visible');
+            }
+          } else {
+            brushRect.setAttribute('opacity', '0');
+            if (badgeEl) badgeEl.classList.remove('visible');
+          }
+        };
+
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          brushing = false;
+          brushRect.setAttribute('opacity', '0');
+          if (badgeEl) badgeEl.classList.remove('visible');
+
+          const x1 = Math.min(startX, curX);
+          const x2 = Math.max(startX, curX);
+          if (x2 - x1 >= 8) {
+            let newFrom = Math.round((winFrom + ((x1 - padL) / plotW) * spanMs) / 60000) * 60000;
+            let newTo = Math.round((winFrom + ((x2 - padL) / plotW) * spanMs) / 60000) * 60000;
+            if (newTo - newFrom < 60000) {
+              newTo = newFrom + 60000;
+            }
+            void applyCustomSpeedWindow(newFrom, newTo, {
+              pushHistory: true,
+              closePopover: true,
+              quickKey: '',
+              toastMsg: '已缩放到 ' + fmtWindowRange(newFrom, newTo),
+            });
+          }
+        };
+
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      };
+    }
+
     function renderSpeed() {
+      syncSpeedToolbarUI();
       const pr = state.probes;
       const svg = $('speedMapSvg');
       const tip = $('mapTooltip');
       const pills = $('mapRegionPills');
       if (!pr || !svg) return;
       const nodes = pr.latestByNode || [];
-      const lastAt = nodes.length ? Math.max(...nodes.map((n) => n.checkedAt || 0)) : null;
-      $('speedMeta').textContent = lastAt ? ('更新于 ' + fmtRel(lastAt)) : '暂无拨测样本';
+      const win = pr.window || {};
+      const sum = pr.summary || {};
+
+      if (Number.isFinite(win.fromMs) && Number.isFinite(win.toMs)) {
+        $('speedMeta').textContent = fmtWindowRange(win.fromMs, win.toMs) + ' · ' + (win.totalSamples ?? 0) + ' 样本';
+      } else {
+        const lastAt = nodes.length ? Math.max(...nodes.map((n) => n.checkedAt || 0)) : null;
+        $('speedMeta').textContent = lastAt ? ('更新于 ' + fmtRel(lastAt)) : '暂无拨测样本';
+      }
 
       const okCount = nodes.filter((n) => n.statusCode >= 200 && n.statusCode < 400).length;
-      $('speedSummary').textContent = nodes.length
-        ? (okCount + '/' + nodes.length + ' 节点正常')
-        : '点击查看并立即拨测';
+      if (nodes.length) {
+        const avgStr = sum.avgTtfbMs != null ? (' · 均 ' + fmtMs(sum.avgTtfbMs) + ' / P95 ' + fmtMs(sum.p95TtfbMs)) : '';
+        $('speedSummary').textContent = okCount + '/' + nodes.length + ' 节点正常' + avgStr;
+      } else {
+        $('speedSummary').textContent = '当前时段暂无样本';
+      }
 
       // Build map pins: merge real probe samples with baseline topology pins
       const activePins = nodes.map((n, idx) => {
         const [lon, lat] = coordsForProbe(n);
         const [x, y] = projectLonLat(lon, lat);
-        const ok = n.statusCode >= 200 && n.statusCode < 400;
-        const ms = Number(n.ttfbMs || 0);
-        const color = !ok ? 'var(--err-dot)' : ms <= 80 ? 'var(--ok-dot)' : ms <= 200 ? 'var(--warn-dot)' : 'var(--err-dot)';
+        const metricMs = getNodeMetricValue(n, state.speedMetric);
+        const metricGrade = getNodeMetricGrade(n, state.speedMetric);
+        const color = gradeToColor(metricGrade);
         return {
           idx,
           probeKey: probeKey(n),
@@ -1619,7 +3231,12 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           label: n.city || n.region,
           region: n.region,
           isChina: Boolean(n.isChina),
-          ms,
+          ms: metricMs,
+          avgTtfbMs: n.avgTtfbMs,
+          p95TtfbMs: n.p95TtfbMs,
+          latestTtfbMs: n.ttfbMs,
+          availabilityPct: n.availabilityPct,
+          sampleCount: n.sampleCount ?? 0,
           statusCode: n.statusCode,
           isp: n.isp || '',
           ip: n.resolvedIp || '',
@@ -1667,45 +3284,135 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         return '<path class="map-arc" d="M' + p.x.toFixed(1) + ',' + p.y.toFixed(1) + ' Q' + mx.toFixed(1) + ',' + my.toFixed(1) + ' ' + tx.toFixed(1) + ',' + ty.toFixed(1) + '" stroke="' + stroke + '"/>';
       }).join('');
 
+      const mapRectW = svg.getBoundingClientRect().width || (svg.parentElement ? svg.parentElement.getBoundingClientRect().width : 0) || 900;
+      const mapScale = Math.min(1, Math.max(0.22, mapRectW / 1000));
+      const isMobileMap = mapScale < 0.55;
+      const labelFontSize = isMobileMap ? Math.round(10.4 / mapScale) : 10;
+      const labelStrokeW = isMobileMap ? (2.8 / mapScale).toFixed(1) : '2.5';
+      const activeDotR = isMobileMap ? Math.min(11.5, 3.6 / mapScale) : 4.6;
+      const activePulseR = isMobileMap ? Math.min(16, 5.2 / mapScale) : 6;
+      const activeStrokeW = isMobileMap ? (1.4 / mapScale).toFixed(1) : '1.5';
+      const ghostDotR = isMobileMap ? Math.min(6.5, 2.2 / mapScale) : 3.2;
+      const hitTargetR = isMobileMap ? Math.min(28, 12 / mapScale) : 0;
+
       const placedLabels = [];
-      function canPlaceLabel(lx, ly, w) {
-        const h = 13;
+      const boxH = Math.max(13, labelFontSize * 1.24);
+      const padBoxX = isMobileMap ? labelFontSize * 0.25 : 4;
+      const padBoxY = isMobileMap ? labelFontSize * 0.18 : 2;
+      function canPlaceBox(bx, by, bw, bh) {
+        if (bx < 6 || bx + bw > 994 || by - bh < 28 || by > 450) return false;
         for (const b of placedLabels) {
-          if (lx < b.x + b.w + 4 && lx + w + 4 > b.x && ly - h < b.y && ly > b.y - h) return false;
+          if (bx < b.x + b.w + padBoxX && bx + bw + padBoxX > b.x && by - bh < b.y + padBoxY && by + padBoxY > b.y - b.h) return false;
         }
-        placedLabels.push({ x: lx, y: ly, w });
         return true;
       }
 
-      // Render active pins first for label priority, then ghost pins
-      const orderedIndices = [
-        ...allPins.map((p, i) => ({ p, i })).filter((x) => x.p.hasSample),
-        ...allPins.map((p, i) => ({ p, i })).filter((x) => !x.p.hasSample),
-      ];
-      const showLabelSet = new Set();
-      for (const { p, i } of orderedIndices) {
-        const text = p.hasSample ? (p.label + ' ' + p.ms + 'ms') : p.label;
-        const estW = Math.max(28, text.length * 6.5);
-        const lx = p.x + 8;
-        const ly = p.y + 3;
-        if (lx + estW < 992 && canPlaceLabel(lx, ly, estW)) {
-          showLabelSet.add(i);
+      const labelLayoutMap = new Map();
+      if (isMobileMap) {
+        const bucketOrder = ['americas', 'europe', 'cn', 'apac', 'other'];
+        const activeEntries = allPins.map((p, i) => ({ p, i, bucket: mapPinGeoBucket(p) })).filter((x) => x.p.hasSample);
+        const candidates = [];
+        if (activeEntries.length) {
+          const primaryByBucket = new Map();
+          const secondary = [];
+          for (const entry of activeEntries) {
+            if (!primaryByBucket.has(entry.bucket)) primaryByBucket.set(entry.bucket, entry);
+            else secondary.push(entry);
+          }
+          for (const b of bucketOrder) {
+            if (primaryByBucket.has(b)) candidates.push(primaryByBucket.get(b));
+          }
+          candidates.push(...secondary);
+        } else {
+          const primaryByBucket = new Map();
+          for (const entry of allPins.map((p, i) => ({ p, i, bucket: mapPinGeoBucket(p) }))) {
+            if (!primaryByBucket.has(entry.bucket)) primaryByBucket.set(entry.bucket, entry);
+          }
+          for (const b of bucketOrder) {
+            if (primaryByBucket.has(b)) candidates.push(primaryByBucket.get(b));
+          }
+        }
+        const maxLabels = activeEntries.length ? 6 : 4;
+        const gap = activeDotR + labelFontSize * 0.26;
+        const pinClearance = activeDotR + 4;
+        const countDotHits = (bx, by, bw, bh, selfIdx) => {
+          let hits = 0;
+          for (let j = 0; j < allPins.length; j++) {
+            if (j === selfIdx || !allPins[j].hasSample) continue;
+            const o = allPins[j];
+            if (o.x >= bx - pinClearance && o.x <= bx + bw + pinClearance && o.y >= by - bh - pinClearance && o.y <= by + pinClearance) hits++;
+          }
+          return hits;
+        };
+        for (const { p, i } of candidates) {
+          if (labelLayoutMap.size >= maxLabels) break;
+          const valText = p.ms != null ? (p.ms + 'ms') : '—';
+          const text = p.hasSample ? (p.label + ' ' + valText) : p.label;
+          const estW = Math.max(labelFontSize * 2.2, estimateSvgTextWidth(text, labelFontSize));
+          const baselineShift = labelFontSize * 0.34;
+          const tries = [
+            { tx: p.x + gap, ty: p.y + baselineShift, anchor: 'start', bx: p.x + gap, by: p.y + baselineShift },
+            { tx: p.x - gap, ty: p.y + baselineShift, anchor: 'end', bx: p.x - gap - estW, by: p.y + baselineShift },
+            { tx: p.x, ty: p.y - gap, anchor: 'middle', bx: p.x - estW / 2, by: p.y - gap },
+            { tx: p.x, ty: p.y + gap + labelFontSize * 0.85, anchor: 'middle', bx: p.x - estW / 2, by: p.y + gap + labelFontSize * 0.85 },
+          ];
+          let best = null;
+          let bestHits = Infinity;
+          for (const tr of tries) {
+            if (!canPlaceBox(tr.bx, tr.by, estW, boxH)) continue;
+            const hits = countDotHits(tr.bx, tr.by, estW, boxH, i);
+            if (hits < bestHits) {
+              bestHits = hits;
+              best = tr;
+              if (hits === 0) break;
+            }
+          }
+          if (best) {
+            placedLabels.push({ x: best.bx, y: best.by, w: estW, h: boxH });
+            labelLayoutMap.set(i, best);
+          }
+        }
+      } else {
+        // Desktop: active pins first for label priority, then ghost pins
+        const orderedIndices = [
+          ...allPins.map((p, i) => ({ p, i })).filter((x) => x.p.hasSample),
+          ...allPins.map((p, i) => ({ p, i })).filter((x) => !x.p.hasSample),
+        ];
+        for (const { p, i } of orderedIndices) {
+          const valText = p.ms != null ? (p.ms + 'ms') : '—';
+          const text = p.hasSample ? (p.label + ' ' + valText) : p.label;
+          const estW = Math.max(28, estimateSvgTextWidth(text, 10));
+          const lx = p.x + 8;
+          const ly = p.y + 3;
+          if (canPlaceBox(lx, ly, estW, 13)) {
+            placedLabels.push({ x: lx, y: ly, w: estW, h: 13 });
+            labelLayoutMap.set(i, { tx: lx, ty: ly, anchor: 'start' });
+          }
         }
       }
 
+      const labelStyleAttr = 'font-size="' + labelFontSize + '" style="font-size:' + labelFontSize + 'px;stroke-width:' + labelStrokeW + 'px"';
       const pinsSvg = allPins.map((p, i) => {
-        const showLbl = showLabelSet.has(i);
         if (!p.hasSample) {
           return '<g class="map-node" data-pin="' + i + '">' +
-            '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="3.2" fill="' + p.color + '" opacity="0.45"/>' +
-            (showLbl ? '<text class="map-node-label" x="' + (p.x + 8).toFixed(1) + '" y="' + (p.y + 3).toFixed(1) + '" opacity="0.55">' + esc(p.label) + '</text>' : '') +
+            '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + ghostDotR.toFixed(1) + '" fill="' + p.color + '" opacity="0.45"/>' +
           '</g>';
         }
         return '<g class="map-node" data-pin="' + i + '">' +
-          '<circle class="map-node-pulse" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="6" fill="' + p.color + '"/>' +
-          '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="4.6" fill="' + p.color + '" stroke="var(--surface)" stroke-width="1.5"/>' +
-          (showLbl ? '<text class="map-node-label" x="' + (p.x + 8).toFixed(1) + '" y="' + (p.y + 3).toFixed(1) + '">' + esc(p.label) + ' ' + p.ms + 'ms</text>' : '') +
+          (hitTargetR > 0 ? '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + hitTargetR.toFixed(1) + '" fill="transparent"/>' : '') +
+          '<circle class="map-node-pulse" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + activePulseR.toFixed(1) + '" fill="' + p.color + '"/>' +
+          '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + activeDotR.toFixed(1) + '" fill="' + p.color + '" stroke="var(--surface)" stroke-width="' + activeStrokeW + '"/>' +
         '</g>';
+      }).join('');
+
+      const labelsSvg = allPins.map((p, i) => {
+        const lbl = labelLayoutMap.get(i);
+        if (!lbl) return '';
+        if (!p.hasSample) {
+          return '<text class="map-node-label" ' + labelStyleAttr + ' text-anchor="' + lbl.anchor + '" x="' + lbl.tx.toFixed(1) + '" y="' + lbl.ty.toFixed(1) + '" opacity="0.6">' + esc(p.label) + '</text>';
+        }
+        const valText = p.ms != null ? (p.ms + 'ms') : '—';
+        return '<text class="map-node-label" ' + labelStyleAttr + ' text-anchor="' + lbl.anchor + '" x="' + lbl.tx.toFixed(1) + '" y="' + lbl.ty.toFixed(1) + '">' + esc(p.label) + ' ' + esc(valText) + '</text>';
       }).join('');
 
       svg.innerHTML =
@@ -1713,25 +3420,40 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         '<path class="map-land" d="' + WORLD_LAND_D + '"/>' +
         '<path class="map-china" d="' + CHINA_TERRITORY_D + '"/>' +
         arcs +
-        pinsSvg;
+        pinsSvg +
+        '<g class="map-labels-layer">' + labelsSvg + '</g>';
 
       svg.onmousemove = (e) => {
         const g = e.target.closest('.map-node');
-        if (!g) { tip.style.opacity = '0'; return; }
+        if (!g) { hideTip(tip); return; }
         const p = allPins[Number(g.dataset.pin)];
         if (!p) return;
         const route = p.isChina ? '境内 · 腾讯云 CDN' : '境外 · Cloudflare Edge';
-        tip.innerHTML = p.hasSample
-          ? '<strong>' + esc(p.label) + '</strong> (' + esc(p.region) + ')<br/>' + route + '<br/>TTFB ' + p.ms + ' ms · HTTP ' + (p.statusCode ?? '—') + (p.ip ? '<br/>IP ' + esc(p.ip) : '')
-          : '<strong>' + esc(p.label) + '</strong> (' + esc(p.region) + ')<br/>' + route + '<br/>待拨测';
+        let tipHtml;
+        if (p.hasSample) {
+          const avgTxt = p.avgTtfbMs != null ? (p.avgTtfbMs + 'ms') : '—';
+          const p95Txt = p.p95TtfbMs != null ? (p.p95TtfbMs + 'ms') : '—';
+          const latestTxt = p.latestTtfbMs != null ? (p.latestTtfbMs + 'ms') : '—';
+          const availTxt = p.availabilityPct != null ? (p.availabilityPct + '%') : '—';
+          tipHtml =
+            '<strong>' + esc(p.label) + '</strong> (' + esc(p.region) + ') · ' + route +
+            '<br/>均值 ' + avgTxt + ' · P95 ' + p95Txt + ' · 最新 ' + latestTxt +
+            '<br/>可用率 ' + availTxt + ' · ' + p.sampleCount + ' 样本 · HTTP ' + (p.statusCode ?? '—') +
+            '<br/>IP ' + esc(p.ip || '—');
+        } else {
+          tipHtml = '<strong>' + esc(p.label) + '</strong> (' + esc(p.region) + ')<br/>' + route + '<br/>该时段无样本';
+        }
         const rect = svg.getBoundingClientRect();
         const relX = e.clientX - rect.left;
         const relY = e.clientY - rect.top;
-        tip.style.left = Math.min(Math.max(8, relX + 12), Math.max(8, rect.width - 210)) + 'px';
-        tip.style.top = Math.min(Math.max(8, relY - 12), Math.max(8, rect.height - 76)) + 'px';
-        tip.style.opacity = '1';
+        showTip(tip, tipHtml, (tipW, tipH) => ({
+          left: relX > rect.width * 0.62
+            ? Math.max(8, relX - tipW - 12)
+            : Math.min(Math.max(8, relX + 12), Math.max(8, rect.width - tipW - 8)),
+          top: Math.min(Math.max(8, relY - 12), Math.max(8, rect.height - tipH - 8)),
+        }));
       };
-      svg.onmouseleave = () => { tip.style.opacity = '0'; };
+      svg.onmouseleave = () => { hideTip(tip); };
       svg.onclick = (e) => {
         const g = e.target.closest('.map-node');
         if (!g) return;
@@ -1744,17 +3466,39 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         }
       };
 
-      const groups = ['中国内地', '亚太', '欧美'];
       const avgMap = new Map((pr.regionAverages || []).map((g) => [g.group, g]));
+      const groups = ['中国内地', '亚太', '欧美'];
+      if (avgMap.has('其他') && avgMap.get('其他').sampleCount > 0) {
+        groups.push('其他');
+      }
       pills.innerHTML = groups.map((name) => {
         const st = avgMap.get(name);
-        if (!st) {
+        if (!st || !st.sampleCount) {
           return '<span class="map-region-item"><span class="dot"></span>' + esc(name) + '<span class="map-region-ms mono" style="color:var(--fg-3)">—</span></span>';
         }
-        const ms = st.avgTtfbMs;
-        const dotCls = ms <= 80 ? 'ok' : ms <= 200 ? 'warn' : 'err';
-        return '<span class="map-region-item"><span class="dot ' + dotCls + '"></span>' + esc(name) + '<span class="map-region-ms mono">' + ms + ' ms</span></span>';
+        const refMs = state.speedMetric === 'p95' ? st.p95TtfbMs : st.avgTtfbMs;
+        const dotCls = gradeToDotClass(getGradeFromMs(refMs));
+        const avgTxt = fmtMs(st.avgTtfbMs, true);
+        const p95Txt = 'P95 ' + fmtMs(st.p95TtfbMs, true);
+        const availTxt = st.availabilityPct != null ? (st.availabilityPct + '%') : '—';
+        return '<span class="map-region-item">' +
+          '<span class="dot ' + dotCls + '"></span>' +
+          esc(name) +
+          '<span class="map-region-ms mono">' + avgTxt + '</span>' +
+          '<span class="map-region-sub mono">' + p95Txt + ' · ' + availTxt + '</span>' +
+        '</span>';
       }).join('');
+
+      renderSpeedTrendChart({
+        svgEl: $('speedTrendSvg'),
+        tipEl: $('speedTrendTooltip'),
+        emptyEl: $('speedTrendEmpty'),
+        legendEl: $('speedTrendLegend'),
+        subEl: $('speedTrendSub'),
+        badgeEl: $('speedTrendBrushBadge'),
+        emptyJumpTestId: 'speed-empty-jump',
+        compact: false,
+      });
     }
 
     /* Render Section 3 */
@@ -1812,9 +3556,227 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     function closeDrawer() {
       state.drawerSection = null;
+      hideAllTooltips();
       $('drawerBackdrop').classList.remove('open');
       $('drawer').classList.remove('open');
       document.body.style.overflow = '';
+    }
+
+    function renderNodeHistorySparkline() {
+      const container = $('nodeHistorySparkline');
+      if (!container) return;
+
+      if (state.nodeHistoryLoading) {
+        container.innerHTML =
+          '<div class="node-history-head">' +
+            '<span class="node-history-title">该时段历史走势</span>' +
+            '<span class="node-history-stats mono">加载中…</span>' +
+          '</div>' +
+          '<div class="node-history-stage"><span class="skel" style="width:100%;height:78px;border-radius:8px"></span></div>';
+        return;
+      }
+
+      if (state.nodeHistoryError) {
+        container.innerHTML =
+          '<div class="node-history-head">' +
+            '<span class="node-history-title">该时段历史走势</span>' +
+          '</div>' +
+          '<div class="node-history-empty" style="color:var(--err)">加载历史走势失败：' + esc(state.nodeHistoryError) + '</div>';
+        return;
+      }
+
+      const nh = state.nodeHistory;
+      const pts = nh?.points || [];
+      const st = nh?.stats || {};
+      const win = nh?.window || getCurrentSpeedWindowMs();
+
+      if (!pts.length) {
+        container.innerHTML =
+          '<div class="node-history-head">' +
+            '<span class="node-history-title">该时段历史走势</span>' +
+            '<span class="node-history-stats mono">0 样本</span>' +
+          '</div>' +
+          '<div class="node-history-empty">该节点在当前时间段暂无历史采样记录。</div>';
+        return;
+      }
+
+      const statsText =
+        '最小 ' + (st.minTtfbMs != null ? (st.minTtfbMs + 'ms') : '—') +
+        ' · 均值 ' + (st.avgTtfbMs != null ? (st.avgTtfbMs + 'ms') : '—') +
+        ' · P95 ' + (st.p95TtfbMs != null ? (st.p95TtfbMs + 'ms') : '—') +
+        ' · 最大 ' + (st.maxTtfbMs != null ? (st.maxTtfbMs + 'ms') : '—') +
+        ' · 可用率 ' + (st.availabilityPct != null ? (st.availabilityPct + '%') : '—');
+
+      const measuredNhW = Math.round(container.getBoundingClientRect().width || 540);
+      const W = Math.max(260, measuredNhW);
+      const isNarrowNh = W < 420;
+      const H = isNarrowNh ? 120 : 108;
+      const nhFontSize = isNarrowNh ? 11 : 10.5;
+      const padL = isNarrowNh ? 46 : 44;
+      const padR = 10;
+      const padT = 10;
+      const padB = 22;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      const xMin = Math.min(Number.isFinite(win.fromMs) ? win.fromMs : pts[0].checkedAt, pts[0].checkedAt);
+      const xMax = Math.max(Number.isFinite(win.toMs) ? win.toMs : pts[pts.length - 1].checkedAt, pts[pts.length - 1].checkedAt);
+      const xSpan = Math.max(1, xMax - xMin);
+      const xOf = (ts) => pts.length === 1 && xMax === xMin
+        ? (padL + plotW / 2)
+        : (padL + ((ts - xMin) / xSpan) * plotW);
+
+      const okVals = pts.filter((p) => p.statusCode >= 200 && p.statusCode < 400).map((p) => Number(p.ttfbMs || 0));
+      const yMax = niceAxisMax(okVals.length ? Math.max(...okVals) : Math.max(80, ...pts.map((p) => Number(p.ttfbMs || 0))));
+      const yOf = (val) => padT + plotH - (Math.min(yMax, Math.max(0, Number(val || 0))) / yMax) * plotH;
+
+      const mapped = pts.map((p) => {
+        const ok = p.statusCode >= 200 && p.statusCode < 400;
+        return {
+          raw: p,
+          ok,
+          x: xOf(p.checkedAt),
+          y: ok ? yOf(p.ttfbMs) : (padT + plotH),
+        };
+      });
+
+      let svgHtml = '';
+      // Gridlines & Y labels
+      for (const frac of [0, 0.5, 1]) {
+        const val = Math.round(yMax * frac);
+        const y = yOf(val);
+        svgHtml += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (padL + plotW) + '" y2="' + y.toFixed(1) + '" stroke="var(--border)" stroke-width="1"' + (frac === 0 ? '' : ' stroke-dasharray="2 4" opacity="0.75"') + '/>';
+        svgHtml += '<text class="trend-axis-label" style="font-size:' + nhFontSize + 'px" x="' + (padL - 6) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end">' + val + 'ms</text>';
+      }
+
+      // X-axis start & end labels
+      svgHtml += '<text class="trend-axis-label" style="font-size:' + nhFontSize + 'px" x="' + padL + '" y="' + (H - 4) + '" text-anchor="start">' + esc(fmtAxisTick(xMin, xSpan, true, isNarrowNh)) + '</text>';
+      svgHtml += '<text class="trend-axis-label" style="font-size:' + nhFontSize + 'px" x="' + (padL + plotW) + '" y="' + (H - 4) + '" text-anchor="end">' + esc(fmtAxisTick(xMax, xSpan, true, isNarrowNh)) + '</text>';
+
+      // Build contiguous ok segments for area + polyline
+      const segments = [];
+      let seg = [];
+      for (const m of mapped) {
+        if (m.ok) {
+          seg.push(m);
+        } else if (seg.length) {
+          segments.push(seg);
+          seg = [];
+        }
+      }
+      if (seg.length) segments.push(seg);
+
+      const baseLineY = (padT + plotH).toFixed(1);
+      for (const s of segments) {
+        if (s.length >= 2) {
+          const linePath = s.map((pt, i) => (i === 0 ? 'M' : 'L') + pt.x.toFixed(1) + ',' + pt.y.toFixed(1)).join(' ');
+          const areaPath = linePath + ' L' + s[s.length - 1].x.toFixed(1) + ',' + baseLineY + ' L' + s[0].x.toFixed(1) + ',' + baseLineY + ' Z';
+          svgHtml += '<path d="' + areaPath + '" fill="var(--accent-soft)" opacity="0.55"/>';
+          svgHtml += '<path d="' + linePath + '" fill="none" stroke="var(--accent)" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>';
+        } else {
+          svgHtml += '<circle cx="' + s[0].x.toFixed(1) + '" cy="' + s[0].y.toFixed(1) + '" r="3.2" fill="var(--accent)" stroke="var(--surface)" stroke-width="1"/>';
+        }
+      }
+
+      // Down / failed sample markers
+      for (const m of mapped) {
+        if (!m.ok) {
+          svgHtml += '<circle cx="' + m.x.toFixed(1) + '" cy="' + (padT + plotH - 3).toFixed(1) + '" r="3.2" fill="var(--err-dot)" stroke="var(--surface)" stroke-width="1"/>';
+        }
+      }
+
+      svgHtml += '<line class="js-nh-cross" x1="0" y1="' + padT + '" x2="0" y2="' + (padT + plotH) + '" stroke="var(--border-strong)" stroke-width="1" stroke-dasharray="2 2" opacity="0"/>';
+      svgHtml += '<circle class="js-nh-dot" cx="0" cy="0" r="4" fill="var(--accent)" stroke="var(--surface)" stroke-width="1.5" opacity="0"/>';
+
+      container.innerHTML =
+        '<div class="node-history-head">' +
+          '<span class="node-history-title">该时段历史走势</span>' +
+          '<span class="node-history-stats mono">' + esc(statsText) + '</span>' +
+        '</div>' +
+        '<div class="node-history-stage">' +
+          '<svg class="node-history-svg" id="nodeHistorySvg" style="height:' + H + 'px" viewBox="0 0 ' + W + ' ' + H + '" aria-label="单节点历史 TTFB 走势">' + svgHtml + '</svg>' +
+          '<div class="node-history-tip mono" id="nodeHistoryTip"></div>' +
+        '</div>';
+
+      const svg = $('nodeHistorySvg');
+      const tip = $('nodeHistoryTip');
+      if (!svg || !tip) return;
+      const cross = svg.querySelector('.js-nh-cross');
+      const activeDot = svg.querySelector('.js-nh-dot');
+
+      svg.onmousemove = (e) => {
+        const rect = svg.getBoundingClientRect();
+        if (!rect.width) return;
+        const svgX = ((e.clientX - rect.left) / rect.width) * W;
+        let nearest = mapped[0];
+        let bestDist = Infinity;
+        for (const m of mapped) {
+          const dist = Math.abs(m.x - svgX);
+          if (dist < bestDist) {
+            bestDist = dist;
+            nearest = m;
+          }
+        }
+        if (!nearest) return;
+        const p = nearest.raw;
+        cross.setAttribute('x1', nearest.x.toFixed(1));
+        cross.setAttribute('x2', nearest.x.toFixed(1));
+        cross.setAttribute('opacity', '1');
+        activeDot.setAttribute('cx', nearest.x.toFixed(1));
+        activeDot.setAttribute('cy', (nearest.ok ? nearest.y : (padT + plotH - 3)).toFixed(1));
+        activeDot.setAttribute('fill', nearest.ok ? gradeToColor(p.grade) : 'var(--err-dot)');
+        activeDot.setAttribute('opacity', '1');
+
+        const relX = e.clientX - rect.left;
+        showTip(
+          tip,
+          '<strong>' + esc(fmtDateTimeWithSec(p.checkedAt)) + '</strong> · HTTP ' + esc(p.statusCode) +
+            '<br/>TTFB ' + p.ttfbMs + 'ms · 总耗时 ' + p.totalMs + 'ms' +
+            '<br/>DNS ' + fmtMs(p.dnsMs) + ' · TCP ' + fmtMs(p.tcpMs) + ' · TLS ' + fmtMs(p.tlsMs) +
+            (p.cacheStatus || p.resolvedIp ? ('<br/>' + (p.cacheStatus ? ('Cache ' + esc(p.cacheStatus) + ' · ') : '') + esc(p.resolvedIp || '—')) : ''),
+          (tipW) => ({
+            left: relX > rect.width * 0.54
+              ? Math.max(4, relX - tipW - 12)
+              : Math.min(Math.max(4, relX + 12), Math.max(4, rect.width - tipW - 4)),
+            top: 2,
+          }),
+        );
+      };
+
+      svg.onmouseleave = () => {
+        cross.setAttribute('opacity', '0');
+        activeDot.setAttribute('opacity', '0');
+        hideTip(tip);
+      };
+    }
+
+    async function ensureNodeHistoryLoaded(node) {
+      if (!node) return;
+      const url = buildNodeHistoryApiUrl(node);
+      const cacheKey = probeKey(node) + '@' + url;
+      if (state.nodeHistoryCacheKey === cacheKey) {
+        renderNodeHistorySparkline();
+        return;
+      }
+      state.nodeHistoryCacheKey = cacheKey;
+      state.nodeHistoryLoading = true;
+      state.nodeHistoryError = '';
+      state.nodeHistory = null;
+      renderNodeHistorySparkline();
+
+      const reqId = ++state.nodeHistoryReqId;
+      try {
+        const data = await api(url);
+        if (reqId !== state.nodeHistoryReqId) return;
+        state.nodeHistory = data;
+        state.nodeHistoryLoading = false;
+        renderNodeHistorySparkline();
+      } catch (e) {
+        if (reqId !== state.nodeHistoryReqId) return;
+        state.nodeHistoryLoading = false;
+        state.nodeHistoryError = e.message || '请求失败';
+        renderNodeHistorySparkline();
+      }
     }
 
     function renderDrawer() {
@@ -1875,8 +3837,14 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         };
       } else if (sec === 'speed') {
         $('drawerTitle').textContent = '全球节点延迟与诊断';
-        const allNodes = state.probes?.latestByNode || [];
-        const abnormalCount = allNodes.filter((n) => n.grade === 'down' || n.grade === 'poor' || n.statusCode < 200 || n.statusCode >= 400).length;
+        const pr = state.probes || {};
+        const win = pr.window || {};
+        const sum = pr.summary || {};
+        const avail = pr.availableWindow || {};
+        const allNodes = pr.latestByNode || [];
+        const isAbnormalNode = (n) => n.grade === 'down' || n.grade === 'poor' || n.avgGrade === 'down' || n.avgGrade === 'poor' || n.statusCode < 200 || n.statusCode >= 400;
+        const abnormalCount = allNodes.filter(isAbnormalNode).length;
+
         actionSlot.innerHTML =
           '<div style="display:flex;gap:8px;align-items:center">' +
             '<button type="button" class="btn" id="btnCopyAbnormalAi"' + (!allNodes.length ? ' disabled' : '') + '>导出异常给 AI</button>' +
@@ -1886,24 +3854,112 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         const nodes = allNodes.filter((n) => {
           if (state.probeScope === 'cn') return n.isChina;
           if (state.probeScope === 'overseas') return !n.isChina;
-          if (state.probeScope === 'abnormal') return n.grade === 'down' || n.grade === 'poor' || n.statusCode < 200 || n.statusCode >= 400;
+          if (state.probeScope === 'abnormal') return isAbnormalNode(n);
           return true;
         });
 
         let selected = allNodes.find((n) => probeKey(n) === state.selectedProbeKey) || null;
         if (!selected && nodes.length) {
-          selected = nodes.find((n) => n.grade === 'down' || n.grade === 'poor') || nodes[0];
+          selected = nodes.find(isAbnormalNode) || nodes[0];
         }
+
+        const curWin = getCurrentSpeedWindowMs();
+        const winLabel = fmtWindowRange(curWin.fromMs, curWin.toMs);
+
+        const drawerTimeControlsHtml =
+          '<div class="drawer-speed-controls" data-testid="drawer-speed-time-toolbar">' +
+            '<div class="drawer-speed-bar">' +
+              '<div class="segmented" role="group" aria-label="全球速度时间范围">' +
+                ['6h', '24h', '7d', '30d', 'custom'].map((r) =>
+                  '<button type="button" class="seg-btn js-drawer-range" data-range-key="' + r + '" aria-pressed="' + (state.speedRange === r) + '">' + (r === 'custom' ? '自定义' : r) + '</button>'
+                ).join('') +
+              '</div>' +
+              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                '<button type="button" class="speed-window-pill mono' + (state.speedRange === 'custom' ? ' is-custom' : '') + '" id="drawerWindowPill">' +
+                  '<span class="speed-window-pill-text">' + esc(winLabel) + '</span>' +
+                '</button>' +
+                (state.speedWindowHistory.length
+                  ? '<button type="button" class="btn speed-undo-btn" id="drawerUndoZoomBtn">返回上一时段</button>'
+                  : '') +
+              '</div>' +
+            '</div>' +
+            '<div class="speed-custom-popover" id="drawerCustomPopover"' + (state.drawerPopoverOpen ? '' : ' hidden') + '>' +
+              '<div class="speed-popover-top">' +
+                '<span class="speed-popover-title">自定义查询时间段 <span class="speed-available-window mono">（本地 ' + esc(getLocalTzLabel()) + '）</span></span>' +
+                '<span class="speed-available-window mono">' + esc(fmtAvailableWindowText(avail)) + '</span>' +
+              '</div>' +
+              '<div class="speed-quick-presets">' +
+                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === '6h' ? ' active' : '') + '" data-quick="6h">近 6 小时</button>' +
+                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === 'today' ? ' active' : '') + '" data-quick="today">今天</button>' +
+                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === 'yesterday' ? ' active' : '') + '" data-quick="yesterday">昨天</button>' +
+                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === 'last-peak' ? ' active' : '') + '" data-quick="last-peak">昨晚高峰 (20:00–23:00)</button>' +
+                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === '3d' ? ' active' : '') + '" data-quick="3d">近 3 天</button>' +
+                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === 'all-available' ? ' active' : '') + '" data-quick="all-available">全部已有数据</button>' +
+              '</div>' +
+              '<div class="speed-datetime-row">' +
+                '<label class="speed-field"><span class="speed-field-label">开始时间</span><input type="datetime-local" class="speed-dt-input mono" id="drawerFromInput" value="' + esc(toLocalDateTimeInputValue(curWin.fromMs)) + '" /></label>' +
+                '<label class="speed-field"><span class="speed-field-label">结束时间</span><input type="datetime-local" class="speed-dt-input mono" id="drawerToInput" value="' + esc(toLocalDateTimeInputValue(curWin.toMs)) + '" /></label>' +
+              '</div>' +
+              '<div class="speed-popover-foot">' +
+                '<span class="speed-range-error" id="drawerRangeError" role="alert"' + (state.speedRangeError ? '' : ' hidden') + '>' + esc(state.speedRangeError) + '</span>' +
+                '<div class="speed-popover-actions">' +
+                  '<button type="button" class="btn" id="drawerRangeReset">重置</button>' +
+                  '<button type="button" class="btn btn-primary" id="drawerRangeApply">应用范围</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+
+        const kpiStripHtml =
+          '<div class="speed-kpi-strip" data-testid="speed-drawer-summary">' +
+            '<div class="speed-kpi-col">' +
+              '<div class="speed-kpi-label">均值 TTFB</div>' +
+              '<div class="speed-kpi-val mono">' + (sum.avgTtfbMs != null ? (sum.avgTtfbMs + ' ms') : '—') + '</div>' +
+              '<div class="speed-kpi-sub mono">P50 ' + (sum.p50TtfbMs != null ? (sum.p50TtfbMs + ' ms') : '—') + '</div>' +
+            '</div>' +
+            '<div class="speed-kpi-col">' +
+              '<div class="speed-kpi-label">P95 TTFB</div>' +
+              '<div class="speed-kpi-val mono">' + (sum.p95TtfbMs != null ? (sum.p95TtfbMs + ' ms') : '—') + '</div>' +
+              '<div class="speed-kpi-sub mono">总耗时 ' + (sum.avgTotalMs != null ? (sum.avgTotalMs + ' ms') : '—') + '</div>' +
+            '</div>' +
+            '<div class="speed-kpi-col">' +
+              '<div class="speed-kpi-label">可用率</div>' +
+              '<div class="speed-kpi-val mono">' + (sum.availabilityPct != null ? (sum.availabilityPct + '%') : '—') + '</div>' +
+              '<div class="speed-kpi-sub mono">' + (win.okSamples ?? 0) + '/' + (win.totalSamples ?? 0) + ' 成功</div>' +
+            '</div>' +
+            '<div class="speed-kpi-col">' +
+              '<div class="speed-kpi-label">样本数</div>' +
+              '<div class="speed-kpi-val mono">' + (sum.sampleCount ?? 0) + '</div>' +
+              '<div class="speed-kpi-sub mono">' + (sum.nodeCount ?? allNodes.length) + ' 个节点</div>' +
+            '</div>' +
+          '</div>';
+
+        const drawerTrendHtml =
+          '<div class="speed-trend-block" style="margin-top:0;padding-top:0;border-top:0" data-testid="drawer-speed-trend-chart">' +
+            '<div class="speed-trend-head">' +
+              '<div class="speed-trend-title-wrap">' +
+                '<span class="speed-trend-title">时段访问速度趋势</span>' +
+                '<span class="speed-trend-sub mono" id="drawerTrendSub">均值 TTFB</span>' +
+              '</div>' +
+              '<div class="speed-trend-legend" id="drawerTrendLegend"></div>' +
+            '</div>' +
+            '<div class="speed-trend-stage">' +
+              '<svg class="speed-trend-svg compact" id="drawerTrendSvg" viewBox="0 0 580 132" aria-label="全球访问速度时间趋势"></svg>' +
+              '<div class="trend-brush-badge mono" id="drawerTrendBrushBadge"></div>' +
+              '<div class="speed-trend-tooltip mono" id="drawerTrendTooltip"></div>' +
+              '<div id="drawerTrendEmpty" hidden></div>' +
+            '</div>' +
+          '</div>';
 
         let inspectorHtml = '';
         if (selected) {
-          const sDot = selected.grade === 'good' ? 'ok' : selected.grade === 'fair' ? 'warn' : 'err';
+          const sDot = gradeToDotClass(getNodeMetricGrade(selected, state.speedMetric));
           const wfMax = Math.max(1, selected.totalMs || selected.ttfbMs || 1);
           const wfItems = [
             ['DNS', selected.dnsMs, 'var(--accent-2)'],
             ['TCP', selected.tcpMs, '#6366f1'],
             ['TLS', selected.tlsMs, '#8b5cf6'],
-            ['TTFB', selected.ttfbMs, selected.grade === 'good' ? 'var(--ok-dot)' : selected.grade === 'fair' ? 'var(--warn-dot)' : 'var(--err-dot)'],
+            ['TTFB', selected.ttfbMs, gradeToColor(selected.grade)],
             ['总耗时', selected.totalMs, 'var(--accent)'],
           ];
           inspectorHtml =
@@ -1911,7 +3967,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
               '<div class="inspector-head">' +
                 '<div>' +
                   '<div class="inspector-title"><span class="dot ' + sDot + '"></span>' + esc(selected.city) + ' <span class="mono" style="font-size:12px;color:var(--fg-2)">(' + esc(selected.region) + ')</span></div>' +
-                  '<div class="inspector-sub">' + esc(selected.isp) + ' · ' + esc(selected.routingLabel) + ' · 实测于 ' + fmtRel(selected.checkedAt) + '</div>' +
+                  '<div class="inspector-sub">' + esc(selected.isp) + ' · ' + esc(selected.routingLabel) + ' · 最新实测 ' + fmtRel(selected.checkedAt) + ' · ' + (selected.sampleCount ?? 0) + ' 样本</div>' +
                 '</div>' +
                 '<button type="button" class="btn btn-primary" id="btnCopyNodeAi">复制给 AI 排查</button>' +
               '</div>' +
@@ -1925,18 +3981,22 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
                   '</div>';
                 }).join('') +
               '</div>' +
+              '<div class="node-history-block" id="nodeHistorySparkline" data-testid="node-history-sparkline"></div>' +
               '<div class="inspector-grid mono">' +
                 '<div class="inspector-kv"><span class="inspector-k">HTTP 状态</span><span class="inspector-v">' + esc(selected.statusCode) + '</span></div>' +
                 '<div class="inspector-kv"><span class="inspector-k">解析 IP</span><span class="inspector-v">' + esc(selected.resolvedIp || '—') + '</span></div>' +
-                '<div class="inspector-kv"><span class="inspector-k">Server</span><span class="inspector-v">' + esc(selected.serverHeader || '—') + '</span></div>' +
+                '<div class="inspector-kv"><span class="inspector-k">时段均值 / P95</span><span class="inspector-v">' + fmtMs(selected.avgTtfbMs, true) + ' / ' + fmtMs(selected.p95TtfbMs, true) + '</span></div>' +
+                '<div class="inspector-kv"><span class="inspector-k">时段可用率</span><span class="inspector-v">' + (selected.availabilityPct != null ? (selected.availabilityPct + '%') : '—') + ' (' + (selected.okCount ?? 0) + '/' + (selected.sampleCount ?? 0) + ')</span></div>' +
                 '<div class="inspector-kv"><span class="inspector-k">Cache</span><span class="inspector-v">' + esc(selected.cacheStatus || '—') + '</span></div>' +
-                '<div class="inspector-kv"><span class="inspector-k">目标域名</span><span class="inspector-v">' + esc(selected.targetHost || state.overview?.domain || '${safeDomain}') + '</span></div>' +
                 '<div class="inspector-kv"><span class="inspector-k">采集源</span><span class="inspector-v">' + esc(selected.provider) + '</span></div>' +
               '</div>' +
             '</div>';
         }
 
         body.innerHTML =
+          drawerTimeControlsHtml +
+          kpiStripHtml +
+          drawerTrendHtml +
           inspectorHtml +
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
             '<div class="segmented" role="group" aria-label="节点范围">' +
@@ -1945,26 +4005,134 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
               '<button type="button" class="seg-btn scope-btn" data-scope="cn" aria-pressed="' + (state.probeScope === 'cn') + '">中国内地</button>' +
               '<button type="button" class="seg-btn scope-btn" data-scope="overseas" aria-pressed="' + (state.probeScope === 'overseas') + '">海外</button>' +
             '</div>' +
-            '<span class="drawer-block-sub">点击任意行查看耗时瀑布与 AI 诊断</span>' +
+            '<span class="drawer-block-sub">点击节点行查看时段历史走势与诊断</span>' +
           '</div>' +
           '<div class="table-wrap">' +
             (nodes.length
-              ? '<table><thead><tr><th>节点 / 运营商</th><th>分流路由</th><th class="r">TTFB</th><th class="r">总耗时</th><th class="r">解析 IP</th></tr></thead><tbody>' +
+              ? '<table><thead><tr><th>节点 / 运营商</th><th>分流路由</th><th class="r">时段均值</th><th class="r">可用率</th><th class="r">最新总耗时</th></tr></thead><tbody>' +
                 nodes.map((n) => {
                   const key = probeKey(n);
                   const isSel = selected && probeKey(selected) === key;
-                  const dotCls = n.grade === 'good' ? 'ok' : n.grade === 'fair' ? 'warn' : 'err';
+                  const dotCls = gradeToDotClass(getNodeMetricGrade(n, state.speedMetric));
+                  const avgTxt = n.avgTtfbMs != null ? (n.avgTtfbMs + ' ms') : '—';
+                  const p95Txt = n.p95TtfbMs != null ? ('P95 ' + n.p95TtfbMs + ' ms') : 'P95 —';
+                  const availTxt = n.availabilityPct != null ? (n.availabilityPct + '%') : '—';
                   return '<tr class="probe-row' + (isSel ? ' selected' : '') + '" data-probe-key="' + esc(key) + '">' +
                     '<td><div style="display:flex;align-items:center;gap:7px"><span class="dot ' + dotCls + '"></span><span>' + esc(n.city) + '</span></div><span class="td-sub">' + esc(n.isp) + '</span></td>' +
                     '<td>' + esc(n.routingLabel) + '<span class="td-sub mono">' + esc(n.provider) + ' · ' + n.statusCode + '</span></td>' +
-                    '<td class="r mono" style="font-weight:600">' + n.ttfbMs + ' ms</td>' +
-                    '<td class="r mono">' + n.totalMs + ' ms<span class="td-sub">DNS ' + (n.dnsMs ?? '—') + ' · TLS ' + (n.tlsMs ?? '—') + '</span></td>' +
-                    '<td class="r mono" style="color:var(--fg-2)">' + esc(n.resolvedIp || '—') + '</td>' +
+                    '<td class="r mono" style="font-weight:600">' + avgTxt + '<span class="td-sub">' + p95Txt + '</span></td>' +
+                    '<td class="r mono">' + availTxt + '<span class="td-sub">' + (n.sampleCount ?? 0) + ' 样本</span></td>' +
+                    '<td class="r mono">' + n.totalMs + ' ms<span class="td-sub">TTFB ' + n.ttfbMs + ' ms</span></td>' +
                   '</tr>';
                 }).join('') +
                 '</tbody></table>'
               : '<div class="empty-state">当前筛选范围暂无节点样本。</div>') +
           '</div>';
+
+        renderSpeedTrendChart({
+          svgEl: $('drawerTrendSvg'),
+          tipEl: $('drawerTrendTooltip'),
+          emptyEl: $('drawerTrendEmpty'),
+          legendEl: $('drawerTrendLegend'),
+          subEl: $('drawerTrendSub'),
+          badgeEl: $('drawerTrendBrushBadge'),
+          emptyJumpTestId: 'drawer-speed-empty-jump',
+          compact: true,
+        });
+
+        if (selected) {
+          void ensureNodeHistoryLoaded(selected);
+        }
+
+        body.querySelectorAll('.js-drawer-range').forEach((btn) => {
+          btn.onclick = () => {
+            const r = btn.dataset.rangeKey;
+            if (r === 'custom') {
+              state.drawerPopoverOpen = !state.drawerPopoverOpen;
+              state.speedRangeError = '';
+              renderDrawer();
+            } else {
+              void selectSpeedPresetRange(r);
+            }
+          };
+        });
+
+        const drawerPill = $('drawerWindowPill');
+        if (drawerPill) {
+          drawerPill.onclick = () => {
+            state.drawerPopoverOpen = !state.drawerPopoverOpen;
+            state.speedRangeError = '';
+            renderDrawer();
+          };
+        }
+
+        const drawerUndo = $('drawerUndoZoomBtn');
+        if (drawerUndo) {
+          drawerUndo.onclick = () => { void undoSpeedZoom(); };
+        }
+
+        body.querySelectorAll('.js-drawer-quick').forEach((chip) => {
+          chip.onclick = () => {
+            const key = chip.dataset.quick;
+            const res = computeQuickPresetWindow(key);
+            if (res.error) {
+              state.speedRangeError = res.error;
+              renderDrawer();
+              return;
+            }
+            void applyCustomSpeedWindow(res.fromMs, res.toMs, {
+              pushHistory: false,
+              closePopover: false,
+              quickKey: key,
+              toastMsg: res.notice,
+            });
+          };
+        });
+
+        const handleDrawerRangeApply = () => {
+          const v = validateCustomInputs($('drawerFromInput')?.value, $('drawerToInput')?.value);
+          if (v.error) {
+            state.speedRangeError = v.error;
+            const errEl = $('drawerRangeError');
+            if (errEl) {
+              errEl.textContent = v.error;
+              errEl.hidden = false;
+            }
+            return;
+          }
+          void applyCustomSpeedWindow(v.fromMs, v.toMs, {
+            pushHistory: true,
+            closePopover: true,
+            quickKey: '',
+          });
+        };
+
+        const drawerApply = $('drawerRangeApply');
+        if (drawerApply) {
+          drawerApply.onclick = handleDrawerRangeApply;
+        }
+
+        [$('drawerFromInput'), $('drawerToInput')].forEach((inp) => {
+          if (!inp) return;
+          inp.oninput = () => {
+            if (state.speedRangeError) {
+              state.speedRangeError = '';
+              const errEl = $('drawerRangeError');
+              if (errEl) { errEl.textContent = ''; errEl.hidden = true; }
+            }
+          };
+          inp.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              handleDrawerRangeApply();
+            }
+          };
+        });
+
+        const drawerReset = $('drawerRangeReset');
+        if (drawerReset) {
+          drawerReset.onclick = () => { void resetSpeedRange(); };
+        }
 
         body.querySelectorAll('.scope-btn').forEach((btn) => {
           btn.onclick = () => { state.probeScope = btn.dataset.scope; renderDrawer(); };
@@ -2054,23 +4222,35 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     }
 
     async function refreshAll() {
+      const probeReqId = ++state.probesReqId;
       try {
-        const probeRange = state.range === '24h' ? '24h' : '7d';
         const [health, overview, probes] = await Promise.all([
           fetch('/api/healthz').then((r) => r.json()).catch(() => null),
           api('/api/overview?range=' + encodeURIComponent(state.range)),
-          api('/api/probes?range=' + encodeURIComponent(probeRange) + '&scope=all'),
+          api(buildProbesApiUrl()),
         ]);
+        if (probeReqId !== state.probesReqId) return;
         state.health = health;
         state.overview = overview;
         state.probes = probes;
+        state.speedRangeError = '';
+        state.nodeHistoryCacheKey = '';
+        state.nodeHistory = null;
         $('authBar').classList.remove('visible');
         renderTraffic();
         renderSpeed();
         renderSecurity();
         if (state.drawerSection) renderDrawer();
       } catch (e) {
-        if (e.message !== '需要访问口令') showToast('加载失败：' + e.message, true);
+        if (e.message === '需要访问口令') return;
+        if (e.status === 400) {
+          state.speedRangeError = localizeProbeError(e.message);
+          state.speedPopoverOpen = true;
+          syncSpeedToolbarUI();
+          showToast(state.speedRangeError, true);
+          return;
+        }
+        showToast('加载失败：' + e.message, true);
       }
     }
 
@@ -2079,14 +4259,137 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       btn.addEventListener('click', () => {
         state.range = btn.dataset.range;
         document.querySelectorAll('.topbar [data-range]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        // Sync global speed range to topbar 24h / 7d / 30d and clear custom override
+        state.speedRange = state.range;
+        state.speedFrom = null;
+        state.speedTo = null;
+        state.speedQuickActive = '';
+        state.speedRangeError = '';
+        state.speedWindowHistory = [];
+        state.speedPopoverOpen = false;
+        state.drawerPopoverOpen = false;
+        syncSpeedUrl();
+        syncSpeedToolbarUI();
         refreshAll();
+      });
+    });
+
+    // Event isolation for Section 2 interactive controls & trend chart
+    document.querySelectorAll('[data-stop-drawer="true"]').forEach((zone) => {
+      zone.addEventListener('click', (e) => { e.stopPropagation(); });
+      zone.addEventListener('keydown', (e) => { e.stopPropagation(); });
+    });
+
+    const toggleSectionCustomPopover = () => {
+      state.speedPopoverOpen = !state.speedPopoverOpen;
+      state.speedRangeError = '';
+      if (state.speedPopoverOpen) {
+        prefillCustomInputs($('speedFromInput'), $('speedToInput'));
+      }
+      syncSpeedToolbarUI();
+      if (state.speedPopoverOpen) {
+        const fromEl = $('speedFromInput');
+        if (fromEl) fromEl.focus();
+      }
+    };
+
+    document.querySelectorAll('#speedTimeToolbar [data-speed-range]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const r = btn.dataset.speedRange;
+        if (r === 'custom') {
+          toggleSectionCustomPopover();
+        } else {
+          void selectSpeedPresetRange(r);
+        }
+      });
+    });
+
+    $('speedWindowPill').addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleSectionCustomPopover();
+    });
+
+    $('speedUndoZoomBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      void undoSpeedZoom();
+    });
+
+    document.querySelectorAll('#speedTimeToolbar [data-speed-metric]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setSpeedMetric(btn.dataset.speedMetric);
+      });
+    });
+
+    document.querySelectorAll('#speedQuickPresets [data-quick]').forEach((chip) => {
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const key = chip.dataset.quick;
+        const res = computeQuickPresetWindow(key);
+        if (res.error) {
+          state.speedRangeError = res.error;
+          syncSpeedToolbarUI();
+          return;
+        }
+        $('speedFromInput').value = toLocalDateTimeInputValue(res.fromMs);
+        $('speedToInput').value = toLocalDateTimeInputValue(res.toMs);
+        void applyCustomSpeedWindow(res.fromMs, res.toMs, {
+          pushHistory: false,
+          closePopover: false,
+          quickKey: key,
+          toastMsg: res.notice,
+        });
+      });
+    });
+
+    const handleSectionRangeApply = () => {
+      const v = validateCustomInputs($('speedFromInput').value, $('speedToInput').value);
+      if (v.error) {
+        state.speedRangeError = v.error;
+        syncSpeedToolbarUI();
+        return;
+      }
+      void applyCustomSpeedWindow(v.fromMs, v.toMs, {
+        pushHistory: true,
+        closePopover: true,
+        quickKey: '',
+      });
+    };
+
+    $('speedRangeApply').addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleSectionRangeApply();
+    });
+
+    $('speedRangeReset').addEventListener('click', (e) => {
+      e.stopPropagation();
+      void resetSpeedRange();
+    });
+
+    [$('speedFromInput'), $('speedToInput')].forEach((inp) => {
+      inp.addEventListener('input', () => {
+        if (state.speedRangeError) {
+          state.speedRangeError = '';
+          syncSpeedToolbarUI();
+        }
+      });
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleSectionRangeApply();
+        }
       });
     });
 
     const bindSection = (id, key) => {
       const el = $(id);
-      el.addEventListener('click', () => openDrawer(key));
+      el.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('[data-stop-drawer="true"]')) return;
+        openDrawer(key);
+      });
       el.addEventListener('keydown', (e) => {
+        if (e.target && e.target.closest && e.target.closest('[data-stop-drawer="true"]')) return;
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDrawer(key); }
       });
     };
@@ -2096,7 +4399,20 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     $('drawerBackdrop').addEventListener('click', closeDrawer);
     $('drawerCloseBtn').addEventListener('click', closeDrawer);
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.drawerSection) closeDrawer(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (state.drawerSection) {
+        if (state.drawerPopoverOpen) {
+          state.drawerPopoverOpen = false;
+          renderDrawer();
+        } else {
+          closeDrawer();
+        }
+      } else if (state.speedPopoverOpen) {
+        state.speedPopoverOpen = false;
+        syncSpeedToolbarUI();
+      }
+    });
 
     $('tokenSaveBtn').addEventListener('click', () => {
       const val = $('tokenInput').value.trim();
@@ -2104,6 +4420,38 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       localStorage.setItem('cdn_dash_token', val);
       refreshAll();
     });
+
+    let resizeTimer = null;
+    let lastResizeWidth = window.innerWidth;
+    window.addEventListener('resize', () => {
+      hideAllTooltips();
+      const w = window.innerWidth;
+      if (w === lastResizeWidth) return;
+      lastResizeWidth = w;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        hideAllTooltips();
+        if (state.probes) {
+          renderSpeed();
+          if (state.drawerSection === 'speed') {
+            renderSpeedTrendChart({
+              svgEl: $('drawerTrendSvg'),
+              tipEl: $('drawerTrendTooltip'),
+              emptyEl: $('drawerTrendEmpty'),
+              legendEl: $('drawerTrendLegend'),
+              subEl: $('drawerTrendSub'),
+              badgeEl: $('drawerTrendBrushBadge'),
+              emptyJumpTestId: 'drawer-speed-empty-jump',
+              compact: true,
+            });
+            renderNodeHistorySparkline();
+          }
+        }
+      }, 120);
+    });
+
+    initSpeedStateFromUrl();
+    syncSpeedToolbarUI();
 
     if (REQUIRES_TOKEN && !getToken()) {
       $('authBar').classList.add('visible');

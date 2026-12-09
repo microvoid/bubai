@@ -74,8 +74,11 @@
             "in": "query",
             "schema": {
               "enum": [
+                "6h",
                 "24h",
-                "7d"
+                "7d",
+                "30d",
+                "custom"
               ],
               "type": "string"
             }
@@ -92,6 +95,41 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Start timestamp (Unix ms integer or ISO-8601 string)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "End timestamp (Unix ms integer or ISO-8601 string)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bucket",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "auto",
+                "15m",
+                "30m",
+                "1h",
+                "3h",
+                "6h",
+                "1d"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -104,6 +142,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid time window or query parameters"
           }
         },
         "security": [
@@ -111,7 +152,112 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Global & China ISP latency probe samples",
+        "summary": "Global & China ISP latency probe samples with arbitrary time-range analytics",
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/probes/node-history": {
+      "get": {
+        "operationId": "dashboard_probe_node_history",
+        "parameters": [
+          {
+            "name": "region",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "city",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "isp",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "range",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "6h",
+                "24h",
+                "7d",
+                "30d",
+                "custom"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Start timestamp (Unix ms integer or ISO-8601 string)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "End timestamp (Unix ms integer or ISO-8601 string)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Maximum points returned after peak-preserving downsampling (default 240, max 500)",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeNodeHistoryResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing required node filter or invalid time window"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Time-range latency history and aggregated stats for a single probe node",
         "tags": [
           "Dashboard"
         ]
@@ -495,8 +641,11 @@
           "range": {
             "type": "string",
             "enum": [
+              "6h",
               "24h",
-              "7d"
+              "7d",
+              "30d",
+              "custom"
             ]
           },
           "scope": {
@@ -507,11 +656,105 @@
               "overseas"
             ]
           },
+          "window": {
+            "type": "object",
+            "properties": {
+              "fromMs": {
+                "type": "number"
+              },
+              "toMs": {
+                "type": "number"
+              },
+              "bucketMs": {
+                "type": "number"
+              },
+              "totalSamples": {
+                "type": "integer"
+              },
+              "okSamples": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "fromMs",
+              "toMs",
+              "bucketMs",
+              "totalSamples",
+              "okSamples"
+            ]
+          },
+          "availableWindow": {
+            "type": "object",
+            "properties": {
+              "minCheckedAt": {
+                "type": "number",
+                "nullable": true
+              },
+              "maxCheckedAt": {
+                "type": "number",
+                "nullable": true
+              },
+              "totalSamples": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "minCheckedAt",
+              "maxCheckedAt",
+              "totalSamples"
+            ]
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "avgTtfbMs": {
+                "type": "number",
+                "nullable": true
+              },
+              "p50TtfbMs": {
+                "type": "number",
+                "nullable": true
+              },
+              "p95TtfbMs": {
+                "type": "number",
+                "nullable": true
+              },
+              "avgTotalMs": {
+                "type": "number",
+                "nullable": true
+              },
+              "availabilityPct": {
+                "type": "number",
+                "nullable": true
+              },
+              "nodeCount": {
+                "type": "integer"
+              },
+              "sampleCount": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "avgTtfbMs",
+              "p50TtfbMs",
+              "p95TtfbMs",
+              "avgTotalMs",
+              "availabilityPct",
+              "nodeCount",
+              "sampleCount"
+            ]
+          },
           "latestByNode": {
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "targetHost": {
+                  "type": "string"
+                },
                 "region": {
                   "type": "string"
                 },
@@ -537,6 +780,10 @@
                   "type": "number"
                 },
                 "dnsMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "tcpMs": {
                   "type": "number",
                   "nullable": true
                 },
@@ -566,9 +813,50 @@
                 },
                 "checkedAt": {
                   "type": "number"
+                },
+                "sampleCount": {
+                  "type": "integer"
+                },
+                "okCount": {
+                  "type": "integer"
+                },
+                "availabilityPct": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "avgTtfbMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "p95TtfbMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "minTtfbMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "maxTtfbMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "avgTotalMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "avgGrade": {
+                  "type": "string",
+                  "enum": [
+                    "good",
+                    "fair",
+                    "poor",
+                    "down"
+                  ]
                 }
               },
               "required": [
+                "id",
+                "targetHost",
                 "region",
                 "city",
                 "isp",
@@ -578,12 +866,22 @@
                 "ttfbMs",
                 "totalMs",
                 "dnsMs",
+                "tcpMs",
                 "tlsMs",
                 "cacheStatus",
                 "resolvedIp",
                 "routingLabel",
                 "grade",
-                "checkedAt"
+                "checkedAt",
+                "sampleCount",
+                "okCount",
+                "availabilityPct",
+                "avgTtfbMs",
+                "p95TtfbMs",
+                "minTtfbMs",
+                "maxTtfbMs",
+                "avgTotalMs",
+                "avgGrade"
               ]
             }
           },
@@ -596,20 +894,127 @@
                   "type": "string"
                 },
                 "avgTtfbMs": {
-                  "type": "number"
+                  "type": "number",
+                  "nullable": true
+                },
+                "p50TtfbMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "p95TtfbMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "minTtfbMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "maxTtfbMs": {
+                  "type": "number",
+                  "nullable": true
                 },
                 "avgTotalMs": {
-                  "type": "number"
+                  "type": "number",
+                  "nullable": true
                 },
                 "sampleCount": {
-                  "type": "number"
+                  "type": "integer"
+                },
+                "okCount": {
+                  "type": "integer"
+                },
+                "availabilityPct": {
+                  "type": "number",
+                  "nullable": true
                 }
               },
               "required": [
                 "group",
                 "avgTtfbMs",
+                "p50TtfbMs",
+                "p95TtfbMs",
+                "minTtfbMs",
+                "maxTtfbMs",
                 "avgTotalMs",
-                "sampleCount"
+                "sampleCount",
+                "okCount",
+                "availabilityPct"
+              ]
+            }
+          },
+          "timeseries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bucketTs": {
+                  "type": "number"
+                },
+                "sampleCount": {
+                  "type": "integer"
+                },
+                "okCount": {
+                  "type": "integer"
+                },
+                "availabilityPct": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "avgTtfbMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "p95TtfbMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "avgTotalMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "byGroup": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "avgTtfbMs": {
+                        "type": "number",
+                        "nullable": true
+                      },
+                      "p95TtfbMs": {
+                        "type": "number",
+                        "nullable": true
+                      },
+                      "avgTotalMs": {
+                        "type": "number",
+                        "nullable": true
+                      },
+                      "sampleCount": {
+                        "type": "integer"
+                      },
+                      "okCount": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "avgTtfbMs",
+                      "p95TtfbMs",
+                      "avgTotalMs",
+                      "sampleCount",
+                      "okCount"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "bucketTs",
+                "sampleCount",
+                "okCount",
+                "availabilityPct",
+                "avgTtfbMs",
+                "p95TtfbMs",
+                "avgTotalMs",
+                "byGroup"
               ]
             }
           }
@@ -617,8 +1022,174 @@
         "required": [
           "range",
           "scope",
+          "window",
+          "availableWindow",
+          "summary",
           "latestByNode",
-          "regionAverages"
+          "regionAverages",
+          "timeseries"
+        ]
+      },
+      "ProbeNodeHistoryResponseDto": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "object",
+            "properties": {
+              "fromMs": {
+                "type": "number"
+              },
+              "toMs": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "fromMs",
+              "toMs"
+            ]
+          },
+          "node": {
+            "type": "object",
+            "properties": {
+              "region": {
+                "type": "string"
+              },
+              "city": {
+                "type": "string"
+              },
+              "isp": {
+                "type": "string",
+                "nullable": true
+              },
+              "provider": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "region",
+              "city",
+              "isp",
+              "provider"
+            ]
+          },
+          "stats": {
+            "type": "object",
+            "properties": {
+              "sampleCount": {
+                "type": "integer"
+              },
+              "okCount": {
+                "type": "integer"
+              },
+              "availabilityPct": {
+                "type": "number",
+                "nullable": true
+              },
+              "avgTtfbMs": {
+                "type": "number",
+                "nullable": true
+              },
+              "p50TtfbMs": {
+                "type": "number",
+                "nullable": true
+              },
+              "p95TtfbMs": {
+                "type": "number",
+                "nullable": true
+              },
+              "minTtfbMs": {
+                "type": "number",
+                "nullable": true
+              },
+              "maxTtfbMs": {
+                "type": "number",
+                "nullable": true
+              },
+              "avgTotalMs": {
+                "type": "number",
+                "nullable": true
+              }
+            },
+            "required": [
+              "sampleCount",
+              "okCount",
+              "availabilityPct",
+              "avgTtfbMs",
+              "p50TtfbMs",
+              "p95TtfbMs",
+              "minTtfbMs",
+              "maxTtfbMs",
+              "avgTotalMs"
+            ]
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "checkedAt": {
+                  "type": "number"
+                },
+                "statusCode": {
+                  "type": "number"
+                },
+                "dnsMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "tcpMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "tlsMs": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "ttfbMs": {
+                  "type": "number"
+                },
+                "totalMs": {
+                  "type": "number"
+                },
+                "cacheStatus": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "resolvedIp": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "grade": {
+                  "type": "string",
+                  "enum": [
+                    "good",
+                    "fair",
+                    "poor",
+                    "down"
+                  ]
+                }
+              },
+              "required": [
+                "checkedAt",
+                "statusCode",
+                "dnsMs",
+                "tcpMs",
+                "tlsMs",
+                "ttfbMs",
+                "totalMs",
+                "cacheStatus",
+                "resolvedIp",
+                "grade"
+              ]
+            }
+          }
+        },
+        "required": [
+          "window",
+          "node",
+          "stats",
+          "points"
         ]
       },
       "VerifyResponseDto": {

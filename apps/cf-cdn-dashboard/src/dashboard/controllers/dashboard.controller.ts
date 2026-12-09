@@ -1,5 +1,6 @@
 import { Controller, Get, Inject, Post, Query, UseGuards } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiOkResponse,
   ApiOperation,
@@ -12,7 +13,7 @@ import { TencentCdnService } from '../../providers/tencent-cdn.service.js';
 import {
   HealthResponseDto,
   OverviewResponseDto,
-  ProbesQuerySchema,
+  ProbeNodeHistoryResponseDto,
   ProbesResponseDto,
   RangeQuerySchema,
   TriggerActionResponseDto,
@@ -59,14 +60,87 @@ export class DashboardController {
   @ApiBearerAuth('bearerAuth')
   @ApiOperation({
     operationId: 'dashboard_probes',
-    summary: 'Global & China ISP latency probe samples',
+    summary: 'Global & China ISP latency probe samples with arbitrary time-range analytics',
   })
-  @ApiQuery({ name: 'range', required: false, enum: ['24h', '7d'] })
+  @ApiQuery({ name: 'range', required: false, enum: ['6h', '24h', '7d', '30d', 'custom'] })
   @ApiQuery({ name: 'scope', required: false, enum: ['all', 'cn', 'overseas'] })
+  @ApiQuery({
+    name: 'from',
+    required: false,
+    type: String,
+    description: 'Start timestamp (Unix ms integer or ISO-8601 string)',
+  })
+  @ApiQuery({
+    name: 'to',
+    required: false,
+    type: String,
+    description: 'End timestamp (Unix ms integer or ISO-8601 string)',
+  })
+  @ApiQuery({ name: 'bucket', required: false, enum: ['auto', '15m', '30m', '1h', '3h', '6h', '1d'] })
   @ApiOkResponse({ type: ProbesResponseDto })
-  probes(@Query('range') rawRange?: string, @Query('scope') rawScope?: string) {
-    const { range, scope } = ProbesQuerySchema.parse({ range: rawRange, scope: rawScope });
-    return this.dashboard.getProbes(range, scope);
+  @ApiBadRequestResponse({ description: 'Invalid time window or query parameters' })
+  probes(
+    @Query('range') range?: string,
+    @Query('scope') scope?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('bucket') bucket?: string,
+  ) {
+    return this.dashboard.getProbes({ range, scope, from, to, bucket });
+  }
+
+  @Get('probes/node-history')
+  @UseGuards(DashboardAuthGuard)
+  @ApiBearerAuth('bearerAuth')
+  @ApiOperation({
+    operationId: 'dashboard_probe_node_history',
+    summary: 'Time-range latency history and aggregated stats for a single probe node',
+  })
+  @ApiQuery({ name: 'region', required: true, type: String })
+  @ApiQuery({ name: 'city', required: true, type: String })
+  @ApiQuery({ name: 'isp', required: false, type: String })
+  @ApiQuery({ name: 'provider', required: false, type: String })
+  @ApiQuery({ name: 'range', required: false, enum: ['6h', '24h', '7d', '30d', 'custom'] })
+  @ApiQuery({
+    name: 'from',
+    required: false,
+    type: String,
+    description: 'Start timestamp (Unix ms integer or ISO-8601 string)',
+  })
+  @ApiQuery({
+    name: 'to',
+    required: false,
+    type: String,
+    description: 'End timestamp (Unix ms integer or ISO-8601 string)',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Maximum points returned after peak-preserving downsampling (default 240, max 500)',
+  })
+  @ApiOkResponse({ type: ProbeNodeHistoryResponseDto })
+  @ApiBadRequestResponse({ description: 'Missing required node filter or invalid time window' })
+  probeNodeHistory(
+    @Query('region') region?: string,
+    @Query('city') city?: string,
+    @Query('isp') isp?: string,
+    @Query('provider') provider?: string,
+    @Query('range') range?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.dashboard.getProbeNodeHistory({
+      region,
+      city,
+      isp,
+      provider,
+      range,
+      from,
+      to,
+      limit,
+    });
   }
 
   @Post('verify')

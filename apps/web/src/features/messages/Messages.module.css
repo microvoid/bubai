@@ -1139,6 +1139,7 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
 .composerInput :global(.ProseMirror) pre {
   box-sizing: border-box;
   max-width: 100%;
+  white-space: pre;
   overflow-x: auto;
   overscroll-behavior-x: contain;
 }

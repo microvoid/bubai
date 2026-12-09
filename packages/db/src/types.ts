@@ -18,7 +18,7 @@ export type AgentProgressStepKind =
   | 'thought'
   | 'phase';
 
-export type AgentProgressStepStatus = 'running' | 'done' | 'failed';
+export type AgentProgressStepStatus = 'running' | 'done' | 'failed' | 'cancelled';
 
 export interface AgentProgressStep {
   id: string;
@@ -61,6 +61,7 @@ export interface MessageCardData {
   phase?: 'connecting' | 'thinking';
   parallel?: boolean;
   triggerMessageId?: string;
+  attachmentSourceId?: string;
   startedAt?: number;
   finishedAt?: number;
   summary?: string;

@@ -81,7 +81,7 @@ export interface SubProgressEntry {
   steps: AgentProgressStep[];
   narrative?: AgentProgressNarrativeItem[];
   activeLabel?: string;
-  outcome?: 'done' | 'failed';
+  outcome?: 'done' | 'failed' | 'cancelled';
 }
 
 export function composeDelegatedProgressSnapshot(
@@ -106,7 +106,13 @@ export function composeDelegatedProgressSnapshot(
       entry.milestoneLabel ||
       latestChildNarrativeText ||
       entry.activeLabel ||
-      (status === 'running' ? '执行中…' : status === 'done' ? '已完成' : '执行失败');
+      (status === 'running'
+        ? '执行中…'
+        : status === 'done'
+          ? '已完成'
+          : status === 'cancelled'
+            ? '已取消'
+            : '执行失败');
 
     mergedNarrative.push({
       id: `sub:${subId}`,
@@ -309,7 +315,7 @@ export async function startRuntimeBridge(
       subId: string,
       sourceLabel: string,
       snapshot: AgentProgressSnapshot | undefined,
-      outcome?: 'done' | 'failed',
+      outcome?: 'done' | 'failed' | 'cancelled',
       milestoneLabel?: string,
     ) => Promise<void>
   >();
@@ -789,7 +795,7 @@ export async function startRuntimeBridge(
       subId: string,
       sourceLabel: string,
       snapshot: AgentProgressSnapshot | undefined,
-      outcome?: 'done' | 'failed',
+      outcome?: 'done' | 'failed' | 'cancelled',
       milestoneLabel?: string,
     ): Promise<boolean> {
       const reporter = activeTurnSubProgress.get(messageId);

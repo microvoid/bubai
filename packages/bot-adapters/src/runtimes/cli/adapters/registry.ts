@@ -1,5 +1,5 @@
 import type { CliAdapter, CliId } from '../types.js';
-import { antigravity } from './antigravity.js';
+import { antigravity, createAntigravityAdapter } from './antigravity.js';
 import { claude } from './claude.js';
 import { codexApp } from './codex-app.js';
 import { codex } from './codex.js';
@@ -17,11 +17,10 @@ import { opencode } from './opencode.js';
 import { opencode2 } from './opencode2.js';
 import { pi } from './pi.js';
 
-const STATIC_ADAPTERS: Readonly<Record<Exclude<CliId, 'grok'>, CliAdapter>> = {
+const STATIC_ADAPTERS: Readonly<Record<Exclude<CliId, 'grok' | 'antigravity'>, CliAdapter>> = {
   claude,
   codex,
   'codex-app': codexApp,
-  antigravity,
   opencode,
   opencode2,
   mimocode,
@@ -79,6 +78,7 @@ export function cliExecutable(cliId: CliId): string {
 
 export function createCliAdapter(cliId: CliId): CliAdapter {
   if (cliId === 'grok') return createGrokAdapter();
+  if (cliId === 'antigravity') return createAntigravityAdapter();
   return STATIC_ADAPTERS[cliId];
 }
 
@@ -88,6 +88,7 @@ export {
   codex,
   codexApp,
   copilot,
+  createAntigravityAdapter,
   createGrokAdapter,
   cursor,
   dsh,

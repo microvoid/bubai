@@ -2,10 +2,17 @@ import { expect, test } from 'bun:test';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { loadOrCreatePostSecret, signPostToken } from '@bubx/bot-adapters/runtimes/cli';
-import { delegateViaDaemon, deriveDelegateMilestoneTitle } from './daemon';
+import {
+  classifyDelegateFailure,
+  delegateViaDaemon,
+  deriveDelegateMilestoneTitle,
+  formatDelegatedPlaceholderMarkdown,
+  formatDelegatedTerminationMarkdown,
+} from './daemon';
 
 const cliRoot = path.resolve(import.meta.dir, '..');
 
@@ -46,6 +53,165 @@ test('deriveDelegateMilestoneTitle strips stage prefixes, markdown syntax, and t
   const derived = deriveDelegateMilestoneTitle(longPrompt);
   expect(derived.length).toBeLessThanOrEqual(64);
   expect(derived.endsWith('…')).toBe(true);
+});
+
+test('classifyDelegateFailure & formatDelegatedTerminationMarkdown distinguish client cancel, generic cancel, timeout, and real failure', () => {
+  // 1) Client disconnect / abort must always classify as cancelled even if child process wraps error (e.g. SIGTERM / AbortError)
+  const clientSigterm = classifyDelegateFailure({
+    err: new Error('codex-app exited with signal SIGTERM'),
+    clientAborted: true,
+    controllerAborted: true,
+    abortReason: new Error('Delegate client disconnected'),
+  });
+  expect(clientSigterm.turnStatus).toBe('cancelled');
+  expect(clientSigterm.clientAborted).toBe(true);
+
+  const clientAbortErr = classifyDelegateFailure({
+    err: new DOMException('The operation was aborted', 'AbortError'),
+    clientAborted: true,
+    controllerAborted: false,
+  });
+  expect(clientAbortErr.turnStatus).toBe('cancelled');
+  expect(clientAbortErr.clientAborted).toBe(true);
+
+  const clientCancelCard = formatDelegatedTerminationMarkdown({
+    turnStatus: clientSigterm.turnStatus,
+    clientAborted: clientSigterm.clientAborted,
+    elapsedSec: 12,
+    milestoneLabel: '修复登录页样式',
+    reasonText: clientSigterm.reasonText,
+    errText: clientSigterm.errText,
+  });
+  expect(clientCancelCard).toEqual({
+    status: 'interrupted',
+    summary: '调用方已提前中止本次委托进程',
+    content:
+      '⏹️ **委托任务已取消** *(12s)*\n> 修复登录页样式\n\n调用方已提前中止本次委托进程（可能已调整参数重派）。',
+  });
+  expect(clientCancelCard.content).not.toContain('❌');
+  expect(clientCancelCard.content).not.toContain('Delegate client disconnected');
+
+  // Client cancel without milestoneLabel omits empty quote line
+  const clientCancelNoMilestone = formatDelegatedTerminationMarkdown({
+    turnStatus: 'cancelled',
+    clientAborted: true,
+    elapsedSec: 3,
+  });
+  expect(clientCancelNoMilestone.status).toBe('interrupted');
+  expect(clientCancelNoMilestone.content).toBe(
+    '⏹️ **委托任务已取消** *(3s)*\n\n调用方已提前中止本次委托进程（可能已调整参数重派）。',
+  );
+
+  // 2) Generic cancel strips raw English Delegate client disconnected / Delegate aborted, preserves meaningful reason
+  const genericRawCancel = classifyDelegateFailure({
+    err: new Error('Delegate aborted'),
+    clientAborted: false,
+    controllerAborted: true,
+    abortReason: new Error('Delegate aborted'),
+  });
+  expect(genericRawCancel.turnStatus).toBe('cancelled');
+  expect(genericRawCancel.clientAborted).toBe(false);
+
+  const genericRawCard = formatDelegatedTerminationMarkdown({
+    turnStatus: 'cancelled',
+    clientAborted: false,
+    elapsedSec: 5,
+    milestoneLabel: '',
+    reasonText: 'Delegate client disconnected',
+  });
+  expect(genericRawCard).toEqual({
+    status: 'interrupted',
+    summary: '委托任务已取消',
+    content: '⏹️ **委托任务已取消** *(5s)*\n> 本次委托任务已被取消',
+  });
+
+  const genericCustomCard = formatDelegatedTerminationMarkdown({
+    turnStatus: 'cancelled',
+    clientAborted: false,
+    elapsedSec: 8,
+    milestoneLabel: '部署预览环境',
+    reasonText: '上游已切换分支，取消旧构建',
+  });
+  expect(genericCustomCard).toEqual({
+    status: 'interrupted',
+    summary: '委托任务已取消',
+    content: '⏹️ **委托任务已取消** *(8s)*\n> 部署预览环境\n\n上游已切换分支，取消旧构建',
+  });
+
+  // 3) Timeout (explicit timeout & max duration)
+  const hardTimeout = classifyDelegateFailure({
+    err: new DOMException('The operation was aborted', 'AbortError'),
+    clientAborted: false,
+    controllerAborted: true,
+    abortReason: new Error('Delegate timed out after 900ms'),
+  });
+  expect(hardTimeout.turnStatus).toBe('timeout');
+  const timeoutCard = formatDelegatedTerminationMarkdown({
+    turnStatus: hardTimeout.turnStatus,
+    clientAborted: hardTimeout.clientAborted,
+    elapsedSec: 1,
+    reasonText: hardTimeout.reasonText,
+    errText: hardTimeout.errText,
+  });
+  expect(timeoutCard).toEqual({
+    status: 'timeout',
+    summary: 'Delegate timed out after 900ms',
+    content: '⏱️ **委托任务已超时**\n\n> Delegate timed out after 900ms',
+  });
+
+  const maxDurationTimeout = classifyDelegateFailure({
+    err: new Error('Delegate exceeded maximum duration (60m)'),
+    clientAborted: false,
+    controllerAborted: true,
+    abortReason: new Error('Delegate exceeded maximum duration (60m)'),
+  });
+  expect(maxDurationTimeout.turnStatus).toBe('timeout');
+
+  // 4) Real execution failure
+  const realFailure = classifyDelegateFailure({
+    err: new Error('Process exited with code 1\nstderr: boom'),
+    clientAborted: false,
+    controllerAborted: false,
+  });
+  expect(realFailure.turnStatus).toBe('failed');
+  const failedCard = formatDelegatedTerminationMarkdown({
+    turnStatus: realFailure.turnStatus,
+    clientAborted: realFailure.clientAborted,
+    elapsedSec: 4,
+    reasonText: realFailure.reasonText,
+    errText: realFailure.errText,
+  });
+  expect(failedCard).toEqual({
+    status: 'failed',
+    summary: 'Process exited with code 1\nstderr: boom',
+    content: '❌ **委托任务执行失败**\n\n> Process exited with code 1\n> stderr: boom',
+  });
+
+  // 5) Placeholder markdown renders ⏹️ for cancelled narrative and step items
+  const placeholderMd = formatDelegatedPlaceholderMarkdown(
+    'check cancelled icon',
+    Date.now(),
+    {
+      toolCount: 1,
+      steps: [{ id: 's1', kind: 'task', label: '已取消子任务', status: 'cancelled' }],
+      narrative: [{ id: 'n1', kind: 'phase', text: '前序子任务已取消', status: 'cancelled' }],
+    },
+    '主任务进度',
+  );
+  expect(placeholderMd).toContain('- ⏹️ 前序子任务已取消');
+  expect(placeholderMd).not.toContain('- ❌');
+
+  const placeholderStepOnlyMd = formatDelegatedPlaceholderMarkdown(
+    'check cancelled step icon',
+    Date.now(),
+    {
+      toolCount: 1,
+      steps: [{ id: 's1', kind: 'task', label: '子步骤已取消', status: 'cancelled' }],
+    },
+    '主任务进度',
+  );
+  expect(placeholderStepOnlyMd).toContain('- ⏹️ 子步骤已取消');
+  expect(placeholderStepOnlyMd).not.toContain('- ❌');
 });
 
 test('bub agent delegate: lists agents, delegates with session reuse, and enforces self/depth guards', async () => {
@@ -982,6 +1148,260 @@ rl.on('line', (line) => {
     expect(badIdle.code).not.toBe(0);
     expect(badIdle.stderr).toContain('Invalid --idle-timeout-ms');
   } finally {
+    daemon.kill('SIGTERM');
+    server.stop(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test('bub agent delegate IPC disconnect settles Thread placeholder as interrupted and bubbles cancelled sub-progress', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-delegate-cancel-test-'));
+  const configDir = path.join(dir, 'config');
+  fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+
+  const bundle = path.join(dir, 'bub.mjs');
+  execFileSync(path.join(cliRoot, 'node_modules/.bin/esbuild'), [
+    path.join(cliRoot, 'src/index.ts'),
+    '--bundle',
+    '--platform=node',
+    '--format=esm',
+    '--target=node22',
+    '--outfile=' + bundle,
+    '--banner:js=import { createRequire as __bubRequire } from "node:module"; const require = __bubRequire(import.meta.url);',
+  ]);
+
+  const codexBin = path.join(dir, 'codex');
+  fs.writeFileSync(
+    codexBin,
+    `#!/usr/bin/env node
+const rl = require('node:readline').createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
+let turnCount = 0;
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { ok: true } });
+  if (msg.method === 'thread/start') return send({ id: msg.id, result: { thread: { id: 'thr-cancel-1' } } });
+  if (msg.method === 'thread/resume') return send({ id: msg.id, result: { thread: { id: msg.params.threadId } } });
+  if (msg.method === 'turn/start') {
+    turnCount += 1;
+    send({ id: msg.id, result: { turnId: 't-' + turnCount } });
+    // Emit a running step and keep the turn open so the caller can disconnect mid-flight
+    send({
+      method: 'item/started',
+      params: { item: { id: 'cmd-' + turnCount, type: 'mcpToolCall', tool: 'analyze_repo', status: 'in_progress' } },
+    });
+  }
+});
+`,
+    { mode: 0o700 },
+  );
+
+  const progressPosts: Array<{ messageId: string; progress: any }> = [];
+  const createdMessages: Array<{ id: string; auth: string | null; body: any }> = [];
+  const patchedMessages: Array<{ id: string; auth: string | null; body: any }> = [];
+  let nextMsgSeq = 1;
+
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      const auth = req.headers.get('authorization');
+      if (url.pathname === '/api/instance') return Response.json({ name: 'test' });
+      if (url.pathname === '/api/agents') return Response.json({ agents: [] });
+      if (url.pathname === '/api/agents/provision' && req.method === 'POST') {
+        const body = (await req.json()) as { externalId?: string; agentId?: string; name?: string };
+        const id = body.externalId || body.agentId || 'ag-1';
+        return Response.json({ agent: { id, name: body.name || 'agent' }, apiKey: `key:${id}` });
+      }
+      if (url.pathname === '/api/bot/messages' && req.method === 'POST') {
+        const body = (await req.json()) as any;
+        const id = `msg-${nextMsgSeq++}`;
+        createdMessages.push({ id, auth, body });
+        return new Response(
+          JSON.stringify({
+            message: {
+              id,
+              channelId: body.channelId || 'ch-1',
+              threadId: body.threadId ?? null,
+              senderAgentId: body.botId,
+              content: body.content || '',
+              attachments: body.attachments ?? [],
+            },
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      const patchMatch = url.pathname.match(/^\/api\/bot\/messages\/([^/]+)$/);
+      if (patchMatch && req.method === 'PATCH') {
+        const id = decodeURIComponent(patchMatch[1]!);
+        const body = (await req.json()) as any;
+        patchedMessages.push({ id, auth, body });
+        return Response.json({
+          ok: true,
+          message: {
+            id,
+            channelId: 'ch-1',
+            content: body.content ?? '',
+            attachments: body.attachments ?? [],
+          },
+        });
+      }
+      const progMatch = url.pathname.match(/^\/api\/bot\/messages\/([^/]+)\/progress$/);
+      if (progMatch && req.method === 'POST') {
+        const body = (await req.json()) as { progress?: any };
+        if (body.progress) {
+          progressPosts.push({ messageId: decodeURIComponent(progMatch[1]!), progress: body.progress });
+        }
+        return Response.json({ ok: true, updated: true });
+      }
+      return Response.json({ ok: true });
+    },
+  });
+
+  const config = {
+    serverUrl: `http://127.0.0.1:${server.port}`,
+    token: 'test-token',
+    localAgents: [
+      {
+        externalId: 'direct-leader-cancel',
+        cliId: 'antigravity',
+        executable: codexBin,
+        workingDir: dir,
+        name: 'Leader AGY',
+        permissionMode: 'full-access',
+      },
+      {
+        externalId: 'direct-worker-cancel',
+        cliId: 'codex-app',
+        executable: codexBin,
+        workingDir: dir,
+        name: 'CodexApp Worker',
+        permissionMode: 'full-access',
+      },
+    ],
+  };
+  fs.writeFileSync(path.join(configDir, 'config.json'), JSON.stringify(config, null, 2), { mode: 0o600 });
+
+  const baseEnv: Record<string, string | undefined> = { ...process.env, BUBAI_CONFIG_DIR: configDir };
+  delete baseEnv.BUBAI_IPC_SOCKET;
+  delete baseEnv.BUBAI_POST_TOKEN;
+  delete baseEnv.BUBAI_DELEGATE_DEPTH;
+
+  const nodeBin = 'node';
+  const daemon = spawn(nodeBin, [bundle, '_desktop', 'run'], {
+    env: baseEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let daemonStderr = '';
+  daemon.stderr?.on('data', chunk => { daemonStderr += String(chunk); });
+
+  let rawSocket: net.Socket | undefined;
+  try {
+    await until(async () => {
+      const res = await runCli(nodeBin, [bundle, 'agent', 'delegate', '--list', '--json'], baseEnv);
+      if (res.code !== 0) return undefined;
+      try {
+        const parsed = JSON.parse(res.stdout);
+        return parsed?.agents?.every((a: any) => Boolean(a.agentId)) ? parsed : undefined;
+      } catch {
+        return undefined;
+      }
+    }, 'daemon ready for IPC disconnect test (stderr: ' + daemonStderr + ')');
+
+    const secret = loadOrCreatePostSecret(configDir);
+    const leaderToken = signPostToken(secret, {
+      botId: 'direct-leader-cancel',
+      channelId: 'ch-1',
+      turnId: 'turn-cancel-1',
+    });
+
+    const scopeHash = createHash('sha256')
+      .update(path.resolve(path.join(configDir, 'config.json')))
+      .digest('hex')
+      .slice(0, 24);
+    const daemonSock =
+      process.platform === 'win32'
+        ? `\\\\.\\pipe\\bub-${scopeHash}`
+        : path.join('/tmp', `bub-${os.userInfo().uid}-${scopeHash}`, 'bridge.sock');
+
+    // Open a raw IPC connection to the daemon and send a delegate command
+    rawSocket = net.createConnection(daemonSock);
+    await new Promise<void>((resolve, reject) => {
+      rawSocket!.once('connect', resolve);
+      rawSocket!.once('error', reject);
+    });
+    rawSocket.write(
+      'delegate ' +
+        JSON.stringify({
+          token: leaderToken,
+          agent: 'CodexApp Worker',
+          title: '审查支付模块重构',
+          prompt: 'long-running-cancellable',
+          streamKeepalive: true,
+        }) +
+        '\n',
+    );
+
+    // Wait until the Thread placeholder card is created AND the child emits its running tool step
+    const placeholder = await until(
+      () => createdMessages[0],
+      'delegate placeholder created',
+    );
+    await until(
+      () =>
+        patchedMessages.some(
+          (m) => m.id === placeholder.id && m.body.status === 'running' && String(m.body.content).includes('analyze_repo'),
+        ) &&
+        progressPosts.some(
+          (p) =>
+            p.messageId === 'turn-cancel-1' &&
+            p.progress?.steps?.some((s: any) => String(s.id).startsWith('sub:') && s.status === 'running'),
+        ),
+      'child running step bubbled to placeholder and parent progress',
+    );
+
+    // Simulate parent Bot aborting/disconnecting the delegate process mid-execution
+    rawSocket.destroy();
+
+    // Wait for Thread placeholder card to settle to terminal state
+    const settledPatch = await until(
+      () => patchedMessages.find((m) => m.id === placeholder.id && m.body.status !== 'running'),
+      'placeholder settled after client disconnect',
+    );
+
+    expect(settledPatch.body.status).toBe('interrupted');
+    expect(settledPatch.body.summary).toBe('调用方已提前中止本次委托进程');
+    expect(String(settledPatch.body.content)).toContain('⏹️ **委托任务已取消**');
+    expect(String(settledPatch.body.content)).toContain('> 审查支付模块重构');
+    expect(String(settledPatch.body.content)).toContain('调用方已提前中止本次委托进程');
+    expect(String(settledPatch.body.content)).not.toContain('❌ **委托任务执行失败**');
+    expect(String(settledPatch.body.content)).not.toContain('Delegate client disconnected');
+    expect(settledPatch.body.progress?.activeLabel).toBeUndefined();
+    expect(settledPatch.body.progress?.steps?.length).toBeGreaterThan(0);
+    expect(settledPatch.body.progress.steps.every((s: any) => s.status === 'cancelled')).toBe(true);
+
+    // Wait for parent progress to receive the cancelled sub:<id> snapshot
+    const cancelledParentProgress = await until(
+      () =>
+        [...progressPosts]
+          .reverse()
+          .find(
+            (p) =>
+              p.messageId === 'turn-cancel-1' &&
+              p.progress?.steps?.some((s: any) => String(s.id).startsWith('sub:') && s.status !== 'running'),
+          ),
+      'parent progress settled after client disconnect',
+    );
+
+    const subSteps = cancelledParentProgress.progress.steps.filter((s: any) => String(s.id).startsWith('sub:'));
+    const subNarrative = cancelledParentProgress.progress.narrative.filter((n: any) => String(n.id).startsWith('sub:'));
+    expect(subSteps.length).toBeGreaterThan(0);
+    expect(subNarrative.length).toBeGreaterThan(0);
+    expect(subSteps.every((s: any) => s.status === 'cancelled')).toBe(true);
+    expect(subNarrative.every((n: any) => n.status === 'cancelled')).toBe(true);
+    expect(cancelledParentProgress.progress.activeLabel).toBeUndefined();
+  } finally {
+    rawSocket?.destroy();
     daemon.kill('SIGTERM');
     server.stop(true);
     fs.rmSync(dir, { recursive: true, force: true });

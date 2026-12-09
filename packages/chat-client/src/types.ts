@@ -125,7 +125,7 @@ export type AgentProgressStepKind =
   | 'thought'
   | 'phase';
 
-export type AgentProgressStepStatus = 'running' | 'done' | 'failed';
+export type AgentProgressStepStatus = 'running' | 'done' | 'failed' | 'cancelled';
 
 export interface AgentProgressStep {
   id: string;

@@ -116,4 +116,115 @@ describe('composeDelegatedProgressSnapshot (milestone aggregation)', () => {
       },
     ]);
   });
+
+  it('uses 已取消 fallback for cancelled sub-tasks without setting activeLabel, and coexists with same-role retries', () => {
+    const parentSnapshot: AgentProgressSnapshot = {
+      activeLabel: '协调子任务',
+      toolCount: 1,
+      steps: [{ id: 'p1', kind: 'thought', label: '规划委托参数', status: 'done' }],
+      narrative: [{ id: 'pt1', kind: 'thought', text: '规划委托参数', status: 'done' }],
+      updatedAt: 1000,
+    };
+
+    // 1) Cancelled sub-task with no milestone/narrative/activeLabel falls back to '已取消'
+    const onlyCancelled = new Map<string, SubProgressEntry>([
+      [
+        'sub-dev-1',
+        {
+          sourceLabel: 'Dev Bot',
+          steps: [],
+          outcome: 'cancelled',
+        },
+      ],
+    ]);
+    const cancelledOnlySnapshot = composeDelegatedProgressSnapshot(undefined, onlyCancelled, 7000);
+    expect(cancelledOnlySnapshot).toBeDefined();
+    expect(cancelledOnlySnapshot!.activeLabel).toBeUndefined();
+    expect(cancelledOnlySnapshot!.narrative).toEqual([
+      { id: 'sub:sub-dev-1', kind: 'phase', actor: 'Dev Bot', text: '已取消', status: 'cancelled' },
+    ]);
+    expect(cancelledOnlySnapshot!.steps).toEqual([
+      { id: 'sub:sub-dev-1', kind: 'task', label: '[Dev Bot] 已取消', status: 'cancelled' },
+    ]);
+
+    // 2) Cancelled attempt + active retry by the same role coexist in subProgress map
+    const withRunningRetry = new Map<string, SubProgressEntry>([
+      [
+        'sub-dev-1',
+        {
+          sourceLabel: 'Dev Bot',
+          milestoneLabel: '初次尝试修复协议',
+          steps: [{ id: 's1', kind: 'read', label: '读取 gateway.ts', status: 'cancelled' }],
+          outcome: 'cancelled',
+        },
+      ],
+      [
+        'sub-dev-2',
+        {
+          sourceLabel: 'Dev Bot',
+          milestoneLabel: '调整参数后重新修复协议',
+          steps: [{ id: 's2', kind: 'edit', label: '编辑 daemon.ts', status: 'running' }],
+          activeLabel: '编辑 daemon.ts',
+        },
+      ],
+    ]);
+    const retryRunningSnapshot = composeDelegatedProgressSnapshot(parentSnapshot, withRunningRetry, 8000);
+    expect(retryRunningSnapshot).toBeDefined();
+    expect(retryRunningSnapshot!.toolCount).toBe(3);
+    expect(retryRunningSnapshot!.activeLabel).toBe('[Dev Bot] 调整参数后重新修复协议');
+    expect(retryRunningSnapshot!.narrative).toEqual([
+      { id: 'pt1', kind: 'thought', text: '规划委托参数', status: 'done' },
+      { id: 'sub:sub-dev-1', kind: 'phase', actor: 'Dev Bot', text: '初次尝试修复协议', status: 'cancelled' },
+      { id: 'sub:sub-dev-2', kind: 'phase', actor: 'Dev Bot', text: '调整参数后重新修复协议', status: 'running' },
+    ]);
+    expect(retryRunningSnapshot!.steps.slice(1)).toEqual([
+      {
+        id: 'sub:sub-dev-1',
+        kind: 'task',
+        label: '[Dev Bot] 初次尝试修复协议',
+        detail: '读取 gateway.ts',
+        status: 'cancelled',
+      },
+      {
+        id: 'sub:sub-dev-2',
+        kind: 'task',
+        label: '[Dev Bot] 调整参数后重新修复协议',
+        detail: '编辑 daemon.ts',
+        status: 'running',
+      },
+    ]);
+
+    // 3) Once the retry completes, the earlier cancelled attempt stays 'cancelled' (not 'failed') and retry is 'done'
+    const withCompletedRetry = new Map<string, SubProgressEntry>([
+      [
+        'sub-dev-1',
+        {
+          sourceLabel: 'Dev Bot',
+          milestoneLabel: '初次尝试修复协议',
+          steps: [{ id: 's1', kind: 'read', label: '读取 gateway.ts', status: 'cancelled' }],
+          outcome: 'cancelled',
+        },
+      ],
+      [
+        'sub-dev-2',
+        {
+          sourceLabel: 'Dev Bot',
+          milestoneLabel: '调整参数后重新修复协议',
+          steps: [{ id: 's2', kind: 'edit', label: '编辑 daemon.ts', status: 'done' }],
+          outcome: 'done',
+        },
+      ],
+    ]);
+    const retryDoneSnapshot = composeDelegatedProgressSnapshot(parentSnapshot, withCompletedRetry, 9000);
+    expect(retryDoneSnapshot).toBeDefined();
+    expect(retryDoneSnapshot!.activeLabel).toBe('协调子任务');
+    expect(retryDoneSnapshot!.steps.slice(1).map((s) => ({ id: s.id, status: s.status }))).toEqual([
+      { id: 'sub:sub-dev-1', status: 'cancelled' },
+      { id: 'sub:sub-dev-2', status: 'done' },
+    ]);
+    expect(retryDoneSnapshot!.narrative?.slice(1).map((n) => ({ id: n.id, status: n.status }))).toEqual([
+      { id: 'sub:sub-dev-1', status: 'cancelled' },
+      { id: 'sub:sub-dev-2', status: 'done' },
+    ]);
+  });
 });

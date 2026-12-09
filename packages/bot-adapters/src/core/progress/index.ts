@@ -11,7 +11,7 @@ export type AgentProgressStepKind =
   | 'thought'
   | 'phase';
 
-export type AgentProgressStepStatus = 'running' | 'done' | 'failed';
+export type AgentProgressStepStatus = 'running' | 'done' | 'failed' | 'cancelled';
 
 export interface AgentProgressStep {
   id: string;
@@ -57,7 +57,7 @@ const VALID_NARRATIVE_KINDS = new Set<AgentProgressNarrativeKind>([
   'action',
 ]);
 
-const VALID_STATUSES = new Set<AgentProgressStepStatus>(['running', 'done', 'failed']);
+const VALID_STATUSES = new Set<AgentProgressStepStatus>(['running', 'done', 'failed', 'cancelled']);
 
 const MAX_STEPS = 40;
 const MAX_NARRATIVE_ITEMS = 12;
@@ -178,14 +178,15 @@ export function normalizeProgressSnapshot(input: unknown): AgentProgressSnapshot
 
 /**
  * Transitions a live progress snapshot into a settled state while keeping
- * its collapsible tool-call trace intact on the completed/failed message.
+ * its collapsible tool-call trace intact on the completed/failed/cancelled message.
  */
 export function finalizeProgressSnapshot(
   progress: AgentProgressSnapshot | undefined,
-  outcome: 'completed' | 'failed',
+  outcome: 'completed' | 'failed' | 'cancelled',
 ): AgentProgressSnapshot | undefined {
   if (!progress) return undefined;
-  const settledStatus: AgentProgressStepStatus = outcome === 'completed' ? 'done' : 'failed';
+  const settledStatus: AgentProgressStepStatus =
+    outcome === 'completed' ? 'done' : outcome === 'cancelled' ? 'cancelled' : 'failed';
   const narrative = progress.narrative?.length
     ? progress.narrative.map((item) =>
         item.status === 'running' ? { ...item, status: settledStatus } : item,

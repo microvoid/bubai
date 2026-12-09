@@ -265,6 +265,7 @@ const resource = {
       "dispatchFailed": "派发失败",
       "failed": "执行失败",
       "interrupted": "已中断",
+      "cancelled": "已取消",
       "timeout": "响应超时",
       "waitingApproval": "等待确认"
     },

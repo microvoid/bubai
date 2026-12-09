@@ -20,6 +20,7 @@ import type {
   AgentProgressNarrativeItem,
   AgentProgressStep,
   AgentProgressStepKind,
+  AgentProgressStepStatus,
   MessageCard,
   MessageCardStatus,
 } from './types';
@@ -87,6 +88,31 @@ function isAbnormalStatus(status: MessageCardStatus): boolean {
     status === 'interrupted' ||
     status === 'timeout' ||
     status === 'dispatch_failed'
+  );
+}
+
+export type TraceStepIndicatorKind = 'running' | 'failed' | 'cancelled' | 'done';
+
+export function resolveTraceStepIndicator(
+  status: AgentProgressStepStatus,
+): TraceStepIndicatorKind {
+  if (status === 'running') return 'running';
+  if (status === 'failed') return 'failed';
+  if (status === 'cancelled') return 'cancelled';
+  return 'done';
+}
+
+export function isNarrativeItemCurrent(
+  item: Pick<AgentProgressNarrativeItem, 'status'>,
+  index: number,
+  total: number,
+  isRunning: boolean,
+  hasRunningNarrativeItem: boolean,
+): boolean {
+  if (item.status === 'cancelled') return false;
+  return (
+    item.status === 'running' ||
+    (isRunning && !hasRunningNarrativeItem && index === total - 1)
   );
 }
 
@@ -233,6 +259,8 @@ export const AgentProgressCard = memo(function AgentProgressCard({
   if (status === 'completed' && !hasStructured) {
     return null;
   }
+
+  const cancelledLabel = t('agents:progress.status.cancelled', 'Cancelled');
 
   const startedAt = card.startedAt ?? createdAt;
   const endedAt = isRunning ? now : (card.finishedAt ?? progress?.updatedAt);
@@ -403,11 +431,21 @@ export const AgentProgressCard = memo(function AgentProgressCard({
       {showNarrativeStream && (
         <ul data-testid="agent-progress-narrative" className={styles.narrativeList}>
           {visibleNarrative.map((item, idx) => {
-            const isCurrent =
-              item.status === 'running' ||
-              (isRunning &&
-                !hasRunningNarrativeItem &&
-                idx === visibleNarrative.length - 1);
+            const isCancelled = item.status === 'cancelled';
+            const isCurrent = isNarrativeItemCurrent(
+              item,
+              idx,
+              visibleNarrative.length,
+              isRunning,
+              hasRunningNarrativeItem,
+            );
+            const titleText = [
+              item.text,
+              item.actor,
+              isCancelled ? cancelledLabel : undefined,
+            ]
+              .filter(Boolean)
+              .join(' · ');
             return (
               <li
                 key={item.id}
@@ -416,12 +454,21 @@ export const AgentProgressCard = memo(function AgentProgressCard({
                 data-status={item.status}
                 data-current={isCurrent ? '' : undefined}
                 className={styles.narrativeItem}
-                title={item.actor ? `${item.text} · ${item.actor}` : item.text}
+                title={titleText}
               >
                 <span className={styles.narrativeBody}>
                   <span className={styles.narrativeText}>{item.text}</span>
                   {item.actor && (
                     <span className={styles.narrativeActor}> · {item.actor}</span>
+                  )}
+                  {isCancelled && (
+                    <span
+                      className={styles.narrativeStatus}
+                      data-status="cancelled"
+                    >
+                      {' · '}
+                      {cancelledLabel}
+                    </span>
                   )}
                 </span>
               </li>
@@ -432,26 +479,37 @@ export const AgentProgressCard = memo(function AgentProgressCard({
 
       {showTraceDrawer && (
         <ul data-testid="agent-progress-trace" className={styles.stepList}>
-          {steps.map((step) => (
-            <li
-              key={step.id}
-              className={styles.stepItem}
-              data-status={step.status}
-              title={step.detail || step.label}
-            >
-              <span className={styles.stepMark} aria-hidden="true">
-                {step.status === 'running' ? (
-                  <span className={styles.stepLiveDot} />
-                ) : step.status === 'failed' ? (
-                  <XIcon size={12} />
-                ) : (
-                  <CheckIcon size={12} />
-                )}
-              </span>
-              <span className={styles.stepVerb}>{stepVerb(step.kind, step.label)}</span>
-              <span className={styles.stepDetail}>{stepPreview(step)}</span>
-            </li>
-          ))}
+          {steps.map((step) => {
+            const indicator = resolveTraceStepIndicator(step.status);
+            const stepTitle = [
+              step.detail || step.label,
+              indicator === 'cancelled' ? cancelledLabel : undefined,
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            return (
+              <li
+                key={step.id}
+                className={styles.stepItem}
+                data-status={step.status}
+                title={stepTitle}
+              >
+                <span className={styles.stepMark} aria-hidden="true">
+                  {indicator === 'running' ? (
+                    <span className={styles.stepLiveDot} />
+                  ) : indicator === 'failed' ? (
+                    <XIcon size={12} />
+                  ) : indicator === 'cancelled' ? (
+                    <StopIcon size={12} />
+                  ) : (
+                    <CheckIcon size={12} />
+                  )}
+                </span>
+                <span className={styles.stepVerb}>{stepVerb(step.kind, step.label)}</span>
+                <span className={styles.stepDetail}>{stepPreview(step)}</span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

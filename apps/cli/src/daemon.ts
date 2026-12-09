@@ -30,7 +30,12 @@ import {
   WorkspaceTracker,
   type WorkspaceMode,
 } from '@bubx/bot-adapters/runtimes/cli';
-import { normalizeProgressSnapshot, type AgentProgressSnapshot } from '@bubx/bot-adapters/progress';
+import {
+  finalizeProgressSnapshot,
+  normalizeProgressSnapshot,
+  type AgentProgressSnapshot,
+  type AgentProgressStepStatus,
+} from '@bubx/bot-adapters/progress';
 import type { MessageAttachment } from '@bubai/chat-client';
 import { cliLogger } from './telemetry/logger';
 import { shutdownCliTelemetry, trackCliEvent } from './telemetry/reporter';
@@ -226,7 +231,14 @@ export function deriveDelegateMilestoneTitle(prompt: string): string {
   return `${cleaned.slice(0, DELEGATE_MILESTONE_MAX_LEN - 1).trimEnd()}…`;
 }
 
-function formatDelegatedPlaceholderMarkdown(
+function progressStepIcon(status: AgentProgressStepStatus): string {
+  if (status === 'done') return '✅';
+  if (status === 'failed') return '❌';
+  if (status === 'cancelled') return '⏹️';
+  return '🔄';
+}
+
+export function formatDelegatedPlaceholderMarkdown(
   prompt: string,
   startedAt: number,
   snapshot?: AgentProgressSnapshot,
@@ -249,16 +261,170 @@ function formatDelegatedPlaceholderMarkdown(
   if (recentNarrative.length > 0) {
     lines.push('');
     for (const item of recentNarrative) {
-      const icon = item.status === 'done' ? '✅' : item.status === 'failed' ? '❌' : '🔄';
-      lines.push(`- ${icon} ${item.text}`);
+      lines.push(`- ${progressStepIcon(item.status)} ${item.text}`);
     }
   } else if (steps.length > 0) {
     const latestStep = steps[steps.length - 1]!;
-    const icon = latestStep.status === 'done' ? '✅' : latestStep.status === 'failed' ? '❌' : '🔄';
     lines.push('');
-    lines.push(`- ${icon} ${latestStep.label}`);
+    lines.push(`- ${progressStepIcon(latestStep.status)} ${latestStep.label}`);
   }
   return lines.join('\n');
+}
+
+export type DelegateTerminationStatus = 'cancelled' | 'timeout' | 'failed';
+
+export interface ClassifyDelegateFailureInput {
+  err: unknown;
+  clientAborted?: boolean;
+  controllerAborted?: boolean;
+  abortReason?: unknown;
+}
+
+export interface DelegateFailureClassification {
+  turnStatus: DelegateTerminationStatus;
+  clientAborted: boolean;
+  reasonText: string;
+  errText: string;
+}
+
+const RAW_CANCEL_REASON_RE =
+  /^(?:delegate client disconnected|delegate aborted|aborted|aborterror|(?:the|this) operation was aborted|signal is aborted without reason)\.?$/i;
+
+const DELEGATE_TIMEOUT_REASON_RE = /timed out|exceeded maximum duration/i;
+
+function isDelegateTimeoutReason(reason: unknown, text: string): boolean {
+  if (
+    reason &&
+    typeof reason === 'object' &&
+    (reason as { name?: unknown }).name === 'TimeoutError'
+  ) {
+    return true;
+  }
+  return DELEGATE_TIMEOUT_REASON_RE.test(text);
+}
+
+export function classifyDelegateFailure(
+  input: ClassifyDelegateFailureInput,
+): DelegateFailureClassification {
+  const errText =
+    (input.err instanceof Error ? input.err.message : String(input.err ?? '')).trim() ||
+    'Unknown error';
+  const abortReasonText =
+    input.abortReason instanceof Error
+      ? input.abortReason.message.trim()
+      : input.abortReason !== undefined && input.abortReason !== null
+        ? String(input.abortReason).trim()
+        : '';
+  const reasonText = abortReasonText || errText;
+
+  if (input.clientAborted) {
+    return {
+      turnStatus: 'cancelled',
+      clientAborted: true,
+      reasonText,
+      errText,
+    };
+  }
+
+  if (input.controllerAborted) {
+    if (isDelegateTimeoutReason(input.abortReason, abortReasonText || errText)) {
+      return {
+        turnStatus: 'timeout',
+        clientAborted: false,
+        reasonText,
+        errText,
+      };
+    }
+    return {
+      turnStatus: 'cancelled',
+      clientAborted: false,
+      reasonText,
+      errText,
+    };
+  }
+
+  if (/delegate client disconnected|delegate aborted/i.test(reasonText)) {
+    return {
+      turnStatus: 'cancelled',
+      clientAborted: /delegate client disconnected/i.test(reasonText),
+      reasonText,
+      errText,
+    };
+  }
+
+  return {
+    turnStatus: 'failed',
+    clientAborted: false,
+    reasonText,
+    errText,
+  };
+}
+
+export interface FormatDelegatedTerminationInput {
+  turnStatus: DelegateTerminationStatus;
+  clientAborted?: boolean;
+  elapsedSec: number;
+  milestoneLabel?: string;
+  reasonText?: string;
+  errText?: string;
+}
+
+export interface DelegatedTerminationCardPayload {
+  status: 'interrupted' | 'timeout' | 'failed';
+  summary: string;
+  content: string;
+}
+
+export function formatDelegatedTerminationMarkdown(
+  input: FormatDelegatedTerminationInput,
+): DelegatedTerminationCardPayload {
+  const elapsedSec = Math.max(0, Math.floor(input.elapsedSec));
+  const milestone = input.milestoneLabel?.trim() || '';
+
+  if (input.turnStatus === 'cancelled') {
+    const header = `⏹️ **委托任务已取消** *(${elapsedSec}s)*`;
+    if (input.clientAborted) {
+      const lines = [header];
+      if (milestone) {
+        lines.push(`> ${milestone}`);
+      }
+      lines.push('', '调用方已提前中止本次委托进程（可能已调整参数重派）。');
+      return {
+        status: 'interrupted',
+        summary: '调用方已提前中止本次委托进程',
+        content: lines.join('\n'),
+      };
+    }
+
+    const lines = [header, `> ${milestone || '本次委托任务已被取消'}`];
+    const extraReason = input.reasonText?.trim() || '';
+    if (extraReason && !RAW_CANCEL_REASON_RE.test(extraReason)) {
+      lines.push('', extraReason);
+    }
+    return {
+      status: 'interrupted',
+      summary: '委托任务已取消',
+      content: lines.join('\n'),
+    };
+  }
+
+  if (input.turnStatus === 'timeout') {
+    const detail = input.reasonText?.trim() || input.errText?.trim() || '委托任务已超时';
+    const quoted = detail.replace(/\r?\n/g, '\n> ');
+    return {
+      status: 'timeout',
+      summary: detail.slice(0, 240),
+      content: `⏱️ **委托任务已超时**\n\n> ${quoted}`,
+    };
+  }
+
+  const detail = input.errText?.trim() || input.reasonText?.trim() || 'Unknown error';
+  const quoted = detail.replace(/\r?\n/g, '\n> ');
+  return {
+    status: 'failed',
+    summary: detail.slice(0, 240),
+    content: `❌ **委托任务执行失败**\n\n> ${quoted}`,
+  };
 }
 
 const POST_RATE_LIMIT_MAX = 20;
@@ -1042,7 +1208,7 @@ export async function runDaemon(
 
     const bubbleProgress = async (
       snapshot: AgentProgressSnapshot | undefined,
-      outcome?: 'done' | 'failed',
+      outcome?: 'done' | 'failed' | 'cancelled',
     ) => {
       idleGuard.touch();
       if (snapshot) lastChildSnapshot = snapshot;
@@ -1062,7 +1228,7 @@ export async function runDaemon(
         const parentSdk = bridge?.sdkFor(claims.botId);
         if (!parentSdk) return;
         const src = snapshot ?? lastChildSnapshot;
-        const status = outcome ?? 'running';
+        const status: AgentProgressStepStatus = outcome ?? 'running';
         const latestChildNarrativeText = src?.narrative?.length
           ? src.narrative[src.narrative.length - 1]?.text
           : undefined;
@@ -1073,7 +1239,13 @@ export async function runDaemon(
           milestoneLabel ||
           latestChildNarrativeText ||
           src?.activeLabel ||
-          (status === 'running' ? '执行中…' : status === 'done' ? '已完成' : '执行失败');
+          (status === 'running'
+            ? '执行中…'
+            : status === 'done'
+              ? '已完成'
+              : status === 'cancelled'
+                ? '已取消'
+                : '执行失败');
         const label = `[${target.name}] ${milestoneText}`;
         const detail = latestStepLabel || latestChildNarrativeText;
         const fallback = normalizeProgressSnapshot({
@@ -1339,15 +1511,13 @@ export async function runDaemon(
       };
     } catch (err) {
       const durationMs = Date.now() - startedAt;
-      const reasonText =
-        controller.signal.reason instanceof Error
-          ? controller.signal.reason.message
-          : err instanceof Error
-            ? err.message
-            : String(err);
-      const turnStatus: 'failed' | 'timeout' | 'cancelled' = controller.signal.aborted
-        ? (/timed out/i.test(reasonText) ? 'timeout' : 'cancelled')
-        : 'failed';
+      const classification = classifyDelegateFailure({
+        err,
+        clientAborted: clientSignal.aborted,
+        controllerAborted: controller.signal.aborted,
+        abortReason: controller.signal.reason,
+      });
+      const { turnStatus } = classification;
       cliLogger.info('agent_turn_finished', {
         'bubai.turn_id': turnId,
         cli_id: target.cliId,
@@ -1369,17 +1539,28 @@ export async function runDaemon(
         clearTimeout(pendingPlaceholderTimer);
         pendingPlaceholderTimer = undefined;
       }
-      await bubbleProgress(lastChildSnapshot, 'failed').catch(() => {});
+      const progressOutcome: 'cancelled' | 'failed' =
+        turnStatus === 'cancelled' ? 'cancelled' : 'failed';
+      await bubbleProgress(lastChildSnapshot, progressOutcome).catch(() => {});
       if (targetSdk && placeholderMessageId) {
-        const errText = (err instanceof Error ? err.message : String(err)).trim() || 'Unknown error';
-        const quoted = errText.replace(/\r?\n/g, '\n> ');
+        const terminationCard = formatDelegatedTerminationMarkdown({
+          turnStatus,
+          clientAborted: classification.clientAborted,
+          elapsedSec: Math.floor(durationMs / 1000),
+          milestoneLabel,
+          reasonText: classification.reasonText,
+          errText: classification.errText,
+        });
+        const settledProgress = lastChildSnapshot
+          ? finalizeProgressSnapshot(lastChildSnapshot, progressOutcome)
+          : undefined;
         await placeholderChain;
         await targetSdk
           .updateBotMessage(placeholderMessageId, {
-            status: 'failed',
-            summary: errText.slice(0, 240),
-            content: `❌ **委托任务执行失败**\n\n> ${quoted}`,
-            ...(lastChildSnapshot ? { progress: lastChildSnapshot } : {}),
+            status: terminationCard.status,
+            summary: terminationCard.summary,
+            content: terminationCard.content,
+            ...(settledProgress ? { progress: settledProgress } : {}),
           })
           .catch(() => {});
       }
@@ -1509,12 +1690,14 @@ export async function runDaemon(
             result => {
               responded = true;
               stopHeartbeat();
-              client.end(JSON.stringify(result) + suffix);
+              if (!client.destroyed) client.end(JSON.stringify(result) + suffix);
             },
             error => {
               responded = true;
               stopHeartbeat();
-              client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }) + suffix);
+              if (!client.destroyed) {
+                client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }) + suffix);
+              }
             },
           )
           .finally(() => {

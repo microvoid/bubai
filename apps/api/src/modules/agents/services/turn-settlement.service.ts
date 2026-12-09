@@ -64,7 +64,11 @@ export class TurnSettlementService {
       (isSilentTurn || (ReplyPolicy.isNoReplyContent(trimmed) && !attachments?.length));
     const progress = finalizeProgressSnapshot(
       turn.progress,
-      status === 'completed' ? 'completed' : 'failed',
+      status === 'completed'
+        ? 'completed'
+        : status === 'interrupted'
+          ? 'cancelled'
+          : 'failed',
     );
     const finishedAt = Date.now();
     const result = await this.prisma.$transaction(async (tx) => {
@@ -120,6 +124,7 @@ export class TurnSettlementService {
               status,
               ...(turn.parallel ? { parallel: true } : {}),
               ...(turn.triggerMessageId ? { triggerMessageId: turn.triggerMessageId } : {}),
+              ...(turn.attachmentSourceId ? { attachmentSourceId: turn.attachmentSourceId } : {}),
               startedAt: turn.startedAt,
               finishedAt,
               summary: status === 'completed' ? 'Agent turn completed (gateway)' : trimmed || status,
@@ -228,7 +233,11 @@ export class TurnSettlementService {
       (isSilentTurn || (ReplyPolicy.isNoReplyContent(trimmed) && !attachments?.length));
     const progress = finalizeProgressSnapshot(
       row.card.progress,
-      status === 'completed' ? 'completed' : 'failed',
+      status === 'completed'
+        ? 'completed'
+        : status === 'interrupted'
+          ? 'cancelled'
+          : 'failed',
     );
     const finishedAt = Date.now();
     const membershipFilter: Prisma.MessageWhereInput = options?.requireChannelMembership
@@ -261,6 +270,7 @@ export class TurnSettlementService {
             status,
             ...(row.card!.parallel ? { parallel: true } : {}),
             ...(row.card!.triggerMessageId ? { triggerMessageId: row.card!.triggerMessageId } : {}),
+            ...(row.card!.attachmentSourceId ? { attachmentSourceId: row.card!.attachmentSourceId } : {}),
             startedAt: row.card!.startedAt ?? row.createdAt.getTime(),
             finishedAt,
             summary: status === 'completed' ? 'Agent turn completed (gateway)' : content || status,

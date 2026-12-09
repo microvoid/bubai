@@ -86,27 +86,36 @@ const ElapsedTimer = memo(function ElapsedTimer({
 const NarrativeLine = memo(function NarrativeLine({
   item,
   isCurrent,
+  cancelledLabel,
   textColor,
   mutedColor,
   errorColor,
 }: {
   item: AgentProgressNarrativeItem;
   isCurrent: boolean;
+  cancelledLabel: string;
   textColor: string;
   mutedColor: string;
   errorColor: string;
 }) {
+  const isCancelled = item.status === 'cancelled';
   const isFailed = item.status === 'failed';
-  const isActive = item.status === 'running' || isCurrent;
+  const isActive = !isCancelled && (item.status === 'running' || isCurrent);
 
   const dynamicStyles = useMemo(
     () => ({
       text: {
-        color: isFailed ? errorColor : isActive ? textColor : mutedColor,
+        color: isCancelled
+          ? mutedColor
+          : isFailed
+            ? errorColor
+            : isActive
+              ? textColor
+              : mutedColor,
       },
       actor: { color: mutedColor },
     }),
-    [errorColor, isActive, isFailed, mutedColor, textColor],
+    [errorColor, isActive, isCancelled, isFailed, mutedColor, textColor],
   );
 
   return (
@@ -117,20 +126,33 @@ const NarrativeLine = memo(function NarrativeLine({
       style={[
         buzzTypography.bodySmall,
         styles.narrativeText,
-        isFailed
-          ? isCurrent
-            ? styles.narrativeTextFailedCurrent
-            : styles.narrativeTextFailedPast
-          : isActive
-            ? styles.narrativeTextCurrent
-            : styles.narrativeTextPast,
+        isCancelled
+          ? styles.narrativeTextCancelled
+          : isFailed
+            ? isCurrent
+              ? styles.narrativeTextFailedCurrent
+              : styles.narrativeTextFailedPast
+            : isActive
+              ? styles.narrativeTextCurrent
+              : styles.narrativeTextPast,
         dynamicStyles.text,
       ]}
     >
       {item.text}
       {Boolean(item.actor) && (
-        <Text style={[styles.narrativeActor, dynamicStyles.actor]}>
+        <Text
+          style={[
+            styles.narrativeActor,
+            isCancelled && styles.narrativeActorCancelled,
+            dynamicStyles.actor,
+          ]}
+        >
           {` · ${item.actor}`}
+        </Text>
+      )}
+      {isCancelled && (
+        <Text style={[styles.narrativeStatusCancelled, dynamicStyles.actor]}>
+          {` · ${cancelledLabel}`}
         </Text>
       )}
     </Text>
@@ -150,12 +172,17 @@ const TraceStepRow = memo(function TraceStepRow({
   errorColor: string;
   accentColor: string;
 }) {
-  const stepColor =
-    step.status === 'failed'
+  const isCancelled = step.status === 'cancelled';
+  const stepColor = isCancelled
+    ? mutedColor
+    : step.status === 'failed'
       ? errorColor
       : step.status === 'running'
         ? textColor
         : mutedColor;
+  const iconName: keyof typeof Ionicons.glyphMap = isCancelled
+    ? 'stop-circle-outline'
+    : stepIconName(step.kind);
 
   const showDetail = Boolean(
     step.detail && step.detail.trim() && step.detail.trim() !== step.label.trim(),
@@ -171,23 +198,32 @@ const TraceStepRow = memo(function TraceStepRow({
   );
 
   return (
-    <View style={styles.stepRow}>
+    <View style={[styles.stepRow, isCancelled && styles.stepRowCancelled]}>
       <Ionicons
-        name={stepIconName(step.kind)}
+        name={iconName}
         size={13}
         color={stepColor}
         style={styles.stepIcon}
       />
       <View style={styles.stepTextCol}>
         <Text
-          style={[buzzTypography.caption, styles.stepLabel, dynamicStyles.label]}
+          style={[
+            buzzTypography.caption,
+            styles.stepLabel,
+            isCancelled && styles.stepLabelCancelled,
+            dynamicStyles.label,
+          ]}
           numberOfLines={1}
         >
           {step.label}
         </Text>
         {showDetail && (
           <Text
-            style={[styles.stepDetail, dynamicStyles.detail]}
+            style={[
+              styles.stepDetail,
+              isCancelled && styles.stepDetailCancelled,
+              dynamicStyles.detail,
+            ]}
             numberOfLines={1}
           >
             {step.detail}
@@ -338,6 +374,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
   const hasRunningNarrative = visibleNarrative.some(
     (item) => item.status === 'running',
   );
+  const cancelledLabel = t('agents:progress.status.cancelled', 'Cancelled');
 
   const showNarrative =
     (isRunning && visibleNarrative.length > 0) ||
@@ -478,11 +515,13 @@ export const AgentProgressCard = memo(function AgentProgressCard({
               key={item.id}
               item={item}
               isCurrent={
-                item.status === 'running' ||
-                (isRunning &&
-                  !hasRunningNarrative &&
-                  idx === visibleNarrative.length - 1)
+                item.status !== 'cancelled' &&
+                (item.status === 'running' ||
+                  (isRunning &&
+                    !hasRunningNarrative &&
+                    idx === visibleNarrative.length - 1))
               }
+              cancelledLabel={cancelledLabel}
               textColor={textColor}
               mutedColor={mutedColor}
               errorColor={colors.error}
@@ -592,9 +631,20 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     opacity: 0.56,
   },
+  narrativeTextCancelled: {
+    fontWeight: '400',
+    opacity: 0.62,
+  },
   narrativeActor: {
     fontWeight: '400',
     opacity: 0.8,
+  },
+  narrativeActorCancelled: {
+    opacity: 0.88,
+  },
+  narrativeStatusCancelled: {
+    fontWeight: '400',
+    opacity: 0.92,
   },
   stepList: {
     marginLeft: 2,
@@ -608,6 +658,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 7,
   },
+  stepRowCancelled: {
+    opacity: 0.68,
+  },
   stepIcon: {
     opacity: 0.85,
   },
@@ -618,6 +671,9 @@ const styles = StyleSheet.create({
   stepLabel: {
     fontWeight: '500',
   },
+  stepLabelCancelled: {
+    fontWeight: '400',
+  },
   stepDetail: {
     fontSize: 11,
     lineHeight: 15,
@@ -627,5 +683,8 @@ const styles = StyleSheet.create({
       android: 'monospace',
       default: 'monospace',
     }),
+  },
+  stepDetailCancelled: {
+    opacity: 0.9,
   },
 });

@@ -286,7 +286,11 @@ export class BotmuxReconciliationService {
 
     const settledProgress = finalizeProgressSnapshot(
       latestProgress,
-      status === 'completed' ? 'completed' : 'failed',
+      status === 'completed'
+        ? 'completed'
+        : status === 'interrupted'
+          ? 'cancelled'
+          : 'failed',
     );
     const finishedAt = Date.now();
     const startedAt = card.startedAt ?? row.createdAt.getTime();
@@ -295,6 +299,7 @@ export class BotmuxReconciliationService {
       status,
       ...(card.parallel ? { parallel: true } : {}),
       ...(card.triggerMessageId ? { triggerMessageId: card.triggerMessageId } : {}),
+      ...(card.attachmentSourceId ? { attachmentSourceId: card.attachmentSourceId } : {}),
       startedAt,
       finishedAt,
       summary: status === 'completed' ? `Botmux turn completed (${triggerId})` : content || status,

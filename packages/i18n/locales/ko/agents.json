@@ -262,6 +262,7 @@
       "dispatchFailed": "전달 실패",
       "failed": "실행 실패",
       "interrupted": "중단됨",
+      "cancelled": "취소됨",
       "timeout": "시간 초과",
       "waitingApproval": "승인 대기 중"
     },

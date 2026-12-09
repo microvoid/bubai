@@ -2,12 +2,15 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { AgentProgressSnapshot } from '../../../core/progress/index.js';
 import {
   antigravity,
   claude,
   cliExecutable,
   codex,
   copilot,
+  createAntigravityAdapter,
+  createCliAdapter,
   createGrokAdapter,
   cursor,
   executeCli,
@@ -112,6 +115,278 @@ describe('direct CLI adapter registry', () => {
         result: { conversation_id: 'conv-1', status: 'ERROR', error: 'Individual quota reached.' },
       }),
     ).toEqual({ session: 'conv-1', error: 'Individual quota reached.' });
+  });
+
+  test('createAntigravityAdapter strips intermediate agent_response commentary, emits thought narratives, and isolates instances', () => {
+    // 1) Multi-step turn: commentary -> tool -> system_message -> commentary -> tool -> final reply -> concatenated result.response
+    const multi = createAntigravityAdapter();
+    expect(multi.parse({ event: 'init', conversation_id: 'conv-multi' })).toEqual({ session: 'conv-multi' });
+    expect(
+      multi.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-multi',
+          step_index: 1,
+          state: 'ACTIVE',
+          step_type: 'agent_response',
+          text_delta: '正在读取 package.json',
+        },
+      }),
+    ).toEqual({ session: 'conv-multi' });
+    expect(
+      multi.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-multi',
+          step_index: 1,
+          state: 'DONE',
+          step_type: 'agent_response',
+          text_delta: '\n',
+        },
+      }),
+    ).toEqual({ session: 'conv-multi' });
+    expect(
+      multi.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-multi',
+          step_index: 2,
+          state: 'ACTIVE',
+          step_type: 'tool',
+          tool_name: 'read_file',
+        },
+      }),
+    ).toEqual({
+      session: 'conv-multi',
+      narrative: [{ id: 'commentary:1', kind: 'thought', text: '正在读取 package.json', status: 'done' }],
+      steps: [{ id: '2', kind: 'read', label: 'read_file', status: 'running' }],
+    });
+    expect(
+      multi.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-multi',
+          step_index: 2,
+          state: 'DONE',
+          step_type: 'tool',
+          tool_name: 'read_file',
+        },
+      }),
+    ).toEqual({
+      session: 'conv-multi',
+      steps: [{ id: '2', kind: 'read', label: 'read_file', status: 'done' }],
+    });
+    expect(
+      multi.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-multi',
+          step_index: 3,
+          state: 'DONE',
+          step_type: 'system_message',
+        },
+      }),
+    ).toEqual({ session: 'conv-multi' });
+    expect(
+      multi.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-multi',
+          step_index: 4,
+          state: 'ACTIVE',
+          step_type: 'agent_response',
+          text_delta: '后台任务已返回，继续检查构建状态',
+        },
+      }),
+    ).toEqual({ session: 'conv-multi' });
+    expect(
+      multi.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-multi',
+          step_index: 4,
+          state: 'DONE',
+          step_type: 'agent_response',
+          text_delta: '\n',
+        },
+      }),
+    ).toEqual({ session: 'conv-multi' });
+    expect(
+      multi.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-multi',
+          step_index: 5,
+          state: 'ACTIVE',
+          step_type: 'tool',
+          tool_name: 'run_command',
+        },
+      }),
+    ).toEqual({
+      session: 'conv-multi',
+      narrative: [{ id: 'commentary:4', kind: 'thought', text: '后台任务已返回，继续检查构建状态', status: 'done' }],
+      steps: [{ id: '5', kind: 'shell', label: 'run_command', status: 'running' }],
+    });
+    expect(
+      multi.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-multi',
+          step_index: 5,
+          state: 'DONE',
+          step_type: 'tool',
+          tool_name: 'run_command',
+        },
+      }),
+    ).toEqual({
+      session: 'conv-multi',
+      steps: [{ id: '5', kind: 'shell', label: 'run_command', status: 'done' }],
+    });
+    expect(
+      multi.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-multi',
+          step_index: 6,
+          state: 'ACTIVE',
+          step_type: 'agent_response',
+          text_delta: '最终结论：已读取并验证通过。',
+        },
+      }),
+    ).toEqual({ session: 'conv-multi' });
+    expect(
+      multi.parse({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-multi',
+          step_index: 6,
+          state: 'DONE',
+          step_type: 'agent_response',
+          text_delta: '\n',
+        },
+      }),
+    ).toEqual({ session: 'conv-multi' });
+    expect(
+      multi.parse({
+        event: 'result',
+        result: {
+          conversation_id: 'conv-multi',
+          status: 'SUCCESS',
+          response:
+            '正在读取 package.json\n后台任务已返回，继续检查构建状态\n最终结论：已读取并验证通过。\n',
+        },
+      }),
+    ).toEqual({ session: 'conv-multi', result: '最终结论：已读取并验证通过。' });
+
+    // 2) Turn ending with a tool call after the last agent_response falls back to the last non-empty agent_response
+    const trailingTool = createAntigravityAdapter();
+    trailingTool.parse({
+      event: 'step_update',
+      step_update: { conversation_id: 'conv-tail', step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: '第一段过程播报\n' },
+    });
+    trailingTool.parse({
+      event: 'step_update',
+      step_update: { conversation_id: 'conv-tail', step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'read_file' },
+    });
+    trailingTool.parse({
+      event: 'step_update',
+      step_update: { conversation_id: 'conv-tail', step_index: 3, state: 'DONE', step_type: 'agent_response', text_delta: '第二段最终结论\n' },
+    });
+    expect(
+      trailingTool.parse({
+        event: 'step_update',
+        step_update: { conversation_id: 'conv-tail', step_index: 4, state: 'DONE', step_type: 'tool', tool_name: 'update_steps' },
+      }),
+    ).toEqual({
+      session: 'conv-tail',
+      narrative: [{ id: 'commentary:3', kind: 'thought', text: '第二段最终结论', status: 'done' }],
+      steps: [{ id: '4', kind: 'tool', label: 'update_steps', status: 'done' }],
+    });
+    expect(
+      trailingTool.parse({
+        event: 'result',
+        result: {
+          conversation_id: 'conv-tail',
+          status: 'SUCCESS',
+          response: '第一段过程播报\n第二段最终结论\n',
+        },
+      }),
+    ).toEqual({ session: 'conv-tail', result: '第二段最终结论' });
+
+    // 3) No agent_response chunks falls back to res.response
+    const fallback = createAntigravityAdapter();
+    expect(fallback.parse({ event: 'init', conversation_id: 'conv-fallback' })).toEqual({ session: 'conv-fallback' });
+    expect(
+      fallback.parse({
+        event: 'result',
+        result: { conversation_id: 'conv-fallback', status: 'SUCCESS', response: 'legacy response' },
+      }),
+    ).toEqual({ session: 'conv-fallback', result: 'legacy response' });
+
+    // 4) Single plain-text reply produces no steps and no narrative
+    const plain = createAntigravityAdapter();
+    expect(plain.parse({ event: 'init', conversation_id: 'conv-plain' })).toEqual({ session: 'conv-plain' });
+    expect(
+      plain.parse({
+        event: 'step_update',
+        step_update: { conversation_id: 'conv-plain', step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: '你好，直接回复。' },
+      }),
+    ).toEqual({ session: 'conv-plain' });
+    expect(
+      plain.parse({
+        event: 'step_update',
+        step_update: { conversation_id: 'conv-plain', step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: '\n' },
+      }),
+    ).toEqual({ session: 'conv-plain' });
+    expect(
+      plain.parse({
+        event: 'result',
+        result: { conversation_id: 'conv-plain', status: 'SUCCESS', response: '你好，直接回复。\n' },
+      }),
+    ).toEqual({ session: 'conv-plain', result: '你好，直接回复。' });
+
+    // 5) Two createCliAdapter('antigravity') instances keep completely isolated state
+    const first = createCliAdapter('antigravity');
+    const second = createCliAdapter('antigravity');
+    expect(first).not.toBe(second);
+    first.parse({
+      event: 'step_update',
+      step_update: { conversation_id: 'conv-a', step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: '实例 A 过程播报\n' },
+    });
+    expect(
+      second.parse({
+        event: 'step_update',
+        step_update: { conversation_id: 'conv-b', step_index: 1, state: 'ACTIVE', step_type: 'tool', tool_name: 'read_file' },
+      }),
+    ).toEqual({
+      session: 'conv-b',
+      steps: [{ id: '1', kind: 'read', label: 'read_file', status: 'running' }],
+    });
+    expect(
+      second.parse({
+        event: 'result',
+        result: { conversation_id: 'conv-b', status: 'SUCCESS', response: '实例 B 最终输出' },
+      }),
+    ).toEqual({ session: 'conv-b', result: '实例 B 最终输出' });
+    expect(
+      first.parse({
+        event: 'step_update',
+        step_update: { conversation_id: 'conv-a', step_index: 2, state: 'DONE', step_type: 'system_message' },
+      }),
+    ).toEqual({
+      session: 'conv-a',
+      narrative: [{ id: 'commentary:1', kind: 'thought', text: '实例 A 过程播报', status: 'done' }],
+    });
+    first.parse({
+      event: 'step_update',
+      step_update: { conversation_id: 'conv-a', step_index: 3, state: 'DONE', step_type: 'agent_response', text: '实例 A 最终结论' },
+    });
+    expect(
+      first.parse({
+        event: 'result',
+        result: { conversation_id: 'conv-a', status: 'SUCCESS', response: '实例 A 过程播报\n实例 A 最终结论' },
+      }),
+    ).toEqual({ session: 'conv-a', result: '实例 A 最终结论' });
   });
 
   test('codex extracts reasoning narrative and summarizes shell commands', () => {
@@ -412,6 +687,129 @@ rl.on('line', (line) => {
         () => {},
       );
       expect(dshRes).toEqual({ sessionId: 'dsh-sess-1', content: 'dsh ok' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  test('executeCli("antigravity") separates intermediate commentary into narrative and returns only the final reply', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-antigravity-stream-'));
+    try {
+      const agyBin = path.join(dir, 'agy');
+      fs.writeFileSync(
+        agyBin,
+        `#!/usr/bin/env node
+const promptArg = process.argv.find((a) => a.startsWith('-p=')) || '';
+const mode = promptArg.slice(3);
+const emit = (obj) => console.log(JSON.stringify(obj));
+
+if (mode === 'multi') {
+  emit({ event: 'init', conversation_id: 'agy-multi-1' });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-multi-1', step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: '正在读取 package.json' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-multi-1', step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: '\\n' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-multi-1', step_index: 2, state: 'ACTIVE', step_type: 'tool', tool_name: 'read_file' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-multi-1', step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'read_file' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-multi-1', step_index: 3, state: 'DONE', step_type: 'system_message' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-multi-1', step_index: 4, state: 'ACTIVE', step_type: 'agent_response', text_delta: '后台子任务已完成，准备复核测试' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-multi-1', step_index: 4, state: 'DONE', step_type: 'agent_response', text_delta: '\\n' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-multi-1', step_index: 5, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-multi-1', step_index: 5, state: 'DONE', step_type: 'tool', tool_name: 'run_command' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-multi-1', step_index: 6, state: 'ACTIVE', step_type: 'agent_response', text_delta: '最终结论：已读取完毕并完成复核。' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-multi-1', step_index: 6, state: 'DONE', step_type: 'agent_response', text_delta: '\\n' } });
+  emit({ event: 'result', result: { conversation_id: 'agy-multi-1', status: 'SUCCESS', response: '正在读取 package.json\\n后台子任务已完成，准备复核测试\\n最终结论：已读取完毕并完成复核。\\n' } });
+} else if (mode === 'trailing-tool') {
+  emit({ event: 'init', conversation_id: 'agy-tail-1' });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-tail-1', step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: '先检查配置\\n' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-tail-1', step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'read_file' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-tail-1', step_index: 3, state: 'DONE', step_type: 'agent_response', text_delta: '最终结论：配置已更新。\\n' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-tail-1', step_index: 4, state: 'DONE', step_type: 'tool', tool_name: 'update_steps' } });
+  emit({ event: 'result', result: { conversation_id: 'agy-tail-1', status: 'SUCCESS', response: '先检查配置\\n最终结论：配置已更新。\\n' } });
+} else if (mode === 'plain') {
+  emit({ event: 'init', conversation_id: 'agy-plain-1' });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-plain-1', step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: '你好，这是一条单步纯文字回复。' } });
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-plain-1', step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: '\\n' } });
+  emit({ event: 'result', result: { conversation_id: 'agy-plain-1', status: 'SUCCESS', response: '你好，这是一条单步纯文字回复。\\n' } });
+} else {
+  emit({ event: 'init', conversation_id: 'agy-fallback-1' });
+  emit({ event: 'result', result: { conversation_id: 'agy-fallback-1', status: 'SUCCESS', response: '仅 result 回退正文' } });
+}
+`,
+        { mode: 0o700 },
+      );
+
+      // 1) Multi-step turn
+      const multiSnapshots: AgentProgressSnapshot[] = [];
+      const multiRes = await executeCli(
+        { cliId: 'antigravity', executable: agyBin, workingDir: dir, permissionMode: 'full-access' },
+        'multi',
+        undefined,
+        AbortSignal.timeout(5000),
+        (snapshot) => {
+          multiSnapshots.push(snapshot);
+        },
+      );
+      expect(multiRes).toEqual({
+        sessionId: 'agy-multi-1',
+        content: '最终结论：已读取完毕并完成复核。',
+      });
+      expect(multiRes.content).not.toContain('正在读取 package.json');
+      expect(multiRes.content).not.toContain('后台子任务已完成');
+      const finalMultiSnapshot = multiSnapshots[multiSnapshots.length - 1];
+      expect(finalMultiSnapshot).toBeDefined();
+      expect(finalMultiSnapshot!.steps.map((s) => s.label)).toEqual(['read_file', 'run_command']);
+      expect(finalMultiSnapshot!.steps.some((s) => s.label === 'agent_response')).toBe(false);
+      expect(finalMultiSnapshot!.narrative).toEqual([
+        { id: 'commentary:1', kind: 'thought', text: '正在读取 package.json', status: 'done' },
+        { id: 'commentary:4', kind: 'thought', text: '后台子任务已完成，准备复核测试', status: 'done' },
+      ]);
+
+      // 2) Turn ending in a tool call after the last agent_response
+      const tailSnapshots: AgentProgressSnapshot[] = [];
+      const tailRes = await executeCli(
+        { cliId: 'antigravity', executable: agyBin, workingDir: dir, permissionMode: 'full-access' },
+        'trailing-tool',
+        undefined,
+        AbortSignal.timeout(5000),
+        (snapshot) => {
+          tailSnapshots.push(snapshot);
+        },
+      );
+      expect(tailRes).toEqual({
+        sessionId: 'agy-tail-1',
+        content: '最终结论：配置已更新。',
+      });
+      expect(tailRes.content).not.toContain('先检查配置');
+      expect(tailSnapshots[tailSnapshots.length - 1]?.steps.some((s) => s.label === 'agent_response')).toBe(false);
+
+      // 3) Single plain-text turn produces zero progress snapshots (no redundant steps or narrative)
+      const plainSnapshots: AgentProgressSnapshot[] = [];
+      const plainRes = await executeCli(
+        { cliId: 'antigravity', executable: agyBin, workingDir: dir, permissionMode: 'full-access' },
+        'plain',
+        undefined,
+        AbortSignal.timeout(5000),
+        (snapshot) => {
+          plainSnapshots.push(snapshot);
+        },
+      );
+      expect(plainRes).toEqual({
+        sessionId: 'agy-plain-1',
+        content: '你好，这是一条单步纯文字回复。',
+      });
+      expect(plainSnapshots).toEqual([]);
+
+      // 4) Fallback when no agent_response stream deltas are emitted
+      const fallbackRes = await executeCli(
+        { cliId: 'antigravity', executable: agyBin, workingDir: dir, permissionMode: 'full-access' },
+        'fallback',
+        undefined,
+        AbortSignal.timeout(5000),
+        () => {},
+      );
+      expect(fallbackRes).toEqual({
+        sessionId: 'agy-fallback-1',
+        content: '仅 result 回退正文',
+      });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

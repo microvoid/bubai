@@ -265,6 +265,7 @@ const resource = {
       "dispatchFailed": "配信に失敗",
       "failed": "実行に失敗",
       "interrupted": "中断されました",
+      "cancelled": "キャンセル済み",
       "timeout": "タイムアウト",
       "waitingApproval": "承認待ち"
     },

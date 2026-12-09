@@ -16,6 +16,7 @@
 @layer vendor, theme, base, flex-vendor, components, utilities;
 
 @import "dockview-react/dist/styles/dockview.css" layer(vendor);
+@import "prosemirror-view/style/prosemirror.css" layer(vendor);
 @import "tailwindcss" source(none);
 @import "./tokens.css";
 @import "./scrollbars.css" layer(base);
@@ -69,9 +70,26 @@
   display: inline-block;
   padding-inline: 0.375rem;
   border-radius: var(--radius-sm);
-  background: var(--neutral-2);
-  color: var(--color-text-primary);
+  background: var(--affordance-subtle);
+  color: var(--text-standard);
+  line-height: 1.35;
+  vertical-align: baseline;
   user-select: none;
+}
+
+.ProseMirror-selectednode:not(li) {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+li.ProseMirror-selectednode::after {
+  border-color: var(--border-focus);
+}
+
+.spike-chip.ProseMirror-selectednode {
+  background: var(--affordance-subtle-hover);
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
 }
 
 /* Auth and startup screens have no workspace toolbar. Reserve a draggable row there

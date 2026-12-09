@@ -265,6 +265,7 @@ const resource = {
       "dispatchFailed": "Dispatch failed",
       "failed": "Execution failed",
       "interrupted": "Interrupted",
+      "cancelled": "Cancelled",
       "timeout": "Timed out",
       "waitingApproval": "Waiting for approval"
     },

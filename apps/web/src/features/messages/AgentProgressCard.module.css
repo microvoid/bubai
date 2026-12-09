@@ -248,6 +248,13 @@
   font-weight: 500;
 }
 
+.narrativeItem[data-status="cancelled"],
+.root[data-abnormal] .narrativeItem[data-status="cancelled"] {
+  color: var(--text-subtle);
+  opacity: 0.62;
+  font-weight: 400;
+}
+
 .narrativeBody {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -265,6 +272,20 @@
   font-weight: 400;
   opacity: 0.78;
   white-space: nowrap;
+}
+
+.narrativeItem[data-status="cancelled"] .narrativeActor {
+  opacity: 0.88;
+}
+
+.narrativeStatus {
+  color: var(--text-subtle);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.narrativeStatus[data-status="cancelled"] {
+  opacity: 0.92;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -302,6 +323,24 @@
 
 .stepItem[data-status="failed"] {
   color: var(--text-danger);
+}
+
+.stepItem[data-status="cancelled"],
+.root[data-abnormal] .stepItem[data-status="cancelled"] {
+  color: var(--text-subtle);
+  opacity: 0.68;
+}
+
+.stepItem[data-status="cancelled"] .stepMark {
+  color: var(--text-subtle);
+}
+
+.stepItem[data-status="cancelled"] .stepVerb {
+  font-weight: 400;
+}
+
+.stepItem[data-status="cancelled"] .stepDetail {
+  opacity: 0.9;
 }
 
 .stepMark {

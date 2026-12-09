@@ -99,6 +99,54 @@ describe('AgentProgressSnapshot contract', () => {
     assert.equal(progressSnapshotEquals(a, b), true);
     assert.equal(progressSnapshotEquals(a, c), false);
   });
+
+  it('normalizes cancelled status and finalizes running items to cancelled without overwriting historical done/failed items', () => {
+    const normalized = normalizeProgressSnapshot({
+      activeLabel: '执行委托任务',
+      toolCount: 4,
+      steps: [
+        { id: 's1', kind: 'read', label: '读取配置', status: 'done' },
+        { id: 's2', kind: 'shell', label: '首次测试失败', status: 'failed' },
+        { id: 's3', kind: 'task', label: '已中止子任务', status: 'cancelled' },
+        { id: 's4', kind: 'shell', label: '运行集成测试', status: 'running' },
+      ],
+      narrative: [
+        { id: 'n1', kind: 'thought', text: '分析需求', status: 'done' },
+        { id: 'n2', kind: 'phase', actor: 'Dev Bot', text: '首次尝试报错', status: 'failed' },
+        { id: 'n3', kind: 'phase', actor: 'QA Bot', text: '先前已取消', status: 'cancelled' },
+        { id: 'n4', kind: 'phase', actor: 'Dev Bot', text: '正在执行回归', status: 'running' },
+      ],
+      updatedAt: 3000,
+    });
+
+    assert.ok(normalized);
+    assert.equal(normalized.steps[2]?.status, 'cancelled');
+    assert.equal(normalized.narrative?.[2]?.status, 'cancelled');
+
+    const settledCancelled = finalizeProgressSnapshot(normalized, 'cancelled');
+    assert.ok(settledCancelled);
+    assert.equal(settledCancelled.activeLabel, undefined);
+    assert.deepEqual(
+      settledCancelled.steps.map((s) => s.status),
+      ['done', 'failed', 'cancelled', 'cancelled'],
+    );
+    assert.deepEqual(
+      settledCancelled.narrative?.map((n) => n.status),
+      ['done', 'failed', 'cancelled', 'cancelled'],
+    );
+
+    const settledFailed = finalizeProgressSnapshot(normalized, 'failed');
+    assert.ok(settledFailed);
+    assert.deepEqual(
+      settledFailed.steps.map((s) => s.status),
+      ['done', 'failed', 'cancelled', 'failed'],
+    );
+    assert.deepEqual(
+      settledFailed.narrative?.map((n) => n.status),
+      ['done', 'failed', 'cancelled', 'failed'],
+    );
+    assert.equal(progressSnapshotEquals(settledCancelled, settledFailed), false);
+  });
 });
 
 describe('extractThoughtHeadline', () => {

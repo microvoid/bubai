@@ -281,4 +281,158 @@ describe('Web composer @ mention E2E (real headless Chrome)', () => {
     assert.equal(cleared, true);
     assert.deepEqual(cdp.consoleErrors, []);
   });
+
+  it('keeps single-line layout and caret inline across @mention -> Backspace -> Space -> 2x Backspace', async () => {
+    assert.ok(cdp);
+    await cdp.clearComposer();
+    await cdp.send('Input.insertText', { text: '@' });
+
+    await cdp.waitFor(
+      () => cdp!.eval<number>(`document.querySelectorAll('[data-mention] [role="option"]').length`),
+    );
+
+    const pressKey = async (key: string, code: string, windowsVirtualKeyCode: number, text?: string) => {
+      await cdp!.send('Input.dispatchKeyEvent', {
+        type: 'keyDown',
+        key,
+        code,
+        windowsVirtualKeyCode,
+        ...(text !== undefined ? { text, unmodifiedText: text } : {}),
+      });
+      await cdp!.send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key,
+        code,
+        windowsVirtualKeyCode,
+      });
+    };
+
+    await pressKey('Enter', 'Enter', 13);
+
+    const baseline = await cdp.waitFor(() =>
+      cdp!.eval<{
+        pHeight: number;
+        chipTop: number;
+        chipBottom: number;
+        whiteSpace: string;
+        overflowWrap: string;
+      } | null>(`(() => {
+        const editor = document.querySelector('.spike-editor');
+        const p = editor?.querySelector('p');
+        const chip = p?.querySelector('.spike-chip[data-mention-id]');
+        if (!editor || !p || !chip || document.querySelector('[data-mention]')) return null;
+        const editorStyle = getComputedStyle(editor);
+        const pRect = p.getBoundingClientRect();
+        const chipRect = chip.getBoundingClientRect();
+        return {
+          pHeight: pRect.height,
+          chipTop: chipRect.top,
+          chipBottom: chipRect.bottom,
+          whiteSpace: editorStyle.whiteSpace,
+          overflowWrap: editorStyle.overflowWrap,
+        };
+      })()`),
+    );
+
+    assert.ok(
+      baseline.whiteSpace === 'break-spaces' || baseline.whiteSpace === 'pre-wrap',
+      `Expected ProseMirror white-space to be break-spaces or pre-wrap, got ${baseline.whiteSpace}`,
+    );
+    assert.ok(
+      baseline.overflowWrap === 'break-word' || baseline.overflowWrap === 'anywhere',
+      `Expected ProseMirror overflow-wrap to break words, got ${baseline.overflowWrap}`,
+    );
+    assert.ok(baseline.pHeight > 0 && baseline.pHeight < 36, `Expected single-line baseline height, got ${baseline.pHeight}`);
+
+    // 1x Backspace deletes the trailing nbsp after the mention chip; ProseMirror inserts img.ProseMirror-separator.
+    await pressKey('Backspace', 'Backspace', 8);
+
+    const afterFirstBackspace = await cdp.waitFor(() =>
+      cdp!.eval<{
+        pHeight: number;
+        hasChip: boolean;
+        chipBottom: number;
+        sepDisplay: string;
+        sepBorderStyle: string;
+        sepMargin: string;
+        sepTop: number;
+        caretTop: number | null;
+        caretHeight: number;
+      } | null>(`(() => {
+        const p = document.querySelector('.spike-editor p');
+        const chip = p?.querySelector('.spike-chip[data-mention-id]');
+        const sep = p?.querySelector('img.ProseMirror-separator');
+        if (!p || !chip || !sep) return null;
+        const sepStyle = getComputedStyle(sep);
+        const sepRect = sep.getBoundingClientRect();
+        const chipRect = chip.getBoundingClientRect();
+        const sel = window.getSelection();
+        const rangeRect = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null;
+        return {
+          pHeight: p.getBoundingClientRect().height,
+          hasChip: true,
+          chipBottom: chipRect.bottom,
+          sepDisplay: sepStyle.display,
+          sepBorderStyle: sepStyle.borderTopStyle,
+          sepMargin: [sepStyle.marginTop, sepStyle.marginRight, sepStyle.marginBottom, sepStyle.marginLeft].join(' '),
+          sepTop: sepRect.top,
+          caretTop: rangeRect && rangeRect.height > 0 ? rangeRect.top : null,
+          caretHeight: rangeRect ? rangeRect.height : 0,
+        };
+      })()`),
+    );
+
+    assert.equal(afterFirstBackspace.hasChip, true);
+    assert.equal(afterFirstBackspace.sepDisplay, 'inline');
+    assert.equal(afterFirstBackspace.sepBorderStyle, 'none');
+    assert.equal(afterFirstBackspace.sepMargin, '0px 0px 0px 0px');
+    assert.ok(
+      Math.abs(afterFirstBackspace.pHeight - baseline.pHeight) <= 2,
+      `Expected paragraph to stay single-line after 1x Backspace (baseline=${baseline.pHeight}, got=${afterFirstBackspace.pHeight})`,
+    );
+    assert.ok(
+      afterFirstBackspace.sepTop < afterFirstBackspace.chipBottom,
+      `Expected ProseMirror-separator to stay on line 1 (sepTop=${afterFirstBackspace.sepTop}, chipBottom=${afterFirstBackspace.chipBottom})`,
+    );
+    if (afterFirstBackspace.caretTop !== null) {
+      assert.ok(
+        afterFirstBackspace.caretTop < afterFirstBackspace.chipBottom,
+        `Expected caret to stay on line 1 (caretTop=${afterFirstBackspace.caretTop}, chipBottom=${afterFirstBackspace.chipBottom})`,
+      );
+    }
+
+    // Typing Space replaces the separator without changing line height.
+    await pressKey(' ', 'Space', 32, ' ');
+
+    const afterSpace = await cdp.waitFor(() =>
+      cdp!.eval<{ pHeight: number; hasChip: boolean; hasSeparator: boolean } | null>(`(() => {
+        const p = document.querySelector('.spike-editor p');
+        const chip = p?.querySelector('.spike-chip[data-mention-id]');
+        const sep = p?.querySelector('img.ProseMirror-separator');
+        if (!p || !chip || sep) return null;
+        return {
+          pHeight: p.getBoundingClientRect().height,
+          hasChip: true,
+          hasSeparator: false,
+        };
+      })()`),
+    );
+
+    assert.equal(afterSpace.hasChip, true);
+    assert.equal(afterSpace.hasSeparator, false);
+    assert.ok(
+      Math.abs(afterSpace.pHeight - baseline.pHeight) <= 2,
+      `Expected paragraph to stay single-line after Space (baseline=${baseline.pHeight}, got=${afterSpace.pHeight})`,
+    );
+
+    // 2x Backspace deletes the Space and then removes the mention chip cleanly.
+    await pressKey('Backspace', 'Backspace', 8);
+    await pressKey('Backspace', 'Backspace', 8);
+
+    const chipRemoved = await cdp.waitFor(() =>
+      cdp!.eval<boolean>(`!document.querySelector('.spike-editor [data-mention-id]')`),
+    );
+    assert.equal(chipRemoved, true);
+    assert.deepEqual(cdp.consoleErrors, []);
+  });
 });

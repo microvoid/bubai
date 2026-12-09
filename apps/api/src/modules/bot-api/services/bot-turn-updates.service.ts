@@ -270,7 +270,11 @@ export class BotTurnUpdatesService {
     const effectiveProgress = isTerminal
       ? finalizeProgressSnapshot(
           normalizedProgress ?? row.card?.progress,
-          nextStatus === 'completed' ? 'completed' : 'failed',
+          nextStatus === 'completed'
+            ? 'completed'
+            : nextStatus === 'interrupted'
+              ? 'cancelled'
+              : 'failed',
         )
       : (normalizedProgress ?? row.card?.progress);
 

@@ -11,6 +11,10 @@ public final class BuzzGlassModule: Module {
         view.overrideUserInterfaceStyle = mode == "dark" ? .dark : .light
       }
       Prop("fallbackColor") { (view, color: UIColor?) in view.fallbackColor = color }
+      Prop("cornerRadius") { (view, radius: Double?) in view.cornerRadius = radius }
+      Prop("spacing", 12.0) { (view, spacing: Double) in view.spacing = spacing }
+      Prop("interactive", true) { (view, interactive: Bool) in view.interactive = interactive }
+      Prop("tintColor") { (view, color: UIColor?) in view.glassTintColor = color }
     }
   }
 }
@@ -23,9 +27,28 @@ final class BuzzGlassSurface: ExpoView {
   var fallbackColor: UIColor? {
     didSet { updateBackground() }
   }
+  var cornerRadius: Double? {
+    didSet { if cornerRadius != oldValue { updateMaterial() } }
+  }
+  var spacing: Double = 12 {
+    didSet { if spacing != oldValue { updateMaterial() } }
+  }
+  var interactive = true {
+    didSet { if interactive != oldValue { updateMaterial() } }
+  }
+  var glassTintColor: UIColor? {
+    didSet { if glassTintColor != oldValue { updateMaterial() } }
+  }
   private var menuOpen = false
   private var previousSize = CGSize.zero
   private var menuAnimator: UIViewPropertyAnimator?
+
+  private var resolvedCornerRadius: Double? {
+    guard let cornerRadius, cornerRadius.isFinite, cornerRadius > 0 else {
+      return nil
+    }
+    return cornerRadius
+  }
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -42,18 +65,27 @@ final class BuzzGlassSurface: ExpoView {
     let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
     #if compiler(>=6.2)
     if #available(iOS 26, *) {
-      material.cornerConfiguration = grouped ? .uniformCorners(radius: .fixed(0)) : .capsule()
+      if grouped {
+        material.cornerConfiguration = .uniformCorners(radius: .fixed(0))
+      } else if let radius = resolvedCornerRadius {
+        material.cornerConfiguration = .uniformCorners(radius: .fixed(radius))
+      } else {
+        material.cornerConfiguration = .capsule()
+      }
       material.clipsToBounds = false
       if reduceTransparency {
         material.effect = nil
         material.clipsToBounds = !grouped
       } else if grouped {
         let container = UIGlassContainerEffect()
-        container.spacing = 12
+        container.spacing = CGFloat(spacing)
         material.effect = container
       } else {
         let glass = UIGlassEffect(style: .regular)
-        glass.isInteractive = true
+        glass.isInteractive = interactive
+        if let glassTintColor {
+          glass.tintColor = glassTintColor
+        }
         material.effect = glass
       }
       return
@@ -82,7 +114,12 @@ final class BuzzGlassSurface: ExpoView {
     super.layoutSubviews()
     material.frame = bounds
     if material.clipsToBounds {
-      material.layer.cornerRadius = bounds.height / 2
+      material.layer.cornerCurve = .continuous
+      if let radius = resolvedCornerRadius {
+        material.layer.cornerRadius = min(CGFloat(radius), bounds.height / 2)
+      } else {
+        material.layer.cornerRadius = bounds.height / 2
+      }
     }
     if grouped && bounds.size != previousSize {
       previousSize = bounds.size

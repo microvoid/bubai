@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, mock, test } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import type {
@@ -23,11 +23,24 @@ import {
   reconcileSessions,
 } from './bubaiStore';
 import { createMessageUpdateBatcher } from './messageUpdateBatcher';
-import {
-  isPlainTextMessage,
-  preprocessInlineTokens,
-  splitMessageSegments,
-} from '../services/messageContent';
+
+mock.module('expo-localization', () => ({
+  getLocales: () => [{ languageTag: 'zh-CN', languageCode: 'zh', regionCode: 'CN' }],
+}));
+
+mock.module('expo-sqlite/kv-store', () => ({
+  default: {
+    getItemSync: () => null,
+    setItemSync: () => {},
+    getItem: async () => null,
+    setItem: async () => {},
+    removeItem: async () => {},
+  },
+}));
+
+const { isPlainTextMessage, preprocessInlineTokens, splitMessageSegments } = await import(
+  '../services/messageContent'
+);
 
 function createInitialState(overrides: Partial<BubaiStateFields> = {}): BubaiStateFields {
   return {
@@ -697,5 +710,37 @@ describe('static performance regression guards', () => {
       'utf8',
     );
     expect(channelSettings).toContain('BuzzBottomSheet');
+  });
+
+  test('BuzzGlass native module and NavigationGlass wrappers expose adaptive Liquid Glass props safely', () => {
+    const swiftSrc = readFileSync(
+      join(mobileRoot, 'modules/buzz-glass/ios/BuzzGlassModule.swift'),
+      'utf8',
+    );
+    expect(swiftSrc).toContain('#if compiler(>=6.2)');
+    expect(swiftSrc).toContain('if #available(iOS 26, *)');
+    expect(swiftSrc).toContain('Prop("cornerRadius")');
+    expect(swiftSrc).toContain('Prop("spacing"');
+    expect(swiftSrc).toContain('Prop("interactive"');
+    expect(swiftSrc).toContain('Prop("tintColor")');
+    expect(swiftSrc).toContain('.uniformCorners(radius: .fixed(0))');
+    expect(swiftSrc).toContain('.uniformCorners(radius: .fixed(radius))');
+    expect(swiftSrc).toContain('.capsule()');
+    expect(swiftSrc).toContain('container.spacing = CGFloat(spacing)');
+    expect(swiftSrc).toContain('glass.isInteractive = interactive');
+    expect(swiftSrc).toContain('glass.tintColor = glassTintColor');
+    expect(swiftSrc).toContain('material.layer.cornerCurve = .continuous');
+    expect(swiftSrc).toContain('guard shortcuts.count == 3 else { return }');
+
+    for (const rel of ['src/components/NavigationGlass.ios.tsx', 'src/components/NavigationGlass.tsx']) {
+      const tsSrc = readFileSync(join(mobileRoot, rel), 'utf8');
+      expect(tsSrc).toContain('cornerRadius?: number');
+      expect(tsSrc).toContain('spacing?: number');
+      expect(tsSrc).toContain('interactive?: boolean');
+      expect(tsSrc).toContain('tintColor?: string');
+    }
+
+    const fallbackSrc = readFileSync(join(mobileRoot, 'src/components/NavigationGlass.tsx'), 'utf8');
+    expect(fallbackSrc).toContain("borderCurve: 'continuous'");
   });
 });

@@ -464,6 +464,231 @@ const resource = {
     "startRecording": "녹음 시작",
     "stopRecording": "녹음 중지"
   },
+  "slashCommands": {
+    "menuAria": "슬래시 명령어",
+    "headerSuggested": "빠른 명령어",
+    "headerAll": "모든 명령어",
+    "headerMatching": "\"/{query}\" 검색 결과",
+    "categories": {
+      "channel": "채널",
+      "members": "멤버",
+      "navigation": "탐색",
+      "workspace": "워크스페이스"
+    },
+    "keyNavigate": "이동",
+    "keyComplete": "자동 완성",
+    "keyRun": "실행",
+    "keyCancel": "취소",
+    "matchedAliasAria": "일치하는 별칭 /{alias}",
+    "discoverHint": "입력해 전체 검색 (예: /archive, /theme)",
+    "showAll": "전체 보기 (+{count})",
+    "showAllAria": "전체 명령어 {total}개 보기 ({count}개 더 있음)",
+    "showingAllSummary": "전체 명령어 {count}개 표시 중",
+    "showSuggested": "빠른 명령만",
+    "empty": "\"/{query}\"와 일치하는 명령어가 없습니다",
+    "emptyHint": "Enter 키를 누르면 일반 메시지로 전송됩니다",
+    "browseAll": "모든 명령어 보기",
+    "executionFailed": "명령어 실행에 실패했습니다",
+    "triggerLabel": "슬래시 명령어",
+    "triggerTitle": "슬래시 명령어 (/)",
+    "triggerRequiresEmpty": "슬래시 명령어를 쓰려면 /로 메시지를 시작하세요",
+    "newChannel": {
+      "title": "새 채널",
+      "description": "새 채널을 만들고 바로 열기",
+      "argHint": "[이름]",
+      "created": "#{name} 채널을 만들었습니다"
+    },
+    "pins": {
+      "title": "고정된 메시지",
+      "description": "고정된 메시지 패널 열기/닫기"
+    },
+    "schedules": {
+      "title": "예약 작업",
+      "description": "채널 예약 작업 패널 열기/닫기"
+    },
+    "mute": {
+      "title": "대화 음소거",
+      "description": "이 대화의 알림 음소거",
+      "success": "대화를 음소거했습니다",
+      "failed": "음소거 설정을 업데이트할 수 없습니다"
+    },
+    "unmute": {
+      "title": "음소거 해제",
+      "description": "이 대화의 알림 다시 받기",
+      "success": "대화 음소거를 해제했습니다"
+    },
+    "archiveChannel": {
+      "title": "채널 보관",
+      "description": "이 채널 보관 (확인 필요)"
+    },
+    "unarchiveChannel": {
+      "title": "채널 보관 해제",
+      "description": "보관된 채널 복원",
+      "success": "#{name} 채널 보관을 해제했습니다"
+    },
+    "deleteChannel": {
+      "title": "채널 삭제",
+      "description": "이 채널 영구 삭제 (확인 필요)"
+    },
+    "leaveChannel": {
+      "title": "채널 나가기",
+      "description": "이 채널에서 나가기 (확인 필요)"
+    },
+    "channelSettings": {
+      "title": "채널 설정",
+      "description": "채널 이름, 주제, 답장 방식 편집"
+    },
+    "topic": {
+      "title": "채널 주제 설정",
+      "description": "채널 주제를 변경하거나 채널 설정 열기",
+      "argHint": "[주제]",
+      "updated": "채널 주제를 업데이트했습니다",
+      "failed": "채널 주제를 업데이트할 수 없습니다"
+    },
+    "renameChannel": {
+      "title": "채널 이름 변경",
+      "description": "채널 이름을 변경하거나 채널 설정 열기",
+      "argHint": "[이름]",
+      "updated": "채널 이름이 #{name}(으)로 변경되었습니다",
+      "failed": "채널 이름을 변경할 수 없습니다"
+    },
+    "star": {
+      "title": "즐겨찾기 추가",
+      "description": "이 대화를 즐겨찾기에 추가",
+      "success": "즐겨찾기에 추가했습니다",
+      "failed": "즐겨찾기 상태를 업데이트할 수 없습니다"
+    },
+    "unstar": {
+      "title": "즐겨찾기 해제",
+      "description": "이 대화를 즐겨찾기에서 제거",
+      "success": "즐겨찾기에서 제거했습니다"
+    },
+    "unread": {
+      "title": "읽지 않음으로 표시",
+      "description": "이 대화를 읽지 않음으로 표시",
+      "success": "읽지 않음으로 표시했습니다",
+      "failed": "읽지 않음으로 표시할 수 없습니다"
+    },
+    "copyLink": {
+      "title": "링크 복사",
+      "description": "이 대화의 링크 복사"
+    },
+    "newSection": {
+      "title": "새 사이드바 섹션",
+      "description": "사용자 지정 사이드바 섹션 만들기",
+      "argHint": "[이름]",
+      "created": "\"{name}\" 섹션을 만들었습니다",
+      "failed": "사이드바 섹션을 만들 수 없습니다"
+    },
+    "archived": {
+      "title": "보관된 채널 전환",
+      "description": "사이드바에서 보관된 채널 표시/숨기기"
+    },
+    "invite": {
+      "title": "대화에 초대",
+      "description": "이 채널이나 DM에 멤버 또는 에이전트 추가",
+      "argHint": "[이름]",
+      "added": "{name}님을 이 채널에 추가했습니다",
+      "failed": "{name}님을 이 채널에 추가할 수 없습니다"
+    },
+    "dm": {
+      "title": "다이렉트 메시지",
+      "description": "멤버 또는 에이전트와 다이렉트 메시지 시작/열기",
+      "argHint": "[멤버 또는 에이전트]",
+      "failed": "{name}님과의 다이렉트 메시지를 열 수 없습니다"
+    },
+    "members": {
+      "title": "멤버 보기",
+      "description": "이 대화의 멤버 보기 및 관리"
+    },
+    "closeDm": {
+      "title": "다이렉트 메시지 닫기",
+      "description": "사이드바에서 이 다이렉트 메시지 숨기기",
+      "success": "다이렉트 메시지를 닫았습니다"
+    },
+    "notes": {
+      "title": "나에게 메모",
+      "description": "개인 나에게 메모 대화 열기",
+      "failed": "나에게 메모를 열 수 없습니다"
+    },
+    "communityMembers": {
+      "title": "커뮤니티 멤버",
+      "description": "워크스페이스 멤버 및 초대 링크 관리"
+    },
+    "search": {
+      "title": "워크스페이스 검색",
+      "description": "채널, 멤버, 에이전트, 메시지 검색",
+      "argHint": "[검색어]"
+    },
+    "agents": {
+      "title": "에이전트 열기",
+      "description": "에이전트 디렉터리로 이동"
+    },
+    "workshop": {
+      "title": "워크숍 열기",
+      "description": "워크숍에서 에이전트 플러그인 탐색 및 설치"
+    },
+    "find": {
+      "title": "대화 내 검색",
+      "description": "현재 대화의 메시지 검색",
+      "argHint": "[검색어]"
+    },
+    "switch": {
+      "title": "채널 전환",
+      "description": "이름으로 채널 이동 또는 빠른 전환기 열기",
+      "argHint": "[채널]"
+    },
+    "activity": {
+      "title": "활동",
+      "description": "활동 및 멘션 피드 열기"
+    },
+    "sidebar": {
+      "title": "사이드바 전환",
+      "description": "워크스페이스 사이드바 표시/숨기기"
+    },
+    "closeThread": {
+      "title": "스레드 닫기",
+      "description": "열린 스레드 패널 닫기"
+    },
+    "theme": {
+      "title": "테마 전환",
+      "description": "라이트, 다크 또는 시스템 모양 전환",
+      "argHint": "[light | dark | system]",
+      "invalidArg": "/theme light, /theme dark 또는 /theme system을 입력하세요",
+      "modeDark": "다크",
+      "modeLight": "라이트",
+      "modeSystem": "시스템 설정 따르기",
+      "switched": "테마 변경됨: {mode}"
+    },
+    "language": {
+      "title": "언어 전환",
+      "description": "인터페이스 언어 변경 (예: en, zh-CN, ja) 또는 설정 열기",
+      "argHint": "[코드]",
+      "switchedSystem": "언어가 시스템 설정 따르기로 설정되었습니다",
+      "invalidArg": "지원하지 않는 언어 \"{code}\"입니다. 지원: {supported}",
+      "switched": "언어 변경됨: {language}"
+    },
+    "settings": {
+      "title": "설정",
+      "description": "앱 환경설정 및 설정 열기"
+    },
+    "profile": {
+      "title": "프로필 및 계정",
+      "description": "프로필 및 계정 설정 편집"
+    },
+    "newWorkspace": {
+      "title": "새 워크스페이스",
+      "description": "새 워크스페이스 커뮤니티 만들기"
+    },
+    "newLocalAgent": {
+      "title": "새 로컬 에이전트",
+      "description": "데스크톱 로컬 에이전트 설정 마법사 실행"
+    },
+    "help": {
+      "title": "모든 명령어",
+      "description": "사용 가능한 모든 슬래시 명령어 표시"
+    }
+  },
   "workspace": {
     "displayOptions": "표시 옵션",
     "invite": "초대",

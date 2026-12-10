@@ -464,6 +464,231 @@ const resource = {
     "startRecording": "Démarrer l'enregistrement",
     "stopRecording": "Arrêter l'enregistrement"
   },
+  "slashCommands": {
+    "menuAria": "Commandes slash",
+    "headerSuggested": "Commandes rapides",
+    "headerAll": "Toutes les commandes",
+    "headerMatching": "Commandes pour « /{query} »",
+    "categories": {
+      "channel": "Canal",
+      "members": "Membres",
+      "navigation": "Navigation",
+      "workspace": "Espace de travail"
+    },
+    "keyNavigate": "Naviguer",
+    "keyComplete": "Compléter",
+    "keyRun": "Lancer",
+    "keyCancel": "Annuler",
+    "matchedAliasAria": "Alias correspondant /{alias}",
+    "discoverHint": "Tapez pour chercher (ex. /archive, /theme)",
+    "showAll": "Tout (+{count})",
+    "showAllAria": "Afficher les {total} commandes ({count} de plus)",
+    "showingAllSummary": "Toutes les {count} commandes",
+    "showSuggested": "Rapides",
+    "empty": "Aucune commande pour « /{query} »",
+    "emptyHint": "Appuyez sur Entrée pour envoyer le message",
+    "browseAll": "Voir toutes les commandes",
+    "executionFailed": "Échec de la commande",
+    "triggerLabel": "Commandes slash",
+    "triggerTitle": "Commandes slash (/)",
+    "triggerRequiresEmpty": "Commencez par / pour utiliser une commande",
+    "newChannel": {
+      "title": "Nouveau canal",
+      "description": "Créer un canal et l’ouvrir",
+      "argHint": "[nom]",
+      "created": "Canal #{name} créé"
+    },
+    "pins": {
+      "title": "Messages épinglés",
+      "description": "Afficher ou masquer les messages épinglés"
+    },
+    "schedules": {
+      "title": "Tâches planifiées",
+      "description": "Afficher ou masquer les tâches planifiées"
+    },
+    "mute": {
+      "title": "Couper les notifications",
+      "description": "Couper les notifications de cette conversation",
+      "success": "Notifications coupées",
+      "failed": "Impossible de modifier la sourdine"
+    },
+    "unmute": {
+      "title": "Réactiver les notifications",
+      "description": "Réactiver les notifications de la conversation",
+      "success": "Notifications réactivées"
+    },
+    "archiveChannel": {
+      "title": "Archiver le canal",
+      "description": "Archiver ce canal (avec confirmation)"
+    },
+    "unarchiveChannel": {
+      "title": "Désarchiver le canal",
+      "description": "Restaurer ce canal archivé",
+      "success": "Canal #{name} désarchivé"
+    },
+    "deleteChannel": {
+      "title": "Supprimer le canal",
+      "description": "Supprimer définitivement ce canal (confirmation)"
+    },
+    "leaveChannel": {
+      "title": "Quitter le canal",
+      "description": "Quitter ce canal (avec confirmation)"
+    },
+    "channelSettings": {
+      "title": "Paramètres du canal",
+      "description": "Modifier nom, sujet et mode de réponse"
+    },
+    "topic": {
+      "title": "Définir le sujet",
+      "description": "Modifier le sujet ou ouvrir les paramètres",
+      "argHint": "[sujet]",
+      "updated": "Sujet du canal mis à jour",
+      "failed": "Impossible de modifier le sujet"
+    },
+    "renameChannel": {
+      "title": "Renommer le canal",
+      "description": "Renommer ce canal ou ouvrir ses paramètres",
+      "argHint": "[nom]",
+      "updated": "Canal renommé en #{name}",
+      "failed": "Impossible de renommer le canal"
+    },
+    "star": {
+      "title": "Mettre en favori",
+      "description": "Ajouter cette conversation aux Favoris",
+      "success": "Ajouté aux Favoris",
+      "failed": "Impossible de modifier les Favoris"
+    },
+    "unstar": {
+      "title": "Retirer des favoris",
+      "description": "Retirer cette conversation des Favoris",
+      "success": "Retiré des Favoris"
+    },
+    "unread": {
+      "title": "Marquer comme non lu",
+      "description": "Marquer cette conversation comme non lue",
+      "success": "Marqué comme non lu",
+      "failed": "Impossible de marquer comme non lu"
+    },
+    "copyLink": {
+      "title": "Copier le lien",
+      "description": "Copier le lien de cette conversation"
+    },
+    "newSection": {
+      "title": "Nouvelle section",
+      "description": "Créer une section dans la barre latérale",
+      "argHint": "[nom]",
+      "created": "Section « {name} » créée",
+      "failed": "Impossible de créer la section"
+    },
+    "archived": {
+      "title": "Canaux archivés",
+      "description": "Afficher ou masquer les canaux archivés"
+    },
+    "invite": {
+      "title": "Inviter dans la conversation",
+      "description": "Ajouter membres ou agents au canal ou message",
+      "argHint": "[nom]",
+      "added": "{name} ajouté à ce canal",
+      "failed": "Impossible d’ajouter {name} à ce canal"
+    },
+    "dm": {
+      "title": "Message direct",
+      "description": "Ouvrir un message direct avec un membre ou agent",
+      "argHint": "[membre ou agent]",
+      "failed": "Impossible d’ouvrir un message direct avec {name}"
+    },
+    "members": {
+      "title": "Voir les membres",
+      "description": "Afficher et gérer les membres de la conversation"
+    },
+    "closeDm": {
+      "title": "Fermer le message direct",
+      "description": "Masquer ce message direct de la barre latérale",
+      "success": "Message direct fermé"
+    },
+    "notes": {
+      "title": "Notes personnelles",
+      "description": "Ouvrir vos Notes personnelles privées",
+      "failed": "Impossible d’ouvrir les Notes personnelles"
+    },
+    "communityMembers": {
+      "title": "Membres de la communauté",
+      "description": "Gérer les membres et liens d’invitation"
+    },
+    "search": {
+      "title": "Rechercher",
+      "description": "Chercher canaux, membres, agents et messages",
+      "argHint": "[requête]"
+    },
+    "agents": {
+      "title": "Ouvrir Agents",
+      "description": "Accéder à l’annuaire des Agents"
+    },
+    "workshop": {
+      "title": "Ouvrir l’Atelier",
+      "description": "Parcourir et installer des plugins d’agents"
+    },
+    "find": {
+      "title": "Chercher ici",
+      "description": "Rechercher dans la conversation active",
+      "argHint": "[requête]"
+    },
+    "switch": {
+      "title": "Changer de canal",
+      "description": "Aller à un canal ou ouvrir la recherche",
+      "argHint": "[canal]"
+    },
+    "activity": {
+      "title": "Activité",
+      "description": "Ouvrir le flux Activité et mentions"
+    },
+    "sidebar": {
+      "title": "Barre latérale",
+      "description": "Afficher ou masquer la barre latérale"
+    },
+    "closeThread": {
+      "title": "Fermer le fil",
+      "description": "Fermer le panneau du fil de discussion"
+    },
+    "theme": {
+      "title": "Changer le thème",
+      "description": "Basculer entre clair, sombre ou système",
+      "argHint": "[light | dark | system]",
+      "invalidArg": "Utilisez /theme light, /theme dark ou /theme system",
+      "modeDark": "Sombre",
+      "modeLight": "Clair",
+      "modeSystem": "Système",
+      "switched": "Thème défini sur : {mode}"
+    },
+    "language": {
+      "title": "Changer la langue",
+      "description": "Changer de langue (ex. en, zh-CN, ja) ou paramètres",
+      "argHint": "[code]",
+      "switchedSystem": "Langue réglée sur Suivre le système",
+      "invalidArg": "Langue « {code} » non prise en charge. Disponibles : {supported}",
+      "switched": "Langue changée en {language}"
+    },
+    "settings": {
+      "title": "Paramètres",
+      "description": "Ouvrir les préférences et paramètres"
+    },
+    "profile": {
+      "title": "Profil et compte",
+      "description": "Modifier votre profil et votre compte"
+    },
+    "newWorkspace": {
+      "title": "Nouvel espace de travail",
+      "description": "Créer une communauté d’espace de travail"
+    },
+    "newLocalAgent": {
+      "title": "Nouvel agent local",
+      "description": "Lancer l’assistant d’agent local bureau"
+    },
+    "help": {
+      "title": "Toutes les commandes",
+      "description": "Afficher toutes les commandes disponibles"
+    }
+  },
   "workspace": {
     "displayOptions": "Options d'affichage",
     "invite": "Inviter",

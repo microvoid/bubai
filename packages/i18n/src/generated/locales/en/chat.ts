@@ -464,6 +464,231 @@ const resource = {
     "startRecording": "Start recording",
     "stopRecording": "Stop recording"
   },
+  "slashCommands": {
+    "menuAria": "Slash commands",
+    "headerSuggested": "Quick commands",
+    "headerAll": "All commands",
+    "headerMatching": "Commands matching \"/{query}\"",
+    "categories": {
+      "channel": "Channel",
+      "members": "Members",
+      "navigation": "Navigation",
+      "workspace": "Workspace"
+    },
+    "keyNavigate": "Navigate",
+    "keyComplete": "Complete",
+    "keyRun": "Run",
+    "keyCancel": "Cancel",
+    "matchedAliasAria": "Matched alias /{alias}",
+    "discoverHint": "Type to search all (e.g. /archive, /theme)",
+    "showAll": "Show all (+{count})",
+    "showAllAria": "Show all {total} commands ({count} more)",
+    "showingAllSummary": "Showing all {count} commands",
+    "showSuggested": "Quick only",
+    "empty": "No matching commands for \"/{query}\"",
+    "emptyHint": "Press Enter to send as a normal message",
+    "browseAll": "Browse all commands",
+    "executionFailed": "Command failed",
+    "triggerLabel": "Slash commands",
+    "triggerTitle": "Slash commands (/)",
+    "triggerRequiresEmpty": "Start a message with / to use slash commands",
+    "newChannel": {
+      "title": "New channel",
+      "description": "Create a new channel and open it",
+      "argHint": "[name]",
+      "created": "Created #{name}"
+    },
+    "pins": {
+      "title": "Pinned messages",
+      "description": "Toggle the pinned messages panel"
+    },
+    "schedules": {
+      "title": "Schedules",
+      "description": "Toggle the channel schedules panel"
+    },
+    "mute": {
+      "title": "Mute conversation",
+      "description": "Silence notifications for this conversation",
+      "success": "Muted conversation",
+      "failed": "Could not update mute setting"
+    },
+    "unmute": {
+      "title": "Unmute conversation",
+      "description": "Resume notifications for this conversation",
+      "success": "Unmuted conversation"
+    },
+    "archiveChannel": {
+      "title": "Archive channel",
+      "description": "Archive this channel (asks for confirmation)"
+    },
+    "unarchiveChannel": {
+      "title": "Unarchive channel",
+      "description": "Restore this archived channel",
+      "success": "Unarchived #{name}"
+    },
+    "deleteChannel": {
+      "title": "Delete channel",
+      "description": "Permanently delete this channel (asks for confirmation)"
+    },
+    "leaveChannel": {
+      "title": "Leave channel",
+      "description": "Leave this channel (asks for confirmation)"
+    },
+    "channelSettings": {
+      "title": "Channel settings",
+      "description": "Edit channel name, topic, and reply mode"
+    },
+    "topic": {
+      "title": "Set channel topic",
+      "description": "Update the channel topic or open channel settings",
+      "argHint": "[topic]",
+      "updated": "Channel topic updated",
+      "failed": "Could not update channel topic"
+    },
+    "renameChannel": {
+      "title": "Rename channel",
+      "description": "Rename this channel or open channel settings",
+      "argHint": "[name]",
+      "updated": "Channel renamed to #{name}",
+      "failed": "Could not rename channel"
+    },
+    "star": {
+      "title": "Star conversation",
+      "description": "Add this conversation to Starred",
+      "success": "Added to Starred",
+      "failed": "Could not update starred state"
+    },
+    "unstar": {
+      "title": "Unstar conversation",
+      "description": "Remove this conversation from Starred",
+      "success": "Removed from Starred"
+    },
+    "unread": {
+      "title": "Mark as unread",
+      "description": "Mark this conversation as unread",
+      "success": "Marked as unread",
+      "failed": "Could not mark conversation as unread"
+    },
+    "copyLink": {
+      "title": "Copy link",
+      "description": "Copy a link to this conversation"
+    },
+    "newSection": {
+      "title": "New sidebar section",
+      "description": "Create a custom sidebar section",
+      "argHint": "[name]",
+      "created": "Created section \"{name}\"",
+      "failed": "Could not create sidebar section"
+    },
+    "archived": {
+      "title": "Toggle archived channels",
+      "description": "Show or hide archived channels in the sidebar"
+    },
+    "invite": {
+      "title": "Invite to conversation",
+      "description": "Add people or agents to this channel or DM",
+      "argHint": "[name]",
+      "added": "Added {name} to this channel",
+      "failed": "Could not add {name} to this channel"
+    },
+    "dm": {
+      "title": "Direct message",
+      "description": "Start or open a direct message with someone or an agent",
+      "argHint": "[person or agent]",
+      "failed": "Could not open direct message with {name}"
+    },
+    "members": {
+      "title": "View members",
+      "description": "View and manage members of this conversation"
+    },
+    "closeDm": {
+      "title": "Close direct message",
+      "description": "Hide this direct message from your sidebar",
+      "success": "Direct message closed"
+    },
+    "notes": {
+      "title": "Notes to self",
+      "description": "Open your private Notes to self conversation",
+      "failed": "Could not open Notes to self"
+    },
+    "communityMembers": {
+      "title": "Community members",
+      "description": "Manage workspace members and invite links"
+    },
+    "search": {
+      "title": "Search workspace",
+      "description": "Search channels, people, agents, and messages",
+      "argHint": "[query]"
+    },
+    "agents": {
+      "title": "Open Agents",
+      "description": "Go to the Agents directory"
+    },
+    "workshop": {
+      "title": "Open Workshop",
+      "description": "Browse and install agent plugins in Workshop"
+    },
+    "find": {
+      "title": "Find in conversation",
+      "description": "Search messages in the current conversation",
+      "argHint": "[query]"
+    },
+    "switch": {
+      "title": "Switch channel",
+      "description": "Jump to a channel by name or open quick switcher",
+      "argHint": "[channel]"
+    },
+    "activity": {
+      "title": "Activity",
+      "description": "Open the Activity & mentions feed"
+    },
+    "sidebar": {
+      "title": "Toggle sidebar",
+      "description": "Show or hide the workspace sidebar"
+    },
+    "closeThread": {
+      "title": "Close thread",
+      "description": "Close the active thread panel"
+    },
+    "theme": {
+      "title": "Switch theme",
+      "description": "Switch between light, dark, or system appearance",
+      "argHint": "[light | dark | system]",
+      "invalidArg": "Use /theme light, /theme dark, or /theme system",
+      "modeDark": "Dark",
+      "modeLight": "Light",
+      "modeSystem": "System",
+      "switched": "Theme switched to {mode}"
+    },
+    "language": {
+      "title": "Switch language",
+      "description": "Change interface language (e.g. en, zh-CN, ja) or open settings",
+      "argHint": "[code]",
+      "switchedSystem": "Language set to follow system",
+      "invalidArg": "Unsupported language \"{code}\". Supported: {supported}",
+      "switched": "Language switched to {language}"
+    },
+    "settings": {
+      "title": "Settings",
+      "description": "Open application preferences and settings"
+    },
+    "profile": {
+      "title": "Profile & account",
+      "description": "Edit your profile and account settings"
+    },
+    "newWorkspace": {
+      "title": "New workspace",
+      "description": "Create a new workspace community"
+    },
+    "newLocalAgent": {
+      "title": "New local agent",
+      "description": "Launch the local desktop agent setup wizard"
+    },
+    "help": {
+      "title": "All commands",
+      "description": "Show every available slash command in this menu"
+    }
+  },
   "workspace": {
     "displayOptions": "Display options",
     "invite": "Invite",

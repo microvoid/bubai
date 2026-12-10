@@ -461,6 +461,231 @@
     "startRecording": "開始錄音",
     "stopRecording": "停止錄音"
   },
+  "slashCommands": {
+    "menuAria": "斜線指令",
+    "headerSuggested": "快捷指令",
+    "headerAll": "全部指令",
+    "headerMatching": "符合「/{query}」的指令",
+    "categories": {
+      "channel": "頻道",
+      "members": "成員",
+      "navigation": "導覽",
+      "workspace": "工作區"
+    },
+    "keyNavigate": "切換",
+    "keyComplete": "補齊",
+    "keyRun": "執行",
+    "keyCancel": "取消",
+    "matchedAliasAria": "符合別名 /{alias}",
+    "discoverHint": "繼續輸入可搜尋全部指令（如 /archive、/theme）",
+    "showAll": "展開全部 (+{count})",
+    "showAllAria": "展開全部 {total} 個指令（另有 {count} 個）",
+    "showingAllSummary": "已顯示全部 {count} 個指令",
+    "showSuggested": "僅看常用",
+    "empty": "找不到符合「/{query}」的指令",
+    "emptyHint": "按 Enter 將作為一般訊息傳送",
+    "browseAll": "瀏覽全部指令",
+    "executionFailed": "指令執行失敗",
+    "triggerLabel": "斜線指令",
+    "triggerTitle": "斜線指令 (/)",
+    "triggerRequiresEmpty": "請清空輸入框或以 / 開頭來使用斜線指令",
+    "newChannel": {
+      "title": "新增頻道",
+      "description": "建立新頻道並立即開啟",
+      "argHint": "[頻道名稱]",
+      "created": "已建立頻道 #{name}"
+    },
+    "pins": {
+      "title": "釘選訊息",
+      "description": "開啟或收合此頻道的釘選訊息面板"
+    },
+    "schedules": {
+      "title": "排程任務",
+      "description": "開啟或收合此頻道的排程任務面板"
+    },
+    "mute": {
+      "title": "靜音對話",
+      "description": "靜音此對話的通知提醒",
+      "success": "已靜音此對話",
+      "failed": "無法更新靜音設定"
+    },
+    "unmute": {
+      "title": "取消靜音",
+      "description": "恢復此對話的通知提醒",
+      "success": "已取消靜音此對話"
+    },
+    "archiveChannel": {
+      "title": "封存頻道",
+      "description": "封存此頻道（需再次確認）"
+    },
+    "unarchiveChannel": {
+      "title": "取消封存",
+      "description": "還原此已封存頻道",
+      "success": "已還原頻道 #{name}"
+    },
+    "deleteChannel": {
+      "title": "刪除頻道",
+      "description": "永久刪除此頻道與訊息（需再次確認）"
+    },
+    "leaveChannel": {
+      "title": "離開頻道",
+      "description": "離開此頻道（需再次確認）"
+    },
+    "channelSettings": {
+      "title": "頻道設定",
+      "description": "編輯頻道名稱、主題與回覆模式"
+    },
+    "topic": {
+      "title": "設定頻道主題",
+      "description": "更新頻道主題或開啟頻道設定",
+      "argHint": "[主題]",
+      "updated": "已更新頻道主題",
+      "failed": "無法更新頻道主題"
+    },
+    "renameChannel": {
+      "title": "重新命名頻道",
+      "description": "修改頻道名稱或開啟頻道設定",
+      "argHint": "[新名稱]",
+      "updated": "頻道已重新命名為 #{name}",
+      "failed": "無法重新命名頻道"
+    },
+    "star": {
+      "title": "加入星號",
+      "description": "將此對話加入已加星號清單",
+      "success": "已加入已加星號",
+      "failed": "無法更新星號狀態"
+    },
+    "unstar": {
+      "title": "取消星號",
+      "description": "將此對話從已加星號清單移除",
+      "success": "已從已加星號移除"
+    },
+    "unread": {
+      "title": "標記為未讀",
+      "description": "將此對話標記為未讀",
+      "success": "已標記為未讀",
+      "failed": "無法標記對話為未讀"
+    },
+    "copyLink": {
+      "title": "複製連結",
+      "description": "複製此對話的分享連結"
+    },
+    "newSection": {
+      "title": "新增側邊欄分組",
+      "description": "在側邊欄建立自訂對話分組",
+      "argHint": "[分組名稱]",
+      "created": "已建立分組「{name}」",
+      "failed": "無法建立側邊欄分組"
+    },
+    "archived": {
+      "title": "切換已封存頻道",
+      "description": "在側邊欄顯示或隱藏已封存頻道"
+    },
+    "invite": {
+      "title": "邀請加入對話",
+      "description": "將成員或 Agent 加入此頻道或私訊",
+      "argHint": "[名稱]",
+      "added": "已將 {name} 加入此頻道",
+      "failed": "無法將 {name} 加入此頻道"
+    },
+    "dm": {
+      "title": "私訊",
+      "description": "與成員或 Agent 開始或開啟私訊對話",
+      "argHint": "[成員或 Agent]",
+      "failed": "無法開啟與 {name} 的私訊"
+    },
+    "members": {
+      "title": "檢視成員",
+      "description": "檢視並管理此對話的成員"
+    },
+    "closeDm": {
+      "title": "關閉私訊",
+      "description": "從側邊欄隱藏此私訊對話",
+      "success": "已關閉私訊對話"
+    },
+    "notes": {
+      "title": "個人筆記",
+      "description": "開啟私密的個人筆記對話",
+      "failed": "無法開啟個人筆記"
+    },
+    "communityMembers": {
+      "title": "社群成員",
+      "description": "管理工作區成員與邀請連結"
+    },
+    "search": {
+      "title": "搜尋工作區",
+      "description": "搜尋工作區內的頻道、成員、Agent 與訊息",
+      "argHint": "[關鍵字]"
+    },
+    "agents": {
+      "title": "開啟 Agent 目錄",
+      "description": "前往 Agent 目錄頁面"
+    },
+    "workshop": {
+      "title": "開啟工坊",
+      "description": "在工坊瀏覽並安裝 Agent 外掛"
+    },
+    "find": {
+      "title": "對話內搜尋",
+      "description": "在目前對話中搜尋歷史訊息",
+      "argHint": "[關鍵字]"
+    },
+    "switch": {
+      "title": "切換頻道",
+      "description": "依名稱快速跳轉頻道或開啟切換器",
+      "argHint": "[頻道名稱]"
+    },
+    "activity": {
+      "title": "動態",
+      "description": "開啟動態與提及通知流"
+    },
+    "sidebar": {
+      "title": "切換側邊欄",
+      "description": "顯示或隱藏工作區側邊欄"
+    },
+    "closeThread": {
+      "title": "關閉討論串",
+      "description": "關閉目前開啟的討論串面板"
+    },
+    "theme": {
+      "title": "切換佈景主題",
+      "description": "在淺色、深色或跟隨系統外觀間切換",
+      "argHint": "[light | dark | system]",
+      "invalidArg": "請使用 /theme light、/theme dark 或 /theme system",
+      "modeDark": "深色",
+      "modeLight": "淺色",
+      "modeSystem": "跟隨系統",
+      "switched": "佈景主題已切換為{mode}"
+    },
+    "language": {
+      "title": "切換語言",
+      "description": "變更介面語言（如 en、zh-CN、ja）或開啟設定",
+      "argHint": "[語言代碼]",
+      "switchedSystem": "語言已設為跟隨系統",
+      "invalidArg": "不支援的語言「{code}」，支援：{supported}",
+      "switched": "語言已切換為 {language}"
+    },
+    "settings": {
+      "title": "設定",
+      "description": "開啟應用程式偏好與系統設定"
+    },
+    "profile": {
+      "title": "個人資料與帳號",
+      "description": "編輯個人資料與帳號設定"
+    },
+    "newWorkspace": {
+      "title": "新增工作區",
+      "description": "建立新的工作區社群"
+    },
+    "newLocalAgent": {
+      "title": "新增本機 Agent",
+      "description": "啟動桌面端本機 Agent 設定精靈"
+    },
+    "help": {
+      "title": "全部指令",
+      "description": "在此選單中顯示所有可用的斜線指令"
+    }
+  },
   "workspace": {
     "displayOptions": "顯示選項",
     "invite": "邀請",

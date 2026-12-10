@@ -464,6 +464,231 @@ const resource = {
     "startRecording": "録音を開始",
     "stopRecording": "録音を停止"
   },
+  "slashCommands": {
+    "menuAria": "スラッシュコマンド",
+    "headerSuggested": "クイックコマンド",
+    "headerAll": "すべてのコマンド",
+    "headerMatching": "「/{query}」に一致するコマンド",
+    "categories": {
+      "channel": "チャンネル",
+      "members": "メンバー",
+      "navigation": "ナビゲーション",
+      "workspace": "ワークスペース"
+    },
+    "keyNavigate": "移動",
+    "keyComplete": "補完",
+    "keyRun": "実行",
+    "keyCancel": "キャンセル",
+    "matchedAliasAria": "一致したエイリアス /{alias}",
+    "discoverHint": "入力して全検索（例: /archive、/theme）",
+    "showAll": "すべて表示 (+{count})",
+    "showAllAria": "全 {total} 件のコマンドを表示（他 {count} 件）",
+    "showingAllSummary": "全 {count} 件のコマンドを表示中",
+    "showSuggested": "よく使う項目",
+    "empty": "「/{query}」に一致するコマンドはありません",
+    "emptyHint": "Enter キーで通常メッセージとして送信",
+    "browseAll": "すべてのコマンドを表示",
+    "executionFailed": "コマンドの実行に失敗しました",
+    "triggerLabel": "スラッシュコマンド",
+    "triggerTitle": "スラッシュコマンド (/)",
+    "triggerRequiresEmpty": "スラッシュコマンドを使うには / から入力してください",
+    "newChannel": {
+      "title": "新規チャンネル",
+      "description": "新しいチャンネルを作成して開く",
+      "argHint": "[名前]",
+      "created": "#{name} を作成しました"
+    },
+    "pins": {
+      "title": "ピン留めメッセージ",
+      "description": "ピン留めメッセージパネルを開閉"
+    },
+    "schedules": {
+      "title": "スケジュール",
+      "description": "チャンネルのスケジュールパネルを開閉"
+    },
+    "mute": {
+      "title": "会話をミュート",
+      "description": "この会話の通知をミュートする",
+      "success": "会話をミュートしました",
+      "failed": "ミュート設定を更新できませんでした"
+    },
+    "unmute": {
+      "title": "ミュートを解除",
+      "description": "この会話の通知を再開する",
+      "success": "会話のミュートを解除しました"
+    },
+    "archiveChannel": {
+      "title": "チャンネルをアーカイブ",
+      "description": "このチャンネルをアーカイブ（確認あり）"
+    },
+    "unarchiveChannel": {
+      "title": "アーカイブ解除",
+      "description": "アーカイブ済みチャンネルを復元",
+      "success": "#{name} のアーカイブを解除しました"
+    },
+    "deleteChannel": {
+      "title": "チャンネルを削除",
+      "description": "このチャンネルを完全に削除（確認あり）"
+    },
+    "leaveChannel": {
+      "title": "チャンネルを退出",
+      "description": "このチャンネルから退出（確認あり）"
+    },
+    "channelSettings": {
+      "title": "チャンネル設定",
+      "description": "チャンネル名、トピック、返信モードを編集"
+    },
+    "topic": {
+      "title": "トピックを設定",
+      "description": "トピックを更新、またはチャンネル設定を開く",
+      "argHint": "[トピック]",
+      "updated": "チャンネルのトピックを更新しました",
+      "failed": "トピックを更新できませんでした"
+    },
+    "renameChannel": {
+      "title": "チャンネル名を変更",
+      "description": "チャンネル名を変更、または設定を開く",
+      "argHint": "[名前]",
+      "updated": "チャンネル名を #{name} に変更しました",
+      "failed": "チャンネル名を変更できませんでした"
+    },
+    "star": {
+      "title": "スターを付ける",
+      "description": "この会話をスター付きに追加",
+      "success": "スター付きに追加しました",
+      "failed": "スター状態を更新できませんでした"
+    },
+    "unstar": {
+      "title": "スターを外す",
+      "description": "この会話をスター付きから削除",
+      "success": "スター付きから削除しました"
+    },
+    "unread": {
+      "title": "未読にする",
+      "description": "この会話を未読としてマーク",
+      "success": "未読にしました",
+      "failed": "未読にできませんでした"
+    },
+    "copyLink": {
+      "title": "リンクをコピー",
+      "description": "この会話へのリンクをコピー"
+    },
+    "newSection": {
+      "title": "新規セクション",
+      "description": "サイドバーにカスタムセクションを作成",
+      "argHint": "[名前]",
+      "created": "セクション「{name}」を作成しました",
+      "failed": "セクションを作成できませんでした"
+    },
+    "archived": {
+      "title": "アーカイブ済み切替",
+      "description": "サイドバーのアーカイブ済みチャンネルを表示/非表示"
+    },
+    "invite": {
+      "title": "会話に招待",
+      "description": "メンバーやエージェントをチャンネルや DM に追加",
+      "argHint": "[名前]",
+      "added": "{name} をこのチャンネルに追加しました",
+      "failed": "{name} をこのチャンネルに追加できませんでした"
+    },
+    "dm": {
+      "title": "ダイレクトメッセージ",
+      "description": "メンバーやエージェントとの DM を開始・開く",
+      "argHint": "[メンバーまたはエージェント]",
+      "failed": "{name} との DM を開けませんでした"
+    },
+    "members": {
+      "title": "メンバーを表示",
+      "description": "この会話のメンバーを表示・管理"
+    },
+    "closeDm": {
+      "title": "DM を閉じる",
+      "description": "この DM をサイドバーから非表示にする",
+      "success": "DM を閉じました"
+    },
+    "notes": {
+      "title": "自分用メモ",
+      "description": "プライベートな自分用メモを開く",
+      "failed": "自分用メモを開けませんでした"
+    },
+    "communityMembers": {
+      "title": "コミュニティメンバー",
+      "description": "ワークスペースのメンバーと招待リンクを管理"
+    },
+    "search": {
+      "title": "ワークスペースを検索",
+      "description": "チャンネル、メンバー、エージェント、メッセージを検索",
+      "argHint": "[キーワード]"
+    },
+    "agents": {
+      "title": "エージェントを開く",
+      "description": "エージェント一覧ページへ移動"
+    },
+    "workshop": {
+      "title": "ワークショップを開く",
+      "description": "ワークショップでエージェントプラグインを探す"
+    },
+    "find": {
+      "title": "会話内を検索",
+      "description": "現在の会話内のメッセージを検索",
+      "argHint": "[キーワード]"
+    },
+    "switch": {
+      "title": "チャンネル切替",
+      "description": "名前でチャンネルへ移動、または検索を開く",
+      "argHint": "[チャンネル]"
+    },
+    "activity": {
+      "title": "アクティビティ",
+      "description": "アクティビティとメンションを開く"
+    },
+    "sidebar": {
+      "title": "サイドバー切替",
+      "description": "ワークスペースのサイドバーを表示/非表示"
+    },
+    "closeThread": {
+      "title": "スレッドを閉じる",
+      "description": "開いているスレッドパネルを閉じる"
+    },
+    "theme": {
+      "title": "テーマを切替",
+      "description": "ライト・ダーク・システム外観を切り替え",
+      "argHint": "[light | dark | system]",
+      "invalidArg": "/theme light、/theme dark、または /theme system を使用してください",
+      "modeDark": "ダーク",
+      "modeLight": "ライト",
+      "modeSystem": "システムに従う",
+      "switched": "テーマを「{mode}」に切り替えました"
+    },
+    "language": {
+      "title": "言語を切替",
+      "description": "表示言語を変更（例: en、zh-CN、ja）または設定を開く",
+      "argHint": "[コード]",
+      "switchedSystem": "言語をシステム設定に従うようにしました",
+      "invalidArg": "非対応の言語「{code}」です。対応一覧: {supported}",
+      "switched": "言語を {language} に切り替えました"
+    },
+    "settings": {
+      "title": "設定",
+      "description": "アプリの環境設定とシステム設定を開く"
+    },
+    "profile": {
+      "title": "プロフィールとアカウント",
+      "description": "プロフィールとアカウント設定を編集"
+    },
+    "newWorkspace": {
+      "title": "新規ワークスペース",
+      "description": "新しいワークスペースコミュニティを作成"
+    },
+    "newLocalAgent": {
+      "title": "新規ローカルエージェント",
+      "description": "デスクトップ用ローカルエージェント設定を起動"
+    },
+    "help": {
+      "title": "すべてのコマンド",
+      "description": "利用可能なすべてのスラッシュコマンドを表示"
+    }
+  },
   "workspace": {
     "displayOptions": "表示オプション",
     "invite": "招待",

@@ -461,6 +461,231 @@
     "startRecording": "Aufnahme starten",
     "stopRecording": "Aufnahme stoppen"
   },
+  "slashCommands": {
+    "menuAria": "Slash-Befehle",
+    "headerSuggested": "Schnellbefehle",
+    "headerAll": "Alle Befehle",
+    "headerMatching": "Treffer für „/{query}“",
+    "categories": {
+      "channel": "Kanal",
+      "members": "Mitglieder",
+      "navigation": "Navigation",
+      "workspace": "Arbeitsbereich"
+    },
+    "keyNavigate": "Wählen",
+    "keyComplete": "Ergänzen",
+    "keyRun": "Starten",
+    "keyCancel": "Abbrechen",
+    "matchedAliasAria": "Passender Alias /{alias}",
+    "discoverHint": "Tippen zum Suchen (z. B. /archive, /theme)",
+    "showAll": "Alle (+{count})",
+    "showAllAria": "Alle {total} Befehle anzeigen ({count} weitere)",
+    "showingAllSummary": "Alle {count} Befehle",
+    "showSuggested": "Nur schnelle",
+    "empty": "Keine Befehle für „/{query}“",
+    "emptyHint": "Enter zum Senden als normale Nachricht",
+    "browseAll": "Alle Befehle anzeigen",
+    "executionFailed": "Befehl fehlgeschlagen",
+    "triggerLabel": "Slash-Befehle",
+    "triggerTitle": "Slash-Befehle (/)",
+    "triggerRequiresEmpty": "Beginne mit /, um Slash-Befehle zu nutzen",
+    "newChannel": {
+      "title": "Neuer Kanal",
+      "description": "Neuen Kanal erstellen und öffnen",
+      "argHint": "[Name]",
+      "created": "Kanal #{name} erstellt"
+    },
+    "pins": {
+      "title": "Angeheftete Nachrichten",
+      "description": "Angeheftete Nachrichten ein-/ausblenden"
+    },
+    "schedules": {
+      "title": "Zeitpläne",
+      "description": "Zeitpläne des Kanals ein-/ausblenden"
+    },
+    "mute": {
+      "title": "Stummschalten",
+      "description": "Benachrichtigungen hier stummschalten",
+      "success": "Unterhaltung stummgeschaltet",
+      "failed": "Stummschaltung nicht aktualisierbar"
+    },
+    "unmute": {
+      "title": "Stummschaltung aufheben",
+      "description": "Benachrichtigungen wieder aktivieren",
+      "success": "Stummschaltung aufgehoben"
+    },
+    "archiveChannel": {
+      "title": "Kanal archivieren",
+      "description": "Diesen Kanal archivieren (mit Bestätigung)"
+    },
+    "unarchiveChannel": {
+      "title": "Kanal dearchivieren",
+      "description": "Archivierten Kanal wiederherstellen",
+      "success": "Kanal #{name} dearchiviert"
+    },
+    "deleteChannel": {
+      "title": "Kanal löschen",
+      "description": "Kanal endgültig löschen (mit Bestätigung)"
+    },
+    "leaveChannel": {
+      "title": "Kanal verlassen",
+      "description": "Diesen Kanal verlassen (mit Bestätigung)"
+    },
+    "channelSettings": {
+      "title": "Kanaleinstellungen",
+      "description": "Name, Thema und Antwortmodus bearbeiten"
+    },
+    "topic": {
+      "title": "Kanalthema festlegen",
+      "description": "Thema ändern oder Einstellungen öffnen",
+      "argHint": "[Thema]",
+      "updated": "Kanalthema aktualisiert",
+      "failed": "Kanalthema konnte nicht geändert werden"
+    },
+    "renameChannel": {
+      "title": "Kanal umbenennen",
+      "description": "Kanal umbenennen oder Einstellungen öffnen",
+      "argHint": "[Name]",
+      "updated": "Kanal umbenannt in #{name}",
+      "failed": "Kanal konnte nicht umbenannt werden"
+    },
+    "star": {
+      "title": "Favorisieren",
+      "description": "Unterhaltung zu Favoriten hinzufügen",
+      "success": "Zu Favoriten hinzugefügt",
+      "failed": "Favoritenstatus nicht aktualisierbar"
+    },
+    "unstar": {
+      "title": "Aus Favoriten entfernen",
+      "description": "Unterhaltung aus Favoriten entfernen",
+      "success": "Aus Favoriten entfernt"
+    },
+    "unread": {
+      "title": "Als ungelesen markieren",
+      "description": "Unterhaltung als ungelesen markieren",
+      "success": "Als ungelesen markiert",
+      "failed": "Konnte nicht als ungelesen markiert werden"
+    },
+    "copyLink": {
+      "title": "Link kopieren",
+      "description": "Link zu dieser Unterhaltung kopieren"
+    },
+    "newSection": {
+      "title": "Neuer Abschnitt",
+      "description": "Eigenen Abschnitt in der Seitenleiste erstellen",
+      "argHint": "[Name]",
+      "created": "Abschnitt „{name}“ erstellt",
+      "failed": "Abschnitt konnte nicht erstellt werden"
+    },
+    "archived": {
+      "title": "Archivierte Kanäle",
+      "description": "Archivierte Kanäle ein-/ausblenden"
+    },
+    "invite": {
+      "title": "Einladen",
+      "description": "Personen oder Agents zu Kanal/DM hinzufügen",
+      "argHint": "[Name]",
+      "added": "{name} zum Kanal hinzugefügt",
+      "failed": "{name} konnte nicht hinzugefügt werden"
+    },
+    "dm": {
+      "title": "Direktnachricht",
+      "description": "Direktnachricht mit Person oder Agent öffnen",
+      "argHint": "[Person oder Agent]",
+      "failed": "Direktnachricht mit {name} fehlgeschlagen"
+    },
+    "members": {
+      "title": "Mitglieder anzeigen",
+      "description": "Mitglieder dieser Unterhaltung verwalten"
+    },
+    "closeDm": {
+      "title": "Direktnachricht schließen",
+      "description": "Direktnachricht aus Seitenleiste ausblenden",
+      "success": "Direktnachricht geschlossen"
+    },
+    "notes": {
+      "title": "Notizen an mich",
+      "description": "Private Notizen an mich öffnen",
+      "failed": "Notizen an mich konnten nicht geöffnet werden"
+    },
+    "communityMembers": {
+      "title": "Community-Mitglieder",
+      "description": "Arbeitsbereich-Mitglieder & Einladungen verwalten"
+    },
+    "search": {
+      "title": "Arbeitsbereich durchsuchen",
+      "description": "Kanäle, Personen, Agents & Nachrichten suchen",
+      "argHint": "[Suche]"
+    },
+    "agents": {
+      "title": "Agents öffnen",
+      "description": "Zum Agents-Verzeichnis wechseln"
+    },
+    "workshop": {
+      "title": "Workshop öffnen",
+      "description": "Agent-Plugins im Workshop entdecken"
+    },
+    "find": {
+      "title": "Hier suchen",
+      "description": "Nachrichten in dieser Unterhaltung suchen",
+      "argHint": "[Suche]"
+    },
+    "switch": {
+      "title": "Kanal wechseln",
+      "description": "Per Name zu Kanal springen oder Schnellsuche",
+      "argHint": "[Kanal]"
+    },
+    "activity": {
+      "title": "Aktivität",
+      "description": "Aktivität und Erwähnungen öffnen"
+    },
+    "sidebar": {
+      "title": "Seitenleiste umschalten",
+      "description": "Seitenleiste ein- oder ausblenden"
+    },
+    "closeThread": {
+      "title": "Thread schließen",
+      "description": "Aktives Thread-Panel schließen"
+    },
+    "theme": {
+      "title": "Design wechseln",
+      "description": "Zwischen Hell, Dunkel oder System wechseln",
+      "argHint": "[light | dark | system]",
+      "invalidArg": "Verwende /theme light, /theme dark oder /theme system",
+      "modeDark": "Dunkel",
+      "modeLight": "Hell",
+      "modeSystem": "Systemstandard",
+      "switched": "Design gewechselt: {mode}"
+    },
+    "language": {
+      "title": "Sprache wechseln",
+      "description": "Sprache ändern (z. B. en, zh-CN, ja) oder Einstellungen",
+      "argHint": "[Code]",
+      "switchedSystem": "Sprache folgt jetzt dem Systemstandard",
+      "invalidArg": "Sprache „{code}“ nicht unterstützt. Verfügbar: {supported}",
+      "switched": "Sprache gewechselt: {language}"
+    },
+    "settings": {
+      "title": "Einstellungen",
+      "description": "App-Einstellungen öffnen"
+    },
+    "profile": {
+      "title": "Profil & Konto",
+      "description": "Profil- und Kontoeinstellungen bearbeiten"
+    },
+    "newWorkspace": {
+      "title": "Neuer Arbeitsbereich",
+      "description": "Neue Arbeitsbereich-Community erstellen"
+    },
+    "newLocalAgent": {
+      "title": "Neuer lokaler Agent",
+      "description": "Einrichtung für lokalen Desktop-Agent starten"
+    },
+    "help": {
+      "title": "Alle Befehle",
+      "description": "Alle verfügbaren Slash-Befehle anzeigen"
+    }
+  },
   "workspace": {
     "displayOptions": "Anzeigeoptionen",
     "invite": "Einladen",

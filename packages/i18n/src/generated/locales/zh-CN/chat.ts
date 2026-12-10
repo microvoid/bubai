@@ -464,6 +464,231 @@ const resource = {
     "startRecording": "开始录音",
     "stopRecording": "停止录音"
   },
+  "slashCommands": {
+    "menuAria": "斜杠命令",
+    "headerSuggested": "快捷命令",
+    "headerAll": "全部命令",
+    "headerMatching": "匹配 “/{query}” 的命令",
+    "categories": {
+      "channel": "频道",
+      "members": "成员",
+      "navigation": "导航",
+      "workspace": "工作区"
+    },
+    "keyNavigate": "切换",
+    "keyComplete": "补全",
+    "keyRun": "执行",
+    "keyCancel": "取消",
+    "matchedAliasAria": "匹配别名 /{alias}",
+    "discoverHint": "继续输入可搜索全部命令（如 /archive、/theme）",
+    "showAll": "展开全部 (+{count})",
+    "showAllAria": "展开全部 {total} 条命令（另有 {count} 条）",
+    "showingAllSummary": "已展示全部 {count} 条命令",
+    "showSuggested": "仅看常用",
+    "empty": "没有匹配 “/{query}” 的命令",
+    "emptyHint": "按 Enter 将作为普通消息发送",
+    "browseAll": "查看全部命令",
+    "executionFailed": "命令执行失败",
+    "triggerLabel": "斜杠命令",
+    "triggerTitle": "斜杠命令 (/)",
+    "triggerRequiresEmpty": "请清空输入框或以 / 开头来使用斜杠命令",
+    "newChannel": {
+      "title": "新建频道",
+      "description": "创建新频道并立即进入",
+      "argHint": "[频道名]",
+      "created": "已创建频道 #{name}"
+    },
+    "pins": {
+      "title": "置顶消息",
+      "description": "打开或收起当前频道的置顶消息面板"
+    },
+    "schedules": {
+      "title": "定时任务",
+      "description": "打开或收起当前频道的定时任务面板"
+    },
+    "mute": {
+      "title": "消息免打扰",
+      "description": "静音当前会话的消息通知",
+      "success": "已开启消息免打扰",
+      "failed": "无法更新免打扰设置"
+    },
+    "unmute": {
+      "title": "取消免打扰",
+      "description": "恢复当前会话的消息通知",
+      "success": "已取消消息免打扰"
+    },
+    "archiveChannel": {
+      "title": "归档频道",
+      "description": "归档当前频道（需二次确认）"
+    },
+    "unarchiveChannel": {
+      "title": "取消归档",
+      "description": "恢复此已归档频道",
+      "success": "已恢复频道 #{name}"
+    },
+    "deleteChannel": {
+      "title": "删除频道",
+      "description": "永久删除当前频道及消息（需二次确认）"
+    },
+    "leaveChannel": {
+      "title": "退出频道",
+      "description": "退出当前频道（需二次确认）"
+    },
+    "channelSettings": {
+      "title": "频道设置",
+      "description": "编辑频道名称、主题与回复模式"
+    },
+    "topic": {
+      "title": "设置频道主题",
+      "description": "更新频道主题或打开频道设置",
+      "argHint": "[主题]",
+      "updated": "已更新频道主题",
+      "failed": "无法更新频道主题"
+    },
+    "renameChannel": {
+      "title": "重命名频道",
+      "description": "修改频道名称或打开频道设置",
+      "argHint": "[新名称]",
+      "updated": "频道已重命名为 #{name}",
+      "failed": "无法重命名频道"
+    },
+    "star": {
+      "title": "标星会话",
+      "description": "将当前会话添加到已标星列表",
+      "success": "已添加到已标星",
+      "failed": "无法更新标星状态"
+    },
+    "unstar": {
+      "title": "取消标星",
+      "description": "将当前会话从已标星列表移除",
+      "success": "已移出已标星"
+    },
+    "unread": {
+      "title": "标记为未读",
+      "description": "将当前会话标记为未读",
+      "success": "已标记为未读",
+      "failed": "无法标记会话为未读"
+    },
+    "copyLink": {
+      "title": "复制链接",
+      "description": "复制当前会话的分享链接"
+    },
+    "newSection": {
+      "title": "新建侧栏分组",
+      "description": "在侧边栏创建自定义会话分组",
+      "argHint": "[分组名]",
+      "created": "已创建分组“{name}”",
+      "failed": "无法创建侧栏分组"
+    },
+    "archived": {
+      "title": "切换已归档频道",
+      "description": "在侧边栏显示或隐藏已归档频道"
+    },
+    "invite": {
+      "title": "邀请加入会话",
+      "description": "添加成员或 Agent 到当前频道或私信",
+      "argHint": "[成员名]",
+      "added": "已将 {name} 添加到此频道",
+      "failed": "无法将 {name} 添加到此频道"
+    },
+    "dm": {
+      "title": "发起私信",
+      "description": "与成员或 Agent 发起或打开私信会话",
+      "argHint": "[成员或 Agent]",
+      "failed": "无法打开与 {name} 的私信"
+    },
+    "members": {
+      "title": "查看成员",
+      "description": "查看并管理当前会话的成员"
+    },
+    "closeDm": {
+      "title": "关闭私信",
+      "description": "从侧边栏隐藏此私信会话",
+      "success": "已关闭私信会话"
+    },
+    "notes": {
+      "title": "个人笔记",
+      "description": "打开私密的个人笔记会话",
+      "failed": "无法打开个人笔记"
+    },
+    "communityMembers": {
+      "title": "工作区成员",
+      "description": "管理工作区成员与邀请链接"
+    },
+    "search": {
+      "title": "全局搜索",
+      "description": "搜索工作区内的频道、成员、Agent 与消息",
+      "argHint": "[关键词]"
+    },
+    "agents": {
+      "title": "打开 Agent 目录",
+      "description": "前往 Agent 目录页"
+    },
+    "workshop": {
+      "title": "打开工坊",
+      "description": "在工坊中浏览并安装 Agent 插件"
+    },
+    "find": {
+      "title": "会话内搜索",
+      "description": "在当前会话的历史消息中搜索",
+      "argHint": "[关键词]"
+    },
+    "switch": {
+      "title": "切换频道",
+      "description": "按名称快速跳转到频道或打开切换器",
+      "argHint": "[频道名]"
+    },
+    "activity": {
+      "title": "动态",
+      "description": "打开动态与提及消息流"
+    },
+    "sidebar": {
+      "title": "切换侧边栏",
+      "description": "展开或收起工作区侧边栏"
+    },
+    "closeThread": {
+      "title": "关闭话题",
+      "description": "关闭当前打开的话题面板"
+    },
+    "theme": {
+      "title": "切换外观主题",
+      "description": "在浅色、深色或跟随系统外观间切换",
+      "argHint": "[light | dark | system]",
+      "invalidArg": "请使用 /theme light、/theme dark 或 /theme system",
+      "modeDark": "深色",
+      "modeLight": "浅色",
+      "modeSystem": "跟随系统",
+      "switched": "主题已切换为{mode}"
+    },
+    "language": {
+      "title": "切换语言",
+      "description": "更改界面语言（如 en、zh-CN、ja）或打开设置",
+      "argHint": "[语言代码]",
+      "switchedSystem": "语言已设置为跟随系统",
+      "invalidArg": "不支持的语言 “{code}”，可选：{supported}",
+      "switched": "语言已切换为 {language}"
+    },
+    "settings": {
+      "title": "设置",
+      "description": "打开应用偏好与系统设置"
+    },
+    "profile": {
+      "title": "个人资料与账号",
+      "description": "编辑个人资料与账号信息"
+    },
+    "newWorkspace": {
+      "title": "新建工作区",
+      "description": "创建一个新的工作区社区"
+    },
+    "newLocalAgent": {
+      "title": "新建本地 Agent",
+      "description": "启动桌面端本地 Agent 配置向导"
+    },
+    "help": {
+      "title": "全部命令",
+      "description": "在菜单中展开全部可用的斜杠命令"
+    }
+  },
   "workspace": {
     "displayOptions": "显示选项",
     "invite": "邀请",

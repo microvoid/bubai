@@ -461,6 +461,231 @@
     "startRecording": "Iniciar grabación",
     "stopRecording": "Detener grabación"
   },
+  "slashCommands": {
+    "menuAria": "Comandos de barra",
+    "headerSuggested": "Comandos rápidos",
+    "headerAll": "Todos los comandos",
+    "headerMatching": "Resultados de «/{query}»",
+    "categories": {
+      "channel": "Canal",
+      "members": "Miembros",
+      "navigation": "Navegación",
+      "workspace": "Espacio de trabajo"
+    },
+    "keyNavigate": "Mover",
+    "keyComplete": "Completar",
+    "keyRun": "Ejecutar",
+    "keyCancel": "Cancelar",
+    "matchedAliasAria": "Alias coincidente /{alias}",
+    "discoverHint": "Escribe para buscar (ej. /archive, /theme)",
+    "showAll": "Ver todo (+{count})",
+    "showAllAria": "Mostrar los {total} comandos ({count} más)",
+    "showingAllSummary": "Mostrando {count} comandos",
+    "showSuggested": "Solo rápidos",
+    "empty": "Sin comandos para «/{query}»",
+    "emptyHint": "Pulsa Enter para enviar como mensaje normal",
+    "browseAll": "Ver todos los comandos",
+    "executionFailed": "Error al ejecutar el comando",
+    "triggerLabel": "Comandos de barra",
+    "triggerTitle": "Comandos de barra (/)",
+    "triggerRequiresEmpty": "Empieza el mensaje con / para usar comandos",
+    "newChannel": {
+      "title": "Nuevo canal",
+      "description": "Crear un canal nuevo y abrirlo",
+      "argHint": "[nombre]",
+      "created": "Canal #{name} creado"
+    },
+    "pins": {
+      "title": "Mensajes fijados",
+      "description": "Mostrar u ocultar mensajes fijados"
+    },
+    "schedules": {
+      "title": "Programación",
+      "description": "Mostrar u ocultar programación del canal"
+    },
+    "mute": {
+      "title": "Silenciar conversación",
+      "description": "Silenciar notificaciones de esta conversación",
+      "success": "Conversación silenciada",
+      "failed": "No se pudo actualizar el silencio"
+    },
+    "unmute": {
+      "title": "Activar notificaciones",
+      "description": "Reanudar notificaciones de esta conversación",
+      "success": "Notificaciones reactivadas"
+    },
+    "archiveChannel": {
+      "title": "Archivar canal",
+      "description": "Archivar este canal (pide confirmación)"
+    },
+    "unarchiveChannel": {
+      "title": "Desarchivar canal",
+      "description": "Restaurar este canal archivado",
+      "success": "Canal #{name} desarchivado"
+    },
+    "deleteChannel": {
+      "title": "Eliminar canal",
+      "description": "Eliminar este canal permanentemente (confirma)"
+    },
+    "leaveChannel": {
+      "title": "Salir del canal",
+      "description": "Salir de este canal (pide confirmación)"
+    },
+    "channelSettings": {
+      "title": "Configuración del canal",
+      "description": "Editar nombre, tema y modo de respuesta"
+    },
+    "topic": {
+      "title": "Definir tema del canal",
+      "description": "Actualizar el tema o abrir configuración",
+      "argHint": "[tema]",
+      "updated": "Tema del canal actualizado",
+      "failed": "No se pudo actualizar el tema"
+    },
+    "renameChannel": {
+      "title": "Renombrar canal",
+      "description": "Renombrar el canal o abrir configuración",
+      "argHint": "[nombre]",
+      "updated": "Canal renombrado a #{name}",
+      "failed": "No se pudo renombrar el canal"
+    },
+    "star": {
+      "title": "Destacar conversación",
+      "description": "Añadir esta conversación a Destacados",
+      "success": "Añadido a Destacados",
+      "failed": "No se pudo actualizar Destacados"
+    },
+    "unstar": {
+      "title": "Quitar destacado",
+      "description": "Quitar esta conversación de Destacados",
+      "success": "Quitado de Destacados"
+    },
+    "unread": {
+      "title": "Marcar como no leído",
+      "description": "Marcar esta conversación como no leída",
+      "success": "Marcado como no leído",
+      "failed": "No se pudo marcar como no leído"
+    },
+    "copyLink": {
+      "title": "Copiar enlace",
+      "description": "Copiar enlace de esta conversación"
+    },
+    "newSection": {
+      "title": "Nueva sección lateral",
+      "description": "Crear una sección en la barra lateral",
+      "argHint": "[nombre]",
+      "created": "Sección «{name}» creada",
+      "failed": "No se pudo crear la sección"
+    },
+    "archived": {
+      "title": "Canales archivados",
+      "description": "Mostrar u ocultar archivados en la barra"
+    },
+    "invite": {
+      "title": "Invitar a la conversación",
+      "description": "Añadir personas o agentes al canal o DM",
+      "argHint": "[nombre]",
+      "added": "{name} añadido al canal",
+      "failed": "No se pudo añadir a {name} al canal"
+    },
+    "dm": {
+      "title": "Mensaje directo",
+      "description": "Abrir un mensaje directo con alguien o un agente",
+      "argHint": "[persona o agente]",
+      "failed": "No se pudo abrir DM con {name}"
+    },
+    "members": {
+      "title": "Ver miembros",
+      "description": "Ver y gestionar miembros de la conversación"
+    },
+    "closeDm": {
+      "title": "Cerrar mensaje directo",
+      "description": "Ocultar este mensaje directo de la barra",
+      "success": "Mensaje directo cerrado"
+    },
+    "notes": {
+      "title": "Notas para mí",
+      "description": "Abrir tu chat privado de Notas para mí",
+      "failed": "No se pudo abrir Notas para mí"
+    },
+    "communityMembers": {
+      "title": "Miembros de la comunidad",
+      "description": "Gestionar miembros y enlaces de invitación"
+    },
+    "search": {
+      "title": "Buscar en el espacio",
+      "description": "Buscar canales, personas, agentes y mensajes",
+      "argHint": "[consulta]"
+    },
+    "agents": {
+      "title": "Abrir Agentes",
+      "description": "Ir al directorio de Agentes"
+    },
+    "workshop": {
+      "title": "Abrir Taller",
+      "description": "Explorar e instalar plugins en el Taller"
+    },
+    "find": {
+      "title": "Buscar en conversación",
+      "description": "Buscar mensajes en la conversación actual",
+      "argHint": "[consulta]"
+    },
+    "switch": {
+      "title": "Cambiar de canal",
+      "description": "Ir a un canal o abrir el selector rápido",
+      "argHint": "[canal]"
+    },
+    "activity": {
+      "title": "Actividad",
+      "description": "Abrir el panel de Actividad y menciones"
+    },
+    "sidebar": {
+      "title": "Alternar barra lateral",
+      "description": "Mostrar u ocultar la barra lateral"
+    },
+    "closeThread": {
+      "title": "Cerrar hilo",
+      "description": "Cerrar el panel del hilo activo"
+    },
+    "theme": {
+      "title": "Cambiar tema",
+      "description": "Cambiar entre apariencia clara, oscura o sistema",
+      "argHint": "[light | dark | system]",
+      "invalidArg": "Usa /theme light, /theme dark o /theme system",
+      "modeDark": "Oscuro",
+      "modeLight": "Claro",
+      "modeSystem": "Sistema",
+      "switched": "Tema cambiado a {mode}"
+    },
+    "language": {
+      "title": "Cambiar idioma",
+      "description": "Cambiar idioma (ej. en, zh-CN, ja) o abrir ajustes",
+      "argHint": "[código]",
+      "switchedSystem": "Idioma configurado para seguir al sistema",
+      "invalidArg": "Idioma no compatible «{code}». Compatibles: {supported}",
+      "switched": "Idioma cambiado a {language}"
+    },
+    "settings": {
+      "title": "Configuración",
+      "description": "Abrir preferencias y configuración"
+    },
+    "profile": {
+      "title": "Perfil y cuenta",
+      "description": "Editar tu perfil y configuración de cuenta"
+    },
+    "newWorkspace": {
+      "title": "Nuevo espacio de trabajo",
+      "description": "Crear una nueva comunidad de trabajo"
+    },
+    "newLocalAgent": {
+      "title": "Nuevo agente local",
+      "description": "Iniciar asistente de agente local de escritorio"
+    },
+    "help": {
+      "title": "Todos los comandos",
+      "description": "Mostrar todos los comandos disponibles"
+    }
+  },
   "workspace": {
     "displayOptions": "Opciones de visualización",
     "invite": "Invitar",

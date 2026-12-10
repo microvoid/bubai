@@ -242,4 +242,111 @@ describe('TurnUploadAuthGuard', () => {
       select: { channelId: true, attachments: true },
     });
   });
+
+  it('authorizes inherited attachment and rejects unrelated attachment for thread placeholder card with card.attachmentSourceId', async () => {
+    const turnId = '11111111-1111-4111-8111-111111111111';
+    const triggerMsgId = '22222222-2222-4222-8222-222222222222';
+    const inheritedMsgId = '77777777-7777-4777-8777-777777777777';
+    const channelId = '33333333-3333-4333-8333-333333333333';
+    const inheritedStoredName = 'att-img-screenshot.png';
+    const unrelatedStoredName = 'att-other-secret.png';
+
+    const messagesById: Record<string, unknown> = {
+      [turnId]: {
+        channelId,
+        threadId: triggerMsgId,
+        senderAgentId: 'bot-1',
+        agentRequestId: null,
+        card: {
+          title: 'Bot 1',
+          status: 'running',
+          phase: 'thinking',
+          triggerMessageId: triggerMsgId,
+          attachmentSourceId: inheritedMsgId,
+        },
+        attachments: null,
+        adapterMeta: null,
+      },
+      [triggerMsgId]: {
+        channelId,
+        threadId: null,
+        senderAgentId: null,
+        agentRequestId: null,
+        card: null,
+        attachments: null,
+        adapterMeta: null,
+      },
+      [inheritedMsgId]: {
+        channelId,
+        threadId: null,
+        senderAgentId: null,
+        agentRequestId: null,
+        card: null,
+        attachments: [
+          {
+            id: 'att-img',
+            name: 'screenshot.png',
+            mimeType: 'image/png',
+            size: 512,
+            url: `/api/uploads/organization/org-1/uploads/channel/${channelId}/2026/12/${inheritedStoredName}`,
+          },
+        ],
+        adapterMeta: null,
+      },
+    };
+
+    const prisma = {
+      asyncAgentTurn: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
+      message: {
+        findUnique: vi.fn(({ where }: { where: { id: string } }) =>
+          Promise.resolve(messagesById[where.id] ?? null),
+        ),
+      },
+      upload: {
+        findUnique: vi.fn(({ where }: { where: { storedName: string } }) =>
+          Promise.resolve({
+            storedName: where.storedName,
+            organizationId: 'org-1',
+          }),
+        ),
+      },
+    } as unknown as ChatPrismaClient;
+
+    const authService = {
+      verifyBotRequest: vi.fn().mockResolvedValue({ ok: true, method: 'bot-key', botUserId: 'bot-1' }),
+    } as unknown as AuthService;
+
+    const channelAccess = {
+      isBotChannelMember: vi.fn().mockResolvedValue(true),
+      getChannelOrgId: vi.fn().mockResolvedValue('org-1'),
+    } as unknown as ChannelAccessPolicy;
+
+    const guard = new TurnUploadAuthGuard(prisma, authService, channelAccess);
+
+    const inheritedReq: Record<string, unknown> = {
+      method: 'GET',
+      headers: {
+        'x-bubai-turn': turnId,
+        'x-bubai-source': triggerMsgId,
+      },
+      params: {
+        path: ['organization', 'org-1', 'uploads', 'channel', channelId, '2026', '12', inheritedStoredName],
+      },
+    };
+    await expect(guard.canActivate(createContext(inheritedReq))).resolves.toBe(true);
+
+    const unrelatedReq: Record<string, unknown> = {
+      method: 'GET',
+      headers: {
+        'x-bubai-turn': turnId,
+        'x-bubai-source': triggerMsgId,
+      },
+      params: {
+        path: ['organization', 'org-1', 'uploads', 'channel', channelId, '2026', '12', unrelatedStoredName],
+      },
+    };
+    await expect(guard.canActivate(createContext(unrelatedReq))).rejects.toThrow(ForbiddenException);
+  });
 });

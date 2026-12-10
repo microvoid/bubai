@@ -175,7 +175,7 @@ export class TurnUploadAuthGuard implements CanActivate {
       senderAgentId: row.senderAgentId,
       running: row.card?.status === 'running',
       triggerMessageId: row.card?.triggerMessageId ?? null,
-      attachmentSourceId: row.agentRequestId ?? null,
+      attachmentSourceId: row.card?.attachmentSourceId ?? row.agentRequestId ?? null,
     };
   }
 

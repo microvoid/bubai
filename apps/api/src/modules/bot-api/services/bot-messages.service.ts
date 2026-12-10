@@ -189,6 +189,9 @@ export class BotMessagesService {
         ...(pendingPlaceholder.card?.triggerMessageId
           ? { triggerMessageId: pendingPlaceholder.card.triggerMessageId }
           : {}),
+        ...(pendingPlaceholder.card?.attachmentSourceId
+          ? { attachmentSourceId: pendingPlaceholder.card.attachmentSourceId }
+          : {}),
         startedAt,
         finishedAt,
         summary: 'Agent turn completed (outbound reply)',

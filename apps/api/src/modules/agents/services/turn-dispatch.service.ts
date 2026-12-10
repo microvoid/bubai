@@ -292,6 +292,7 @@ export class TurnDispatchService {
           status: 'running',
           phase: 'connecting',
           triggerMessageId: p.saved.id,
+          ...(p.ctx.attachmentSourceId ? { attachmentSourceId: p.ctx.attachmentSourceId } : {}),
           startedAt: p.turnStartedAt,
         } as unknown as Prisma.InputJsonValue,
       },
@@ -318,6 +319,7 @@ export class TurnDispatchService {
           content: errMsg,
           card: {
             title: p.agent.name, status: 'dispatch_failed', ...(dispatched.parallel ? { parallel: true } : {}),
+            ...(p.ctx.attachmentSourceId ? { attachmentSourceId: p.ctx.attachmentSourceId } : {}),
             triggerMessageId: p.saved.id, startedAt: p.turnStartedAt, finishedAt: Date.now(), summary: errMsg,
           } as unknown as Prisma.InputJsonValue,
         },
@@ -353,6 +355,7 @@ export class TurnDispatchService {
         card: {
           title: p.agent.name, status: 'running', phase: 'thinking',
           ...(dispatched.parallel ? { parallel: true } : {}),
+          ...(p.ctx.attachmentSourceId ? { attachmentSourceId: p.ctx.attachmentSourceId } : {}),
           triggerMessageId: p.saved.id, startedAt: p.turnStartedAt, summary,
         } as unknown as Prisma.InputJsonValue,
       },

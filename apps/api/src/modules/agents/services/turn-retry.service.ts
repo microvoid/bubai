@@ -156,6 +156,9 @@ export class TurnRetryService {
           status: 'running',
           phase: 'connecting',
           triggerMessageId: triggerRow.id,
+          ...(target.card?.attachmentSourceId
+            ? { attachmentSourceId: target.card.attachmentSourceId }
+            : {}),
           startedAt: turnStartedAt,
         } as unknown as Prisma.InputJsonValue,
       },

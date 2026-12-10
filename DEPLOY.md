@@ -135,6 +135,6 @@ node -e 'const m=require("fs").readFileSync(".env","utf8").match(/^COOLIFY_TOKEN
 ## 四、滚动更新验证与回滚
 
 - **容器配置**：**Advanced → Container naming** 保持 `Generated name (rolling updates)`，容器内端口 `4000` 经 Coolify 代理对外服务。
-- **健康检查**：使用 [apps/deploy-docker/bubai/Dockerfile](apps/deploy-docker/bubai/Dockerfile#L73-L74) 内置 `HEALTHCHECK`（每 5s 请求 `GET /healthz`，超时 3s，连续失败 3 次判不健康）。
+- **健康检查**：使用 [apps/deploy-docker/bubai/Dockerfile](apps/deploy-docker/bubai/Dockerfile#L115-L116) 内置 `HEALTHCHECK`（启动宽限 30s，每 5s 请求 `GET /healthz`，超时 3s，连续失败 5 次判不健康）。
 - **上线验收**：确认 `https://bubai.app/healthz` 返回 `200`，在 **Deployment Logs** 确认新容器先就绪、旧容器再退出，刷新页面验证登录、收发消息与 WS 重连。
 - **快速回滚**：在 Coolify 应用的 **Rollback** 页面按提交 SHA 选中上一个稳定镜像，点 **Roll back to this image**（若含数据库变更，先备份 PostgreSQL）。

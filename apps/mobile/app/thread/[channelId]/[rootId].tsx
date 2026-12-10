@@ -7,7 +7,15 @@ import { useMessageActions, useMessageScroll } from '@/store/useMessageActions';
 import type { ChatMessage, MessageAttachment } from '@bubai/chat-client';
 import { buzzGrid, buzzTypography } from '@bubai/design-tokens';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -20,6 +28,8 @@ import {
   View,
   type ImageSourcePropType,
   type ListRenderItemInfo,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzComposer } from '@/components/BuzzComposer';
@@ -42,8 +52,37 @@ import {
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { useViewportWidth } from '@/theme/useViewportWidth';
 
+interface ComposerSpacerHandle {
+  setHeight: (nextHeight: number) => void;
+}
+
+const ComposerSpacer = React.memo(
+  forwardRef<ComposerSpacerHandle, { initialHeight: number }>(function ComposerSpacer(
+    { initialHeight },
+    ref,
+  ) {
+    const [height, setHeightState] = useState(initialHeight);
+    const heightRef = useRef(initialHeight);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        setHeight(nextHeight: number) {
+          if (heightRef.current === nextHeight) return;
+          heightRef.current = nextHeight;
+          setHeightState(nextHeight);
+        },
+      }),
+      [],
+    );
+
+    return <View pointerEvents="none" style={{ height }} />;
+  }),
+);
+
 const keyExtractor = (item: LocalMessage) => item.id;
 const LIST_CONTENT_STYLE = { paddingBottom: 12 };
+const LIST_CONTENT_STYLE_IOS = { paddingTop: 12, paddingBottom: 0 };
 
 export default function ThreadScreen() {
   const { channelId: rawCh, rootId: rawRoot, messageId } = useLocalSearchParams<{
@@ -116,7 +155,7 @@ export default function ThreadScreen() {
     cancelEdit,
     uploading,
     retry,
-    sendText: handleSendReply,
+    sendText: sendReply,
     attach,
     react: handleToggleReaction,
   } = useMessageActions(
@@ -126,6 +165,82 @@ export default function ThreadScreen() {
     snapshot,
     patchThreadMessage,
     handleEnqueued,
+  );
+
+  const composerSpacerRef = useRef<ComposerSpacerHandle>(null);
+  const composerHeightRef = useRef(0);
+  const nearBottomRef = useRef(true);
+  const initialComposerSpacerHeight = Math.max(insets.bottom, 10) + 68;
+  const initialComposerSpacerHeightRef = useRef(initialComposerSpacerHeight);
+  initialComposerSpacerHeightRef.current = initialComposerSpacerHeight;
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  const pendingScrollRafsRef = useRef<number[]>([]);
+
+  const clearPendingScrollRafs = useCallback(() => {
+    for (const rafId of pendingScrollRafsRef.current) {
+      cancelAnimationFrame(rafId);
+    }
+    pendingScrollRafsRef.current = [];
+  }, []);
+
+  useEffect(() => clearPendingScrollRafs, [clearPendingScrollRafs]);
+
+  const handleSendReply = useCallback(
+    async (text: string) => {
+      const wasEditing = Boolean(editingRef.current);
+      const ok = await sendReply(text);
+      if (ok && !wasEditing) {
+        clearPendingScrollRafs();
+        nearBottomRef.current = true;
+        const frame1 = requestAnimationFrame(() => {
+          const frame2 = requestAnimationFrame(() => {
+            scrollRef.current.ref.current?.scrollToEnd({ animated: true });
+            nearBottomRef.current = true;
+          });
+          pendingScrollRafsRef.current.push(frame2);
+        });
+        pendingScrollRafsRef.current.push(frame1);
+      }
+      return ok;
+    },
+    [clearPendingScrollRafs, sendReply],
+  );
+
+  const handleListScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
+      nearBottomRef.current =
+        contentOffset.y + layoutMeasurement.height >= contentSize.height - 80;
+    },
+    [],
+  );
+
+  const handleComposerHeightChange = useCallback(
+    (height: number) => {
+      if (Platform.OS !== 'ios') return;
+      const prevHeight = composerHeightRef.current;
+      composerHeightRef.current = height;
+      const nextSpacer = height + 12;
+      composerSpacerRef.current?.setHeight(nextSpacer);
+      const grew =
+        prevHeight > 0
+          ? height > prevHeight
+          : nextSpacer > initialComposerSpacerHeightRef.current;
+      if (grew && nearBottomRef.current) {
+        clearPendingScrollRafs();
+        const frame1 = requestAnimationFrame(() => {
+          scrollRef.current.ref.current?.scrollToEnd({ animated: false });
+          const frame2 = requestAnimationFrame(() => {
+            scrollRef.current.ref.current?.scrollToEnd({ animated: false });
+            nearBottomRef.current = true;
+          });
+          pendingScrollRafsRef.current.push(frame2);
+        });
+        pendingScrollRafsRef.current.push(frame1);
+      }
+    },
+    [clearPendingScrollRafs],
   );
 
   const [actionMessage, setActionMessage] = useState<ChatMessage | null>(null);
@@ -241,6 +356,7 @@ export default function ThreadScreen() {
   const handleContentSizeChange = useCallback(() => {
     if (revealNextReply.current) {
       revealNextReply.current = false;
+      nearBottomRef.current = true;
       scrollRef.current.ref.current?.scrollToEnd({ animated: false });
     }
   }, []);
@@ -387,11 +503,55 @@ export default function ThreadScreen() {
     ],
   );
 
+  const listMounted = !(loading && !allItems.length);
+  useEffect(() => {
+    if (!listMounted || Platform.OS !== 'ios') return;
+    if (composerHeightRef.current > 0) {
+      composerSpacerRef.current?.setHeight(composerHeightRef.current + 12);
+    }
+  }, [listMounted]);
+
+  const listFooter = useMemo(
+    () =>
+      Platform.OS === 'ios' ? (
+        <ComposerSpacer
+          ref={composerSpacerRef}
+          initialHeight={initialComposerSpacerHeight}
+        />
+      ) : null,
+    [initialComposerSpacerHeight],
+  );
+
+  const listContentStyle =
+    Platform.OS === 'ios' ? LIST_CONTENT_STYLE_IOS : LIST_CONTENT_STYLE;
+
+  const composerNode = (
+    <BuzzComposer
+      draftScope={draftScope}
+      editingMessage={editing}
+      onSendText={handleSendReply}
+      uploading={uploading}
+      onPickAttachment={editing ? undefined : attach}
+      editingLabel={editing ? t('chat:composer.editingMessage') : null}
+      onCancelEdit={cancelEdit}
+      placeholder={t('chat:composer.replyInThreadPlaceholder', 'Reply in thread...')}
+      currentUserId={currentUserId}
+      channel={channel}
+      messagesSnapshot={snapshot}
+      threadMessagesSnapshot={repliesSnapshot}
+      onHeightChange={Platform.OS === 'ios' ? handleComposerHeightChange : undefined}
+    />
+  );
+
   return (
     <View
       style={[
         styles.root,
-        { backgroundColor: colors.surface, paddingTop: insets.top, paddingBottom: insets.bottom },
+        {
+          backgroundColor: colors.surface,
+          paddingTop: insets.top,
+          paddingBottom: Platform.OS === 'ios' ? 0 : insets.bottom,
+        },
       ]}
     >
       <ConversationHeader
@@ -405,44 +565,43 @@ export default function ThreadScreen() {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        {loading && !allItems.length ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={colors.onSurfaceVariant} />
-          </View>
-        ) : (
-          <FlatList
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
-            data={allItems}
-            ref={scroll.ref}
-            onViewableItemsChanged={scroll.onViewableItemsChanged}
-            onScrollToIndexFailed={scroll.onScrollToIndexFailed}
-            onContentSizeChange={handleContentSizeChange}
-            keyExtractor={keyExtractor}
-            contentContainerStyle={LIST_CONTENT_STYLE}
-            initialNumToRender={16}
-            maxToRenderPerBatch={8}
-            windowSize={9}
-            updateCellsBatchingPeriod={32}
-            removeClippedSubviews={Platform.OS === 'android'}
-            renderItem={renderItem}
-          />
-        )}
+        <View style={styles.contentStage}>
+          {loading && !allItems.length ? (
+            <View style={styles.center}>
+              <ActivityIndicator color={colors.onSurfaceVariant} />
+            </View>
+          ) : (
+            <FlatList
+              style={styles.list}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="interactive"
+              data={allItems}
+              ref={scroll.ref}
+              onViewableItemsChanged={scroll.onViewableItemsChanged}
+              onScrollToIndexFailed={scroll.onScrollToIndexFailed}
+              onScroll={handleListScroll}
+              scrollEventThrottle={32}
+              onContentSizeChange={handleContentSizeChange}
+              keyExtractor={keyExtractor}
+              contentContainerStyle={listContentStyle}
+              ListFooterComponent={listFooter}
+              initialNumToRender={16}
+              maxToRenderPerBatch={8}
+              windowSize={9}
+              updateCellsBatchingPeriod={32}
+              removeClippedSubviews={Platform.OS === 'android'}
+              renderItem={renderItem}
+            />
+          )}
 
-        <BuzzComposer
-          draftScope={draftScope}
-          editingMessage={editing}
-          onSendText={handleSendReply}
-          uploading={uploading}
-          onPickAttachment={editing ? undefined : attach}
-          editingLabel={editing ? t('chat:composer.editingMessage') : null}
-          onCancelEdit={cancelEdit}
-          placeholder={t('chat:composer.replyInThreadPlaceholder', 'Reply in thread...')}
-          currentUserId={currentUserId}
-          channel={channel}
-          messagesSnapshot={snapshot}
-          threadMessagesSnapshot={repliesSnapshot}
-        />
+          {Platform.OS === 'ios' ? (
+            <View pointerEvents="box-none" style={styles.floatingComposer}>
+              {composerNode}
+            </View>
+          ) : (
+            composerNode
+          )}
+        </View>
       </KeyboardAvoidingView>
 
       <MessageActionSheet
@@ -470,6 +629,19 @@ export default function ThreadScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  contentStage: {
+    flex: 1,
+  },
+  list: {
+    flex: 1,
+  },
+  floatingComposer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 20,
   },
   center: {
     flex: 1,

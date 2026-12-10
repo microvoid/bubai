@@ -45,6 +45,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuzzComposer } from '@/components/BuzzComposer';
 import { BuzzImageLightbox } from '@/components/BuzzImageLightbox';
+import { NavigationGlass } from '@/components/NavigationGlass';
 import {
   BuzzMessageBubble,
   conversationPair,
@@ -64,7 +65,11 @@ import {
 import { useBuzzTheme } from '@/theme/ThemeProvider';
 import { useViewportWidth } from '@/theme/useViewportWidth';
 
-const MAINTAIN_VISIBLE_CONTENT_POSITION = { minIndexForVisible: 0 };
+const MAINTAIN_VISIBLE_CONTENT_POSITION = {
+  minIndexForVisible: 0,
+  autoscrollToTopThreshold: 80,
+};
+const LIST_CONTENT_STYLE_IOS_COMPOSER = { paddingTop: 0, paddingBottom: 12 };
 
 interface StickyDatePillHandle {
   show: (label: string) => void;
@@ -72,8 +77,7 @@ interface StickyDatePillHandle {
 
 const StickyDatePill = React.memo(
   forwardRef<StickyDatePillHandle>(function StickyDatePill(_props, ref) {
-    const { t } = useTranslation();
-    const { colors } = useBuzzTheme();
+    const { colors, mode } = useBuzzTheme();
     const [label, setLabel] = useState<string | null>(null);
     const labelRef = useRef<string | null>(null);
     const opacity = useRef(new Animated.Value(0)).current;
@@ -119,19 +123,33 @@ const StickyDatePill = React.memo(
         testID="sticky-date-pill"
         style={[styles.stickyDateWrap, { opacity }]}
       >
-        <View
-          style={[
-            styles.stickyDatePill,
-            {
-              backgroundColor: colors.surfaceContainerHigh,
-              borderColor: colors.outline,
-            },
-          ]}
-        >
-          <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant, fontWeight: '600' }]}>
-            {label}
-          </Text>
-        </View>
+        {Platform.OS === 'ios' ? (
+          <NavigationGlass
+            appearance={mode}
+            interactive={false}
+            fallbackColor={colors.surfaceContainerHigh}
+          >
+            <View style={styles.stickyDatePillIOS}>
+              <Text style={[buzzTypography.micro, { color: colors.onSurface, fontWeight: '600' }]}>
+                {label}
+              </Text>
+            </View>
+          </NavigationGlass>
+        ) : (
+          <View
+            style={[
+              styles.stickyDatePill,
+              {
+                backgroundColor: colors.surfaceContainerHigh,
+                borderColor: colors.outline,
+              },
+            ]}
+          >
+            <Text style={[buzzTypography.micro, { color: colors.onSurfaceVariant, fontWeight: '600' }]}>
+              {label}
+            </Text>
+          </View>
+        )}
       </Animated.View>
     );
   }),
@@ -139,50 +157,116 @@ const StickyDatePill = React.memo(
 
 interface JumpToLatestHandle {
   setVisible: (visible: boolean) => void;
+  setBottomOffset: (offset: number) => void;
 }
 
 const JumpToLatestButton = React.memo(
-  forwardRef<JumpToLatestHandle, { onPress: () => void }>(function JumpToLatestButton(
-    { onPress },
+  forwardRef<JumpToLatestHandle, { onPress: () => void; readOnly?: boolean }>(
+    function JumpToLatestButton({ onPress, readOnly = false }, ref) {
+      const { t } = useTranslation();
+      const { colors, mode } = useBuzzTheme();
+      const insets = useSafeAreaInsets();
+      const [visible, setVisibleState] = useState(false);
+      const visibleRef = useRef(false);
+      const [customBottomOffset, setCustomBottomOffset] = useState<number | null>(null);
+      const bottomOffsetRef = useRef<number | null>(null);
+
+      useImperativeHandle(
+        ref,
+        () => ({
+          setVisible(next: boolean) {
+            if (visibleRef.current === next) return;
+            visibleRef.current = next;
+            if (next && bottomOffsetRef.current !== null) {
+              setCustomBottomOffset(bottomOffsetRef.current);
+            }
+            setVisibleState(next);
+          },
+          setBottomOffset(offset: number) {
+            if (bottomOffsetRef.current === offset) return;
+            bottomOffsetRef.current = offset;
+            if (visibleRef.current) {
+              setCustomBottomOffset(offset);
+            }
+          },
+        }),
+        [],
+      );
+
+      if (!visible) return null;
+
+      if (Platform.OS === 'ios') {
+        const bottomOffset = readOnly
+          ? 14
+          : (customBottomOffset ?? Math.max(insets.bottom, 10) + 68);
+        return (
+          <View
+            pointerEvents="box-none"
+            style={[styles.jumpToLatestWrapIOS, { bottom: bottomOffset }]}
+          >
+            <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLowest}>
+              <Pressable
+                testID="jump-to-latest"
+                accessibilityRole="button"
+                accessibilityLabel={t('chat:message.jumpToLatest', 'Jump to latest messages')}
+                onPress={onPress}
+                hitSlop={4}
+                style={styles.jumpToLatestBtnIOS}
+              >
+                <Ionicons name="chevron-down" size={20} color={colors.onSurface} />
+              </Pressable>
+            </NavigationGlass>
+          </View>
+        );
+      }
+
+      return (
+        <Pressable
+          testID="jump-to-latest"
+          accessibilityRole="button"
+          accessibilityLabel={t('chat:message.jumpToLatest', 'Jump to latest messages')}
+          onPress={onPress}
+          style={({ pressed }) => [
+            styles.jumpToLatestBtn,
+            {
+              backgroundColor: colors.surfaceContainerHigh,
+              borderColor: colors.outline,
+              opacity: pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          <Ionicons name="chevron-down" size={20} color={colors.onSurface} />
+        </Pressable>
+      );
+    },
+  ),
+);
+
+interface ComposerSpacerHandle {
+  setHeight: (nextHeight: number) => void;
+}
+
+const ComposerSpacer = React.memo(
+  forwardRef<ComposerSpacerHandle, { initialHeight: number }>(function ComposerSpacer(
+    { initialHeight },
     ref,
   ) {
-    const { t } = useTranslation();
-    const { colors } = useBuzzTheme();
-    const [visible, setVisibleState] = useState(false);
-    const visibleRef = useRef(false);
+    const [height, setHeightState] = useState(initialHeight);
+    const heightRef = useRef(initialHeight);
 
     useImperativeHandle(
       ref,
       () => ({
-        setVisible(next: boolean) {
-          if (visibleRef.current === next) return;
-          visibleRef.current = next;
-          setVisibleState(next);
+        setHeight(nextHeight: number) {
+          if (heightRef.current === nextHeight) return;
+          heightRef.current = nextHeight;
+          setHeightState(nextHeight);
         },
       }),
       [],
     );
 
-    if (!visible) return null;
-
-    return (
-      <Pressable
-        testID="jump-to-latest"
-        accessibilityRole="button"
-        accessibilityLabel={t('chat:message.jumpToLatest', 'Jump to latest messages')}
-        onPress={onPress}
-        style={({ pressed }) => [
-          styles.jumpToLatestBtn,
-          {
-            backgroundColor: colors.surfaceContainerHigh,
-            borderColor: colors.outline,
-            opacity: pressed ? 0.78 : 1,
-          },
-        ]}
-      >
-        <Ionicons name="chevron-down" size={20} color={colors.onSurface} />
-      </Pressable>
-    );
+    return <View pointerEvents="none" style={{ height }} />;
   }),
 );
 
@@ -306,17 +390,90 @@ export default function ChannelScreen() {
 
   const stickyDateRef = useRef<StickyDatePillHandle>(null);
   const jumpToLatestBtnRef = useRef<JumpToLatestHandle>(null);
+  const composerSpacerRef = useRef<ComposerSpacerHandle>(null);
   const showJumpToLatestRef = useRef(false);
+  const scrollOffsetRef = useRef(0);
+  const composerHeightRef = useRef(0);
+  const initialComposerSpacerHeight = Math.max(insets.bottom, 10) + 64;
+  const initialComposerSpacerHeightRef = useRef(initialComposerSpacerHeight);
+  initialComposerSpacerHeightRef.current = initialComposerSpacerHeight;
+  const editingMessageRef = useRef(editingMessage);
+  editingMessageRef.current = editingMessage;
+  const pendingScrollRafsRef = useRef<number[]>([]);
+
+  const clearPendingScrollRafs = useCallback(() => {
+    for (const rafId of pendingScrollRafsRef.current) {
+      cancelAnimationFrame(rafId);
+    }
+    pendingScrollRafsRef.current = [];
+  }, []);
+
+  useEffect(() => clearPendingScrollRafs, [clearPendingScrollRafs]);
 
   const handleListScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const next = shouldShowJumpToLatest(event.nativeEvent.contentOffset.y);
+      const offset = event.nativeEvent.contentOffset.y;
+      scrollOffsetRef.current = offset;
+      const next = shouldShowJumpToLatest(offset);
       if (showJumpToLatestRef.current !== next) {
         showJumpToLatestRef.current = next;
         jumpToLatestBtnRef.current?.setVisible(next);
       }
     },
     [],
+  );
+
+  const handleComposerHeightChange = useCallback(
+    (height: number) => {
+      if (Platform.OS !== 'ios') return;
+      const prevHeight = composerHeightRef.current;
+      composerHeightRef.current = height;
+      const nextSpacer = height + 12;
+      composerSpacerRef.current?.setHeight(nextSpacer);
+      jumpToLatestBtnRef.current?.setBottomOffset(nextSpacer);
+      const grew =
+        prevHeight > 0
+          ? height > prevHeight
+          : nextSpacer > initialComposerSpacerHeightRef.current;
+      if (grew && scrollOffsetRef.current <= 80) {
+        clearPendingScrollRafs();
+        const frame1 = requestAnimationFrame(() => {
+          scrollRef.current.ref.current?.scrollToOffset({ offset: 0, animated: false });
+          scrollOffsetRef.current = 0;
+          const frame2 = requestAnimationFrame(() => {
+            scrollRef.current.ref.current?.scrollToOffset({ offset: 0, animated: false });
+            scrollOffsetRef.current = 0;
+          });
+          pendingScrollRafsRef.current.push(frame2);
+        });
+        pendingScrollRafsRef.current.push(frame1);
+      }
+    },
+    [clearPendingScrollRafs],
+  );
+
+  const handleSendText = useCallback(
+    async (text: string) => {
+      const wasEditing = Boolean(editingMessageRef.current);
+      const ok = await sendText(text);
+      if (ok && !wasEditing) {
+        clearPendingScrollRafs();
+        showJumpToLatestRef.current = false;
+        jumpToLatestBtnRef.current?.setVisible(false);
+        const frame1 = requestAnimationFrame(() => {
+          const frame2 = requestAnimationFrame(() => {
+            scrollRef.current.ref.current?.scrollToOffset({ offset: 0, animated: true });
+            scrollOffsetRef.current = 0;
+            showJumpToLatestRef.current = false;
+            jumpToLatestBtnRef.current?.setVisible(false);
+          });
+          pendingScrollRafsRef.current.push(frame2);
+        });
+        pendingScrollRafsRef.current.push(frame1);
+      }
+      return ok;
+    },
+    [clearPendingScrollRafs, sendText],
   );
 
   const onViewableItemsRef = useRef(
@@ -575,6 +732,7 @@ export default function ChannelScreen() {
 
   const jumpToLatest = useCallback(() => {
     scrollRef.current.ref.current?.scrollToOffset({ offset: 0, animated: true });
+    scrollOffsetRef.current = 0;
     showJumpToLatestRef.current = false;
     jumpToLatestBtnRef.current?.setVisible(false);
   }, []);
@@ -782,11 +940,61 @@ export default function ChannelScreen() {
     void joinChannel();
   }, [joinChannel]);
 
+  const listMounted = !(loading && !messages.length);
+  useEffect(() => {
+    if (!listMounted || Platform.OS !== 'ios' || readOnly) return;
+    if (composerHeightRef.current > 0) {
+      const nextSpacer = composerHeightRef.current + 12;
+      composerSpacerRef.current?.setHeight(nextSpacer);
+      jumpToLatestBtnRef.current?.setBottomOffset(nextSpacer);
+    }
+  }, [listMounted, readOnly]);
+
+  const listHeader = useMemo(
+    () =>
+      Platform.OS === 'ios' && !readOnly ? (
+        <ComposerSpacer
+          ref={composerSpacerRef}
+          initialHeight={initialComposerSpacerHeight}
+        />
+      ) : null,
+    [initialComposerSpacerHeight, readOnly],
+  );
+
+  const listContentStyle = useMemo(
+    () =>
+      Platform.OS === 'ios' && !readOnly
+        ? LIST_CONTENT_STYLE_IOS_COMPOSER
+        : styles.listContent,
+    [readOnly],
+  );
+
+  const composerNode = (
+    <BuzzComposer
+      draftScope={draftScope}
+      editingMessage={editingMessage}
+      onSendText={handleSendText}
+      onPickAttachment={attach}
+      uploading={uploading}
+      placeholder={t('chat:composer.defaultPlaceholder')}
+      currentUserId={currentUserId}
+      channel={channel}
+      messagesSnapshot={snapshot}
+      editingLabel={editingMessage ? t('chat:composer.editingMessage') : null}
+      onCancelEdit={cancelEdit}
+      onHeightChange={Platform.OS === 'ios' ? handleComposerHeightChange : undefined}
+    />
+  );
+
   return (
     <View
       style={[
         styles.root,
-        { backgroundColor: colors.surface, paddingTop: insets.top, paddingBottom: insets.bottom },
+        {
+          backgroundColor: colors.surface,
+          paddingTop: insets.top,
+          paddingBottom: Platform.OS === 'ios' ? 0 : insets.bottom,
+        },
       ]}
     >
       <ConversationHeader
@@ -803,93 +1011,92 @@ export default function ChannelScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={0}
       >
-        {loading && !messages.length ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={colors.onSurfaceVariant} />
-          </View>
-        ) : (
-          <View style={{ flex: 1 }}>
-            <StickyDatePill ref={stickyDateRef} />
-            <FlatList
-              ref={scroll.ref}
-              onScrollToIndexFailed={scroll.onScrollToIndexFailed}
-              onViewableItemsChanged={onViewableItemsRef.current}
-              onScroll={handleListScroll}
-              scrollEventThrottle={32}
-              inverted
-              data={invertedMessages}
-              keyExtractor={keyExtractor}
-              contentContainerStyle={styles.listContent}
-              keyboardDismissMode="interactive"
-              keyboardShouldPersistTaps="handled"
-              initialNumToRender={16}
-              maxToRenderPerBatch={8}
-              windowSize={9}
-              updateCellsBatchingPeriod={32}
-              maintainVisibleContentPosition={MAINTAIN_VISIBLE_CONTENT_POSITION}
-              removeClippedSubviews={Platform.OS === 'android'}
-              onEndReached={handleEndReached}
-              onEndReachedThreshold={0.2}
-              ListFooterComponent={listFooter}
-              ListEmptyComponent={listEmpty}
-              renderItem={renderItem}
-            />
-            <JumpToLatestButton ref={jumpToLatestBtnRef} onPress={jumpToLatest} />
-          </View>
-        )}
+        <View style={styles.contentStage}>
+          {loading && !messages.length ? (
+            <View style={styles.center}>
+              <ActivityIndicator color={colors.onSurfaceVariant} />
+            </View>
+          ) : (
+            <View style={styles.listStage}>
+              <StickyDatePill ref={stickyDateRef} />
+              <FlatList
+                style={styles.list}
+                ref={scroll.ref}
+                onScrollToIndexFailed={scroll.onScrollToIndexFailed}
+                onViewableItemsChanged={onViewableItemsRef.current}
+                onScroll={handleListScroll}
+                scrollEventThrottle={32}
+                inverted
+                data={invertedMessages}
+                keyExtractor={keyExtractor}
+                contentContainerStyle={listContentStyle}
+                keyboardDismissMode="interactive"
+                keyboardShouldPersistTaps="handled"
+                initialNumToRender={16}
+                maxToRenderPerBatch={8}
+                windowSize={9}
+                updateCellsBatchingPeriod={32}
+                maintainVisibleContentPosition={MAINTAIN_VISIBLE_CONTENT_POSITION}
+                removeClippedSubviews={Platform.OS === 'android'}
+                onEndReached={handleEndReached}
+                onEndReachedThreshold={0.2}
+                ListHeaderComponent={listHeader}
+                ListFooterComponent={listFooter}
+                ListEmptyComponent={listEmpty}
+                renderItem={renderItem}
+              />
+              <JumpToLatestButton
+                ref={jumpToLatestBtnRef}
+                onPress={jumpToLatest}
+                readOnly={readOnly}
+              />
+            </View>
+          )}
 
-        {readOnly ? (
-          <View
-            testID="directory-preview"
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 12,
-              padding: 12,
-              borderTopWidth: StyleSheet.hairlineWidth,
-              borderColor: colors.outline,
-            }}
-          >
-            <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
-              {isArchived
-                ? t('chat:channel.archivedReadOnly', 'This channel is archived and read-only.')
-                : t('chat:channel.joinToSend', 'Join this channel to send messages')}
-            </Text>
-            {!isArchived && (
-              <Pressable
-                testID="directory-join"
-                accessibilityRole="button"
-                disabled={joining}
-                onPress={handleJoinPress}
-                style={{
-                  backgroundColor: colors.primary,
-                  borderRadius: 18,
-                  paddingVertical: 7,
-                  paddingHorizontal: 16,
-                }}
-              >
-                <Text style={[buzzTypography.label, { color: colors.onPrimary }]}>
-                  {joining ? t('chat:channel.joining', 'Joining...') : t('chat:channel.join', 'Join')}
-                </Text>
-              </Pressable>
-            )}
-          </View>
-        ) : (
-          <BuzzComposer
-            draftScope={draftScope}
-            editingMessage={editingMessage}
-            onSendText={sendText}
-            onPickAttachment={attach}
-            uploading={uploading}
-            placeholder={t('chat:composer.defaultPlaceholder')}
-            currentUserId={currentUserId}
-            channel={channel}
-            messagesSnapshot={snapshot}
-            editingLabel={editingMessage ? t('chat:composer.editingMessage') : null}
-            onCancelEdit={cancelEdit}
-          />
-        )}
+          {readOnly ? (
+            <View
+              testID="directory-preview"
+              style={[
+                styles.readOnlyBar,
+                {
+                  borderColor: colors.outline,
+                  backgroundColor: colors.surface,
+                  paddingBottom: Platform.OS === 'ios' ? Math.max(insets.bottom, 12) : 12,
+                },
+              ]}
+            >
+              <Text style={[buzzTypography.bodySmall, { color: colors.onSurfaceVariant }]}>
+                {isArchived
+                  ? t('chat:channel.archivedReadOnly', 'This channel is archived and read-only.')
+                  : t('chat:channel.joinToSend', 'Join this channel to send messages')}
+              </Text>
+              {!isArchived && (
+                <Pressable
+                  testID="directory-join"
+                  accessibilityRole="button"
+                  disabled={joining}
+                  onPress={handleJoinPress}
+                  style={{
+                    backgroundColor: colors.primary,
+                    borderRadius: 18,
+                    paddingVertical: 7,
+                    paddingHorizontal: 16,
+                  }}
+                >
+                  <Text style={[buzzTypography.label, { color: colors.onPrimary }]}>
+                    {joining ? t('chat:channel.joining', 'Joining...') : t('chat:channel.join', 'Join')}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          ) : Platform.OS === 'ios' ? (
+            <View pointerEvents="box-none" style={styles.floatingComposer}>
+              {composerNode}
+            </View>
+          ) : (
+            composerNode
+          )}
+        </View>
       </KeyboardAvoidingView>
 
       {/* Long-Press Message Action Sheet */}
@@ -922,6 +1129,31 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  contentStage: {
+    flex: 1,
+  },
+  listStage: {
+    flex: 1,
+  },
+  list: {
+    flex: 1,
+  },
+  floatingComposer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 20,
+  },
+  readOnlyBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    paddingTop: 12,
+    paddingHorizontal: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   center: {
     flex: 1,
     alignItems: 'center',
@@ -945,6 +1177,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     zIndex: 10,
   },
+  stickyDatePillIOS: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
   stickyDatePill: {
     paddingHorizontal: 12,
     paddingVertical: 4,
@@ -955,6 +1191,18 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
     elevation: 4,
+  },
+  jumpToLatestWrapIOS: {
+    position: 'absolute',
+    right: 16,
+    zIndex: 15,
+  },
+  jumpToLatestBtnIOS: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   jumpToLatestBtn: {
     position: 'absolute',

@@ -1,7 +1,9 @@
 import { attachmentSource } from '@/services/attachments';
+import { safeStagedUri } from '@/services/pickAttachments';
 import { ConversationAsks } from '@/components/ConversationAsks';
 import { ConversationHeader } from '@/components/ConversationHeader';
 import { useTimeline, type LocalMessage } from '@/store/localTimeline';
+import type { StagedAttachment } from '@/store/reconcileTimeline';
 import { createMessageUpdateBatcher } from '@/store/messageUpdateBatcher';
 import { useMessageActions, useMessageScroll } from '@/store/useMessageActions';
 import type { ChatMessage, MessageAttachment } from '@bubai/chat-client';
@@ -154,6 +156,8 @@ export default function ThreadScreen() {
     startEdit,
     cancelEdit,
     uploading,
+    pendingAttachments,
+    removePendingAttachment,
     retry,
     sendText: sendReply,
     attach,
@@ -166,6 +170,27 @@ export default function ThreadScreen() {
     patchThreadMessage,
     handleEnqueued,
   );
+
+  const pendingAttachmentsRef = useRef(pendingAttachments);
+  pendingAttachmentsRef.current = pendingAttachments;
+
+  const handlePreviewPendingAttachment = useCallback((attachment: StagedAttachment) => {
+    if (!attachment.mimeType.startsWith('image/')) return;
+    const imageSources: ImageSourcePropType[] = [];
+    let initialIndex = 0;
+    for (const item of pendingAttachmentsRef.current) {
+      if (!item.mimeType.startsWith('image/')) continue;
+      const uri = safeStagedUri(item);
+      if (!uri) continue;
+      if (item.id === attachment.id) {
+        initialIndex = imageSources.length;
+      }
+      imageSources.push({ uri });
+    }
+    if (imageSources.length) {
+      setPreviewGallery({ sources: imageSources, index: initialIndex });
+    }
+  }, []);
 
   const composerSpacerRef = useRef<ComposerSpacerHandle>(null);
   const composerHeightRef = useRef(0);
@@ -532,6 +557,9 @@ export default function ThreadScreen() {
       onSendText={handleSendReply}
       uploading={uploading}
       onPickAttachment={editing ? undefined : attach}
+      pendingAttachments={pendingAttachments}
+      onRemoveAttachment={removePendingAttachment}
+      onPreviewAttachment={handlePreviewPendingAttachment}
       editingLabel={editing ? t('chat:composer.editingMessage') : null}
       onCancelEdit={cancelEdit}
       placeholder={t('chat:composer.replyInThreadPlaceholder', 'Reply in thread...')}

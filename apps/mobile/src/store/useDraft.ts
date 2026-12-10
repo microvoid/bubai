@@ -1,12 +1,14 @@
 import Storage from 'expo-sqlite/kv-store';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
+import { removeStaged } from '../services/pickAttachments';
 import {
   cached,
   flushPendingSnapshots,
   saveSnapshot,
   saveSnapshotImmediate,
 } from './localTimeline';
+import { clearDraftAttachments, flushDraftAttachments } from './useDraftAttachments';
 
 export type DraftScope = readonly (string | null)[];
 export type DraftTarget = { channel: string; thread?: string };
@@ -160,7 +162,7 @@ export function flushDrafts(): Promise<void> {
     void persistDraftKeyNow(sqlKey);
   }
   const chains = Array.from(draftWriteChains.values());
-  return Promise.all([...chains, flushPendingSnapshots()]).then(() => {});
+  return Promise.all([...chains, flushPendingSnapshots(), flushDraftAttachments()]).then(() => {});
 }
 
 AppState?.addEventListener?.('change', (nextState: AppStateStatus) => {
@@ -212,6 +214,10 @@ export function discardDraft(account: DraftScope, target: DraftTarget): void {
   draftMemory.set(sqlKey, '');
   pendingDraftWrites.set(sqlKey, '');
   void persistDraftKeyNow(sqlKey);
+  const removedAttachments = clearDraftAttachments(scope);
+  if (removedAttachments.length) {
+    void removeStaged(removedAttachments).catch(() => {});
+  }
   track(scope, false, true);
   notifyListeners(sqlKey);
 }

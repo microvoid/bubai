@@ -7,7 +7,15 @@ import { useToast } from '../components/CopyFeedback';
 import { pickAttachments, removeStaged } from '../services/pickAttachments';
 import { trackMobileEvent } from '../services/telemetry';
 import { useBubaiActions, useBubaiAuth } from './BubaiProvider';
+import {
+  attachToDraft,
+  deliverMessage,
+  removePendingDraftAttachment,
+  sendComposerText,
+  type ActiveEditTarget,
+} from './messageActionsCore';
 import { getDraftValue, setDraftValue, type DraftScope } from './useDraft';
+import { useDraftAttachments } from './useDraftAttachments';
 
 export function useMessageActions(
   channelId: string,
@@ -26,11 +34,9 @@ export function useMessageActions(
     [serverUrl, activeOrgId, currentUserId, channelId, threadId],
   );
   const scopeKey = useMemo(() => JSON.stringify(draftScope), [draftScope]);
+  const pendingAttachments = useDraftAttachments(draftScope);
 
-  const [edit, setEdit] = useState<{
-    message: ChatMessage;
-    scopeKey: string;
-  } | null>(null);
+  const [edit, setEdit] = useState<ActiveEditTarget | null>(null);
   const activeEdit = edit?.scopeKey === scopeKey ? edit : null;
   const editingMessage = activeEdit?.message ?? null;
 
@@ -86,74 +92,23 @@ export function useMessageActions(
         onEnqueued: notifyEnqueued,
       } = latestRef.current;
 
-      const id = retryId ?? globalThis.expo.uuidv4();
-      if (inFlight.current.has(id)) {
-        throw new Error(
-          mobileI18n.t('chat:composer.sendingInProgress', 'Message is already being sent'),
-        );
-      }
-      inFlight.current.add(id);
-      const local: LocalMessage = {
-        id,
-        channelId: currentChannelId,
-        threadId: currentThreadId ?? undefined,
+      await deliverMessage(
+        {
+          channelId: currentChannelId,
+          threadId: currentThreadId,
+          senderId,
+          sendWsMessage: sendWs,
+          updateRows,
+          onEnqueued: notifyEnqueued,
+          inFlight: inFlight.current,
+          createId: () => globalThis.expo.uuidv4(),
+          trackMessageSent: (props) => trackMobileEvent('message_sent', props),
+        },
         content,
         attachments,
+        retryId,
         stagedAttachments,
-        senderRole: 'human',
-        senderId,
-        createdAt: Date.now(),
-        delivery: 'sending',
-      };
-      if (!retryId) notifyEnqueued?.();
-      updateRows((rows) =>
-        rows.some((r) => r.id === id)
-          ? rows.map((r) => (r.id === id ? { ...r, delivery: 'sending' } : r))
-          : [...rows, local],
       );
-      const sendStartedAt = Date.now();
-      try {
-        const state = await sendWs({
-          messageId: id,
-          channelId: currentChannelId,
-          threadId: currentThreadId ?? undefined,
-          content,
-          attachments,
-          stagedAttachments,
-        });
-        const attachmentCount = (attachments?.length ?? 0) + (stagedAttachments?.length ?? 0);
-        trackMobileEvent('message_sent', {
-          has_attachments: attachmentCount > 0,
-          attachment_count: attachmentCount,
-          mentions_agent: /(^|\s)@[\w.-]+/.test(content),
-          rtt_ms: Math.max(0, Date.now() - sendStartedAt),
-        });
-        updateRows((rows) =>
-          rows.map((r) =>
-            r.id === id && r.delivery === 'sending'
-              ? { ...r, delivery: state === 'sent' ? undefined : state }
-              : r,
-          ),
-        );
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          error.message === mobileI18n.t('chat:composer.sendCancelled', 'Send cancelled') &&
-          !retryId
-        ) {
-          updateRows((rows) => rows.filter((r) => r.id !== id));
-          await removeStaged(stagedAttachments);
-        } else {
-          updateRows((rows) =>
-            rows.map((r) =>
-              r.id === id && r.delivery ? { ...r, delivery: 'failed' } : r,
-            ),
-          );
-        }
-        throw error;
-      } finally {
-        inFlight.current.delete(id);
-      }
     },
     [],
   );
@@ -194,79 +149,47 @@ export function useMessageActions(
         toast: showToast,
       } = latestRef.current;
 
-      const content = rawText.trim();
-      if (!content || !currentClient || sending.current) return false;
-      sending.current = true;
-      try {
-        if (currentEdit) {
-          const { message } = await currentClient.editMessage(currentEdit.message.id, content);
-          patchRow(message.id, message);
-          setEdit((current) => (current === currentEdit ? null : current));
-          return true;
-        }
-        const failed = readSnapshot().find(
-          (row) =>
-            row.delivery === 'failed' &&
-            !row.attachments?.length &&
-            !row.stagedAttachments?.length &&
-            row.content === content,
-        );
-        await deliver(content, undefined, failed?.id);
-        if (getDraftValue(...scope).trim() === content) {
-          setDraftValue(scope, '');
-        }
-        return true;
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        showToast(
-          currentEdit
-            ? mobileI18n.t('chat:composer.editFailed', {
-                defaultValue: 'Failed to edit: {reason}',
-                reason,
-              })
-            : mobileI18n.t('chat:composer.sendFailed', {
-                defaultValue: 'Failed to send: {reason}',
-                reason,
-              }),
-        );
-        return false;
-      } finally {
-        sending.current = false;
-      }
+      return sendComposerText(rawText, {
+        hasClient: Boolean(currentClient),
+        scope,
+        currentEdit,
+        isSending: () => sending.current,
+        setSending: (next) => {
+          sending.current = next;
+        },
+        editMessage: (messageId, content) => currentClient!.editMessage(messageId, content),
+        patchRow,
+        clearEditIfMatching: (target) => {
+          setEdit((current) => (current === target ? null : current));
+        },
+        readSnapshot,
+        getDraftText: (targetScope) => getDraftValue(...targetScope),
+        setDraftText: (targetScope, value) => setDraftValue(targetScope, value),
+        deliver,
+        showToast,
+      });
     },
     [deliver],
   );
 
-  const attach = useCallback(
-    async (rawText?: string): Promise<boolean> => {
-      const { client: currentClient, draftScope: scope, toast: showToast } = latestRef.current;
-      if (!currentClient || picking.current) return false;
-      picking.current = true;
-      setUploading(true);
-      try {
-        const attachments = await pickAttachments();
-        if (!attachments.length) return false;
-        const text = rawText !== undefined ? rawText : getDraftValue(...scope);
-        await deliver(text.trim(), undefined, undefined, attachments);
-        if (getDraftValue(...scope) === text) {
-          setDraftValue(scope, '');
-        }
-        return true;
-      } catch (error) {
-        showToast(
-          mobileI18n.t('chat:composer.attachSendFailed', {
-            defaultValue: 'Failed to send attachment: {reason}',
-            reason: error instanceof Error ? error.message : String(error),
-          }),
-        );
-        return false;
-      } finally {
-        picking.current = false;
-        setUploading(false);
-      }
-    },
-    [deliver],
-  );
+  const attach = useCallback(async (): Promise<boolean> => {
+    const { client: currentClient, draftScope: scope, toast: showToast } = latestRef.current;
+    return attachToDraft({
+      hasClient: Boolean(currentClient),
+      scope,
+      isPicking: () => picking.current,
+      setPicking: (next) => {
+        picking.current = next;
+      },
+      setUploading,
+      pickAttachments,
+      showToast,
+    });
+  }, []);
+
+  const removePendingAttachment = useCallback((id: string) => {
+    removePendingDraftAttachment(latestRef.current.draftScope, id, removeStaged);
+  }, []);
 
   const react = useCallback(async (id: string, emoji: string) => {
     const {
@@ -303,6 +226,8 @@ export function useMessageActions(
     startEdit,
     cancelEdit,
     uploading,
+    pendingAttachments,
+    removePendingAttachment,
     sendText,
     attach,
     react,

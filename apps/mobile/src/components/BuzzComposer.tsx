@@ -5,9 +5,10 @@ import {
   type ChatMessage,
   type Participant,
 } from '@bubai/chat-client';
-import { buzzGrid, buzzRadii, buzzTypography } from '@bubai/design-tokens';
+import { buzzGrid, buzzRadii, buzzTypography, type BuzzColorScheme, type ThemeMode } from '@bubai/design-tokens';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { Image as ExpoImage } from 'expo-image';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -22,7 +23,10 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { safeStagedUri } from '../services/pickAttachments';
 import { useBubaiActions, useBubaiParticipants } from '../store/BubaiProvider';
+import { computeComposerCanSend } from '../store/messageActionsCore';
+import type { StagedAttachment } from '../store/reconcileTimeline';
 import { useDraft, type DraftScope } from '../store/useDraft';
 import { useBuzzTheme } from '../theme/ThemeProvider';
 import { BuzzAvatar } from './BuzzAvatar';
@@ -30,6 +34,226 @@ import { NavigationGlass } from './NavigationGlass';
 
 const EMPTY_MESSAGES: ChatMessage[] = [];
 const EMPTY_DRAFT_SCOPE: DraftScope = [];
+const EMPTY_ATTACHMENTS: readonly StagedAttachment[] = [];
+
+type AttachmentIconName = React.ComponentProps<typeof Ionicons>['name'];
+
+function extractFileExtension(name: string): string | null {
+  const trimmed = name.trim();
+  const lastDot = trimmed.lastIndexOf('.');
+  if (lastDot <= 0 || lastDot >= trimmed.length - 1) return null;
+  const ext = trimmed.slice(lastDot + 1).replace(/[^a-zA-Z0-9]/g, '');
+  if (!ext || ext.length > 6) return null;
+  return ext.toUpperCase();
+}
+
+function resolveFileIconName(mimeType: string): AttachmentIconName {
+  const normalized = mimeType.toLowerCase();
+  if (normalized.startsWith('audio/')) return 'musical-notes-outline';
+  if (normalized === 'application/pdf') return 'document-text-outline';
+  if (
+    normalized.includes('zip') ||
+    normalized.includes('tar') ||
+    normalized.includes('gzip') ||
+    normalized.includes('compressed') ||
+    normalized.includes('rar') ||
+    normalized.includes('7z')
+  ) {
+    return 'archive-outline';
+  }
+  if (
+    normalized.startsWith('text/') ||
+    normalized.includes('json') ||
+    normalized.includes('javascript') ||
+    normalized.includes('typescript') ||
+    normalized.includes('xml')
+  ) {
+    return 'code-slash-outline';
+  }
+  return 'document-outline';
+}
+
+interface PendingAttachmentItemProps {
+  attachment: StagedAttachment;
+  isIOS: boolean;
+  mode: ThemeMode;
+  colors: BuzzColorScheme;
+  onPreview: (attachment: StagedAttachment) => void;
+  onRemove: (id: string) => void;
+}
+
+const PendingAttachmentItem = React.memo(function PendingAttachmentItem({
+  attachment,
+  isIOS,
+  mode,
+  colors,
+  onPreview,
+  onRemove,
+}: PendingAttachmentItemProps) {
+  const { t } = useTranslation();
+  const isImage = attachment.mimeType.startsWith('image/');
+  const isVideo = attachment.mimeType.startsWith('video/');
+  const uri = useMemo(
+    () => (isImage ? safeStagedUri(attachment) : null),
+    [attachment, isImage],
+  );
+  const [thumbFailed, setThumbFailed] = useState(false);
+
+  useEffect(() => {
+    setThumbFailed(false);
+  }, [uri]);
+
+  const handleThumbError = useCallback(() => {
+    setThumbFailed(true);
+  }, []);
+
+  const handlePreviewPress = useCallback(() => {
+    onPreview(attachment);
+  }, [attachment, onPreview]);
+
+  const handleRemovePress = useCallback(() => {
+    onRemove(attachment.id);
+  }, [attachment.id, onRemove]);
+
+  const isDark = mode === 'dark';
+  const cardBg = isIOS
+    ? isDark
+      ? 'rgba(255, 255, 255, 0.11)'
+      : 'rgba(24, 24, 27, 0.055)'
+    : colors.surfaceContainerLow;
+  const cardBorder = isIOS
+    ? isDark
+      ? 'rgba(255, 255, 255, 0.15)'
+      : 'rgba(24, 24, 27, 0.10)'
+    : colors.outline;
+  const iconBadgeBg = isIOS
+    ? isDark
+      ? 'rgba(255, 255, 255, 0.12)'
+      : 'rgba(24, 24, 27, 0.07)'
+    : colors.surfaceContainer;
+  const removeBg = isDark ? 'rgba(28, 28, 32, 0.92)' : 'rgba(24, 24, 27, 0.86)';
+  const removeBorder = isDark ? 'rgba(255, 255, 255, 0.26)' : 'rgba(255, 255, 255, 0.88)';
+  const extLabel = useMemo(
+    () => (isImage || isVideo ? null : extractFileExtension(attachment.name)),
+    [attachment.name, isImage, isVideo],
+  );
+
+  return (
+    <View style={styles.attachmentSlot}>
+      {isImage ? (
+        <Pressable
+          testID={`composer-attachment-item-${attachment.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={t('chat:composer.previewAttachment', {
+            defaultValue: 'Preview {name}',
+            name: attachment.name,
+          })}
+          onPress={handlePreviewPress}
+          style={({ pressed }) => [
+            styles.attachmentThumbCard,
+            {
+              backgroundColor: cardBg,
+              borderColor: cardBorder,
+              opacity: pressed ? 0.86 : 1,
+              transform: [{ scale: pressed ? 0.96 : 1 }],
+            },
+          ]}
+        >
+          {uri && !thumbFailed ? (
+            <ExpoImage
+              source={{ uri }}
+              style={styles.attachmentThumbImage}
+              contentFit="cover"
+              transition={100}
+              onError={handleThumbError}
+            />
+          ) : (
+            <Ionicons name="image-outline" size={24} color={colors.onSurfaceVariant} />
+          )}
+        </Pressable>
+      ) : isVideo ? (
+        <View
+          testID={`composer-attachment-item-${attachment.id}`}
+          accessible
+          accessibilityLabel={attachment.name}
+          style={[
+            styles.attachmentVideoCard,
+            {
+              backgroundColor: cardBg,
+              borderColor: cardBorder,
+            },
+          ]}
+        >
+          <Ionicons name="play-circle" size={24} color={colors.onSurface} />
+          <Text
+            style={[buzzTypography.micro, styles.attachmentVideoName, { color: colors.onSurfaceVariant }]}
+            numberOfLines={1}
+            ellipsizeMode="middle"
+          >
+            {attachment.name}
+          </Text>
+        </View>
+      ) : (
+        <View
+          testID={`composer-attachment-item-${attachment.id}`}
+          accessible
+          accessibilityLabel={attachment.name}
+          style={[
+            styles.attachmentFileCard,
+            {
+              backgroundColor: cardBg,
+              borderColor: cardBorder,
+            },
+          ]}
+        >
+          <View style={[styles.attachmentFileIconWrap, { backgroundColor: iconBadgeBg }]}>
+            <Ionicons
+              name={resolveFileIconName(attachment.mimeType)}
+              size={18}
+              color={colors.onSurface}
+            />
+          </View>
+          <View style={styles.attachmentFileMeta}>
+            <Text
+              style={[buzzTypography.caption, styles.attachmentFileName, { color: colors.onSurface }]}
+              numberOfLines={1}
+              ellipsizeMode="middle"
+            >
+              {attachment.name}
+            </Text>
+            <Text
+              style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}
+              numberOfLines={1}
+            >
+              {extLabel ?? t('chat:message.attachment', 'Attachment')}
+            </Text>
+          </View>
+        </View>
+      )}
+      <Pressable
+        testID={`composer-attachment-remove-${attachment.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={t('chat:composer.removeAttachment', {
+          defaultValue: 'Remove {name}',
+          name: attachment.name,
+        })}
+        hitSlop={{ top: 10, right: 10, bottom: 6, left: 6 }}
+        onPress={handleRemovePress}
+        style={({ pressed }) => [
+          styles.attachmentRemoveBtn,
+          {
+            backgroundColor: removeBg,
+            borderColor: removeBorder,
+            opacity: pressed ? 0.78 : 1,
+            transform: [{ scale: pressed ? 0.92 : 1 }],
+          },
+        ]}
+      >
+        <Ionicons name="close" size={12} color="#FFFFFF" />
+      </Pressable>
+    </View>
+  );
+});
 
 export interface BuzzComposerProps {
   /** Isolated mode: draft storage scope `[serverUrl, activeOrgId, currentUserId, channelId, threadId?]`. */
@@ -49,6 +273,9 @@ export interface BuzzComposerProps {
   onPickAttachment?: (currentText: string) => Promise<boolean> | void;
   uploading?: boolean;
   hasAttachments?: boolean;
+  pendingAttachments?: readonly StagedAttachment[];
+  onRemoveAttachment?: (id: string) => void;
+  onPreviewAttachment?: (attachment: StagedAttachment) => void;
   placeholder: string;
   participants?: readonly Participant[];
   channel?: Channel;
@@ -88,6 +315,9 @@ export const BuzzComposer = React.memo(function BuzzComposer({
   onPickAttachment,
   uploading = false,
   hasAttachments = false,
+  pendingAttachments,
+  onRemoveAttachment,
+  onPreviewAttachment,
   placeholder,
   participants: participantsProp,
   channel,
@@ -274,7 +504,11 @@ export const BuzzComposer = React.memo(function BuzzComposer({
         if (!ok) return;
         if (isEditing) {
           setEditText('');
-        } else if (!isControlled && valueRef.current.trim() === textToSend.trim()) {
+        } else if (
+          !isControlled &&
+          textToSend.trim() &&
+          valueRef.current.trim() === textToSend.trim()
+        ) {
           setIsolatedDraft('');
         }
       });
@@ -288,6 +522,63 @@ export const BuzzComposer = React.memo(function BuzzComposer({
     void onPickAttachment?.(valueRef.current);
   }, [onPickAttachment]);
 
+  const handleRemoveAttachment = useCallback(
+    (id: string) => {
+      void Haptics.selectionAsync();
+      onRemoveAttachment?.(id);
+    },
+    [onRemoveAttachment],
+  );
+
+  const handlePreviewAttachment = useCallback(
+    (attachment: StagedAttachment) => {
+      void Haptics.selectionAsync();
+      onPreviewAttachment?.(attachment);
+    },
+    [onPreviewAttachment],
+  );
+
+  const visiblePendingAttachments = useMemo(
+    () =>
+      effectiveEditingLabel || !pendingAttachments?.length
+        ? EMPTY_ATTACHMENTS
+        : pendingAttachments,
+    [effectiveEditingLabel, pendingAttachments],
+  );
+  const hasPendingStrip = visiblePendingAttachments.length > 0;
+
+  const attachmentStrip = useMemo(() => {
+    if (!visiblePendingAttachments.length) return null;
+    return (
+      <ScrollView
+        horizontal
+        testID="composer-attachments"
+        keyboardShouldPersistTaps="always"
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.attachmentScroll}
+      >
+        {visiblePendingAttachments.map((att) => (
+          <PendingAttachmentItem
+            key={att.id}
+            attachment={att}
+            isIOS={isIOS}
+            mode={mode}
+            colors={colors}
+            onPreview={handlePreviewAttachment}
+            onRemove={handleRemoveAttachment}
+          />
+        ))}
+      </ScrollView>
+    );
+  }, [
+    colors,
+    handlePreviewAttachment,
+    handleRemoveAttachment,
+    isIOS,
+    mode,
+    visiblePendingAttachments,
+  ]);
+
   const handleFocus = useCallback(() => {
     if (!isIOS) setFocused(true);
   }, [isIOS]);
@@ -295,7 +586,14 @@ export const BuzzComposer = React.memo(function BuzzComposer({
     if (!isIOS) setFocused(false);
   }, [isIOS]);
 
-  const canSend = !disabled && (Boolean(value.trim()) || hasAttachments);
+  const canSend = computeComposerCanSend({
+    disabled,
+    isEditing,
+    uploading,
+    text: value,
+    hasAttachments,
+    pendingAttachmentCount: pendingAttachments?.length ?? 0,
+  });
   const iosBottomPadding = keyboardOpen ? 8 : Math.max(insets.bottom, 10);
   const iosDisabledSendBg =
     mode === 'dark' ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.07)';
@@ -305,6 +603,8 @@ export const BuzzComposer = React.memo(function BuzzComposer({
   const iosChipPressedBg =
     mode === 'dark' ? 'rgba(255, 255, 255, 0.18)' : 'rgba(24, 24, 27, 0.12)';
   const iosChipBorder =
+    mode === 'dark' ? 'rgba(255, 255, 255, 0.12)' : 'rgba(24, 24, 27, 0.08)';
+  const iosAttachmentDivider =
     mode === 'dark' ? 'rgba(255, 255, 255, 0.12)' : 'rgba(24, 24, 27, 0.08)';
 
   const mentionList =
@@ -487,6 +787,7 @@ export const BuzzComposer = React.memo(function BuzzComposer({
               style={styles.attachGlass}
             >
               <Pressable
+                testID="attach-button"
                 disabled={disabled || uploading}
                 onPress={handleAttachPress}
                 style={[
@@ -511,43 +812,54 @@ export const BuzzComposer = React.memo(function BuzzComposer({
             fallbackColor={colors.surfaceContainerLowest}
             style={styles.inputGlass}
           >
-            <View style={styles.inputGlassInner}>
-              <TextInput
-                ref={inputRef}
-                testID="message-input"
-                value={value}
-                onFocus={handleFocus}
-                onBlur={handleBlur}
-                onChangeText={handleChangeText}
-                placeholder={placeholder}
-                placeholderTextColor={colors.onSurfaceVariant}
-                selectionColor={colors.primary}
-                multiline
-                maxLength={8000}
-                style={[buzzTypography.body, styles.inputIOS, { color: colors.onSurface }]}
-                editable={!disabled}
-              />
-              <Pressable
-                testID="send-message"
-                accessibilityRole="button"
-                disabled={!canSend}
-                onPress={handleSendPress}
-                hitSlop={5}
-                style={({ pressed }) => [
-                  styles.sendBtnIOS,
-                  {
-                    backgroundColor: canSend ? accent.fill : iosDisabledSendBg,
-                    opacity: canSend && pressed ? 0.82 : 1,
-                  },
-                ]}
-                accessibilityLabel={t('chat:composer.send')}
-              >
-                <Ionicons
-                  name={effectiveEditingLabel ? 'checkmark' : 'arrow-up'}
-                  size={18}
-                  color={canSend ? accent.foreground : iosDisabledSendIcon}
+            <View style={styles.inputGlassColumn}>
+              {attachmentStrip}
+              {hasPendingStrip && (
+                <View
+                  style={[
+                    styles.attachmentDivider,
+                    { backgroundColor: iosAttachmentDivider },
+                  ]}
                 />
-              </Pressable>
+              )}
+              <View style={styles.inputGlassInner}>
+                <TextInput
+                  ref={inputRef}
+                  testID="message-input"
+                  value={value}
+                  onFocus={handleFocus}
+                  onBlur={handleBlur}
+                  onChangeText={handleChangeText}
+                  placeholder={placeholder}
+                  placeholderTextColor={colors.onSurfaceVariant}
+                  selectionColor={colors.primary}
+                  multiline
+                  maxLength={8000}
+                  style={[buzzTypography.body, styles.inputIOS, { color: colors.onSurface }]}
+                  editable={!disabled}
+                />
+                <Pressable
+                  testID="send-message"
+                  accessibilityRole="button"
+                  disabled={!canSend}
+                  onPress={handleSendPress}
+                  hitSlop={5}
+                  style={({ pressed }) => [
+                    styles.sendBtnIOS,
+                    {
+                      backgroundColor: canSend ? accent.fill : iosDisabledSendBg,
+                      opacity: canSend && pressed ? 0.82 : 1,
+                    },
+                  ]}
+                  accessibilityLabel={t('chat:composer.send')}
+                >
+                  <Ionicons
+                    name={effectiveEditingLabel ? 'checkmark' : 'arrow-up'}
+                    size={18}
+                    color={canSend ? accent.foreground : iosDisabledSendIcon}
+                  />
+                </Pressable>
+              </View>
             </View>
           </NavigationGlass>
         </NavigationGlass>
@@ -562,62 +874,74 @@ export const BuzzComposer = React.memo(function BuzzComposer({
             },
           ]}
         >
-          {onPickAttachment && !effectiveEditingLabel && (
+          {attachmentStrip}
+          {hasPendingStrip && (
+            <View
+              style={[
+                styles.attachmentDivider,
+                { backgroundColor: colors.outlineVariant },
+              ]}
+            />
+          )}
+          <View style={styles.capsuleRow}>
+            {onPickAttachment && !effectiveEditingLabel && (
+              <Pressable
+                testID="attach-button"
+                accessibilityRole="button"
+                disabled={disabled || uploading}
+                onPress={handleAttachPress}
+                style={({ pressed }) => [
+                  styles.attachBtn,
+                  {
+                    backgroundColor: colors.surfaceContainerLow,
+                    opacity: disabled || uploading ? 0.45 : pressed ? 0.72 : 1,
+                  },
+                ]}
+                accessibilityLabel={t('chat:composer.attach')}
+              >
+                <Ionicons
+                  name={uploading ? 'hourglass-outline' : 'add'}
+                  size={21}
+                  color={colors.onSurface}
+                />
+              </Pressable>
+            )}
+            <TextInput
+              ref={inputRef}
+              testID="message-input"
+              value={value}
+              onFocus={handleFocus}
+              onBlur={handleBlur}
+              onChangeText={handleChangeText}
+              placeholder={placeholder}
+              placeholderTextColor={colors.onSurfaceVariant}
+              selectionColor={colors.primary}
+              multiline
+              maxLength={8000}
+              style={[buzzTypography.body, styles.input, { color: colors.onSurface }]}
+              editable={!disabled}
+            />
             <Pressable
+              testID="send-message"
               accessibilityRole="button"
-              disabled={disabled || uploading}
-              onPress={handleAttachPress}
+              disabled={!canSend}
+              onPress={handleSendPress}
               style={({ pressed }) => [
-                styles.attachBtn,
+                styles.sendBtn,
                 {
-                  backgroundColor: colors.surfaceContainerLow,
-                  opacity: disabled || uploading ? 0.45 : pressed ? 0.72 : 1,
+                  backgroundColor: canSend ? accent.fill : colors.onSurfaceVariant,
+                  opacity: canSend && pressed ? 0.8 : 1,
                 },
               ]}
-              accessibilityLabel={t('chat:composer.attach')}
+              accessibilityLabel={t('chat:composer.send')}
             >
               <Ionicons
-                name={uploading ? 'hourglass-outline' : 'add'}
-                size={21}
-                color={colors.onSurface}
+                name={effectiveEditingLabel ? 'checkmark' : 'arrow-up'}
+                size={18}
+                color={canSend ? accent.foreground : colors.surface}
               />
             </Pressable>
-          )}
-          <TextInput
-            ref={inputRef}
-            testID="message-input"
-            value={value}
-            onFocus={handleFocus}
-            onBlur={handleBlur}
-            onChangeText={handleChangeText}
-            placeholder={placeholder}
-            placeholderTextColor={colors.onSurfaceVariant}
-            selectionColor={colors.primary}
-            multiline
-            maxLength={8000}
-            style={[buzzTypography.body, styles.input, { color: colors.onSurface }]}
-            editable={!disabled}
-          />
-          <Pressable
-            testID="send-message"
-            accessibilityRole="button"
-            disabled={!canSend}
-            onPress={handleSendPress}
-            style={({ pressed }) => [
-              styles.sendBtn,
-              {
-                backgroundColor: canSend ? accent.fill : colors.onSurfaceVariant,
-                opacity: canSend && pressed ? 0.8 : 1,
-              },
-            ]}
-            accessibilityLabel={t('chat:composer.send')}
-          >
-            <Ionicons
-              name={effectiveEditingLabel ? 'checkmark' : 'arrow-up'}
-              size={18}
-              color={canSend ? accent.foreground : colors.surface}
-            />
-          </Pressable>
+          </View>
         </View>
       )}
     </View>
@@ -714,6 +1038,12 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 44,
   },
+  inputGlassColumn: {
+    width: '100%',
+    borderRadius: 22,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+  },
   inputGlassInner: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -722,6 +1052,93 @@ const styles = StyleSheet.create({
     paddingLeft: 16,
     paddingRight: 5,
     paddingVertical: 5,
+  },
+  attachmentScroll: {
+    paddingTop: 6,
+    paddingBottom: 8,
+    paddingLeft: 12,
+    paddingRight: 10,
+    gap: 4,
+    alignItems: 'center',
+  },
+  attachmentDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: 14,
+  },
+  attachmentSlot: {
+    position: 'relative',
+    paddingTop: 6,
+    paddingRight: 6,
+  },
+  attachmentThumbCard: {
+    width: 64,
+    height: 64,
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  attachmentThumbImage: {
+    width: '100%',
+    height: '100%',
+  },
+  attachmentVideoCard: {
+    width: 64,
+    height: 64,
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  attachmentVideoName: {
+    width: '100%',
+    textAlign: 'center',
+  },
+  attachmentFileCard: {
+    minWidth: 120,
+    maxWidth: 168,
+    height: 64,
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  attachmentFileIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  attachmentFileMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  attachmentFileName: {
+    fontWeight: '600',
+  },
+  attachmentRemoveBtn: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   inputIOS: {
     flex: 1,
@@ -740,10 +1157,13 @@ const styles = StyleSheet.create({
   },
   capsule: {
     overflow: 'hidden',
+    borderRadius: 24,
+    minHeight: 52,
+  },
+  capsuleRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 8,
-    borderRadius: 24,
     paddingHorizontal: 8,
     paddingVertical: 8,
     minHeight: 52,

@@ -28,6 +28,64 @@ const EXTENSION_MIME_MAP: Record<string, string> = {
   '.heif': 'image/heic',
 };
 
+const MIME_EXTENSION_MAP: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+  'image/heic': '.heic',
+  'image/heif': '.heic',
+  'image/bmp': '.bmp',
+  'image/avif': '.avif',
+  'image/tiff': '.tiff',
+  'image/svg+xml': '.svg',
+  'video/mp4': '.mp4',
+  'video/quicktime': '.mov',
+  'video/webm': '.webm',
+  'video/x-matroska': '.mkv',
+  'video/x-msvideo': '.avi',
+  'audio/mpeg': '.mp3',
+  'audio/mp4': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/wav': '.wav',
+  'audio/x-wav': '.wav',
+  'audio/ogg': '.ogg',
+  'audio/aac': '.aac',
+  'audio/flac': '.flac',
+  'application/pdf': '.pdf',
+  'text/plain': '.txt',
+  'text/markdown': '.md',
+  'text/csv': '.csv',
+  'application/json': '.json',
+  'application/zip': '.zip',
+  'application/gzip': '.gz',
+};
+
+const SAFE_STAGED_EXTENSION_PATTERN = /^\.[a-z0-9]{1,10}$/;
+
+export function resolveStagedExtension(name: string, mimeType: string): string {
+  const normalizedMime = mimeType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  const mapped = normalizedMime ? MIME_EXTENSION_MAP[normalizedMime] : undefined;
+  if (mapped) {
+    return mapped;
+  }
+
+  const trimmedName = name.trim();
+  if (!trimmedName) return '';
+  const lastSep = Math.max(trimmedName.lastIndexOf('/'), trimmedName.lastIndexOf('\\'));
+  const basename = lastSep >= 0 ? trimmedName.slice(lastSep + 1) : trimmedName;
+  const dotIndex = basename.lastIndexOf('.');
+  if (dotIndex <= 0 || dotIndex >= basename.length - 1) {
+    return '';
+  }
+  if (!/[^.]/.test(basename.slice(0, dotIndex))) {
+    return '';
+  }
+  const ext = basename.slice(dotIndex).toLowerCase();
+  return SAFE_STAGED_EXTENSION_PATTERN.test(ext) ? ext : '';
+}
+
 function isValidMimeType(value?: string | null): value is string {
   if (!value) return false;
   const trimmed = value.trim();

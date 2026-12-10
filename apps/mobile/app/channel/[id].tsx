@@ -2,9 +2,11 @@ import { groupDmLabel } from '@bubai/chat-client';
 import { useTranslation } from 'react-i18next';
 import { useLocale } from '@/i18n';
 import { useTimeline, type LocalMessage } from '@/store/localTimeline';
+import type { StagedAttachment } from '@/store/reconcileTimeline';
 import { coalescedRefresh } from '@/store/coalescedRefresh';
 import { createMessageUpdateBatcher } from '@/store/messageUpdateBatcher';
 import { attachmentSource } from '@/services/attachments';
+import { safeStagedUri } from '@/services/pickAttachments';
 import { findFirstUnreadIndex, shouldShowJumpToLatest } from '@/services/timelineHelpers';
 import { ConversationHeader } from '@/components/ConversationHeader';
 import { useMessageActions, useMessageScroll } from '@/store/useMessageActions';
@@ -359,17 +361,65 @@ export default function ChannelScreen() {
     [setMessages],
   );
 
+  const stickyDateRef = useRef<StickyDatePillHandle>(null);
+  const jumpToLatestBtnRef = useRef<JumpToLatestHandle>(null);
+  const composerSpacerRef = useRef<ComposerSpacerHandle>(null);
+  const showJumpToLatestRef = useRef(false);
+  const scrollOffsetRef = useRef(0);
+  const composerHeightRef = useRef(0);
+  const initialComposerSpacerHeight = Math.max(insets.bottom, 10) + 64;
+  const initialComposerSpacerHeightRef = useRef(initialComposerSpacerHeight);
+  initialComposerSpacerHeightRef.current = initialComposerSpacerHeight;
+  const pendingScrollRafsRef = useRef<number[]>([]);
+
+  const clearPendingScrollRafs = useCallback(() => {
+    for (const rafId of pendingScrollRafsRef.current) {
+      cancelAnimationFrame(rafId);
+    }
+    pendingScrollRafsRef.current = [];
+  }, []);
+
+  useEffect(() => clearPendingScrollRafs, [clearPendingScrollRafs]);
+
+  const handleEnqueued = useCallback(() => {
+    clearPendingScrollRafs();
+    showJumpToLatestRef.current = false;
+    jumpToLatestBtnRef.current?.setVisible(false);
+    const frame1 = requestAnimationFrame(() => {
+      const frame2 = requestAnimationFrame(() => {
+        scrollRef.current.ref.current?.scrollToOffset({ offset: 0, animated: true });
+        scrollOffsetRef.current = 0;
+        showJumpToLatestRef.current = false;
+        jumpToLatestBtnRef.current?.setVisible(false);
+      });
+      pendingScrollRafsRef.current.push(frame2);
+    });
+    pendingScrollRafsRef.current.push(frame1);
+  }, [clearPendingScrollRafs]);
+
   const {
     draftScope,
     editingMessage,
     startEdit,
     cancelEdit,
     uploading,
+    pendingAttachments,
+    removePendingAttachment,
     retry,
     sendText,
     attach,
     react: handleToggleReaction,
-  } = useMessageActions(channelId, null, setMessages, snapshot, patchMessage);
+  } = useMessageActions(
+    channelId,
+    null,
+    setMessages,
+    snapshot,
+    patchMessage,
+    handleEnqueued,
+  );
+
+  const pendingAttachmentsRef = useRef(pendingAttachments);
+  pendingAttachmentsRef.current = pendingAttachments;
 
   const [actionMessage, setActionMessage] = useState<ChatMessage | null>(null);
   const [previewGallery, setPreviewGallery] = useState<{
@@ -388,27 +438,23 @@ export default function ChannelScreen() {
     };
   }
 
-  const stickyDateRef = useRef<StickyDatePillHandle>(null);
-  const jumpToLatestBtnRef = useRef<JumpToLatestHandle>(null);
-  const composerSpacerRef = useRef<ComposerSpacerHandle>(null);
-  const showJumpToLatestRef = useRef(false);
-  const scrollOffsetRef = useRef(0);
-  const composerHeightRef = useRef(0);
-  const initialComposerSpacerHeight = Math.max(insets.bottom, 10) + 64;
-  const initialComposerSpacerHeightRef = useRef(initialComposerSpacerHeight);
-  initialComposerSpacerHeightRef.current = initialComposerSpacerHeight;
-  const editingMessageRef = useRef(editingMessage);
-  editingMessageRef.current = editingMessage;
-  const pendingScrollRafsRef = useRef<number[]>([]);
-
-  const clearPendingScrollRafs = useCallback(() => {
-    for (const rafId of pendingScrollRafsRef.current) {
-      cancelAnimationFrame(rafId);
+  const handlePreviewPendingAttachment = useCallback((attachment: StagedAttachment) => {
+    if (!attachment.mimeType.startsWith('image/')) return;
+    const imageSources: ImageSourcePropType[] = [];
+    let initialIndex = 0;
+    for (const item of pendingAttachmentsRef.current) {
+      if (!item.mimeType.startsWith('image/')) continue;
+      const uri = safeStagedUri(item);
+      if (!uri) continue;
+      if (item.id === attachment.id) {
+        initialIndex = imageSources.length;
+      }
+      imageSources.push({ uri });
     }
-    pendingScrollRafsRef.current = [];
+    if (imageSources.length) {
+      setPreviewGallery({ sources: imageSources, index: initialIndex });
+    }
   }, []);
-
-  useEffect(() => clearPendingScrollRafs, [clearPendingScrollRafs]);
 
   const handleListScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -452,29 +498,7 @@ export default function ChannelScreen() {
     [clearPendingScrollRafs],
   );
 
-  const handleSendText = useCallback(
-    async (text: string) => {
-      const wasEditing = Boolean(editingMessageRef.current);
-      const ok = await sendText(text);
-      if (ok && !wasEditing) {
-        clearPendingScrollRafs();
-        showJumpToLatestRef.current = false;
-        jumpToLatestBtnRef.current?.setVisible(false);
-        const frame1 = requestAnimationFrame(() => {
-          const frame2 = requestAnimationFrame(() => {
-            scrollRef.current.ref.current?.scrollToOffset({ offset: 0, animated: true });
-            scrollOffsetRef.current = 0;
-            showJumpToLatestRef.current = false;
-            jumpToLatestBtnRef.current?.setVisible(false);
-          });
-          pendingScrollRafsRef.current.push(frame2);
-        });
-        pendingScrollRafsRef.current.push(frame1);
-      }
-      return ok;
-    },
-    [clearPendingScrollRafs, sendText],
-  );
+  const handleSendText = sendText;
 
   const onViewableItemsRef = useRef(
     (info: { viewableItems: ViewToken<ChatMessage>[]; changed: ViewToken<ChatMessage>[] }) => {
@@ -974,8 +998,11 @@ export default function ChannelScreen() {
       draftScope={draftScope}
       editingMessage={editingMessage}
       onSendText={handleSendText}
-      onPickAttachment={attach}
+      onPickAttachment={editingMessage ? undefined : attach}
       uploading={uploading}
+      pendingAttachments={pendingAttachments}
+      onRemoveAttachment={removePendingAttachment}
+      onPreviewAttachment={handlePreviewPendingAttachment}
       placeholder={t('chat:composer.defaultPlaceholder')}
       currentUserId={currentUserId}
       channel={channel}

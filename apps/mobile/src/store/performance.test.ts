@@ -596,6 +596,13 @@ describe('static performance regression guards', () => {
     const useDraft = readFileSync(join(mobileRoot, 'src/store/useDraft.ts'), 'utf8');
     expect(useDraft).not.toContain('Storage.setItemSync(');
 
+    const useDraftAttachments = readFileSync(
+      join(mobileRoot, 'src/store/useDraftAttachments.ts'),
+      'utf8',
+    );
+    expect(useDraftAttachments).not.toContain('Storage.setItemSync(');
+    expect(useDraftAttachments).not.toContain('setItemSync(');
+
     const localTimeline = readFileSync(join(mobileRoot, 'src/store/localTimeline.ts'), 'utf8');
     expect(localTimeline).not.toContain('Storage.setItemSync(');
 
@@ -637,12 +644,14 @@ describe('static performance regression guards', () => {
     expect(jsDriverOffenders).toEqual([]);
   });
 
-  test('BuzzPageModal early-returns null when closed and BuzzImageLightbox uses expo-image', () => {
+  test('BuzzPageModal early-returns null when closed and BuzzImageLightbox uses expo-image with native pinch zoom', () => {
     const pageModal = readFileSync(join(mobileRoot, 'src/components/BuzzPageModal.tsx'), 'utf8');
     expect(pageModal).toContain('if (!visible) return null');
 
     const lightbox = readFileSync(join(mobileRoot, 'src/components/BuzzImageLightbox.tsx'), 'utf8');
     expect(lightbox).toContain('expo-image');
+    expect(lightbox).toContain('Gesture.Pinch');
+    expect(lightbox).toContain('lightboxZoom');
   });
 
   test('gesture & modal foundation components remain wrapped in memo(', () => {

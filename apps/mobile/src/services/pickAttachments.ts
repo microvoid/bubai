@@ -8,10 +8,19 @@ import type { StagedAttachment } from '../store/reconcileTimeline';
 import {
   MAX_ATTACHMENT_BYTES,
   resolvePickedAssetMeta,
+  resolveStagedExtension,
   type PickedAssetInput,
 } from './attachmentMeta';
 
-export { MAX_ATTACHMENT_BYTES, resolvePickedAssetMeta, type PickedAssetInput };
+export {
+  MAX_ATTACHMENT_BYTES,
+  resolvePickedAssetMeta,
+  resolveStagedExtension,
+  type PickedAssetInput,
+};
+
+const STAGED_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function stagingDirectory() {
   if (!FileSystem.documentDirectory) {
@@ -25,31 +34,74 @@ function stagingDirectory() {
   return FileSystem.documentDirectory + 'bubai-outbox/';
 }
 
-export function stagedUri(id: string) {
-  if (!/^[a-f0-9-]{36}$/i.test(id)) {
+function resolveStagedFilename(fileOrId: string | StagedAttachment): string | null {
+  if (typeof fileOrId === 'string') {
+    return STAGED_UUID_PATTERN.test(fileOrId) ? fileOrId : null;
+  }
+  if (!fileOrId || typeof fileOrId.id !== 'string' || !STAGED_UUID_PATTERN.test(fileOrId.id)) {
+    return null;
+  }
+  return fileOrId.id + resolveStagedExtension(fileOrId.name ?? '', fileOrId.mimeType ?? '');
+}
+
+export function stagedUri(fileOrId: string | StagedAttachment): string {
+  const filename = resolveStagedFilename(fileOrId);
+  if (!filename) {
     throw new Error(
       mobileI18n.t('chat:attachments.invalidLocal', 'Invalid local attachment'),
     );
   }
-  return stagingDirectory() + id;
+  return stagingDirectory() + filename;
 }
 
-export async function removeStaged(files: StagedAttachment[] = []) {
-  await Promise.all(files.map(file => FileSystem.deleteAsync(stagedUri(file.id), { idempotent: true })));
-}
-
-export async function uploadStaged(client: BubaiClient, file: StagedAttachment,
-  target: string, signal?: AbortSignal) {
-  const uri = stagedUri(file.id);
-  if (!(await FileSystem.getInfoAsync(uri)).exists) {
-    throw new Error(
-      mobileI18n.t(
-        'chat:attachments.localMissing',
-        'Local attachment is missing. Please select the file again.',
-      ),
-    );
+export function safeStagedUri(fileOrId: string | StagedAttachment): string | null {
+  const filename = resolveStagedFilename(fileOrId);
+  if (!filename) {
+    return null;
   }
-  const nativeFile = { uri, name: file.name, type: file.mimeType } as unknown as Blob;
+  try {
+    const baseDir = FileSystem.documentDirectory;
+    if (!baseDir) return null;
+    return baseDir + 'bubai-outbox/' + filename;
+  } catch {
+    return null;
+  }
+}
+
+export async function removeStaged(files: readonly StagedAttachment[] = []) {
+  const uris: string[] = [];
+  for (const file of files) {
+    const primaryUri = stagedUri(file);
+    const legacyUri = stagedUri(file.id);
+    uris.push(primaryUri);
+    if (legacyUri !== primaryUri) {
+      uris.push(legacyUri);
+    }
+  }
+  await Promise.all(uris.map((uri) => FileSystem.deleteAsync(uri, { idempotent: true })));
+}
+
+export async function uploadStaged(
+  client: BubaiClient,
+  file: StagedAttachment,
+  target: string,
+  signal?: AbortSignal,
+) {
+  const targetUri = stagedUri(file);
+  if (!(await FileSystem.getInfoAsync(targetUri)).exists) {
+    const legacyUri = stagedUri(file.id);
+    if (targetUri !== legacyUri && (await FileSystem.getInfoAsync(legacyUri)).exists) {
+      await FileSystem.copyAsync({ from: legacyUri, to: targetUri });
+    } else {
+      throw new Error(
+        mobileI18n.t(
+          'chat:attachments.localMissing',
+          'Local attachment is missing. Please select the file again.',
+        ),
+      );
+    }
+  }
+  const nativeFile = { uri: targetUri, name: file.name, type: file.mimeType } as unknown as Blob;
   const data = new FormData();
   data.append('channelId', target);
   data.append('file', nativeFile);
@@ -100,7 +152,7 @@ export async function pickAttachments() {
         mimeType,
       };
       files.push(file);
-      await FileSystem.copyAsync({ from: asset.uri, to: stagedUri(file.id) });
+      await FileSystem.copyAsync({ from: asset.uri, to: stagedUri(file) });
     }
     return files;
   } catch (error) {

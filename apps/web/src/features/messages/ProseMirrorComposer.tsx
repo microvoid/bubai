@@ -19,6 +19,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   type Ref,
@@ -50,6 +51,7 @@ import {
   ArrowUpIcon,
   CheckIcon,
   PaperclipIcon,
+  SlashIcon,
   XIcon,
 } from '../../design-system/icons/index';
 import { accentButtonStyle } from '../../shared/theme/accent';
@@ -58,6 +60,17 @@ import {
   MentionCompletions,
   type MentionCandidate,
 } from '../conversation/MentionCompletions';
+import {
+  extractSlashQuery,
+  parseSlashInvocation,
+  SlashCommandArgHint,
+  SlashCommandMenu,
+  useOptionalSlashCommandContext,
+  type SlashCommandComposerLocation,
+  type SlashCommandContext,
+  type SlashCommandDefinition,
+  type SlashQueryMatch,
+} from '../slash-commands';
 import { BuzzEmojiPicker } from './BuzzEmojiPicker';
 import {
   ComposerFormattingTools,
@@ -432,6 +445,31 @@ function getActiveMentionAtCursor(
   return { from, to, query };
 }
 
+type ActiveSlashState = SlashQueryMatch & { from: number; to: number };
+
+function getActiveSlashAtCursor(state: EditorState): ActiveSlashState | null {
+  const { $from, empty } = state.selection;
+  if (
+    !empty ||
+    !$from.parent.isTextblock ||
+    $from.parent.type.name !== 'paragraph' ||
+    $from.depth !== 1 ||
+    $from.index(0) !== 0
+  ) {
+    return null;
+  }
+  const fullText = serializeDoc(state.doc);
+  const textBeforeCursor = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
+  const match = extractSlashQuery(textBeforeCursor, fullText);
+  if (!match) return null;
+  const blockStart = $from.start();
+  return {
+    ...match,
+    from: blockStart + match.fromOffset,
+    to: blockStart + match.toOffset,
+  };
+}
+
 function toggleBlockNode(
   state: EditorState,
   dispatch: ((tr: EditorState['tr']) => void) | undefined,
@@ -569,6 +607,7 @@ export function ProseMirrorComposer({
   disabled = false,
   candidates = [],
   draftScope,
+  composerLocation = 'channel',
   onSend,
   isMessageAccepted,
   onDraftAccepted,
@@ -584,6 +623,7 @@ export function ProseMirrorComposer({
   disabled?: boolean;
   candidates?: readonly MentionCandidate[];
   draftScope: string;
+  composerLocation?: SlashCommandComposerLocation;
   onSend: (
     text: string,
     attachments: UploadedAttachment[],
@@ -600,12 +640,15 @@ export function ProseMirrorComposer({
   replyContext?: ReplyContextTarget | null;
   autoFocus?: boolean;
 }) {
+  const slashCtx = useOptionalSlashCommandContext();
   const inputRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const sendInProgress = useRef(false);
   const lastAttempt = useRef<ComposerSendAttempt | null>(null);
+  const slashDismissedTextRef = useRef<string | null>(null);
+  const prevSlashQueryRef = useRef<string | null>(null);
 
   const [isEmpty, setIsEmpty] = useState(true);
   const [activeFormats, setActiveFormats] = useState<ComposerFormat[]>([]);
@@ -622,14 +665,50 @@ export function ProseMirrorComposer({
     query: string;
   } | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [slashState, setSlashState] = useState<ActiveSlashState | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashShowAll, setSlashShowAll] = useState(false);
   const [linkDraft, setLinkDraft] = useState<{ open: boolean; url: string }>({
     open: false,
     url: '',
   });
 
+  const effectiveSlashContext = useMemo<SlashCommandContext | null>(
+    () =>
+      slashCtx
+        ? {
+            ...slashCtx.baseContext,
+            composerLocation,
+          }
+        : null,
+    [slashCtx, composerLocation],
+  );
+
+  const slashQueryResult = useMemo(() => {
+    if (!slashCtx || !effectiveSlashContext || slashState?.mode !== 'command') {
+      return null;
+    }
+    return slashCtx.registry.query(slashState.query, effectiveSlashContext, {
+      includeAll: slashShowAll,
+    });
+  }, [slashCtx, effectiveSlashContext, slashState, slashShowAll]);
+
+  const slashArgsCommand = useMemo(() => {
+    if (!slashCtx || !effectiveSlashContext || slashState?.mode !== 'args') {
+      return null;
+    }
+    return slashCtx.registry.resolveExact(slashState.commandName, effectiveSlashContext);
+  }, [slashCtx, effectiveSlashContext, slashState]);
+
   const stateRef = useRef({
     mentionState,
     mentionIndex,
+    slashState,
+    slashIndex,
+    slashShowAll,
+    slashQueryResult,
+    slashCtx,
+    effectiveSlashContext,
     candidates,
     attachments,
     disabled,
@@ -643,6 +722,12 @@ export function ProseMirrorComposer({
   stateRef.current = {
     mentionState,
     mentionIndex,
+    slashState,
+    slashIndex,
+    slashShowAll,
+    slashQueryResult,
+    slashCtx,
+    effectiveSlashContext,
     candidates,
     attachments,
     disabled,
@@ -781,6 +866,193 @@ export function ProseMirrorComposer({
     [],
   );
 
+  const clearComposerEditor = useCallback(() => {
+    const view = viewRef.current;
+    const scope = stateRef.current.draftScope;
+    if (!view) return;
+    const fresh = EditorState.create({
+      schema: view.state.schema,
+      plugins: view.state.plugins,
+    });
+    view.updateState(fresh);
+    clearSavedDraft(scope);
+    lastAttempt.current = null;
+    slashDismissedTextRef.current = null;
+    prevSlashQueryRef.current = null;
+    setIsEmpty(true);
+    setActiveFormats([]);
+    setMentionState(null);
+    setMentionIndex(0);
+    setSlashState(null);
+    setSlashIndex(0);
+    setSlashShowAll(false);
+    setSendError(null);
+  }, []);
+
+  const openSlashMenuInComposer = useCallback(
+    (showAll: boolean) => {
+      const view = viewRef.current;
+      if (!view) return;
+      const schema = view.state.schema;
+      const doc = schema.node('doc', null, [
+        schema.node('paragraph', null, [schema.text('/')]),
+      ]);
+      const nextState = EditorState.create({
+        schema,
+        doc,
+        selection: Selection.atEnd(doc),
+        plugins: view.state.plugins,
+      });
+      view.updateState(nextState);
+      slashDismissedTextRef.current = null;
+      prevSlashQueryRef.current = '';
+      setIsEmpty(false);
+      setActiveFormats([]);
+      setMentionState(null);
+      setMentionIndex(0);
+      setSlashShowAll(showAll);
+      setSlashIndex(0);
+      setSlashState({
+        mode: 'command',
+        query: '',
+        fromOffset: 0,
+        toOffset: 1,
+        from: 1,
+        to: 2,
+      });
+      persistDraft(stateRef.current.draftScope, doc, stateRef.current.attachments);
+      view.focus();
+    },
+    [persistDraft],
+  );
+
+  const openAllSlashMenuInComposer = useCallback(() => {
+    openSlashMenuInComposer(true);
+  }, [openSlashMenuInComposer]);
+
+  const handleSlashTriggerClick = useCallback(() => {
+    const view = viewRef.current;
+    const ctx = stateRef.current.effectiveSlashContext;
+    if (!view || stateRef.current.disabled || !ctx) return;
+
+    const rawText = serializeDoc(view.state.doc);
+    const trimmed = rawText.trim();
+
+    if (stateRef.current.slashState && rawText === '/') {
+      clearComposerEditor();
+      viewRef.current?.focus();
+      return;
+    }
+
+    if (trimmed === '') {
+      openSlashMenuInComposer(false);
+      return;
+    }
+
+    if (rawText.startsWith('/')) {
+      slashDismissedTextRef.current = null;
+      let active = getActiveSlashAtCursor(view.state);
+      if (!active) {
+        const firstParagraph = view.state.doc.firstChild;
+        if (firstParagraph && firstParagraph.type.name === 'paragraph') {
+          const whitespaceOffset = firstParagraph.textContent.search(/\s/);
+          const targetOffset =
+            whitespaceOffset === -1 ? firstParagraph.content.size : whitespaceOffset;
+          const nextSel = TextSelection.create(view.state.doc, 1 + targetOffset);
+          view.dispatch(view.state.tr.setSelection(nextSel));
+          active = getActiveSlashAtCursor(view.state);
+        }
+      }
+      if (active) {
+        setMentionState(null);
+        setMentionIndex(0);
+        setSlashState(active);
+        if (active.mode === 'command') {
+          prevSlashQueryRef.current = active.query;
+        }
+      }
+      view.focus();
+      return;
+    }
+
+    ctx.notify(
+      ctx.t(
+        'chat:slashCommands.triggerRequiresEmpty',
+        'Start a message with / to use slash commands',
+      ),
+      'info',
+    );
+    view.focus();
+  }, [clearComposerEditor, openSlashMenuInComposer]);
+
+  const executeSlashCommand = async (
+    cmd: SlashCommandDefinition,
+    args: string,
+    invokedName?: string,
+  ): Promise<boolean> => {
+    const ctx = stateRef.current.effectiveSlashContext;
+    if (!ctx) return false;
+    const execCtx: SlashCommandContext = {
+      ...ctx,
+      invokedName: invokedName ?? cmd.name,
+    };
+    try {
+      const result = await cmd.execute(args, execCtx);
+      if (result?.keepMenuOpen === 'all') {
+        openAllSlashMenuInComposer();
+        return true;
+      }
+      if (result?.clearComposer !== false) {
+        clearComposerEditor();
+      } else {
+        setSlashState(null);
+        setSlashIndex(0);
+        setSlashShowAll(false);
+      }
+      return true;
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : execCtx.t('chat:slashCommands.executionFailed', 'Command failed');
+      execCtx.notify(message, 'error');
+      return true;
+    }
+  };
+
+  const completeActiveSlashCommand = (): boolean => {
+    const ss = stateRef.current.slashState;
+    const queryResult = stateRef.current.slashQueryResult;
+    const view = viewRef.current;
+    if (!view || ss?.mode !== 'command' || !queryResult || queryResult.items.length === 0) {
+      return false;
+    }
+    const clamped = Math.min(stateRef.current.slashIndex, queryResult.items.length - 1);
+    const picked = queryResult.items[clamped];
+    if (!picked) return false;
+    const replacement = `/${picked.name}${picked.acceptsArgs ? ' ' : ''}`;
+    const tr = view.state.tr.replaceWith(ss.from, ss.to, view.state.schema.text(replacement));
+    tr.setSelection(TextSelection.create(tr.doc, ss.from + replacement.length));
+    view.dispatch(tr.scrollIntoView());
+    view.focus();
+    return true;
+  };
+
+  const executeActiveSlashSelection = (): boolean => {
+    const ss = stateRef.current.slashState;
+    const queryResult = stateRef.current.slashQueryResult;
+    if (ss?.mode !== 'command' || !queryResult || queryResult.items.length === 0) {
+      return false;
+    }
+    const clamped = Math.min(stateRef.current.slashIndex, queryResult.items.length - 1);
+    const picked = queryResult.items[clamped];
+    if (!picked) return false;
+    const normalizedQuery = ss.query.trim().toLowerCase();
+    const matchedAlias = picked.aliases?.find((alias) => alias.toLowerCase() === normalizedQuery);
+    void executeSlashCommand(picked, '', matchedAlias ?? picked.name);
+    return true;
+  };
+
   const acceptActiveMention = (): boolean => {
     const ms = stateRef.current.mentionState;
     if (!ms) return false;
@@ -814,6 +1086,11 @@ export function ProseMirrorComposer({
       setActiveFormats([]);
       setMentionState(null);
       setMentionIndex(0);
+      setSlashState(null);
+      setSlashIndex(0);
+      setSlashShowAll(false);
+      slashDismissedTextRef.current = null;
+      prevSlashQueryRef.current = null;
     }
     writeSavedDraft(scope, view.state.doc, remainingAttachments);
     if (files.length > 0) setAttachments((items) => items.filter((file) => !sentFileIds.has(file.id)));
@@ -823,11 +1100,34 @@ export function ProseMirrorComposer({
 
   const triggerSend = async () => {
     const view = viewRef.current;
-    const { disabled, draftScope: scope, uploading, attachments: files, onSend } = stateRef.current;
+    const {
+      disabled,
+      draftScope: scope,
+      uploading,
+      attachments: files,
+      onSend,
+      slashCtx: currentSlashCtx,
+      effectiveSlashContext: currentSlashContext,
+    } = stateRef.current;
     if (!view || disabled || uploading || sendInProgress.current) return;
     const doc = view.state.doc;
     const text = serializeDoc(doc).trim();
     if (!text && files.length === 0) return;
+
+    // Intercept registered slash command invocations (when there are no attachments)
+    if (files.length === 0 && currentSlashCtx && currentSlashContext) {
+      const parsed = parseSlashInvocation(text);
+      if (parsed) {
+        const matchedCommand = currentSlashCtx.registry.resolveExact(
+          parsed.commandName,
+          currentSlashContext,
+        );
+        if (matchedCommand) {
+          await executeSlashCommand(matchedCommand, parsed.args, parsed.commandName);
+          return;
+        }
+      }
+    }
 
     const previous = lastAttempt.current;
     const attempt = previous && matchesDraft(previous, scope, doc, files)
@@ -880,8 +1180,22 @@ export function ProseMirrorComposer({
   };
 
   // Keep refs to callbacks used inside ProseMirror keymap
-  const formatActionRef = useRef({ applyFormat, openLinkEditor, acceptActiveMention, triggerSend });
-  formatActionRef.current = { applyFormat, openLinkEditor, acceptActiveMention, triggerSend };
+  const formatActionRef = useRef({
+    applyFormat,
+    openLinkEditor,
+    completeActiveSlashCommand,
+    executeActiveSlashSelection,
+    acceptActiveMention,
+    triggerSend,
+  });
+  formatActionRef.current = {
+    applyFormat,
+    openLinkEditor,
+    completeActiveSlashCommand,
+    executeActiveSlashSelection,
+    acceptActiveMention,
+    triggerSend,
+  };
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -931,6 +1245,12 @@ export function ProseMirrorComposer({
         return true;
       },
       ArrowDown: () => {
+        const ss = stateRef.current.slashState;
+        const slashItems = stateRef.current.slashQueryResult?.items ?? [];
+        if (ss?.mode === 'command' && slashItems.length > 0) {
+          setSlashIndex((i) => (i + 1) % slashItems.length);
+          return true;
+        }
         const ms = stateRef.current.mentionState;
         if (!ms) return false;
         const filtered = filterMentionCandidates(stateRef.current.candidates, ms.query);
@@ -939,6 +1259,12 @@ export function ProseMirrorComposer({
         return true;
       },
       ArrowUp: () => {
+        const ss = stateRef.current.slashState;
+        const slashItems = stateRef.current.slashQueryResult?.items ?? [];
+        if (ss?.mode === 'command' && slashItems.length > 0) {
+          setSlashIndex((i) => (i - 1 + slashItems.length) % slashItems.length);
+          return true;
+        }
         const ms = stateRef.current.mentionState;
         if (!ms) return false;
         const filtered = filterMentionCandidates(stateRef.current.candidates, ms.query);
@@ -946,8 +1272,21 @@ export function ProseMirrorComposer({
         setMentionIndex((i) => (i - 1 + filtered.length) % filtered.length);
         return true;
       },
-      Tab: () => formatActionRef.current.acceptActiveMention(),
+      Tab: () => {
+        if (formatActionRef.current.completeActiveSlashCommand()) return true;
+        return formatActionRef.current.acceptActiveMention();
+      },
       Escape: () => {
+        if (stateRef.current.slashState) {
+          const currentView = viewRef.current;
+          if (currentView) {
+            slashDismissedTextRef.current = serializeDoc(currentView.state.doc);
+          }
+          setSlashState(null);
+          setSlashIndex(0);
+          setSlashShowAll(false);
+          return true;
+        }
         if (!stateRef.current.mentionState) return false;
         setMentionState(null);
         setMentionIndex(0);
@@ -956,6 +1295,7 @@ export function ProseMirrorComposer({
       Backspace: exitEmptyBlockOnBackspace,
       'Shift-Enter': insertBlockBreak,
       Enter: (state, dispatch) => {
+        if (formatActionRef.current.executeActiveSlashSelection()) return true;
         if (formatActionRef.current.acceptActiveMention()) return true;
         // ProseMirror also invokes this binding for native mobile keyboard edits.
         if (window.matchMedia('(pointer: coarse)').matches) {
@@ -1010,6 +1350,9 @@ export function ProseMirrorComposer({
         setIsEmpty(text.trim().length === 0);
         if (tr.docChanged) {
           setSendError(null);
+          if (slashDismissedTextRef.current !== null && slashDismissedTextRef.current !== text) {
+            slashDismissedTextRef.current = null;
+          }
           persistDraft(
             stateRef.current.draftScope,
             nextState.doc,
@@ -1020,9 +1363,29 @@ export function ProseMirrorComposer({
           }
         }
         setActiveFormats(getActiveFormats(nextState));
-        const ms = getActiveMentionAtCursor(nextState);
-        setMentionState(ms);
-        if (!ms) setMentionIndex(0);
+        const rawSlash = stateRef.current.slashCtx ? getActiveSlashAtCursor(nextState) : null;
+        const nextSlash =
+          rawSlash && slashDismissedTextRef.current !== text ? rawSlash : null;
+        if (nextSlash?.mode === 'command') {
+          setMentionState(null);
+          setMentionIndex(0);
+          setSlashState(nextSlash);
+          if (prevSlashQueryRef.current !== nextSlash.query) {
+            prevSlashQueryRef.current = nextSlash.query;
+            setSlashIndex(0);
+          }
+        } else {
+          const ms = getActiveMentionAtCursor(nextState);
+          setMentionState(ms);
+          if (!ms) setMentionIndex(0);
+          const effectiveSlash = ms ? null : nextSlash;
+          setSlashState(effectiveSlash);
+          prevSlashQueryRef.current = null;
+          setSlashIndex(0);
+          if (!effectiveSlash) {
+            setSlashShowAll(false);
+          }
+        }
       },
       handleDOMEvents: {
         mousedown() {
@@ -1121,6 +1484,11 @@ export function ProseMirrorComposer({
     setActiveFormats(getActiveFormats(nextState));
     setMentionState(null);
     setMentionIndex(0);
+    setSlashState(null);
+    setSlashIndex(0);
+    setSlashShowAll(false);
+    slashDismissedTextRef.current = null;
+    prevSlashQueryRef.current = null;
     setSendError(null);
     lastAttempt.current = restored.messageId ? {
       messageId: restored.messageId, scope: draftScope, doc: nextState.doc, files: restored.attachments,
@@ -1167,6 +1535,42 @@ export function ProseMirrorComposer({
             activeIndex={mentionIndex}
             onActiveIndexChange={setMentionIndex}
             onSelect={insertMention}
+          />
+        )}
+        {!mentionState && slashQueryResult && effectiveSlashContext && (
+          <SlashCommandMenu
+            result={slashQueryResult}
+            activeIndex={slashIndex}
+            onActiveIndexChange={setSlashIndex}
+            onSelect={(cmd) => {
+              const normalizedQuery =
+                slashState?.mode === 'command' ? slashState.query.trim().toLowerCase() : '';
+              const matchedAlias = cmd.aliases?.find(
+                (alias) => alias.toLowerCase() === normalizedQuery,
+              );
+              void executeSlashCommand(cmd, '', matchedAlias ?? cmd.name);
+            }}
+            onShowAll={() => {
+              if (slashState?.mode === 'command' && slashState.query !== '') {
+                openAllSlashMenuInComposer();
+              } else {
+                setSlashShowAll(true);
+                setSlashIndex(0);
+                viewRef.current?.focus();
+              }
+            }}
+            onShowSuggested={() => {
+              setSlashShowAll(false);
+              setSlashIndex(0);
+              viewRef.current?.focus();
+            }}
+            t={effectiveSlashContext.t}
+          />
+        )}
+        {!mentionState && !slashQueryResult && slashArgsCommand && effectiveSlashContext && (
+          <SlashCommandArgHint
+            command={slashArgsCommand}
+            t={effectiveSlashContext.t}
           />
         )}
 
@@ -1376,6 +1780,29 @@ export function ProseMirrorComposer({
                     disabled={disabled}
                     onSelect={insertEmoji}
                   />
+                  {effectiveSlashContext && (
+                    <IconButton
+                      hint="familiar"
+                      size="sm"
+                      type="button"
+                      variant={slashState ? 'subtle' : 'ghost'}
+                      aria-label={effectiveSlashContext.t(
+                        'chat:slashCommands.triggerLabel',
+                        'Slash commands',
+                      )}
+                      aria-expanded={Boolean(slashQueryResult)}
+                      aria-haspopup="listbox"
+                      title={effectiveSlashContext.t(
+                        'chat:slashCommands.triggerTitle',
+                        'Slash commands (/)',
+                      )}
+                      disabled={disabled}
+                      data-testid="composer-slash-trigger"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={handleSlashTriggerClick}
+                      icon={<SlashIcon size={16} aria-hidden="true" />}
+                    />
+                  )}
                 </ComposerFormattingTools>
               </div>
               <IconButton

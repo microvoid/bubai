@@ -1,7 +1,7 @@
 import { BubaiClient, groupDmLabel, isPermissionAskFor, type ActiveWorkingTurn, type BotmuxPendingAsk, type MessageMention } from '@bubai/chat-client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { hydrateUserLocale, registerServerLocaleSync, useLocale } from './shared/i18n';
+import { hydrateUserLocale, registerServerLocaleSync, setLocalePreference, useLocale } from './shared/i18n';
 import { ActivityPanel } from './features/activity/ActivityPanel';
 import { useActivityFeed } from './features/activity/use-activity-feed';
 import { AgentProfilePanel } from './features/agent-profile/AgentProfilePanel';
@@ -66,7 +66,13 @@ import {
   type ChannelMembersState,
 } from './features/conversation/MentionCompletions';
 import type { ChatMessage as Message, MessageFocus, Participant } from './features/messages/types';
-import { BuzzPageSearch } from './features/search/BuzzPageSearch';
+import { BuzzPageSearch, type BuzzPageSearchHandle } from './features/search/BuzzPageSearch';
+import {
+  SlashCommandProvider,
+  type SlashCommandBaseContext,
+  type SlashCommandChannel,
+  type SlashCommandParticipant,
+} from './features/slash-commands';
 import { NotificationSettingsDialog } from './features/settings/NotificationSettingsDialog';
 import { AgentsPage } from './features/agent-profile/AgentsPage';
 import { WorkshopPage } from './features/workshop/WorkshopPage';
@@ -640,6 +646,7 @@ function Workspace() {
   const { t } = useTranslation(['common', 'chat', 'agents', 'settings', 'desktop']);
   const notify = useToastNotification();
   const { locale: activeLocale } = useLocale();
+  const auth = useBubaiAuth();
   const tracedApiFetch = useMemo(
     () => createTracedFetch(SERVER_HTTP, apiFetch),
     [],
@@ -653,12 +660,15 @@ function Workspace() {
   }, [bubaiClient, activeLocale]);
   useEffect(
     () =>
-      registerServerLocaleSync(async (nextLocale) => {
-        await bubaiClient.updateProfilePreferences({ locale: nextLocale });
-      }),
-    [bubaiClient],
+      registerServerLocaleSync(
+        auth.user
+          ? async (nextLocale) => {
+              await bubaiClient.updateProfilePreferences({ locale: nextLocale });
+            }
+          : null,
+      ),
+    [auth.user, bubaiClient],
   );
-  const auth = useBubaiAuth();
   const [showProfileSettings, setShowProfileSettings] = useState(false);
   const [showCommunityMembers, setShowCommunityMembers] = useState(false);
   const [showCreateCommunity, setShowCreateCommunity] = useState(false);
@@ -712,6 +722,7 @@ function Workspace() {
   const [desktopAgentSetup, setDesktopAgentSetup] = useState<'onboarding' | 'new-agent' | null>(null);
   const desktopOnboardingCheckedRef = useRef<string | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
+  const pageSearchRef = useRef<BuzzPageSearchHandle | null>(null);
   const lastTypingSentRef = useRef(0);
   const [participants, setParticipants] = useState<Participant[]>([]);
   // A running card and its completion describe a single unread root.
@@ -2451,7 +2462,7 @@ function Workspace() {
     }
   };
 
-  const handleToggleChannelMute = async (channel: Channel, muted: boolean) => {
+  const handleToggleChannelMute = async (channel: Channel, muted: boolean): Promise<boolean> => {
     const res = await apiFetch(`${SERVER_HTTP}/api/channels/${encodeURIComponent(channel.id)}/mute`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2459,13 +2470,14 @@ function Workspace() {
     });
     if (!res.ok) {
       setNavigationError('Could not update mute setting');
-      return;
+      return false;
     }
     invalidateActivity();
     setChannels((prev) => prev.map((c) => (c.id === channel.id ? { ...c, muted } : c)));
+    return true;
   };
 
-  const handleMarkChannelUnread = async (channel: Channel) => {
+  const handleMarkChannelUnread = async (channel: Channel): Promise<boolean> => {
     const res = await apiFetch(`${SERVER_HTTP}/api/channels/${encodeURIComponent(channel.id)}/unread`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2473,7 +2485,7 @@ function Workspace() {
     });
     if (!res.ok) {
       setNavigationError('Could not mark channel as unread');
-      return;
+      return false;
     }
     invalidateActivity();
     setChannels((prev) =>
@@ -2483,6 +2495,7 @@ function Workspace() {
           : c,
       ),
     );
+    return true;
   };
 
   const handleCopyChannelLink = (channel: Channel): Promise<void> => {
@@ -2497,7 +2510,7 @@ function Workspace() {
   const handleSetChannelPlacement = async (
     channel: Channel,
     placement: { starred?: boolean; groupId?: string | null },
-  ) => {
+  ): Promise<boolean> => {
     const res = await apiFetch(
       `${SERVER_HTTP}/api/channels/${encodeURIComponent(channel.id)}/placement`,
       {
@@ -2508,7 +2521,7 @@ function Workspace() {
     );
     if (!res.ok) {
       setNavigationError('Could not move channel');
-      return;
+      return false;
     }
     const data = (await res.json()) as { starred?: boolean; groupId?: string | null };
     setChannels((prev) =>
@@ -2518,6 +2531,7 @@ function Workspace() {
           : c,
       ),
     );
+    return true;
   };
 
   const handleCreateSidebarGroup = async () => {
@@ -2637,7 +2651,7 @@ function Workspace() {
     );
   };
 
-  const handleSetChannelArchived = async (channel: Channel, archived: boolean) => {
+  const handleSetChannelArchived = async (channel: Channel, archived: boolean): Promise<boolean> => {
     setChannelLifecyclePending(true);
     try {
       const res = await apiFetch(
@@ -2651,7 +2665,7 @@ function Workspace() {
       if (!res.ok) {
         const err = (await res.json().catch(() => null)) as { error?: string } | null;
         setNavigationError(err?.error || 'Could not update channel archive state');
-        return;
+        return false;
       }
       invalidateActivity();
       setChannels((prev) => {
@@ -2663,6 +2677,7 @@ function Workspace() {
         return next;
       });
       setChannelLifecycleDialog(null);
+      return true;
     } finally {
       setChannelLifecyclePending(false);
     }
@@ -2727,7 +2742,7 @@ function Workspace() {
     }
   };
 
-  const handleCloseDm = async (channel: Channel) => {
+  const handleCloseDm = async (channel: Channel): Promise<boolean> => {
     const res = await apiFetch(`${SERVER_HTTP}/api/channels/${encodeURIComponent(channel.id)}/hide`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2735,7 +2750,7 @@ function Workspace() {
     });
     if (!res.ok) {
       setNavigationError('Could not close conversation');
-      return;
+      return false;
     }
     invalidateActivity();
     historyCache.remove(channel.id);
@@ -2747,6 +2762,7 @@ function Workspace() {
       }
       return remaining;
     });
+    return true;
   };
 
   const openChannel = (channelId: string, options?: { syncUrl?: boolean; preserveAgent?: boolean }) => {
@@ -3639,7 +3655,460 @@ function Workspace() {
     );
   };
 
+  const slashTranslate = useCallback(
+    (key: string, defaultValue: string, options?: Record<string, unknown>) =>
+      String(t(key, { defaultValue, ...options })),
+    [t],
+  );
+
+  const slashNotify = useCallback(
+    (text: string, tone: 'success' | 'error' | 'info' = 'info') => {
+      notify(text, tone);
+    },
+    [notify],
+  );
+
+  const findFullChannel = (target: SlashCommandChannel): Channel | undefined =>
+    channelsRef.current.find((item) => item.id === target.id);
+
+  const createChannelDirect = async (name: string): Promise<boolean> => {
+    try {
+      const res = await apiFetch(`${SERVER_HTTP}/api/channels`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, userId: currentUserId }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        notify(
+          errData.error ||
+            t('chat:channel.createFailedStatus', 'Failed to create ({status})', {
+              status: res.status,
+            }),
+          'error',
+        );
+        return false;
+      }
+      const data = (await res.json()) as { channel: Channel };
+      const createdChannel = data.channel;
+      setChannels((prev) =>
+        prev.some((c) => c.id === createdChannel.id)
+          ? prev.map((c) => (c.id === createdChannel.id ? { ...c, ...createdChannel } : c))
+          : [...prev, createdChannel],
+      );
+      sectionView.change('channels', 'collapsed', false);
+      openChannel(createdChannel.id);
+      notify(
+        t('chat:slashCommands.newChannel.created', 'Created #{name}', {
+          name: createdChannel.name,
+        }),
+        'success',
+      );
+      return true;
+    } catch {
+      notify(
+        t('chat:channel.createNetworkError', 'Network error, failed to create channel'),
+        'error',
+      );
+      return false;
+    }
+  };
+
+  const updateChannelSettingsDirect = async (
+    target: SlashCommandChannel,
+    patch: { name?: string; topic?: string },
+    successMessage: string,
+    failMessage: string,
+  ): Promise<boolean> => {
+    const full = findFullChannel(target);
+    const currentName = full?.name ?? target.name;
+    const currentTopic = full?.topic ?? target.topic ?? '';
+    const replyMode = full?.replyMode ?? target.replyMode ?? 'follow_source';
+    try {
+      const res = await apiFetch(
+        `${SERVER_HTTP}/api/channels/${encodeURIComponent(target.id)}/settings`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: currentUserId,
+            name: patch.name ?? currentName,
+            topic: patch.topic ?? currentTopic,
+            replyMode,
+          }),
+        },
+      );
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { error?: string } | null;
+        notify(err?.error || failMessage, 'error');
+        return false;
+      }
+      const data = (await res.json()) as { channel: Channel };
+      setChannels((prev) =>
+        prev.map((c) => (c.id === data.channel.id ? { ...c, ...data.channel } : c)),
+      );
+      notify(successMessage, 'success');
+      return true;
+    } catch {
+      notify(failMessage, 'error');
+      return false;
+    }
+  };
+
+  const createSidebarGroupDirect = async (name: string): Promise<boolean> => {
+    try {
+      const res = await apiFetch(`${SERVER_HTTP}/api/sidebar-groups`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUserId, name }),
+      });
+      if (!res.ok) {
+        notify(
+          t('chat:slashCommands.newSection.failed', 'Could not create sidebar section'),
+          'error',
+        );
+        return false;
+      }
+      const data = (await res.json()) as { group: SidebarGroup };
+      setSidebarGroups((prev) => [...prev, data.group]);
+      notify(
+        t('chat:slashCommands.newSection.created', 'Created section "{name}"', {
+          name: data.group.name,
+        }),
+        'success',
+      );
+      return true;
+    } catch {
+      notify(
+        t('chat:slashCommands.newSection.failed', 'Could not create sidebar section'),
+        'error',
+      );
+      return false;
+    }
+  };
+
+  const addChannelMemberDirect = async (
+    channelId: string,
+    participant: SlashCommandParticipant,
+  ): Promise<boolean> => {
+    try {
+      const res = await apiFetch(
+        `${SERVER_HTTP}/api/channels/${encodeURIComponent(channelId)}/members`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            participant.role === 'agent'
+              ? { agentId: participant.id }
+              : { userId: participant.id },
+          ),
+        },
+      );
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => null)) as { error?: string } | null;
+        notify(
+          errData?.error ||
+            t('chat:slashCommands.invite.failed', 'Could not add {name} to this channel', {
+              name: participant.name,
+            }),
+          'error',
+        );
+        return false;
+      }
+      setChannels((prev) =>
+        prev.map((ch) =>
+          ch.id === channelId
+            ? {
+                ...ch,
+                memberIds: Array.from(new Set([...(ch.memberIds ?? []), participant.id])),
+              }
+            : ch,
+        ),
+      );
+      if (channelRef.current === channelId) {
+        setMembersRevision((revision) => revision + 1);
+      }
+      notify(
+        t('chat:slashCommands.invite.added', 'Added {name} to this channel', {
+          name: participant.name,
+        }),
+        'success',
+      );
+      return true;
+    } catch {
+      notify(
+        t('chat:slashCommands.invite.failed', 'Could not add {name} to this channel', {
+          name: participant.name,
+        }),
+        'error',
+      );
+      return false;
+    }
+  };
+
+  const slashCommandContext: SlashCommandBaseContext = {
+    page,
+    activeChannel,
+    channels,
+    participants,
+    channelMembers: channelMembersList,
+    currentUserId,
+    isDesktop: isTauriDesktop(),
+    isThreadOpen: Boolean(activeThreadRootId),
+    sidebarOpen: isNarrow ? mobileNavOpen : sidebarOpen,
+    archivedChannelsCount: archivedChannels.length,
+    showArchivedChannels,
+    colorMode: appearanceSnapshot.mode,
+    colorModePreference: appearanceSnapshot.preference,
+    locale: activeLocale,
+    notify: slashNotify,
+    t: slashTranslate,
+    actions: {
+      createChannel: createChannelDirect,
+      openCreateChannelDialog: () => openChannelCreator('channels'),
+      togglePinsPanel: () => {
+        if (showPinsPanel) {
+          closePins();
+        } else {
+          setSelectedAgentProfileId(null);
+          setTerminalSessionId(null);
+          setShowSchedulesPanel(false);
+          setShowPinsPanel(true);
+        }
+      },
+      toggleSchedulesPanel: () => {
+        if (showSchedulesPanel) {
+          setShowSchedulesPanel(false);
+        } else {
+          setSelectedAgentProfileId(null);
+          setTerminalSessionId(null);
+          setShowPinsPanel(false);
+          setShowSchedulesPanel(true);
+        }
+      },
+      setChannelMuted: async (channel, muted) => {
+        const full = findFullChannel(channel);
+        if (!full) return;
+        const ok = await handleToggleChannelMute(full, muted);
+        if (ok) {
+          notify(
+            muted
+              ? t('chat:slashCommands.mute.success', 'Muted conversation')
+              : t('chat:slashCommands.unmute.success', 'Unmuted conversation'),
+            'success',
+          );
+        } else {
+          notify(
+            t('chat:slashCommands.mute.failed', 'Could not update mute setting'),
+            'error',
+          );
+        }
+      },
+      requestChannelLifecycle: (action, channel) => {
+        const full = findFullChannel(channel);
+        if (!full) return;
+        setChannelLifecycleDialog({ action, channel: full });
+      },
+      unarchiveChannel: async (channel) => {
+        const full = findFullChannel(channel);
+        if (!full) return;
+        const ok = await handleSetChannelArchived(full, false);
+        if (ok) {
+          notify(
+            t('chat:slashCommands.unarchiveChannel.success', 'Unarchived #{name}', {
+              name: full.name,
+            }),
+            'success',
+          );
+        }
+      },
+      openChannelSettings: (channel) => {
+        const full = findFullChannel(channel);
+        if (full) openChannelSettings(full);
+      },
+      updateChannelTopic: (channel, topic) =>
+        updateChannelSettingsDirect(
+          channel,
+          { topic },
+          t('chat:slashCommands.topic.updated', 'Channel topic updated'),
+          t('chat:slashCommands.topic.failed', 'Could not update channel topic'),
+        ),
+      renameChannel: (channel, name) =>
+        updateChannelSettingsDirect(
+          channel,
+          { name },
+          t('chat:slashCommands.renameChannel.updated', 'Channel renamed to #{name}', {
+            name,
+          }),
+          t('chat:slashCommands.renameChannel.failed', 'Could not rename channel'),
+        ),
+      setChannelStarred: async (channel, starred) => {
+        const full = findFullChannel(channel);
+        if (!full) return;
+        const ok = await handleSetChannelPlacement(full, { starred });
+        if (ok) {
+          notify(
+            starred
+              ? t('chat:slashCommands.star.success', 'Added to Starred')
+              : t('chat:slashCommands.unstar.success', 'Removed from Starred'),
+            'success',
+          );
+        } else {
+          notify(
+            t('chat:slashCommands.star.failed', 'Could not update starred state'),
+            'error',
+          );
+        }
+      },
+      markChannelUnread: async (channel) => {
+        const full = findFullChannel(channel);
+        if (!full) return;
+        const ok = await handleMarkChannelUnread(full);
+        if (ok) {
+          notify(t('chat:slashCommands.unread.success', 'Marked as unread'), 'success');
+        } else {
+          notify(
+            t('chat:slashCommands.unread.failed', 'Could not mark conversation as unread'),
+            'error',
+          );
+        }
+      },
+      copyChannelLink: async (channel) => {
+        const full = findFullChannel(channel);
+        if (!full) return;
+        try {
+          await handleCopyChannelLink(full);
+          notify(t('chat:message.linkCopied', 'Link copied'), 'success');
+        } catch {
+          notify(t('common:feedback.copyFailed', 'Failed to copy'), 'error');
+        }
+      },
+      createSidebarGroup: createSidebarGroupDirect,
+      openCreateSidebarGroupDialog: () => {
+        setCreateGroupTarget('empty');
+        setNewGroupName('');
+      },
+      toggleShowArchivedChannels: () => {
+        setShowArchivedChannels((prev) => !prev);
+      },
+      openMembersDialog: () => {
+        setShowMembersPanel(true);
+      },
+      openAddDmMembersDialog: (channelId) => {
+        setAddingDmId(channelId);
+      },
+      addChannelMember: addChannelMemberDirect,
+      openNewDmDialog: () => {
+        setNewConversation('dm');
+      },
+      openDm: async (participant) => {
+        const full = participantsRef.current.find((p) => p.id === participant.id);
+        const target: Participant = full ?? {
+          id: participant.id,
+          name: participant.name,
+          role: participant.role,
+          status: participant.status === 'online' ? 'online' : 'offline',
+          cliId: participant.cliId,
+          description: participant.description,
+          avatarUrl: participant.avatarUrl,
+          archived: participant.archived,
+        };
+        const ok = await handleOpenDm(target);
+        if (!ok) {
+          notify(
+            t('chat:slashCommands.dm.failed', 'Could not open direct message with {name}', {
+              name: target.name,
+            }),
+            'error',
+          );
+        }
+        return ok;
+      },
+      closeDm: async (channel) => {
+        const full = findFullChannel(channel);
+        if (!full) return;
+        const ok = await handleCloseDm(full);
+        if (ok) {
+          notify(
+            t('chat:slashCommands.closeDm.success', 'Direct message closed'),
+            'success',
+          );
+        }
+      },
+      openNotesToSelf: async () => {
+        if (selfDm) {
+          openChannel(selfDm.id);
+          return;
+        }
+        if (!currentUserId) return;
+        const me = participantsRef.current.find(
+          (p) => p.id === currentUserId && p.role === 'human',
+        );
+        const opened = await handleOpenDm(
+          me ?? {
+            id: currentUserId,
+            name: auth.user?.name || notesToSelfLabel,
+            role: 'human',
+            status: 'online',
+          },
+        );
+        if (!opened) {
+          notify(
+            t('chat:slashCommands.notes.failed', 'Could not open Notes to self'),
+            'error',
+          );
+        }
+      },
+      openCommunityMembersDialog: () => {
+        setShowCommunityMembers(true);
+      },
+      openGlobalSearch: (initialQuery) => {
+        pageSearchRef.current?.openGlobal(initialQuery);
+      },
+      openChannelSearch: (channelId, initialQuery) => {
+        pageSearchRef.current?.openChannel(channelId, initialQuery);
+      },
+      openPage: (nextPage) => {
+        openPage(nextPage);
+      },
+      openChannel: (channelId) => {
+        openChannel(channelId);
+      },
+      toggleSidebar: () => {
+        if (isNarrow) {
+          setMobileNavOpen((prev) => !prev);
+        } else {
+          setSidebarOpen((prev) => {
+            const next = !prev;
+            writeView(outboxScope, 'shell-sidebar-open', next);
+            return next;
+          });
+        }
+      },
+      closeThread: () => {
+        closeThread();
+      },
+      setColorMode: (mode) => {
+        appearance.setMode(mode);
+      },
+      setLocale: (pref) => setLocalePreference(pref),
+      openSettingsDialog: () => {
+        setShowSettings(true);
+      },
+      openProfileDialog: () => {
+        setShowProfileSettings(true);
+      },
+      openCreateWorkspaceDialog: () => {
+        setShowCreateCommunity(true);
+      },
+      openNewLocalAgentWizard: () => {
+        setDesktopAgentSetup('new-agent');
+      },
+    },
+  };
+
   return (
+    <SlashCommandProvider context={slashCommandContext}>
     <div className={workspaceStyles.shell} data-thread-visible={page === 'messages' && activeThreadRootId ? true : undefined}>
       <header className={workspaceStyles.titleBar} data-tauri-drag-region={isTauriDesktop() ? 'deep' : undefined}>
         <nav aria-label="Workspace controls" className={workspaceStyles.history}>
@@ -3694,6 +4163,7 @@ function Workspace() {
         <div className={workspaceStyles.titleBarActions}>
           <DesktopUpdate banner />
           <BuzzPageSearch
+            searchRef={pageSearchRef}
             compact
             serverHttp={SERVER_HTTP}
             activeChannelId={activeChannelId}
@@ -4980,5 +5450,6 @@ function Workspace() {
         }}
       />
     </div>
+    </SlashCommandProvider>
   );
 }

@@ -2,9 +2,11 @@ import {
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 import {
   ChatCircleIcon,
@@ -88,6 +90,11 @@ function messageSnippet(message: ChatMessage, query: string) {
   return `${start ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
 }
 
+export interface BuzzPageSearchHandle {
+  openGlobal: (initialQuery?: string) => void;
+  openChannel: (channelId: string, initialQuery?: string) => void;
+}
+
 export interface BuzzPageSearchProps {
   serverHttp: string;
   activeChannelId: string;
@@ -98,6 +105,7 @@ export interface BuzzPageSearchProps {
   onOpenChannel: (id: string) => void;
   onOpenParticipant?: (participant: Participant) => void;
   compact?: boolean;
+  searchRef?: Ref<BuzzPageSearchHandle>;
 }
 
 /** The upstream PageSearch and SearchChoices presentation over local chat data. */
@@ -111,6 +119,7 @@ export function BuzzPageSearch({
   onOpenChannel,
   onOpenParticipant,
   compact = false,
+  searchRef,
 }: BuzzPageSearchProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -143,7 +152,7 @@ export function BuzzPageSearch({
   });
 
   const begin = useCallback(
-    (channelId?: string) => {
+    (channelId?: string, initialQuery?: string) => {
       if (!open) {
         returnFocus.current =
           document.activeElement instanceof HTMLElement
@@ -152,7 +161,11 @@ export function BuzzPageSearch({
       }
       const memory = remembered.current;
       setQuery(
-        !channelId && memory && Date.now() < memory.expires ? memory.query : "",
+        initialQuery !== undefined
+          ? initialQuery
+          : !channelId && memory && Date.now() < memory.expires
+            ? memory.query
+            : "",
       );
       setScope(channelId);
       setGroup(undefined);
@@ -161,6 +174,19 @@ export function BuzzPageSearch({
       if (open) input.current?.focus();
     },
     [open],
+  );
+
+  useImperativeHandle(
+    searchRef,
+    () => ({
+      openGlobal(initialQuery?: string) {
+        begin(undefined, initialQuery ?? "");
+      },
+      openChannel(channelId: string, initialQuery?: string) {
+        begin(channelId, initialQuery ?? "");
+      },
+    }),
+    [begin],
   );
 
   const close = () => {

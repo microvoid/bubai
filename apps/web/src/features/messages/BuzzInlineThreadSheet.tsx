@@ -522,6 +522,7 @@ export function BuzzInlineThreadSheet({
           <div className={styles.topicFooter}>
             <ProseMirrorComposer
               composerRef={threadComposerRef}
+              composerLocation="thread"
               candidates={mentionCandidates ?? participants}
               draftScope={JSON.stringify([currentUserId, root?.id, replyTarget?.id])}
               serverHttp={serverHttp}

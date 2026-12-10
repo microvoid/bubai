@@ -318,7 +318,22 @@ jobs:
           df -h / || true
 
           echo "Pulling ${IMAGE_REF}..."
-          docker pull "${IMAGE_REF}"
+          PULL_OK=false
+          for attempt in 1 2 3; do
+            if docker pull "${IMAGE_REF}"; then
+              PULL_OK=true
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              SLEEP_SEC=$((attempt * 5))
+              echo "docker pull failed (attempt ${attempt}/3); retrying in ${SLEEP_SEC}s..." >&2
+              sleep "$SLEEP_SEC"
+            fi
+          done
+          if [ "$PULL_OK" != "true" ]; then
+            echo "Error: failed to pull ${IMAGE_REF} after 3 attempts." >&2
+            exit 1
+          fi
 
           if [ ! -f /opt/bubai/.env ]; then
             echo "Error: /opt/bubai/.env is missing. Create /opt/bubai/.env before deploying."

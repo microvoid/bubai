@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { saveCliConfig } from './config';
 import { desktopDaemonArgs, shouldReplaceDaemonVersion } from './desktop';
+import { isOlderSemver } from './semver';
 
 test('desktop protocol provisions real gateway agents in isolated state and preserves per-agent channels', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'bub-desktop-protocol-'));
@@ -202,4 +203,361 @@ test('desktopDaemonArgs preserves piAgents and shouldReplaceDaemonVersion preven
   expect(shouldReplaceDaemonVersion('0.1.20', '0.1.20-rc.1')).toBe(false);
   expect(shouldReplaceDaemonVersion('0.1.20', '99.99.99-test')).toBe(true);
   expect(shouldReplaceDaemonVersion('99.99.99-test', '0.1.20')).toBe(false);
+
+  expect(isOlderSemver('0.1.17', '0.1.29')).toBe(true);
+  expect(isOlderSemver('0.1.29', '0.1.29')).toBe(false);
+  expect(isOlderSemver('0.1.30', '0.1.29')).toBe(false);
+  expect(isOlderSemver('0.1.29-rc.1', '0.1.29')).toBe(true);
+  expect(isOlderSemver('0.1.29', '0.1.29-rc.1')).toBe(false);
+  expect(isOlderSemver('not-a-semver', '0.1.29')).toBe(false);
+  expect(isOlderSemver('0.1.17', 'not-a-semver')).toBe(false);
 });
+
+test('desktop restart from older sidecar self-restarts newer daemon without downgrading', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bub-desktop-nodowngrade-'));
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request, srv) {
+      if (new URL(request.url).pathname === '/ws/bot') {
+        if (srv.upgrade(request)) return;
+      }
+      return Response.json({});
+    },
+    websocket: { message() {} },
+  });
+  saveCliConfig({ serverUrl: server.url.origin, token: 'private-test-token' }, directory);
+  const env = { ...process.env, BUBAI_CONFIG_DIR: directory };
+  const realIndex = resolve(import.meta.dir, 'index.ts');
+  const oldSidecarDaemonMarker = join(directory, 'old-sidecar-spawned-daemon.txt');
+  const oldSidecarEntry = join(directory, 'old-sidecar-entry.ts');
+  writeFileSync(
+    oldSidecarEntry,
+    `import { writeFileSync } from 'node:fs';
+process.env.BUBAI_TEST_CLI_VERSION = '0.1.17';
+if (process.argv.includes('_bridge-daemon')) {
+  writeFileSync(${JSON.stringify(oldSidecarDaemonMarker)}, process.argv.join(' '));
+}
+await import(${JSON.stringify(realIndex)});
+`,
+  );
+
+  async function runEntry(entryPath: string, extraEnv: Record<string, string>, ...args: string[]) {
+    const proc = Bun.spawn([process.execPath, entryPath, '_desktop', ...args], {
+      env: { ...env, ...extraEnv },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    expect(code, stderr).toBe(0);
+    return JSON.parse(stdout);
+  }
+
+  try {
+    // Start a newer v0.1.30 daemon using the real CLI entry.
+    const started = await runEntry(realIndex, { BUBAI_TEST_CLI_VERSION: '0.1.30' }, 'start');
+    expect(started).toMatchObject({ state: 'online', version: '0.1.30' });
+    const oldPid = started.pid as number;
+
+    // Invoke `_desktop restart` from an older v0.1.17 Desktop sidecar entry.
+    const restarted = await runEntry(oldSidecarEntry, {}, 'restart');
+    expect(restarted).toMatchObject({ state: 'online', version: '0.1.30' });
+    expect(restarted.pid).not.toBe(oldPid);
+    expect(existsSync(oldSidecarDaemonMarker)).toBe(false);
+
+    expect(await runEntry(realIndex, { BUBAI_TEST_CLI_VERSION: '0.1.30' }, 'stop')).toEqual({ stopped: true });
+  } finally {
+    await runEntry(realIndex, {}, 'stop').catch(() => {});
+    server.stop(true);
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test('desktop start upgrade does not hard-kill active turn when handover fails and recovers', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bub-desktop-start-active-'));
+  const fakeCli = join(directory, 'fake-claude.sh');
+  writeFileSync(
+    fakeCli,
+    `#!/bin/sh
+sleep 2
+printf '{"type":"result","subtype":"success","session_id":"sess-1","result":"desktop-active-ok"}\\n'
+`,
+    { mode: 0o755 },
+  );
+
+  const agentId = 'agent-desktop-active-1';
+  const externalId = 'direct-claude-desktop-active-1';
+  const sockets = new Map<string, Bun.ServerWebSocket<undefined>>();
+  let completion: Record<string, unknown> | undefined;
+
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request, srv) {
+      const url = new URL(request.url);
+      if (url.pathname === '/ws/bot') {
+        if (srv.upgrade(request)) return;
+      }
+      if (url.pathname === '/api/agents/provision') {
+        return Response.json({ agent: { id: agentId, externalId }, apiKey: 'bot_fixture' });
+      }
+      if (url.pathname.endsWith('/progress') || url.pathname.endsWith('/heartbeat')) {
+        return Response.json({ ok: true });
+      }
+      if (url.pathname.endsWith('/complete')) {
+        completion = (await request.json()) as Record<string, unknown>;
+        return Response.json({ ok: true, settled: true });
+      }
+      return Response.json({});
+    },
+    websocket: {
+      message(socket, raw) {
+        const event = JSON.parse(String(raw));
+        if (event.type === 'bot.hello') {
+          for (const agent of event.payload.agents) sockets.set(agent.id, socket);
+          socket.send(
+            JSON.stringify({
+              type: 'bot.welcome',
+              payload: {
+                connectionId: 'fixture',
+                agentIds: event.payload.agents.map((agent: { id: string }) => agent.id),
+              },
+            }),
+          );
+        }
+      },
+    },
+  });
+
+  saveCliConfig(
+    {
+      serverUrl: server.url.origin,
+      token: 'private-test-token',
+      localAgents: [
+        {
+          externalId,
+          cliId: 'claude',
+          executable: fakeCli,
+          workingDir: directory,
+          name: 'Desktop Active Bot',
+          permissionMode: 'full-access',
+          concurrency: 2,
+        },
+      ],
+    },
+    directory,
+  );
+
+  const env = { ...process.env, BUBAI_CONFIG_DIR: directory };
+  const realIndex = resolve(import.meta.dir, 'index.ts');
+  const crashingUpgradeEntry = join(directory, 'crashing-upgrade-entry.ts');
+  writeFileSync(
+    crashingUpgradeEntry,
+    `process.env.BUBAI_TEST_CLI_VERSION = '0.1.35';
+if (process.argv.includes('_bridge-daemon')) {
+  process.exit(1);
+}
+await import(${JSON.stringify(realIndex)});
+`,
+  );
+
+  async function runEntry(entryPath: string, extraEnv: Record<string, string>, ...args: string[]) {
+    const proc = Bun.spawn([process.execPath, entryPath, '_desktop', ...args], {
+      env: { ...env, ...extraEnv },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    expect(code, stderr).toBe(0);
+    return JSON.parse(stdout);
+  }
+
+  try {
+    const started = await runEntry(realIndex, { BUBAI_TEST_CLI_VERSION: '0.1.30' }, 'start');
+    expect(started).toMatchObject({ state: 'online', version: '0.1.30', online: 1 });
+    const oldPid = started.pid as number;
+
+    sockets.get(agentId)!.send(
+      JSON.stringify({
+        type: 'turn.requested',
+        eventId: 'desktop-active-evt',
+        turnId: 'desktop-active-turn',
+        botId: agentId,
+        externalId,
+        channel: { id: 'ch-1', name: 'general', kind: 'channel', topic: '', replyMode: 'mentions' },
+        triggerMessage: { id: 'input-1', senderId: 'user', senderName: 'User', content: 'slow task', attachments: [] },
+        replyTarget: { channelId: 'ch-1', messageId: 'desktop-active-turn' },
+        history: [],
+      }),
+    );
+
+    const activeDeadline = Date.now() + 5_000;
+    while (Date.now() < activeDeadline) {
+      const st = await runEntry(realIndex, {}, 'status');
+      if (st?.activeTurns >= 1) break;
+      await Bun.sleep(50);
+    }
+
+    // Attempt upgrade via `_desktop start` using an entry whose `_bridge-daemon` crashes on startup.
+    // Must NOT fall through to stopDaemonAndWait() and kill the active turn.
+    const startResult = await runEntry(crashingUpgradeEntry, {}, 'start');
+    expect(startResult).toMatchObject({ pid: oldPid, state: 'online', version: '0.1.30' });
+
+    const replyDeadline = Date.now() + 10_000;
+    while (!completion && Date.now() < replyDeadline) await Bun.sleep(80);
+    expect(completion).toMatchObject({ content: 'desktop-active-ok', status: 'completed' });
+
+    expect(await runEntry(realIndex, {}, 'stop')).toEqual({ stopped: true });
+  } finally {
+    await runEntry(realIndex, {}, 'stop').catch(() => {});
+    server.stop(true);
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test('desktop start from older sidecar does not stop or downgrade a higher-version connecting daemon', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bub-desktop-connecting-nodowngrade-'));
+  const fakeCli = join(directory, 'fake-claude.sh');
+  writeFileSync(fakeCli, '#!/bin/sh\necho ok\n', { mode: 0o755 });
+  const agentId = 'agent-connecting-1';
+  const externalId = 'direct-claude-connecting-1';
+  let helloCount = 0;
+
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request, srv) {
+      const url = new URL(request.url);
+      if (url.pathname === '/ws/bot') {
+        if (srv.upgrade(request)) return;
+      }
+      if (url.pathname === '/api/agents/provision') {
+        return Response.json({ agent: { id: agentId, externalId }, apiKey: 'bot_fixture' });
+      }
+      return Response.json({});
+    },
+    websocket: {
+      message(socket, raw) {
+        const event = JSON.parse(String(raw));
+        if (event.type === 'bot.hello') {
+          helloCount += 1;
+          // Hold the first daemon in `connecting` (do not reply bot.welcome).
+          // Only welcome subsequent connections so an accidental downgrade finishes quickly in red tests.
+          if (helloCount > 1) {
+            socket.send(
+              JSON.stringify({
+                type: 'bot.welcome',
+                payload: {
+                  connectionId: `fixture-${helloCount}`,
+                  agentIds: event.payload.agents.map((agent: { id: string }) => agent.id),
+                },
+              }),
+            );
+          }
+        }
+      },
+    },
+  });
+
+  saveCliConfig(
+    {
+      serverUrl: server.url.origin,
+      token: 'private-test-token',
+      localAgents: [
+        {
+          externalId,
+          cliId: 'claude',
+          executable: fakeCli,
+          workingDir: directory,
+          name: 'Connecting Bot',
+          permissionMode: 'full-access',
+          concurrency: 1,
+        },
+      ],
+    },
+    directory,
+  );
+
+  const env = { ...process.env, BUBAI_CONFIG_DIR: directory };
+  const realIndex = resolve(import.meta.dir, 'index.ts');
+  const oldSidecarDaemonMarker = join(directory, 'old-sidecar-connecting-spawned.txt');
+  const oldSidecarEntry = join(directory, 'old-sidecar-connecting.ts');
+  writeFileSync(
+    oldSidecarEntry,
+    `import { writeFileSync } from 'node:fs';
+process.env.BUBAI_TEST_CLI_VERSION = '0.1.17';
+if (process.argv.includes('_bridge-daemon')) {
+  writeFileSync(${JSON.stringify(oldSidecarDaemonMarker)}, process.argv.join(' '));
+}
+await import(${JSON.stringify(realIndex)});
+`,
+  );
+
+  async function runEntry(entryPath: string, extraEnv: Record<string, string>, ...args: string[]) {
+    const proc = Bun.spawn([process.execPath, entryPath, '_desktop', ...args], {
+      env: { ...env, ...extraEnv },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    expect(code, stderr).toBe(0);
+    return JSON.parse(stdout);
+  }
+
+  let highDaemon: ReturnType<typeof Bun.spawn> | undefined;
+  try {
+    highDaemon = Bun.spawn([process.execPath, realIndex, '_desktop', 'run'], {
+      env: { ...env, BUBAI_TEST_CLI_VERSION: '0.1.30' },
+      stdout: 'ignore',
+      stderr: 'pipe',
+    });
+
+    const readyDeadline = Date.now() + 10_000;
+    let initialStatus: Record<string, unknown> | null = null;
+    while (Date.now() < readyDeadline) {
+      if (highDaemon.exitCode !== null) {
+        const stderrText = await new Response(highDaemon.stderr as ReadableStream).text();
+        throw new Error(`highDaemon exited early (${highDaemon.exitCode}): ${stderrText}`);
+      }
+      const st = await runEntry(realIndex, { BUBAI_TEST_CLI_VERSION: '0.1.30' }, 'status');
+      if (st && st.version === '0.1.30' && st.state === 'connecting' && helloCount >= 1) {
+        initialStatus = st;
+        break;
+      }
+      await Bun.sleep(80);
+    }
+    expect(initialStatus).not.toBeNull();
+    const highPid = initialStatus!.pid as number;
+    expect(initialStatus!.activeTurns).toBe(0);
+
+    // Older v0.1.17 sidecar runs `_desktop start` while v0.1.30 daemon is `connecting`.
+    // Must NOT wait-out & stopDaemonAndWait() the newer daemon.
+    const startResult = await runEntry(oldSidecarEntry, {}, 'start');
+    expect(startResult).toMatchObject({ pid: highPid, version: '0.1.30', state: 'connecting' });
+    expect(highDaemon.exitCode).toBeNull();
+    expect(existsSync(oldSidecarDaemonMarker)).toBe(false);
+
+    const statusAfter = await runEntry(realIndex, {}, 'status');
+    expect(statusAfter).toMatchObject({ pid: highPid, version: '0.1.30', state: 'connecting' });
+  } finally {
+    await runEntry(realIndex, {}, 'stop').catch(() => {});
+    if (highDaemon && highDaemon.exitCode === null) {
+      highDaemon.kill('SIGTERM');
+      await highDaemon.exited;
+    }
+    server.stop(true);
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 30_000);

@@ -12,7 +12,7 @@ import {
   type TurnSendPostKind,
 } from '@bubx/bot-adapters/transports/gateway';
 import { TurnLimiter, waitForProcessGroups } from '@bubx/bot-adapters/process';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -52,8 +52,9 @@ import {
 import type { BotChannelMessage, BotMessageDetail, MessageAttachment } from '@bubai/chat-client';
 import { cliLogger } from './telemetry/logger';
 import { shutdownCliTelemetry, trackCliEvent } from './telemetry/reporter';
+import { isOlderSemver, parseSemver } from './semver';
 
-export type Status = { version?: string; supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; supportsDrain?: boolean; draining?: boolean; restartScheduled?: boolean; activeTurns?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
+export type Status = { version?: string; supportsActivation?: boolean; supportsDirectPresets?: boolean; supportsToolHydration?: boolean; supportsDrain?: boolean; draining?: boolean; restartScheduled?: boolean; downgradeBlocked?: boolean; targetVersion?: string; activeTurns?: number; mode: RuntimeMode; piAgents?: string[]; directAgents: string[]; state: 'connecting' | 'online'; pid: number; online: number };
 
 export function currentCliVersion(): string {
   return process.env.BUBAI_TEST_CLI_VERSION || pkgVersion;
@@ -91,14 +92,76 @@ function isCompiledBinary() {
   return import.meta.url.startsWith('file:///$bunfs/') || import.meta.url.startsWith('/$bunfs/');
 }
 
-function daemonSpawnArgs(entry: string | undefined, daemonArgs: string[]) {
-  if (isCompiledBinary()) return ['_bridge-daemon', ...daemonArgs];
-  const resolvedEntry = entry || process.argv[1]!;
-  return [resolvedEntry, '_bridge-daemon', ...daemonArgs];
+export function daemonSpawnArgs(
+  entry: string | undefined,
+  daemonArgs: string[],
+  compiled = isCompiledBinary(),
+): string[] {
+  if (entry !== undefined) {
+    return entry ? [entry, '_bridge-daemon', ...daemonArgs] : ['_bridge-daemon', ...daemonArgs];
+  }
+  if (compiled) return ['_bridge-daemon', ...daemonArgs];
+  return [process.argv[1]!, '_bridge-daemon', ...daemonArgs];
 }
 
 export function daemonEntryForRestart(): string {
   return isCompiledBinary() ? '' : (process.argv[1] ?? '');
+}
+
+type TargetVersionProbeResult =
+  | { ok: true; version?: string }
+  | { ok: false; error: string };
+
+const SPAWN_INVALID_TARGET_CODES = new Set([
+  'ENOENT',
+  'EACCES',
+  'EPERM',
+  'EISDIR',
+  'ENOTDIR',
+  'ENOEXEC',
+  'ENAMETOOLONG',
+  'ELOOP',
+]);
+
+function isInvalidTargetSpawnError(err: NodeJS.ErrnoException & { syscall?: string }): boolean {
+  if (typeof err.code === 'string' && SPAWN_INVALID_TARGET_CODES.has(err.code)) {
+    return true;
+  }
+  if (typeof err.syscall === 'string' && err.syscall.startsWith('spawn')) {
+    return true;
+  }
+  return false;
+}
+
+function probeExecutableVersion(execPath: string, entry: string): Promise<TargetVersionProbeResult> {
+  const probeArgs = [...(entry ? [entry] : []), '--version'];
+  return new Promise((resolve) => {
+    try {
+      execFile(
+        execPath,
+        probeArgs,
+        { timeout: 2_000, maxBuffer: 64 * 1024, windowsHide: true },
+        (err, stdout) => {
+          if (err) {
+            const errno = err as NodeJS.ErrnoException & { syscall?: string };
+            if (isInvalidTargetSpawnError(errno)) {
+              resolve({ ok: false, error: errno.message || `Cannot execute ${execPath}` });
+              return;
+            }
+          }
+          const output = typeof stdout === 'string' ? stdout : String(stdout ?? '');
+          const firstLine = output.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? '';
+          const version = firstLine && parseSemver(firstLine) ? firstLine : undefined;
+          resolve({ ok: true, version });
+        },
+      );
+    } catch (err) {
+      resolve({
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
 }
 
 const activationTimeoutMs = 60_000;
@@ -920,7 +983,14 @@ export function drainDaemon(timeoutMs?: number) {
 }
 
 export function restartDaemon(
-  payload: { execPath?: string; entry: string; args: string[]; timeoutMs?: number },
+  payload: {
+    execPath?: string;
+    entry?: string;
+    args: string[];
+    timeoutMs?: number;
+    version?: string;
+    allowDowngrade?: boolean;
+  },
 ) {
   return sendDaemonCommand('restart ' + JSON.stringify(payload), 5000);
 }
@@ -2303,7 +2373,8 @@ export async function runDaemon(
 
   const activeIpcSockets = new Set<net.Socket>();
   const busyIpcSockets = new Set<net.Socket>();
-  const server = net.createServer(client => {
+  let server: net.Server | undefined;
+  function handleIpcConnection(client: net.Socket) {
     activeIpcSockets.add(client);
     client.once('close', () => {
       activeIpcSockets.delete(client);
@@ -2466,22 +2537,124 @@ export async function runDaemon(
         return;
       }
       if (command.startsWith('restart ')) {
-        let parsed: { execPath?: string; entry?: string; args?: string[]; timeoutMs?: number } = {};
+        let parsed: {
+          execPath?: string;
+          entry?: string;
+          args?: string[];
+          timeoutMs?: number;
+          version?: string;
+          allowDowngrade?: boolean;
+        } = {};
         try {
           parsed = JSON.parse(command.slice('restart '.length)) as typeof parsed;
         } catch {
           client.end(JSON.stringify({ error: 'Invalid restart payload' }));
           return;
         }
-        const execPath = typeof parsed.execPath === 'string' && parsed.execPath ? parsed.execPath : process.execPath;
-        const entry = typeof parsed.entry === 'string' ? parsed.entry : (isCompiledBinary() ? '' : (process.argv[1] ?? ''));
+        if (closing || draining) {
+          client.end(JSON.stringify(status()));
+          return;
+        }
+        const hasCustomExecPath = typeof parsed.execPath === 'string' && parsed.execPath.length > 0;
+        const execPath = hasCustomExecPath ? parsed.execPath! : process.execPath;
+        const entry = typeof parsed.entry === 'string'
+          ? parsed.entry
+          : (hasCustomExecPath ? '' : daemonEntryForRestart());
         const args = Array.isArray(parsed.args) ? parsed.args.filter((a): a is string => typeof a === 'string') : [];
         const timeoutMs = typeof parsed.timeoutMs === 'number' && parsed.timeoutMs >= 0 ? parsed.timeoutMs : undefined;
-        draining = true;
-        restartScheduled = true;
-        client.end(JSON.stringify(status()), () => {
-          void gracefulShutdown({ timeoutMs, respawn: { execPath, entry, args } });
-        });
+        const sameTarget = execPath === process.execPath && entry === daemonEntryForRestart();
+
+        const scheduleRestart = () => {
+          if (closing || draining) {
+            if (!client.destroyed) client.end(JSON.stringify(status()));
+            return;
+          }
+          draining = true;
+          restartScheduled = true;
+          const trigger = () => {
+            void gracefulShutdown({ timeoutMs, respawn: { execPath, entry, args } });
+          };
+          if (client.destroyed) {
+            trigger();
+          } else {
+            client.end(JSON.stringify(status()), trigger);
+          }
+        };
+
+        const checkDowngradeAndSchedule = (targetVersion: string | undefined) => {
+          if (closing || draining) {
+            if (!client.destroyed) client.end(JSON.stringify(status()));
+            return;
+          }
+          const runningVersion = currentCliVersion();
+          if (targetVersion && isOlderSemver(targetVersion, runningVersion)) {
+            logDaemonEvent('bridge.restart_downgrade_blocked', {
+              runningVersion,
+              targetVersion,
+              execPath,
+            });
+            if (!client.destroyed) {
+              client.end(
+                JSON.stringify({
+                  ...status(),
+                  restartScheduled: false,
+                  downgradeBlocked: true,
+                  targetVersion,
+                }),
+              );
+            }
+            return;
+          }
+          scheduleRestart();
+        };
+
+        if (!parsed.allowDowngrade && !sameTarget) {
+          const declaredVersion =
+            typeof parsed.version === 'string' && parsed.version.trim()
+              ? parsed.version.trim()
+              : undefined;
+          if (declaredVersion) {
+            checkDowngradeAndSchedule(declaredVersion);
+            return;
+          }
+          busyIpcSockets.add(client);
+          client.setTimeout(5_000);
+          void probeExecutableVersion(execPath, entry)
+            .then((probe) => {
+              busyIpcSockets.delete(client);
+              if (closing || draining) {
+                if (!client.destroyed) client.end(JSON.stringify(status()));
+                return;
+              }
+              if (!probe.ok) {
+                logDaemonEvent('bridge.restart_invalid_target', {
+                  execPath,
+                  entry,
+                  error: probe.error,
+                });
+                if (!client.destroyed) {
+                  client.end(JSON.stringify({ error: probe.error }));
+                }
+                return;
+              }
+              checkDowngradeAndSchedule(probe.version);
+            })
+            .catch((error) => {
+              busyIpcSockets.delete(client);
+              const message = error instanceof Error ? error.message : String(error);
+              logDaemonEvent('bridge.restart_invalid_target', {
+                execPath,
+                entry,
+                error: message,
+              });
+              if (!client.destroyed) {
+                client.end(JSON.stringify({ error: message }));
+              }
+            });
+          return;
+        }
+
+        scheduleRestart();
         return;
       }
       if (command === 'stop') {
@@ -2493,7 +2666,7 @@ export async function runDaemon(
       client.end(JSON.stringify(status()));
     }
     client.setEncoding('utf8').on('data', read);
-  });
+  }
   let configWatcher: fs.FSWatcher | undefined;
   let configReloadTimer: NodeJS.Timeout | undefined;
   let keepaliveTimer: NodeJS.Timeout | undefined;
@@ -2502,6 +2675,7 @@ export async function runDaemon(
   let closing = false;
   let socketIno: number | undefined;
   let socketHandedOver = false;
+  const socket = socketPath();
   const logDaemonEvent = (event: string, extra?: Record<string, unknown>) => {
     try {
       console.error(JSON.stringify({
@@ -2534,202 +2708,49 @@ export async function runDaemon(
   };
   const cleanupProcessHooks = () => {
     clearInterval(keepaliveTimer);
+    keepaliveTimer = undefined;
     process.off('uncaughtException', onUncaughtException);
     process.off('unhandledRejection', onUnhandledRejection);
     process.off('SIGHUP', onSighup);
     process.off('exit', onExit);
   };
-  async function releaseSocketForHandover() {
-    if (socketHandedOver) return;
-    socketHandedOver = true;
-    clearInterval(keepaliveTimer);
-    clearTimeout(configReloadTimer);
-    configWatcher?.close();
-    server.unref();
-    for (const ipcClient of [...activeIpcSockets]) {
-      if (!busyIpcSockets.has(ipcClient)) {
-        ipcClient.destroy();
-      }
-    }
-    const closePromise = new Promise<void>((resolve) => {
-      try {
-        server.close(() => resolve());
-      } catch {
+  async function startIpcServer() {
+    await clearStaleSocket();
+    const nextServer = net.createServer(handleIpcConnection);
+    await new Promise<void>((resolve, reject) => {
+      const onError = (err: Error) => {
+        nextServer.off('listening', onListening);
+        reject(err);
+      };
+      const onListening = () => {
+        nextServer.off('error', onError);
         resolve();
-      }
+      };
+      nextServer.once('error', onError);
+      nextServer.once('listening', onListening);
+      nextServer.listen(socket);
     });
-    await Promise.race([closePromise, delay(250)]);
     if (process.platform !== 'win32') {
       try {
-        const current = fs.lstatSync(socket, { throwIfNoEntry: false });
-        if (current?.isSocket() && (socketIno === undefined || current.ino === socketIno)) {
-          fs.rmSync(socket, { force: true });
-        }
+        socketIno = fs.lstatSync(socket).ino;
       } catch {
-        /* ignore unlink errors */
+        socketIno = undefined;
       }
     }
-  }
-  async function spawnReplacementAndWait(respawn: { execPath?: string; entry: string; args: string[] }) {
-    const dir = path.dirname(getConfigPath());
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const log = path.join(dir, 'bridge.log');
-    const fd = fs.openSync(log, 'a', 0o600);
-    let nextChild: ReturnType<typeof spawn>;
-    try {
-      nextChild = spawn(respawn.execPath || process.execPath, daemonSpawnArgs(respawn.entry, respawn.args), {
-        detached: true,
-        stdio: ['ignore', fd, fd],
+    nextServer.on('error', (err) => {
+      logDaemonEvent('bridge.ipc_error', {
+        error: err instanceof Error ? err.message : String(err),
       });
-      nextChild.unref();
-    } finally {
-      fs.closeSync(fd);
-    }
-    logDaemonEvent('bridge.handover_start', {
-      nextPid: nextChild.pid,
-      activeTurns: bridge?.activeTurnCount() ?? 0,
     });
-    const envWaitMs = Number(process.env.BUBAI_HANDOVER_WAIT_MS);
-    const handoverWaitMs = Number.isFinite(envWaitMs) && envWaitMs >= 0 ? envWaitMs : 15_000;
-    const startedAt = Date.now();
-    const deadline = startedAt + handoverWaitMs;
-    while (Date.now() < deadline) {
-      const nextStatus = await daemonRequest(false);
-      if (nextStatus && nextStatus.pid !== process.pid && nextStatus.state === 'online') {
-        logDaemonEvent('bridge.handover_ready', {
-          nextPid: nextStatus.pid,
-          elapsedMs: Date.now() - startedAt,
-        });
-        return;
-      }
-      if (nextChild.exitCode !== null || nextChild.signalCode) {
-        logDaemonEvent('bridge.handover_failed', {
-          nextPid: nextChild.pid,
-          exitCode: nextChild.exitCode,
-          signal: nextChild.signalCode,
-        });
-        return;
-      }
-      await delay(150);
-    }
-    logDaemonEvent('bridge.handover_timeout', {
-      nextPid: nextChild.pid,
-      waitMs: handoverWaitMs,
-    });
+    server = nextServer;
   }
-  async function finalizeShutdown() {
-    cleanupProcessHooks();
+  function startBackgroundWatchers() {
+    clearInterval(keepaliveTimer);
+    keepaliveTimer = undefined;
     clearTimeout(configReloadTimer);
+    configReloadTimer = undefined;
     configWatcher?.close();
-    delegatePool.closeAll();
-    if (!socketHandedOver) {
-      server.unref();
-      for (const ipcClient of [...activeIpcSockets]) ipcClient.destroy();
-      await new Promise<void>((resolve) => {
-        try {
-          server.close(() => resolve());
-        } catch {
-          resolve();
-        }
-      });
-      await clearStaleSocket().catch(() => {});
-    }
-    await waitForProcessGroups();
-    logDaemonEvent('bridge.stopped', { socketHandedOver });
-    recordBridgeState('stopped');
-    await shutdownCliTelemetry();
-    process.exit(0);
-  }
-  async function shutdown() {
-    if (closing) return;
-    closing = true;
-    logDaemonEvent('bridge.stopping', { activeTurns: bridge?.activeTurnCount() ?? 0 });
-    await bridge?.stopAndReportInterrupted().catch(() => bridge?.stop());
-    await finalizeShutdown();
-  }
-  async function gracefulShutdown(opts: { timeoutMs?: number; respawn?: { execPath?: string; entry: string; args: string[] } }) {
-    if (closing) return;
-    closing = true;
-    draining = true;
-    recordBridgeState('draining');
-    const drainTimeoutMs = opts.timeoutMs ?? 300_000;
-    logDaemonEvent('bridge.draining', {
-      activeTurns: bridge?.activeTurnCount() ?? 0,
-      timeoutMs: drainTimeoutMs,
-      respawn: Boolean(opts.respawn),
-    });
-    if (opts.respawn) {
-      // Hand over bridge.sock and /ws/bot connections to the new daemon before closing
-      // our own WebSockets so agents stay online while in-flight turns finish draining.
-      await releaseSocketForHandover();
-      await spawnReplacementAndWait(opts.respawn);
-    }
-    let drainResult: { drained: boolean; remaining: number } | undefined;
-    try {
-      drainResult = await bridge?.drain(drainTimeoutMs);
-    } catch {
-      /* proceed to stop remaining */
-    }
-    logDaemonEvent('bridge.drain_complete', {
-      drained: drainResult?.drained ?? true,
-      remaining: drainResult?.remaining ?? bridge?.activeTurnCount() ?? 0,
-      respawned: Boolean(opts.respawn),
-    });
-    await bridge?.stopAndReportInterrupted('本地 bub 排空超时已重启，本次回复已中断').catch(() => bridge?.stop());
-    await finalizeShutdown();
-  }
-  const socket = socketPath();
-  await clearStaleSocket();
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(socket, resolve);
-  });
-  if (process.platform !== 'win32') {
-    try {
-      socketIno = fs.lstatSync(socket).ino;
-    } catch {
-      socketIno = undefined;
-    }
-  }
-  server.on('error', (err) => {
-    logDaemonEvent('bridge.ipc_error', {
-      error: err instanceof Error ? err.message : String(err),
-    });
-  });
-  process.on('uncaughtException', onUncaughtException);
-  process.on('unhandledRejection', onUnhandledRejection);
-  process.on('SIGHUP', onSighup);
-  process.on('exit', onExit);
-  process.once('SIGTERM', () => {
-    logDaemonEvent('bridge.signal', { signal: 'SIGTERM' });
-    void shutdown();
-  });
-  process.once('SIGINT', () => {
-    logDaemonEvent('bridge.signal', { signal: 'SIGINT' });
-    void shutdown();
-  });
-  try {
-    recordBridgeState('connecting');
-    bridge = await startRuntime({
-      ...options,
-      postSocketPath: socket,
-      workspaceTracker,
-      onReady: info => {
-        info.agentIds.forEach(id => online.add(id));
-        disconnectedSince = null;
-        reconnectAttempt = 0;
-        recordBridgeState('online');
-      },
-      onDisconnect: ids => {
-        ids.forEach(id => online.delete(id));
-        if (online.size === 0) {
-          if (disconnectedSince === null) {
-            disconnectedSince = Date.now();
-          }
-          recordBridgeState('disconnected');
-        }
-      },
-    }, mode, concurrency, selectedAgents);
+    configWatcher = undefined;
 
     // Keep the event loop ref'd while reconnecting and force a fresh reconnect
     // if all agents remain offline for 60s (e.g. after a server restart / 502).
@@ -2807,11 +2828,371 @@ export async function runDaemon(
         // Ignore watch errors on unsupported filesystems; explicit `bub reload` still works.
       }
     }
+  }
+  async function releaseSocketForHandover() {
+    if (socketHandedOver) return;
+    socketHandedOver = true;
+    clearInterval(keepaliveTimer);
+    keepaliveTimer = undefined;
+    clearTimeout(configReloadTimer);
+    configReloadTimer = undefined;
+    configWatcher?.close();
+    configWatcher = undefined;
+    const activeServer = server;
+    server = undefined;
+    activeServer?.unref();
+    for (const ipcClient of [...activeIpcSockets]) {
+      if (!busyIpcSockets.has(ipcClient)) {
+        ipcClient.destroy();
+      }
+    }
+    if (activeServer) {
+      const closePromise = new Promise<void>((resolve) => {
+        try {
+          activeServer.close(() => resolve());
+        } catch {
+          resolve();
+        }
+      });
+      await Promise.race([closePromise, delay(250)]);
+    }
+    if (process.platform !== 'win32') {
+      try {
+        const current = fs.lstatSync(socket, { throwIfNoEntry: false });
+        if (current?.isSocket() && (socketIno === undefined || current.ino === socketIno)) {
+          fs.rmSync(socket, { force: true });
+        }
+      } catch {
+        /* ignore unlink errors */
+      }
+    }
+  }
+  async function terminateFailedReplacement(child: ReturnType<typeof spawn>) {
+    const pid = child.pid;
+    if (!pid) return;
+
+    const sendSignal = (signal: 'SIGTERM' | 'SIGKILL') => {
+      if (process.platform !== 'win32') {
+        try {
+          process.kill(-pid, signal);
+          return;
+        } catch {
+          // Fall back to signaling the child directly if its process group is unavailable.
+        }
+      }
+      try {
+        child.kill(signal);
+      } catch {
+        /* ignore cleanup errors if child already exited */
+      }
+    };
+
+    const isGroupGone = (): boolean => {
+      if (process.platform === 'win32') return true;
+      try {
+        process.kill(-pid, 0);
+        return false;
+      } catch (err) {
+        return (err as NodeJS.ErrnoException)?.code === 'ESRCH';
+      }
+    };
+
+    const isMainExited = (): boolean => {
+      if (child.exitCode !== null || child.signalCode !== null) return true;
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch (err) {
+        return (err as NodeJS.ErrnoException)?.code === 'ESRCH';
+      }
+    };
+
+    const isExited = (): boolean => isMainExited() && isGroupGone();
+
+    if (isExited()) return;
+
+    const waitForExit = (timeoutMs: number): Promise<boolean> => {
+      if (isExited()) return Promise.resolve(true);
+      if (timeoutMs <= 0) return Promise.resolve(false);
+      return new Promise<boolean>((resolve) => {
+        let settled = false;
+        const finish = (exited: boolean) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          clearInterval(poll);
+          child.off('exit', onExit);
+          child.off('close', onExit);
+          resolve(exited);
+        };
+        const onExit = () => {
+          if (isExited()) finish(true);
+        };
+        child.once('exit', onExit);
+        child.once('close', onExit);
+        const poll = setInterval(() => {
+          if (isExited()) finish(true);
+        }, 25);
+        const timer = setTimeout(() => {
+          finish(isExited());
+        }, timeoutMs);
+      });
+    };
+
+    const rawGraceMs = process.env.BUBAI_HANDOVER_KILL_GRACE_MS;
+    const envGraceMs = rawGraceMs !== undefined && rawGraceMs.trim() !== '' ? Number(rawGraceMs) : Number.NaN;
+    const killGraceMs = Number.isFinite(envGraceMs) && envGraceMs >= 0 ? envGraceMs : 1_500;
+
+    sendSignal('SIGTERM');
+    if (await waitForExit(killGraceMs)) return;
+
+    logDaemonEvent('bridge.handover_force_kill', {
+      nextPid: pid,
+      graceMs: killGraceMs,
+    });
+    sendSignal('SIGKILL');
+    await waitForExit(500);
+  }
+  async function spawnReplacementAndWait(
+    respawn: { execPath?: string; entry: string; args: string[] },
+  ): Promise<{ handedOver: true } | { handedOver: false; failedChildPid?: number }> {
+    const dir = path.dirname(getConfigPath());
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const log = path.join(dir, 'bridge.log');
+    const fd = fs.openSync(log, 'a', 0o600);
+    let nextChild: ReturnType<typeof spawn>;
+    const spawnState: { error?: Error } = {};
+    try {
+      nextChild = spawn(respawn.execPath || process.execPath, daemonSpawnArgs(respawn.entry, respawn.args), {
+        detached: true,
+        stdio: ['ignore', fd, fd],
+      });
+      nextChild.on('error', (err) => {
+        spawnState.error = err;
+      });
+      nextChild.unref();
+    } catch (err) {
+      logDaemonEvent('bridge.handover_failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return { handedOver: false };
+    } finally {
+      fs.closeSync(fd);
+    }
+    logDaemonEvent('bridge.handover_start', {
+      nextPid: nextChild.pid,
+      activeTurns: bridge?.activeTurnCount() ?? 0,
+    });
+    const hasSpawnError = (): boolean => {
+      if (!spawnState.error) return false;
+      logDaemonEvent('bridge.handover_failed', {
+        nextPid: nextChild.pid,
+        error: spawnState.error.message,
+      });
+      return true;
+    };
+    const hasExitedEarly = (): boolean => {
+      if (nextChild.exitCode === null && !nextChild.signalCode) return false;
+      logDaemonEvent('bridge.handover_failed', {
+        nextPid: nextChild.pid,
+        exitCode: nextChild.exitCode,
+        signal: nextChild.signalCode,
+      });
+      return true;
+    };
+    const rawWaitMs = process.env.BUBAI_HANDOVER_WAIT_MS;
+    const envWaitMs = rawWaitMs !== undefined && rawWaitMs.trim() !== '' ? Number(rawWaitMs) : Number.NaN;
+    const handoverWaitMs = Number.isFinite(envWaitMs) && envWaitMs >= 0 ? envWaitMs : 15_000;
+    const startedAt = Date.now();
+    const deadline = startedAt + handoverWaitMs;
+    while (Date.now() < deadline) {
+      if (hasSpawnError()) return { handedOver: false, failedChildPid: nextChild.pid };
+      const nextStatus = await daemonRequest(false);
+      if (nextStatus && nextStatus.pid !== process.pid && nextStatus.state === 'online') {
+        logDaemonEvent('bridge.handover_ready', {
+          nextPid: nextStatus.pid,
+          elapsedMs: Date.now() - startedAt,
+        });
+        return { handedOver: true };
+      }
+      if (hasSpawnError()) {
+        return { handedOver: false, failedChildPid: nextChild.pid };
+      }
+      if (hasExitedEarly()) {
+        await terminateFailedReplacement(nextChild);
+        return { handedOver: false, failedChildPid: nextChild.pid };
+      }
+      await delay(150);
+    }
+    if (hasSpawnError()) {
+      return { handedOver: false, failedChildPid: nextChild.pid };
+    }
+    if (hasExitedEarly()) {
+      await terminateFailedReplacement(nextChild);
+      return { handedOver: false, failedChildPid: nextChild.pid };
+    }
+    logDaemonEvent('bridge.handover_timeout', {
+      nextPid: nextChild.pid,
+      waitMs: handoverWaitMs,
+    });
+    await terminateFailedReplacement(nextChild);
+    return { handedOver: false, failedChildPid: nextChild.pid };
+  }
+  async function finalizeShutdown() {
+    cleanupProcessHooks();
+    clearTimeout(configReloadTimer);
+    configReloadTimer = undefined;
+    configWatcher?.close();
+    configWatcher = undefined;
+    delegatePool.closeAll();
+    if (!socketHandedOver) {
+      const activeServer = server;
+      server = undefined;
+      activeServer?.unref();
+      for (const ipcClient of [...activeIpcSockets]) ipcClient.destroy();
+      if (activeServer) {
+        await new Promise<void>((resolve) => {
+          try {
+            activeServer.close(() => resolve());
+          } catch {
+            resolve();
+          }
+        });
+      }
+      await clearStaleSocket().catch(() => {});
+    }
+    await waitForProcessGroups();
+    logDaemonEvent('bridge.stopped', { socketHandedOver });
+    recordBridgeState('stopped');
+    await shutdownCliTelemetry();
+    process.exit(0);
+  }
+  async function shutdown() {
+    if (closing) return;
+    closing = true;
+    logDaemonEvent('bridge.stopping', { activeTurns: bridge?.activeTurnCount() ?? 0 });
+    await bridge?.stopAndReportInterrupted().catch(() => bridge?.stop());
+    await finalizeShutdown();
+  }
+  async function gracefulShutdown(opts: { timeoutMs?: number; respawn?: { execPath?: string; entry: string; args: string[] } }) {
+    if (closing) return;
+    closing = true;
+    draining = true;
+    recordBridgeState('draining');
+    const drainTimeoutMs = opts.timeoutMs ?? 300_000;
+    logDaemonEvent('bridge.draining', {
+      activeTurns: bridge?.activeTurnCount() ?? 0,
+      timeoutMs: drainTimeoutMs,
+      respawn: Boolean(opts.respawn),
+    });
+    if (opts.respawn) {
+      // Hand over bridge.sock and /ws/bot connections to the new daemon before closing
+      // our own WebSockets so agents stay online while in-flight turns finish draining.
+      await releaseSocketForHandover();
+      const handoverResult = await spawnReplacementAndWait(opts.respawn);
+      if (!handoverResult.handedOver) {
+        const isLiveReplacement = (candidate: Status | null): candidate is Status =>
+          Boolean(
+            candidate &&
+            candidate.pid !== process.pid &&
+            candidate.pid !== handoverResult.failedChildPid &&
+            candidate.state === 'online',
+          );
+        const replacement = await daemonRequest(false);
+        const takenOverByOther = isLiveReplacement(replacement);
+        if (!takenOverByOther) {
+          closing = false;
+          draining = false;
+          restartScheduled = false;
+          socketHandedOver = false;
+          try {
+            await startIpcServer();
+            if (closing) return;
+            startBackgroundWatchers();
+            recordBridgeState(online.size > 0 ? 'online' : 'connecting');
+            logDaemonEvent('bridge.handover_aborted', {
+              activeTurns: bridge?.activeTurnCount() ?? 0,
+              online: online.size,
+            });
+            return;
+          } catch (err) {
+            const raceReplacement = await daemonRequest(false);
+            if (isLiveReplacement(raceReplacement)) {
+              logDaemonEvent('bridge.handover_ready', {
+                nextPid: raceReplacement.pid,
+                recoveredViaRace: true,
+              });
+            } else {
+              logDaemonEvent('bridge.handover_recovery_failed', {
+                error: err instanceof Error ? err.message : String(err),
+              });
+            }
+            closing = true;
+            draining = true;
+            socketHandedOver = true;
+          }
+        }
+      }
+    }
+    let drainResult: { drained: boolean; remaining: number } | undefined;
+    try {
+      drainResult = await bridge?.drain(drainTimeoutMs);
+    } catch {
+      /* proceed to stop remaining */
+    }
+    logDaemonEvent('bridge.drain_complete', {
+      drained: drainResult?.drained ?? true,
+      remaining: drainResult?.remaining ?? bridge?.activeTurnCount() ?? 0,
+      respawned: Boolean(opts.respawn),
+    });
+    await bridge?.stopAndReportInterrupted('本地 bub 排空超时已重启，本次回复已中断').catch(() => bridge?.stop());
+    await finalizeShutdown();
+  }
+  await startIpcServer();
+  process.on('uncaughtException', onUncaughtException);
+  process.on('unhandledRejection', onUnhandledRejection);
+  process.on('SIGHUP', onSighup);
+  process.on('exit', onExit);
+  process.once('SIGTERM', () => {
+    logDaemonEvent('bridge.signal', { signal: 'SIGTERM' });
+    void shutdown();
+  });
+  process.once('SIGINT', () => {
+    logDaemonEvent('bridge.signal', { signal: 'SIGINT' });
+    void shutdown();
+  });
+  try {
+    recordBridgeState('connecting');
+    bridge = await startRuntime({
+      ...options,
+      postSocketPath: socket,
+      workspaceTracker,
+      onReady: info => {
+        info.agentIds.forEach(id => online.add(id));
+        disconnectedSince = null;
+        reconnectAttempt = 0;
+        recordBridgeState('online');
+      },
+      onDisconnect: ids => {
+        ids.forEach(id => online.delete(id));
+        if (online.size === 0) {
+          if (disconnectedSince === null) {
+            disconnectedSince = Date.now();
+          }
+          recordBridgeState('disconnected');
+        }
+      },
+    }, mode, concurrency, selectedAgents);
+
+    startBackgroundWatchers();
   } catch (err) {
     cleanupProcessHooks();
     clearTimeout(configReloadTimer);
+    configReloadTimer = undefined;
     configWatcher?.close();
-    server.close();
+    configWatcher = undefined;
+    server?.close();
+    server = undefined;
     recordBridgeState('stopped');
     await shutdownCliTelemetry();
     throw err;
@@ -2839,6 +3220,12 @@ export async function startDaemon(prepareArgs: () => Promise<string[]>, quiet = 
     }
     if (status?.state === 'online') {
       if (!quiet) console.log(`Bridge already running (${status.state}, PID ${status.pid}).`);
+      return;
+    }
+    if (status?.version && isOlderSemver(currentCliVersion(), status.version)) {
+      if (!quiet) {
+        console.log(`Bridge already running with newer version ${status.version} (${status.state}, PID ${status.pid}).`);
+      }
       return;
     }
     if (status) {

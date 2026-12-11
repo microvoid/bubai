@@ -15,51 +15,10 @@ import {
 } from './daemon';
 import { desktopBotmuxCommand } from './desktop-botmux';
 import { withAgentAddLock } from './agent-add-lock';
+import { compareSemver, isOlderSemver, parseSemver } from './semver';
 
 type Flags = Record<string, string | boolean>;
 export interface DesktopBinding { channel?: string; autoReply: boolean }
-
-interface ParsedSemver {
-  major: number;
-  minor: number;
-  patch: number;
-  prerelease: string[];
-}
-
-function parseSemver(version: string): ParsedSemver | null {
-  const match = version.trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
-  if (!match) return null;
-  return {
-    major: Number(match[1]),
-    minor: Number(match[2]),
-    patch: Number(match[3]),
-    prerelease: match[4] ? match[4].split('.') : [],
-  };
-}
-
-function compareSemver(a: ParsedSemver, b: ParsedSemver): number {
-  if (a.major !== b.major) return a.major > b.major ? 1 : -1;
-  if (a.minor !== b.minor) return a.minor > b.minor ? 1 : -1;
-  if (a.patch !== b.patch) return a.patch > b.patch ? 1 : -1;
-  if (a.prerelease.length === 0 && b.prerelease.length === 0) return 0;
-  if (a.prerelease.length === 0) return 1;
-  if (b.prerelease.length === 0) return -1;
-  const len = Math.max(a.prerelease.length, b.prerelease.length);
-  for (let i = 0; i < len; i += 1) {
-    const ai = a.prerelease[i];
-    const bi = b.prerelease[i];
-    if (ai === undefined) return -1;
-    if (bi === undefined) return 1;
-    if (ai === bi) continue;
-    const aNum = /^\d+$/.test(ai);
-    const bNum = /^\d+$/.test(bi);
-    if (aNum && bNum) return Number(ai) > Number(bi) ? 1 : -1;
-    if (aNum) return -1;
-    if (bNum) return 1;
-    return ai > bi ? 1 : -1;
-  }
-  return 0;
-}
 
 /**
  * Returns true only when the running daemon has an unknown version or is older than `desiredVersion`
@@ -110,6 +69,9 @@ async function waitForHandoverReplacement(previousPid: number, timeoutMs = 15_00
     if (next && next.pid !== previousPid && next.state === 'online') {
       return next;
     }
+    if (next && next.pid === previousPid && !next.draining && !next.restartScheduled) {
+      return null;
+    }
     await delay(100);
   }
   return null;
@@ -127,11 +89,26 @@ export async function desktopCommand(command: string | undefined, args: string[]
     if (!config.serverUrl || !config.token) throw new Error('Sign in before starting the desktop bridge');
     const desiredArgs = desktopDaemonArgs(config);
     const running = await daemonRequest();
+    if (running?.version && isOlderSemver(currentCliVersion(), running.version)) {
+      return running;
+    }
     if (running && shouldReplaceDaemonVersion(running.version, currentCliVersion())) {
       if ((running.activeTurns ?? 0) > 0 && running.supportsDrain) {
-        await restartDaemon({ execPath: process.execPath, entry: daemonEntryForRestart(), args: desiredArgs });
+        const scheduled = await restartDaemon({
+          execPath: process.execPath,
+          entry: daemonEntryForRestart(),
+          args: desiredArgs,
+          version: currentCliVersion(),
+        });
+        if (scheduled?.downgradeBlocked) {
+          return daemonRequest();
+        }
         const replaced = await waitForHandoverReplacement(running.pid);
         if (replaced) return replaced;
+        const stillRunning = await daemonRequest();
+        if (stillRunning && (stillRunning.activeTurns ?? 0) > 0) {
+          return stillRunning;
+        }
       }
       await stopDaemonAndWait();
     }
@@ -143,16 +120,32 @@ export async function desktopCommand(command: string | undefined, args: string[]
     if (!config.serverUrl || !config.token) throw new Error('Sign in before starting the desktop bridge');
     const desiredArgs = desktopDaemonArgs(config);
     const running = await daemonRequest();
+    const keepNewerDaemon = Boolean(running?.version && isOlderSemver(currentCliVersion(), running.version));
     if (running?.supportsDrain) {
-      const scheduled = await restartDaemon({
-        execPath: process.execPath,
-        entry: daemonEntryForRestart(),
-        args: desiredArgs,
-      });
+      const scheduled = await restartDaemon(
+        keepNewerDaemon
+          ? { args: desiredArgs }
+          : {
+              execPath: process.execPath,
+              entry: daemonEntryForRestart(),
+              args: desiredArgs,
+              version: currentCliVersion(),
+            },
+      );
+      if (scheduled?.downgradeBlocked) {
+        return daemonRequest();
+      }
       if (scheduled) {
         const replaced = await waitForHandoverReplacement(running.pid);
         if (replaced) return replaced;
       }
+    }
+    const stillRunning = await daemonRequest();
+    if (keepNewerDaemon && stillRunning) {
+      return stillRunning;
+    }
+    if (stillRunning && (stillRunning.activeTurns ?? 0) > 0) {
+      return stillRunning;
     }
     if (running) await stopDaemonAndWait();
     await startDaemon(async () => desiredArgs, true);

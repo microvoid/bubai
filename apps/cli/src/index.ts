@@ -7,6 +7,7 @@ import { version } from '../package.json';
 import { getConfigPath, loadCliConfig, saveCliConfig, resolvePiModel } from './config';
 import {
   activateOnDaemon,
+  currentCliVersion,
   daemonEntryForRestart,
   daemonRequest,
   delegateViaDaemon,
@@ -424,7 +425,14 @@ async function main() {
       return;
     }
     if (!force && running.supportsDrain) {
-      const res = await restartDaemon({ execPath: process.execPath, entry: daemonEntryForRestart(), args: startArgs, timeoutMs });
+      const res = await restartDaemon({
+        execPath: process.execPath,
+        entry: daemonEntryForRestart(),
+        args: startArgs,
+        timeoutMs,
+        version: currentCliVersion(),
+        allowDowngrade: true,
+      });
       if (flags.json) {
         console.log(
           JSON.stringify(

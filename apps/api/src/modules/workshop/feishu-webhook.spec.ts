@@ -1,9 +1,11 @@
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+import type { ChatPrismaClient } from '@bubai/db';
 import { describe, expect, it, vi } from 'vitest';
 import { FeishuBridgeAdapter } from './feishu-bridge.adapter.js';
 import { FeishuProtocol } from './feishu-protocol.policy.js';
 import type { ImBridgeAdapter } from './im-bridge-adapter.interface.js';
 import { ImBridgeDispatcherService } from './im-bridge-dispatcher.service.js';
+import type { SecretVaultService } from './secret-vault.service.js';
 import { WorkshopBridgeService } from './workshop-bridge.service.js';
 
 function encryptFeishuForTest(payload: Record<string, unknown>, encryptKey: string): string {
@@ -382,6 +384,140 @@ describe('FeishuWebhookService inbound & outbound flow', () => {
       justCompleted: true,
     });
     expect(sentLocal).toBe(false);
+  });
+
+  it('dispatches outbound Feishu replies for isolated thread turns where agentRequestId is null and card.triggerMessageId links the inbound Feishu message', async () => {
+    const deliveryLogs: Array<Record<string, unknown>> = [];
+    const prisma = {
+      workshopDeliveryLog: {
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          deliveryLogs.push(data);
+          return data;
+        }),
+        findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+          return (
+            deliveryLogs.find(
+              (d) =>
+                d.installationId === where.installationId &&
+                d.direction === where.direction &&
+                d.deliveryId === where.deliveryId &&
+                (where.ok === undefined || d.ok === where.ok),
+            ) ?? null
+          );
+        }),
+      },
+      workshopInstallation: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+          where.id === 'inst-feishu-thread'
+            ? {
+                id: 'inst-feishu-thread',
+                organizationId: 'org-1',
+                pluginId: 'bub.feishu-bridge',
+                enabled: true,
+                botId: 'bot-local-leader',
+                configJson: JSON.stringify({ appId: 'cli_thread_test', domain: 'feishu' }),
+              }
+            : null,
+        ),
+      },
+      message: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+          if (where.id === 'msg-agent-thread-reply') {
+            return {
+              agentRequestId: null,
+              card: { status: 'completed', triggerMessageId: 'msg-feishu-in-thread' },
+            };
+          }
+          if (where.id === 'msg-feishu-in-thread') {
+            return {
+              adapterMeta: {
+                bridge: {
+                  provider: 'feishu',
+                  installationId: 'inst-feishu-thread',
+                  externalChatId: 'oc_dm_thread_1',
+                  externalMessageId: 'om_thread_msg_1',
+                },
+              },
+            };
+          }
+          if (where.id === 'msg-agent-local-thread-reply') {
+            return {
+              agentRequestId: null,
+              card: { status: 'completed', triggerMessageId: 'msg-local-thread-trigger' },
+            };
+          }
+          if (where.id === 'msg-local-thread-trigger') {
+            return { adapterMeta: null };
+          }
+          return null;
+        }),
+      },
+    } as unknown as ChatPrismaClient;
+
+    const vault = {
+      getSecret: vi.fn(async (_id: string, field: string) =>
+        field === 'appSecret' ? 'secret_thread' : null,
+      ),
+    } as unknown as SecretVaultService;
+
+    const feishuAdapter = new FeishuBridgeAdapter(vault);
+    const fetchCalls: Array<{ url: string; body: string }> = [];
+    feishuAdapter.setFetchForTest(
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const urlStr = String(url);
+        fetchCalls.push({ url: urlStr, body: String(init?.body ?? '') });
+        if (urlStr.includes('tenant_access_token')) {
+          return new Response(
+            JSON.stringify({ code: 0, tenant_access_token: 't-token-thread', expire: 7200 }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ code: 0, data: { message_id: 'om_reply_thread_1' } }), {
+          status: 200,
+        });
+      }) as typeof fetch,
+    );
+
+    const dispatcher = new ImBridgeDispatcherService(
+      prisma,
+      {} as WorkshopBridgeService,
+      feishuAdapter,
+    );
+
+    const sent = await dispatcher.maybeDispatchOutbound('ch-target-1', {
+      id: 'msg-agent-thread-reply',
+      senderId: 'bot-local-leader',
+      senderRole: 'agent',
+      content: '我在 dreamina-novel 仓库运行。',
+      card: { status: 'completed', triggerMessageId: 'msg-feishu-in-thread' },
+      justCompleted: true,
+    });
+    expect(sent).toBe(true);
+    expect(fetchCalls.length).toBe(2);
+    expect(fetchCalls[1]?.url).toContain('/open-apis/im/v1/messages/om_thread_msg_1/reply');
+
+    // Deduplicated on repeat event
+    const sentAgain = await dispatcher.maybeDispatchOutbound('ch-target-1', {
+      id: 'msg-agent-thread-reply',
+      senderId: 'bot-local-leader',
+      senderRole: 'agent',
+      content: '我在 dreamina-novel 仓库运行。',
+      card: { status: 'completed', triggerMessageId: 'msg-feishu-in-thread' },
+      justCompleted: true,
+    });
+    expect(sentAgain).toBe(false);
+
+    // Local threaded reply without Feishu bridge metadata does not leak to Feishu
+    const sentLocal = await dispatcher.maybeDispatchOutbound('ch-target-1', {
+      id: 'msg-agent-local-thread-reply',
+      senderId: 'bot-local-leader',
+      senderRole: 'agent',
+      content: 'Internal thread reply',
+      card: { status: 'completed', triggerMessageId: 'msg-local-thread-trigger' },
+      justCompleted: true,
+    });
+    expect(sentLocal).toBe(false);
+    expect(fetchCalls.length).toBe(2);
   });
 
   it('rejects Feishu HTTP 200 with non-zero business code and allows retry after failure', async () => {

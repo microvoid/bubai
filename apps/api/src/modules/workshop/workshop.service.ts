@@ -238,13 +238,13 @@ export class WorkshopService {
     const updated = await this.prisma.workshopInstallation.update({
       where: { id: existing.id },
       data: {
-        name: dto.name?.trim() || existing.name,
-        enabled: dto.enabled ?? existing.enabled,
+        name: dto.name?.trim() || existing.name, enabled: dto.enabled ?? existing.enabled,
         configJson: nextConfigJson, botId: nextBotId,
         endpointUrl: dto.endpointUrl !== undefined ? dto.endpointUrl : existing.endpointUrl,
         transportMode: nextTransportMode, updatedAt: new Date(),
       },
     });
+    if (nextBotId !== existing.botId) await this.prisma.externalChannelBinding?.updateMany?.({ where: { installationId: existing.id }, data: { botId: nextBotId } });
 
     await this.persistSecrets(organizationId, existing.id, extractedSecrets);
     await this.agentSync.syncRemoteBot({

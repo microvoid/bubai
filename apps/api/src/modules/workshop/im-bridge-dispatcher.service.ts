@@ -155,12 +155,19 @@ export class ImBridgeDispatcherService {
 
     const agentMsg = await this.prisma.message.findUnique({
       where: { id: messageId },
-      select: { agentRequestId: true },
+      select: { agentRequestId: true, card: true },
     });
-    if (!agentMsg?.agentRequestId) return false;
+    const cardTriggerId =
+      agentMsg?.card &&
+      typeof agentMsg.card === 'object' &&
+      typeof (agentMsg.card as { triggerMessageId?: unknown }).triggerMessageId === 'string'
+        ? (agentMsg.card as { triggerMessageId: string }).triggerMessageId.trim()
+        : '';
+    const triggerMessageId = agentMsg?.agentRequestId || cardTriggerId || null;
+    if (!triggerMessageId) return false;
 
     const triggerMsg = await this.prisma.message.findUnique({
-      where: { id: agentMsg.agentRequestId },
+      where: { id: triggerMessageId },
       select: { adapterMeta: true },
     });
     const replyToId = FeishuProtocol.extractExternalMessageId(triggerMsg?.adapterMeta);

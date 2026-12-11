@@ -17,6 +17,6 @@
    - **全栈静态门禁**：同步运行 `bun test tests/unit/accessibility-static.test.ts`，确保 Web / Mobile（`accessibilityRole` / `accessibilityLabel` / `accessibilityState` / 触控热区）/ Docs / Dashboard 无静态无障碍回归。
 4. **E2E 验收阶段输出要求**：
    - 真实走完端到端流程（含无障碍扫描、键盘流检查、必要时运行 `tests/e2e/` 相关脚本）；
-   - 将验收截图写入 `$BUBAI_OUTPUT_DIR`（如 `verify-<issue>.png`）；
+   - 将验收截图写入 `$BUBAI_OUTPUT_DIR`（如 `verify-<issue>.png`），验收 `PASS` 时聚焦 **1~3 张最具代表性的核心效果图**（避免无关中间过程图堆积；全量多视口细节图可在 `FAIL` 排障或明确要求时补充）；
    - 必须明确给出：`VERDICT: PASS` 或 `VERDICT: FAIL`，以及 `A11Y_VERDICT: PASS` 或 `A11Y_VERDICT: FAIL`（任一为 `FAIL` 均视为整体验收未通过），并列出截图路径、axe 违规计数（`critical / serious / moderate / minor`）与关键验证点。
 5. **纪律**：不要擅自修改业务源码（那是 `bubai-team-dev` / `bubai-team-ui` 的职责）；验收完成后清理测试产生的临时标签页。

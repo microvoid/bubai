@@ -38,4 +38,5 @@
   2. **开发与 UI**：同一工作树共享目录时先 `dev` 后 `ui` 串行；物理隔离或启用 `worktree-auto` 时可并行。
   3. **多语言必过卡点**：涉及面向用户文案/文档时串行派 `bubai-team-i18n` 至 `I18N_VERDICT: PASS`（纯内部基础设施显式标注 `i18n-exempt`）。
   4. **Preview + 对抗性 E2E 与无障碍验收**：`STAGE: PREVIEW` 验活 → `test` 基于 Preview URL 走 Chrome E2E 与 WCAG 2.1 AA 无障碍检查（`axe-core` 零 Critical/Serious、键盘/焦点环、Light+Dark 对比度、静态门禁 `accessibility-static.test.ts`）；关键改动必须包含**反例/破坏性检查**（如重复注入、边界顺序、冷缓存、权限拒绝、多语种溢出），`VERDICT: PASS` 且 `A11Y_VERDICT: PASS` 后方可进入发布确认。
-  5. **发布门禁 + 异步闭环跟踪**：`VERDICT: PASS` 且获人类明确确认后执行 `STAGE: RELEASE`；若触发异步 CI/CD 流水线，必须立即用 `bub schedule add --every 3m --silent --max-runs 10` 自动跟踪直至结束，成功后移除任务并线上复核主动回报，失败则抓日志第一时间告警并附回滚点（禁止反问“要不要帮你回查”）。
+  5. **主频道附图纪律**：纯后端/配置/无视觉改动不附截图；UI/视觉类验收 `PASS` 时主频道最多精选 **1~2 张代表性效果图**，全套多视口/多语种回归图留在 `delegate-outputs/<subId>/`，仅在 `FAIL` 排障或人类要求查看全量证据时附上。
+  6. **发布门禁 + 异步闭环跟踪**：`VERDICT: PASS` 且获人类明确确认后执行 `STAGE: RELEASE`；若触发异步 CI/CD 流水线，必须立即用 `bub schedule add --every 3m --silent --max-runs 10` 自动跟踪直至结束，成功后移除任务并线上复核主动回报，失败则抓日志第一时间告警并附回滚点（禁止反问“要不要帮你回查”）。

@@ -1512,6 +1512,7 @@ rl.on('line', (line) => {
           agent: 'CodexApp Worker',
           title: '审查支付模块重构',
           prompt: 'long-running-cancellable',
+          mirror: true,
           streamKeepalive: true,
         }) +
         '\n',

@@ -1,6 +1,9 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { BOTMUX_RESULT_POLL_MS } from '../../../common/constants/patterns.js';
+import {
+  BOTMUX_RESULT_POLL_MS,
+  UNTRACKED_TURN_EXPIRATION_POLL_MS,
+} from '../../../common/constants/patterns.js';
 import { AsksChangedEvent, SessionsChangedEvent } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { AgentDispatcherService } from '../adapters/agent-dispatcher.service.js';
@@ -13,7 +16,9 @@ export class BotmuxTurnPollScheduler implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(BotmuxTurnPollScheduler.name);
   private pollRunning = false;
   private pollQueued = false;
+  private expirationRunning = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private expirationTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
 
   constructor(
@@ -44,6 +49,7 @@ export class BotmuxTurnPollScheduler implements OnModuleInit, OnModuleDestroy {
     });
 
     this.scheduleNextPoll();
+    this.scheduleNextExpiration();
   }
 
   onModuleDestroy(): void {
@@ -51,6 +57,10 @@ export class BotmuxTurnPollScheduler implements OnModuleInit, OnModuleDestroy {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
+    }
+    if (this.expirationTimer) {
+      clearTimeout(this.expirationTimer);
+      this.expirationTimer = null;
     }
   }
 
@@ -72,16 +82,31 @@ export class BotmuxTurnPollScheduler implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private async runUntrackedTurnExpiration(): Promise<void> {
+    if (this.expirationRunning) return;
+    this.expirationRunning = true;
+    try {
+      await this.reconciliation.expireUntrackedBotTurns();
+    } catch (error) {
+      this.logger.error(`Bot turn expiration failed: ${String(error)}`);
+    } finally {
+      this.expirationRunning = false;
+    }
+  }
+
   private scheduleNextPoll(): void {
     if (this.stopped) return;
     this.timer = setTimeout(() => {
-      void Promise.all([
-        this.runBotmuxTurnPoll(),
-        this.reconciliation
-          .expireUntrackedBotTurns()
-          .catch((error) => this.logger.error(`Bot turn expiration failed: ${String(error)}`)),
-      ]).finally(() => this.scheduleNextPoll());
+      void this.runBotmuxTurnPoll().finally(() => this.scheduleNextPoll());
     }, BOTMUX_RESULT_POLL_MS);
     this.timer.unref();
+  }
+
+  private scheduleNextExpiration(): void {
+    if (this.stopped) return;
+    this.expirationTimer = setTimeout(() => {
+      void this.runUntrackedTurnExpiration().finally(() => this.scheduleNextExpiration());
+    }, UNTRACKED_TURN_EXPIRATION_POLL_MS);
+    this.expirationTimer.unref();
   }
 }

@@ -13,6 +13,13 @@ export interface UserIdentityRow {
   id: string;
   name: string;
   email: string;
+  locale?: string | null;
+}
+
+export interface ChannelMemberIdRow {
+  channelId: string;
+  userId: string | null;
+  agentId: string | null;
 }
 
 export interface ChannelWithReadRow {
@@ -26,7 +33,11 @@ export interface ChannelLastActivityRow {
 }
 
 export interface ChannelReadRepository {
-  loadUserChannelsSnapshot(userId: string): Promise<{
+  loadUserChannelsSnapshot(
+    userId: string,
+    organizationId?: string | null,
+    opts?: { strictOrg?: boolean },
+  ): Promise<{
     channels: ChannelRow[];
     reads: ChannelReadRow[];
     user: UserIdentityRow | null;
@@ -42,7 +53,7 @@ export interface ChannelReadRepository {
   }>;
 
   loadMembersAndLastActivity(channelIds: string[]): Promise<{
-    members: ChannelMemberRow[];
+    members: ChannelMemberIdRow[];
     activities: ChannelLastActivityRow[];
   }>;
 

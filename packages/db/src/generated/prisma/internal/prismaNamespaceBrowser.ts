@@ -404,7 +404,8 @@ export const MessageScalarFieldEnum = {
   adapterMeta: 'adapterMeta',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
-  deletedAt: 'deletedAt'
+  deletedAt: 'deletedAt',
+  activityAt: 'activityAt'
 } as const
 
 export type MessageScalarFieldEnum = (typeof MessageScalarFieldEnum)[keyof typeof MessageScalarFieldEnum]

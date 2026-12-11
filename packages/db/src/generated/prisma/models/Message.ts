@@ -37,6 +37,7 @@ export type MessageMinAggregateOutputType = {
   createdAt: Date | null
   updatedAt: Date | null
   deletedAt: Date | null
+  activityAt: Date | null
 }
 
 export type MessageMaxAggregateOutputType = {
@@ -52,6 +53,7 @@ export type MessageMaxAggregateOutputType = {
   createdAt: Date | null
   updatedAt: Date | null
   deletedAt: Date | null
+  activityAt: Date | null
 }
 
 export type MessageCountAggregateOutputType = {
@@ -70,6 +72,7 @@ export type MessageCountAggregateOutputType = {
   createdAt: number
   updatedAt: number
   deletedAt: number
+  activityAt: number
   _all: number
 }
 
@@ -87,6 +90,7 @@ export type MessageMinAggregateInputType = {
   createdAt?: true
   updatedAt?: true
   deletedAt?: true
+  activityAt?: true
 }
 
 export type MessageMaxAggregateInputType = {
@@ -102,6 +106,7 @@ export type MessageMaxAggregateInputType = {
   createdAt?: true
   updatedAt?: true
   deletedAt?: true
+  activityAt?: true
 }
 
 export type MessageCountAggregateInputType = {
@@ -120,6 +125,7 @@ export type MessageCountAggregateInputType = {
   createdAt?: true
   updatedAt?: true
   deletedAt?: true
+  activityAt?: true
   _all?: true
 }
 
@@ -211,6 +217,7 @@ export type MessageGroupByOutputType = {
   createdAt: Date
   updatedAt: Date | null
   deletedAt: Date | null
+  activityAt: Date | null
   _count: MessageCountAggregateOutputType | null
   _min: MessageMinAggregateOutputType | null
   _max: MessageMaxAggregateOutputType | null
@@ -250,6 +257,7 @@ export type MessageWhereInput = {
   createdAt?: Prisma.DateTimeFilter<"Message"> | Date | string
   updatedAt?: Prisma.DateTimeNullableFilter<"Message"> | Date | string | null
   deletedAt?: Prisma.DateTimeNullableFilter<"Message"> | Date | string | null
+  activityAt?: Prisma.DateTimeNullableFilter<"Message"> | Date | string | null
   channel?: Prisma.XOR<Prisma.ChannelScalarRelationFilter, Prisma.ChannelWhereInput>
   senderUser?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   reminders?: Prisma.MessageReminderListRelationFilter
@@ -275,6 +283,7 @@ export type MessageOrderByWithRelationInput = {
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   deletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  activityAt?: Prisma.SortOrderInput | Prisma.SortOrder
   channel?: Prisma.ChannelOrderByWithRelationInput
   senderUser?: Prisma.UserOrderByWithRelationInput
   reminders?: Prisma.MessageReminderOrderByRelationAggregateInput
@@ -303,6 +312,7 @@ export type MessageWhereUniqueInput = Prisma.AtLeast<{
   createdAt?: Prisma.DateTimeFilter<"Message"> | Date | string
   updatedAt?: Prisma.DateTimeNullableFilter<"Message"> | Date | string | null
   deletedAt?: Prisma.DateTimeNullableFilter<"Message"> | Date | string | null
+  activityAt?: Prisma.DateTimeNullableFilter<"Message"> | Date | string | null
   channel?: Prisma.XOR<Prisma.ChannelScalarRelationFilter, Prisma.ChannelWhereInput>
   senderUser?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   reminders?: Prisma.MessageReminderListRelationFilter
@@ -328,6 +338,7 @@ export type MessageOrderByWithAggregationInput = {
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   deletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  activityAt?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.MessageCountOrderByAggregateInput
   _max?: Prisma.MessageMaxOrderByAggregateInput
   _min?: Prisma.MessageMinOrderByAggregateInput
@@ -352,6 +363,7 @@ export type MessageScalarWhereWithAggregatesInput = {
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Message"> | Date | string
   updatedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Message"> | Date | string | null
   deletedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Message"> | Date | string | null
+  activityAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Message"> | Date | string | null
 }
 
 export type MessageCreateInput = {
@@ -368,6 +380,7 @@ export type MessageCreateInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   channel: Prisma.ChannelCreateNestedOneWithoutMessagesInput
   senderUser?: Prisma.UserCreateNestedOneWithoutMessagesInput
   reminders?: Prisma.MessageReminderCreateNestedManyWithoutMessageInput
@@ -393,6 +406,7 @@ export type MessageUncheckedCreateInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   reminders?: Prisma.MessageReminderUncheckedCreateNestedManyWithoutMessageInput
   visibleRootReads?: Prisma.VisibleRootReadUncheckedCreateNestedManyWithoutMessageInput
   reactions?: Prisma.MessageReactionUncheckedCreateNestedManyWithoutMessageInput
@@ -414,6 +428,7 @@ export type MessageUpdateInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   channel?: Prisma.ChannelUpdateOneRequiredWithoutMessagesNestedInput
   senderUser?: Prisma.UserUpdateOneWithoutMessagesNestedInput
   reminders?: Prisma.MessageReminderUpdateManyWithoutMessageNestedInput
@@ -439,6 +454,7 @@ export type MessageUncheckedUpdateInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   reminders?: Prisma.MessageReminderUncheckedUpdateManyWithoutMessageNestedInput
   visibleRootReads?: Prisma.VisibleRootReadUncheckedUpdateManyWithoutMessageNestedInput
   reactions?: Prisma.MessageReactionUncheckedUpdateManyWithoutMessageNestedInput
@@ -462,6 +478,7 @@ export type MessageCreateManyInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
 }
 
 export type MessageUpdateManyMutationInput = {
@@ -478,6 +495,7 @@ export type MessageUpdateManyMutationInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type MessageUncheckedUpdateManyInput = {
@@ -496,6 +514,7 @@ export type MessageUncheckedUpdateManyInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type MessageListRelationFilter = {
@@ -524,6 +543,7 @@ export type MessageCountOrderByAggregateInput = {
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
+  activityAt?: Prisma.SortOrder
 }
 
 export type MessageMaxOrderByAggregateInput = {
@@ -539,6 +559,7 @@ export type MessageMaxOrderByAggregateInput = {
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
+  activityAt?: Prisma.SortOrder
 }
 
 export type MessageMinOrderByAggregateInput = {
@@ -554,6 +575,7 @@ export type MessageMinOrderByAggregateInput = {
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
+  activityAt?: Prisma.SortOrder
 }
 
 export type MessageScalarRelationFilter = {
@@ -729,6 +751,7 @@ export type MessageCreateWithoutSenderUserInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   channel: Prisma.ChannelCreateNestedOneWithoutMessagesInput
   reminders?: Prisma.MessageReminderCreateNestedManyWithoutMessageInput
   visibleRootReads?: Prisma.VisibleRootReadCreateNestedManyWithoutMessageInput
@@ -752,6 +775,7 @@ export type MessageUncheckedCreateWithoutSenderUserInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   reminders?: Prisma.MessageReminderUncheckedCreateNestedManyWithoutMessageInput
   visibleRootReads?: Prisma.VisibleRootReadUncheckedCreateNestedManyWithoutMessageInput
   reactions?: Prisma.MessageReactionUncheckedCreateNestedManyWithoutMessageInput
@@ -804,6 +828,7 @@ export type MessageScalarWhereInput = {
   createdAt?: Prisma.DateTimeFilter<"Message"> | Date | string
   updatedAt?: Prisma.DateTimeNullableFilter<"Message"> | Date | string | null
   deletedAt?: Prisma.DateTimeNullableFilter<"Message"> | Date | string | null
+  activityAt?: Prisma.DateTimeNullableFilter<"Message"> | Date | string | null
 }
 
 export type MessageCreateWithoutChannelInput = {
@@ -820,6 +845,7 @@ export type MessageCreateWithoutChannelInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   senderUser?: Prisma.UserCreateNestedOneWithoutMessagesInput
   reminders?: Prisma.MessageReminderCreateNestedManyWithoutMessageInput
   visibleRootReads?: Prisma.VisibleRootReadCreateNestedManyWithoutMessageInput
@@ -843,6 +869,7 @@ export type MessageUncheckedCreateWithoutChannelInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   reminders?: Prisma.MessageReminderUncheckedCreateNestedManyWithoutMessageInput
   visibleRootReads?: Prisma.VisibleRootReadUncheckedCreateNestedManyWithoutMessageInput
   reactions?: Prisma.MessageReactionUncheckedCreateNestedManyWithoutMessageInput
@@ -890,6 +917,7 @@ export type MessageCreateWithoutRemindersInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   channel: Prisma.ChannelCreateNestedOneWithoutMessagesInput
   senderUser?: Prisma.UserCreateNestedOneWithoutMessagesInput
   visibleRootReads?: Prisma.VisibleRootReadCreateNestedManyWithoutMessageInput
@@ -914,6 +942,7 @@ export type MessageUncheckedCreateWithoutRemindersInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   visibleRootReads?: Prisma.VisibleRootReadUncheckedCreateNestedManyWithoutMessageInput
   reactions?: Prisma.MessageReactionUncheckedCreateNestedManyWithoutMessageInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutMessageInput
@@ -950,6 +979,7 @@ export type MessageUpdateWithoutRemindersInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   channel?: Prisma.ChannelUpdateOneRequiredWithoutMessagesNestedInput
   senderUser?: Prisma.UserUpdateOneWithoutMessagesNestedInput
   visibleRootReads?: Prisma.VisibleRootReadUpdateManyWithoutMessageNestedInput
@@ -974,6 +1004,7 @@ export type MessageUncheckedUpdateWithoutRemindersInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   visibleRootReads?: Prisma.VisibleRootReadUncheckedUpdateManyWithoutMessageNestedInput
   reactions?: Prisma.MessageReactionUncheckedUpdateManyWithoutMessageNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutMessageNestedInput
@@ -994,6 +1025,7 @@ export type MessageCreateWithoutVisibleRootReadsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   channel: Prisma.ChannelCreateNestedOneWithoutMessagesInput
   senderUser?: Prisma.UserCreateNestedOneWithoutMessagesInput
   reminders?: Prisma.MessageReminderCreateNestedManyWithoutMessageInput
@@ -1018,6 +1050,7 @@ export type MessageUncheckedCreateWithoutVisibleRootReadsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   reminders?: Prisma.MessageReminderUncheckedCreateNestedManyWithoutMessageInput
   reactions?: Prisma.MessageReactionUncheckedCreateNestedManyWithoutMessageInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutMessageInput
@@ -1054,6 +1087,7 @@ export type MessageUpdateWithoutVisibleRootReadsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   channel?: Prisma.ChannelUpdateOneRequiredWithoutMessagesNestedInput
   senderUser?: Prisma.UserUpdateOneWithoutMessagesNestedInput
   reminders?: Prisma.MessageReminderUpdateManyWithoutMessageNestedInput
@@ -1078,6 +1112,7 @@ export type MessageUncheckedUpdateWithoutVisibleRootReadsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   reminders?: Prisma.MessageReminderUncheckedUpdateManyWithoutMessageNestedInput
   reactions?: Prisma.MessageReactionUncheckedUpdateManyWithoutMessageNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutMessageNestedInput
@@ -1098,6 +1133,7 @@ export type MessageCreateWithoutReactionsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   channel: Prisma.ChannelCreateNestedOneWithoutMessagesInput
   senderUser?: Prisma.UserCreateNestedOneWithoutMessagesInput
   reminders?: Prisma.MessageReminderCreateNestedManyWithoutMessageInput
@@ -1122,6 +1158,7 @@ export type MessageUncheckedCreateWithoutReactionsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   reminders?: Prisma.MessageReminderUncheckedCreateNestedManyWithoutMessageInput
   visibleRootReads?: Prisma.VisibleRootReadUncheckedCreateNestedManyWithoutMessageInput
   pins?: Prisma.MessagePinUncheckedCreateNestedManyWithoutMessageInput
@@ -1158,6 +1195,7 @@ export type MessageUpdateWithoutReactionsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   channel?: Prisma.ChannelUpdateOneRequiredWithoutMessagesNestedInput
   senderUser?: Prisma.UserUpdateOneWithoutMessagesNestedInput
   reminders?: Prisma.MessageReminderUpdateManyWithoutMessageNestedInput
@@ -1182,6 +1220,7 @@ export type MessageUncheckedUpdateWithoutReactionsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   reminders?: Prisma.MessageReminderUncheckedUpdateManyWithoutMessageNestedInput
   visibleRootReads?: Prisma.VisibleRootReadUncheckedUpdateManyWithoutMessageNestedInput
   pins?: Prisma.MessagePinUncheckedUpdateManyWithoutMessageNestedInput
@@ -1202,6 +1241,7 @@ export type MessageCreateWithoutPinsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   channel: Prisma.ChannelCreateNestedOneWithoutMessagesInput
   senderUser?: Prisma.UserCreateNestedOneWithoutMessagesInput
   reminders?: Prisma.MessageReminderCreateNestedManyWithoutMessageInput
@@ -1226,6 +1266,7 @@ export type MessageUncheckedCreateWithoutPinsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   reminders?: Prisma.MessageReminderUncheckedCreateNestedManyWithoutMessageInput
   visibleRootReads?: Prisma.VisibleRootReadUncheckedCreateNestedManyWithoutMessageInput
   reactions?: Prisma.MessageReactionUncheckedCreateNestedManyWithoutMessageInput
@@ -1262,6 +1303,7 @@ export type MessageUpdateWithoutPinsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   channel?: Prisma.ChannelUpdateOneRequiredWithoutMessagesNestedInput
   senderUser?: Prisma.UserUpdateOneWithoutMessagesNestedInput
   reminders?: Prisma.MessageReminderUpdateManyWithoutMessageNestedInput
@@ -1286,6 +1328,7 @@ export type MessageUncheckedUpdateWithoutPinsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   reminders?: Prisma.MessageReminderUncheckedUpdateManyWithoutMessageNestedInput
   visibleRootReads?: Prisma.VisibleRootReadUncheckedUpdateManyWithoutMessageNestedInput
   reactions?: Prisma.MessageReactionUncheckedUpdateManyWithoutMessageNestedInput
@@ -1306,6 +1349,7 @@ export type MessageCreateWithoutActivityReadMarksInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   channel: Prisma.ChannelCreateNestedOneWithoutMessagesInput
   senderUser?: Prisma.UserCreateNestedOneWithoutMessagesInput
   reminders?: Prisma.MessageReminderCreateNestedManyWithoutMessageInput
@@ -1330,6 +1374,7 @@ export type MessageUncheckedCreateWithoutActivityReadMarksInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
   reminders?: Prisma.MessageReminderUncheckedCreateNestedManyWithoutMessageInput
   visibleRootReads?: Prisma.VisibleRootReadUncheckedCreateNestedManyWithoutMessageInput
   reactions?: Prisma.MessageReactionUncheckedCreateNestedManyWithoutMessageInput
@@ -1366,6 +1411,7 @@ export type MessageUpdateWithoutActivityReadMarksInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   channel?: Prisma.ChannelUpdateOneRequiredWithoutMessagesNestedInput
   senderUser?: Prisma.UserUpdateOneWithoutMessagesNestedInput
   reminders?: Prisma.MessageReminderUpdateManyWithoutMessageNestedInput
@@ -1390,6 +1436,7 @@ export type MessageUncheckedUpdateWithoutActivityReadMarksInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   reminders?: Prisma.MessageReminderUncheckedUpdateManyWithoutMessageNestedInput
   visibleRootReads?: Prisma.VisibleRootReadUncheckedUpdateManyWithoutMessageNestedInput
   reactions?: Prisma.MessageReactionUncheckedUpdateManyWithoutMessageNestedInput
@@ -1411,6 +1458,7 @@ export type MessageCreateManySenderUserInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
 }
 
 export type MessageUpdateWithoutSenderUserInput = {
@@ -1427,6 +1475,7 @@ export type MessageUpdateWithoutSenderUserInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   channel?: Prisma.ChannelUpdateOneRequiredWithoutMessagesNestedInput
   reminders?: Prisma.MessageReminderUpdateManyWithoutMessageNestedInput
   visibleRootReads?: Prisma.VisibleRootReadUpdateManyWithoutMessageNestedInput
@@ -1450,6 +1499,7 @@ export type MessageUncheckedUpdateWithoutSenderUserInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   reminders?: Prisma.MessageReminderUncheckedUpdateManyWithoutMessageNestedInput
   visibleRootReads?: Prisma.VisibleRootReadUncheckedUpdateManyWithoutMessageNestedInput
   reactions?: Prisma.MessageReactionUncheckedUpdateManyWithoutMessageNestedInput
@@ -1472,6 +1522,7 @@ export type MessageUncheckedUpdateManyWithoutSenderUserInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type MessageCreateManyChannelInput = {
@@ -1489,6 +1540,7 @@ export type MessageCreateManyChannelInput = {
   createdAt?: Date | string
   updatedAt?: Date | string | null
   deletedAt?: Date | string | null
+  activityAt?: Date | string | null
 }
 
 export type MessageUpdateWithoutChannelInput = {
@@ -1505,6 +1557,7 @@ export type MessageUpdateWithoutChannelInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   senderUser?: Prisma.UserUpdateOneWithoutMessagesNestedInput
   reminders?: Prisma.MessageReminderUpdateManyWithoutMessageNestedInput
   visibleRootReads?: Prisma.VisibleRootReadUpdateManyWithoutMessageNestedInput
@@ -1528,6 +1581,7 @@ export type MessageUncheckedUpdateWithoutChannelInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   reminders?: Prisma.MessageReminderUncheckedUpdateManyWithoutMessageNestedInput
   visibleRootReads?: Prisma.VisibleRootReadUncheckedUpdateManyWithoutMessageNestedInput
   reactions?: Prisma.MessageReactionUncheckedUpdateManyWithoutMessageNestedInput
@@ -1550,6 +1604,7 @@ export type MessageUncheckedUpdateManyWithoutChannelInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  activityAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 
@@ -1635,6 +1690,7 @@ export type MessageSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   createdAt?: boolean
   updatedAt?: boolean
   deletedAt?: boolean
+  activityAt?: boolean
   channel?: boolean | Prisma.ChannelDefaultArgs<ExtArgs>
   senderUser?: boolean | Prisma.Message$senderUserArgs<ExtArgs>
   reminders?: boolean | Prisma.Message$remindersArgs<ExtArgs>
@@ -1661,6 +1717,7 @@ export type MessageSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   createdAt?: boolean
   updatedAt?: boolean
   deletedAt?: boolean
+  activityAt?: boolean
   channel?: boolean | Prisma.ChannelDefaultArgs<ExtArgs>
   senderUser?: boolean | Prisma.Message$senderUserArgs<ExtArgs>
 }, ExtArgs["result"]["message"]>
@@ -1681,6 +1738,7 @@ export type MessageSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   createdAt?: boolean
   updatedAt?: boolean
   deletedAt?: boolean
+  activityAt?: boolean
   channel?: boolean | Prisma.ChannelDefaultArgs<ExtArgs>
   senderUser?: boolean | Prisma.Message$senderUserArgs<ExtArgs>
 }, ExtArgs["result"]["message"]>
@@ -1701,9 +1759,10 @@ export type MessageSelectScalar = {
   createdAt?: boolean
   updatedAt?: boolean
   deletedAt?: boolean
+  activityAt?: boolean
 }
 
-export type MessageOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "channelId" | "threadId" | "replyToId" | "agentRequestId" | "senderUserId" | "senderAgentId" | "content" | "card" | "attachments" | "botmuxSessionId" | "adapterMeta" | "createdAt" | "updatedAt" | "deletedAt", ExtArgs["result"]["message"]>
+export type MessageOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "channelId" | "threadId" | "replyToId" | "agentRequestId" | "senderUserId" | "senderAgentId" | "content" | "card" | "attachments" | "botmuxSessionId" | "adapterMeta" | "createdAt" | "updatedAt" | "deletedAt" | "activityAt", ExtArgs["result"]["message"]>
 export type MessageInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   channel?: boolean | Prisma.ChannelDefaultArgs<ExtArgs>
   senderUser?: boolean | Prisma.Message$senderUserArgs<ExtArgs>
@@ -1750,6 +1809,7 @@ export type $MessagePayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     createdAt: Date
     updatedAt: Date | null
     deletedAt: Date | null
+    activityAt: Date | null
   }, ExtArgs["result"]["message"]>
   composites: {}
 }
@@ -2195,6 +2255,7 @@ export interface MessageFieldRefs {
   readonly createdAt: Prisma.FieldRef<"Message", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"Message", 'DateTime'>
   readonly deletedAt: Prisma.FieldRef<"Message", 'DateTime'>
+  readonly activityAt: Prisma.FieldRef<"Message", 'DateTime'>
 }
     
 

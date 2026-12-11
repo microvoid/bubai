@@ -145,12 +145,20 @@ export class BetterAuthMiddleware implements NestMiddleware {
         req.method === 'POST' && normalizedPath === '/api/auth/organization/remove-member';
       const isLeaveOrg =
         req.method === 'POST' && normalizedPath === '/api/auth/organization/leave';
+      const isBotKeyMutationPath =
+        req.method === 'POST' && BetterAuthMiddleware.isBotKeyMutationPath(normalizedPath);
+      const sessionInvalidationScope =
+        req.method === 'POST'
+          ? BetterAuthMiddleware.resolveSessionInvalidationScope(normalizedPath)
+          : 'none';
+      const needsBodyJson =
+        isRemoveMember || isLeaveOrg || sessionInvalidationScope === 'target-user';
 
       const rawBodyStr =
-        (isAuthSensitivePost || isRemoveMember || isLeaveOrg) && body
+        (isAuthSensitivePost || needsBodyJson) && body
           ? Buffer.from(body).toString('utf8')
           : undefined;
-      const reqJson = isRemoveMember || isLeaveOrg ? safeParseJsonObject(rawBodyStr) : null;
+      const reqJson = needsBodyJson ? safeParseJsonObject(rawBodyStr) : null;
 
       if (isAuthSensitivePost) {
         const emailCheck = BetterAuthMiddleware.inspectAuthEmailPayload(
@@ -184,7 +192,7 @@ export class BetterAuthMiddleware implements NestMiddleware {
         }
       }
       const preSession =
-        isRemoveMember || isLeaveOrg
+        isRemoveMember || isLeaveOrg || sessionInvalidationScope === 'current-user'
           ? await this.authService.resolveAuthSession(headers)
           : null;
       const preTarget = isRemoveMember
@@ -200,11 +208,24 @@ export class BetterAuthMiddleware implements NestMiddleware {
       const webRes = await RequestLocaleContext.runWithRequestLocale(req, () =>
         this.authService.auth.handler(webReq),
       );
-      if (req.method === 'POST') {
-        this.authService.clearSessionCache();
-      }
 
       const buf = Buffer.from(await webRes.arrayBuffer());
+
+      if (req.method === 'POST' && webRes.ok) {
+        if (isBotKeyMutationPath) {
+          this.authService.invalidateBotKeyCache?.();
+        }
+        this.invalidateSessionCacheAfterPost({
+          scope: sessionInvalidationScope,
+          headers,
+          preSession,
+          reqJson,
+          resJson:
+            sessionInvalidationScope === 'target-user'
+              ? safeParseJsonObject(buf.toString('utf8'))
+              : null,
+        });
+      }
 
       if ((isRemoveMember || isLeaveOrg) && webRes.ok) {
         await this.revokeRemovedOrgMember({
@@ -297,10 +318,87 @@ export class BetterAuthMiddleware implements NestMiddleware {
           data: { activeOrganizationId: null },
         });
       }
-      this.authService.clearSessionCache();
+      if (typeof this.authService.invalidateSessionCacheForUser === 'function') {
+        this.authService.invalidateSessionCacheForUser(revokedUserId);
+      } else {
+        this.authService.clearSessionCache();
+      }
       this.broadcast?.disconnectUserFromOrg(revokedUserId, revokedOrgId);
     } catch (err) {
       console.error('[Api] Failed to revoke removed org member session/WS:', err);
+    }
+  }
+
+  private static readonly CURRENT_USER_SESSION_PATHS = new Set([
+    '/api/auth/change-password', '/api/auth/set-password',
+    '/api/auth/revoke-sessions', '/api/auth/revoke-other-sessions', '/api/auth/delete-user',
+  ]);
+  private static readonly TARGET_USER_SESSION_PATHS = new Set([
+    '/api/auth/admin/ban-user', '/api/auth/admin/remove-user',
+    '/api/auth/admin/revoke-user-sessions', '/api/auth/admin/set-user-password', '/api/auth/reset-password',
+  ]);
+  private static readonly CURRENT_HEADER_SESSION_PATHS = new Set([
+    '/api/auth/sign-out', '/api/auth/revoke-session', '/api/auth/organization/set-active',
+    '/api/auth/organization/leave', '/api/auth/organization/create', '/api/auth/organization/accept-invitation',
+    '/api/auth/organization/delete', '/api/auth/update-user', '/api/auth/change-email',
+    '/api/auth/admin/impersonate-user', '/api/auth/admin/stop-impersonating',
+  ]);
+
+  static isBotKeyMutationPath(normalizedPath: string): boolean {
+    return (
+      normalizedPath.startsWith('/api/auth/api-key/') ||
+      normalizedPath === '/api/auth/bot/disable' ||
+      normalizedPath === '/api/auth/admin/ban-user' ||
+      normalizedPath === '/api/auth/admin/remove-user'
+    );
+  }
+
+  static resolveSessionInvalidationScope(
+    normalizedPath: string,
+  ): 'none' | 'current-headers' | 'current-user' | 'target-user' {
+    if (BetterAuthMiddleware.CURRENT_USER_SESSION_PATHS.has(normalizedPath)) return 'current-user';
+    if (BetterAuthMiddleware.TARGET_USER_SESSION_PATHS.has(normalizedPath)) return 'target-user';
+    if (
+      BetterAuthMiddleware.CURRENT_HEADER_SESSION_PATHS.has(normalizedPath) ||
+      normalizedPath.startsWith('/api/auth/sign-in/') ||
+      normalizedPath.startsWith('/api/auth/sign-up/')
+    ) {
+      return 'current-headers';
+    }
+    return 'none';
+  }
+
+  private invalidateSessionCacheAfterPost(params: {
+    scope: 'none' | 'current-headers' | 'current-user' | 'target-user';
+    headers: Headers;
+    preSession: { userId: string } | null;
+    reqJson: Record<string, unknown> | null;
+    resJson: Record<string, unknown> | null;
+  }): void {
+    const { scope, headers, preSession, reqJson, resJson } = params;
+    if (scope === 'none') return;
+    if (scope === 'current-headers') {
+      this.authService.invalidateSessionCacheForHeaders?.(headers);
+      return;
+    }
+    if (scope === 'current-user') {
+      if (preSession?.userId && typeof this.authService.invalidateSessionCacheForUser === 'function') {
+        this.authService.invalidateSessionCacheForUser(preSession.userId);
+      } else {
+        this.authService.invalidateSessionCacheForHeaders?.(headers);
+      }
+      return;
+    }
+    const userObj = resJson?.user && typeof resJson.user === 'object' ? (resJson.user as Record<string, unknown>) : null;
+    const pickStr = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    const targetUserId = pickStr(reqJson?.userId) ?? pickStr(resJson?.userId) ?? pickStr(userObj?.id);
+    if (targetUserId && typeof this.authService.invalidateSessionCacheForUser === 'function') {
+      this.authService.invalidateSessionCacheForUser(targetUserId);
+      return;
+    }
+    this.authService.invalidateSessionCacheForHeaders?.(headers);
+    if (!targetUserId && !headers.get('cookie') && !headers.get('authorization')) {
+      this.authService.clearSessionCache();
     }
   }
 

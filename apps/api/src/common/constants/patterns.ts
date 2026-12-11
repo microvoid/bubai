@@ -20,4 +20,9 @@ export const BOT_TURN_TERMINAL_STATUSES = [
 export const BOTMUX_TRIGGER_SUMMARY_PREFIX = 'triggerId: ';
 export const THREAD_REPLY_PREVIEW_LIMIT = 5;
 export const BOTMUX_RESULT_POLL_MS = 2000;
+export const UNTRACKED_TURN_EXPIRATION_POLL_MS = 30_000;
 export const BOTMUX_RESULT_GRACE_MS = 10_000;
+export const SETTLEMENT_TX_OPTIONS = {
+  maxWait: 5_000,
+  timeout: 15_000,
+} as const;

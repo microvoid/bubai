@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { ChatPrismaClient } from '@bubai/db';
 import { AuthService } from '../../../auth/auth.service.js';
@@ -23,6 +24,7 @@ import type {
   RemoveChannelMemberDto,
 } from '../dto/channel-members.dto.js';
 import { ChannelMapper } from '../mappers/channel.mapper.js';
+import { ChannelAccessPolicy } from '../policies/channel-access.policy.js';
 import {
   GroupDmsService,
   type DirectoryPerson,
@@ -39,7 +41,17 @@ export class ChannelMembersService {
     private readonly channelMapper: ChannelMapper,
     private readonly groupDms: GroupDmsService,
     private readonly broadcast: BroadcastService,
+    @Optional() private readonly channelAccess?: ChannelAccessPolicy,
   ) {}
+
+  private invalidateChannelCaches(channelId: string, botId?: string): void {
+    this.broadcast.invalidateChannelMembers?.(channelId);
+    if (botId) {
+      this.channelAccess?.invalidateBotChannelMember?.(channelId, botId);
+    } else {
+      this.channelAccess?.invalidateChannel?.(channelId);
+    }
+  }
 
   async listMembers(channelId: string, preloaded?: ChannelRow | null) {
     const loaded = await this.channelReadRepo.listChannelMembers(channelId);
@@ -98,12 +110,14 @@ export class ChannelMembersService {
         body.agentId,
         Boolean(body.autoReply),
       );
+      this.invalidateChannelCaches(channelId, body.agentId);
       void this.broadcastMembers(channelId, channel);
       return { member: row };
     }
 
     const userId = body.userId!;
     const row = await this.channelReadRepo.upsertUserMemberAndUnhide(channelId, userId);
+    this.invalidateChannelCaches(channelId);
 
     if (channel.visibility === 'private') {
       void this.broadcast
@@ -135,6 +149,7 @@ export class ChannelMembersService {
       await this.prisma.channelMember.deleteMany({
         where: { channelId, agentId: body.agentId },
       });
+      this.invalidateChannelCaches(channelId, body.agentId);
     } else if (body.userId) {
       const userId = body.userId;
       if (!channel) throw new NotFoundException('Channel not found');
@@ -157,6 +172,7 @@ export class ChannelMembersService {
           update: { hidden: true },
         });
       });
+      this.invalidateChannelCaches(channelId);
       this.broadcast.sendChannelEvent({ type: 'channel.deleted', payload: { id: channelId } }, recipients);
     }
 
@@ -222,6 +238,7 @@ export class ChannelMembersService {
 
   private async publishDirectConversation(result: OpenDmOutcome) {
     if (!('channel' in result) || !result.channel) return undefined;
+    this.invalidateChannelCaches(result.channel.id);
     const dto = { ...this.channelMapper.toChannelMetadata(result.channel), unreadCount: 0 };
     if (result.event) {
       if (result.event === 'channel.updated') {
@@ -302,6 +319,7 @@ export class ChannelMembersService {
   }
 
   async broadcastChannelMembers(channelId: string, preloaded?: ChannelRow | null): Promise<void> {
+    this.invalidateChannelCaches(channelId);
     if (!this.broadcast.hasClients()) return;
     const roster = await this.listMembers(channelId, preloaded);
     if (!roster) return;

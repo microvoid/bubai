@@ -141,4 +141,57 @@ describe('BotTurnUpdatesService pushProgress merge', () => {
       ['explicit:2', 'running'],
     ]);
   });
+
+  it('reuses formatted placeholder message from applyMessageProgress without duplicate getReactionsForMessages query', async () => {
+    const getReactionsForMessages = vi.fn(async (_ids: string[]) => new Map<string, unknown[]>());
+    const formatMessageRow = vi.fn((row: { id: string }, _replyCount?: number, _reactions?: unknown[]) => ({
+      id: row.id,
+      formatted: true,
+    }));
+    const applyMessageProgress = vi.fn(async (row, snap, opts?: { onFormatted?: (dto: unknown) => void }) => {
+      const updated = { ...row, card: { ...row.card, progress: snap } };
+      const reactions = (await getReactionsForMessages([updated.id])).get(updated.id) || [];
+      opts?.onFormatted?.(formatMessageRow(updated, 0, reactions));
+      return updated;
+    });
+    const service = new BotTurnUpdatesService(
+      {
+        message: {
+          findFirst: vi.fn(async () => ({
+            id: 'turn-card-2',
+            channelId: 'ch-1',
+            senderAgentId: 'bot-1',
+            card: { title: 'Dev Bot', status: 'running' },
+          })),
+        },
+      } as unknown as ChatPrismaClient,
+      {} as EventEmitter2,
+      {} as BroadcastService,
+      { isBotChannelMember: vi.fn(async () => true) } as unknown as ChannelAccessPolicy,
+      { getReactionsForMessages, formatMessageRow } as unknown as MessageMapper,
+      {} as AgentMentionPolicy,
+      {} as TurnReactionsService,
+      {
+        findAsyncTurn: vi.fn(async () => undefined),
+        applyMessageProgress,
+      } as unknown as TurnStateService,
+      {} as TurnSettlementService,
+      {} as AgentScheduleSettlementService,
+      {} as TurnContextBuilderService,
+      {} as AgentDispatcherService,
+    );
+
+    const res = await service.pushProgress(botAuth, 'turn-card-2', {
+      progress: {
+        activeLabel: 'Running',
+        toolCount: 1,
+        steps: [{ id: 's-1', kind: 'tool', label: 'Run', status: 'running' }],
+      },
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.updated).toBe(true);
+    expect(getReactionsForMessages).toHaveBeenCalledTimes(1);
+    expect(formatMessageRow).toHaveBeenCalledTimes(1);
+  });
 });

@@ -49,6 +49,157 @@ export function isRetryable(status?: number): boolean {
 }
 
 export const DEFAULT_TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
+export const DEFAULT_PROGRESS_THROTTLE_MS = 500;
+export const DEFAULT_COMPLETE_TURN_TIMEOUT_MS = 15_000;
+
+export function computeRetryBackoffMs(baseDelayMs: number, random: () => number = Math.random): number {
+  const clampedRandom = Math.min(1, Math.max(0, random()));
+  const factor = 0.75 + clampedRandom * 0.5;
+  return Math.max(50, Math.round(baseDelayMs * factor));
+}
+
+export interface TurnProgressReporterOptions {
+  throttleMs?: number;
+  signal: AbortSignal;
+  sendViaWs: (snapshot: AgentProgressSnapshot) => boolean;
+  sendViaHttp: (snapshot: AgentProgressSnapshot, signal: AbortSignal) => Promise<void>;
+  onSent?: (snapshot: AgentProgressSnapshot, transport: 'ws' | 'http') => void;
+  now?: () => number;
+}
+
+export interface TurnProgressReporter {
+  report(snapshot: AgentProgressSnapshot, progressSignal?: AbortSignal): Promise<void>;
+  stop(): void;
+}
+
+/**
+ * Per-turn single-flight + trailing-edge throttled progress reporter.
+ * Prefers the authenticated Bot Gateway WebSocket frame when connected and
+ * transparently falls back to HTTP POST when disconnected.
+ */
+export function createTurnProgressReporter(options: TurnProgressReporterOptions): TurnProgressReporter {
+  const throttleMs =
+    typeof options.throttleMs === 'number' && Number.isFinite(options.throttleMs) && options.throttleMs >= 0
+      ? options.throttleMs
+      : DEFAULT_PROGRESS_THROTTLE_MS;
+  const getNow = options.now ?? Date.now;
+
+  let lastSentSnapshot: AgentProgressSnapshot | undefined;
+  let lastAttemptStartedAt = 0;
+  let hasAttempted = false;
+  let inFlight = false;
+  let pendingSnapshot: AgentProgressSnapshot | undefined;
+  let pendingSignal: AbortSignal | undefined;
+  let trailingTimer: ReturnType<typeof setTimeout> | null = null;
+  let stopped = options.signal.aborted;
+
+  const clearTrailingTimer = () => {
+    if (trailingTimer !== null) {
+      clearTimeout(trailingTimer);
+      trailingTimer = null;
+    }
+  };
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    clearTrailingTimer();
+    pendingSnapshot = undefined;
+    pendingSignal = undefined;
+    options.signal.removeEventListener('abort', stop);
+  };
+
+  options.signal.addEventListener('abort', stop, { once: true });
+
+  const scheduleTrailing = (delayMs: number) => {
+    if (stopped || options.signal.aborted || !pendingSnapshot) return;
+    if (delayMs <= 0) {
+      clearTrailingTimer();
+      void flush();
+      return;
+    }
+    if (trailingTimer !== null) return;
+    trailingTimer = setTimeout(() => {
+      trailingTimer = null;
+      void flush();
+    }, delayMs);
+    trailingTimer.unref?.();
+  };
+
+  const flush = async (): Promise<void> => {
+    if (stopped || options.signal.aborted || inFlight) return;
+    const next = pendingSnapshot;
+    const nextSignal = pendingSignal;
+    pendingSnapshot = undefined;
+    pendingSignal = undefined;
+    if (!next || nextSignal?.aborted) return;
+    if (progressSnapshotEquals(lastSentSnapshot, next)) return;
+
+    inFlight = true;
+    hasAttempted = true;
+    const attemptStartedAt = getNow();
+    lastAttemptStartedAt = attemptStartedAt;
+    let failed = false;
+    try {
+      let sentViaWs = false;
+      try {
+        sentViaWs = options.sendViaWs(next);
+      } catch {
+        sentViaWs = false;
+      }
+      if (sentViaWs) {
+        lastSentSnapshot = next;
+        options.onSent?.(next, 'ws');
+      } else {
+        const effectiveSignal = nextSignal
+          ? AbortSignal.any([options.signal, nextSignal])
+          : options.signal;
+        if (effectiveSignal.aborted) return;
+        await options.sendViaHttp(next, effectiveSignal);
+        lastSentSnapshot = next;
+        options.onSent?.(next, 'http');
+      }
+    } catch {
+      failed = true;
+      /* Retry on the next snapshot. */
+    } finally {
+      inFlight = false;
+      if (!stopped && !options.signal.aborted && pendingSnapshot) {
+        if (progressSnapshotEquals(lastSentSnapshot, pendingSnapshot)) {
+          pendingSnapshot = undefined;
+          pendingSignal = undefined;
+        } else {
+          const remaining = failed
+            ? throttleMs
+            : Math.max(0, throttleMs - (getNow() - attemptStartedAt));
+          scheduleTrailing(remaining);
+        }
+      }
+    }
+  };
+
+  return {
+    async report(snapshot: AgentProgressSnapshot, progressSignal?: AbortSignal): Promise<void> {
+      if (stopped || options.signal.aborted || progressSignal?.aborted) return;
+      if (pendingSnapshot && progressSnapshotEquals(pendingSnapshot, snapshot)) return;
+      if (!pendingSnapshot && !inFlight && progressSnapshotEquals(lastSentSnapshot, snapshot)) return;
+
+      pendingSnapshot = snapshot;
+      pendingSignal = progressSignal;
+
+      if (inFlight) return;
+
+      const elapsed = hasAttempted ? getNow() - lastAttemptStartedAt : throttleMs;
+      if (!hasAttempted || elapsed >= throttleMs) {
+        clearTrailingTimer();
+        await flush();
+      } else {
+        scheduleTrailing(throttleMs - elapsed);
+      }
+    },
+    stop,
+  };
+}
 
 export function createIdleStallGuard(
   idleTimeoutMs: number,
@@ -574,12 +725,14 @@ export async function startRuntimeBridge(
     turn: Extract<PendingTurn, { stage: 'deliver' }>,
     sdk: BubaiClient,
   ): Promise<string> {
-    let retryMs = 250;
+    let retryMs = 500;
     let settledMessageId = turn.messageId;
     for (;;) {
       signal.throwIfAborted();
       try {
-        const res = await sdk.completeBotTurn(turn.messageId, turn.completion, { signal: requestSignal(5_000) });
+        const res = await sdk.completeBotTurn(turn.messageId, turn.completion, {
+          signal: requestSignal(DEFAULT_COMPLETE_TURN_TIMEOUT_MS),
+        });
         settledMessageId = res?.messageId ?? res?.message?.id ?? turn.messageId;
         break;
       } catch (error) {
@@ -587,7 +740,7 @@ export async function startRuntimeBridge(
         // The server may already have removed the card or made it non-settleable.
         if (status === 404 || status === 409) break;
         if (!isRetryable(status)) throw error;
-        await wait(retryMs);
+        await wait(computeRetryBackoffMs(retryMs));
         retryMs = Math.min(retryMs * 2, 15_000);
       }
     }
@@ -600,6 +753,7 @@ export async function startRuntimeBridge(
     messageId: string,
     sdk: BubaiClient,
     load: () => { turn: PendingTurn; event?: BotTurnRequestedEvent } | undefined,
+    sendProgressOverWs?: (botId: string, turnMessageId: string, snapshot: AgentProgressSnapshot) => boolean,
   ) {
     if (signal.aborted || draining || activeTurns.has(messageId)) return;
     activeTurns.add(messageId);
@@ -610,7 +764,6 @@ export async function startRuntimeBridge(
       activeTurnMeta.set(messageId, { sdk, agentId: turn.agentId });
       let deliveredInLimiter = false;
       if (turn.stage !== 'deliver') {
-        let lastProgress: AgentProgressSnapshot | undefined;
         let parentSnapshot: AgentProgressSnapshot | undefined;
         const subProgress = new Map<string, SubProgressEntry>();
         const explicitProgress: ExplicitProgressEntry[] = [];
@@ -634,20 +787,24 @@ export async function startRuntimeBridge(
           turnAbortSignal(turnParentSignal, initialDeadline, turn.timeoutMs),
           idleController.signal,
         ]);
-        const reportProgress = async (snapshot: AgentProgressSnapshot, progressSignal: AbortSignal) => {
-          if (signal.aborted || progressSnapshotEquals(lastProgress, snapshot)) return;
-          try {
+        const progressReporter = createTurnProgressReporter({
+          throttleMs: DEFAULT_PROGRESS_THROTTLE_MS,
+          signal: turnParentSignal,
+          sendViaWs: (snapshot) =>
+            sendProgressOverWs ? sendProgressOverWs(turn.agentId, messageId, snapshot) : false,
+          sendViaHttp: async (snapshot, progressSignal) => {
             await sdk.sendBotProgress(
               messageId,
               snapshot,
-              AbortSignal.any([progressSignal, AbortSignal.timeout(5000)]),
+              AbortSignal.any([progressSignal, AbortSignal.timeout(5_000)]),
             );
-            lastProgress = snapshot;
+          },
+          onSent: () => {
             lastBeatAt = Date.now();
-          } catch {
-            /* Retry on the next snapshot. */
-          }
-        };
+          },
+        });
+        const reportProgress = (snapshot: AgentProgressSnapshot, progressSignal: AbortSignal) =>
+          progressReporter.report(snapshot, progressSignal);
         const composeProgressSnapshot = (): AgentProgressSnapshot | undefined =>
           composeDelegatedProgressSnapshot(parentSnapshot, subProgress, Date.now(), explicitProgress);
         activeTurnExplicitProgress.set(messageId, async (text) => {
@@ -824,6 +981,7 @@ export async function startRuntimeBridge(
           }
           if (!signal.aborted) {
             stopHeartbeat();
+            progressReporter.stop();
             const ledgerEntry = sendLedger.get(messageId);
             const ledgerFinal = ledgerEntry?.final;
             if (ledgerFinal) {
@@ -879,6 +1037,7 @@ export async function startRuntimeBridge(
           completion = await pending.catch(settleError);
         } finally {
           stopHeartbeat();
+          progressReporter.stop();
           turnLifecycleController.abort();
         }
         signal.throwIfAborted();
@@ -930,14 +1089,29 @@ export async function startRuntimeBridge(
     let lastDisconnectSig = '';
     let lastReprovisionAt = 0;
     let reprovisioning = false;
+    let wsReady = false;
+    let gw!: BotGatewayHandle;
+    const sendProgressOverWs = (
+      botId: string,
+      turnMessageId: string,
+      progress: AgentProgressSnapshot,
+    ): boolean => {
+      if (!wsReady || draining || signal.aborted) return false;
+      return gw.send({
+        type: 'bot.turn.progress',
+        payload: { botId, messageId: turnMessageId, progress },
+      });
+    };
 
-    const gw = groupSdk.connectBotGateway({
+    gw = groupSdk.connectBotGateway({
       agents: group.agents,
       onStateChange: (state) => {
+        if (state !== 'open') wsReady = false;
         if (state === 'closed' || state === 'reconnecting')
           options.onDisconnect?.(group.agents.map((agent) => agent.id));
       },
       onDisconnect: (info) => {
+        wsReady = false;
         const sig = `${info.reason}:${info.opened}:${info.code ?? ''}:${info.message ?? ''}`;
         const shouldLog =
           info.attempt <= 3 || info.attempt % 10 === 0 || sig !== lastDisconnectSig;
@@ -1018,6 +1192,7 @@ export async function startRuntimeBridge(
         })();
       },
       onWelcome: (info) => {
+        wsReady = true;
         lastDisconnectSig = '';
         console.log(
           JSON.stringify({
@@ -1030,23 +1205,28 @@ export async function startRuntimeBridge(
         const welcomed = new Set(info.agentIds);
         for (const turn of journal.list().sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity))) {
           if (welcomed.has(turn.agentId) && !isOwnedByAnotherLiveProcess(turn)) {
-            trackTurn(turn.messageId, groupSdk, () => ({ turn }));
+            trackTurn(turn.messageId, groupSdk, () => ({ turn }), sendProgressOverWs);
           }
         }
         options.onReady?.(info);
       },
       onTurnRequested: (event) => {
         if (!group.agents.some((agent) => agent.id === event.botId)) return;
-        trackTurn(event.replyTarget.messageId, groupSdk, () => {
-          const saved = journal.get(event.replyTarget.messageId);
-          if (saved) {
-            if (isOwnedByAnotherLiveProcess(saved)) return undefined;
-            return saved.agentId === event.botId ? { turn: saved } : undefined;
-          }
-          const turn = { ...provider.prepareTurn(event), ownerPid: process.pid };
-          journal.save(turn);
-          return { turn, event };
-        });
+        trackTurn(
+          event.replyTarget.messageId,
+          groupSdk,
+          () => {
+            const saved = journal.get(event.replyTarget.messageId);
+            if (saved) {
+              if (isOwnedByAnotherLiveProcess(saved)) return undefined;
+              return saved.agentId === event.botId ? { turn: saved } : undefined;
+            }
+            const turn = { ...provider.prepareTurn(event), ownerPid: process.pid };
+            journal.save(turn);
+            return { turn, event };
+          },
+          sendProgressOverWs,
+        );
       },
       onAskAnswered: provider.onAskAnswered,
       onRuntimeUpdate: (event) => {

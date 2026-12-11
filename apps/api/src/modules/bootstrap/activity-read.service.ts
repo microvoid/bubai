@@ -9,9 +9,6 @@ export type ActivityReadMark = {
   unread: boolean;
 };
 
-const MESSAGE_ACTIVITY_AT = Prisma.sql`CASE WHEN m.card->>'status' = 'completed'
-  THEN COALESCE(m.updated_at, m.created_at) ELSE m.created_at END`;
-
 @Injectable()
 export class ActivityReadService {
   constructor(@Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient) {}
@@ -37,7 +34,7 @@ export class ActivityReadService {
     >(Prisma.sql`
       SELECT
         m.thread_id AS "threadId",
-        ${MESSAGE_ACTIVITY_AT} AS "activity"
+        m.activity_at AS "activity"
       FROM messages m
       INNER JOIN channels c ON c.id = m.channel_id
       WHERE m.id = ${messageId}::uuid
@@ -77,13 +74,13 @@ export class ActivityReadService {
         const batch = JSON.stringify([{ id: messageId, activityAt: activityMs }]);
         await tx.$executeRaw(Prisma.sql`
           WITH visible AS (
-            SELECT DISTINCT m.id AS id, ${MESSAGE_ACTIVITY_AT} AS activity_at
+            SELECT DISTINCT m.id AS id, m.activity_at AS activity_at
             FROM messages m
             JOIN jsonb_to_recordset(${batch}::jsonb) AS seen(id uuid, "activityAt" bigint)
               ON seen.id = m.id
             WHERE m.channel_id = ${channelId}::uuid AND m.thread_id IS NULL
               AND m.deleted_at IS NULL AND m.sender_user_id IS DISTINCT FROM ${userId}
-              AND floor(extract(epoch FROM ${MESSAGE_ACTIVITY_AT}) * 1000)::bigint = seen."activityAt"
+              AND floor(extract(epoch FROM m.activity_at) * 1000)::bigint = seen."activityAt"
           ), receipts AS (
             INSERT INTO visible_root_reads (message_id, user_id, activity_at)
             SELECT id, ${userId}, activity_at FROM visible

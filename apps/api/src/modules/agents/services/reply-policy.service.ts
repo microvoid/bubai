@@ -366,6 +366,7 @@ export class ReplyPolicyService {
         update: updateData,
       });
     }
+    this.channelAccess?.invalidateBotChannelMember?.(channel.id, params.agentId);
     return {
       ok: true, agentId: params.agentId,
       channel: { id: channel.id, name: channel.name, kind: channel.kind },

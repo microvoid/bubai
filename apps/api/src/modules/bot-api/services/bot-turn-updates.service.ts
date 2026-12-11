@@ -15,7 +15,7 @@ import {
 } from '@bubx/bot-adapters/progress';
 import type { BotAuthResult } from '../../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
-import { UUID_REGEX } from '../../../common/constants/patterns.js';
+import { SETTLEMENT_TX_OPTIONS, UUID_REGEX } from '../../../common/constants/patterns.js';
 import { AttachmentUrlPolicy } from '../../../common/security/attachment-url.policy.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import {
@@ -41,11 +41,7 @@ import { MessageMapper } from '../../messages/mappers/message.mapper.js';
 import type { BotCompleteTurnDto, BotPatchMessageDto } from '../dto/bot-api.dto.js';
 
 const BOT_TURN_TERMINAL_STATUSES: readonly BotTurnTerminalStatus[] = [
-  'completed',
-  'failed',
-  'interrupted',
-  'timeout',
-  'dispatch_failed',
+  'completed', 'failed', 'interrupted', 'timeout', 'dispatch_failed',
 ];
 
 @Injectable()
@@ -68,38 +64,53 @@ export class BotTurnUpdatesService {
     @Optional() private readonly attachmentUrlPolicy?: AttachmentUrlPolicy,
   ) {}
 
-  async getTurnHistory(botAuth: BotAuthResult, messageId: string) {
-    const trimmedId = messageId?.trim();
-    if (!trimmedId) throw new BadRequestException('messageId is required');
-
-    const activeTurn = await this.turnState.findAsyncTurn(trimmedId);
-    let target: { botId: string; channelId: string; threadId?: string | null; excludeMessageId?: string; excludeTurnId: string };
-    if (activeTurn) {
-      target = {
-        botId: activeTurn.botId,
-        channelId: activeTurn.channelId,
-        threadId: activeTurn.threadId,
-        excludeMessageId: activeTurn.triggerMessageId,
-        excludeTurnId: activeTurn.turnId,
-      };
-    } else {
-      const row = (await this.prisma.message.findFirst({ where: { id: trimmedId, deletedAt: null } })) as unknown as MessageRow | null;
-      if (!row) throw new NotFoundException('Message not found');
-      if (!row.senderAgentId) throw new ForbiddenException('Forbidden: bots cannot inspect human messages');
-      target = {
-        botId: row.senderAgentId,
-        channelId: row.channelId,
-        threadId: row.threadId,
-        excludeMessageId: row.card?.triggerMessageId ?? row.agentRequestId ?? undefined,
-        excludeTurnId: row.id,
-      };
+  private async resolveAsyncOrMessageTurn(turnId: string, includeSettled = false): Promise<{
+    activeTurn?: Awaited<ReturnType<TurnStateService['findAsyncTurn']>>;
+    messageRow?: MessageRow | null;
+  }> {
+    if (typeof this.turnState.getActiveTurn === 'function' && typeof this.turnState.loadPersistedAsyncTurn === 'function') {
+      const inMemory = this.turnState.getActiveTurn(turnId);
+      if (inMemory) return { activeTurn: inMemory };
+      const [persisted, messageRow] = await Promise.all([
+        this.turnState.loadPersistedAsyncTurn(turnId, includeSettled),
+        this.prisma.message.findFirst({ where: { id: turnId, deletedAt: null } }) as unknown as Promise<MessageRow | null>,
+      ]);
+      return persisted ? { activeTurn: persisted, messageRow } : { messageRow };
     }
+    const activeTurn = await this.turnState.findAsyncTurn(turnId, includeSettled);
+    if (activeTurn) return { activeTurn };
+    const messageRow = (await this.prisma.message.findFirst({ where: { id: turnId, deletedAt: null } })) as unknown as MessageRow | null;
+    return { messageRow };
+  }
+
+  private async assertBotCanMutateTurn(botAuth: BotAuthResult, channelId: string, ownerBotId: string): Promise<void> {
     if (
       botAuth.method === 'bot-key' &&
-      (target.botId !== botAuth.botUserId || !(await this.channelAccess.isBotChannelMember(target.channelId, target.botId)))
+      (ownerBotId !== botAuth.botUserId || !(await this.channelAccess.isBotChannelMember(channelId, ownerBotId)))
     ) {
       throw new ForbiddenException('Forbidden: message belongs to another agent');
     }
+  }
+
+  async getTurnHistory(botAuth: BotAuthResult, messageId: string) {
+    const trimmedId = messageId?.trim();
+    if (!trimmedId) throw new BadRequestException('messageId is required');
+    const { activeTurn, messageRow } = await this.resolveAsyncOrMessageTurn(trimmedId);
+    let target: { botId: string; channelId: string; threadId?: string | null; excludeMessageId?: string; excludeTurnId: string };
+    if (activeTurn) {
+      target = {
+        botId: activeTurn.botId, channelId: activeTurn.channelId, threadId: activeTurn.threadId,
+        excludeMessageId: activeTurn.triggerMessageId, excludeTurnId: activeTurn.turnId,
+      };
+    } else {
+      if (!messageRow) throw new NotFoundException('Message not found');
+      if (!messageRow.senderAgentId) throw new ForbiddenException('Forbidden: bots cannot inspect human messages');
+      target = {
+        botId: messageRow.senderAgentId, channelId: messageRow.channelId, threadId: messageRow.threadId,
+        excludeMessageId: messageRow.card?.triggerMessageId ?? messageRow.agentRequestId ?? undefined, excludeTurnId: messageRow.id,
+      };
+    }
+    await this.assertBotCanMutateTurn(botAuth, target.channelId, target.botId);
     const channelOrgId = await this.channelAccess.getChannelOrgId(target.channelId);
     const history = await this.contextBuilder.buildHistoryForTurn({
       ...target,
@@ -116,65 +127,42 @@ export class BotTurnUpdatesService {
     const rawProgress = body && 'progress' in body ? body.progress : body;
     const normalized = normalizeProgressSnapshot(rawProgress);
     if (!normalized && !isHeartbeat) {
-      throw new BadRequestException(
-        'Invalid progress payload: expected { activeLabel?, toolCount, steps[] }',
-      );
+      throw new BadRequestException('Invalid progress payload: expected { activeLabel?, toolCount, steps[] }');
     }
 
-    const activeTurn = await this.turnState.findAsyncTurn(trimmedId);
+    const { activeTurn, messageRow } = await this.resolveAsyncOrMessageTurn(trimmedId);
     if (activeTurn) {
-      if (
-        botAuth.method === 'bot-key' &&
-        (activeTurn.botId !== botAuth.botUserId ||
-          !(await this.channelAccess.isBotChannelMember(activeTurn.channelId, activeTurn.botId)))
-      ) {
-        throw new ForbiddenException('Forbidden: message belongs to another agent');
-      }
+      await this.assertBotCanMutateTurn(botAuth, activeTurn.channelId, activeTurn.botId);
       if (!normalized) {
         await this.turnState.touchActiveTurn(activeTurn);
         return { ok: true, updated: false, heartbeat: true };
       }
-      const nextProgress = shouldMerge
-        ? mergeProgressSnapshots(activeTurn.progress, normalized)
-        : normalized;
+      const nextProgress = shouldMerge ? mergeProgressSnapshots(activeTurn.progress, normalized) : normalized;
       const working = await this.turnState.applyActiveTurnProgress(activeTurn, nextProgress);
       return { ok: true, updated: Boolean(working), working };
     }
 
-    const row = (await this.prisma.message.findFirst({
-      where: { id: trimmedId, deletedAt: null },
-    })) as unknown as MessageRow | null;
+    const row = messageRow;
     if (!row) throw new NotFoundException('Message not found');
-    if (!row.senderAgentId) {
-      throw new ForbiddenException('Forbidden: bots cannot update human messages');
-    }
-    if (
-      botAuth.method === 'bot-key' &&
-      (row.senderAgentId !== botAuth.botUserId ||
-        !(await this.channelAccess.isBotChannelMember(row.channelId, row.senderAgentId)))
-    ) {
-      throw new ForbiddenException('Forbidden: message belongs to another agent');
-    }
-    if (!row.card || row.card.status !== 'running') {
-      throw new ConflictException('Message is not in running state');
-    }
+    if (!row.senderAgentId) throw new ForbiddenException('Forbidden: bots cannot update human messages');
+    await this.assertBotCanMutateTurn(botAuth, row.channelId, row.senderAgentId);
+    if (!row.card || row.card.status !== 'running') throw new ConflictException('Message is not in running state');
 
     if (!normalized) {
       await this.turnState.touchRunningTurn(row.id);
       return { ok: true, updated: false, heartbeat: true };
     }
 
-    const nextProgress = shouldMerge
-      ? mergeProgressSnapshots(row.card.progress, normalized)
-      : normalized;
-    const updated = await this.turnState.applyMessageProgress(row, nextProgress);
+    const nextProgress = shouldMerge ? mergeProgressSnapshots(row.card.progress, normalized) : normalized;
+    let formattedMessage: ReturnType<MessageMapper['formatMessageRow']> | undefined;
+    const updated = await this.turnState.applyMessageProgress(row, nextProgress, {
+      onFormatted: (formatted) => { formattedMessage = formatted; },
+    });
     const effective = updated ?? row;
-    const reactions = (await this.messageMapper.getReactionsForMessages([effective.id])).get(effective.id) || [];
-    return {
-      ok: true,
-      updated: Boolean(updated),
-      message: this.messageMapper.formatMessageRow(effective, 0, reactions),
-    };
+    const message = formattedMessage ?? this.messageMapper.formatMessageRow(
+      effective, 0, (await this.messageMapper.getReactionsForMessages([effective.id])).get(effective.id) || [],
+    );
+    return { ok: true, updated: Boolean(updated), message };
   }
 
   async completeTurn(botAuth: BotAuthResult, messageId: string, body: BotCompleteTurnDto) {
@@ -186,7 +174,7 @@ export class BotTurnUpdatesService {
     }
 
     const requireChannelMembership = botAuth.method === 'bot-key';
-    const activeTurn = await this.turnState.findAsyncTurn(messageId, true);
+    const { activeTurn, messageRow } = await this.resolveAsyncOrMessageTurn(messageId, true);
     if (activeTurn) {
       if (requireChannelMembership && activeTurn.botId !== botAuth.botUserId) {
         throw new ForbiddenException('Forbidden: message belongs to another agent');
@@ -205,7 +193,7 @@ export class BotTurnUpdatesService {
       return { ok: true, settled: outcome.settled, messageId: outcome.message?.id ?? messageId, message: outcome.message };
     }
 
-    const row = await this.turnState.findBotTurnMessage(messageId);
+    const row = messageRow !== undefined ? (messageRow ?? undefined) : await this.turnState.findBotTurnMessage(messageId);
     if (!row) throw new NotFoundException('Message not found');
     if (!row.senderAgentId) throw new ForbiddenException('Forbidden: bots cannot update human messages');
     if (requireChannelMembership && row.senderAgentId !== botAuth.botUserId) {
@@ -368,7 +356,7 @@ export class BotTurnUpdatesService {
           })
         : null;
       return { updated, schedule, scheduled: Boolean(scheduledRun) };
-    });
+    }, SETTLEMENT_TX_OPTIONS);
     const updated = result.updated;
     await this.scheduleSettlement.emitUpdated(result.schedule);
 

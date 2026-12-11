@@ -18,13 +18,32 @@ export interface ViewerPayloadProvider {
 
 @Injectable()
 export class BroadcastService {
+  static readonly CHANNEL_MEMBER_CACHE_TTL_MS = 15_000;
+  private static readonly CHANNEL_CACHE_MAX_ENTRIES = 2_000;
+
   private readonly clients = new Set<GatewaySocket<ChatWsData>>();
+  private readonly channelMemberCache = new Map<string, { userIds: Set<string>; expiresAt: number }>();
+  private readonly channelMetaCache = new Map<string, { channel: ChannelRow; expiresAt: number }>();
   private viewerProvider: ViewerPayloadProvider | null = null;
 
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     @Optional() private readonly workspaceAccess?: WorkspaceAccessPolicy,
   ) {}
+
+  invalidateChannelMembers(channelId: string): void {
+    this.channelMemberCache.delete(channelId);
+  }
+
+  invalidateChannel(channelId: string): void {
+    this.channelMemberCache.delete(channelId);
+    this.channelMetaCache.delete(channelId);
+  }
+
+  clearChannelMemberCache(): void {
+    this.channelMemberCache.clear();
+    this.channelMetaCache.clear();
+  }
 
   registerViewerProvider(provider: ViewerPayloadProvider): void {
     this.viewerProvider = provider;
@@ -130,12 +149,35 @@ export class BroadcastService {
     }
 
     if (channel.kind !== 'dm' && channel.visibility !== 'private') return activeClients;
+    const allowed = await this.getChannelMemberUserIds(channel.id);
+    return activeClients.filter((ws) => ws.data.userId && allowed.has(ws.data.userId));
+  }
+
+  private async getChannelMemberUserIds(channelId: string): Promise<Set<string>> {
+    const now = Date.now();
+    const cached = this.channelMemberCache.get(channelId);
+    if (cached && cached.expiresAt > now) {
+      return cached.userIds;
+    }
+    if (cached) this.channelMemberCache.delete(channelId);
+
     const memberRows = await this.prisma.channelMember.findMany({
-      where: { channelId: channel.id },
+      where: { channelId },
       select: { userId: true },
     });
-    const allowed = new Set(memberRows.map((m) => m.userId).filter(Boolean));
-    return activeClients.filter((ws) => ws.data.userId && allowed.has(ws.data.userId));
+    const allowed = new Set<string>();
+    for (const row of memberRows) {
+      if (row.userId) allowed.add(row.userId);
+    }
+    if (this.channelMemberCache.size >= BroadcastService.CHANNEL_CACHE_MAX_ENTRIES) {
+      const oldest = this.channelMemberCache.keys().next().value;
+      if (oldest) this.channelMemberCache.delete(oldest);
+    }
+    this.channelMemberCache.set(channelId, {
+      userIds: allowed,
+      expiresAt: now + BroadcastService.CHANNEL_MEMBER_CACHE_TTL_MS,
+    });
+    return allowed;
   }
 
   sendChannelEvent(event: ChannelEventEnvelope, recipients: GatewaySocket<ChatWsData>[]): void {
@@ -155,10 +197,27 @@ export class BroadcastService {
     if (this.clients.size === 0) return;
     let channel: ChannelRow | undefined;
     if (typeof channelOrId === 'string') {
-      const row = (await this.prisma.channel.findUnique({
-        where: { id: channelOrId },
-      })) as ChannelRow | null;
-      channel = row ?? undefined;
+      const now = Date.now();
+      const cached = this.channelMetaCache.get(channelOrId);
+      if (cached && cached.expiresAt > now) {
+        channel = cached.channel;
+      } else {
+        if (cached) this.channelMetaCache.delete(channelOrId);
+        const row = (await this.prisma.channel.findUnique({
+          where: { id: channelOrId },
+        })) as ChannelRow | null;
+        if (row) {
+          if (this.channelMetaCache.size >= BroadcastService.CHANNEL_CACHE_MAX_ENTRIES) {
+            const oldest = this.channelMetaCache.keys().next().value;
+            if (oldest) this.channelMetaCache.delete(oldest);
+          }
+          this.channelMetaCache.set(channelOrId, {
+            channel: row,
+            expiresAt: now + BroadcastService.CHANNEL_MEMBER_CACHE_TTL_MS,
+          });
+          channel = row;
+        }
+      }
     } else {
       channel = channelOrId;
     }

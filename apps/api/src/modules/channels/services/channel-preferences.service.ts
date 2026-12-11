@@ -7,9 +7,6 @@ import type { ChannelRow } from '../../../common/events/domain-events.js';
 import { ChannelAccessPolicy } from '../policies/channel-access.policy.js';
 import { VisibleReadsService, type VisibleRoot } from './visible-reads.service.js';
 
-const MESSAGE_ACTIVITY_AT = Prisma.sql`CASE WHEN card->>'status' = 'completed'
-  THEN COALESCE(updated_at, created_at) ELSE created_at END`;
-
 @Injectable()
 export class ChannelPreferencesService {
   constructor(
@@ -132,7 +129,7 @@ export class ChannelPreferencesService {
           AND thread_id IS NOT NULL
           AND deleted_at IS NULL
           AND (sender_user_id IS NULL OR sender_user_id <> ${userId})
-          AND ${MESSAGE_ACTIVITY_AT} > ${prevLastRead}
+          AND activity_at > ${prevLastRead}
       `);
       if (unreadThreadRows.length > 0) {
         threadWritePromise = this.prisma.threadRead.createMany({

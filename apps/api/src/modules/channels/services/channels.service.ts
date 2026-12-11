@@ -66,11 +66,19 @@ export class ChannelsService {
   }
 
   async listChannelsWithUnread(userId: string, organizationId?: string | null) {
+    const snapshot = await this.listChannelsWithUnreadSnapshot(userId, organizationId);
+    return snapshot.channels;
+  }
+
+  async listChannelsWithUnreadSnapshot(userId: string, organizationId?: string | null) {
     const {
       channels: channelRows,
       reads: readRows,
       user,
-    } = await this.channelReadRepo.loadUserChannelsSnapshot(userId);
+    } = await this.channelReadRepo.loadUserChannelsSnapshot(userId, organizationId, {
+      strictOrg: this.channelAccess.isAuthRequired,
+    });
+    const userLocale = user?.locale ?? null;
 
     const currentUserName = user
       ? this.authService.resolveDisplayName(user.name, user.email)
@@ -83,7 +91,7 @@ export class ChannelsService {
       return true;
     });
 
-    if (visibleChannels.length === 0) return [];
+    if (visibleChannels.length === 0) return { channels: [], userLocale };
 
     const visibleIds = visibleChannels.map((ch) => ch.id);
     const [{ members: memberRows, activities: activityRows }, unreadByChannel] = await Promise.all([
@@ -103,7 +111,7 @@ export class ChannelsService {
     }
     const lastMessageByChannel = new Map(activityRows.map((row) => [row.channelId, row.lastMessageAt]));
 
-    return visibleChannels.map((ch) => {
+    const channels = visibleChannels.map((ch) => {
       const readRow = readMap.get(ch.id);
       const counts = unreadByChannel.get(ch.id);
       const rawUnread = counts?.rawUnread ?? 0;
@@ -120,6 +128,7 @@ export class ChannelsService {
         mentionCount: counts?.mentionCount ?? 0,
       };
     });
+    return { channels, userLocale };
   }
 
   async createChannel(userId: string, organizationId: string | null, body: CreateChannelDto) {
@@ -222,6 +231,8 @@ export class ChannelsService {
       });
     }
 
+    this.broadcast.invalidateChannel?.(created.id);
+    this.channelAccess.invalidateChannel?.(created.id);
     const dto = { ...this.channelMapper.toChannelMetadata(created), unreadCount: 0, lastMessageAt: null };
     await this.broadcast.broadcastChannel({ type: 'channel.created', payload: dto }, created);
     return { channel: dto };
@@ -277,6 +288,8 @@ export class ChannelsService {
       }
     }
 
+    this.broadcast.invalidateChannel?.(channelId);
+    this.channelAccess.invalidateChannel?.(channelId);
     const dto = this.channelMapper.toChannelInfo(updated);
     void this.events
       .emitAsync(EventNames.ChannelUpdated, new ChannelUpdatedEvent(updated, dto))
@@ -312,6 +325,8 @@ export class ChannelsService {
       },
     })) as ChannelRow;
 
+    this.broadcast.invalidateChannel?.(channelId);
+    this.channelAccess.invalidateChannel?.(channelId);
     const dto = this.channelMapper.toChannelInfo(updated);
     void this.events
       .emitAsync(EventNames.ChannelUpdated, new ChannelUpdatedEvent(updated, dto))
@@ -331,6 +346,8 @@ export class ChannelsService {
 
     const recipients = await this.broadcast.channelRecipients(existing);
     await this.prisma.channel.deleteMany({ where: { id: channelId } });
+    this.broadcast.invalidateChannel?.(channelId);
+    this.channelAccess.invalidateChannel?.(channelId);
     this.broadcast.sendChannelEvent({ type: 'channel.deleted', payload: { id: channelId } }, recipients);
     return { ok: true, id: channelId };
   }

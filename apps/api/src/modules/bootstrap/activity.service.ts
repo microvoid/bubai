@@ -21,8 +21,6 @@ interface ActivityMessageRow extends MessageDisplayRow {
   rootUnread: boolean;
 }
 
-const EFFECTIVE_ACTIVITY_AT = Prisma.sql`CASE WHEN m.card->>'status' = 'completed' AND m.updated_at IS NOT NULL THEN m.updated_at ELSE m.created_at END`;
-
 @Injectable()
 export class ActivityService {
   constructor(
@@ -72,20 +70,34 @@ export class ActivityService {
       throw new ForbiddenException('Forbidden');
     }
 
-    const [marks, channelRows, readRows, threadReadRows, currentUser] = await Promise.all([
-      this.activityRead.loadActivityMarks(userId),
-      this.prisma.channel.findMany({
-        where: {
+    const orgWhere = this.channelAccess.channelOrgWhere(organizationId);
+    const hasOrgFilter = Object.keys(orgWhere).length > 0;
+    const channelWhere: Prisma.ChannelWhereInput = {
+      archived: false,
+      AND: [
+        {
           OR: [
             { kind: { not: 'dm' }, visibility: { not: 'private' } },
             { createdByUserId: userId },
             { members: { some: { userId } } },
           ],
         },
+        ...(hasOrgFilter ? [orgWhere] : []),
+      ],
+    };
+
+    const [marks, channelRows, readRows, threadReadRows, currentUser] = await Promise.all([
+      this.activityRead.loadActivityMarks(userId),
+      this.prisma.channel.findMany({
+        where: channelWhere,
         orderBy: { createdAt: 'asc' },
       }),
-      this.prisma.channelRead.findMany({ where: { userId } }),
-      this.prisma.threadRead.findMany({ where: { userId } }),
+      this.prisma.channelRead.findMany({
+        where: hasOrgFilter ? { userId, channel: orgWhere } : { userId },
+      }),
+      this.prisma.threadRead.findMany({
+        where: hasOrgFilter ? { userId, channel: orgWhere } : { userId },
+      }),
       this.prisma.user.findUnique({
         where: { id: userId },
         select: { id: true, name: true, email: true },
@@ -111,54 +123,134 @@ export class ActivityService {
 
     const channelMap = new Map(activeChannels.map((ch) => [ch.id, ch]));
     const channelIdList = Prisma.join(activeChannels.map((ch) => Prisma.sql`${ch.id}::uuid`));
-    const unreadRootSql = Prisma.sql`(
-      NOT EXISTS (
-        SELECT 1 FROM channel_reads cr
-        WHERE cr.channel_id = m.channel_id AND cr.user_id = ${userId}
-          AND cr.last_read_at >= ${EFFECTIVE_ACTIVITY_AT}
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM visible_root_reads vrr
-        WHERE vrr.message_id = m.id AND vrr.user_id = ${userId}
-          AND vrr.activity_at >= ${EFFECTIVE_ACTIVITY_AT}
-      )
-    )`;
 
     const rows = await this.prisma.$queryRaw<ActivityMessageRow[]>(Prisma.sql`
-      SELECT
-        m.id,
-        m.channel_id AS "channelId",
-        m.thread_id AS "threadId",
-        m.reply_to_id AS "replyToId",
-        m.sender_user_id AS "senderUserId",
-        m.sender_agent_id AS "senderAgentId",
-        m.content,
-        m.card,
-        m.attachments,
-        m.botmux_session_id AS "botmuxSessionId",
-        m.adapter_meta AS "adapterMeta",
-        m.created_at AS "createdAt",
-        m.updated_at AS "updatedAt",
-        m.deleted_at AS "deletedAt",
-        ${EFFECTIVE_ACTIVITY_AT} AS "activityAt",
-        ${unreadRootSql} AS "rootUnread"
-      FROM messages m
-      WHERE m.channel_id IN (${channelIdList})
-        AND m.deleted_at IS NULL
-        AND (m.sender_user_id IS NULL OR m.sender_user_id <> ${userId})
+      WITH target_channels AS (
+        SELECT
+          cid,
+          COALESCE(cr.last_read_at, '-infinity'::timestamptz) AS last_read_at
+        FROM unnest(ARRAY[${channelIdList}]) AS cid
+        LEFT JOIN channel_reads cr
+          ON cr.channel_id = cid AND cr.user_id = ${userId}
+      ),
+      candidates AS (
         ${
           includeRead
-            ? Prisma.empty
-            : Prisma.sql`AND (
-                m.thread_id IS NOT NULL
-                OR ${unreadRootSql}
-                OR EXISTS (
-                  SELECT 1 FROM activity_read_marks arm
-                  WHERE arm.user_id = ${userId} AND arm.scope = m.id AND arm.unread
+            ? Prisma.sql`
+              SELECT r.*
+              FROM target_channels tc
+              CROSS JOIN LATERAL (
+                SELECT
+                  m.id, m.channel_id, m.thread_id, m.reply_to_id,
+                  m.sender_user_id, m.sender_agent_id, m.content, m.card,
+                  m.attachments, m.botmux_session_id, m.adapter_meta,
+                  m.created_at, m.updated_at, m.deleted_at, m.activity_at,
+                  (
+                    m.activity_at > tc.last_read_at
+                    AND NOT EXISTS (
+                      SELECT 1 FROM visible_root_reads vrr
+                      WHERE vrr.message_id = m.id AND vrr.user_id = ${userId}
+                        AND vrr.activity_at >= m.activity_at
+                    )
+                  ) AS root_unread
+                FROM messages m
+                WHERE m.channel_id = tc.cid
+                  AND m.thread_id IS NULL
+                  AND m.deleted_at IS NULL
+                  AND (m.sender_user_id IS NULL OR m.sender_user_id <> ${userId})
+                ORDER BY m.activity_at DESC, m.id DESC
+                LIMIT 300
+              ) r
+            `
+            : Prisma.sql`
+              SELECT r.*
+              FROM target_channels tc
+              CROSS JOIN LATERAL (
+                SELECT
+                  m.id, m.channel_id, m.thread_id, m.reply_to_id,
+                  m.sender_user_id, m.sender_agent_id, m.content, m.card,
+                  m.attachments, m.botmux_session_id, m.adapter_meta,
+                  m.created_at, m.updated_at, m.deleted_at, m.activity_at,
+                  true AS root_unread
+                FROM messages m
+                WHERE m.channel_id = tc.cid
+                  AND m.thread_id IS NULL
+                  AND m.deleted_at IS NULL
+                  AND m.activity_at > tc.last_read_at
+                  AND (m.sender_user_id IS NULL OR m.sender_user_id <> ${userId})
+                  AND NOT EXISTS (
+                    SELECT 1 FROM visible_root_reads vrr
+                    WHERE vrr.message_id = m.id AND vrr.user_id = ${userId}
+                      AND vrr.activity_at >= m.activity_at
+                  )
+                ORDER BY m.activity_at DESC, m.id DESC
+                LIMIT 300
+              ) r
+              UNION ALL
+              SELECT
+                m.id, m.channel_id, m.thread_id, m.reply_to_id,
+                m.sender_user_id, m.sender_agent_id, m.content, m.card,
+                m.attachments, m.botmux_session_id, m.adapter_meta,
+                m.created_at, m.updated_at, m.deleted_at, m.activity_at,
+                false AS root_unread
+              FROM (
+                SELECT DISTINCT scope
+                FROM activity_read_marks
+                WHERE user_id = ${userId} AND unread = true
+              ) arm
+              INNER JOIN messages m ON m.id = arm.scope
+              INNER JOIN target_channels tc ON tc.cid = m.channel_id
+              WHERE m.thread_id IS NULL
+                AND m.deleted_at IS NULL
+                AND (m.sender_user_id IS NULL OR m.sender_user_id <> ${userId})
+                AND (
+                  m.activity_at <= tc.last_read_at
+                  OR EXISTS (
+                    SELECT 1 FROM visible_root_reads vrr
+                    WHERE vrr.message_id = m.id AND vrr.user_id = ${userId}
+                      AND vrr.activity_at >= m.activity_at
+                  )
                 )
-              )`
+            `
         }
-      ORDER BY ${EFFECTIVE_ACTIVITY_AT} DESC
+        UNION ALL
+        SELECT t.*
+        FROM target_channels tc
+        CROSS JOIN LATERAL (
+          SELECT
+            m.id, m.channel_id, m.thread_id, m.reply_to_id,
+            m.sender_user_id, m.sender_agent_id, m.content, m.card,
+            m.attachments, m.botmux_session_id, m.adapter_meta,
+            m.created_at, m.updated_at, m.deleted_at, m.activity_at,
+            false AS root_unread
+          FROM messages m
+          WHERE m.channel_id = tc.cid
+            AND m.thread_id IS NOT NULL
+            AND m.deleted_at IS NULL
+            AND (m.sender_user_id IS NULL OR m.sender_user_id <> ${userId})
+          ORDER BY m.activity_at DESC
+          LIMIT 300
+        ) t
+      )
+      SELECT
+        id,
+        channel_id AS "channelId",
+        thread_id AS "threadId",
+        reply_to_id AS "replyToId",
+        sender_user_id AS "senderUserId",
+        sender_agent_id AS "senderAgentId",
+        content,
+        card,
+        attachments,
+        botmux_session_id AS "botmuxSessionId",
+        adapter_meta AS "adapterMeta",
+        created_at AS "createdAt",
+        updated_at AS "updatedAt",
+        deleted_at AS "deletedAt",
+        activity_at AS "activityAt",
+        root_unread AS "rootUnread"
+      FROM candidates
+      ORDER BY activity_at DESC
       LIMIT 300
     `);
 

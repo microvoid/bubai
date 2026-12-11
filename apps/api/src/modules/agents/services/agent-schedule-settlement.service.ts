@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { type ChatPrismaClient, type Prisma } from '@bubai/db';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
+import { SETTLEMENT_TX_OPTIONS } from '../../../common/constants/patterns.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
 import { AgentScheduleMapper, type AgentScheduleRow } from '../mappers/agent-schedule.mapper.js';
 
@@ -22,7 +23,10 @@ export class AgentScheduleSettlementService {
   ) {}
 
   async settleRun(input: AgentScheduleRunCompletion): Promise<void> {
-    const schedule = await this.prisma.$transaction((tx) => this.settleRunInTransaction(tx, input));
+    const schedule = await this.prisma.$transaction(
+      (tx) => this.settleRunInTransaction(tx, input),
+      SETTLEMENT_TX_OPTIONS,
+    );
     await this.emitUpdated(schedule);
   }
 

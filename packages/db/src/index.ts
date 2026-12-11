@@ -20,14 +20,21 @@ export * from './types.js';
 export { Prisma, PrismaClient, PrismaPGlite };
 export type ChatPrismaClient = PrismaClient;
 
-function buildPgPoolConfig(databaseUrl: string): PoolConfig {
+function parsePositiveIntEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
+
+export function buildPgPoolConfig(databaseUrl: string): PoolConfig {
   const parsed = new URL(databaseUrl);
   const sslmode = (parsed.searchParams.get('sslmode') || '').toLowerCase();
   const sslnegotiation = (parsed.searchParams.get('sslnegotiation') || '').toLowerCase();
-  const configuredMax = Number(process.env.DB_POOL_MAX);
   const basePoolConfig: PoolConfig = {
-    max: Number.isSafeInteger(configuredMax) && configuredMax > 0 ? configuredMax : 25,
+    max: parsePositiveIntEnv('DB_POOL_MAX', 25),
     idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: parsePositiveIntEnv('DB_POOL_CONNECTION_TIMEOUT_MS', 5_000),
+    statement_timeout: parsePositiveIntEnv('DB_STATEMENT_TIMEOUT_MS', 30_000),
+    lock_timeout: parsePositiveIntEnv('DB_LOCK_TIMEOUT_MS', 5_000),
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000,
   };
@@ -135,6 +142,12 @@ CREATE TABLE IF NOT EXISTS async_agent_turns (
   context jsonb NOT NULL,
   settled_silently boolean NOT NULL DEFAULT false
 );
+CREATE INDEX IF NOT EXISTS async_agent_turns_active_idx
+  ON async_agent_turns (id) WHERE settled_silently = false;
+CREATE INDEX IF NOT EXISTS async_agent_turns_settled_idx
+  ON async_agent_turns (id) WHERE settled_silently = true;
+CREATE INDEX IF NOT EXISTS async_agent_turns_channel_idx
+  ON async_agent_turns (channel_id);
 
 CREATE TABLE IF NOT EXISTS profile_statuses (
   user_id text PRIMARY KEY REFERENCES "user"(id) ON DELETE CASCADE,
@@ -195,6 +208,7 @@ WHERE sg.organization_id IS NULL AND sg.id::text = sub.group_id;
 DO $$
 BEGIN
   IF to_regclass('public.member') IS NOT NULL THEN
+    CREATE INDEX IF NOT EXISTS member_org_user_idx ON "member" (organization_id, user_id);
     UPDATE sidebar_groups sg
     SET organization_id = (
       SELECT m.organization_id
@@ -241,6 +255,7 @@ ALTER TABLE channel_members ADD COLUMN IF NOT EXISTS smart_guide text;
 ALTER TABLE channel_members ADD COLUMN IF NOT EXISTS accept_users jsonb;
 CREATE UNIQUE INDEX IF NOT EXISTS channel_members_channel_user_uidx ON channel_members (channel_id, user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS channel_members_channel_agent_uidx ON channel_members (channel_id, agent_id);
+CREATE INDEX IF NOT EXISTS channel_members_user_channel_idx ON channel_members (user_id, channel_id);
 
 CREATE TABLE IF NOT EXISTS messages (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -255,7 +270,8 @@ CREATE TABLE IF NOT EXISTS messages (
   botmux_session_id text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz,
-  deleted_at timestamptz
+  deleted_at timestamptz,
+  activity_at timestamptz NOT NULL DEFAULT now()
 );
 
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
@@ -263,6 +279,27 @@ ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachments jsonb;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id uuid;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS agent_request_id uuid;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS adapter_meta jsonb;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS activity_at timestamptz;
+
+CREATE OR REPLACE FUNCTION sync_message_activity_at() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.card->>'status' = 'completed' AND NEW.updated_at IS NOT NULL THEN
+    NEW.activity_at := NEW.updated_at;
+  ELSE
+    NEW.activity_at := COALESCE(NEW.created_at, now());
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER sync_message_activity_at_trg
+  BEFORE INSERT OR UPDATE OF card, updated_at, created_at, activity_at ON messages
+  FOR EACH ROW EXECUTE FUNCTION sync_message_activity_at();
+UPDATE messages
+SET activity_at = CASE
+  WHEN card->>'status' = 'completed' AND updated_at IS NOT NULL THEN updated_at
+  ELSE COALESCE(created_at, now())
+END
+WHERE activity_at IS NULL;
 
 -- AFTER INSERT runs only for a newly persisted message, including retried sends.
 CREATE OR REPLACE FUNCTION refresh_temporary_channel() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -291,6 +328,18 @@ CREATE INDEX IF NOT EXISTS messages_sender_agent_created_idx
   WHERE sender_agent_id IS NOT NULL AND deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS messages_running_agent_created_idx ON messages (created_at)
   WHERE sender_agent_id IS NOT NULL AND deleted_at IS NULL AND card->>'status' = 'running';
+CREATE INDEX IF NOT EXISTS messages_botmux_session_idx
+  ON messages (botmux_session_id)
+  WHERE botmux_session_id IS NOT NULL AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS messages_channel_roots_activity_idx
+  ON messages (channel_id, activity_at DESC, id DESC)
+  WHERE thread_id IS NULL AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS messages_channel_threads_activity_idx
+  ON messages (channel_id, activity_at DESC)
+  WHERE thread_id IS NOT NULL AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS messages_channel_active_created_idx
+  ON messages (channel_id, created_at DESC)
+  WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS channel_reads_user_idx ON channel_reads (user_id, channel_id);
 CREATE INDEX IF NOT EXISTS thread_reads_user_channel_idx ON thread_reads (user_id, channel_id, root_message_id);
 
@@ -333,6 +382,7 @@ CREATE TABLE IF NOT EXISTS botmux_bindings (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (channel_id, bot_id)
 );
+CREATE INDEX IF NOT EXISTS botmux_bindings_session_idx ON botmux_bindings (session_id);
 
 CREATE TABLE IF NOT EXISTS agent_profiles (
   agent_id text PRIMARY KEY,
@@ -403,6 +453,7 @@ ALTER TABLE uploads ADD COLUMN IF NOT EXISTS width integer;
 ALTER TABLE uploads ADD COLUMN IF NOT EXISTS height integer;
 ALTER TABLE uploads ADD COLUMN IF NOT EXISTS duration_ms integer;
 CREATE INDEX IF NOT EXISTS uploads_pending_solo_idx ON uploads (private_channel_id) WHERE pending_attachment IS NOT NULL;
+CREATE INDEX IF NOT EXISTS uploads_unbound_prefix_idx ON uploads (left(stored_name, 36)) WHERE private_channel_id IS NULL;
 CREATE OR REPLACE FUNCTION bind_private_attachments() RETURNS trigger AS $bind$
 BEGIN
   IF jsonb_typeof(NEW.attachments) = 'array' AND EXISTS (
@@ -481,6 +532,9 @@ CREATE TABLE IF NOT EXISTS agent_schedule_runs (
   finished_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS agent_schedule_runs_schedule_idx ON agent_schedule_runs (schedule_id, started_at);
+CREATE INDEX IF NOT EXISTS agent_schedule_runs_running_turn_idx ON agent_schedule_runs (turn_id) WHERE status = 'running';
+CREATE INDEX IF NOT EXISTS agent_schedule_runs_turn_idx ON agent_schedule_runs (turn_id);
+CREATE INDEX IF NOT EXISTS agent_schedule_runs_running_schedule_idx ON agent_schedule_runs (schedule_id) WHERE status = 'running';
 
 CREATE TABLE IF NOT EXISTS workshop_plugins (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -805,7 +859,16 @@ export async function openChatDatabase(
 
   if (databaseUrl) {
     const pool = new Pool(buildPgPoolConfig(databaseUrl));
-    await pool.query(fullDdl);
+    pool.on('error', (err) => {
+      console.error('[DB] Unexpected idle PostgreSQL client error:', err);
+    });
+    const ddlClient = await pool.connect();
+    try {
+      await ddlClient.query('SET statement_timeout = 120000; SET lock_timeout = 30000;');
+      await ddlClient.query(fullDdl);
+    } finally {
+      ddlClient.release(true);
+    }
     attachFaultInjection(pool, readDelayMs, writeDelayMs);
     const rawAdapter = new PrismaPg(pool);
     const adapter = shouldInstrument

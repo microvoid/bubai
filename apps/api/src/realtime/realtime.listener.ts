@@ -59,6 +59,7 @@ export class RealtimeEventListener {
 
   @OnEvent(EventNames.ChannelUpdated)
   async onChannelUpdated(event: ChannelUpdatedEvent): Promise<void> {
+    this.broadcast.invalidateChannel(event.channel.id);
     await this.broadcast.broadcastChannel(
       { type: 'channel.updated', payload: event.payload },
       event.channel,

@@ -60,7 +60,7 @@ export class AgentsService {
   }
 
   async listAgents(organizationId: string | null) {
-    const visible = await this.dispatcher.listAgents(organizationId);
+    const visible = await this.dispatcher.listAgents(organizationId, { light: true });
     return {
       agents: visible.map((agent) => this.agentMapper.toPublicAgent(agent)),
     };
@@ -93,7 +93,7 @@ export class AgentsService {
         WHERE u.kind = 'HUMAN'
         ORDER BY u.created_at ASC
       `),
-      this.dispatcher.listAgents(organizationId),
+      this.dispatcher.listAgents(organizationId, { light: true }),
     ]);
 
     const onlineUserIds = this.broadcast.getConnectedUserIds(organizationId);

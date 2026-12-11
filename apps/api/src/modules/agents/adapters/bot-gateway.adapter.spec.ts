@@ -456,7 +456,12 @@ describe('BotGatewayAdapter runtime configuration protocol', () => {
         phase: 'working',
       },
     });
-    expect(executedSql.length).toBeGreaterThanOrEqual(2);
+    // Progress + phase + lastActivityAt are persisted in a single merged UPDATE
+    expect(executedSql).toHaveLength(1);
+    const mergedSql = String((executedSql[0] as { strings?: readonly string[] })?.strings?.join(' ') ?? '');
+    expect(mergedSql).toContain('lastActivityAt');
+    expect(mergedSql).toContain('{phase}');
+    expect(mergedSql).toContain('{progress}');
 
     // 2. Unsafe attachment URL on bot.turn.complete is rejected
     await gateway.handleMessage(

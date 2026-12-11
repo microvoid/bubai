@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  botCredentials,
   createAuth,
   resolveDisplayName,
   type Auth,
@@ -15,6 +14,7 @@ import { safeTokenEquals } from '../common/security/crypto.util.js';
 import { AppConfigService } from '../config/app-config.service.js';
 import type { AuthRequestContext } from '../common/decorators/current-user.decorator.js';
 import { AccountEmailService } from './account-email.service.js';
+import { BotApiKeyCache } from './bot-api-key-cache.util.js';
 
 export type BotAuthResult = NonNullable<AuthRequestContext['botAuth']>;
 
@@ -47,6 +47,7 @@ export class AuthService {
   private readonly authInstance: Auth;
   private readonly trustedOriginList: string[];
   private readonly trustedOriginSet: Set<string>;
+  private readonly botKeyCache: BotApiKeyCache;
 
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
@@ -71,6 +72,11 @@ export class AuthService {
         const locale = await this.resolveEmailLocale(params.email);
         return this.accountEmail.sendVerificationOtp({ ...params, locale });
       },
+    });
+    this.botKeyCache = new BotApiKeyCache(prisma, { ttlMs: 45_000, maxEntries: 1_000 });
+    this.botKeyCache.installInvalidationHooks(this.authInstance, (userId) => {
+      if (userId) this.invalidateSessionCacheForUser(userId);
+      else this.clearSessionCache();
     });
   }
 
@@ -152,6 +158,39 @@ export class AuthService {
 
   clearSessionCache(): void {
     this.sessionCache.clear();
+  }
+
+  invalidateSessionCacheForHeaders(rawHeaders: IncomingHttpHeaders | Headers): void {
+    const cacheKey = this.sessionCacheKey(this.toWebHeaders(rawHeaders));
+    if (cacheKey) this.sessionCache.delete(cacheKey);
+  }
+
+  invalidateSessionCacheForUser(userId: string): void {
+    const target = userId?.trim();
+    if (!target) return;
+    for (const [key, entry] of this.sessionCache.entries()) {
+      if (entry.value.userId === target) this.sessionCache.delete(key);
+    }
+  }
+
+  invalidateBotKeyCache(): void {
+    this.botKeyCache.clear();
+  }
+
+  invalidateBotKeyCacheForUser(botUserId: string): void {
+    this.botKeyCache.invalidateForUser(botUserId);
+  }
+
+  invalidateBotKeyCacheForKeyId(keyId: string): void {
+    this.botKeyCache.invalidateForKeyId(keyId);
+  }
+
+  invalidateBotKeyCacheForToken(rawToken: string): void {
+    this.botKeyCache.invalidateForToken(rawToken);
+  }
+
+  static hashBotApiKey(rawToken: string): string {
+    return BotApiKeyCache.hashKey(rawToken);
   }
 
   private sessionCacheKey(headers: Headers): string | null {
@@ -247,17 +286,11 @@ export class AuthService {
       : (queryToken?.trim() || '');
 
     if (bearer.startsWith('bot-server_')) {
-      const creds = botCredentials(this.authInstance.api, 'bot-server');
-      const verified = await creds.verifyBotKey(bearer);
-      if (!verified) return { ok: false };
-      return { ok: true, botUserId: verified.userId, method: 'bot-server-key' };
+      return this.botKeyCache.verify(bearer, 'bot-server');
     }
 
     if (bearer.startsWith('bot_')) {
-      const creds = botCredentials(this.authInstance.api, 'bot');
-      const verified = await creds.verifyBotKey(bearer);
-      if (!verified) return { ok: false };
-      return { ok: true, botUserId: verified.userId, method: 'bot-key' };
+      return this.botKeyCache.verify(bearer, 'bot');
     }
 
     const staticToken = this.config.bubaiBotToken;

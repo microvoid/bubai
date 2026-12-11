@@ -38,7 +38,7 @@ class ServerBootstrap {
     }
 
     if (config.staticDir) {
-      this.configureStaticFrontend(app, config.staticDir);
+      this.configureStaticFrontend(app, config.staticDir, config.isProduction);
     }
 
     app.enableShutdownHooks();
@@ -144,22 +144,45 @@ class ServerBootstrap {
       });
     });
 
-    // Gzip API responses >= 1KB excluding /api/uploads/*
+    // Gzip API responses (excluding /api/uploads/*) and HTML responses >= 1KB
     expressApp.use(
       compression({
         threshold: 1024,
         filter: (req: Request, res: Response) => {
-          if (!req.path.startsWith('/api/') || req.path.startsWith('/api/uploads/')) {
+          if (req.path.startsWith('/api/uploads/')) {
             return false;
           }
-          return compression.filter(req, res);
+          if (req.path.startsWith('/api/')) {
+            return compression.filter(req, res);
+          }
+          const contentType = String(res.getHeader('Content-Type') || '').toLowerCase();
+          if (contentType.includes('text/html')) {
+            return compression.filter(req, res);
+          }
+          return false;
         },
       }),
     );
   }
 
-  private configureStaticFrontend(app: NestExpressApplication, staticDir: string): void {
+  private configureStaticFrontend(
+    app: NestExpressApplication,
+    staticDir: string,
+    isProduction: boolean,
+  ): void {
     const expressApp = app.getHttpAdapter().getInstance();
+    const indexFile = path.join(staticDir, 'index.html');
+    let cachedIndexHtml: Buffer | null = null;
+    if (isProduction) {
+      try {
+        if (fs.existsSync(indexFile)) {
+          cachedIndexHtml = fs.readFileSync(indexFile);
+        }
+      } catch {
+        cachedIndexHtml = null;
+      }
+    }
+
     expressApp.use((req: Request, res: Response, next: NextFunction) => {
       let pathname: string;
       try {
@@ -173,11 +196,21 @@ class ServerBootstrap {
         res.sendStatus(404);
         return;
       }
+      if (
+        cachedIndexHtml &&
+        req.method === 'GET' &&
+        (pathname === '/' || pathname === '/index.html')
+      ) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(cachedIndexHtml);
+        return;
+      }
       next();
     });
     expressApp.use(
       express.static(staticDir, {
-        index: 'index.html',
+        index: cachedIndexHtml ? false : 'index.html',
         setHeaders: (res: Response, filePath: string) => {
           const rel = path.relative(staticDir, filePath);
           if (rel.startsWith(`assets${path.sep}`) || rel.startsWith('assets/')) {
@@ -185,12 +218,13 @@ class ServerBootstrap {
           } else if (path.extname(filePath).toLowerCase() === '.sh') {
             res.setHeader('Content-Type', 'text/x-shellscript; charset=utf-8');
             res.setHeader('Cache-Control', 'no-cache');
+          } else if (path.basename(filePath).toLowerCase() === 'index.html') {
+            res.setHeader('Cache-Control', 'no-cache');
           }
         },
       }),
     );
 
-    const indexFile = path.join(staticDir, 'index.html');
     expressApp.use((req: Request, res: Response, next: NextFunction) => {
       if (
         req.method !== 'GET' ||
@@ -204,8 +238,15 @@ class ServerBootstrap {
         next();
         return;
       }
+      if (cachedIndexHtml) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(cachedIndexHtml);
+        return;
+      }
       if (fs.existsSync(indexFile)) {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile('index.html', { root: staticDir });
         return;
       }

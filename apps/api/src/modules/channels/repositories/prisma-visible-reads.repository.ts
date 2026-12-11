@@ -17,9 +17,6 @@ interface UnreadReplyRow {
   mentionCount: number;
 }
 
-const MESSAGE_ACTIVITY_AT = Prisma.sql`CASE WHEN m.card->>'status' = 'completed'
-  THEN COALESCE(m.updated_at, m.created_at) ELSE m.created_at END`;
-
 @Injectable()
 export class PrismaVisibleReadsRepository implements VisibleReadsRepository {
   constructor(@Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient) {}
@@ -32,13 +29,13 @@ export class PrismaVisibleReadsRepository implements VisibleReadsRepository {
     if (!batch.length) return [];
     const rows = await this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
       WITH visible AS (
-        SELECT DISTINCT m.id AS id, ${MESSAGE_ACTIVITY_AT} AS activity_at
+        SELECT DISTINCT m.id AS id, m.activity_at AS activity_at
         FROM messages m
         JOIN jsonb_to_recordset(${JSON.stringify(batch)}::jsonb) AS seen(id uuid, "activityAt" bigint)
           ON seen.id = m.id
         WHERE m.channel_id = ${channelId}::uuid AND m.thread_id IS NULL
           AND m.deleted_at IS NULL AND m.sender_user_id IS DISTINCT FROM ${userId}
-          AND floor(extract(epoch FROM ${MESSAGE_ACTIVITY_AT}) * 1000)::bigint = seen."activityAt"
+          AND floor(extract(epoch FROM m.activity_at) * 1000)::bigint = seen."activityAt"
       ), receipts AS (
         INSERT INTO visible_root_reads (message_id, user_id, activity_at)
         SELECT id, ${userId}, activity_at FROM visible
@@ -69,45 +66,88 @@ export class PrismaVisibleReadsRepository implements VisibleReadsRepository {
 
     const [unreadRootAgg, unreadReplyAgg] = await Promise.all([
       this.prisma.$queryRaw<UnreadRootRow[]>(Prisma.sql`
+        WITH target_channels AS (
+          SELECT
+            cid,
+            COALESCE(cr.last_read_at, '-infinity'::timestamptz) AS last_read_at
+          FROM unnest(ARRAY[${channelIdList}]) AS cid
+          LEFT JOIN channel_reads cr
+            ON cr.channel_id = cid AND cr.user_id = ${userId}
+        ),
+        unread_roots AS (
+          SELECT
+            m.channel_id,
+            m.id,
+            m.created_at,
+            m.content
+          FROM target_channels tc
+          CROSS JOIN LATERAL (
+            SELECT m.channel_id, m.id, m.created_at, m.content
+            FROM messages m
+            WHERE m.channel_id = tc.cid
+              AND m.thread_id IS NULL
+              AND m.deleted_at IS NULL
+              AND m.activity_at > tc.last_read_at
+              AND (m.sender_user_id IS NULL OR m.sender_user_id <> ${userId})
+              AND NOT EXISTS (
+                SELECT 1 FROM visible_root_reads vrr
+                WHERE vrr.message_id = m.id
+                  AND vrr.user_id = ${userId}
+                  AND vrr.activity_at >= m.activity_at
+              )
+          ) m
+        ),
+        first_unread AS (
+          SELECT DISTINCT ON (channel_id)
+            channel_id,
+            id AS first_unread_id
+          FROM unread_roots
+          ORDER BY channel_id, created_at ASC, id ASC
+        )
         SELECT
-          m.channel_id AS "channelId",
+          u.channel_id AS "channelId",
           count(*)::int AS "rawUnread",
-          (array_agg(m.id ORDER BY m.created_at ASC, m.id ASC))[1] AS "firstUnreadMessageId",
-          count(*) FILTER (WHERE m.content ~* ${mentionRegex})::int AS "mentionCount"
-        FROM messages m
-        WHERE m.channel_id IN (${channelIdList})
-          AND m.deleted_at IS NULL
-          AND (m.sender_user_id IS NULL OR m.sender_user_id <> ${userId})
-          AND m.thread_id IS NULL
-          AND NOT EXISTS (
-            SELECT 1 FROM channel_reads cr
-            WHERE cr.channel_id = m.channel_id
-              AND cr.user_id = ${userId}
-              AND cr.last_read_at >= ${MESSAGE_ACTIVITY_AT}
-          )
-          AND NOT EXISTS (
-            SELECT 1 FROM visible_root_reads vrr
-            WHERE vrr.message_id = m.id
-              AND vrr.user_id = ${userId}
-              AND vrr.activity_at >= ${MESSAGE_ACTIVITY_AT}
-          )
-        GROUP BY m.channel_id
+          f.first_unread_id AS "firstUnreadMessageId",
+          count(*) FILTER (WHERE u.content ~* ${mentionRegex})::int AS "mentionCount"
+        FROM unread_roots u
+        LEFT JOIN first_unread f ON f.channel_id = u.channel_id
+        GROUP BY u.channel_id, f.first_unread_id
       `),
       this.prisma.$queryRaw<UnreadReplyRow[]>(Prisma.sql`
+        WITH target_channels AS (
+          SELECT
+            cid,
+            COALESCE(cr.last_read_at, '-infinity'::timestamptz) AS channel_last_read_at,
+            LEAST(
+              COALESCE(cr.last_read_at, '-infinity'::timestamptz),
+              COALESCE(tr_min.min_last_read_at, 'infinity'::timestamptz)
+            ) AS floor_at
+          FROM unnest(ARRAY[${channelIdList}]) AS cid
+          LEFT JOIN channel_reads cr
+            ON cr.channel_id = cid AND cr.user_id = ${userId}
+          LEFT JOIN LATERAL (
+            SELECT min(tr.last_read_at) AS min_last_read_at
+            FROM thread_reads tr
+            WHERE tr.user_id = ${userId} AND tr.channel_id = cid
+          ) tr_min ON true
+        )
         SELECT
           m.channel_id AS "channelId",
           count(*)::int AS "threadUnreadCount",
           count(*) FILTER (WHERE m.content ~* ${mentionRegex})::int AS "mentionCount"
-        FROM messages m
-        LEFT JOIN thread_reads tr
-          ON tr.root_message_id = m.thread_id AND tr.user_id = ${userId}
-        LEFT JOIN channel_reads cr
-          ON cr.channel_id = m.channel_id AND cr.user_id = ${userId}
-        WHERE m.channel_id IN (${channelIdList})
-          AND m.deleted_at IS NULL
-          AND (m.sender_user_id IS NULL OR m.sender_user_id <> ${userId})
-          AND m.thread_id IS NOT NULL
-          AND ${MESSAGE_ACTIVITY_AT} > COALESCE(tr.last_read_at, cr.last_read_at, '-infinity'::timestamptz)
+        FROM target_channels tc
+        CROSS JOIN LATERAL (
+          SELECT m.channel_id, m.content
+          FROM messages m
+          LEFT JOIN thread_reads tr
+            ON tr.root_message_id = m.thread_id AND tr.user_id = ${userId}
+          WHERE m.channel_id = tc.cid
+            AND m.thread_id IS NOT NULL
+            AND m.deleted_at IS NULL
+            AND m.activity_at > tc.floor_at
+            AND (m.sender_user_id IS NULL OR m.sender_user_id <> ${userId})
+            AND m.activity_at > COALESCE(tr.last_read_at, tc.channel_last_read_at)
+        ) m
         GROUP BY m.channel_id
       `),
     ]);

@@ -3,7 +3,10 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type AsyncAgentTurnContext, type ChatPrismaClient } from '@bubai/db';
 import type { BuzzTurnContext } from '@bubx/bot-adapters/runtimes/botmux/client';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
-import { BOTMUX_TRIGGER_SUMMARY_PREFIX } from '../../../common/constants/patterns.js';
+import {
+  BOTMUX_TRIGGER_SUMMARY_PREFIX,
+  SETTLEMENT_TX_OPTIONS,
+} from '../../../common/constants/patterns.js';
 import type { MessageRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import { BroadcastService } from '../../../realtime/broadcast.service.js';
@@ -86,7 +89,7 @@ export class AgentScheduleRunnerService {
         data: { scheduleId: schedule.id, status: 'skipped', error: reason, startedAt: now, finishedAt: now },
       });
       return { schedule: rows[0], run };
-    });
+    }, SETTLEMENT_TX_OPTIONS);
     if (!result) return { status: 'skipped' };
     await this.emitUpdated(result.schedule, emit);
     return { status: terminalStatus ?? 'skipped', ...(result.run ? { runId: result.run.id } : {}) };
@@ -195,7 +198,7 @@ export class AgentScheduleRunnerService {
         },
       });
       return { schedule: rows[0], placeholder };
-    });
+    }, SETTLEMENT_TX_OPTIONS);
     if (!claimed) return { status: 'skipped' };
 
     const workingTurn = { ...context, turnId, channelId: channelRow.id };

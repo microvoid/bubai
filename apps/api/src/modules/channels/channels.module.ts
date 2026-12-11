@@ -9,11 +9,15 @@ import { ChannelPinsController } from './controllers/channel-pins.controller.js'
 import { ChannelPreferencesController } from './controllers/channel-preferences.controller.js';
 import { ChannelsController } from './controllers/channels.controller.js';
 import { ChannelAccessGuard } from './guards/channel-access.guard.js';
+import { ChannelAutoTitleListener } from './listeners/channel-auto-title.listener.js';
 import { ChannelMapper } from './mappers/channel.mapper.js';
 import { ChannelAccessPolicy } from './policies/channel-access.policy.js';
+import { ChannelNamePolicy } from './policies/channel-name.policy.js';
+import { ChannelTitleSummarizerPolicy } from './policies/channel-title-summarizer.policy.js';
 import { PrismaChannelReadRepository } from './repositories/prisma-channel-read.repository.js';
 import { PrismaVisibleReadsRepository } from './repositories/prisma-visible-reads.repository.js';
 import { TemporaryChannelsScheduler } from './schedulers/temporary-channels.scheduler.js';
+import { ChannelAutoTitleService } from './services/channel-auto-title.service.js';
 import { ChannelCanvasService } from './services/channel-canvas.service.js';
 import { ChannelMembersService } from './services/channel-members.service.js';
 import { ChannelPinsService } from './services/channel-pins.service.js';
@@ -32,6 +36,8 @@ import { VisibleReadsService } from './services/visible-reads.service.js';
   ],
   providers: [
     ChannelAccessPolicy,
+    ChannelNamePolicy,
+    ChannelTitleSummarizerPolicy,
     ChannelAccessGuard,
     ChannelMapper,
     PrismaVisibleReadsRepository,
@@ -48,6 +54,8 @@ import { VisibleReadsService } from './services/visible-reads.service.js';
     ChannelCanvasService,
     GroupDmsService,
     ChannelsService,
+    ChannelAutoTitleService,
+    ChannelAutoTitleListener,
     ChannelPreferencesService,
     ChannelPinsService,
     ChannelMembersService,

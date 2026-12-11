@@ -345,7 +345,15 @@ export class BubaiClient {
     return this.requestJson(`/api/sidebar-groups/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`, { method: 'DELETE' });
   }
 
-  createChannel(input: { name: string; topic?: string; userId?: string; visibility?: 'public' | 'private'; ttlSeconds?: number }): Promise<{ channel: Channel }> {
+  createChannel(
+    input: {
+      name?: string;
+      topic?: string;
+      userId?: string;
+      visibility?: 'public' | 'private';
+      ttlSeconds?: number;
+    } = {},
+  ): Promise<{ channel: Channel }> {
     return this.requestJson('/api/channels', {
       method: 'POST',
       body: JSON.stringify(input),

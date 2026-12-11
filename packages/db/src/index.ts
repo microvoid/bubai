@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS channels (
   kind text NOT NULL DEFAULT 'channel',
   reply_mode text NOT NULL DEFAULT 'follow_source',
   archived boolean NOT NULL DEFAULT false,
+  auto_title_status text NOT NULL DEFAULT 'manual',
   dm_key text,
   organization_id text,
   created_by_user_id text REFERENCES "user"(id) ON DELETE SET NULL,
@@ -119,6 +120,7 @@ ALTER TABLE channels ADD COLUMN IF NOT EXISTS reply_mode text NOT NULL DEFAULT '
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS ttl_seconds integer;
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS expires_at timestamptz;
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+ALTER TABLE channels ADD COLUMN IF NOT EXISTS auto_title_status text NOT NULL DEFAULT 'manual';
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS organization_id text;
 CREATE INDEX IF NOT EXISTS channels_expiry_idx ON channels (expires_at) WHERE archived = false AND expires_at IS NOT NULL;
 ALTER TABLE channels DROP CONSTRAINT IF EXISTS channels_name_key;

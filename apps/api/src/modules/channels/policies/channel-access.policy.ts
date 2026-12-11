@@ -135,6 +135,7 @@ export class ChannelAccessPolicy {
           kind: string;
           replyMode: string;
           archived: boolean;
+          autoTitleStatus: string;
           dmKey: string | null;
           organizationId: string | null;
           createdByUserId: string | null;
@@ -157,6 +158,7 @@ export class ChannelAccessPolicy {
           c.visibility, c.kind,
           c.reply_mode AS "replyMode",
           c.archived,
+          c.auto_title_status AS "autoTitleStatus",
           c.dm_key AS "dmKey",
           c.organization_id AS "organizationId",
           c.created_by_user_id AS "createdByUserId",
@@ -201,6 +203,7 @@ export class ChannelAccessPolicy {
           kind: r.kind,
           replyMode: r.replyMode,
           archived: r.archived,
+          autoTitleStatus: r.autoTitleStatus,
           dmKey: r.dmKey,
           organizationId: r.organizationId,
           createdByUserId: r.createdByUserId,

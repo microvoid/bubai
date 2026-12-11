@@ -46,6 +46,7 @@ export class MessageReactionsService {
         kind: string;
         replyMode: string;
         archived: boolean;
+        autoTitleStatus: string;
         dmKey: string | null;
         organizationId: string | null;
         createdByUserId: string | null;
@@ -63,6 +64,7 @@ export class MessageReactionsService {
         c.kind,
         c.reply_mode AS "replyMode",
         c.archived,
+        c.auto_title_status AS "autoTitleStatus",
         c.dm_key AS "dmKey",
         c.organization_id AS "organizationId",
         c.created_by_user_id AS "createdByUserId",
@@ -85,6 +87,7 @@ export class MessageReactionsService {
       kind: found.kind,
       replyMode: found.replyMode,
       archived: found.archived,
+      autoTitleStatus: found.autoTitleStatus,
       dmKey: found.dmKey,
       organizationId: found.organizationId,
       createdByUserId: found.createdByUserId,

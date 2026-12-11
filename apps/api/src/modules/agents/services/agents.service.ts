@@ -294,6 +294,7 @@ export class AgentsService {
             c.visibility, c.kind,
             c.reply_mode AS "replyMode",
             c.archived,
+            c.auto_title_status AS "autoTitleStatus",
             c.dm_key AS "dmKey",
             c.organization_id AS "organizationId",
             c.created_by_user_id AS "createdByUserId",

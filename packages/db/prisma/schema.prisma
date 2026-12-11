@@ -241,6 +241,7 @@ model Channel {
   kind            String    @default("channel")
   replyMode       String    @default("follow_source") @map("reply_mode")
   archived        Boolean   @default(false)
+  autoTitleStatus String    @default("manual") @map("auto_title_status")
   dmKey           String?   @map("dm_key")
   organizationId  String?   @map("organization_id")
   createdByUserId String?   @map("created_by_user_id")

@@ -21,6 +21,13 @@ export interface EmailConfig {
   from: string;
 }
 
+export interface ChannelAutoTitleConfig {
+  endpoint?: string;
+  apiKey?: string;
+  model: string;
+  timeoutMs: number;
+}
+
 @Injectable()
 export class AppConfigService {
   private readonly env: AppEnvConfig;
@@ -362,6 +369,32 @@ export class AppConfigService {
       minConfidence: Number.isFinite(minConfidence) ? minConfidence : 0.7,
       elevatedMinConfidence: Number.isFinite(elevatedMinConfidence) ? elevatedMinConfidence : 0.8,
       timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 4000,
+    };
+  }
+
+  get channelAutoTitleConfig(): ChannelAutoTitleConfig {
+    const titleApiKey = this.env.BUBAI_TITLE_LLM_API_KEY?.trim() || undefined;
+    const useSmartFallback = !titleApiKey;
+    const apiKey = titleApiKey ?? (this.env.BUBAI_SMART_GATE_API_KEY?.trim() || undefined);
+    const explicitUrl =
+      this.env.BUBAI_TITLE_LLM_URL?.trim() ||
+      (useSmartFallback ? this.env.BUBAI_SMART_GATE_URL?.trim() : undefined) ||
+      undefined;
+    const endpoint =
+      explicitUrl || (apiKey ? 'https://api.openai.com/v1/chat/completions' : undefined);
+    const model =
+      this.env.BUBAI_TITLE_LLM_MODEL?.trim() ||
+      (useSmartFallback ? this.env.BUBAI_SMART_GATE_MODEL?.trim() : undefined) ||
+      'gpt-4o-mini';
+    const rawTimeout = this.env.BUBAI_TITLE_LLM_TIMEOUT_MS?.trim();
+    const parsedTimeout = rawTimeout ? Number(rawTimeout) : Number.NaN;
+    const timeoutMs =
+      Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? Math.floor(parsedTimeout) : 5000;
+    return {
+      endpoint,
+      apiKey,
+      model,
+      timeoutMs,
     };
   }
 

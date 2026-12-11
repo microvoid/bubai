@@ -43,6 +43,7 @@ export class TemporaryChannelsScheduler implements OnModuleInit {
         kind,
         reply_mode AS "replyMode",
         archived,
+        auto_title_status AS "autoTitleStatus",
         dm_key AS "dmKey",
         organization_id AS "organizationId",
         created_by_user_id AS "createdByUserId",

@@ -16,6 +16,12 @@ export class ChannelMapper {
   }
 
   toChannelInfo(ch: ChannelRow) {
+    const autoTitleStatus =
+      ch.autoTitleStatus === 'untitled' ||
+      ch.autoTitleStatus === 'auto' ||
+      ch.autoTitleStatus === 'manual'
+        ? ch.autoTitleStatus
+        : 'manual';
     return {
       id: ch.id,
       name: ch.name,
@@ -26,6 +32,7 @@ export class ChannelMapper {
       expiresAt: ch.expiresAt?.getTime(),
       replyMode: this.parseReplyMode(ch.replyMode),
       archived: ch.archived,
+      autoTitleStatus: autoTitleStatus as 'untitled' | 'auto' | 'manual',
       createdByUserId: ch.createdByUserId || undefined,
       dmKey: ch.dmKey || undefined,
       organizationId: ch.organizationId || undefined,

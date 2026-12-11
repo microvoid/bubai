@@ -26,6 +26,7 @@ import type {
 } from '../dto/channel.dto.js';
 import { ChannelMapper } from '../mappers/channel.mapper.js';
 import { ChannelAccessPolicy } from '../policies/channel-access.policy.js';
+import { ChannelNamePolicy } from '../policies/channel-name.policy.js';
 import { VisibleReadsService } from './visible-reads.service.js';
 
 const ALLOWED_TTL_SECONDS = [1800, 3600, 21600, 43200, 86400, 259200, 604800, 1209600, 2592000];
@@ -122,11 +123,15 @@ export class ChannelsService {
   }
 
   async createChannel(userId: string, organizationId: string | null, body: CreateChannelDto) {
-    const cleanName = (body.name || '')
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, '-');
-    if (!cleanName) throw new BadRequestException('Channel name required');
+    const rawName = typeof body.name === 'string' ? body.name.trim() : '';
+    const isUntitled = rawName.length === 0;
+    const manualCleanName = isUntitled ? '' : ChannelNamePolicy.normalizeChannelName(rawName);
+    if (!isUntitled && !manualCleanName) {
+      throw new BadRequestException({
+        code: 'CHANNEL_NAME_REQUIRED',
+        message: 'Channel name is required.',
+      });
+    }
 
     const visibility = body.visibility ?? 'public';
     if (!['public', 'private'].includes(visibility)) {
@@ -146,50 +151,75 @@ export class ChannelsService {
       });
     }
 
-    let created: ChannelRow;
-    try {
-      created = await this.prisma.$transaction(async (tx) => {
-        const row = (await tx.channel.create({
-          data: {
-            name: cleanName,
-            topic: body.topic?.trim() || '',
-            kind: 'channel',
-            visibility,
-            ttlSeconds,
-            expiresAt: ttlSeconds ? new Date(Date.now() + ttlSeconds * 1000) : null,
-            organizationId,
-            createdByUserId: userId,
-          },
-        })) as ChannelRow;
-        if (visibility === 'private') {
-          await tx.channelMember.create({ data: { channelId: row.id, userId } });
-        }
-        return row;
-      });
-    } catch (err) {
-      const code =
-        (err as { code?: string; cause?: { code?: string } })?.code ||
-        (err as { cause?: { code?: string } })?.cause?.code;
-      if (code === '23505' || code === 'P2002') {
-        const existing = await this.prisma.channel.findFirst({
-          where: {
-            name: cleanName,
-            organizationId: organizationId ?? null,
-            OR: [
-              { kind: { not: 'dm' }, visibility: { not: 'private' } },
-              { createdByUserId: userId },
-              { members: { some: { userId } } },
-            ],
-          },
-          select: { archived: true },
+    const maxAttempts = isUntitled ? 4 : 1;
+    let created: ChannelRow | null = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const candidateName = isUntitled
+        ? ChannelNamePolicy.generateUntitledChannelSlug()
+        : manualCleanName;
+      try {
+        created = await this.prisma.$transaction(async (tx) => {
+          const row = (await tx.channel.create({
+            data: {
+              name: candidateName,
+              topic: body.topic?.trim() || '',
+              kind: 'channel',
+              visibility,
+              ttlSeconds,
+              expiresAt: ttlSeconds ? new Date(Date.now() + ttlSeconds * 1000) : null,
+              autoTitleStatus: isUntitled ? 'untitled' : 'manual',
+              organizationId,
+              createdByUserId: userId,
+            },
+          })) as ChannelRow;
+          if (visibility === 'private') {
+            await tx.channelMember.create({ data: { channelId: row.id, userId } });
+          }
+          return row;
         });
-        throw new ConflictException(
-          existing?.archived
-            ? `频道「${cleanName}」已存在（位于已归档频道中）`
-            : `频道「${cleanName}」已存在`,
-        );
+        break;
+      } catch (err) {
+        if (ChannelNamePolicy.isUniqueConstraintError(err)) {
+          if (isUntitled && attempt + 1 < maxAttempts) {
+            continue;
+          }
+          if (isUntitled) {
+            throw new ConflictException({
+              code: 'CHANNEL_UNTITLED_ALLOCATION_FAILED',
+              message: 'Failed to allocate an untitled channel name; please retry',
+            });
+          }
+          const existing = await this.prisma.channel.findFirst({
+            where: {
+              name: candidateName,
+              organizationId: organizationId ?? null,
+              OR: [
+                { kind: { not: 'dm' }, visibility: { not: 'private' } },
+                { createdByUserId: userId },
+                { members: { some: { userId } } },
+              ],
+            },
+            select: { archived: true },
+          });
+          throw new ConflictException({
+            code: existing?.archived
+              ? 'CHANNEL_ALREADY_EXISTS_ARCHIVED'
+              : 'CHANNEL_ALREADY_EXISTS',
+            params: { name: candidateName },
+            message: existing?.archived
+              ? `Channel "${candidateName}" already exists (in archived channels).`
+              : `Channel "${candidateName}" already exists.`,
+          });
+        }
+        throw err;
       }
-      throw err;
+    }
+
+    if (!created) {
+      throw new ConflictException({
+        code: 'CHANNEL_CREATE_FAILED',
+        message: 'Failed to create channel',
+      });
     }
 
     const dto = { ...this.channelMapper.toChannelMetadata(created), unreadCount: 0, lastMessageAt: null };
@@ -211,14 +241,22 @@ export class ChannelsService {
       throw new BadRequestException(`replyMode must be one of ${REPLY_MODES.join(', ')}`);
     }
 
-    const updates: { name?: string; topic?: string; replyMode?: string } = {};
+    const updates: {
+      name?: string;
+      topic?: string;
+      replyMode?: string;
+      autoTitleStatus?: string;
+    } = {};
     if (body.name !== undefined) {
-      const cleanName = body.name
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, '-');
-      if (!cleanName) throw new BadRequestException('Channel name required');
+      const cleanName = ChannelNamePolicy.normalizeChannelName(body.name);
+      if (!cleanName) {
+        throw new BadRequestException({
+          code: 'CHANNEL_NAME_REQUIRED',
+          message: 'Channel name is required.',
+        });
+      }
       updates.name = cleanName;
+      updates.autoTitleStatus = 'manual';
     }
     if (body.topic !== undefined) {
       updates.topic = body.topic.trim().slice(0, 280);

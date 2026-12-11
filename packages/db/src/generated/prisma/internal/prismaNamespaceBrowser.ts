@@ -289,6 +289,7 @@ export const ChannelScalarFieldEnum = {
   kind: 'kind',
   replyMode: 'replyMode',
   archived: 'archived',
+  autoTitleStatus: 'autoTitleStatus',
   dmKey: 'dmKey',
   organizationId: 'organizationId',
   createdByUserId: 'createdByUserId',

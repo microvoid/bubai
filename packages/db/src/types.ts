@@ -97,6 +97,7 @@ export interface AsyncAgentTurnContext {
 }
 
 export type TriggerMode = 'mention' | 'always' | 'smart';
+export type ChannelAutoTitleStatus = 'untitled' | 'auto' | 'manual';
 
 export interface AcceptUserPolicy {
   mode: 'all' | 'owner_only' | 'allowlist';

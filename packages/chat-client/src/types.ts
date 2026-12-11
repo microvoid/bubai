@@ -42,6 +42,7 @@ export interface Channel {
   expiresAt?: number;
   replyMode?: string;
   archived?: boolean;
+  autoTitleStatus?: 'untitled' | 'auto' | 'manual';
   threadUnreadCount?: number;
   mentionCount?: number;
   muted?: boolean;

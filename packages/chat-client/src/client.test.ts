@@ -181,6 +181,29 @@ describe('BubaiClient REST', () => {
       JSON.stringify({ token: 'ExponentPushToken[def]', platform: 'android', locale: 'ru' }),
     );
   });
+
+  test('supports creating untitled channels with optional name and autoTitleStatus', async () => {
+    let capturedBody: string | undefined;
+    const fakeFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      capturedBody = typeof init?.body === 'string' ? init.body : undefined;
+      return Response.json({
+        channel: {
+          id: 'ch-untitled-1',
+          name: 'untitled-1a2b3c4d',
+          topic: '',
+          autoTitleStatus: 'untitled',
+          unreadCount: 0,
+          createdAt: 1,
+        },
+      });
+    }) as unknown as typeof fetch;
+
+    const client = new BubaiClient({ baseUrl: 'https://chat.bubai.dev', fetchImpl: fakeFetch });
+    const res = await client.createChannel({ visibility: 'private' });
+    expect(capturedBody).toBe(JSON.stringify({ visibility: 'private' }));
+    expect(res.channel.name).toBe('untitled-1a2b3c4d');
+    expect(res.channel.autoTitleStatus).toBe('untitled');
+  });
 });
 
 describe('BubaiClient WebSocket', () => {

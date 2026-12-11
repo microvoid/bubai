@@ -44,6 +44,7 @@ export type ChannelMinAggregateOutputType = {
   kind: string | null
   replyMode: string | null
   archived: boolean | null
+  autoTitleStatus: string | null
   dmKey: string | null
   organizationId: string | null
   createdByUserId: string | null
@@ -60,6 +61,7 @@ export type ChannelMaxAggregateOutputType = {
   kind: string | null
   replyMode: string | null
   archived: boolean | null
+  autoTitleStatus: string | null
   dmKey: string | null
   organizationId: string | null
   createdByUserId: string | null
@@ -76,6 +78,7 @@ export type ChannelCountAggregateOutputType = {
   kind: number
   replyMode: number
   archived: number
+  autoTitleStatus: number
   dmKey: number
   organizationId: number
   createdByUserId: number
@@ -102,6 +105,7 @@ export type ChannelMinAggregateInputType = {
   kind?: true
   replyMode?: true
   archived?: true
+  autoTitleStatus?: true
   dmKey?: true
   organizationId?: true
   createdByUserId?: true
@@ -118,6 +122,7 @@ export type ChannelMaxAggregateInputType = {
   kind?: true
   replyMode?: true
   archived?: true
+  autoTitleStatus?: true
   dmKey?: true
   organizationId?: true
   createdByUserId?: true
@@ -134,6 +139,7 @@ export type ChannelCountAggregateInputType = {
   kind?: true
   replyMode?: true
   archived?: true
+  autoTitleStatus?: true
   dmKey?: true
   organizationId?: true
   createdByUserId?: true
@@ -237,6 +243,7 @@ export type ChannelGroupByOutputType = {
   kind: string
   replyMode: string
   archived: boolean
+  autoTitleStatus: string
   dmKey: string | null
   organizationId: string | null
   createdByUserId: string | null
@@ -276,6 +283,7 @@ export type ChannelWhereInput = {
   kind?: Prisma.StringFilter<"Channel"> | string
   replyMode?: Prisma.StringFilter<"Channel"> | string
   archived?: Prisma.BoolFilter<"Channel"> | boolean
+  autoTitleStatus?: Prisma.StringFilter<"Channel"> | string
   dmKey?: Prisma.StringNullableFilter<"Channel"> | string | null
   organizationId?: Prisma.StringNullableFilter<"Channel"> | string | null
   createdByUserId?: Prisma.StringNullableFilter<"Channel"> | string | null
@@ -302,6 +310,7 @@ export type ChannelOrderByWithRelationInput = {
   kind?: Prisma.SortOrder
   replyMode?: Prisma.SortOrder
   archived?: Prisma.SortOrder
+  autoTitleStatus?: Prisma.SortOrder
   dmKey?: Prisma.SortOrderInput | Prisma.SortOrder
   organizationId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -331,6 +340,7 @@ export type ChannelWhereUniqueInput = Prisma.AtLeast<{
   kind?: Prisma.StringFilter<"Channel"> | string
   replyMode?: Prisma.StringFilter<"Channel"> | string
   archived?: Prisma.BoolFilter<"Channel"> | boolean
+  autoTitleStatus?: Prisma.StringFilter<"Channel"> | string
   dmKey?: Prisma.StringNullableFilter<"Channel"> | string | null
   organizationId?: Prisma.StringNullableFilter<"Channel"> | string | null
   createdByUserId?: Prisma.StringNullableFilter<"Channel"> | string | null
@@ -357,6 +367,7 @@ export type ChannelOrderByWithAggregationInput = {
   kind?: Prisma.SortOrder
   replyMode?: Prisma.SortOrder
   archived?: Prisma.SortOrder
+  autoTitleStatus?: Prisma.SortOrder
   dmKey?: Prisma.SortOrderInput | Prisma.SortOrder
   organizationId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -381,6 +392,7 @@ export type ChannelScalarWhereWithAggregatesInput = {
   kind?: Prisma.StringWithAggregatesFilter<"Channel"> | string
   replyMode?: Prisma.StringWithAggregatesFilter<"Channel"> | string
   archived?: Prisma.BoolWithAggregatesFilter<"Channel"> | boolean
+  autoTitleStatus?: Prisma.StringWithAggregatesFilter<"Channel"> | string
   dmKey?: Prisma.StringNullableWithAggregatesFilter<"Channel"> | string | null
   organizationId?: Prisma.StringNullableWithAggregatesFilter<"Channel"> | string | null
   createdByUserId?: Prisma.StringNullableWithAggregatesFilter<"Channel"> | string | null
@@ -397,6 +409,7 @@ export type ChannelCreateInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -422,6 +435,7 @@ export type ChannelUncheckedCreateInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
@@ -447,6 +461,7 @@ export type ChannelUpdateInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -472,6 +487,7 @@ export type ChannelUncheckedUpdateInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -497,6 +513,7 @@ export type ChannelCreateManyInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
@@ -513,6 +530,7 @@ export type ChannelUpdateManyMutationInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -528,6 +546,7 @@ export type ChannelUncheckedUpdateManyInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -554,6 +573,7 @@ export type ChannelCountOrderByAggregateInput = {
   kind?: Prisma.SortOrder
   replyMode?: Prisma.SortOrder
   archived?: Prisma.SortOrder
+  autoTitleStatus?: Prisma.SortOrder
   dmKey?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
@@ -574,6 +594,7 @@ export type ChannelMaxOrderByAggregateInput = {
   kind?: Prisma.SortOrder
   replyMode?: Prisma.SortOrder
   archived?: Prisma.SortOrder
+  autoTitleStatus?: Prisma.SortOrder
   dmKey?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
@@ -590,6 +611,7 @@ export type ChannelMinOrderByAggregateInput = {
   kind?: Prisma.SortOrder
   replyMode?: Prisma.SortOrder
   archived?: Prisma.SortOrder
+  autoTitleStatus?: Prisma.SortOrder
   dmKey?: Prisma.SortOrder
   organizationId?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
@@ -783,6 +805,7 @@ export type ChannelCreateWithoutCreatedByUserInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -807,6 +830,7 @@ export type ChannelUncheckedCreateWithoutCreatedByUserInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -860,6 +884,7 @@ export type ChannelScalarWhereInput = {
   kind?: Prisma.StringFilter<"Channel"> | string
   replyMode?: Prisma.StringFilter<"Channel"> | string
   archived?: Prisma.BoolFilter<"Channel"> | boolean
+  autoTitleStatus?: Prisma.StringFilter<"Channel"> | string
   dmKey?: Prisma.StringNullableFilter<"Channel"> | string | null
   organizationId?: Prisma.StringNullableFilter<"Channel"> | string | null
   createdByUserId?: Prisma.StringNullableFilter<"Channel"> | string | null
@@ -876,6 +901,7 @@ export type ChannelCreateWithoutAsyncAgentTurnsInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -900,6 +926,7 @@ export type ChannelUncheckedCreateWithoutAsyncAgentTurnsInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
@@ -940,6 +967,7 @@ export type ChannelUpdateWithoutAsyncAgentTurnsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -964,6 +992,7 @@ export type ChannelUncheckedUpdateWithoutAsyncAgentTurnsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -988,6 +1017,7 @@ export type ChannelCreateWithoutCanvasInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -1012,6 +1042,7 @@ export type ChannelUncheckedCreateWithoutCanvasInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
@@ -1052,6 +1083,7 @@ export type ChannelUpdateWithoutCanvasInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1076,6 +1108,7 @@ export type ChannelUncheckedUpdateWithoutCanvasInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1100,6 +1133,7 @@ export type ChannelCreateWithoutReadsInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -1124,6 +1158,7 @@ export type ChannelUncheckedCreateWithoutReadsInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
@@ -1164,6 +1199,7 @@ export type ChannelUpdateWithoutReadsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1188,6 +1224,7 @@ export type ChannelUncheckedUpdateWithoutReadsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1212,6 +1249,7 @@ export type ChannelCreateWithoutThreadReadsInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -1236,6 +1274,7 @@ export type ChannelUncheckedCreateWithoutThreadReadsInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
@@ -1276,6 +1315,7 @@ export type ChannelUpdateWithoutThreadReadsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1300,6 +1340,7 @@ export type ChannelUncheckedUpdateWithoutThreadReadsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1324,6 +1365,7 @@ export type ChannelCreateWithoutMembersInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -1348,6 +1390,7 @@ export type ChannelUncheckedCreateWithoutMembersInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
@@ -1388,6 +1431,7 @@ export type ChannelUpdateWithoutMembersInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1412,6 +1456,7 @@ export type ChannelUncheckedUpdateWithoutMembersInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1436,6 +1481,7 @@ export type ChannelCreateWithoutMessagesInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -1460,6 +1506,7 @@ export type ChannelUncheckedCreateWithoutMessagesInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
@@ -1500,6 +1547,7 @@ export type ChannelUpdateWithoutMessagesInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1524,6 +1572,7 @@ export type ChannelUncheckedUpdateWithoutMessagesInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1548,6 +1597,7 @@ export type ChannelCreateWithoutPinsInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -1572,6 +1622,7 @@ export type ChannelUncheckedCreateWithoutPinsInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
@@ -1612,6 +1663,7 @@ export type ChannelUpdateWithoutPinsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1636,6 +1688,7 @@ export type ChannelUncheckedUpdateWithoutPinsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1660,6 +1713,7 @@ export type ChannelCreateWithoutBotmuxBindingsInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -1684,6 +1738,7 @@ export type ChannelUncheckedCreateWithoutBotmuxBindingsInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
@@ -1724,6 +1779,7 @@ export type ChannelUpdateWithoutBotmuxBindingsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1748,6 +1804,7 @@ export type ChannelUncheckedUpdateWithoutBotmuxBindingsInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1772,6 +1829,7 @@ export type ChannelCreateWithoutAgentSchedulesInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -1796,6 +1854,7 @@ export type ChannelUncheckedCreateWithoutAgentSchedulesInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdByUserId?: string | null
@@ -1836,6 +1895,7 @@ export type ChannelUpdateWithoutAgentSchedulesInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1860,6 +1920,7 @@ export type ChannelUncheckedUpdateWithoutAgentSchedulesInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1884,6 +1945,7 @@ export type ChannelCreateManyCreatedByUserInput = {
   kind?: string
   replyMode?: string
   archived?: boolean
+  autoTitleStatus?: string
   dmKey?: string | null
   organizationId?: string | null
   createdAt?: Date | string
@@ -1899,6 +1961,7 @@ export type ChannelUpdateWithoutCreatedByUserInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1923,6 +1986,7 @@ export type ChannelUncheckedUpdateWithoutCreatedByUserInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1947,6 +2011,7 @@ export type ChannelUncheckedUpdateManyWithoutCreatedByUserInput = {
   kind?: Prisma.StringFieldUpdateOperationsInput | string
   replyMode?: Prisma.StringFieldUpdateOperationsInput | string
   archived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoTitleStatus?: Prisma.StringFieldUpdateOperationsInput | string
   dmKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   organizationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -2056,6 +2121,7 @@ export type ChannelSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   kind?: boolean
   replyMode?: boolean
   archived?: boolean
+  autoTitleStatus?: boolean
   dmKey?: boolean
   organizationId?: boolean
   createdByUserId?: boolean
@@ -2083,6 +2149,7 @@ export type ChannelSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   kind?: boolean
   replyMode?: boolean
   archived?: boolean
+  autoTitleStatus?: boolean
   dmKey?: boolean
   organizationId?: boolean
   createdByUserId?: boolean
@@ -2100,6 +2167,7 @@ export type ChannelSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   kind?: boolean
   replyMode?: boolean
   archived?: boolean
+  autoTitleStatus?: boolean
   dmKey?: boolean
   organizationId?: boolean
   createdByUserId?: boolean
@@ -2117,13 +2185,14 @@ export type ChannelSelectScalar = {
   kind?: boolean
   replyMode?: boolean
   archived?: boolean
+  autoTitleStatus?: boolean
   dmKey?: boolean
   organizationId?: boolean
   createdByUserId?: boolean
   createdAt?: boolean
 }
 
-export type ChannelOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "topic" | "ttlSeconds" | "expiresAt" | "visibility" | "kind" | "replyMode" | "archived" | "dmKey" | "organizationId" | "createdByUserId" | "createdAt", ExtArgs["result"]["channel"]>
+export type ChannelOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "topic" | "ttlSeconds" | "expiresAt" | "visibility" | "kind" | "replyMode" | "archived" | "autoTitleStatus" | "dmKey" | "organizationId" | "createdByUserId" | "createdAt", ExtArgs["result"]["channel"]>
 export type ChannelInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   createdByUser?: boolean | Prisma.Channel$createdByUserArgs<ExtArgs>
   asyncAgentTurns?: boolean | Prisma.Channel$asyncAgentTurnsArgs<ExtArgs>
@@ -2168,6 +2237,7 @@ export type $ChannelPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     kind: string
     replyMode: string
     archived: boolean
+    autoTitleStatus: string
     dmKey: string | null
     organizationId: string | null
     createdByUserId: string | null
@@ -2614,6 +2684,7 @@ export interface ChannelFieldRefs {
   readonly kind: Prisma.FieldRef<"Channel", 'String'>
   readonly replyMode: Prisma.FieldRef<"Channel", 'String'>
   readonly archived: Prisma.FieldRef<"Channel", 'Boolean'>
+  readonly autoTitleStatus: Prisma.FieldRef<"Channel", 'String'>
   readonly dmKey: Prisma.FieldRef<"Channel", 'String'>
   readonly organizationId: Prisma.FieldRef<"Channel", 'String'>
   readonly createdByUserId: Prisma.FieldRef<"Channel", 'String'>

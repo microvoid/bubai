@@ -255,7 +255,22 @@
     "searchFailed": "Nachrichtensuche fehlgeschlagen",
     "searchMessages": "Nachrichten durchsuchen",
     "triggerLabel": "BubAI durchsuchen",
-    "triggerTitle": "Suchen ({shortcut})"
+    "triggerTitle": "Suchen ({shortcut})",
+    "scopeTitle": "In dieser Unterhaltung suchen",
+    "thisConversation": "Diese Unterhaltung",
+    "removeScopeLabel": "Suchbereich dieser Unterhaltung entfernen",
+    "resultGroupsLabel": "Ergebnisgruppen",
+    "topResults": "Top-Treffer",
+    "resultsLabel": "Suchergebnisse",
+    "searchingMessages": "Nachrichten werden gesucht…",
+    "unavailable": "Die Nachrichtensuche ist nicht verfügbar.",
+    "noMatchingResults": "Keine Treffer.",
+    "emptyScopedPrompt": "Tippen Sie, um Nachrichten in dieser Unterhaltung zu suchen.",
+    "emptyPrompt": "Nach Kanälen oder Nachrichten suchen.",
+    "previewLabel": "Vorschau des ausgewählten Treffers",
+    "shortcutNavigate": "Navigieren",
+    "shortcutNavigateKeys": "Pfeiltasten hoch und runter",
+    "shortcutOpenKey": "Eingabe"
   },
   "activity": {
     "title": "Aktivität",

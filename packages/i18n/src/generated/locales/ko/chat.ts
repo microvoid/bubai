@@ -258,7 +258,22 @@ const resource = {
     "searchFailed": "메시지 검색에 실패했습니다",
     "searchMessages": "메시지 검색",
     "triggerLabel": "BubAI 검색",
-    "triggerTitle": "검색 ({shortcut})"
+    "triggerTitle": "검색 ({shortcut})",
+    "scopeTitle": "이 대화 검색",
+    "thisConversation": "이 대화",
+    "removeScopeLabel": "대화 검색 범위 해제",
+    "resultGroupsLabel": "결과 그룹",
+    "topResults": "상위 결과",
+    "resultsLabel": "검색 결과",
+    "searchingMessages": "메시지 검색 중…",
+    "unavailable": "메시지 검색을 사용할 수 없습니다.",
+    "noMatchingResults": "일치하는 결과가 없습니다.",
+    "emptyScopedPrompt": "이 대화의 메시지를 검색하려면 입력하세요.",
+    "emptyPrompt": "채널 또는 메시지를 검색하세요.",
+    "previewLabel": "선택한 결과 미리보기",
+    "shortcutNavigate": "이동",
+    "shortcutNavigateKeys": "위아래 화살표",
+    "shortcutOpenKey": "Enter"
   },
   "activity": {
     "title": "활동",

@@ -11,6 +11,7 @@ export function SearchField({
   onValueChange,
   label = "Search",
   placeholder = "Search",
+  clearLabel,
   inputRef,
   variant = "default",
   description,
@@ -30,6 +31,7 @@ export function SearchField({
   onValueChange: (value: string) => void;
   label?: string;
   placeholder?: string;
+  clearLabel?: string;
 } & Omit<
   ComponentProps<typeof Input>,
   "value" | "onValueChange" | "className" | "ref" | "render" | "type" | "prefix"
@@ -42,7 +44,7 @@ export function SearchField({
         data-empty={!value ? "" : undefined}
         tabIndex={!value ? -1 : 0}
         aria-hidden={!value || undefined}
-        aria-label={`Clear ${label.toLowerCase()}`}
+        aria-label={clearLabel ?? `Clear ${label.toLowerCase()}`}
         icon={<XIcon size={16} aria-hidden="true" />}
         size="sm"
         disabled={inputProps.disabled || inputProps.readOnly}

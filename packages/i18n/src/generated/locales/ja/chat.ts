@@ -258,7 +258,22 @@ const resource = {
     "searchFailed": "メッセージの検索に失敗しました",
     "searchMessages": "メッセージを検索",
     "triggerLabel": "BubAI を検索",
-    "triggerTitle": "検索 ({shortcut})"
+    "triggerTitle": "検索 ({shortcut})",
+    "scopeTitle": "この会話を検索",
+    "thisConversation": "この会話",
+    "removeScopeLabel": "会話の検索範囲を解除",
+    "resultGroupsLabel": "結果グループ",
+    "topResults": "上位の結果",
+    "resultsLabel": "検索結果",
+    "searchingMessages": "メッセージを検索中…",
+    "unavailable": "メッセージ検索を利用できません。",
+    "noMatchingResults": "一致する結果がありません。",
+    "emptyScopedPrompt": "キーワードを入力してこの会話のメッセージを検索。",
+    "emptyPrompt": "チャンネルやメッセージを検索。",
+    "previewLabel": "選択中の結果プレビュー",
+    "shortcutNavigate": "移動",
+    "shortcutNavigateKeys": "上下矢印キー",
+    "shortcutOpenKey": "Enter"
   },
   "activity": {
     "title": "アクティビティ",

@@ -258,7 +258,22 @@ const resource = {
     "searchFailed": "Ошибка поиска сообщений",
     "searchMessages": "Поиск сообщений",
     "triggerLabel": "Поиск в BubAI",
-    "triggerTitle": "Поиск ({shortcut})"
+    "triggerTitle": "Поиск ({shortcut})",
+    "scopeTitle": "Поиск в этой беседе",
+    "thisConversation": "Эта беседа",
+    "removeScopeLabel": "Снять ограничение поиска по беседе",
+    "resultGroupsLabel": "Группы результатов",
+    "topResults": "Лучшие",
+    "resultsLabel": "Результаты поиска",
+    "searchingMessages": "Поиск сообщений…",
+    "unavailable": "Поиск сообщений недоступен.",
+    "noMatchingResults": "Ничего не найдено.",
+    "emptyScopedPrompt": "Введите запрос для поиска сообщений в этой беседе.",
+    "emptyPrompt": "Поиск каналов или сообщений.",
+    "previewLabel": "Предпросмотр выбранного результата",
+    "shortcutNavigate": "Навигация",
+    "shortcutNavigateKeys": "Стрелки вверх и вниз",
+    "shortcutOpenKey": "Enter"
   },
   "activity": {
     "title": "Активность",

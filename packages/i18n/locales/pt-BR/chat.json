@@ -255,7 +255,22 @@
     "searchFailed": "Falha ao buscar mensagens",
     "searchMessages": "Buscar mensagens",
     "triggerLabel": "Buscar no BubAI",
-    "triggerTitle": "Buscar ({shortcut})"
+    "triggerTitle": "Buscar ({shortcut})",
+    "scopeTitle": "Buscar nesta conversa",
+    "thisConversation": "Esta conversa",
+    "removeScopeLabel": "Remover filtro da conversa",
+    "resultGroupsLabel": "Grupos de resultados",
+    "topResults": "Principais",
+    "resultsLabel": "Resultados da busca",
+    "searchingMessages": "Buscando mensagens…",
+    "unavailable": "A busca de mensagens está indisponível.",
+    "noMatchingResults": "Nenhum resultado encontrado.",
+    "emptyScopedPrompt": "Digite para buscar mensagens nesta conversa.",
+    "emptyPrompt": "Busque canais ou mensagens.",
+    "previewLabel": "Prévia do resultado selecionado",
+    "shortcutNavigate": "Navegar",
+    "shortcutNavigateKeys": "Setas para cima e para baixo",
+    "shortcutOpenKey": "Enter"
   },
   "activity": {
     "title": "Atividade",

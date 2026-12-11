@@ -258,7 +258,22 @@ const resource = {
     "searchFailed": "消息搜索失败",
     "searchMessages": "搜索消息",
     "triggerLabel": "搜索 BubAI",
-    "triggerTitle": "搜索 ({shortcut})"
+    "triggerTitle": "搜索 ({shortcut})",
+    "scopeTitle": "搜索当前会话",
+    "thisConversation": "当前会话",
+    "removeScopeLabel": "移除当前会话搜索范围",
+    "resultGroupsLabel": "结果分组",
+    "topResults": "最佳匹配",
+    "resultsLabel": "搜索结果",
+    "searchingMessages": "正在搜索消息…",
+    "unavailable": "消息搜索暂不可用。",
+    "noMatchingResults": "未找到匹配结果。",
+    "emptyScopedPrompt": "输入关键词以搜索当前会话中的消息。",
+    "emptyPrompt": "搜索频道或消息。",
+    "previewLabel": "已选结果预览",
+    "shortcutNavigate": "切换",
+    "shortcutNavigateKeys": "上下方向键",
+    "shortcutOpenKey": "回车"
   },
   "activity": {
     "title": "动态",

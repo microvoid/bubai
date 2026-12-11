@@ -56,8 +56,12 @@ interface SearchDestination {
   open(): void;
 }
 
+type SearchGroupId = "channels" | "dms" | "people" | "agents" | "messages";
+
 interface SearchGroup {
+  id: SearchGroupId;
   label: string;
+  shortLabel?: string;
   tone: "channel" | "person" | "agent" | "message";
   destinations: SearchDestination[];
 }
@@ -80,12 +84,16 @@ function findNames<T>(
     .sort((a, b) => a.rank - b.rank);
 }
 
-function messageSnippet(message: ChatMessage, query: string) {
+function messageSnippet(
+  message: ChatMessage,
+  query: string,
+  fallbackLabel: string,
+) {
   const text = message.content.trim().replace(/\s+/g, " ");
   if (!text)
     return (
       message.attachments?.map((attachment) => attachment.name).join(", ") ||
-      "Message"
+      fallbackLabel
     );
   const position = text.toLowerCase().indexOf(query);
   const start = Math.max(0, position - 45);
@@ -124,13 +132,13 @@ export function BuzzPageSearch({
   compact = false,
   searchRef,
 }: BuzzPageSearchProps) {
-  const { t } = useTranslation(["chat"]);
+  const { t } = useTranslation(["chat", "common", "agents"]);
   const channelLabel = (channel: SearchChannel) =>
     getChannelDisplayName(channel, t);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<string>();
-  const [group, setGroup] = useState<string>();
+  const [group, setGroup] = useState<SearchGroupId>();
   const [selection, setSelection] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -147,7 +155,10 @@ export function BuzzPageSearch({
   const scopeBinding = formatBinding(channelSearchBinding, apple);
   const normalized = query.trim().toLowerCase();
   const scopeChannel = channels.find((channel) => channel.id === scope);
-  const title = scope ? "Search this conversation" : "Search Buzz";
+  const title = scope
+    ? t("chat:search.scopeTitle", "Search this conversation")
+    : t("chat:search.triggerLabel", "Search BubAI");
+  const messageFallbackLabel = t("chat:message.fallbackLabel", "Message");
   const { messages, pending, failed } = useMessageSearch({
     serverHttp,
     query: query.trim(),
@@ -295,34 +306,40 @@ export function BuzzPageSearch({
       }));
   const allGroups: SearchGroup[] = [
     {
-      label: "Channels",
+      id: "channels",
+      label: t("chat:channel.channels", "Channels"),
       tone: "channel",
       destinations: channelDestinations("channel"),
     },
     {
-      label: "Direct messages",
+      id: "dms",
+      label: t("chat:channel.directMessages", "Direct Messages"),
+      shortLabel: t("chat:activity.filterDms", "DMs"),
       tone: "person",
       destinations: channelDestinations("dm"),
     },
     {
-      label: "People",
+      id: "people",
+      label: t("chat:search.filterPeople", "People"),
       tone: "person",
       destinations: participantDestinations("human"),
     },
     {
-      label: "Agents",
+      id: "agents",
+      label: t("agents:title", "Agents"),
       tone: "agent",
       destinations: participantDestinations("agent"),
     },
     {
-      label: "Messages",
+      id: "messages",
+      label: t("chat:search.filterMessages", "Messages"),
       tone: "message",
       destinations: messages.flatMap((message) => {
         const channel = channelsById.get(message.channelId);
         if (!channel) return [];
         const sender = participantsById.get(message.senderId)?.name;
         const conversation = getChannelDisplayTitle(channel, t);
-        const label = messageSnippet(message, normalized);
+        const label = messageSnippet(message, normalized, messageFallbackLabel);
         return [
           {
             key: `message:${message.id}`,
@@ -348,7 +365,7 @@ export function BuzzPageSearch({
     },
   ];
   const groups = allGroups.filter(({ destinations }) => destinations.length);
-  const currentGroup = groups.find((item) => item.label === group);
+  const currentGroup = groups.find((item) => item.id === group);
   const grouped = currentGroup
     ? [currentGroup]
     : groups.map((item, index) => ({
@@ -374,8 +391,8 @@ export function BuzzPageSearch({
       option.scrollIntoView({ block: "nearest" });
   }, [listId, selectedKey, selection]);
 
-  function chooseGroup(label?: string) {
-    setGroup(label);
+  function chooseGroup(id?: SearchGroupId) {
+    setGroup(id);
     setSelection(undefined);
     if (list.current) list.current.scrollTop = 0;
   }
@@ -410,10 +427,10 @@ export function BuzzPageSearch({
           variant="inverted"
           size="sm"
           shape="capsule"
-          aria-label="Search Buzz"
+          aria-label={t("chat:search.triggerLabel", "Search BubAI")}
           aria-haspopup="dialog"
           aria-expanded={open}
-          title={`Search Buzz (${binding.text})`}
+          title={t("chat:search.triggerTitle", "Search ({shortcut})", { shortcut: binding.text })}
           onClick={() => {
             trigger.current?.focus();
             begin();
@@ -421,7 +438,9 @@ export function BuzzPageSearch({
         >
           <span className="shell-search-content">
             <MagnifyingGlassIcon size={16} aria-hidden="true" />
-            <span className="shell-search-label">Search</span>
+            <span className="shell-search-label">
+              {t("common:actions.search", "Search")}
+            </span>
             <span className="shell-search-shortcut">
               <KeyboardShortcut {...binding} />
             </span>
@@ -457,12 +476,15 @@ export function BuzzPageSearch({
               <Button
                 size="xs"
                 variant="outline-subtle"
-                aria-label="Remove conversation search scope"
+                aria-label={t(
+                  "chat:search.removeScopeLabel",
+                  "Remove conversation search scope",
+                )}
                 onClick={removeScope}
               >
                 {scopeChannel
                   ? channelLabel(scopeChannel)
-                  : "This conversation"}
+                  : t("chat:search.thisConversation", "This conversation")}
                 <XIcon size={14} aria-hidden="true" />
               </Button>
             </div>
@@ -479,7 +501,8 @@ export function BuzzPageSearch({
                 selectedKey ? optionId(selectedKey) : undefined
               }
               label={title}
-              placeholder="Search"
+              placeholder={t("common:actions.search", "Search")}
+              clearLabel={t("chat:search.clearQueryLabel", "Clear search query")}
               value={query}
               maxLength={256}
               autoComplete="off"
@@ -532,31 +555,34 @@ export function BuzzPageSearch({
             data-preview={highlighted ? "" : undefined}
           >
             {groups.length > 0 && (
-              <fieldset className="search-peek-rail" aria-label="Result groups">
+              <fieldset
+                className="search-peek-rail"
+                aria-label={t("chat:search.resultGroupsLabel", "Result groups")}
+              >
                 <Button
                   variant={currentGroup ? "outline-subtle" : "subtle"}
                   size="xs"
                   aria-pressed={!currentGroup}
                   onClick={() => chooseGroup()}
                 >
-                  Top results
+                  {t("chat:search.topResults", "Top results")}
                 </Button>
                 {groups.map((item) => (
                   <Button
-                    key={item.label}
+                    key={item.id}
                     variant={
                       currentGroup === item ? "subtle" : "outline-subtle"
                     }
                     size="xs"
                     aria-pressed={currentGroup === item}
-                    onClick={() => chooseGroup(item.label)}
+                    onClick={() => chooseGroup(item.id)}
                   >
                     <span
                       className="search-peek-filter-dot"
                       data-tone={item.tone}
                       aria-hidden="true"
                     />
-                    {item.label === "Direct messages" ? "DMs" : item.label}
+                    {item.shortLabel ?? item.label}
                     <span className="search-peek-count">
                       {item.destinations.length}
                     </span>
@@ -567,19 +593,19 @@ export function BuzzPageSearch({
             <div className="search-peek-body" ref={list}>
               <LoadingRegion
                 pending={pending}
-                label="Searching messages…"
+                label={t("chat:search.searchingMessages", "Searching messages…")}
                 statusVisibility="screen-reader"
               >
                 <div
                   id={listId}
                   role="listbox"
-                  aria-label="Search results"
+                  aria-label={t("chat:search.resultsLabel", "Search results")}
                   aria-busy={pending}
                   className="search-palette-results interaction-panel"
                 >
                   {grouped.map((item) => (
                     <div
-                      key={item.label}
+                      key={item.id}
                       role="group"
                       aria-label={item.label}
                       className="search-palette-group"
@@ -636,7 +662,12 @@ export function BuzzPageSearch({
                 </div>
                 {failed ? (
                   <div className="search-palette-centered" role="alert">
-                    <p>Message search is unavailable.</p>
+                    <p>
+                      {t(
+                        "chat:search.unavailable",
+                        "Message search is unavailable.",
+                      )}
+                    </p>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -645,19 +676,31 @@ export function BuzzPageSearch({
                         setAttempt((value) => value + 1);
                       }}
                     >
-                      Retry
+                      {t("common:actions.retry", "Retry")}
                     </Button>
                   </div>
                 ) : (
                   !choices.length && (
                     <p className="search-palette-centered" role="status">
                       {pending
-                        ? "Searching messages…"
+                        ? t(
+                            "chat:search.searchingMessages",
+                            "Searching messages…",
+                          )
                         : normalized
-                          ? "No matching results."
+                          ? t(
+                              "chat:search.noMatchingResults",
+                              "No matching results.",
+                            )
                           : scope
-                            ? "Type to search messages in this conversation."
-                            : "Search for channels or messages."}
+                            ? t(
+                                "chat:search.emptyScopedPrompt",
+                                "Type to search messages in this conversation.",
+                              )
+                            : t(
+                                "chat:search.emptyPrompt",
+                                "Search for channels or messages.",
+                              )}
                     </p>
                   )
                 )}
@@ -667,7 +710,10 @@ export function BuzzPageSearch({
               <aside
                 className="search-peek-side"
                 data-tone={highlighted.tone}
-                aria-label="Selected result preview"
+                aria-label={t(
+                  "chat:search.previewLabel",
+                  "Selected result preview",
+                )}
               >
                 <div className="search-peek-head">
                   <span className="search-peek-tile" aria-hidden="true">
@@ -694,10 +740,21 @@ export function BuzzPageSearch({
           </div>
           <div className="search-peek-keys text-caption text-subtle">
             <span>
-              <KeyboardShortcut text="↑↓" label="Up and Down Arrow" /> Navigate
+              <KeyboardShortcut
+                text="↑↓"
+                label={t(
+                  "chat:search.shortcutNavigateKeys",
+                  "Up and Down Arrow",
+                )}
+              />{" "}
+              {t("chat:search.shortcutNavigate", "Navigate")}
             </span>
             <span>
-              <KeyboardShortcut text="↵" label="Enter" /> Open
+              <KeyboardShortcut
+                text="↵"
+                label={t("chat:search.shortcutOpenKey", "Enter")}
+              />{" "}
+              {t("common:actions.open", "Open")}
             </span>
             {!scope && activeChannelId && (
               <Button
@@ -709,7 +766,8 @@ export function BuzzPageSearch({
                   input.current?.focus();
                 }}
               >
-                <KeyboardShortcut {...scopeBinding} /> Search this conversation
+                <KeyboardShortcut {...scopeBinding} />{" "}
+                {t("chat:search.scopeTitle", "Search this conversation")}
               </Button>
             )}
           </div>

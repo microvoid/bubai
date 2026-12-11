@@ -255,7 +255,22 @@
     "searchFailed": "訊息搜尋失敗",
     "searchMessages": "搜尋訊息",
     "triggerLabel": "搜尋 BubAI",
-    "triggerTitle": "搜尋 ({shortcut})"
+    "triggerTitle": "搜尋 ({shortcut})",
+    "scopeTitle": "搜尋目前對話",
+    "thisConversation": "目前對話",
+    "removeScopeLabel": "移除目前對話搜尋範圍",
+    "resultGroupsLabel": "結果分組",
+    "topResults": "最佳結果",
+    "resultsLabel": "搜尋結果",
+    "searchingMessages": "正在搜尋訊息…",
+    "unavailable": "訊息搜尋暫時無法使用。",
+    "noMatchingResults": "找不到相符的結果。",
+    "emptyScopedPrompt": "輸入關鍵字以搜尋目前對話中的訊息。",
+    "emptyPrompt": "搜尋頻道或訊息。",
+    "previewLabel": "已選結果預覽",
+    "shortcutNavigate": "切換",
+    "shortcutNavigateKeys": "上下方向鍵",
+    "shortcutOpenKey": "Enter"
   },
   "activity": {
     "title": "動態",

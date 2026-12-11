@@ -258,7 +258,22 @@ const resource = {
     "searchFailed": "Échec de la recherche de messages",
     "searchMessages": "Rechercher des messages",
     "triggerLabel": "Rechercher dans BubAI",
-    "triggerTitle": "Rechercher ({shortcut})"
+    "triggerTitle": "Rechercher ({shortcut})",
+    "scopeTitle": "Rechercher dans cette conversation",
+    "thisConversation": "Cette conversation",
+    "removeScopeLabel": "Retirer le filtre de conversation",
+    "resultGroupsLabel": "Groupes de résultats",
+    "topResults": "Top résultats",
+    "resultsLabel": "Résultats de recherche",
+    "searchingMessages": "Recherche de messages…",
+    "unavailable": "La recherche de messages est indisponible.",
+    "noMatchingResults": "Aucun résultat.",
+    "emptyScopedPrompt": "Saisissez un texte pour rechercher dans cette conversation.",
+    "emptyPrompt": "Recherchez des canaux ou des messages.",
+    "previewLabel": "Aperçu du résultat sélectionné",
+    "shortcutNavigate": "Naviguer",
+    "shortcutNavigateKeys": "Flèches haut et bas",
+    "shortcutOpenKey": "Entrée"
   },
   "activity": {
     "title": "Activité",

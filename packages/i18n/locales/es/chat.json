@@ -255,7 +255,22 @@
     "searchFailed": "Error al buscar mensajes",
     "searchMessages": "Buscar mensajes",
     "triggerLabel": "Buscar en BubAI",
-    "triggerTitle": "Buscar ({shortcut})"
+    "triggerTitle": "Buscar ({shortcut})",
+    "scopeTitle": "Buscar en esta conversación",
+    "thisConversation": "Esta conversación",
+    "removeScopeLabel": "Quitar filtro de conversación",
+    "resultGroupsLabel": "Grupos de resultados",
+    "topResults": "Principales",
+    "resultsLabel": "Resultados de búsqueda",
+    "searchingMessages": "Buscando mensajes…",
+    "unavailable": "La búsqueda de mensajes no está disponible.",
+    "noMatchingResults": "No hay resultados.",
+    "emptyScopedPrompt": "Escribe para buscar mensajes en esta conversación.",
+    "emptyPrompt": "Busca canales o mensajes.",
+    "previewLabel": "Vista previa del resultado seleccionado",
+    "shortcutNavigate": "Navegar",
+    "shortcutNavigateKeys": "Flechas arriba y abajo",
+    "shortcutOpenKey": "Intro"
   },
   "activity": {
     "title": "Actividad",

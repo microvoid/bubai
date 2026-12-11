@@ -258,7 +258,22 @@ const resource = {
     "searchFailed": "Message search failed",
     "searchMessages": "Search messages",
     "triggerLabel": "Search BubAI",
-    "triggerTitle": "Search ({shortcut})"
+    "triggerTitle": "Search ({shortcut})",
+    "scopeTitle": "Search this conversation",
+    "thisConversation": "This conversation",
+    "removeScopeLabel": "Remove conversation search scope",
+    "resultGroupsLabel": "Result groups",
+    "topResults": "Top results",
+    "resultsLabel": "Search results",
+    "searchingMessages": "Searching messages…",
+    "unavailable": "Message search is unavailable.",
+    "noMatchingResults": "No matching results.",
+    "emptyScopedPrompt": "Type to search messages in this conversation.",
+    "emptyPrompt": "Search for channels or messages.",
+    "previewLabel": "Selected result preview",
+    "shortcutNavigate": "Navigate",
+    "shortcutNavigateKeys": "Up and Down Arrow",
+    "shortcutOpenKey": "Enter"
   },
   "activity": {
     "title": "Activity",

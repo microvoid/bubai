@@ -1,7 +1,13 @@
 import path from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { REPLY_MODES, type ReplyMode } from '../common/constants/patterns.js';
-import { EnvSchema, type AppEnvConfig } from './env.schema.js';
+import {
+  DEFAULT_TELEMETRY_SERVER_LOG_EVENTS,
+  EnvSchema,
+  type AppEnvConfig,
+  type TelemetryServerLogsConfig,
+} from './env.schema.js';
+export type { TelemetryServerLogsConfig };
 
 export interface S3Config {
   bucket: string;
@@ -448,5 +454,17 @@ export class AppConfigService {
 
   get gcpAuthMode(): 'adc' | 'gcloud' {
     return this.env.GCP_AUTH_MODE;
+  }
+
+  get telemetryServerLogs(): TelemetryServerLogsConfig {
+    const endpoint = this.env.TELEMETRY_ENDPOINT?.trim().replace(/\/+$/, '') || undefined;
+    const token = this.env.TELEMETRY_SERVER_TOKEN?.trim() || undefined;
+    const flag = this.env.TELEMETRY_SERVER_LOGS_ENABLED;
+    const enabled = Boolean(endpoint && token) && flag !== 'false' && flag !== '0';
+    const rawEvents = this.env.TELEMETRY_SERVER_LOG_EVENTS;
+    const allowedInfoEvents = rawEvents
+      ? rawEvents.split(',').map((s) => s.trim()).filter(Boolean)
+      : [...DEFAULT_TELEMETRY_SERVER_LOG_EVENTS];
+    return { endpoint, token, enabled, allowedInfoEvents };
   }
 }

@@ -17,6 +17,7 @@ import pino, { type DestinationStream, type Logger as PinoInstance } from 'pino'
 import { AppConfigService } from '../config/app-config.service.js';
 import { GcpApiLogForwarderService } from './gcp-api-log-forwarder.service.js';
 import { RequestContextService } from './request-context.service.js';
+import { TelemetryServerLogForwarderService } from './telemetry-server-log-forwarder.service.js';
 
 export const PINO_REDACT_PATHS = [
   'authorization',
@@ -90,6 +91,7 @@ export class ServerLoggerService implements OnModuleDestroy {
     private readonly config: AppConfigService,
     private readonly requestContext: RequestContextService,
     @Optional() private readonly gcpForwarder?: GcpApiLogForwarderService,
+    @Optional() private readonly telemetryForwarder?: TelemetryServerLogForwarderService,
   ) {
     this.pinoLogger = this.createPinoLogger();
   }
@@ -168,10 +170,14 @@ export class ServerLoggerService implements OnModuleDestroy {
     const { message, ...logFields } = record;
     this.pinoLogger.error(logFields, message);
     this.gcpForwarder?.enqueue(record);
+    this.telemetryForwarder?.enqueue(record);
   }
 
   async flush(): Promise<void> {
-    await this.gcpForwarder?.flush();
+    await Promise.all([
+      this.gcpForwarder?.flush(),
+      this.telemetryForwarder?.flush(),
+    ]);
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -211,6 +217,7 @@ export class ServerLoggerService implements OnModuleDestroy {
       ...(ctx?.userId && !sanitizedFields.user_id ? { user_id: ctx.userId } : {}),
       ...(ctx?.orgId && !sanitizedFields.org_id ? { org_id: ctx.orgId } : {}),
       ...(effectiveTurnId ? { [TURN_ID_LOG_FIELD]: effectiveTurnId } : {}),
+      ...(ctx?.traceId ? { trace_id: ctx.traceId } : {}),
       ...(gcpTrace ? { [GCP_TRACE_FIELD]: gcpTrace } : {}),
       ...(ctx?.spanId ? { [GCP_SPAN_ID_FIELD]: ctx.spanId } : {}),
       ...(typeof ctx?.sampled === 'boolean' ? { [GCP_TRACE_SAMPLED_FIELD]: ctx.sampled } : {}),
@@ -218,7 +225,9 @@ export class ServerLoggerService implements OnModuleDestroy {
 
     this.pinoLogger[level](payloadFields, sanitizedMessage);
 
-    if (this.gcpForwarder?.isEnabled()) {
+    const forwardGcp = this.gcpForwarder?.isEnabled() ?? false;
+    const forwardTelemetry = this.telemetryForwarder?.isEnabled() ?? false;
+    if (forwardGcp || forwardTelemetry) {
       const record: GcpServerLogRecord = {
         ...(payloadFields as GcpServerLogRecord),
         severity,
@@ -226,7 +235,12 @@ export class ServerLoggerService implements OnModuleDestroy {
         timestamp: new Date().toISOString(),
         message: sanitizedMessage,
       };
-      this.gcpForwarder.enqueue(record);
+      if (forwardGcp) {
+        this.gcpForwarder!.enqueue(record);
+      }
+      if (forwardTelemetry) {
+        this.telemetryForwarder!.enqueue(record);
+      }
     }
   }
 

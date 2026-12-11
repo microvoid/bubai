@@ -3,6 +3,8 @@ import {
   GCP_TRACE_FIELD,
   GCP_TRACE_SAMPLED_FIELD,
   type GcpDiagnosticIndexRecord,
+  type GcpLogSeverity,
+  type GcpServerLogRecord,
   type GcpTelemetryLogRecord,
   REQUEST_ID_HEADER,
   type SentryEventLike,
@@ -34,6 +36,13 @@ import {
   utf8Decode,
   utf8Encode,
 } from './crypto-utils.js';
+import {
+  pruneExpiredTelemetry,
+  queryDau,
+  querySummary,
+  queryTopErrors,
+  queryTurnTimeline,
+} from './d1-sink.js';
 import { WorkerLogSink } from './gcp-logging.js';
 import { mapPosthogEventToGcp, mapSentryEventToGcp } from './gcp-mapper.js';
 import {
@@ -57,7 +66,9 @@ import {
   type ExecutionContextLike,
   INGEST_MAX_BODY_BYTES,
   SOURCEMAPS_MAX_BODY_BYTES,
+  type ScheduledEventLike,
   type TelemetryWorkerEnv,
+  attachRecordTraceId,
   parsePositiveInt,
 } from './types.js';
 
@@ -78,6 +89,96 @@ const ALLOWED_CORS_HEADERS = [
 ].join(', ');
 
 const VALID_APPS = new Set<TelemetryApp>(['web', 'mobile', 'desktop', 'cli', 'api']);
+const SERVER_LOGS_MAX_BATCH = 100;
+const TRACE_ID_HEX_RE = /^[0-9a-f]{32}$/;
+const ALL_ZEROS_TRACE_ID = '00000000000000000000000000000000';
+const SEVERITY_MAP: Readonly<Record<string, GcpLogSeverity>> = {
+  DEFAULT: 'DEFAULT',
+  TRACE: 'DEBUG',
+  DEBUG: 'DEBUG',
+  INFO: 'INFO',
+  LOG: 'INFO',
+  NOTICE: 'NOTICE',
+  WARN: 'WARNING',
+  WARNING: 'WARNING',
+  ERROR: 'ERROR',
+  ERR: 'ERROR',
+  FATAL: 'CRITICAL',
+  CRITICAL: 'CRITICAL',
+  ALERT: 'ALERT',
+  EMERGENCY: 'EMERGENCY',
+};
+const CRITICAL_SERVER_SEVERITIES = new Set<GcpLogSeverity>([
+  'ERROR',
+  'CRITICAL',
+  'ALERT',
+  'EMERGENCY',
+]);
+
+function readNonEmptyString(...candidates: unknown[]): string | undefined {
+  for (const val of candidates) {
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (trimmed) return trimmed;
+    }
+  }
+  return undefined;
+}
+
+function normalizeIsoTimestamp(value: unknown): string {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const ms = value > 1e12 ? value : value * 1000;
+    const d = new Date(ms);
+    if (!Number.isNaN(d.getTime())) return d.toISOString();
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const d = new Date(value);
+    if (!Number.isNaN(d.getTime())) return d.toISOString();
+  }
+  return new Date().toISOString();
+}
+
+function extractTraceIdFromCandidate(candidate: string | undefined): string | undefined {
+  if (!candidate) return undefined;
+  const parsed = parseTraceparent(candidate);
+  if (parsed) return parsed.traceId;
+  const trimmed = candidate.trim().toLowerCase();
+  if (TRACE_ID_HEX_RE.test(trimmed) && trimmed !== ALL_ZEROS_TRACE_ID) {
+    return trimmed;
+  }
+  const suffixMatch = /\/traces\/([0-9a-f]{32})$/i.exec(trimmed);
+  if (suffixMatch?.[1] && suffixMatch[1] !== ALL_ZEROS_TRACE_ID) {
+    return suffixMatch[1];
+  }
+  return undefined;
+}
+
+function parseBoundedIntQueryParam(
+  raw: string | null,
+  defaultValue: number,
+  min: number,
+  max: number,
+  name: string,
+): { ok: true; value: number } | { ok: false; error: string } {
+  if (raw === null || raw.trim() === '') {
+    return { ok: true, value: defaultValue };
+  }
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return {
+      ok: false,
+      error: `Invalid "${name}" query parameter: must be an integer between ${min} and ${max}`,
+    };
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+    return {
+      ok: false,
+      error: `"${name}" query parameter must be between ${min} and ${max}`,
+    };
+  }
+  return { ok: true, value: parsed };
+}
 
 export interface TelemetryWorkerOptions {
   fetchFn?: typeof fetch;
@@ -343,6 +444,7 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
           sink: sinkHealth.sink,
           sinkHealthy: sinkHealth.healthy,
           ...(sinkHealth.lastError ? { sinkLastError: sinkHealth.lastError } : {}),
+          d1Configured: Boolean(env.TELEMETRY_DB),
           storage: 'r2-binding',
           storageConfigured: Boolean(env.R2_BUCKET),
           dailyBytesUsed: budget.dailyBytesUsed,
@@ -352,6 +454,144 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
         },
         corsHeaders,
       );
+    }
+
+    // 1b) Built-in D1 Telemetry Query Dashboard Endpoints: GET /v1/query/*
+    if (
+      request.method === 'GET' &&
+      (normalizedPath === '/v1/query/dau' ||
+        normalizedPath === '/v1/query/top-errors' ||
+        normalizedPath === '/v1/query/turn' ||
+        normalizedPath === '/v1/query/summary')
+    ) {
+      const expectedAdminToken =
+        env.TELEMETRY_ADMIN_TOKEN?.trim() || env.TELEMETRY_CI_TOKEN?.trim();
+      const providedToken = extractBearerToken(request);
+      if (!timingSafeEqual(providedToken, expectedAdminToken)) {
+        return jsonResponse(
+          401,
+          { error: 'Invalid admin token for telemetry query' },
+          corsHeaders,
+        );
+      }
+
+      if (!env.TELEMETRY_DB) {
+        return jsonResponse(
+          503,
+          { error: 'TELEMETRY_DB D1 binding is not configured' },
+          corsHeaders,
+        );
+      }
+
+      try {
+        if (normalizedPath === '/v1/query/dau') {
+          const daysParam = parseBoundedIntQueryParam(
+            url.searchParams.get('days'),
+            7,
+            1,
+            90,
+            'days',
+          );
+          if (!daysParam.ok) {
+            return jsonResponse(400, { error: daysParam.error }, corsHeaders);
+          }
+          const result = await queryDau(env.TELEMETRY_DB, daysParam.value);
+          return jsonResponse(
+            200,
+            { ok: true, days: daysParam.value, since: result.since, rows: result.rows },
+            corsHeaders,
+          );
+        }
+
+        if (normalizedPath === '/v1/query/top-errors') {
+          const hoursParam = parseBoundedIntQueryParam(
+            url.searchParams.get('hours'),
+            24,
+            1,
+            2160,
+            'hours',
+          );
+          if (!hoursParam.ok) {
+            return jsonResponse(400, { error: hoursParam.error }, corsHeaders);
+          }
+          const limitParam = parseBoundedIntQueryParam(
+            url.searchParams.get('limit'),
+            10,
+            1,
+            100,
+            'limit',
+          );
+          if (!limitParam.ok) {
+            return jsonResponse(400, { error: limitParam.error }, corsHeaders);
+          }
+          const result = await queryTopErrors(
+            env.TELEMETRY_DB,
+            hoursParam.value,
+            limitParam.value,
+          );
+          return jsonResponse(
+            200,
+            {
+              ok: true,
+              hours: hoursParam.value,
+              limit: limitParam.value,
+              since: result.since,
+              rows: result.rows,
+            },
+            corsHeaders,
+          );
+        }
+
+        if (normalizedPath === '/v1/query/turn') {
+          const turnId = url.searchParams.get('turnId')?.trim();
+          if (!turnId || turnId.length > 256) {
+            return jsonResponse(
+              400,
+              { error: 'Missing or invalid "turnId" query parameter' },
+              corsHeaders,
+            );
+          }
+          const limitParam = parseBoundedIntQueryParam(
+            url.searchParams.get('limit'),
+            500,
+            1,
+            1000,
+            'limit',
+          );
+          if (!limitParam.ok) {
+            return jsonResponse(400, { error: limitParam.error }, corsHeaders);
+          }
+          const result = await queryTurnTimeline(env.TELEMETRY_DB, turnId, limitParam.value);
+          return jsonResponse(200, { ok: true, turnId, rows: result.rows }, corsHeaders);
+        }
+
+        // /v1/query/summary
+        const hoursParam = parseBoundedIntQueryParam(
+          url.searchParams.get('hours'),
+          24,
+          1,
+          2160,
+          'hours',
+        );
+        if (!hoursParam.ok) {
+          return jsonResponse(400, { error: hoursParam.error }, corsHeaders);
+        }
+        const result = await querySummary(env.TELEMETRY_DB, hoursParam.value);
+        return jsonResponse(
+          200,
+          { ok: true, hours: hoursParam.value, since: result.since, summary: result.summary },
+          corsHeaders,
+        );
+      } catch (err) {
+        return jsonResponse(
+          500,
+          {
+            error: 'Telemetry query failed',
+            detail: err instanceof Error ? err.message : String(err),
+          },
+          corsHeaders,
+        );
+      }
     }
 
     if (request.method !== 'POST') {
@@ -860,6 +1100,7 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
         ...(parsedTrace ? { [GCP_TRACE_SAMPLED_FIELD]: parsedTrace.sampled } : {}),
         metadata: sanitizedMeta,
       };
+      attachRecordTraceId(indexRecord, parsedTrace?.traceId);
 
       const indexBytes = utf8ByteLength(JSON.stringify(indexRecord));
       // diagnostic_index is ALWAYS accepted even when daily budget circuit is open
@@ -879,10 +1120,194 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
       );
     }
 
+    // 7) Server Structured Logs Ingest: POST /v1/server-logs
+    if (normalizedPath === '/v1/server-logs') {
+      const expectedServerToken =
+        env.TELEMETRY_SERVER_TOKEN?.trim() || env.TELEMETRY_CI_TOKEN?.trim();
+      const providedToken = extractBearerToken(request);
+      if (!timingSafeEqual(providedToken, expectedServerToken)) {
+        return jsonResponse(
+          401,
+          { error: 'Invalid server logs token' },
+          corsHeaders,
+        );
+      }
+
+      const rl = budgetGuard.checkRateLimit(clientIp, 'server-logs', rateLimitPerMin);
+      if (!rl.allowed) {
+        return jsonResponse(
+          429,
+          { error: 'Too Many Requests', retryAfterSec: rl.retryAfterSec },
+          corsHeaders,
+          { 'Retry-After': String(rl.retryAfterSec) },
+        );
+      }
+
+      const readRes = await readAndDecompressBody(
+        request,
+        resolveMaxBodyBytes(normalizedPath),
+        corsHeaders,
+      );
+      if (!readRes.ok) return readRes.response;
+
+      const rawBody = readRes.body;
+      if (rawBody.byteLength === 0) {
+        return jsonResponse(400, { error: 'Empty server logs payload' }, corsHeaders);
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(utf8Decode(rawBody));
+      } catch {
+        return jsonResponse(400, { error: 'Invalid JSON server logs payload' }, corsHeaders);
+      }
+
+      let rawRecords: unknown[];
+      if (Array.isArray(parsed)) {
+        rawRecords = parsed;
+      } else if (
+        parsed &&
+        typeof parsed === 'object' &&
+        Array.isArray((parsed as Record<string, unknown>).records)
+      ) {
+        rawRecords = (parsed as Record<string, unknown>).records as unknown[];
+      } else {
+        return jsonResponse(
+          400,
+          { error: 'Server logs payload must be a JSON array or { records: [...] }' },
+          corsHeaders,
+        );
+      }
+
+      if (rawRecords.length > SERVER_LOGS_MAX_BATCH) {
+        return jsonResponse(
+          400,
+          {
+            error: `Batch size exceeds maximum of ${SERVER_LOGS_MAX_BATCH} records`,
+            maxRecords: SERVER_LOGS_MAX_BATCH,
+          },
+          corsHeaders,
+        );
+      }
+
+      const headerReqId = readHeader(request, REQUEST_ID_HEADER);
+      const headerTurnId = readHeader(request, TURN_ID_HEADER);
+      const headerTraceparent = readHeader(request, TRACEPARENT_HEADER);
+      const gcpProjectId = env.GCP_PROJECT_ID?.trim();
+
+      const acceptedRecords: GcpServerLogRecord[] = [];
+      let dropped = 0;
+
+      for (const item of rawRecords) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          return jsonResponse(
+            400,
+            { error: 'Each server log record must be a JSON object' },
+            corsHeaders,
+          );
+        }
+
+        const sanitized = sanitizeRecord(item as Record<string, unknown>);
+        const rawSeverity = readNonEmptyString(sanitized.severity, sanitized.level) ?? 'INFO';
+        const severity: GcpLogSeverity = SEVERITY_MAP[rawSeverity.toUpperCase()] ?? 'INFO';
+        const timestamp = normalizeIsoTimestamp(
+          sanitized.timestamp ?? sanitized.ts ?? sanitized.time,
+        );
+        const message =
+          readNonEmptyString(sanitized.message, sanitized.msg, sanitized.event) ?? '';
+        const reqId =
+          readNonEmptyString(
+            sanitized.req_id,
+            sanitized.reqId,
+            sanitized.request_id,
+            sanitized.requestId,
+          ) ?? headerReqId;
+        const turnId =
+          readNonEmptyString(
+            sanitized['bubai.turn_id'],
+            sanitized.turn_id,
+            sanitized.turnId,
+          ) ?? headerTurnId;
+        const traceCandidate =
+          readNonEmptyString(
+            sanitized.traceparent,
+            sanitized.trace_id,
+            sanitized[GCP_TRACE_FIELD],
+          ) ?? headerTraceparent;
+        const parsedTrace = parseTraceparent(traceCandidate);
+        const normalizedTraceId = extractTraceIdFromCandidate(traceCandidate);
+        const gcpTrace =
+          normalizedTraceId && gcpProjectId
+            ? formatGcpTrace(gcpProjectId, normalizedTraceId)
+            : undefined;
+
+        const record: GcpServerLogRecord = {
+          ...sanitized,
+          severity,
+          stream: 'server',
+          timestamp,
+          message,
+          ...(reqId ? { req_id: reqId } : {}),
+          ...(turnId ? { 'bubai.turn_id': turnId } : {}),
+          ...(gcpTrace ? { [GCP_TRACE_FIELD]: gcpTrace } : {}),
+          ...(parsedTrace ? { [GCP_SPAN_ID_FIELD]: parsedTrace.parentSpanId } : {}),
+          ...(parsedTrace ? { [GCP_TRACE_SAMPLED_FIELD]: parsedTrace.sampled } : {}),
+        };
+        attachRecordTraceId(record, normalizedTraceId);
+
+        const byteLength = utf8ByteLength(JSON.stringify(record));
+        const bypassCircuitBreaker = CRITICAL_SERVER_SEVERITIES.has(severity);
+        const budget = budgetGuard.checkAndRecordBytes(
+          'server',
+          byteLength,
+          dailyByteBudget,
+          Date.now(),
+          bypassCircuitBreaker,
+        );
+
+        if (budget.accepted) {
+          acceptedRecords.push(record);
+        } else {
+          dropped += 1;
+        }
+      }
+
+      if (acceptedRecords.length > 0) {
+        await scheduleFlush(ctx, request, sink.writeRecords(acceptedRecords, env));
+      }
+
+      return jsonResponse(
+        202,
+        {
+          ok: true,
+          accepted: acceptedRecords.length,
+          dropped,
+        },
+        corsHeaders,
+      );
+    }
+
     return jsonResponse(404, { error: 'Not Found' }, corsHeaders);
   }
 
-  return { fetch, budgetGuard, symbolicator, sink };
+  async function scheduled(
+    _event: ScheduledEventLike,
+    env: TelemetryWorkerEnv,
+    ctx?: ExecutionContextLike,
+  ): Promise<void> {
+    const task = pruneExpiredTelemetry(env).then((result) => {
+      if (!result.skipped) {
+        console.log(JSON.stringify({ event: 'telemetry_d1_prune', ...result }));
+      }
+    });
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(task);
+    } else {
+      await task;
+    }
+  }
+
+  return { fetch, scheduled, budgetGuard, symbolicator, sink };
 }
 
 export default createTelemetryWorker();

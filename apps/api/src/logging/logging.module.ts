@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Global, Module } from '@nestjs/common';
+import { Global, Module, type OnApplicationBootstrap } from '@nestjs/common';
 import {
   GCP_SPAN_ID_FIELD,
   GCP_TRACE_FIELD,
@@ -19,6 +19,7 @@ import { GcpErrorReporterService } from './gcp-error-reporter.service.js';
 import { RequestContextMiddleware } from './request-context.middleware.js';
 import { RequestContextService } from './request-context.service.js';
 import { PINO_REDACT_PATHS, ServerLoggerService } from './server-logger.service.js';
+import { TelemetryServerLogForwarderService } from './telemetry-server-log-forwarder.service.js';
 
 function mapLevelToGcpSeverity(label: string): string {
   switch (label) {
@@ -80,6 +81,7 @@ function isHealthCheckPath(url: string | undefined): boolean {
     RequestContextService,
     RequestContextMiddleware,
     GcpApiLogForwarderService,
+    TelemetryServerLogForwarderService,
     ServerLoggerService,
     GcpErrorReporterService,
   ],
@@ -88,11 +90,23 @@ function isHealthCheckPath(url: string | undefined): boolean {
     RequestContextService,
     RequestContextMiddleware,
     GcpApiLogForwarderService,
+    TelemetryServerLogForwarderService,
     ServerLoggerService,
     GcpErrorReporterService,
   ],
 })
-export class LoggingModule {
+export class LoggingModule implements OnApplicationBootstrap {
+  constructor(
+    private readonly config: AppConfigService,
+    private readonly serverLogger: ServerLoggerService,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    this.serverLogger.info('API server started', {
+      event: 'api_started',
+      node_env: this.config.nodeEnv,
+    });
+  }
   static normalizeHttpRoute(url: string | undefined): string {
     if (typeof url !== 'string') return '/';
     let raw = url.trim();

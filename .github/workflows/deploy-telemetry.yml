@@ -114,6 +114,8 @@ jobs:
           POSTHOG_API_KEYS: ${{ secrets.TELEMETRY_POSTHOG_API_KEYS }}
           TELEMETRY_CI_TOKEN: ${{ secrets.TELEMETRY_CI_TOKEN }}
           TELEMETRY_DIAGNOSTICS_TOKEN: ${{ secrets.TELEMETRY_DIAGNOSTICS_TOKEN }}
+          TELEMETRY_SERVER_TOKEN: ${{ secrets.TELEMETRY_SERVER_TOKEN }}
+          TELEMETRY_ADMIN_TOKEN: ${{ secrets.TELEMETRY_ADMIN_TOKEN }}
           ORIGIN_SECRET: ${{ secrets.TELEMETRY_ORIGIN_SECRET }}
         run: |
           put_secret() {
@@ -132,4 +134,6 @@ jobs:
           put_secret POSTHOG_API_KEYS "$POSTHOG_API_KEYS"
           put_secret TELEMETRY_CI_TOKEN "$TELEMETRY_CI_TOKEN"
           put_secret TELEMETRY_DIAGNOSTICS_TOKEN "$TELEMETRY_DIAGNOSTICS_TOKEN"
+          put_secret TELEMETRY_SERVER_TOKEN "$TELEMETRY_SERVER_TOKEN"
+          put_secret TELEMETRY_ADMIN_TOKEN "$TELEMETRY_ADMIN_TOKEN"
           put_secret ORIGIN_SECRET "$ORIGIN_SECRET"

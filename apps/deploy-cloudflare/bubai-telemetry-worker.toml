@@ -9,7 +9,9 @@ bucket_name = "cyber-express"
 
 [vars]
 TELEMETRY_ENV = "production"
-TELEMETRY_SINK = "gcp-api"
+TELEMETRY_SINK = "d1"
+TELEMETRY_D1_RETENTION_DAYS = "30"
+TELEMETRY_D1_ERROR_RETENTION_DAYS = "90"
 GCP_PROJECT_ID = "project-32b300ea-2c6c-47eb-8d3"
 GCP_LOG_NAME = "bubai-telemetry"
 GCP_WIF_AUDIENCE = "//iam.googleapis.com/projects/804831850424/locations/global/workloadIdentityPools/bubai-telemetry-pool/providers/cf-worker-oidc"
@@ -22,3 +24,22 @@ CORS_ORIGINS = "https://bubai.app,tauri://localhost,http://tauri.localhost"
 TELEMETRY_DAILY_BYTE_BUDGET = "1288490188"
 TELEMETRY_RATE_LIMIT_PER_MIN = "120"
 SOURCEMAP_MAX_PARSE_BYTES = "16777216"
+
+# ---------------------------------------------------------------------------
+# Cloudflare D1 Storage Sink & Scheduled TTL Pruning
+#
+# Migrations:
+#   wrangler d1 migrations apply bubai-telemetry --remote \
+#     --config apps/deploy-cloudflare/bubai-telemetry-worker.toml
+# Secrets (configured via `wrangler secret put`):
+#   TELEMETRY_SERVER_TOKEN  (POST /v1/server-logs)
+#   TELEMETRY_ADMIN_TOKEN   (GET /v1/query/*)
+# ---------------------------------------------------------------------------
+[[d1_databases]]
+binding = "TELEMETRY_DB"
+database_name = "bubai-telemetry"
+database_id = "18f86caf-4d2b-47b2-bfd2-3cb4208af10f"
+migrations_dir = "../telemetry/migrations"
+
+[triggers]
+crons = ["17 3 * * *"]

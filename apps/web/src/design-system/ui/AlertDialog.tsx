@@ -2,6 +2,10 @@ import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
 import { XIcon } from "../icons";
 import { IconButton } from "./IconButton";
 import { useModalWindowDrag } from "./ModalWindowDrag";
+import {
+  handleAlertDialogPopupKeyDown,
+  handleDialogActionsKeyDown,
+} from "./dialogActionNavigation";
 import { useState, type ComponentProps, type ReactNode } from "react";
 
 /** Confirmations keep alert-dialog semantics and focus behavior owned by Base UI. */
@@ -58,6 +62,7 @@ export function AlertDialog({
           finalFocus={finalFocus}
           initialFocus={initialFocus}
           onFocusCapture={() => setFocusEntered(true)}
+          onKeyDown={handleAlertDialogPopupKeyDown}
         >
           <header className="buzz-dialog-header">
             <div className="buzz-dialog-heading">
@@ -89,7 +94,12 @@ export function AlertDialog({
               {children}
             </div>
           )}
-          <div className="buzz-dialog-actions">{actions}</div>
+          <div
+            className="buzz-dialog-actions"
+            onKeyDown={handleDialogActionsKeyDown}
+          >
+            {actions}
+          </div>
         </BaseAlertDialog.Popup>
       </BaseAlertDialog.Portal>
     </BaseAlertDialog.Root>

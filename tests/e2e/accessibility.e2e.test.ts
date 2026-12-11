@@ -98,8 +98,8 @@ describe('Web / Desktop Accessibility E2E (WCAG 2.1 AA)', () => {
         return Response.json(
           {
             channels: [
-              { id: 'general', name: 'general', kind: 'channel', topic: 'Engineering coordination', unreadCount: 2, lastReadAt: Date.now() - 60000, createdAt: 1 },
-              { id: 'design', name: 'design', kind: 'channel', topic: 'Design critiques', unreadCount: 0, lastReadAt: Date.now(), createdAt: 2 },
+              { id: 'general', name: 'general', kind: 'channel', topic: 'Engineering coordination', unreadCount: 2, lastReadAt: Date.now() - 60000, createdAt: 1, memberIds: ['u-owner', 'agent-1'] },
+              { id: 'design', name: 'design', kind: 'channel', topic: 'Design critiques', unreadCount: 0, lastReadAt: Date.now(), createdAt: 2, memberIds: ['u-owner'] },
               { id: 'dm-1', name: 'A11y Agent', kind: 'dm', dmKey: 'u:u-owner|a:agent-1', unreadCount: 1, lastReadAt: Date.now() - 60000, createdAt: 3 },
             ],
             participants: [
@@ -146,6 +146,24 @@ describe('Web / Desktop Accessibility E2E (WCAG 2.1 AA)', () => {
       }
       if (pathname === '/api/search') {
         return Response.json({ results: [], messages: [] }, { headers });
+      }
+      if (pathname === '/api/channels/design/members') {
+        if (req.method === 'POST') return Response.json({ ok: true }, { headers });
+        return Response.json(
+          { members: [{ id: 'm-owner', userId: 'u-owner', role: 'owner' }] },
+          { headers },
+        );
+      }
+      if (pathname === '/api/channels/general/members') {
+        return Response.json(
+          {
+            members: [
+              { id: 'm-owner', userId: 'u-owner', role: 'owner' },
+              { id: 'm-agent', agentId: 'agent-1', role: 'member' },
+            ],
+          },
+          { headers },
+        );
       }
       return undefined;
     });
@@ -356,6 +374,80 @@ describe('Web / Desktop Accessibility E2E (WCAG 2.1 AA)', () => {
       // Second Escape closes the Thread drawer
       await pressKey(page, 'Escape');
       await until('Thread closes on second Escape', () => page.eval<boolean>(`document.querySelectorAll('.spike-editor').length === 1`));
+    });
+
+    it('supports ArrowRight/ArrowLeft/Home/End keyboard selection across AlertDialog action buttons', async () => {
+      const { page } = browser;
+      await page.send('Page.navigate', { url: `${browser.url}channel/design` });
+      await until(
+        'Design channel composer ready',
+        () => page.eval<boolean>(`document.querySelector('.spike-editor')?.getAttribute('contenteditable') === 'true'`),
+        15000,
+      );
+
+      await page.clearComposer();
+      await page.send('Input.insertText', { text: '@' });
+      await until(
+        'Mention listbox opens in #design',
+        () => page.eval<boolean>(`document.querySelectorAll('[data-mention] [role="option"]').length > 0`),
+      );
+      await pressKey(page, 'Enter');
+      await page.send('Input.insertText', { text: 'check metrics' });
+      await pressKey(page, 'Enter');
+
+      await until(
+        'Invite-mention AlertDialog opens',
+        () => page.eval<boolean>(`Boolean(document.querySelector('[role="alertdialog"] .buzz-dialog-actions button'))`),
+        10000,
+      );
+
+      for (const mode of ['dark', 'light'] as const) {
+        await setColorMode(page, mode);
+        const res = await runAxeAudit(page, { tags: WCAG_TAGS });
+        assertNoSeriousAxeViolations(res, `Mention-Invite AlertDialog [${mode}]`);
+      }
+
+      const activeLabel = () =>
+        page.eval<string>(`(document.activeElement?.textContent || '').trim()`);
+      assert.equal(await activeLabel(), 'Cancel', 'AlertDialog should initially focus Cancel');
+
+      await pressKey(page, 'ArrowRight');
+      assert.equal(await activeLabel(), 'Send only', 'First ArrowRight should move focus to Send only');
+
+      await pressKey(page, 'ArrowRight');
+      assert.equal(await activeLabel(), 'Invite & send', 'Second ArrowRight should move focus to Invite & send');
+
+      const inviteFocusInfo = await inspectFocusedElement(page);
+      assert.equal(
+        inviteFocusInfo?.hasVisibleFocus,
+        true,
+        `Invite & send must show visible keyboard focus ring after ArrowRight: ${JSON.stringify(inviteFocusInfo)}`,
+      );
+
+      await pressKey(page, 'ArrowRight');
+      assert.equal(await activeLabel(), 'Cancel', 'ArrowRight from last action should wrap to Cancel');
+
+      await pressKey(page, 'ArrowLeft');
+      assert.equal(await activeLabel(), 'Invite & send', 'ArrowLeft from first action should wrap to Invite & send');
+
+      await pressKey(page, 'Home');
+      assert.equal(await activeLabel(), 'Cancel', 'Home should jump to first action button');
+
+      await pressKey(page, 'End');
+      assert.equal(await activeLabel(), 'Invite & send', 'End should jump to last action button');
+
+      await pressKey(page, 'Escape');
+      await until(
+        'AlertDialog closes on Escape',
+        () => page.eval<boolean>(`!document.querySelector('[role="alertdialog"]')`),
+      );
+      // Return to #general for subsequent workspace navigation test
+      await page.send('Page.navigate', { url: `${browser.url}channel/general` });
+      await until(
+        'General channel ready',
+        () => page.eval<boolean>(`Boolean(document.querySelector('header button[aria-haspopup="dialog"]'))`),
+        15000,
+      );
     });
 
     it('passes WCAG 2.1 AA on Search Dialog (with visible SearchField focus ring), Activity, Agents, Workshop, and Settings Dialog', async () => {

@@ -98,6 +98,21 @@ describe('Full-stack static accessibility guards', () => {
       );
     });
 
+    it('AlertDialog and Dialog wire horizontal arrow-key navigation on footer action buttons', () => {
+      const alertDialog = read('apps/web/src/design-system/ui/AlertDialog.tsx');
+      const dialog = read('apps/web/src/design-system/ui/Dialog.tsx');
+      assert.match(
+        alertDialog,
+        /onKeyDown=\{handleDialogActionsKeyDown\}/,
+        'AlertDialog .buzz-dialog-actions must support ArrowLeft/ArrowRight/Home/End navigation',
+      );
+      assert.match(
+        dialog,
+        /onKeyDown=\{handleDialogActionsKeyDown\}/,
+        'Dialog .buzz-dialog-actions must support ArrowLeft/ArrowRight/Home/End navigation',
+      );
+    });
+
     it('ScheduleRow does not nest interactive controls inside <div role="button">', () => {
       const src = read('apps/web/src/features/schedules/ScheduleRow.tsx');
       assert.doesNotMatch(

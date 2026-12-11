@@ -17,6 +17,7 @@ import {
 import { useModalWindowDrag } from "./ModalWindowDrag";
 import { IconButton } from "./IconButton";
 import { ScrollEdgeMaterial } from "./ScrollEdgeMaterial";
+import { handleDialogActionsKeyDown } from "./dialogActionNavigation";
 import { useFinalFocusUnlessMoved } from "./finalFocus";
 
 const TABBABLE_SELECTOR = [
@@ -405,6 +406,7 @@ export function Dialog({
         <footer
           className="buzz-dialog-actions"
           data-chrome-spacing={chromeSpacing}
+          onKeyDown={handleDialogActionsKeyDown}
         >
           <ScrollEdgeMaterial
             edge="bottom"

@@ -337,6 +337,8 @@ const resource = {
     "imageUnavailable": "画像を表示できません",
     "openFullscreen": "{name} を全画面ビューアーで開く",
     "preview": "{name} をプレビュー",
+    "scrollNext": "次の画像",
+    "scrollPrevious": "前の画像",
     "viewImage": "画像 {name} を表示"
   },
   "delivery": {

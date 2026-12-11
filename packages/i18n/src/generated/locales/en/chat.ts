@@ -337,6 +337,8 @@ const resource = {
     "imageUnavailable": "Image unavailable",
     "openFullscreen": "Open {name} in fullscreen viewer",
     "preview": "Preview {name}",
+    "scrollNext": "Next images",
+    "scrollPrevious": "Previous images",
     "viewImage": "View image {name}"
   },
   "delivery": {

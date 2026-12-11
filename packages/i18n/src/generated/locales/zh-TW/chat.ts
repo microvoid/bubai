@@ -337,6 +337,8 @@ const resource = {
     "imageUnavailable": "無法顯示圖片",
     "openFullscreen": "以全螢幕檢視器開啟 {name}",
     "preview": "預覽 {name}",
+    "scrollNext": "下一組圖片",
+    "scrollPrevious": "上一組圖片",
     "viewImage": "檢視圖片 {name}"
   },
   "delivery": {

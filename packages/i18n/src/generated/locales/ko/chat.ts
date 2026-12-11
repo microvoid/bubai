@@ -337,6 +337,8 @@ const resource = {
     "imageUnavailable": "이미지를 사용할 수 없습니다",
     "openFullscreen": "전체 화면 뷰어에서 {name} 열기",
     "preview": "{name} 미리보기",
+    "scrollNext": "다음 이미지",
+    "scrollPrevious": "이전 이미지",
     "viewImage": "이미지 {name} 보기"
   },
   "delivery": {

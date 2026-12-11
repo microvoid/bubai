@@ -19,14 +19,14 @@ import { useToastNotification } from '../../design-system/ui/Toast';
 import { writeClipboardText } from '../../shared/clipboard';
 import styles from './Markdown.module.css';
 
-type ShikiThemeName = 'github-dark' | 'github-light-high-contrast';
+type ShikiThemeName = 'github-dark-high-contrast' | 'github-light-high-contrast';
 type ShikiLangLoader = () => Promise<{ default: LanguageRegistration[] }>;
 
 const SHIKI_THEME_LOADERS: Record<
   ShikiThemeName,
   () => Promise<{ default: ThemeRegistrationRaw }>
 > = {
-  'github-dark': () => import('shiki/themes/github-dark.mjs'),
+  'github-dark-high-contrast': () => import('shiki/themes/github-dark-high-contrast.mjs'),
   'github-light-high-contrast': () => import('shiki/themes/github-light-high-contrast.mjs'),
 };
 
@@ -248,7 +248,7 @@ function readColorModeTheme(): ShikiThemeName {
   return typeof document !== 'undefined' &&
     document.documentElement.getAttribute('data-color-mode') === 'light'
     ? 'github-light-high-contrast'
-    : 'github-dark';
+    : 'github-dark-high-contrast';
 }
 
 export function CodeFence({ node, children, ...props }: ComponentProps<'pre'> & ExtraProps) {

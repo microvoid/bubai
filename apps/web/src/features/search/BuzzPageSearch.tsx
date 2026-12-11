@@ -760,13 +760,17 @@ export function BuzzPageSearch({
               <Button
                 variant="ghost"
                 size="xs"
+                aria-label={t("chat:search.scopeTitle", "Search this conversation")}
+                aria-keyshortcuts={apple ? "Meta+F" : "Control+F"}
                 onClick={() => {
                   setScope(activeChannelId);
                   chooseGroup();
                   input.current?.focus();
                 }}
               >
-                <KeyboardShortcut {...scopeBinding} />{" "}
+                <span aria-hidden="true">
+                  <KeyboardShortcut {...scopeBinding} />
+                </span>{" "}
                 {t("chat:search.scopeTitle", "Search this conversation")}
               </Button>
             )}

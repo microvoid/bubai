@@ -286,7 +286,7 @@ const resource = {
     "emptyDescription": "Erwähnungen, Direktnachrichten und Antworten in Ihren Threads erscheinen hier.",
     "filterAll": "Alle",
     "filterAllCount": "Alle ({count})",
-    "filterDms": "DMs",
+    "filterDms": "Direktnachrichten",
     "filterMentions": "Erwähnungen",
     "filterThreads": "Threads",
     "fromLabel": "Von",

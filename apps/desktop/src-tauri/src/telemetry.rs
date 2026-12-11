@@ -19,17 +19,48 @@ fn log_lock() -> &'static Mutex<()> {
     LOG_WRITE_LOCK.get_or_init(|| Mutex::new(()))
 }
 
+fn non_empty_trimmed(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(ToString::to_string)
+}
+
 fn env_or_compile(runtime_key: &str, compile_fallback: Option<&'static str>) -> Option<String> {
     std::env::var(runtime_key)
         .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-        .or_else(|| {
-            compile_fallback
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(ToString::to_string)
-        })
+        .as_deref()
+        .and_then(|v| non_empty_trimmed(Some(v)))
+        .or_else(|| non_empty_trimmed(compile_fallback))
+}
+
+pub(crate) fn is_telemetry_disabled_value(raw: Option<&str>) -> bool {
+    raw.map(str::trim)
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
+
+pub(crate) fn resolve_sentry_key(
+    runtime_desktop: Option<&str>,
+    runtime_generic: Option<&str>,
+    compile_desktop: Option<&str>,
+    compile_generic: Option<&str>,
+) -> Option<String> {
+    non_empty_trimmed(runtime_desktop)
+        .or_else(|| non_empty_trimmed(runtime_generic))
+        .or_else(|| non_empty_trimmed(compile_desktop))
+        .or_else(|| non_empty_trimmed(compile_generic))
+}
+
+pub(crate) fn resolve_release(runtime: Option<&str>, compile: Option<&str>) -> String {
+    non_empty_trimmed(runtime)
+        .or_else(|| non_empty_trimmed(compile))
+        .unwrap_or_else(|| format!("{SERVICE_NAME}@{}", env!("CARGO_PKG_VERSION")))
+}
+
+pub(crate) fn resolve_environment(runtime: Option<&str>, compile: Option<&str>) -> String {
+    non_empty_trimmed(runtime)
+        .or_else(|| non_empty_trimmed(compile))
+        .unwrap_or_else(|| "production".to_string())
 }
 
 /// Resolves the Sentry DSN from either an explicit DSN or `endpoint` + `key` (projectId = 3).
@@ -64,8 +95,16 @@ pub(crate) fn resolve_dsn(
 }
 
 /// Initializes Sentry crash/error reporting for BubAI Desktop.
-/// Returns `None` when no DSN/endpoint+key is configured.
+/// Returns `None` when disabled or when no DSN/endpoint+key is configured.
 pub fn init() -> Option<sentry::ClientInitGuard> {
+    let disabled = env_or_compile(
+        "BUBAI_TELEMETRY_DISABLED",
+        option_env!("BUBAI_TELEMETRY_DISABLED"),
+    );
+    if is_telemetry_disabled_value(disabled.as_deref()) {
+        return None;
+    }
+
     let direct_dsn = env_or_compile(
         "BUBAI_TELEMETRY_SENTRY_DSN",
         option_env!("BUBAI_TELEMETRY_SENTRY_DSN"),
@@ -74,20 +113,33 @@ pub fn init() -> Option<sentry::ClientInitGuard> {
         "BUBAI_TELEMETRY_ENDPOINT",
         option_env!("BUBAI_TELEMETRY_ENDPOINT"),
     );
-    let key = env_or_compile(
-        "BUBAI_TELEMETRY_DESKTOP_SENTRY_KEY",
+    let runtime_desktop_key = std::env::var("BUBAI_TELEMETRY_DESKTOP_SENTRY_KEY").ok();
+    let runtime_generic_key = std::env::var("BUBAI_TELEMETRY_SENTRY_KEY").ok();
+    let key = resolve_sentry_key(
+        runtime_desktop_key.as_deref(),
+        runtime_generic_key.as_deref(),
         option_env!("BUBAI_TELEMETRY_DESKTOP_SENTRY_KEY"),
+        option_env!("BUBAI_TELEMETRY_SENTRY_KEY"),
     );
 
     let dsn = resolve_dsn(direct_dsn.as_deref(), endpoint.as_deref(), key.as_deref())?;
 
+    let runtime_release = std::env::var("BUBAI_TELEMETRY_RELEASE").ok();
+    let release = resolve_release(
+        runtime_release.as_deref(),
+        option_env!("BUBAI_TELEMETRY_RELEASE"),
+    );
+    let runtime_env = std::env::var("BUBAI_TELEMETRY_ENV").ok();
+    let environment = resolve_environment(runtime_env.as_deref(), option_env!("BUBAI_TELEMETRY_ENV"));
+
     let mut options = sentry::ClientOptions::new()
-        .release(format!("{SERVICE_NAME}@{}", env!("CARGO_PKG_VERSION")))
+        .release(release)
         .traces_sample_rate(0.0)
         .before_send(|mut event| {
             sanitize_sentry_event(&mut event);
             Some(event)
         });
+    options.environment = Some(environment.into());
     options.auto_session_tracking = false;
     let guard = sentry::init((dsn, options));
 
@@ -551,6 +603,49 @@ mod tests {
         assert_eq!(resolve_dsn(None, Some("https://telemetry.bubai.app"), None), None);
         assert_eq!(resolve_dsn(None, Some("ftp://telemetry.bubai.app"), Some("k")), None);
         assert_eq!(resolve_dsn(None, None, None), None);
+    }
+
+    #[test]
+    fn resolves_sentry_key_release_and_environment_fallbacks() {
+        assert_eq!(
+            resolve_sentry_key(Some("rt_desk"), Some("rt_gen"), Some("cp_desk"), Some("cp_gen")),
+            Some("rt_desk".to_string())
+        );
+        assert_eq!(
+            resolve_sentry_key(Some("  "), Some("rt_gen"), Some("cp_desk"), Some("cp_gen")),
+            Some("rt_gen".to_string())
+        );
+        assert_eq!(
+            resolve_sentry_key(None, None, Some("cp_desk"), Some("cp_gen")),
+            Some("cp_desk".to_string())
+        );
+        assert_eq!(
+            resolve_sentry_key(None, None, None, Some("cp_gen")),
+            Some("cp_gen".to_string())
+        );
+        assert_eq!(resolve_sentry_key(None, None, None, None), None);
+
+        assert_eq!(
+            resolve_release(Some("bubai-desktop@desktop-v1.2.3"), Some("compile-rel")),
+            "bubai-desktop@desktop-v1.2.3"
+        );
+        assert_eq!(
+            resolve_release(None, Some("bubai-desktop@desktop-v1.2.0")),
+            "bubai-desktop@desktop-v1.2.0"
+        );
+        assert_eq!(
+            resolve_release(None, None),
+            format!("{SERVICE_NAME}@{}", env!("CARGO_PKG_VERSION"))
+        );
+
+        assert_eq!(resolve_environment(Some("staging"), Some("production")), "staging");
+        assert_eq!(resolve_environment(None, Some("canary")), "canary");
+        assert_eq!(resolve_environment(None, None), "production");
+
+        assert!(is_telemetry_disabled_value(Some("1")));
+        assert!(is_telemetry_disabled_value(Some("TRUE")));
+        assert!(!is_telemetry_disabled_value(Some("0")));
+        assert!(!is_telemetry_disabled_value(None));
     }
 
     #[test]

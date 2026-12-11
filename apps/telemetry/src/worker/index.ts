@@ -73,6 +73,9 @@ const ALLOWED_CORS_HEADERS = [
   'X-Bubai-Diagnostics-Token',
   'X-Telemetry-App',
   'X-Telemetry-Platform',
+  'X-Bubai-App',
+  'X-Bubai-Release',
+  'X-Bubai-Platform',
   'X-Bubai-Turn-Id',
   'X-Telemetry-Sync',
 ].join(', ');
@@ -765,9 +768,11 @@ export function createTelemetryWorker(options?: TelemetryWorkerOptions) {
       let uploadBytes: Uint8Array;
       let extension = 'tar.gz';
       let rawMetadata: Record<string, unknown> = {
-        app: readHeader(request, 'x-telemetry-app'),
-        release: readHeader(request, 'x-telemetry-release'),
-        platform: readHeader(request, 'x-telemetry-platform'),
+        app: readHeader(request, 'x-telemetry-app') ?? readHeader(request, 'x-bubai-app'),
+        release:
+          readHeader(request, 'x-telemetry-release') ?? readHeader(request, 'x-bubai-release'),
+        platform:
+          readHeader(request, 'x-telemetry-platform') ?? readHeader(request, 'x-bubai-platform'),
       };
 
       if (isJson) {

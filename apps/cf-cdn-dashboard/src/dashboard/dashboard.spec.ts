@@ -498,6 +498,10 @@ describe('@bubai/cf-cdn-dashboard (NestJS + Prisma/D1 + OpenAPI)', () => {
     expect(scriptBody).toContain("window.addEventListener('resize'");
     expect(scriptBody).toContain('hideAllTooltips()');
     expect(scriptBody).not.toContain("const probeRange = state.range === '24h' ? '24h' : '7d'");
+    // Verify #mHit aligns with overallHitRate and security drawer displays topDeniedPaths
+    expect(scriptBody).toContain("$('mHit').textContent = k.overallHitRate + '%'");
+    expect(scriptBody).toContain('ov?.topDeniedPaths');
+    expect(scriptBody).toContain('403 拦截热点路径');
 
     // Verify pure date/time parsing & formatting helpers execute accurately
     const helperStart = scriptBody.indexOf('function pad2(v)');
@@ -532,5 +536,58 @@ describe('@bubai/cf-cdn-dashboard (NestJS + Prisma/D1 + OpenAPI)', () => {
     expect(helpers.localizeProbeError('Invalid time window: "from" must be earlier than "to"')).toBe(
       '开始时间必须早于结束时间',
     );
+  });
+
+  it('supports TENCENT_CDN_DOMAINS multi-domain config and syncs hitFlux via NestJS TencentCdnService', async () => {
+    const { AppConfigService } = await import('../config/app-config.service.js');
+    const { TencentCdnService } = await import('../providers/tencent-cdn.service.js');
+    const prevEnv = {
+      TENCENT_SECRET_ID: process.env.TENCENT_SECRET_ID,
+      TENCENT_SECRET_KEY: process.env.TENCENT_SECRET_KEY,
+      TENCENT_CDN_DOMAINS: process.env.TENCENT_CDN_DOMAINS,
+    };
+    process.env.TENCENT_SECRET_ID = 'AKID_MULTI';
+    process.env.TENCENT_SECRET_KEY = 'SECRET_MULTI';
+    process.env.TENCENT_CDN_DOMAINS = 'files.marktion.cn, cdn.marktion.cn';
+
+    try {
+      const cfg = new AppConfigService();
+      expect(cfg.tencentConfig?.cdnDomains).toEqual(['files.marktion.cn', 'cdn.marktion.cn']);
+      expect(cfg.tencentConfig?.cdnDomain).toBe('files.marktion.cn');
+
+      const seenCalls: Array<{ metric: string; domains: string[] }> = [];
+      const nowHour = Math.floor(Date.now() / 3600_000) * 3600;
+      const bj = new Date((nowHour + 8 * 3600) * 1000);
+      const bjTimeStr = `${bj.getUTCFullYear()}-${String(bj.getUTCMonth() + 1).padStart(2, '0')}-${String(bj.getUTCDate()).padStart(2, '0')} ${String(bj.getUTCHours()).padStart(2, '0')}:00:00`;
+
+      const fakeTc3 = {
+        async call(params: { payload: { Metric: string; Domains: string[] } }) {
+          seenCalls.push({ metric: params.payload.Metric, domains: params.payload.Domains });
+          const val = params.payload.Metric === 'hitFlux' ? 400_000 : 500_000;
+          return {
+            Data: [
+              { CdnData: [{ DetailData: [{ Time: bjTimeStr, Value: val }] }] },
+              { CdnData: [{ DetailData: [{ Time: bjTimeStr, Value: val }] }] },
+            ],
+          };
+        },
+      } as unknown as TencentTc3Service;
+
+      const service = new TencentCdnService(cfg, prisma, fakeTc3);
+      const res = await service.syncRecentHours(48);
+      expect(res).toEqual({ synced: 1, configured: true, hours: 48, errors: [] });
+      expect(seenCalls.map((c) => c.metric)).toEqual(['flux', 'request', 'hitFlux', 'bandwidth']);
+      expect(seenCalls[0]?.domains).toEqual(['files.marktion.cn', 'cdn.marktion.cn']);
+
+      const saved = await prisma.client.tencentCdnHourly.findUnique({ where: { hourTs: nowHour } });
+      expect(saved?.domain).toBe('files.marktion.cn,cdn.marktion.cn');
+      expect(saved?.fluxBytes).toBe(1_000_000);
+      expect(saved?.hitFluxBytes).toBe(800_000);
+    } finally {
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
   });
 });

@@ -57,6 +57,12 @@ function resolveTargets() {
 const targets = resolveTargets();
 fs.mkdirSync(outDir, { recursive: true });
 
+const telemetryDefines = [
+  ['__BUBAI_TELEMETRY_POSTHOG_KEY__', process.env.BUBAI_TELEMETRY_POSTHOG_KEY?.trim() || ''],
+  ['__BUBAI_TELEMETRY_ENDPOINT__', process.env.BUBAI_TELEMETRY_ENDPOINT?.trim() || ''],
+  ['__BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN__', process.env.BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN?.trim() || ''],
+];
+
 for (const { bunTarget, tauriTriple, ext } of targets) {
   const outfile = path.join(outDir, `bub-${tauriTriple}${ext}`);
   console.log(`[build-sidecar] Compiling ${cliEntry} -> ${outfile} (${bunTarget})`);
@@ -72,6 +78,9 @@ for (const { bunTarget, tauriTriple, ext } of targets) {
     '--external',
     '@react-email/render',
   ];
+  for (const [name, value] of telemetryDefines) {
+    args.push('--define', `${name}=${JSON.stringify(value)}`);
+  }
   // Windows CI installs the baseline runtime directly, avoiding Bun's cross-target cache extraction.
   if (windowsBun) args.push(`--compile-executable-path=${windowsBun}`);
   execFileSync('bun', args, { cwd: repoRoot, stdio: 'inherit' });

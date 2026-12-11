@@ -104,7 +104,9 @@ export class DashboardService {
 
     const cnHitRate = cnFluxBytes > 0 ? Number(((cnHitFluxBytes / cnFluxBytes) * 100).toFixed(1)) : 0;
     const overseasHitRate =
-      cf.totalRequests > 0 ? Number(((cf.hitRequests / cf.totalRequests) * 100).toFixed(1)) : 0;
+      cf.directCacheableRequests > 0
+        ? Number(((cf.directHitRequests / cf.directCacheableRequests) * 100).toFixed(1))
+        : 0;
 
     const totalWeightedHit =
       totalFluxBytes > 0
@@ -118,11 +120,9 @@ export class DashboardService {
 
     const originPullRate =
       cnFluxBytes > 0 ? Number(((cf.originPullBytes / cnFluxBytes) * 100).toFixed(2)) : 0;
-    const totalReqsWithDenied = cf.totalRequests + cf.deniedTotal;
+    const totalReqs = Math.max(cf.totalRequests, cf.deniedTotal);
     const deniedRate =
-      totalReqsWithDenied > 0
-        ? Number(((cf.deniedTotal / totalReqsWithDenied) * 100).toFixed(2))
-        : 0;
+      totalReqs > 0 ? Number(((cf.deniedTotal / totalReqs) * 100).toFixed(2)) : 0;
 
     let lastVerify: VerifyResult | null = null;
     if (latestVerifyRow) {
@@ -136,6 +136,7 @@ export class DashboardService {
     return {
       range,
       domain: this.config.cdnPublicDomain,
+      domains: this.config.tencentConfig?.cdnDomains ?? [this.config.cdnPublicDomain],
       originDomain: this.config.cdnOriginDomain ?? null,
       integrations: {
         cfAnalytics: cf.configured,
@@ -160,6 +161,7 @@ export class DashboardService {
       deniedByReason: cf.deniedByReason,
       hourly: [...hourlyMap.values()].sort((a, b) => a.hourTs - b.hourTs),
       topPaths: cf.topPaths,
+      topDeniedPaths: cf.topDeniedPaths,
       lastVerify,
       lastProbeAt: latestProbeRow?.checkedAt ?? null,
     };

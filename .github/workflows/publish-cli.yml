@@ -21,6 +21,9 @@ jobs:
       contents: read
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      BUBAI_TELEMETRY_POSTHOG_KEY: ${{ vars.VITE_TELEMETRY_POSTHOG_KEY }}
+      BUBAI_TELEMETRY_ENDPOINT: ${{ vars.TELEMETRY_ENDPOINT }}
+      BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN: ${{ vars.BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

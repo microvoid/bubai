@@ -6,13 +6,18 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { createCliLogger, type CliLogEntry } from './logger';
 import {
+  DEFAULT_TELEMETRY_ENDPOINT,
   flushCliTelemetry,
   hasActiveCliTelemetryClient,
   isCliTelemetryDisabled,
+  resolveCliTelemetryEndpoint,
+  resolveCliTelemetryPosthogKey,
   shutdownCliTelemetry,
   trackCliEvent,
 } from './reporter';
-import { uploadCliDiagnostics } from './diagnostics';
+import { resolveCliDiagnosticsToken, uploadCliDiagnostics } from './diagnostics';
+import { saveCliConfig } from '../config';
+import { startRuntime } from '../runtime';
 
 const tempDirs: string[] = [];
 const originalEnv = { ...process.env };
@@ -51,10 +56,12 @@ function parsePosixUstarArchive(tarBuffer: Buffer): Map<string, Buffer> {
 afterEach(async () => {
   await shutdownCliTelemetry();
   for (const key of [
+    'BUBAI_CONFIG_DIR',
     'BUBAI_LOG_DIR',
     'BUBAI_TELEMETRY_DISABLED',
     'BUBAI_TELEMETRY_ENDPOINT',
     'BUBAI_TELEMETRY_POSTHOG_KEY',
+    'BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN',
     'BUBAI_TOKEN',
     'BUBAI_BOT_TOKEN',
   ]) {
@@ -198,6 +205,200 @@ describe('CLI telemetry reporter', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('resolves compile-time PostHog key and endpoint fallbacks with env taking precedence', () => {
+    expect(resolveCliTelemetryPosthogKey({}, 'phc_compiled_key')).toBe('phc_compiled_key');
+    expect(
+      resolveCliTelemetryPosthogKey({ BUBAI_TELEMETRY_POSTHOG_KEY: 'phc_runtime_override' }, 'phc_compiled_key'),
+    ).toBe('phc_runtime_override');
+    expect(resolveCliTelemetryPosthogKey({ BUBAI_TELEMETRY_POSTHOG_KEY: '   ' }, 'phc_compiled_key')).toBe(
+      'phc_compiled_key',
+    );
+    expect(resolveCliTelemetryPosthogKey({}, '')).toBe('');
+
+    expect(resolveCliTelemetryEndpoint({}, 'https://compiled.telemetry.example/')).toBe(
+      'https://compiled.telemetry.example',
+    );
+    expect(
+      resolveCliTelemetryEndpoint(
+        { BUBAI_TELEMETRY_ENDPOINT: 'https://runtime.telemetry.example/' },
+        'https://compiled.telemetry.example',
+      ),
+    ).toBe('https://runtime.telemetry.example');
+    expect(resolveCliTelemetryEndpoint({}, '')).toBe(DEFAULT_TELEMETRY_ENDPOINT);
+  });
+
+  it('tracks agent_turn_started and agent_turn_finished with safe metadata on normal bot turns', async () => {
+    const dir = makeTempDir('bubai-runtime-telemetry-');
+    const fakeBin = path.join(dir, 'fake-codex');
+    fs.writeFileSync(
+      fakeBin,
+      '#!/bin/sh\nprintf \'{"type":"thread.started","thread_id":"thr-1"}\\n{"type":"item.completed","item":{"type":"agent_message","text":"Done safely"}}\\n\'\n',
+      { mode: 0o755 },
+    );
+
+    const capturedEvents: Array<{ event: string; uuid?: string; properties?: Record<string, unknown> }> = [];
+    const posthogServer = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const batchResults: Record<string, { result: 'ok' }> = {};
+        try {
+          const raw = Buffer.concat(chunks);
+          const decoded =
+            req.headers['content-encoding'] === 'gzip' ? zlib.gunzipSync(raw).toString('utf8') : raw.toString('utf8');
+          const parsed = JSON.parse(decoded) as {
+            batch?: Array<{ event: string; uuid?: string; properties?: Record<string, unknown> }>;
+            event?: string;
+            uuid?: string;
+            properties?: Record<string, unknown>;
+          };
+          if (Array.isArray(parsed.batch)) {
+            capturedEvents.push(...parsed.batch);
+            for (const ev of parsed.batch) {
+              if (ev.uuid) batchResults[ev.uuid] = { result: 'ok' };
+            }
+          } else if (parsed.event) {
+            capturedEvents.push({ event: parsed.event, uuid: parsed.uuid, properties: parsed.properties });
+            if (parsed.uuid) batchResults[parsed.uuid] = { result: 'ok' };
+          }
+        } catch {
+          /* ignore */
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(req.url?.includes('/i/v1/analytics/events') ? { results: batchResults } : { status: 1 }));
+      });
+    });
+    await new Promise<void>((resolve) => posthogServer.listen(0, '127.0.0.1', resolve));
+    const phAddr = posthogServer.address();
+    const phPort = typeof phAddr === 'object' && phAddr ? phAddr.port : 0;
+
+    let completedPayload: Record<string, unknown> | null = null;
+    let resolveCompleted!: () => void;
+    const completedPromise = new Promise<void>((resolve) => {
+      resolveCompleted = resolve;
+    });
+
+    const mockServer = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      async fetch(req, srv) {
+        const url = new URL(req.url);
+        if (url.pathname === '/ws/bot') {
+          if (srv.upgrade(req)) return;
+        }
+        if (url.pathname === '/api/agents/provision') {
+          const body = (await req.json()) as { externalId: string };
+          return Response.json({ agent: { id: body.externalId }, apiKey: 'bot-server_shared' });
+        }
+        if (url.pathname.endsWith('/complete') && req.method === 'POST') {
+          completedPayload = (await req.json()) as Record<string, unknown>;
+          resolveCompleted();
+          return Response.json({ ok: true, settled: true, messageId: 'reply-turn-1', message: null });
+        }
+        return Response.json({ ok: true });
+      },
+      websocket: {
+        message(ws, raw) {
+          const msg = JSON.parse(String(raw));
+          if (msg.type === 'bot.hello') {
+            ws.send(
+              JSON.stringify({
+                type: 'bot.welcome',
+                payload: { connectionId: 'c1', agentIds: msg.payload.agents.map((a: { id: string }) => a.id) },
+              }),
+            );
+            ws.send(
+              JSON.stringify({
+                type: 'turn.requested',
+                turnId: 'turn-normal-001',
+                botId: 'agent-norm-1',
+                externalId: 'agent-norm-1',
+                channel: { id: 'ch-1', name: 'general', type: 'public' },
+                triggerMessage: {
+                  id: 'msg-user-1',
+                  content: 'SUPER_SECRET_USER_PROMPT_DO_NOT_LEAK',
+                  senderId: 'u-1',
+                  senderName: 'Alice',
+                  createdAt: new Date().toISOString(),
+                  attachments: [],
+                },
+                replyTarget: { messageId: 'reply-turn-1' },
+                history: [],
+              }),
+            );
+          }
+        },
+      },
+    });
+
+    process.env.BUBAI_CONFIG_DIR = dir;
+    process.env.BUBAI_TELEMETRY_ENDPOINT = `http://127.0.0.1:${phPort}`;
+    process.env.BUBAI_TELEMETRY_POSTHOG_KEY = 'phc_runtime_turn_test';
+
+    try {
+      saveCliConfig(
+        {
+          serverUrl: mockServer.url.origin,
+          token: 'human-tok',
+          localAgents: [
+            {
+              externalId: 'agent-norm-1',
+              name: 'Normal Codex',
+              cliId: 'codex',
+              executable: fakeBin,
+              workingDir: dir,
+              permissionMode: 'read-only',
+            },
+          ],
+        },
+        dir,
+      );
+
+      const rt = await startRuntime(
+        {
+          stateDir: dir,
+          serverUrl: mockServer.url.origin,
+          token: 'human-tok',
+          botmuxEndpoint: 'http://127.0.0.1:1',
+        },
+        'direct',
+      );
+      try {
+        await Promise.race([
+          completedPromise,
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Timed out waiting for normal turn completion')), 8_000),
+          ),
+        ]);
+        await flushCliTelemetry(1_000);
+      } finally {
+        rt.stop();
+      }
+
+      expect(completedPayload).not.toBeNull();
+      const started = capturedEvents.find((e) => e.event === 'agent_turn_started');
+      const finished = capturedEvents.find((e) => e.event === 'agent_turn_finished');
+      expect(started).toBeDefined();
+      expect(finished).toBeDefined();
+      expect(started?.properties?.adapter).toBe('direct');
+      expect(started?.properties?.cli_id).toBe('codex');
+      expect(started?.properties?.['bubai.turn_id']).toBe('turn-normal-001');
+      expect(finished?.properties?.adapter).toBe('direct');
+      expect(finished?.properties?.cli_id).toBe('codex');
+      expect(finished?.properties?.ok).toBe(true);
+      expect(finished?.properties?.status).toBe('completed');
+      expect(typeof finished?.properties?.duration_ms).toBe('number');
+
+      const serialized = JSON.stringify(capturedEvents);
+      expect(serialized).not.toContain('SUPER_SECRET_USER_PROMPT_DO_NOT_LEAK');
+      expect(serialized).not.toContain('human-tok');
+    } finally {
+      await shutdownCliTelemetry(500);
+      mockServer.stop(true);
+      await new Promise<void>((resolve) => posthogServer.close(() => resolve()));
+    }
+  });
 });
 
 describe('CLI diagnostics upload', () => {
@@ -289,9 +490,10 @@ describe('CLI diagnostics upload', () => {
       expect(capturedUrl).toBe('/v1/diagnostics');
       expect(capturedHeaders['content-type']).toBe('application/gzip');
       expect(capturedHeaders.authorization).toBe('Bearer cli-upload-auth-token');
-      expect(capturedHeaders['x-bubai-app']).toBe('cli');
-      expect(String(capturedHeaders['x-bubai-release'])).toMatch(/^bubai-cli@/);
-      expect(capturedHeaders['x-bubai-platform']).toBe(process.platform);
+      expect(capturedHeaders['x-telemetry-app']).toBe('cli');
+      expect(String(capturedHeaders['x-telemetry-release'])).toMatch(/^bubai-cli@/);
+      expect(capturedHeaders['x-telemetry-platform']).toBe(process.platform);
+      expect(capturedHeaders['x-bubai-app']).toBeUndefined();
 
       // Decompress .tar.gz and verify zero sensitive leaks across all entries
       const tarBuf = zlib.gunzipSync(capturedBody);
@@ -317,5 +519,65 @@ describe('CLI diagnostics upload', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('uses BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN / compile fallback and never sends user session tokens', async () => {
+    const configDir = makeTempDir('bubai-diag-cfg-');
+    const logDir = makeTempDir('bubai-diag-logs-');
+    process.env.BUBAI_CONFIG_DIR = configDir;
+    process.env.BUBAI_TOKEN = 'user_session_token_must_not_be_sent';
+    process.env.BUBAI_BOT_TOKEN = 'bot_token_must_not_be_sent';
+    delete process.env.BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN;
+    saveCliConfig({ token: 'config_session_token_must_not_be_sent' }, configDir);
+
+    // Token resolver precedence: explicit --token > env > compile fallback; ignores BUBAI_TOKEN / BUBAI_BOT_TOKEN
+    expect(resolveCliDiagnosticsToken('cli-arg-tok', { BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN: 'env-tok' }, 'cmp-tok')).toBe(
+      'cli-arg-tok',
+    );
+    expect(resolveCliDiagnosticsToken(undefined, { BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN: 'env-tok' }, 'cmp-tok')).toBe(
+      'env-tok',
+    );
+    expect(resolveCliDiagnosticsToken(undefined, { BUBAI_TOKEN: 'user-tok' }, 'cmp-tok')).toBe('cmp-tok');
+    expect(resolveCliDiagnosticsToken(undefined, { BUBAI_TOKEN: 'user-tok', BUBAI_BOT_TOKEN: 'bot-tok' }, '')).toBeUndefined();
+
+    // Without diagnostics token or explicit --token, uploadCliDiagnostics must throw instead of leaking user session token
+    let fetchCalled = false;
+    await expect(
+      uploadCliDiagnostics({
+        endpoint: 'https://telemetry.bubai.app',
+        logDir,
+        fetchImpl: (async () => {
+          fetchCalled = true;
+          return new Response('{}', { status: 201 });
+        }) as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/diagnostics upload token/i);
+    expect(fetchCalled).toBe(false);
+
+    // With BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN set, sends that token and X-Telemetry-* headers
+    process.env.BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN = 'diag-env-secret-token';
+    let seenAuth = '';
+    let seenApp = '';
+    const uploaded = await uploadCliDiagnostics({
+      endpoint: 'https://telemetry.bubai.app',
+      logDir,
+      fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
+        const hdrs = new Headers(init?.headers);
+        seenAuth = hdrs.get('authorization') ?? '';
+        seenApp = hdrs.get('x-telemetry-app') ?? '';
+        return new Response(
+          JSON.stringify({
+            ticketId: 'DIAG01',
+            key: 'bubai/telemetry/diagnostics/2026-12-12/DIAG01.tar.gz',
+            uploadedBytes: 100,
+            uploadedAt: '2026-12-12T00:00:00.000Z',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }) as unknown as typeof fetch,
+    });
+    expect('ticketId' in uploaded && uploaded.ticketId).toBe('DIAG01');
+    expect(seenAuth).toBe('Bearer diag-env-secret-token');
+    expect(seenApp).toBe('cli');
   });
 });

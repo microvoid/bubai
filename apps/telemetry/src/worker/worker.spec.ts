@@ -1259,4 +1259,96 @@ describe('Cloudflare Telemetry Worker', () => {
     expect(gcpBatches).toHaveLength(3);
     expect(gcpBatches[2]!.auth).toBe('Bearer ya29.e2e-wif-2');
   });
+
+  it('allows https://tauri.localhost CORS origin and supports X-Telemetry-* with legacy X-Bubai-* diagnostics headers', async () => {
+    const r2 = new InMemoryR2Bucket();
+    const written: Array<{ jsonPayload?: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://logging.googleapis.com/v2/entries:write') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          entries: Array<{ jsonPayload?: Record<string, unknown> }>;
+        };
+        written.push(...body.entries);
+        return new Response('{}', { status: 200 });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    const worker = createTelemetryWorker({ fetchFn: mockFetch });
+    const env: TelemetryWorkerEnv = {
+      R2_BUCKET: r2,
+      TELEMETRY_SINK: 'gcp-api',
+      GCP_PROJECT_ID: 'bubai-test-proj',
+      GCP_ACCESS_TOKEN: 'ya29.test-token',
+      TELEMETRY_DIAGNOSTICS_TOKEN: 'diag-token-xyz',
+      // Omit CORS_ORIGINS to verify DEFAULT_CORS_ORIGINS directly
+    };
+
+    // 1) Preflight from https://tauri.localhost
+    const preflight = await worker.fetch(
+      new Request('https://telemetry.bubai.app/e/', {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://tauri.localhost' },
+      }),
+      env,
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('https://tauri.localhost');
+    const allowedHeaders = preflight.headers.get('access-control-allow-headers') ?? '';
+    expect(allowedHeaders).toContain('X-Telemetry-App');
+    expect(allowedHeaders).toContain('X-Telemetry-Release');
+    expect(allowedHeaders).toContain('X-Telemetry-Platform');
+    expect(allowedHeaders).toContain('X-Bubai-App');
+    expect(allowedHeaders).toContain('X-Bubai-Release');
+    expect(allowedHeaders).toContain('X-Bubai-Platform');
+
+    // 2) Diagnostics upload with X-Telemetry-* prioritized over legacy X-Bubai-*
+    const primaryRes = await worker.fetch(
+      new Request('https://telemetry.bubai.app/v1/diagnostics', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer diag-token-xyz',
+          'Content-Type': 'text/plain',
+          'X-Telemetry-App': 'desktop',
+          'X-Telemetry-Release': 'bubai-desktop@0.1.20',
+          'X-Telemetry-Platform': 'macos',
+          'X-Bubai-App': 'cli',
+          'X-Bubai-Release': 'legacy@0.0.1',
+          'X-Bubai-Platform': 'legacy-os',
+          'X-Telemetry-Sync': '1',
+        },
+        body: 'desktop diagnostic line',
+      }),
+      env,
+    );
+    expect(primaryRes.status).toBe(201);
+    const firstPayload = written[0]!.jsonPayload as Record<string, unknown>;
+    expect(firstPayload.stream).toBe('diagnostic_index');
+    expect(firstPayload.app).toBe('desktop');
+    expect(firstPayload.release).toBe('bubai-desktop@0.1.20');
+    expect(firstPayload.platform).toBe('macos');
+
+    // 3) Diagnostics upload with legacy X-Bubai-* headers still accepted for older clients
+    const legacyRes = await worker.fetch(
+      new Request('https://telemetry.bubai.app/v1/diagnostics', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer diag-token-xyz',
+          'Content-Type': 'text/plain',
+          'X-Bubai-App': 'cli',
+          'X-Bubai-Release': 'bubai-cli@0.1.29',
+          'X-Bubai-Platform': 'darwin',
+          'X-Telemetry-Sync': '1',
+        },
+        body: 'legacy cli diagnostic line',
+      }),
+      env,
+    );
+    expect(legacyRes.status).toBe(201);
+    const secondPayload = written[1]!.jsonPayload as Record<string, unknown>;
+    expect(secondPayload.stream).toBe('diagnostic_index');
+    expect(secondPayload.app).toBe('cli');
+    expect(secondPayload.release).toBe('bubai-cli@0.1.29');
+    expect(secondPayload.platform).toBe('darwin');
+  });
 });

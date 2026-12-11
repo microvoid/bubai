@@ -501,6 +501,57 @@ describe('Telemetry Gateway HTTP integration', () => {
     // Verify diagnostic_index record written to sink
     expect(sink.records).toHaveLength(1);
     expect(sink.records[0]?.stream).toBe('diagnostic_index');
+
+    // Verify default NestJS CORS config allows https://tauri.localhost & exposes both X-Telemetry-* and legacy X-Bubai-* headers
+    const defaultCfg = new TelemetryConfigService({ NODE_ENV: 'production', TELEMETRY_ENV: 'production' });
+    expect(defaultCfg.isOriginAllowed('https://tauri.localhost')).toBe(true);
+    expect(defaultCfg.isOriginAllowed('http://tauri.localhost')).toBe(true);
+    expect(defaultCfg.isOriginAllowed('tauri://localhost')).toBe(true);
+
+    const corsRes = await request(app.getHttpServer())
+      .options('/v1/diagnostics')
+      .set('Origin', 'https://bubai.app')
+      .expect(204);
+    expect(corsRes.headers['access-control-allow-origin']).toBe('https://bubai.app');
+    expect(String(corsRes.headers['access-control-allow-headers'])).toContain('X-Telemetry-App');
+    expect(String(corsRes.headers['access-control-allow-headers'])).toContain('X-Bubai-App');
+    expect(String(corsRes.headers['access-control-allow-headers'])).toContain('X-Bubai-Diagnostics-Token');
+
+    // Verify X-Telemetry-* prioritized and legacy X-Bubai-* fallback both populate diagnostic_index metadata
+    await request(app.getHttpServer())
+      .post('/v1/diagnostics')
+      .set('Authorization', 'Bearer diag_secret_token')
+      .set('Content-Type', 'text/plain')
+      .set('X-Telemetry-App', 'desktop')
+      .set('X-Telemetry-Release', 'bubai-desktop@0.1.20')
+      .set('X-Telemetry-Platform', 'macos')
+      .set('X-Bubai-App', 'cli')
+      .send('desktop log')
+      .expect(201);
+    const telemetryHeaderRec = sink.records.at(-1);
+    expect(telemetryHeaderRec?.stream).toBe('diagnostic_index');
+    if (telemetryHeaderRec?.stream === 'diagnostic_index') {
+      expect(telemetryHeaderRec.app).toBe('desktop');
+      expect(telemetryHeaderRec.release).toBe('bubai-desktop@0.1.20');
+      expect(telemetryHeaderRec.platform).toBe('macos');
+    }
+
+    await request(app.getHttpServer())
+      .post('/v1/diagnostics')
+      .set('X-Bubai-Diagnostics-Token', 'diag_secret_token')
+      .set('Content-Type', 'text/plain')
+      .set('X-Bubai-App', 'cli')
+      .set('X-Bubai-Release', 'bubai-cli@0.1.29')
+      .set('X-Bubai-Platform', 'darwin')
+      .send('legacy cli log')
+      .expect(201);
+    const legacyHeaderRec = sink.records.at(-1);
+    expect(legacyHeaderRec?.stream).toBe('diagnostic_index');
+    if (legacyHeaderRec?.stream === 'diagnostic_index') {
+      expect(legacyHeaderRec.app).toBe('cli');
+      expect(legacyHeaderRec.release).toBe('bubai-cli@0.1.29');
+      expect(legacyHeaderRec.platform).toBe('darwin');
+    }
   });
 
   it('enforces 413 payload limits (including gzip zip-bomb), 429 rate limits, and soft circuit breaker', async () => {

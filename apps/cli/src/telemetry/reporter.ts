@@ -10,6 +10,21 @@ import { loadCliConfig } from '../config';
 export const DEFAULT_TELEMETRY_ENDPOINT = 'https://telemetry.bubai.app';
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 2_000;
 
+declare const __BUBAI_TELEMETRY_POSTHOG_KEY__: string | undefined;
+declare const __BUBAI_TELEMETRY_ENDPOINT__: string | undefined;
+
+function readCompileTimePosthogKey(): string {
+  return typeof __BUBAI_TELEMETRY_POSTHOG_KEY__ === 'string'
+    ? __BUBAI_TELEMETRY_POSTHOG_KEY__.trim()
+    : '';
+}
+
+function readCompileTimeEndpoint(): string {
+  return typeof __BUBAI_TELEMETRY_ENDPOINT__ === 'string'
+    ? __BUBAI_TELEMETRY_ENDPOINT__.trim()
+    : '';
+}
+
 let posthogClient: PostHog | null = null;
 let cachedAnonymousDistinctId: string | null = null;
 
@@ -18,8 +33,18 @@ export function isCliTelemetryDisabled(env: NodeJS.ProcessEnv = process.env): bo
   return raw === '1' || raw === 'true';
 }
 
-export function resolveCliTelemetryEndpoint(env: NodeJS.ProcessEnv = process.env): string {
-  const raw = env.BUBAI_TELEMETRY_ENDPOINT?.trim();
+export function resolveCliTelemetryPosthogKey(
+  env: NodeJS.ProcessEnv = process.env,
+  compileFallback = readCompileTimePosthogKey(),
+): string {
+  return env.BUBAI_TELEMETRY_POSTHOG_KEY?.trim() || compileFallback.trim() || '';
+}
+
+export function resolveCliTelemetryEndpoint(
+  env: NodeJS.ProcessEnv = process.env,
+  compileFallback = readCompileTimeEndpoint(),
+): string {
+  const raw = env.BUBAI_TELEMETRY_ENDPOINT?.trim() || compileFallback.trim();
   const base = raw || DEFAULT_TELEMETRY_ENDPOINT;
   return base.replace(/\/+$/, '');
 }
@@ -51,7 +76,7 @@ function getOrCreatePosthogClient(): PostHog | null {
   if (isCliTelemetryDisabled()) return null;
   if (posthogClient) return posthogClient;
 
-  const apiKey = process.env.BUBAI_TELEMETRY_POSTHOG_KEY?.trim();
+  const apiKey = resolveCliTelemetryPosthogKey();
   if (!apiKey) return null;
 
   const endpoint = resolveCliTelemetryEndpoint();

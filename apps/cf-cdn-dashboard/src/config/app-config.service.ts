@@ -67,19 +67,32 @@ export class AppConfigService {
     secretId: string;
     secretKey: string;
     cdnDomain: string;
+    cdnDomains: string[];
     catTaskIds: string[];
   } | null {
     const secretId = this.env.TENCENT_SECRET_ID?.trim();
     const secretKey = this.env.TENCENT_SECRET_KEY?.trim();
     if (!secretId || !secretKey) return null;
-    const cdnDomain = (this.env.TENCENT_CDN_DOMAIN?.trim() || this.cdnPublicDomain)
-      .replace(/^https?:\/\//i, '')
-      .replace(/\/+$/, '');
+    const rawDomains =
+      this.env.TENCENT_CDN_DOMAINS?.trim() ||
+      this.env.TENCENT_CDN_DOMAIN?.trim() ||
+      this.cdnPublicDomain;
+    const parsedDomains = rawDomains
+      .split(',')
+      .map((d) =>
+        d
+          .trim()
+          .replace(/^https?:\/\//i, '')
+          .replace(/\/+$/, ''),
+      )
+      .filter(Boolean);
+    const cdnDomains = parsedDomains.length > 0 ? parsedDomains : [this.cdnPublicDomain];
+    const cdnDomain = cdnDomains[0]!;
     const catTaskIds = (this.env.TENCENT_CAT_TASK_IDS ?? '')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-    return { secretId, secretKey, cdnDomain, catTaskIds };
+    return { secretId, secretKey, cdnDomain, cdnDomains, catTaskIds };
   }
 
   get monthlyCnFluxLimitGb(): number {

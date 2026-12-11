@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/react';
 import { createSentryClientPreset, TURN_ID_LOG_FIELD } from '@bubai/telemetry';
 import type { SentryBreadcrumb, SentryEventLike } from '@bubai/telemetry';
+import { desktopFetch, isTauriDesktop } from '../desktop-bridge';
 import type { ResolvedWebTelemetryConfig } from './config';
 import { getActiveTurnId, getLastRequestId } from './fetch-trace';
 
@@ -64,6 +65,11 @@ export function initSentry(config: ResolvedWebTelemetryConfig): boolean {
     attachStacktrace: preset.attachStacktrace,
     maxBreadcrumbs: preset.maxBreadcrumbs,
     initialScope: preset.initialScope,
+    ...(isTauriDesktop()
+      ? {
+          transport: (options) => Sentry.makeFetchTransport(options, desktopFetch),
+        }
+      : {}),
     beforeSend: (event, hint) =>
       preset.beforeSend(event as unknown as SentryEventLike, hint) as unknown as Sentry.ErrorEvent | null,
     beforeBreadcrumb: (breadcrumb, hint) =>

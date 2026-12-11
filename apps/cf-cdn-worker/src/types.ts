@@ -44,6 +44,7 @@ export interface WorkerEnv {
   CDN_SIGN_TTL_SEC?: string;
   PUBLIC_PREFIXES?: string;
   SIGNED_PREFIXES?: string;
+  ORIGIN_HOSTNAMES?: string;
   PROBE_TOKEN?: string;
   PUBLIC_PROBE?: string;
   CDN_ANALYTICS?: AnalyticsEngineDatasetLike;
@@ -56,6 +57,8 @@ export type SignatureDenyReason =
   | 'bad_format'
   | 'expired'
   | 'invalid_sign'
+  | 'empty_path'
+  | 'path_traversal'
   | 'bad_prefix';
 
 export interface MetricInfo {

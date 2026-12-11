@@ -2631,7 +2631,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       fill.className = 'budget-fill' + (pct >= 90 ? ' err' : pct >= 70 ? ' warn' : '');
       $('mBudgetSub').textContent = usedGb.toFixed(2) + ' / ' + limitGb + ' GB';
 
-      $('mHit').textContent = k.overseasHitRate + '%';
+      $('mHit').textContent = k.overallHitRate + '%';
       $('mOriginSub').textContent = '回源 ' + k.originPullRate + '% · ' + k.avgOriginLatencyMs + 'ms';
 
       renderTrendChart(ov.hourly || []);
@@ -4352,6 +4352,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         const checks = ov?.lastVerify?.checks || [];
         const denies = Object.entries(ov?.deniedByReason || {}).sort((a, b) => b[1] - a[1]);
         const maxDeny = Math.max(1, ...denies.map((d) => d[1]));
+        const topDeniedPaths = Array.isArray(ov?.topDeniedPaths) ? ov.topDeniedPaths : [];
         const intg = ov?.integrations || {};
         const sources = [
           ['Cloudflare D1 持久化', state.health?.backend === 'd1', state.health?.backend === 'd1' ? '已绑定 D1' : '内存模式'],
@@ -4381,6 +4382,14 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
                   '</div>'
                 ).join('')
               : '<div class="empty-state">该时间段没有 403 拦截记录。</div>') +
+          '</div>' +
+          '<div>' +
+            '<h4 class="drawer-block-title">403 拦截热点路径<span class="drawer-block-sub">Top 10</span></h4>' +
+            (topDeniedPaths.length
+              ? '<div class="table-wrap"><table><thead><tr><th scope="col">路径前缀</th><th scope="col">拦截原因</th><th scope="col" class="r">次数</th></tr></thead><tbody>' +
+                topDeniedPaths.map((p) => '<tr><td class="mono">' + esc(p.pathBucket || '/') + '</td><td class="mono">' + esc(p.reason || 'unknown') + '</td><td class="r mono">' + Number(p.requests || 0) + '</td></tr>').join('') +
+                '</tbody></table></div>'
+              : '<div class="empty-state">该时间段没有 403 路径记录。</div>') +
           '</div>' +
           '<div>' +
             '<h4 class="drawer-block-title">数据源与存储状态</h4>' +

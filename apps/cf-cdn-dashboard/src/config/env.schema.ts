@@ -20,6 +20,7 @@ export const EnvSchema = z.object({
   TENCENT_SECRET_ID: z.string().optional(),
   TENCENT_SECRET_KEY: z.string().optional(),
   TENCENT_CDN_DOMAIN: z.string().optional(),
+  TENCENT_CDN_DOMAINS: z.string().optional(),
   TENCENT_CAT_TASK_IDS: z.string().optional(),
 
   MONTHLY_CN_FLUX_LIMIT_GB: z.coerce.number().positive().default(100),

@@ -388,3 +388,122 @@ test('buildObjectHeaders enforces safe inline MIME whitelist, attachment disposi
   assert.match(svgRes.headers.get('Content-Disposition') || '', /^attachment;/);
   assert.equal(svgRes.headers.get('Content-Security-Policy'), "default-src 'none'; sandbox");
 });
+
+test('worker classifies ORIGIN_HOSTNAMES as tc-origin without relaxing auth, shares normalized cacheKey, and refines 403 denyReason', async (t) => {
+  const points = [];
+  const cacheStore = new Map();
+  const seenCacheKeys = [];
+  let r2Reads = 0;
+
+  const savedCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  Object.defineProperty(globalThis, 'caches', {
+    configurable: true,
+    value: {
+      default: {
+        async match(req) {
+          seenCacheKeys.push(req.url);
+          const hit = cacheStore.get(req.url);
+          return hit ? hit.clone() : undefined;
+        },
+        async put(req, res) {
+          cacheStore.set(req.url, res.clone());
+        },
+      },
+    },
+  });
+  t.after(() => {
+    if (savedCaches) Object.defineProperty(globalThis, 'caches', savedCaches);
+    else delete globalThis.caches;
+  });
+
+  const pendingWaitUntil = [];
+  const ctx = {
+    waitUntil(p) {
+      pendingWaitUntil.push(Promise.resolve(p));
+    },
+  };
+
+  const baseEnv = makeEnv();
+  const env = {
+    ...baseEnv,
+    ORIGIN_HOSTNAMES: 'r2-public.microvoid.io, r2-cdn.microvoid.io',
+    CDN_ANALYTICS: {
+      writeDataPoint(pt) {
+        points.push(pt);
+      },
+    },
+    R2_BUCKET: {
+      async get(key, opts) {
+        r2Reads += 1;
+        return baseEnv.R2_BUCKET.get(key, opts);
+      },
+      async head(key) {
+        return baseEnv.R2_BUCKET.head(key);
+      },
+    },
+  };
+
+  // 1) Public origin pull via r2-public.microvoid.io (no ORIGIN_SECRET) -> classified as tc-origin
+  const pubOriginEnv = { ...env, ORIGIN_SECRET: undefined, SIGNED_PREFIXES: '' };
+  const pubOriginRes = await worker.fetch(
+    new Request(`https://r2-public.microvoid.io/${PUBLIC_KEY}`),
+    pubOriginEnv,
+    ctx,
+  );
+  assert.equal(pubOriginRes.status, 200);
+  await Promise.all(pendingWaitUntil.splice(0));
+  assert.equal(points.at(-1).blobs[1], 'tc-origin');
+  assert.equal(points.at(-1).blobs[2], 'MISS');
+  assert.equal(seenCacheKeys.at(-1), `https://cache.internal/${PUBLIC_KEY}`);
+
+  // 2) Signed path on ORIGIN_HOSTNAMES WITHOUT X-Origin-Secret or signature MUST STILL 403!
+  const unauthOriginSigned = await worker.fetch(
+    new Request(`https://r2-cdn.microvoid.io/${SIGNED_KEY.split('/').map(encodeURIComponent).join('/')}`),
+    env,
+    ctx,
+  );
+  assert.equal(unauthOriginSigned.status, 403);
+  assert.equal(points.at(-1).blobs[1], 'tc-origin');
+  assert.equal(points.at(-1).blobs[5], 'missing_sign');
+
+  // 3) Authorized origin pull via r2-cdn.microvoid.io caches under normalized https://cache.internal/...
+  //    and subsequent signed request via files.marktion.cn hits the SAME cache entry without hitting R2!
+  const signedPathname = `/${SIGNED_KEY.split('/').map(encodeURIComponent).join('/')}`;
+  const readsBefore = r2Reads;
+  const originSignedRes = await worker.fetch(
+    new Request(`https://r2-cdn.microvoid.io${signedPathname}`, {
+      headers: { 'X-Origin-Secret': ORIGIN_SECRET },
+    }),
+    env,
+    ctx,
+  );
+  assert.equal(originSignedRes.status, 200);
+  await Promise.all(pendingWaitUntil.splice(0));
+  assert.equal(r2Reads, readsBefore + 1);
+  assert.equal(points.at(-1).blobs[2], 'MISS');
+
+  const filesSignedUrl = makeSignedUrl(SIGNED_KEY).replace('https://cdn.marktion.cn', 'https://files.marktion.cn');
+  const filesSignedRes = await worker.fetch(new Request(filesSignedUrl), env, ctx);
+  assert.equal(filesSignedRes.status, 200);
+  assert.equal(r2Reads, readsBefore + 1, 'files.marktion.cn must hit normalized cache populated by r2-cdn.microvoid.io');
+  assert.equal(points.at(-1).blobs[1], 'cf-direct');
+  assert.equal(points.at(-1).blobs[2], 'HIT');
+  assert.equal(seenCacheKeys.at(-1), `https://cache.internal${signedPathname}`);
+
+  // 4) Granular 403 denyReason: empty_path vs path_traversal vs bad_prefix
+  const emptyPathRes = await worker.fetch(new Request('https://files.marktion.cn/'), env, ctx);
+  assert.equal(emptyPathRes.status, 403);
+  assert.equal(points.at(-1).blobs[5], 'empty_path');
+
+  const traversalRes = await worker.fetch(
+    new Request('https://files.marktion.cn/organization/..%2Fsecrets/db.sql'),
+    env,
+    ctx,
+  );
+  assert.equal(traversalRes.status, 403);
+  assert.equal(points.at(-1).blobs[5], 'path_traversal');
+
+  const badPrefixRes = await worker.fetch(new Request('https://files.marktion.cn/wp-login.php'), env, ctx);
+  assert.equal(badPrefixRes.status, 403);
+  assert.equal(points.at(-1).blobs[5], 'bad_prefix');
+});

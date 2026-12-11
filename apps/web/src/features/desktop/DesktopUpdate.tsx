@@ -15,10 +15,61 @@ import styles from './DesktopUpdate.module.css';
 const BACKGROUND_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const FOCUS_CHECK_THROTTLE_MS = 10 * 60 * 1000;
 const DISMISSED_VERSION_STORAGE_KEY = 'bubai:desktop_update_dismissed_version';
+const PENDING_INSTALL_STORAGE_KEY = 'bubai:desktop_update_pending_install';
+const PENDING_INSTALL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+interface PendingUpdateInstall {
+  fromVersion: string;
+  toVersion: string;
+  startedAt: number;
+}
+
+let backgroundCheckReportedThisLaunch = false;
+let pendingInstallReconciledThisLaunch = false;
 
 interface DownloadProgress {
   downloadedBytes: number;
   totalBytes: number | null;
+}
+
+function getCurrentDesktopVersion(): string {
+  return import.meta.env.VITE_TELEMETRY_RELEASE?.trim() || '0.1.0';
+}
+
+function readPendingInstall(): PendingUpdateInstall | null {
+  try {
+    const raw = localStorage.getItem(PENDING_INSTALL_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingUpdateInstall>;
+    if (
+      typeof parsed?.fromVersion === 'string' &&
+      parsed.fromVersion.trim() &&
+      typeof parsed?.toVersion === 'string' &&
+      typeof parsed?.startedAt === 'number' &&
+      Number.isFinite(parsed.startedAt)
+    ) {
+      return {
+        fromVersion: parsed.fromVersion.trim(),
+        toVersion: parsed.toVersion.trim() || 'unknown',
+        startedAt: parsed.startedAt,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writePendingInstall(marker: PendingUpdateInstall | null): void {
+  try {
+    if (marker) {
+      localStorage.setItem(PENDING_INSTALL_STORAGE_KEY, JSON.stringify(marker));
+    } else {
+      localStorage.removeItem(PENDING_INSTALL_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function readDismissedVersion(): string | null {
@@ -80,7 +131,7 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
       }
       setUpdate(result);
       trackEvent('desktop_update_checked', {
-        current_version: import.meta.env.VITE_TELEMETRY_RELEASE?.trim() || '0.1.0',
+        current_version: getCurrentDesktopVersion(),
         ...(result.version?.trim() ? { latest_version: result.version.trim() } : {}),
         available: result.available,
       });
@@ -106,6 +157,25 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
     if (!isTauriDesktop()) return;
     let active = true;
 
+    if (!pendingInstallReconciledThisLaunch) {
+      pendingInstallReconciledThisLaunch = true;
+      const pending = readPendingInstall();
+      if (pending) {
+        const currentVersion = getCurrentDesktopVersion();
+        if (currentVersion !== pending.fromVersion) {
+          trackEvent('desktop_update_installed', {
+            from_version: pending.fromVersion,
+            to_version: pending.toVersion !== 'unknown' ? pending.toVersion : currentVersion,
+            duration_ms: Math.max(0, Math.round(Date.now() - pending.startedAt)),
+            ok: true,
+          });
+          writePendingInstall(null);
+        } else if (Date.now() - pending.startedAt > PENDING_INSTALL_MAX_AGE_MS) {
+          writePendingInstall(null);
+        }
+      }
+    }
+
     const runBackgroundCheck = () => {
       if (phaseRef.current === 'checking' || phaseRef.current === 'downloading' || phaseRef.current === 'restarting') {
         return;
@@ -114,7 +184,16 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
       // Background checks never download or restart without a user action.
       void updaterCheck()
         .then((result) => {
-          if (active && result) setUpdate(result);
+          if (!result) return;
+          if (active) setUpdate(result);
+          if (!backgroundCheckReportedThisLaunch) {
+            backgroundCheckReportedThisLaunch = true;
+            trackEvent('desktop_update_checked', {
+              current_version: getCurrentDesktopVersion(),
+              ...(result.version?.trim() ? { latest_version: result.version.trim() } : {}),
+              available: result.available,
+            });
+          }
         })
         .catch(() => {});
     };
@@ -166,16 +245,15 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
     setErrorMessage('');
     setStatusMessage('');
     setProgress({ downloadedBytes: 0, totalBytes: null });
-    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const fromVersion = import.meta.env.VITE_TELEMETRY_RELEASE?.trim() || '0.1.0';
+    const startedAt = Date.now();
+    const fromVersion = getCurrentDesktopVersion();
     const toVersion = version || 'unknown';
+    writePendingInstall({ fromVersion, toVersion, startedAt });
     try {
       const ok = await updaterInstall();
-      const durationMs = Math.max(
-        0,
-        Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
-      );
+      const durationMs = Math.max(0, Math.round(Date.now() - startedAt));
       if (!ok) {
+        writePendingInstall(null);
         trackEvent('desktop_update_installed', {
           from_version: fromVersion,
           to_version: toVersion,
@@ -184,6 +262,7 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
         });
         throw new Error(installFailedFallback);
       }
+      writePendingInstall(null);
       trackEvent('desktop_update_installed', {
         from_version: fromVersion,
         to_version: toVersion,
@@ -192,11 +271,9 @@ export function DesktopUpdate({ banner = false }: { banner?: boolean }) {
       });
       setPhase('restarting');
     } catch (cause) {
+      writePendingInstall(null);
       if (cause instanceof Error && cause.message !== installFailedFallback) {
-        const durationMs = Math.max(
-          0,
-          Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
-        );
+        const durationMs = Math.max(0, Math.round(Date.now() - startedAt));
         trackEvent('desktop_update_installed', {
           from_version: fromVersion,
           to_version: toVersion,

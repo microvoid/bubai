@@ -1,5 +1,9 @@
 import { translate } from '../../shared/i18n';
-import type { WorkspaceMode } from '../../shared/desktop-bridge';
+import type {
+  DelegateVisibility,
+  ResponseStyle,
+  WorkspaceMode,
+} from '../../shared/desktop-bridge';
 
 export interface CliRuntimeCapabilities {
   supportsModel: boolean;
@@ -16,6 +20,8 @@ export interface CliRuntimeDraft {
   serviceTier: string;
   workspaceMode: WorkspaceMode;
   worktreeBase: string;
+  responseStyle: ResponseStyle;
+  delegateVisibility: DelegateVisibility;
 }
 
 export const SUPPORTED_DESKTOP_CLI_LABELS: Readonly<Record<string, string>> = {
@@ -96,6 +102,8 @@ export function defaultRuntimeDraft(): CliRuntimeDraft {
     serviceTier: '',
     workspaceMode: 'local',
     worktreeBase: '',
+    responseStyle: 'balanced',
+    delegateVisibility: 'progress-only',
   };
 }
 
@@ -107,13 +115,25 @@ export function summarizeRuntimeDraft(cliId: string, draft: CliRuntimeDraft): st
       : draft.workspaceMode === 'worktree-auto'
         ? translate('desktop:runtime.workspaceModeShort.worktreeAuto', 'Worktree Auto')
         : null;
+  const responseStyleSummary =
+    draft.responseStyle === 'concise'
+      ? translate('desktop:runtime.responseStyleShort.concise', 'Concise')
+      : draft.responseStyle === 'detailed'
+        ? translate('desktop:runtime.responseStyleShort.detailed', 'Detailed')
+        : null;
+  const delegateVisibilitySummary =
+    draft.delegateVisibility === 'thread'
+      ? translate('desktop:runtime.delegateVisibilityShort.thread', 'Mirror in thread')
+      : null;
   if (!caps.supportsModel && !caps.efforts.length && !caps.serviceTiers.length) {
     const base = translate(
       'desktop:runtime.summaryDefaultModel',
       'Use {cli} default model · {permission}',
       { cli: cliId.toUpperCase(), permission: draft.permission },
     );
-    return workspaceSummary ? `${base} · ${workspaceSummary}` : base;
+    return [base, workspaceSummary, responseStyleSummary, delegateVisibilitySummary]
+      .filter(Boolean)
+      .join(' · ');
   }
   const parts: string[] = [];
   if (draft.model.trim()) parts.push(draft.model.trim());
@@ -135,6 +155,12 @@ export function summarizeRuntimeDraft(cliId: string, draft: CliRuntimeDraft): st
   parts.push(draft.permission);
   if (workspaceSummary) {
     parts.push(workspaceSummary);
+  }
+  if (responseStyleSummary) {
+    parts.push(responseStyleSummary);
+  }
+  if (delegateVisibilitySummary) {
+    parts.push(delegateVisibilitySummary);
   }
   return parts.join(' · ');
 }

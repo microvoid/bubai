@@ -206,6 +206,20 @@ const resource = {
     "customModelAria": "사용자 지정 모델 ID",
     "customModelOption": "사용자 지정 모델 ID…",
     "customModelPlaceholder": "모델 ID 입력 (예: gemini-4-neon-high)",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "채팅에 게시하지 않고 상위 진행 카드에 주요 단계만 요약",
+        "label": "진행 카드만 표시"
+      },
+      "thread": {
+        "description": "위임된 하위 봇 카드를 스레드에 게시",
+        "label": "스레드에 표시"
+      }
+    },
+    "delegateVisibilityLabel": "위임 표시 범위",
+    "delegateVisibilityShort": {
+      "thread": "스레드에 표시"
+    },
     "effort": {
       "high": "High · 깊은 추론",
       "low": "Low · 빠른 응답",
@@ -223,6 +237,25 @@ const resource = {
     "permissionReadOnly": "파일을 수정하지 않는 읽기 전용 분석",
     "permissionWorkspaceWrite": "작업 디렉터리 내부의 파일 편집만 허용",
     "reasoningEffortLabel": "추론 강도",
+    "responseStyle": {
+      "balanced": {
+        "description": "명확한 구조와 균형 잡힌 상세도",
+        "label": "균형"
+      },
+      "concise": {
+        "description": "추론은 충분히 유지하되 결론 중심으로 간결하게 응답",
+        "label": "간결"
+      },
+      "detailed": {
+        "description": "상세한 분석, 표, 체크리스트 제공",
+        "label": "상세"
+      }
+    },
+    "responseStyleLabel": "응답 스타일",
+    "responseStyleShort": {
+      "concise": "간결",
+      "detailed": "상세"
+    },
     "serviceTierLabel": "서비스 등급",
     "summaryDefaultModel": "{cli} 기본 모델 사용 · {permission}",
     "summaryEffort": "강도: {effort}",

@@ -473,9 +473,21 @@
     "customRefPlaceholder": "Enter git ref, e.g. origin/release",
     "customTag": "Custom",
     "customValueOption": "Custom ID…",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "Bubble milestones into parent progress card without posting to chat",
+        "label": "Progress card only"
+      },
+      "thread": {
+        "description": "Post delegated sub-bot cards into the thread",
+        "label": "Mirror in thread"
+      }
+    },
     "fields": {
+      "delegateVisibility": "Delegation visibility",
       "model": "Model",
       "reasoningEffort": "Reasoning effort",
+      "responseStyle": "Response style",
       "serviceTier": "Service tier",
       "workspaceMode": "Workspace mode",
       "worktreeBase": "Worktree base"
@@ -508,6 +520,20 @@
       "xhigh": {
         "description": "Extended reasoning",
         "label": "XHigh"
+      }
+    },
+    "responseStyle": {
+      "balanced": {
+        "description": "Clear structure with balanced detail",
+        "label": "Balanced"
+      },
+      "concise": {
+        "description": "Keep full reasoning, deliver brief conclusion-first replies",
+        "label": "Concise"
+      },
+      "detailed": {
+        "description": "Full analysis, tables, and checklists",
+        "label": "Detailed"
       }
     },
     "serviceTier": {

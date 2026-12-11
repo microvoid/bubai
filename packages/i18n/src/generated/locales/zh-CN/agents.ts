@@ -476,9 +476,21 @@ const resource = {
     "customRefPlaceholder": "输入 Git 引用，例如 origin/release",
     "customTag": "自定义",
     "customValueOption": "自定义 ID…",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "仅将阶段进展汇总到父进度卡片，不在聊天中发消息",
+        "label": "仅进度卡片"
+      },
+      "thread": {
+        "description": "将委派的子 Bot 卡片发布到话题中",
+        "label": "同步到话题"
+      }
+    },
     "fields": {
+      "delegateVisibility": "委派可见性",
       "model": "模型",
       "reasoningEffort": "推理强度",
+      "responseStyle": "回复风格",
       "serviceTier": "服务等级",
       "workspaceMode": "工作区模式",
       "worktreeBase": "Worktree 基准"
@@ -511,6 +523,20 @@ const resource = {
       "xhigh": {
         "description": "超深度推理",
         "label": "超高"
+      }
+    },
+    "responseStyle": {
+      "balanced": {
+        "description": "结构清晰、详略得当",
+        "label": "均衡"
+      },
+      "concise": {
+        "description": "保留完整推理，回复结论先行、言简意赅",
+        "label": "精简"
+      },
+      "detailed": {
+        "description": "提供完整分析、表格与核查清单",
+        "label": "详尽"
       }
     },
     "serviceTier": {

@@ -59,6 +59,8 @@ pub struct LocalAgentConfig {
     pub service_tier: Option<String>,
     pub workspace_mode: Option<String>,
     pub worktree_base: Option<String>,
+    pub response_style: Option<String>,
+    pub delegate_visibility: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -75,6 +77,8 @@ pub struct AddLocalAgentRequest {
     pub service_tier: Option<String>,
     pub workspace_mode: Option<String>,
     pub worktree_base: Option<String>,
+    pub response_style: Option<String>,
+    pub delegate_visibility: Option<String>,
 }
 
 #[tauri::command]
@@ -238,6 +242,12 @@ pub async fn bridge_add_agent(
     }
     if let Some(worktree_base) = req.worktree_base.filter(|s| !s.trim().is_empty()) {
         args.extend(["--worktree-base".into(), worktree_base.trim().into()]);
+    }
+    if let Some(response_style) = req.response_style.filter(|s| !s.trim().is_empty()) {
+        args.extend(["--response-style".into(), response_style.trim().into()]);
+    }
+    if let Some(delegate_visibility) = req.delegate_visibility.filter(|s| !s.trim().is_empty()) {
+        args.extend(["--delegate-visibility".into(), delegate_visibility.trim().into()]);
     }
     let added =
         serde_json::from_value(cli_json(&app, &profile, &env, &args).await?).map_err(|e| e.to_string())?;

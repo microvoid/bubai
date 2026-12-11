@@ -476,9 +476,21 @@ const resource = {
     "customRefPlaceholder": "Git-Ref eingeben, z. B. origin/release",
     "customTag": "Benutzerdefiniert",
     "customValueOption": "Benutzerdefinierte ID…",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "Meilensteine in der übergeordneten Fortschrittskarte bündeln, ohne im Chat zu posten",
+        "label": "Nur Fortschrittskarte"
+      },
+      "thread": {
+        "description": "Karten delegierter Sub-Bots im Thread posten",
+        "label": "Im Thread spiegeln"
+      }
+    },
     "fields": {
+      "delegateVisibility": "Delegationssichtbarkeit",
       "model": "Modell",
       "reasoningEffort": "Reasoning-Aufwand",
+      "responseStyle": "Antwortstil",
       "serviceTier": "Service-Stufe",
       "workspaceMode": "Arbeitsbereichsmodus",
       "worktreeBase": "Worktree-Basis"
@@ -511,6 +523,20 @@ const resource = {
       "xhigh": {
         "description": "Erweitertes Reasoning",
         "label": "XHigh"
+      }
+    },
+    "responseStyle": {
+      "balanced": {
+        "description": "Klare Struktur mit ausgewogener Detailtiefe",
+        "label": "Ausgewogen"
+      },
+      "concise": {
+        "description": "Volles Reasoning beibehalten, Antworten kurz mit Fazit zuerst",
+        "label": "Kompakt"
+      },
+      "detailed": {
+        "description": "Vollständige Analyse, Tabellen und Checklisten",
+        "label": "Ausführlich"
       }
     },
     "serviceTier": {

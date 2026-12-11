@@ -203,6 +203,20 @@
     "customModelAria": "カスタムモデル ID",
     "customModelOption": "カスタムモデル ID…",
     "customModelPlaceholder": "モデル ID を入力（例：gemini-4-neon-high）",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "チャットに投稿せず、親の進捗カードに進捗を集約",
+        "label": "進捗カードのみ"
+      },
+      "thread": {
+        "description": "委任先サブボットのカードをスレッドに投稿",
+        "label": "スレッドに反映"
+      }
+    },
+    "delegateVisibilityLabel": "委任の表示範囲",
+    "delegateVisibilityShort": {
+      "thread": "スレッドに反映"
+    },
     "effort": {
       "high": "High · 深い思考",
       "low": "Low · 高速応答",
@@ -220,6 +234,25 @@
     "permissionReadOnly": "ファイルを変更しない読み取り専用分析",
     "permissionWorkspaceWrite": "作業ディレクトリ内のファイル編集のみ許可",
     "reasoningEffortLabel": "推論レベル",
+    "responseStyle": {
+      "balanced": {
+        "description": "分かりやすい構成と適度な詳細度",
+        "label": "バランス"
+      },
+      "concise": {
+        "description": "十分な推論を保ちつつ、結論優先で簡潔に返信",
+        "label": "簡潔"
+      },
+      "detailed": {
+        "description": "詳細な分析、表、チェックリストを含めて出力",
+        "label": "詳細"
+      }
+    },
+    "responseStyleLabel": "返信スタイル",
+    "responseStyleShort": {
+      "concise": "簡潔",
+      "detailed": "詳細"
+    },
     "serviceTierLabel": "サービスティア",
     "summaryDefaultModel": "{cli} のデフォルトモデルを使用 · {permission}",
     "summaryEffort": "推論：{effort}",

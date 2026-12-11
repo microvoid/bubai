@@ -7,13 +7,17 @@ import { Select, type SelectGroup } from '../../design-system/ui/Select';
 import { SettingsGroupExpand } from '../../design-system/ui/SettingsGroup';
 import {
   BrainIcon,
+  ChatCircleIcon,
   CpuIcon,
+  EyeIcon,
   GitBranchIcon,
   LightningIcon,
   SlidersHorizontalIcon,
 } from '../../design-system/icons/index';
 import styles from './AgentProfilePanel.module.css';
 import type {
+  AgentDelegateVisibility,
+  AgentResponseStyle,
   AgentRuntimeConfig,
   AgentRuntimeFieldKey,
   AgentRuntimeFieldSchema,
@@ -35,6 +39,10 @@ function iconForRuntimeField(key: AgentRuntimeFieldKey) {
     case 'workspaceMode':
     case 'worktreeBase':
       return <GitBranchIcon size={16} />;
+    case 'responseStyle':
+      return <ChatCircleIcon size={16} />;
+    case 'delegateVisibility':
+      return <EyeIcon size={16} />;
     default:
       return <SlidersHorizontalIcon size={16} />;
   }
@@ -44,6 +52,8 @@ function defaultValueForField(field: AgentRuntimeFieldSchema): string {
   if (field.nullable !== false) return '';
   if (field.key === 'workspaceMode') return 'local';
   if (field.key === 'worktreeBase') return 'HEAD';
+  if (field.key === 'responseStyle') return 'balanced';
+  if (field.key === 'delegateVisibility') return 'progress-only';
   return field.options[0]?.value ?? '';
 }
 
@@ -51,14 +61,37 @@ function buildRuntimePatch(
   key: AgentRuntimeFieldKey,
   value: string | null,
 ): AgentRuntimePatch {
-  if (key === 'workspaceMode') {
-    const mode =
-      value === 'local' || value === 'worktree' || value === 'worktree-auto'
-        ? value
-        : null;
-    return { workspaceMode: mode };
+  switch (key) {
+    case 'workspaceMode': {
+      const mode =
+        value === 'local' || value === 'worktree' || value === 'worktree-auto'
+          ? value
+          : null;
+      return { workspaceMode: mode };
+    }
+    case 'responseStyle': {
+      const style: AgentResponseStyle | null =
+        value === 'concise' || value === 'balanced' || value === 'detailed'
+          ? value
+          : null;
+      return { responseStyle: style };
+    }
+    case 'delegateVisibility': {
+      const visibility: AgentDelegateVisibility | null =
+        value === 'progress-only' || value === 'thread'
+          ? value
+          : null;
+      return { delegateVisibility: visibility };
+    }
+    case 'model':
+      return { model: value };
+    case 'reasoningEffort':
+      return { reasoningEffort: value };
+    case 'serviceTier':
+      return { serviceTier: value };
+    case 'worktreeBase':
+      return { worktreeBase: value };
   }
-  return { [key]: value };
 }
 
 type RuntimeTranslate = (key: string, defaultValue: string) => string;
@@ -78,6 +111,10 @@ function localizeFieldLabel(
       return t('agents:runtime.fields.workspaceMode', 'Workspace mode');
     case 'worktreeBase':
       return t('agents:runtime.fields.worktreeBase', 'Worktree base');
+    case 'responseStyle':
+      return t('agents:runtime.fields.responseStyle', 'Response style');
+    case 'delegateVisibility':
+      return t('agents:runtime.fields.delegateVisibility', 'Delegation visibility');
     default:
       return field.label;
   }
@@ -195,6 +232,60 @@ function localizeOption(
         return {
           label: t('agents:runtime.serviceTier.ultrafast.label', 'Ultrafast'),
           description: t('agents:runtime.serviceTier.ultrafast.description', 'Lowest latency'),
+        };
+      default:
+        return { label: opt.label, description: opt.description };
+    }
+  }
+
+  if (fieldKey === 'responseStyle') {
+    switch (opt.value) {
+      case 'concise':
+        return {
+          label: t('agents:runtime.responseStyle.concise.label', 'Concise'),
+          description: t(
+            'agents:runtime.responseStyle.concise.description',
+            'Keep full reasoning, deliver brief conclusion-first replies',
+          ),
+        };
+      case 'balanced':
+        return {
+          label: t('agents:runtime.responseStyle.balanced.label', 'Balanced'),
+          description: t(
+            'agents:runtime.responseStyle.balanced.description',
+            'Clear structure with balanced detail',
+          ),
+        };
+      case 'detailed':
+        return {
+          label: t('agents:runtime.responseStyle.detailed.label', 'Detailed'),
+          description: t(
+            'agents:runtime.responseStyle.detailed.description',
+            'Full analysis, tables, and checklists',
+          ),
+        };
+      default:
+        return { label: opt.label, description: opt.description };
+    }
+  }
+
+  if (fieldKey === 'delegateVisibility') {
+    switch (opt.value) {
+      case 'progress-only':
+        return {
+          label: t('agents:runtime.delegateVisibility.progressOnly.label', 'Progress card only'),
+          description: t(
+            'agents:runtime.delegateVisibility.progressOnly.description',
+            'Bubble milestones into parent progress card without posting to chat',
+          ),
+        };
+      case 'thread':
+        return {
+          label: t('agents:runtime.delegateVisibility.thread.label', 'Mirror in thread'),
+          description: t(
+            'agents:runtime.delegateVisibility.thread.description',
+            'Post delegated sub-bot cards into the thread',
+          ),
         };
       default:
         return { label: opt.label, description: opt.description };

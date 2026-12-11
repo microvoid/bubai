@@ -203,6 +203,20 @@
     "customModelAria": "Свой ID модели",
     "customModelOption": "Свой ID модели...",
     "customModelPlaceholder": "Введите ID модели, например gemini-4-neon-high",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "Передавать этапы в родительскую карточку прогресса без отправки в чат",
+        "label": "Только карточка прогресса"
+      },
+      "thread": {
+        "description": "Публиковать карточки делегированных дочерних ботов в тред",
+        "label": "Дублировать в тред"
+      }
+    },
+    "delegateVisibilityLabel": "Видимость делегирования",
+    "delegateVisibilityShort": {
+      "thread": "Дублировать в тред"
+    },
     "effort": {
       "high": "Высокий · Глубокий анализ",
       "low": "Низкий · Быстрый ответ",
@@ -220,6 +234,25 @@
     "permissionReadOnly": "Анализ только для чтения без изменения файлов",
     "permissionWorkspaceWrite": "Разрешить изменение файлов только внутри рабочего каталога",
     "reasoningEffortLabel": "Уровень рассуждения",
+    "responseStyle": {
+      "balanced": {
+        "description": "Чёткая структура и оптимальная детализация",
+        "label": "Сбалансированный"
+      },
+      "concise": {
+        "description": "Сохранять полное рассуждение, отвечать кратко и сразу по сути",
+        "label": "Краткий"
+      },
+      "detailed": {
+        "description": "Полный разбор, таблицы и чек-листы",
+        "label": "Подробный"
+      }
+    },
+    "responseStyleLabel": "Стиль ответов",
+    "responseStyleShort": {
+      "concise": "Краткий",
+      "detailed": "Подробный"
+    },
     "serviceTierLabel": "Уровень сервиса",
     "summaryDefaultModel": "Модель {cli} по умолчанию · {permission}",
     "summaryEffort": "Уровень: {effort}",

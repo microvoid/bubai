@@ -476,9 +476,21 @@ const resource = {
     "customRefPlaceholder": "Insira uma ref Git, ex.: origin/release",
     "customTag": "Personalizado",
     "customValueOption": "ID personalizado…",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "Agrupa marcos no cartão de progresso principal sem publicar no chat",
+        "label": "Somente cartão de progresso"
+      },
+      "thread": {
+        "description": "Publica os cartões dos sub-bots delegados no tópico",
+        "label": "Espelhar no tópico"
+      }
+    },
     "fields": {
+      "delegateVisibility": "Visibilidade da delegação",
       "model": "Modelo",
       "reasoningEffort": "Esforço de raciocínio",
+      "responseStyle": "Estilo de resposta",
       "serviceTier": "Nível de serviço",
       "workspaceMode": "Modo de espaço de trabalho",
       "worktreeBase": "Base do Worktree"
@@ -511,6 +523,20 @@ const resource = {
       "xhigh": {
         "description": "Raciocínio estendido",
         "label": "XHigh"
+      }
+    },
+    "responseStyle": {
+      "balanced": {
+        "description": "Estrutura clara com nível de detalhe equilibrado",
+        "label": "Equilibrado"
+      },
+      "concise": {
+        "description": "Mantém o raciocínio completo e entrega respostas breves com a conclusão primeiro",
+        "label": "Conciso"
+      },
+      "detailed": {
+        "description": "Análise completa, tabelas e listas de verificação",
+        "label": "Detalhado"
       }
     },
     "serviceTier": {

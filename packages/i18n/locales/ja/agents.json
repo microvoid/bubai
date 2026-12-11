@@ -473,9 +473,21 @@
     "customRefPlaceholder": "Git ref を入力（例：origin/release）",
     "customTag": "カスタム",
     "customValueOption": "カスタム ID…",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "チャットに投稿せず、親の進捗カードに進捗を集約",
+        "label": "進捗カードのみ"
+      },
+      "thread": {
+        "description": "委任先サブボットのカードをスレッドに投稿",
+        "label": "スレッドに反映"
+      }
+    },
     "fields": {
+      "delegateVisibility": "委任の表示範囲",
       "model": "モデル",
       "reasoningEffort": "推論レベル",
+      "responseStyle": "返信スタイル",
       "serviceTier": "サービスティア",
       "workspaceMode": "ワークスペースモード",
       "worktreeBase": "Worktree ベース"
@@ -508,6 +520,20 @@
       "xhigh": {
         "description": "拡張推論",
         "label": "XHigh"
+      }
+    },
+    "responseStyle": {
+      "balanced": {
+        "description": "分かりやすい構成と適度な詳細度",
+        "label": "バランス"
+      },
+      "concise": {
+        "description": "十分な推論を保ちつつ、結論優先で簡潔に返信",
+        "label": "簡潔"
+      },
+      "detailed": {
+        "description": "詳細な分析、表、チェックリストを含めて出力",
+        "label": "詳細"
       }
     },
     "serviceTier": {

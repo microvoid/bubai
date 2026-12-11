@@ -476,9 +476,21 @@ const resource = {
     "customRefPlaceholder": "Введите Git-ссылку, например origin/release",
     "customTag": "Свой",
     "customValueOption": "Свой ID…",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "Передавать этапы в родительскую карточку прогресса без отправки в чат",
+        "label": "Только карточка прогресса"
+      },
+      "thread": {
+        "description": "Публиковать карточки делегированных дочерних ботов в тред",
+        "label": "Дублировать в тред"
+      }
+    },
     "fields": {
+      "delegateVisibility": "Видимость делегирования",
       "model": "Модель",
       "reasoningEffort": "Уровень рассуждения",
+      "responseStyle": "Стиль ответов",
       "serviceTier": "Уровень сервиса",
       "workspaceMode": "Режим рабочего пространства",
       "worktreeBase": "База Worktree"
@@ -511,6 +523,20 @@ const resource = {
       "xhigh": {
         "description": "Расширенное рассуждение",
         "label": "Сверхвысокий"
+      }
+    },
+    "responseStyle": {
+      "balanced": {
+        "description": "Чёткая структура и оптимальная детализация",
+        "label": "Сбалансированный"
+      },
+      "concise": {
+        "description": "Сохранять полное рассуждение, отвечать кратко и сразу по сути",
+        "label": "Краткий"
+      },
+      "detailed": {
+        "description": "Полный разбор, таблицы и чек-листы",
+        "label": "Подробный"
       }
     },
     "serviceTier": {

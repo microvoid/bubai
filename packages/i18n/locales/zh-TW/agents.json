@@ -473,9 +473,21 @@
     "customRefPlaceholder": "輸入 Git 參照，例如 origin/release",
     "customTag": "自訂",
     "customValueOption": "自訂 ID…",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "僅將階段進度彙整至父層進度卡片，不發佈至聊天",
+        "label": "僅進度卡片"
+      },
+      "thread": {
+        "description": "將委派的子機器人卡片發佈至討論串",
+        "label": "同步至討論串"
+      }
+    },
     "fields": {
+      "delegateVisibility": "委派可見度",
       "model": "模型",
       "reasoningEffort": "推理深度",
+      "responseStyle": "回覆風格",
       "serviceTier": "服務層級",
       "workspaceMode": "工作區模式",
       "worktreeBase": "Worktree 基準"
@@ -508,6 +520,20 @@
       "xhigh": {
         "description": "超深度推理",
         "label": "超高"
+      }
+    },
+    "responseStyle": {
+      "balanced": {
+        "description": "結構清晰、詳略得當",
+        "label": "均衡"
+      },
+      "concise": {
+        "description": "保留完整推理，回覆以結論優先、精簡扼要",
+        "label": "精簡"
+      },
+      "detailed": {
+        "description": "提供完整分析、表格與檢查清單",
+        "label": "詳盡"
       }
     },
     "serviceTier": {

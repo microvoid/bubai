@@ -1,4 +1,6 @@
 import type {
+  AgentDelegateVisibility,
+  AgentResponseStyle,
   AgentRuntimeConfig,
   AgentRuntimeFieldKey,
   AgentRuntimeFieldSchema,
@@ -8,6 +10,8 @@ import type {
 } from '@bubai/chat-client';
 
 export type {
+  AgentDelegateVisibility,
+  AgentResponseStyle,
   AgentRuntimeConfig,
   AgentRuntimeFieldKey,
   AgentRuntimeFieldSchema,

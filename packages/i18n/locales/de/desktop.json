@@ -203,6 +203,20 @@
     "customModelAria": "Benutzerdefinierte Modell-ID",
     "customModelOption": "Benutzerdefinierte Modell-ID...",
     "customModelPlaceholder": "Modell-ID eingeben, z. B. gemini-4-neon-high",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "Meilensteine in der übergeordneten Fortschrittskarte bündeln, ohne im Chat zu posten",
+        "label": "Nur Fortschrittskarte"
+      },
+      "thread": {
+        "description": "Karten delegierter Sub-Bots im Thread posten",
+        "label": "Im Thread spiegeln"
+      }
+    },
+    "delegateVisibilityLabel": "Delegationssichtbarkeit",
+    "delegateVisibilityShort": {
+      "thread": "Im Thread spiegeln"
+    },
     "effort": {
       "high": "Hoch · Tiefes Denken",
       "low": "Niedrig · Schnelle Antwort",
@@ -220,6 +234,25 @@
     "permissionReadOnly": "Schreibgeschützte Analyse ohne Dateiänderungen",
     "permissionWorkspaceWrite": "Dateibearbeitung nur im Arbeitsverzeichnis erlauben",
     "reasoningEffortLabel": "Reasoning-Aufwand",
+    "responseStyle": {
+      "balanced": {
+        "description": "Klare Struktur mit ausgewogener Detailtiefe",
+        "label": "Ausgewogen"
+      },
+      "concise": {
+        "description": "Volles Reasoning beibehalten, Antworten kurz mit Fazit zuerst",
+        "label": "Kompakt"
+      },
+      "detailed": {
+        "description": "Vollständige Analyse, Tabellen und Checklisten",
+        "label": "Ausführlich"
+      }
+    },
+    "responseStyleLabel": "Antwortstil",
+    "responseStyleShort": {
+      "concise": "Kompakt",
+      "detailed": "Ausführlich"
+    },
     "serviceTierLabel": "Service-Stufe",
     "summaryDefaultModel": "{cli}-Standardmodell verwenden · {permission}",
     "summaryEffort": "Aufwand: {effort}",

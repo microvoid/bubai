@@ -203,6 +203,20 @@
     "customModelAria": "自訂模型 ID",
     "customModelOption": "自訂模型 ID…",
     "customModelPlaceholder": "輸入模型 ID，例如 gemini-4-neon-high",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "僅將階段進度彙整至父層進度卡片，不發佈至聊天",
+        "label": "僅進度卡片"
+      },
+      "thread": {
+        "description": "將委派的子機器人卡片發佈至討論串",
+        "label": "同步至討論串"
+      }
+    },
+    "delegateVisibilityLabel": "委派可見度",
+    "delegateVisibilityShort": {
+      "thread": "同步至討論串"
+    },
     "effort": {
       "high": "高 · 深度思考",
       "low": "低 · 快速回應",
@@ -220,6 +234,25 @@
     "permissionReadOnly": "僅供唯讀分析，不修改任何檔案",
     "permissionWorkspaceWrite": "僅允許編輯工作目錄內的檔案",
     "reasoningEffortLabel": "推理深度",
+    "responseStyle": {
+      "balanced": {
+        "description": "結構清晰、詳略得當",
+        "label": "均衡"
+      },
+      "concise": {
+        "description": "保留完整推理，回覆以結論優先、精簡扼要",
+        "label": "精簡"
+      },
+      "detailed": {
+        "description": "提供完整分析、表格與檢查清單",
+        "label": "詳盡"
+      }
+    },
+    "responseStyleLabel": "回覆風格",
+    "responseStyleShort": {
+      "concise": "精簡",
+      "detailed": "詳盡"
+    },
     "serviceTierLabel": "服務層級",
     "summaryDefaultModel": "使用 {cli} 預設模型 · {permission}",
     "summaryEffort": "深度：{effort}",

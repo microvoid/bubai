@@ -45,6 +45,8 @@ export interface CliModelOption {
 }
 
 export type WorkspaceMode = 'local' | 'worktree' | 'worktree-auto';
+export type ResponseStyle = 'concise' | 'balanced' | 'detailed';
+export type DelegateVisibility = 'progress-only' | 'thread';
 
 export interface LocalAgentConfig {
   id: string;
@@ -59,6 +61,8 @@ export interface LocalAgentConfig {
   serviceTier?: string | null;
   workspaceMode?: WorkspaceMode | null;
   worktreeBase?: string | null;
+  responseStyle?: ResponseStyle | null;
+  delegateVisibility?: DelegateVisibility | null;
 }
 
 export interface AddLocalAgentRequest {
@@ -73,6 +77,8 @@ export interface AddLocalAgentRequest {
   serviceTier?: string;
   workspaceMode?: WorkspaceMode;
   worktreeBase?: string;
+  responseStyle?: ResponseStyle;
+  delegateVisibility?: DelegateVisibility;
 }
 
 export interface DiscoveredCliBot {
@@ -89,6 +95,8 @@ export interface DiscoveredCliBot {
   serviceTier?: string | null;
   workspaceMode?: WorkspaceMode | null;
   worktreeBase?: string | null;
+  responseStyle?: ResponseStyle | null;
+  delegateVisibility?: DelegateVisibility | null;
 }
 
 export interface CliBotDiscoveryResult {

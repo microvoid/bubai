@@ -27,6 +27,8 @@ pub struct DiscoveredCliBot {
     pub service_tier: Option<String>,
     pub workspace_mode: Option<String>,
     pub worktree_base: Option<String>,
+    pub response_style: Option<String>,
+    pub delegate_visibility: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -215,6 +217,14 @@ fn discover_cli_bots_from_dirs(
                 .map(str::to_owned),
             worktree_base: runtime
                 .and_then(|r| r.get("worktreeBase"))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            response_style: runtime
+                .and_then(|r| r.get("responseStyle"))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            delegate_visibility: runtime
+                .and_then(|r| r.get("delegateVisibility"))
                 .and_then(Value::as_str)
                 .map(str::to_owned),
         });

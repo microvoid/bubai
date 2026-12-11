@@ -206,6 +206,20 @@ const resource = {
     "customModelAria": "ID de modelo personalizado",
     "customModelOption": "ID de modelo personalizado…",
     "customModelPlaceholder": "Introduce el ID del modelo, p. ej., gemini-4-neon-high",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "Agrupa los hitos en la tarjeta de progreso principal sin publicar en el chat",
+        "label": "Solo tarjeta de progreso"
+      },
+      "thread": {
+        "description": "Publica las tarjetas de sub-bots delegados en el hilo",
+        "label": "Reflejar en el hilo"
+      }
+    },
+    "delegateVisibilityLabel": "Visibilidad de delegación",
+    "delegateVisibilityShort": {
+      "thread": "Reflejar en el hilo"
+    },
     "effort": {
       "high": "Alto · Pensamiento profundo",
       "low": "Bajo · Respuesta rápida",
@@ -223,6 +237,25 @@ const resource = {
     "permissionReadOnly": "Análisis de solo lectura sin modificar archivos",
     "permissionWorkspaceWrite": "Permitir editar archivos solo dentro del directorio de trabajo",
     "reasoningEffortLabel": "Esfuerzo de razonamiento",
+    "responseStyle": {
+      "balanced": {
+        "description": "Estructura clara con nivel de detalle equilibrado",
+        "label": "Equilibrado"
+      },
+      "concise": {
+        "description": "Mantiene el razonamiento completo con respuestas breves centradas en la conclusión",
+        "label": "Conciso"
+      },
+      "detailed": {
+        "description": "Análisis completo, tablas y listas de verificación",
+        "label": "Detallado"
+      }
+    },
+    "responseStyleLabel": "Estilo de respuesta",
+    "responseStyleShort": {
+      "concise": "Conciso",
+      "detailed": "Detallado"
+    },
     "serviceTierLabel": "Nivel de servicio",
     "summaryDefaultModel": "Usar modelo predeterminado de {cli} · {permission}",
     "summaryEffort": "Esfuerzo: {effort}",

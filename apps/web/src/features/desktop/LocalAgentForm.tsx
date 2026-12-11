@@ -150,6 +150,10 @@ export function LocalAgentForm({
         ...(runtime.workspaceMode !== 'local' && runtime.worktreeBase.trim()
           ? { worktreeBase: runtime.worktreeBase.trim() }
           : {}),
+        ...(runtime.responseStyle !== 'balanced' ? { responseStyle: runtime.responseStyle } : {}),
+        ...(runtime.delegateVisibility !== 'progress-only'
+          ? { delegateVisibility: runtime.delegateVisibility }
+          : {}),
       });
       if (!agent) throw new Error(t('desktop:localAgentForm.createFailed', 'Failed to create local agent, please try again'));
       trackEvent('local_agent_added', {
@@ -174,11 +178,23 @@ export function LocalAgentForm({
       : runtime.workspaceMode === 'worktree-auto'
         ? t('desktop:runtime.workspaceModeShort.worktreeAuto', 'Worktree Auto')
         : null;
+  const responseStyleSummary =
+    runtime.responseStyle === 'concise'
+      ? t('desktop:runtime.responseStyleShort.concise', 'Concise')
+      : runtime.responseStyle === 'detailed'
+        ? t('desktop:runtime.responseStyleShort.detailed', 'Detailed')
+        : null;
+  const delegateVisibilitySummary =
+    runtime.delegateVisibility === 'thread'
+      ? t('desktop:runtime.delegateVisibilityShort.thread', 'Mirror in thread')
+      : null;
   const selectedChannelName = channels.find(item => item.id === channel)?.name ?? channel.trim();
   const advancedSummary = [
     runtime.permission,
     runtime.serviceTier || null,
     workspaceModeSummary,
+    responseStyleSummary,
+    delegateVisibilitySummary,
     selectedChannelName ? `#${selectedChannelName}` : null,
   ]
     .filter(Boolean)
@@ -284,7 +300,7 @@ export function LocalAgentForm({
                 <CaretDownIcon size={14} className={styles.advancedChevron} />
                 <span>{t('desktop:localAgentForm.advancedOptions', 'Advanced options')}</span>
               </span>
-              <span className={styles.advancedMeta}>{advancedSummary}</span>
+              <span className={styles.advancedMeta} title={advancedSummary}>{advancedSummary}</span>
             </summary>
             <div className={styles.advancedBody}>
               <AgentRuntimeFields

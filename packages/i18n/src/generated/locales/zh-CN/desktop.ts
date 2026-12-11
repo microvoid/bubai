@@ -206,6 +206,20 @@ const resource = {
     "customModelAria": "自定义模型 ID",
     "customModelOption": "自定义模型 ID…",
     "customModelPlaceholder": "输入模型 ID，例如 gemini-4-neon-high",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "仅将阶段进展汇总到父进度卡片，不在聊天中发消息",
+        "label": "仅进度卡片"
+      },
+      "thread": {
+        "description": "将委派的子 Bot 卡片发布到话题中",
+        "label": "同步到话题"
+      }
+    },
+    "delegateVisibilityLabel": "委派可见性",
+    "delegateVisibilityShort": {
+      "thread": "同步到话题"
+    },
     "effort": {
       "high": "高 · 深度思考",
       "low": "低 · 快速响应",
@@ -223,6 +237,25 @@ const resource = {
     "permissionReadOnly": "仅只读分析，不修改文件",
     "permissionWorkspaceWrite": "仅允许修改工作目录内的文件",
     "reasoningEffortLabel": "推理强度",
+    "responseStyle": {
+      "balanced": {
+        "description": "结构清晰、详略得当",
+        "label": "均衡"
+      },
+      "concise": {
+        "description": "保留完整推理，回复结论先行、言简意赅",
+        "label": "精简"
+      },
+      "detailed": {
+        "description": "提供完整分析、表格与核查清单",
+        "label": "详尽"
+      }
+    },
+    "responseStyleLabel": "回复风格",
+    "responseStyleShort": {
+      "concise": "精简",
+      "detailed": "详尽"
+    },
     "serviceTierLabel": "服务等级",
     "summaryDefaultModel": "使用 {cli} 默认模型 · {permission}",
     "summaryEffort": "推理强度：{effort}",

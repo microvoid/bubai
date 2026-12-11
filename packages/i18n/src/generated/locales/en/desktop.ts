@@ -206,6 +206,20 @@ const resource = {
     "customModelAria": "Custom model ID",
     "customModelOption": "Custom model ID...",
     "customModelPlaceholder": "Enter model ID, e.g. gemini-4-neon-high",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "Bubble milestones into parent progress card without posting to chat",
+        "label": "Progress card only"
+      },
+      "thread": {
+        "description": "Post delegated sub-bot cards into the thread",
+        "label": "Mirror in thread"
+      }
+    },
+    "delegateVisibilityLabel": "Delegation visibility",
+    "delegateVisibilityShort": {
+      "thread": "Mirror in thread"
+    },
     "effort": {
       "high": "High · Deep thinking",
       "low": "Low · Fast response",
@@ -223,6 +237,25 @@ const resource = {
     "permissionReadOnly": "Read-only analysis without modifying files",
     "permissionWorkspaceWrite": "Only allow editing files inside the working directory",
     "reasoningEffortLabel": "Reasoning effort",
+    "responseStyle": {
+      "balanced": {
+        "description": "Clear structure with balanced detail",
+        "label": "Balanced"
+      },
+      "concise": {
+        "description": "Keep full reasoning, deliver brief conclusion-first replies",
+        "label": "Concise"
+      },
+      "detailed": {
+        "description": "Full analysis, tables, and checklists",
+        "label": "Detailed"
+      }
+    },
+    "responseStyleLabel": "Response style",
+    "responseStyleShort": {
+      "concise": "Concise",
+      "detailed": "Detailed"
+    },
     "serviceTierLabel": "Service tier",
     "summaryDefaultModel": "Use {cli} default model · {permission}",
     "summaryEffort": "Effort: {effort}",

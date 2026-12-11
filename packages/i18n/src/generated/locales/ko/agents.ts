@@ -476,9 +476,21 @@ const resource = {
     "customRefPlaceholder": "Git ref 입력 (예: origin/release)",
     "customTag": "사용자 지정",
     "customValueOption": "사용자 지정 ID…",
+    "delegateVisibility": {
+      "progressOnly": {
+        "description": "채팅에 게시하지 않고 상위 진행 카드에 주요 단계만 요약",
+        "label": "진행 카드만 표시"
+      },
+      "thread": {
+        "description": "위임된 하위 봇 카드를 스레드에 게시",
+        "label": "스레드에 표시"
+      }
+    },
     "fields": {
+      "delegateVisibility": "위임 표시 범위",
       "model": "모델",
       "reasoningEffort": "추론 강도",
+      "responseStyle": "응답 스타일",
       "serviceTier": "서비스 등급",
       "workspaceMode": "워크스페이스 모드",
       "worktreeBase": "Worktree 기준"
@@ -511,6 +523,20 @@ const resource = {
       "xhigh": {
         "description": "확장 추론",
         "label": "XHigh"
+      }
+    },
+    "responseStyle": {
+      "balanced": {
+        "description": "명확한 구조와 균형 잡힌 상세도",
+        "label": "균형"
+      },
+      "concise": {
+        "description": "추론은 충분히 유지하되 결론 중심으로 간결하게 응답",
+        "label": "간결"
+      },
+      "detailed": {
+        "description": "상세한 분석, 표, 체크리스트 제공",
+        "label": "상세"
       }
     },
     "serviceTier": {

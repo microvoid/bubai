@@ -3,7 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { Field } from '../../design-system/ui/Field';
 import { Input } from '../../design-system/ui/Input';
 import { Select } from '../../design-system/ui/Select';
-import type { CliModelOption, WorkspaceMode } from '../../shared/desktop-bridge';
+import type {
+  CliModelOption,
+  DelegateVisibility,
+  ResponseStyle,
+  WorkspaceMode,
+} from '../../shared/desktop-bridge';
 import { getCliRuntimeCapabilities, type CliRuntimeDraft } from './cli-runtime-options';
 import styles from './DesktopSettings.module.css';
 
@@ -319,6 +324,84 @@ export function AgentRuntimeFields({
           ]}
         />
       )}
+      <Select
+        label={t('desktop:runtime.responseStyleLabel', 'Response style')}
+        variant="field"
+        value={value.responseStyle}
+        triggerAttributes={{ 'data-runtime-response-style': '' }}
+        onValueChange={(next) => {
+          const responseStyle: ResponseStyle =
+            next === 'concise' || next === 'detailed' ? next : 'balanced';
+          onChange({ ...value, responseStyle });
+        }}
+        disabled={disabled}
+        groups={[
+          {
+            label: '',
+            options: [
+              {
+                value: 'balanced',
+                label: t('desktop:runtime.responseStyle.balanced.label', 'Balanced'),
+                description: t(
+                  'desktop:runtime.responseStyle.balanced.description',
+                  'Clear structure with balanced detail',
+                ),
+              },
+              {
+                value: 'concise',
+                label: t('desktop:runtime.responseStyle.concise.label', 'Concise'),
+                description: t(
+                  'desktop:runtime.responseStyle.concise.description',
+                  'Keep full reasoning, deliver brief conclusion-first replies',
+                ),
+              },
+              {
+                value: 'detailed',
+                label: t('desktop:runtime.responseStyle.detailed.label', 'Detailed'),
+                description: t(
+                  'desktop:runtime.responseStyle.detailed.description',
+                  'Full analysis, tables, and checklists',
+                ),
+              },
+            ],
+          },
+        ]}
+      />
+      <Select
+        label={t('desktop:runtime.delegateVisibilityLabel', 'Delegation visibility')}
+        variant="field"
+        value={value.delegateVisibility}
+        triggerAttributes={{ 'data-runtime-delegate-visibility': '' }}
+        onValueChange={(next) => {
+          const delegateVisibility: DelegateVisibility =
+            next === 'thread' ? 'thread' : 'progress-only';
+          onChange({ ...value, delegateVisibility });
+        }}
+        disabled={disabled}
+        groups={[
+          {
+            label: '',
+            options: [
+              {
+                value: 'progress-only',
+                label: t('desktop:runtime.delegateVisibility.progressOnly.label', 'Progress card only'),
+                description: t(
+                  'desktop:runtime.delegateVisibility.progressOnly.description',
+                  'Bubble milestones into parent progress card without posting to chat',
+                ),
+              },
+              {
+                value: 'thread',
+                label: t('desktop:runtime.delegateVisibility.thread.label', 'Mirror in thread'),
+                description: t(
+                  'desktop:runtime.delegateVisibility.thread.description',
+                  'Post delegated sub-bot cards into the thread',
+                ),
+              },
+            ],
+          },
+        ]}
+      />
     </div>
   );
 }

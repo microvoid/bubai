@@ -84,6 +84,8 @@ function localAgent(agent: DirectCliAgentConfig, binding?: DesktopBinding) {
     serviceTier: agent.runtime?.serviceTier ?? null,
     workspaceMode: agent.runtime?.workspaceMode ?? null,
     worktreeBase: agent.runtime?.worktreeBase ?? null,
+    responseStyle: agent.runtime?.responseStyle ?? null,
+    delegateVisibility: agent.runtime?.delegateVisibility ?? null,
   };
 }
 

@@ -17,6 +17,34 @@ export interface BotmuxBot {
   workingDir: string | null;
 }
 
+export interface BuzzTurnHistoryItem {
+  id?: string;
+  sender: string;
+  senderId?: string;
+  role: 'human' | 'agent';
+  content: string;
+  createdAt?: number;
+  completedAt?: number;
+  triggerMessageId?: string;
+  status?: 'running';
+  scope?: 'ancestor' | 'thread_root' | 'thread_reply';
+  threadReplyCount?: number;
+  replyToId?: string | null;
+  messageKind?: 'final' | 'auxiliary' | 'progress';
+  attachments?: Array<{
+    id: string;
+    name: string;
+    mimeType: string;
+    size: number;
+    url: string;
+    width?: number;
+    height?: number;
+    durationMs?: number;
+    sourceMessageId?: string;
+    sourceIndex?: number;
+  }>;
+}
+
 export interface BuzzTurnContext {
   channel: { id?: string; name: string; kind: string; topic: string; replyMode?: string };
   threadId?: string;
@@ -29,12 +57,7 @@ export interface BuzzTurnContext {
     threadId?: string;
     placeholderMessageId?: string;
   };
-  messages: Array<{
-    id?: string;
-    sender: string;
-    role: 'human' | 'agent';
-    content: string;
-  }>;
+  messages: BuzzTurnHistoryItem[];
 }
 
 /** CLIs whose Botmux headless trigger relies on explicit outbound delivery rather than auto-final capture. */

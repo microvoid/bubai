@@ -51,6 +51,8 @@ export function parseMessageStream(record: Record<string, any>, cli: string): Re
   const msgKey = String(record.message?.id || record.uuid || 'msg');
   const steps: Partial<AgentProgressStep>[] = [];
   const narrative: Partial<AgentProgressNarrativeItem>[] = [];
+  const commentaryTexts: string[] = [];
+  const proseTexts: string[] = [];
 
   for (let i = 0; i < blocks.length; i += 1) {
     const block = blocks[i];
@@ -73,15 +75,21 @@ export function parseMessageStream(record: Record<string, any>, cli: string): Re
       }
       continue;
     }
-    if (block.type === 'text' && hasToolUse) {
-      const headline = extractThoughtHeadline(typeof block.text === 'string' ? block.text : '');
-      if (headline) {
-        narrative.push({
-          id: `commentary:${msgKey}:${i}`,
-          kind: 'thought',
-          text: headline,
-          status: 'done',
-        });
+    if (block.type === 'text') {
+      const rawText = typeof block.text === 'string' ? block.text : '';
+      if (hasToolUse) {
+        if (rawText.trim()) commentaryTexts.push(rawText.trim());
+        const headline = extractThoughtHeadline(rawText);
+        if (headline) {
+          narrative.push({
+            id: `commentary:${msgKey}:${i}`,
+            kind: 'thought',
+            text: headline,
+            status: 'done',
+          });
+        }
+      } else if (record.type === 'assistant' && rawText.trim()) {
+        proseTexts.push(rawText.trim());
       }
       continue;
     }
@@ -130,5 +138,7 @@ export function parseMessageStream(record: Record<string, any>, cli: string): Re
     session: record.session_id,
     ...(steps.length > 0 ? { steps } : {}),
     ...(narrative.length > 0 ? { narrative } : {}),
+    ...(commentaryTexts.length > 0 ? { commentary: commentaryTexts.join('\n\n') } : {}),
+    ...(proseTexts.length > 0 ? { segmentResult: proseTexts.join('\n\n') } : {}),
   };
 }

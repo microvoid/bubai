@@ -5,6 +5,12 @@ export type BrowserCapabilityMode = 'off' | 'ask' | 'auto-origin';
 export type WorkspaceMode = 'local' | 'worktree' | 'worktree-auto';
 export const WORKSPACE_MODES = ['local', 'worktree', 'worktree-auto'] as const satisfies readonly WorkspaceMode[];
 
+export type ResponseStyle = 'concise' | 'balanced' | 'detailed';
+export const RESPONSE_STYLES = ['concise', 'balanced', 'detailed'] as const satisfies readonly ResponseStyle[];
+
+export type DelegateVisibility = 'progress-only' | 'thread';
+export const DELEGATE_VISIBILITIES = ['progress-only', 'thread'] as const satisfies readonly DelegateVisibility[];
+
 export function isValidWorktreeBaseRef(ref: string): boolean {
   if (typeof ref !== 'string') return false;
   const trimmed = ref.trim();
@@ -26,6 +32,8 @@ export interface DirectRuntimeOptions {
   serviceTier?: string;
   workspaceMode?: WorkspaceMode;
   worktreeBase?: string;
+  responseStyle?: ResponseStyle;
+  delegateVisibility?: DelegateVisibility;
   env?: Record<string, string>;
   capabilities?: DirectCapabilities;
 }
@@ -90,9 +98,17 @@ export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions
   if (
     Object.keys(runtime).some(
       (key) =>
-        !['model', 'reasoningEffort', 'serviceTier', 'workspaceMode', 'worktreeBase', 'env', 'capabilities'].includes(
-          key,
-        ),
+        ![
+          'model',
+          'reasoningEffort',
+          'serviceTier',
+          'workspaceMode',
+          'worktreeBase',
+          'responseStyle',
+          'delegateVisibility',
+          'env',
+          'capabilities',
+        ].includes(key),
     )
   )
     throw new Error('Unknown Direct runtime setting');
@@ -108,6 +124,20 @@ export function validateDirectRuntime(cli: CliId, runtime?: DirectRuntimeOptions
     (typeof runtime.worktreeBase !== 'string' || !isValidWorktreeBaseRef(runtime.worktreeBase))
   ) {
     throw new Error('Invalid Direct runtime.worktreeBase');
+  }
+  if (
+    runtime.responseStyle !== undefined &&
+    (typeof runtime.responseStyle !== 'string' ||
+      !RESPONSE_STYLES.includes(runtime.responseStyle as ResponseStyle))
+  ) {
+    throw new Error(`Expected runtime.responseStyle: ${RESPONSE_STYLES.join(', ')}`);
+  }
+  if (
+    runtime.delegateVisibility !== undefined &&
+    (typeof runtime.delegateVisibility !== 'string' ||
+      !DELEGATE_VISIBILITIES.includes(runtime.delegateVisibility as DelegateVisibility))
+  ) {
+    throw new Error(`Expected runtime.delegateVisibility: ${DELEGATE_VISIBILITIES.join(', ')}`);
   }
   if (
     runtime.model !== undefined &&

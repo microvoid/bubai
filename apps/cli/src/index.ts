@@ -11,7 +11,9 @@ import {
   daemonRequest,
   delegateViaDaemon,
   drainDaemon,
+  historyViaDaemon,
   postViaDaemon,
+  readViaDaemon,
   restartDaemon,
   runDaemon,
   scheduleViaDaemon,
@@ -68,6 +70,8 @@ const BOOLEAN_FLAGS = new Set([
   'stdin',
   'top-level',
   'silent',
+  'mirror',
+  'copy-outputs',
   'force',
   'drain',
   'list',
@@ -175,13 +179,13 @@ Usage:
   bub bridge pi
   bub bridge direct [--cli ${supportedCliIds.join(',')}] [--cwd <dir>]
   bub agent add --profile default|dreamina|libtv [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--cwd <dir>] [--timeout-ms <ms>] [--json]
-  bub agent wrap --bin <executable> --name <name> [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--instructions <text>] [--cwd <directory>] [--permission <mode>] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--turn-mode serial|parallel] [--concurrency <n>] [--timeout-ms <ms>] [--json]
-  bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--turn-mode serial|parallel] [--concurrency <n>] [--json]
-  bub agent add --preset <codex-review|codex-dev|file.json> [--name <name>] [--cwd <dir>] [--permission read-only|workspace-write] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--turn-mode serial|parallel] [--concurrency <n>]
+  bub agent wrap --bin <executable> --name <name> [--adapter <${supportedCliIds.join('|')}>] [--skill <SKILL.md>] [--instructions <text>] [--cwd <directory>] [--permission <mode>] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--response-style concise|balanced|detailed] [--delegate-visibility progress-only|thread] [--turn-mode serial|parallel] [--concurrency <n>] [--timeout-ms <ms>] [--json]
+  bub agent add --cli <${supportedCliIds.join('|')}> [--name <name>] [--cwd <dir>] [--permission <mode>] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--response-style concise|balanced|detailed] [--delegate-visibility progress-only|thread] [--turn-mode serial|parallel] [--concurrency <n>] [--json]
+  bub agent add --preset <codex-review|codex-dev|file.json> [--name <name>] [--cwd <dir>] [--permission read-only|workspace-write] [--workspace local|worktree|worktree-auto] [--worktree-base <ref>] [--response-style concise|balanced|detailed] [--delegate-visibility progress-only|thread] [--turn-mode serial|parallel] [--concurrency <n>]
                 [--model <id>] [--reasoning-effort <effort>] [--service-tier <tier>] [--json]
   bub agent remove <externalId|name> [--json]
   bub agent delegate --list [--json]
-  bub agent delegate --agent <name|id> --prompt <task|-> [--title <summary>] [--session <key>] [--workspace inherit|local|worktree|worktree-auto] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--channel <id>] [--thread <id>] [--silent] [--idle-timeout-ms <ms>] [--timeout-ms <ms>] [--json]
+  bub agent delegate --agent <name|id> --prompt <task|-> [--title <summary>] [--session <key>] [--workspace inherit|local|worktree|worktree-auto] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--mirror] [--silent] [--copy-outputs] [--output-dir <dir>] [--channel <id>] [--thread <id>] [--idle-timeout-ms <ms>] [--timeout-ms <ms>] [--json]
   bub worktree list [--json]
   bub worktree prune [--dry-run] [--max-age-hours <n>] [--force] [--json]
   bub reload [--json]
@@ -195,6 +199,9 @@ Usage:
   bub agent policy set --agent <id> [--channel <name|id>] [--mode mention|always|smart|inherit] [--smart-guide <text>] [--accept-users all|owner_only|allowlist] [--allow-users <id,id>] [--block-users <id,id>] [--acting-turn <turnId>] [--confirm] [--json]
   bub bridge botmux [--server <url>] [--token <token>] [--botmux <url>] [--bots <id,id>] [--community <name|slug|id>] [--channel <name|id>] [--auto-reply]
   bub chat send --channel <name|id> --text <text> [--bot <agentId>] [--thread <threadId>] [--json]
+  bub chat history [--limit <n>] [--scope current|ambient|channel] [--thread <threadId>] [--before <id>] [--json]
+  bub chat read <messageId> [--json]
+  bub chat post --text <text> [--file <path>...] [--kind progress|auxiliary|final] [--top-level] [--reply-to <messageId>] [--stdin] [--json]
   bub diagnostics upload [--endpoint <url>] [--token <token>] [--dry-run] [--json]
 `);
 }
@@ -230,10 +237,10 @@ async function addAgents(flags: ParsedArgs['flags']) {
   const warnings: string[] = [];
   const directHydration =
     Boolean(flags.adapter && flags.adapter !== 'pi') && (Boolean(flags.profile) || Boolean(flags.bin));
-  if (flags.profile && !directHydration && ['preset', 'model', 'reasoning-effort', 'service-tier', 'workspace', 'workspace-mode', 'worktree-base'].some(key => flags[key] !== undefined))
+  if (flags.profile && !directHydration && ['preset', 'model', 'reasoning-effort', 'service-tier', 'workspace', 'workspace-mode', 'worktree-base', 'response-style', 'delegate-visibility'].some(key => flags[key] !== undefined))
     throw new Error('--profile selects a Pi agent. Use --adapter <cliId> or a separate agent add for Direct settings.');
   if (flags.preset !== undefined) {
-    const options = ['preset', 'cli', 'cwd', 'name', 'permission', 'turn-mode', 'model', 'reasoning-effort', 'service-tier', 'workspace', 'workspace-mode', 'worktree-base', 'json',
+    const options = ['preset', 'cli', 'cwd', 'name', 'permission', 'turn-mode', 'model', 'reasoning-effort', 'service-tier', 'workspace', 'workspace-mode', 'worktree-base', 'response-style', 'delegate-visibility', 'json',
       'server', 'token', 'bot-token', 'botmux', 'botmux-token', 'community', 'channel', 'auto-reply', 'concurrency', 'turn-timeout-ms'];
     const unknown = Object.keys(flags).find(key => !options.includes(key));
     if (unknown) throw new Error('Unknown Direct preset option --' + unknown.split('=')[0]);
@@ -544,7 +551,23 @@ async function main() {
               a.workspaceMode && a.workspaceMode !== 'local'
                 ? (a.worktreeBase ? `workspace:${a.workspaceMode}(${a.worktreeBase})` : `workspace:${a.workspaceMode}`)
                 : undefined;
-            const meta = [a.cliId, a.permissionMode, a.model, a.reasoningEffort, workspaceLabel].filter(Boolean).join(' · ');
+            const styleLabel =
+              a.responseStyle && a.responseStyle !== 'balanced'
+                ? `style:${a.responseStyle}`
+                : undefined;
+            const delegateLabel =
+              a.delegateVisibility && a.delegateVisibility !== 'progress-only'
+                ? `delegate:${a.delegateVisibility}`
+                : undefined;
+            const meta = [
+              a.cliId,
+              a.permissionMode,
+              a.model,
+              a.reasoningEffort,
+              workspaceLabel,
+              styleLabel,
+              delegateLabel,
+            ].filter(Boolean).join(' · ');
             console.log(`${a.online ? '●' : '○'} ${a.name} (${a.externalId}) [${meta}]`);
           }
         }
@@ -560,7 +583,7 @@ async function main() {
     }
     if (!agent || !prompt?.trim()) {
       throw new Error(
-        'Usage: bub agent delegate --agent <name|id> --prompt <task> [--title <summary>] [--session <key>] [--workspace <inherit|local|worktree|worktree-auto>] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--output-dir <dir>] [--idle-timeout-ms <ms>] [--timeout-ms <ms>] [--json]',
+        'Usage: bub agent delegate --agent <name|id> --prompt <task> [--title <summary>] [--session <key>] [--workspace <inherit|local|worktree|worktree-auto>] [--worktree-base <ref>] [--reasoning-effort <effort>] [--model <id>] [--mirror] [--silent] [--copy-outputs] [--output-dir <dir>] [--idle-timeout-ms <ms>] [--timeout-ms <ms>] [--json]',
       );
     }
     const title = getStringFlag(flags, 'title');
@@ -583,10 +606,14 @@ async function main() {
       throw new Error('Invalid --worktree-base git ref');
     }
     const parentWorkdir = process.env.BUBAI_ACTIVE_WORKDIR?.trim() || undefined;
-    const outputDir = getStringFlag(flags, 'output-dir') || process.env.BUBAI_OUTPUT_DIR;
+    const explicitOutputDir = getStringFlag(flags, 'output-dir')?.trim() || undefined;
+    const copyOutputs = Boolean(flags['copy-outputs']);
+    const outputDir =
+      explicitOutputDir || (copyOutputs ? process.env.BUBAI_OUTPUT_DIR?.trim() || undefined : undefined);
     const channelId = getStringFlag(flags, 'channel');
     const threadId = getStringFlag(flags, 'thread');
     const silent = Boolean(flags.silent);
+    const mirror = Boolean(flags.mirror);
     const timeoutRaw = getStringFlag(flags, 'timeout-ms');
     const timeoutMs = timeoutRaw !== undefined ? Number(timeoutRaw) : undefined;
     if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
@@ -611,9 +638,11 @@ async function main() {
         ...(worktreeBase ? { worktreeBase } : {}),
         ...(parentWorkdir ? { parentWorkdir } : {}),
         ...(outputDir ? { outputDir } : {}),
+        ...(copyOutputs ? { copyOutputs: true } : {}),
         ...(channelId ? { channelId } : {}),
         ...(threadId ? { threadId } : {}),
         ...(silent ? { silent: true } : {}),
+        ...(mirror ? { mirror: true } : {}),
         ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
         depth: Number.isFinite(depth) ? depth : 0,
@@ -624,14 +653,18 @@ async function main() {
       console.log(JSON.stringify(res, null, 2));
     } else {
       const content = res.content ?? '';
+      const sections: string[] = [];
+      if (content) sections.push(content);
       if (res.artifacts?.length) {
-        const header = outputDir
-          ? '[Delegate artifacts copied to $BUBAI_OUTPUT_DIR]'
-          : '[Delegate artifacts]';
-        console.log(`${content}\n\n${header}\n${res.artifacts.map((p) => `- ${p}`).join('\n')}`.trim());
-      } else {
-        console.log(content);
+        sections.push(`[Child output files]:\n${res.artifacts.map((p) => `- ${p}`).join('\n')}`);
       }
+      if (res.outputDir && res.copiedArtifacts?.length) {
+        sections.push(`[Persisted delegate outputs]: ${res.outputDir}`);
+      }
+      if (res.runRecordPath) {
+        sections.push(`[Delegate run record]: ${res.runRecordPath}`);
+      }
+      console.log(sections.join('\n\n'));
     }
     return;
   }
@@ -977,6 +1010,92 @@ async function main() {
     return;
   }
 
+  if (cmd === 'chat' && sub === 'history') {
+    const token = process.env.BUBAI_POST_TOKEN;
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET;
+    if (!token) {
+      throw new Error('Missing BUBAI_POST_TOKEN. "bub chat history" can only be used inside a Direct agent turn.');
+    }
+    const rawLimit = getStringFlag(flags, 'limit');
+    let limit: number | undefined;
+    if (rawLimit !== undefined) {
+      const parsed = Number(rawLimit);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new Error('Invalid --limit (expected positive integer)');
+      }
+      limit = Math.floor(parsed);
+    }
+    const rawScope = getStringFlag(flags, 'scope');
+    if (rawScope !== undefined && rawScope !== 'current' && rawScope !== 'ambient' && rawScope !== 'channel') {
+      throw new Error('Invalid --scope (expected current, ambient, or channel)');
+    }
+    const threadId = getStringFlag(flags, 'thread')?.trim() || undefined;
+    const before = getStringFlag(flags, 'before');
+    const res = await historyViaDaemon(
+      {
+        token,
+        ...(limit !== undefined ? { limit } : {}),
+        ...(rawScope ? { scope: rawScope } : {}),
+        ...(threadId ? { threadId } : {}),
+        ...(before ? { before } : {}),
+      },
+      ipcSocket,
+    );
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else if (res.messages.length === 0) {
+      console.log('No messages found.');
+    } else {
+      for (const msg of res.messages) {
+        const sender = msg.senderName || msg.senderId;
+        const attSuffix = msg.attachments?.length
+          ? ` [attachments: ${msg.attachments.map((a) => `${a.name} (${a.mimeType})`).join(', ')}]`
+          : '';
+        console.log(`[${msg.id}] ${sender} (${msg.senderRole}): ${msg.content}${attSuffix}`);
+      }
+    }
+    return;
+  }
+
+  if (cmd === 'chat' && sub === 'read') {
+    const token = process.env.BUBAI_POST_TOKEN;
+    const ipcSocket = process.env.BUBAI_IPC_SOCKET;
+    if (!token) {
+      throw new Error('Missing BUBAI_POST_TOKEN. "bub chat read" can only be used inside a Direct agent turn.');
+    }
+    const messageId = positionals[2] || getStringFlag(flags, 'id') || getStringFlag(flags, 'message-id');
+    if (!messageId?.trim()) {
+      throw new Error('Usage: bub chat read <messageId> [--json]');
+    }
+    const res = await readViaDaemon(
+      {
+        token,
+        messageId: messageId.trim(),
+      },
+      ipcSocket,
+    );
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      const m = res.message;
+      const lines = [
+        `[${m.id}] ${m.sender} (${m.role})`,
+        ...(m.replyToId ? [`replyTo: ${m.replyToId}`] : []),
+        ...(m.threadId ? [`threadId: ${m.threadId}`] : []),
+        '',
+        m.content,
+      ];
+      if (res.localAttachments.length > 0) {
+        lines.push('', '[Attachments]');
+        for (const att of res.localAttachments) {
+          lines.push(`- ${att.name} (${att.mimeType}): ${att.localPath}`);
+        }
+      }
+      console.log(lines.join('\n').trim());
+    }
+    return;
+  }
+
   if (cmd === 'chat' && sub === 'post') {
     const token = process.env.BUBAI_POST_TOKEN;
     const ipcSocket = process.env.BUBAI_IPC_SOCKET;
@@ -988,6 +1107,12 @@ async function main() {
     if (stdinAlias) {
       throw new Error(`Cannot attach stdin alias "${stdinAlias}" via --file`);
     }
+    const rawKind = getStringFlag(flags, 'kind');
+    const kind = rawKind ?? 'auxiliary';
+    if (kind !== 'progress' && kind !== 'auxiliary' && kind !== 'final') {
+      throw new Error(`Invalid --kind "${rawKind}". Expected progress, auxiliary, or final.`);
+    }
+    const replyToId = getStringFlag(flags, 'reply-to');
     let text = getStringFlag(flags, 'text');
     if (flags.stdin || (text === undefined && !files.length && !process.stdin.isTTY)) {
       text = await readStdinText();
@@ -998,13 +1123,20 @@ async function main() {
         text: text ?? '',
         files: files.length ? files : undefined,
         topLevel: Boolean(flags['top-level']),
+        kind,
+        ...(replyToId ? { replyToId } : {}),
       },
       ipcSocket,
     );
     if (flags.json) {
       console.log(JSON.stringify(res, null, 2));
+    } else if (res.deliveredVia === 'progress_track') {
+      console.log(`Updated turn progress ${res.message.id} in channel ${res.message.channelId}`);
     } else {
-      console.log(`Posted message ${res.message.id} to channel ${res.message.channelId}${res.message.threadId ? ` (thread ${res.message.threadId})` : ''}`);
+      const replayTag = res.replayed ? ' (replayed)' : '';
+      console.log(
+        `Posted (${res.kind ?? kind}) message ${res.message.id} to channel ${res.message.channelId}${res.message.threadId ? ` (thread ${res.message.threadId})` : ''}${replayTag}`,
+      );
     }
     return;
   }

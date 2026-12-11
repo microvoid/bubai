@@ -1,7 +1,20 @@
-import { readFile } from 'node:fs/promises';
+import fs from 'node:fs';
+import { readFile, utimes } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import type { BotTurnRequestedEvent } from '@bubai/chat-client';
-import { rewriteInlineMarkdownImageUrls, withTurnFiles } from './attachments.js';
+import {
+  attachmentStoreFilePath,
+  attachmentStoreMessageDir,
+  downloadMessageAttachmentsToStore,
+  legacyAttachmentStoreFilePath,
+  persistOutputArtifactsToStore,
+  pruneAttachmentStore,
+  resolveCachedAttachmentPaths,
+  rewriteInlineMarkdownImageUrls,
+  withTurnFiles,
+} from './attachments.js';
 import { formatErrorWithCause } from './gateway.js';
 
 function makeEventWithAttachment(): BotTurnRequestedEvent {
@@ -257,5 +270,410 @@ describe('rewriteInlineMarkdownImageUrls', () => {
     expect(output).toContain('![blob](blob:https://example.com/1)');
     expect(output).toContain('![up](/api/uploads/existing-shot.png)');
     expect(output).toContain('Real ![real](/api/uploads/att-1.png)');
+  });
+
+  test('rewrites ordinary Markdown links [label](target) only on exact localPath match (incl. /private & realpathSync variants) and never touches workspace code links', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-link-rewrite-'));
+    try {
+      const realOutputDir = path.join(tmpDir, 'real-out');
+      fs.mkdirSync(realOutputDir, { recursive: true });
+      const realPdf = path.join(realOutputDir, 'audit.pdf');
+      fs.writeFileSync(realPdf, 'PDF-DATA');
+      const symlinkDir = path.join(tmpDir, 'sym-out');
+      fs.symlinkSync(realOutputDir, symlinkDir);
+      const symlinkPdf = path.join(symlinkDir, 'audit.pdf');
+
+      const attachments = [
+        {
+          name: 'shot.png',
+          url: '/api/uploads/att-img-shot.png',
+          mimeType: 'image/png',
+          localPath: '/var/folders/ab/bub-turn-1/output/shot.png',
+        },
+        {
+          name: 'report.html',
+          url: '/api/uploads/att-html-report.html',
+          mimeType: 'text/html',
+          localPath: '/private/var/folders/ab/bub-turn-1/output/report.html',
+        },
+        {
+          name: 'audit.pdf',
+          url: '/api/uploads/att-pdf-audit.pdf',
+          mimeType: 'application/pdf',
+          localPath: symlinkPdf,
+        },
+      ];
+
+      const input = [
+        '1: [预览截图](file:///var/folders/ab/bub-turn-1/output/shot.png "Preview")',
+        '2: [macOS私有路径](file:///private/var/folders/ab/bub-turn-1/output/shot.png)',
+        '3: [HTML报告](file:///var/folders/ab/bub-turn-1/output/report.html)',
+        `4: [Realpath文档](file://${fs.realpathSync(realPdf)})`,
+        '5: [工作区代码](file:///Users/dev/project/src/server.js)',
+        '6: [同名工作区文件](file:///Users/dev/project/docs/report.html)',
+        '7: [相对路径不误伤](./report.html) 和 [纯文件名不误伤](shot.png)',
+        '8: [![缩略图](/var/folders/ab/bub-turn-1/output/shot.png)](https://example.com/view)',
+        '9: [![缩略图2](/var/folders/ab/bub-turn-1/output/shot.png)](/var/folders/ab/bub-turn-1/output/report.html)',
+        '10: `[行内代码](/var/folders/ab/bub-turn-1/output/report.html)`',
+        '```md',
+        '[代码块内](/var/folders/ab/bub-turn-1/output/report.html)',
+        '```',
+      ].join('\n');
+
+      const output = rewriteInlineMarkdownImageUrls(input, attachments);
+      expect(output).toBe(
+        [
+          '1: [预览截图](/api/uploads/att-img-shot.png "Preview")',
+          '2: [macOS私有路径](/api/uploads/att-img-shot.png)',
+          '3: [HTML报告](/api/uploads/att-html-report.html)',
+          '4: [Realpath文档](/api/uploads/att-pdf-audit.pdf)',
+          '5: [工作区代码](file:///Users/dev/project/src/server.js)',
+          '6: [同名工作区文件](file:///Users/dev/project/docs/report.html)',
+          '7: [相对路径不误伤](./report.html) 和 [纯文件名不误伤](shot.png)',
+          '8: [![缩略图](/api/uploads/att-img-shot.png)](https://example.com/view)',
+          '9: [![缩略图2](/api/uploads/att-img-shot.png)](/api/uploads/att-html-report.html)',
+          '10: `[行内代码](/var/folders/ab/bub-turn-1/output/report.html)`',
+          '```md',
+          '[代码块内](/var/folders/ab/bub-turn-1/output/report.html)',
+          '```',
+        ].join('\n'),
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('persistent attachment store and TTL pruning', () => {
+  test('persists inbound attachments under <stateDir>/attachments/<channelId>/<messageId>/, reuses identical size, cleans only output dir, and persists uploaded outputs', async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-att-store-'));
+    try {
+      let downloadCalls = 0;
+      const sdk = {
+        async downloadTurnAttachment() {
+          downloadCalls += 1;
+          return streamFromBytes(new TextEncoder().encode('hello world'));
+        },
+      };
+
+      const event = makeEventWithAttachment();
+      let capturedInputPath = '';
+      let capturedOutputDir = '';
+      await withTurnFiles(
+        event,
+        sdk,
+        AbortSignal.timeout(5000),
+        async (files) => {
+          capturedInputPath = files.inputs[0]!;
+          capturedOutputDir = files.output;
+          fs.writeFileSync(path.join(files.output, 'chart.png'), 'CHART-BYTES');
+          const persisted = await persistOutputArtifactsToStore({
+            stateDir,
+            channelId: event.channel.id,
+            messageId: event.replyTarget.messageId,
+            files: [{ name: 'chart.png', localPath: path.join(files.output, 'chart.png') }],
+          });
+          expect(persisted).toEqual([
+            attachmentStoreFilePath(stateDir, event.channel.id, event.replyTarget.messageId, 0, 'chart.png'),
+          ]);
+        },
+        { retryBaseMs: 0, stateDir },
+      );
+
+      // Output temp dir is cleaned after turn; inbound & output persisted files remain on disk
+      expect(fs.existsSync(capturedOutputDir)).toBe(false);
+      expect(capturedInputPath).toBe(
+        attachmentStoreFilePath(stateDir, event.channel.id, event.triggerMessage.id, 0, 'image.png'),
+      );
+      expect(fs.readFileSync(capturedInputPath, 'utf8')).toBe('hello world');
+      expect(
+        fs.readFileSync(
+          attachmentStoreFilePath(stateDir, event.channel.id, event.replyTarget.messageId, 0, 'chart.png'),
+          'utf8',
+        ),
+      ).toBe('CHART-BYTES');
+
+      // Second turn with the same message/attachment reuses persisted file without re-downloading
+      await withTurnFiles(
+        event,
+        sdk,
+        AbortSignal.timeout(5000),
+        async (files) => {
+          expect(files.inputs[0]).toBe(capturedInputPath);
+        },
+        { retryBaseMs: 0, stateDir },
+      );
+      expect(downloadCalls).toBe(1);
+
+      // resolveCachedAttachmentPaths finds cached file and omits uncached files
+      const resolved = resolveCachedAttachmentPaths(
+        stateDir,
+        event.channel.id,
+        event.triggerMessage.id,
+        event.triggerMessage.attachments,
+      );
+      expect(resolved[0]?.localPath).toBe(capturedInputPath);
+
+      // downloadMessageAttachmentsToStore downloads on-demand message attachments
+      const onDemand = await downloadMessageAttachmentsToStore({
+        stateDir,
+        channelId: 'ch-1',
+        messageId: 'msg-old-99',
+        turnId: 'turn-1',
+        attachments: [
+          { id: 'att-old', name: 'spec.txt', mimeType: 'text/plain', size: 11, url: '/api/uploads/att-old-spec.txt' },
+        ],
+        sdk,
+        signal: AbortSignal.timeout(5000),
+        retryBaseMs: 0,
+      });
+      expect(downloadCalls).toBe(2);
+      expect(onDemand[0]?.localPath).toBe(attachmentStoreFilePath(stateDir, 'ch-1', 'msg-old-99', 0, 'spec.txt'));
+      expect(fs.readFileSync(onDemand[0]!.localPath, 'utf8')).toBe('hello world');
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  test('pruneAttachmentStore removes directories older than maxAgeMs and keeps fresh ones', async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-att-prune-'));
+    try {
+      const oldDir = attachmentStoreMessageDir(stateDir, 'ch-old', 'msg-old');
+      const freshDir = attachmentStoreMessageDir(stateDir, 'ch-fresh', 'msg-fresh');
+      fs.mkdirSync(oldDir, { recursive: true });
+      fs.mkdirSync(freshDir, { recursive: true });
+      const oldFile = path.join(oldDir, '0-old.png');
+      const freshFile = path.join(freshDir, '0-new.png');
+      fs.writeFileSync(oldFile, 'old');
+      fs.writeFileSync(freshFile, 'new');
+
+      const now = Date.now();
+      const twentyDaysAgo = new Date(now - 20 * 24 * 3600 * 1000);
+      await utimes(oldFile, twentyDaysAgo, twentyDaysAgo);
+      await utimes(oldDir, twentyDaysAgo, twentyDaysAgo);
+
+      const res = await pruneAttachmentStore(stateDir, 14 * 24 * 3600 * 1000, now);
+      expect(res).toEqual({ scannedDirs: 2, removedDirs: 1 });
+      expect(fs.existsSync(oldDir)).toBe(false);
+      expect(fs.existsSync(path.dirname(oldDir))).toBe(false); // empty channel dir cleaned
+      expect(fs.existsSync(freshFile)).toBe(true);
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  test('withTurnFiles routes attachments to true sourceMessageId directory, preserves replyTo original index, reuses cached replyTo with 0 downloads, and avoids trigger-dir duplicates', async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-att-owner-'));
+    try {
+      const chId = 'ch-owner';
+      const replyId = 'msg-reply-origin';
+      const triggerId = 'msg-trigger-new';
+      const inheritedId = 'msg-bare-prev';
+
+      // Pre-populate replyTo attachment at its original index 1
+      const cachedReplyAttPath = attachmentStoreFilePath(stateDir, chId, replyId, 1, 'design.png');
+      fs.mkdirSync(path.dirname(cachedReplyAttPath), { recursive: true });
+      fs.writeFileSync(cachedReplyAttPath, 'DESIGN-PNG'); // 10 bytes
+
+      const downloadCalls: Array<{ turnId: string; sourceId: string; attId: string }> = [];
+      const sdk = {
+        async downloadTurnAttachment(turnId: string, sourceId: string, att: { id: string }) {
+          downloadCalls.push({ turnId, sourceId, attId: att.id });
+          if (att.id === 'att-own') return streamFromBytes(new TextEncoder().encode('OWN-BYTES'));
+          if (att.id === 'att-reply-0') return streamFromBytes(new TextEncoder().encode('COLD-REPLY'));
+          if (att.id === 'att-bare-0') return streamFromBytes(new TextEncoder().encode('BARE-BYTES'));
+          throw new Error('Unexpected attachment id: ' + att.id);
+        },
+      };
+
+      const event = {
+        type: 'turn.requested',
+        botId: 'agent-1',
+        channel: { id: chId, name: 'dev', kind: 'channel', topic: '', replyMode: 'always_thread' },
+        replyTarget: { channelId: chId, messageId: 'turn-owner-1' },
+        triggerMessage: {
+          id: triggerId,
+          senderId: 'u-1',
+          senderName: 'alice',
+          content: 'compare these',
+          replyTo: {
+            id: replyId,
+            sender: 'bob',
+            role: 'human',
+            content: 'two mockups',
+            attachments: [
+              { id: 'att-reply-0', name: 'cold.png', mimeType: 'image/png', size: 10, url: '/api/uploads/att-reply-0-cold.png', sourceMessageId: replyId },
+              { id: 'att-reply-1', name: 'design.png', mimeType: 'image/png', size: 10, url: '/api/uploads/att-reply-1-design.png', sourceMessageId: replyId },
+            ],
+          },
+          attachments: [
+            { id: 'att-own', name: 'own.png', mimeType: 'image/png', size: 9, url: '/api/uploads/att-own-own.png', sourceMessageId: triggerId },
+            // Cached replyTo attachment at original index 1 -> MUST hit cache (0 download) and NOT duplicate under triggerId
+            { id: 'att-reply-1', name: 'design.png', mimeType: 'image/png', size: 10, url: '/api/uploads/att-reply-1-design.png', sourceMessageId: replyId },
+            // Cold replyTo attachment at original index 0 -> MUST download with X-Bubai-Source: replyId into <replyId>/0-cold.png
+            { id: 'att-reply-0', name: 'cold.png', mimeType: 'image/png', size: 10, url: '/api/uploads/att-reply-0-cold.png', sourceMessageId: replyId },
+            // Non-replyTo inherited source -> per-source counter starting at 0 under <inheritedId>/0-bare.png
+            { id: 'att-bare-0', name: 'bare.png', mimeType: 'image/png', size: 10, url: '/api/uploads/att-bare-0-bare.png', sourceMessageId: inheritedId },
+          ],
+        },
+        history: [],
+      } as unknown as BotTurnRequestedEvent;
+
+      let resolvedInputs: string[] = [];
+      await withTurnFiles(
+        event,
+        sdk,
+        AbortSignal.timeout(5000),
+        async (files) => {
+          resolvedInputs = [...files.inputs];
+        },
+        { retryBaseMs: 0, stateDir },
+      );
+
+      expect(resolvedInputs).toEqual([
+        attachmentStoreFilePath(stateDir, chId, triggerId, 0, 'own.png'),
+        attachmentStoreFilePath(stateDir, chId, replyId, 1, 'design.png'),
+        attachmentStoreFilePath(stateDir, chId, replyId, 0, 'cold.png'),
+        attachmentStoreFilePath(stateDir, chId, inheritedId, 0, 'bare.png'),
+      ]);
+
+      // att-reply-1 reused from disk with 0 downloads; others downloaded with true owner sourceMessageId
+      expect(downloadCalls).toEqual([
+        { turnId: 'turn-owner-1', sourceId: triggerId, attId: 'att-own' },
+        { turnId: 'turn-owner-1', sourceId: replyId, attId: 'att-reply-0' },
+        { turnId: 'turn-owner-1', sourceId: inheritedId, attId: 'att-bare-0' },
+      ]);
+
+      // Trigger message directory ONLY holds its own attachment under <index>/<safeName> (zero duplicate dirty files & no 0- basename prefix)
+      const triggerMsgDir = attachmentStoreMessageDir(stateDir, chId, triggerId);
+      const triggerDirEntries = fs.readdirSync(triggerMsgDir);
+      expect(triggerDirEntries).toEqual(['0']);
+      expect(fs.readdirSync(path.join(triggerMsgDir, '0'))).toEqual(['own.png']);
+      expect(path.basename(resolvedInputs[0]!)).toBe('own.png');
+      expect(fs.readFileSync(attachmentStoreFilePath(stateDir, chId, replyId, 0, 'cold.png'), 'utf8')).toBe('COLD-REPLY');
+      expect(fs.readFileSync(attachmentStoreFilePath(stateDir, chId, inheritedId, 0, 'bare.png'), 'utf8')).toBe('BARE-BYTES');
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  test('uses <index>/<safeName> layout, falls back read-only to legacy <index>-<safeName>, enforces size > 0, prunes nested subdirs, and respects sourceIndex/history index', async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-att-v22-'));
+    try {
+      const chId = 'ch-v22';
+      const legacyMsgId = 'msg-legacy';
+      const histMsgId = 'msg-hist-src';
+
+      // 1. New layout basename equals original safe filename (no 0- prefix)
+      const newPath = attachmentStoreFilePath(stateDir, chId, 'msg-new', 0, 'demo.png');
+      expect(newPath.endsWith(path.join('msg-new', '0', 'demo.png'))).toBe(true);
+      expect(path.basename(newPath)).toBe('demo.png');
+
+      // 2. Legacy read-only fallback in resolveCachedAttachmentPaths and downloadSingleAttachmentAtomic
+      const legacyPath = legacyAttachmentStoreFilePath(stateDir, chId, legacyMsgId, 0, 'old-spec.png');
+      fs.mkdirSync(path.dirname(legacyPath), { recursive: true });
+      fs.writeFileSync(legacyPath, 'LEGACY-DATA'); // 11 bytes
+
+      const legacyResolved = resolveCachedAttachmentPaths(stateDir, chId, legacyMsgId, [
+        { id: 'att-leg', name: 'old-spec.png', mimeType: 'image/png', size: 11, url: '/api/uploads/old-spec.png' },
+        // size === 0 MUST NOT falsely hit cache even if file exists
+        { id: 'att-zero', name: 'old-spec.png', mimeType: 'image/png', size: 0, url: '/api/uploads/zero.png', sourceIndex: 0 },
+      ]);
+      expect(legacyResolved[0]?.localPath).toBe(legacyPath);
+      expect(legacyResolved[1]?.localPath).toBeUndefined();
+
+      // 3. withTurnFiles uses sourceIndex and history fallback for non-replyTo inherited attachments & reuses legacy path with 0 downloads
+      let downloadCalls = 0;
+      const sdk = {
+        async downloadTurnAttachment(_turnId: string, _sourceId: string, att: { id: string }) {
+          downloadCalls += 1;
+          if (att.id === 'att-h2') return streamFromBytes(new TextEncoder().encode('HIST-IDX-2'));
+          throw new Error('Unexpected download for ' + att.id);
+        },
+      };
+
+      const histAtt0 = { id: 'att-h0', name: 'first.png', mimeType: 'image/png', size: 10, url: '/api/uploads/first.png' };
+      const histAtt1 = { id: 'att-h1', name: 'second.png', mimeType: 'image/png', size: 10, url: '/api/uploads/second.png' };
+      const histAtt2 = { id: 'att-h2', name: 'third.png', mimeType: 'image/png', size: 10, url: '/api/uploads/third.png' };
+
+      // Pre-cache histAtt1 at index 1 under new layout
+      const histAtt1Path = attachmentStoreFilePath(stateDir, chId, histMsgId, 1, 'second.png');
+      fs.mkdirSync(path.dirname(histAtt1Path), { recursive: true });
+      fs.writeFileSync(histAtt1Path, 'HIST-IDX-1'); // 10 bytes
+
+      const event = {
+        type: 'turn.requested',
+        botId: 'bot-1',
+        channel: { id: chId, name: 'dev', kind: 'channel', topic: '', replyMode: 'follow_source' },
+        replyTarget: { channelId: chId, messageId: 'turn-v22' },
+        triggerMessage: {
+          id: 'msg-trig',
+          senderId: 'u-1',
+          senderName: 'alice',
+          content: 'check',
+          attachments: [
+            // Legacy cached file -> reused without download
+            { id: 'att-leg', name: 'old-spec.png', mimeType: 'image/png', size: 11, url: '/api/uploads/old-spec.png', sourceMessageId: legacyMsgId, sourceIndex: 0 },
+            // Explicit sourceIndex: 1 (even though it's the 1st attachment from histMsgId in triggerMessage.attachments) -> hits cache at index 1!
+            { ...histAtt1, sourceMessageId: histMsgId, sourceIndex: 1 },
+            // Missing sourceIndex -> falls back to event.history original index (2), NOT 0!
+            { ...histAtt2, sourceMessageId: histMsgId },
+          ],
+        },
+        history: [
+          {
+            id: histMsgId,
+            sender: 'bob',
+            role: 'human',
+            content: 'three images',
+            attachments: [histAtt0, histAtt1, histAtt2],
+          },
+        ],
+      } as unknown as BotTurnRequestedEvent;
+
+      let resolvedInputs: string[] = [];
+      await withTurnFiles(
+        event,
+        sdk,
+        AbortSignal.timeout(5000),
+        async (files) => {
+          resolvedInputs = [...files.inputs];
+        },
+        { retryBaseMs: 0, stateDir },
+      );
+
+      expect(downloadCalls).toBe(1);
+      expect(resolvedInputs).toEqual([
+        legacyPath,
+        histAtt1Path,
+        attachmentStoreFilePath(stateDir, chId, histMsgId, 2, 'third.png'),
+      ]);
+
+      // 4. pruneAttachmentStore inspects 1-level nested <index>/ subdirs for latest mtimeMs
+      const now = Date.now();
+      const twentyDaysAgo = new Date(now - 20 * 24 * 3600 * 1000);
+      const nestedOldFile = attachmentStoreFilePath(stateDir, 'ch-prune', 'msg-nested-old', 0, 'stale.png');
+      const nestedFreshFile = attachmentStoreFilePath(stateDir, 'ch-prune', 'msg-nested-fresh', 0, 'fresh.png');
+      fs.mkdirSync(path.dirname(nestedOldFile), { recursive: true });
+      fs.mkdirSync(path.dirname(nestedFreshFile), { recursive: true });
+      fs.writeFileSync(nestedOldFile, 'stale');
+      fs.writeFileSync(nestedFreshFile, 'fresh');
+
+      // Age msg-nested-old completely (file, index dir, msg dir)
+      await utimes(nestedOldFile, twentyDaysAgo, twentyDaysAgo);
+      await utimes(path.dirname(nestedOldFile), twentyDaysAgo, twentyDaysAgo);
+      await utimes(attachmentStoreMessageDir(stateDir, 'ch-prune', 'msg-nested-old'), twentyDaysAgo, twentyDaysAgo);
+
+      // Age msg-nested-fresh parent dir & index dir, but keep nested file fresh -> MUST NOT be removed
+      await utimes(path.dirname(nestedFreshFile), twentyDaysAgo, twentyDaysAgo);
+      await utimes(attachmentStoreMessageDir(stateDir, 'ch-prune', 'msg-nested-fresh'), twentyDaysAgo, twentyDaysAgo);
+
+      const pruneRes = await pruneAttachmentStore(stateDir, 14 * 24 * 3600 * 1000, now);
+      expect(pruneRes.removedDirs).toBe(1);
+      expect(fs.existsSync(attachmentStoreMessageDir(stateDir, 'ch-prune', 'msg-nested-old'))).toBe(false);
+      expect(fs.existsSync(nestedFreshFile)).toBe(true);
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });

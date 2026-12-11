@@ -321,3 +321,65 @@ test('workspace mode preset fields, CLI flag overrides, and parallel warning sup
     configureAgents({ cli: 'codex', cwd: dir, name: 'Bad Base', 'worktree-base': '--bad-ref' }),
   ).toThrow('--worktree-base');
 });
+
+test('responseStyle and delegateVisibility preset fields, CLI flag overrides, and validation', () => {
+  const styledPreset = preset({
+    schemaVersion: 2,
+    name: 'ConciseLeader',
+    cli: 'codex',
+    runtime: {
+      responseStyle: 'concise',
+      delegateVisibility: 'thread',
+    },
+  });
+  const warnings: string[] = [];
+  const [agent] = configureAgents({ preset: styledPreset, cwd: dir }, warnings);
+  expect(agent.runtime).toEqual({
+    responseStyle: 'concise',
+    delegateVisibility: 'thread',
+  });
+  expect(effectiveDirectSettings(agent).runtime).toMatchObject({
+    responseStyle: 'concise',
+    delegateVisibility: 'thread',
+  });
+  expect(warnings.some((w) => w.includes('responseStyle') || w.includes('delegateVisibility'))).toBe(false);
+
+  // CLI flags --response-style and --delegate-visibility override preset values
+  const [overridden] = configureAgents({
+    preset: styledPreset,
+    cwd: dir,
+    'response-style': 'detailed',
+    'delegate-visibility': 'progress-only',
+  });
+  expect(overridden.runtime).toEqual({
+    responseStyle: 'detailed',
+    delegateVisibility: 'progress-only',
+  });
+
+  // Unset defaults reported by effectiveDirectSettings
+  const [plain] = configureAgents({ cli: 'claude', cwd: dir, name: 'DefaultStyle' });
+  expect(effectiveDirectSettings(plain).runtime).toMatchObject({
+    responseStyle: 'balanced',
+    delegateVisibility: 'progress-only',
+  });
+
+  // Invalid values rejected
+  expect(() =>
+    configureAgents({ cli: 'codex', cwd: dir, name: 'BadStyle', 'response-style': 'ultra-brief' }),
+  ).toThrow('--response-style');
+  expect(() =>
+    configureAgents({ cli: 'codex', cwd: dir, name: 'BadVis', 'delegate-visibility': 'channel' }),
+  ).toThrow('--delegate-visibility');
+  expect(() =>
+    configureAgents({
+      preset: preset({ schemaVersion: 2, name: 'BadPresetStyle', cli: 'codex', runtime: { responseStyle: 'terse' } }),
+      cwd: dir,
+    }),
+  ).toThrow('responseStyle');
+  expect(() =>
+    configureAgents({
+      preset: preset({ schemaVersion: 2, name: 'BadPresetVis', cli: 'codex', runtime: { delegateVisibility: 'dm' } }),
+      cwd: dir,
+    }),
+  ).toThrow('delegateVisibility');
+});

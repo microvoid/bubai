@@ -2,13 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { supportedCliIds } from '@bubx/bot-adapters/runtimes/cli';
 import {
+  DELEGATE_VISIBILITIES,
   directRuntimeValues,
   isDirectEnvKey,
   isValidWorktreeBaseRef,
+  RESPONSE_STYLES,
   validateDirectRuntime,
   WORKSPACE_MODES,
   type BrowserCapabilityMode,
+  type DelegateVisibility,
   type DirectRuntimeOptions,
+  type ResponseStyle,
   type WorkspaceMode,
 } from '@bubx/bot-adapters/runtimes/cli';
 import type { DirectCliAgentConfig } from './config';
@@ -110,7 +114,17 @@ function portableEnvValue(key: string, value: unknown): value is string {
 function readRuntime(input: JsonObject, warnings: string[]): DirectRuntimeOptions {
   warnUnknown(
     input,
-    ['model', 'reasoningEffort', 'serviceTier', 'workspaceMode', 'worktreeBase', 'env', 'capabilities'],
+    [
+      'model',
+      'reasoningEffort',
+      'serviceTier',
+      'workspaceMode',
+      'worktreeBase',
+      'responseStyle',
+      'delegateVisibility',
+      'env',
+      'capabilities',
+    ],
     'runtime.',
     warnings,
   );
@@ -144,12 +158,27 @@ function readRuntime(input: JsonObject, warnings: string[]): DirectRuntimeOption
   if (worktreeBase !== undefined && !isValidWorktreeBaseRef(worktreeBase)) {
     throw new Error('Invalid Direct runtime.worktreeBase');
   }
+  const responseStyleRaw = optionalText(input.responseStyle, 'runtime.responseStyle');
+  if (responseStyleRaw !== undefined && !RESPONSE_STYLES.includes(responseStyleRaw as ResponseStyle)) {
+    throw new Error(`Expected runtime.responseStyle: ${RESPONSE_STYLES.join(', ')}`);
+  }
+  const delegateVisibilityRaw = optionalText(input.delegateVisibility, 'runtime.delegateVisibility');
+  if (
+    delegateVisibilityRaw !== undefined &&
+    !DELEGATE_VISIBILITIES.includes(delegateVisibilityRaw as DelegateVisibility)
+  ) {
+    throw new Error(`Expected runtime.delegateVisibility: ${DELEGATE_VISIBILITIES.join(', ')}`);
+  }
   return {
     model: optionalText(input.model, 'runtime.model'),
     reasoningEffort: optionalText(input.reasoningEffort, 'runtime.reasoningEffort'),
     serviceTier: optionalText(input.serviceTier, 'runtime.serviceTier'),
     ...(workspaceModeRaw !== undefined ? { workspaceMode: workspaceModeRaw as WorkspaceMode } : {}),
     ...(worktreeBase !== undefined ? { worktreeBase } : {}),
+    ...(responseStyleRaw !== undefined ? { responseStyle: responseStyleRaw as ResponseStyle } : {}),
+    ...(delegateVisibilityRaw !== undefined
+      ? { delegateVisibility: delegateVisibilityRaw as DelegateVisibility }
+      : {}),
     ...(Object.keys(env).length && { env }),
     ...(capabilities && { capabilities }),
   };
@@ -256,6 +285,20 @@ export function runtimeOverrides(flags: Flags): DirectRuntimeOptions {
     }
     runtime.worktreeBase = base;
   }
+  if (flags['response-style'] !== undefined) {
+    const style = optionalText(flags['response-style'], '--response-style');
+    if (!style || !RESPONSE_STYLES.includes(style as ResponseStyle)) {
+      throw new Error(`Expected --response-style ${RESPONSE_STYLES.join('|')}`);
+    }
+    runtime.responseStyle = style as ResponseStyle;
+  }
+  if (flags['delegate-visibility'] !== undefined) {
+    const vis = optionalText(flags['delegate-visibility'], '--delegate-visibility');
+    if (!vis || !DELEGATE_VISIBILITIES.includes(vis as DelegateVisibility)) {
+      throw new Error(`Expected --delegate-visibility ${DELEGATE_VISIBILITIES.join('|')}`);
+    }
+    runtime.delegateVisibility = vis as DelegateVisibility;
+  }
   if (flags.browser !== undefined) {
     const browser = optionalText(flags.browser, '--browser');
     if (!browser || !['off', 'ask', 'auto-origin'].includes(browser)) {
@@ -342,6 +385,8 @@ export function effectiveDirectSettings(agent: DirectCliAgentConfig) {
           : 'unavailable',
       workspaceMode: agent.runtime?.workspaceMode ?? 'local',
       worktreeBase: agent.runtime?.worktreeBase ?? 'HEAD',
+      responseStyle: agent.runtime?.responseStyle ?? 'balanced',
+      delegateVisibility: agent.runtime?.delegateVisibility ?? 'progress-only',
       browser:
         agent.runtime?.capabilities?.browser ??
         (agent.permissionMode === 'full-access'

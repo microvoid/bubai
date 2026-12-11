@@ -8,10 +8,13 @@ import path from 'node:path';
 import { loadOrCreatePostSecret, signPostToken } from '@bubx/bot-adapters/runtimes/cli';
 import {
   classifyDelegateFailure,
+  delegateOutputDirPath,
+  delegateRunRecordPath,
   delegateViaDaemon,
   deriveDelegateMilestoneTitle,
   formatDelegatedPlaceholderMarkdown,
   formatDelegatedTerminationMarkdown,
+  pruneDelegateArtifacts,
 } from './daemon';
 
 const cliRoot = path.resolve(import.meta.dir, '..');
@@ -214,6 +217,40 @@ test('classifyDelegateFailure & formatDelegatedTerminationMarkdown distinguish c
   expect(placeholderStepOnlyMd).not.toContain('- ❌');
 });
 
+test('pruneDelegateArtifacts removes expired delegate-runs records and delegate-outputs directories while keeping fresh ones', async () => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-delegate-prune-'));
+  try {
+    const now = Date.now();
+    const twentyDaysAgo = now - 20 * 24 * 3600 * 1000;
+    const oldRunPath = delegateRunRecordPath(stateDir, 'old-run-1');
+    const freshRunPath = delegateRunRecordPath(stateDir, 'fresh-run-1');
+    fs.mkdirSync(path.dirname(oldRunPath), { recursive: true });
+    fs.writeFileSync(oldRunPath, JSON.stringify({ subId: 'old-run-1', finishedAt: twentyDaysAgo }));
+    fs.writeFileSync(freshRunPath, JSON.stringify({ subId: 'fresh-run-1', finishedAt: now - 1000 }));
+
+    const oldOutDir = delegateOutputDirPath(stateDir, 'old-run-1');
+    const freshOutDir = delegateOutputDirPath(stateDir, 'fresh-run-1');
+    fs.mkdirSync(oldOutDir, { recursive: true });
+    fs.mkdirSync(freshOutDir, { recursive: true });
+    const oldOutFile = path.join(oldOutDir, 'old.png');
+    const freshOutFile = path.join(freshOutDir, 'fresh.png');
+    fs.writeFileSync(oldOutFile, 'old');
+    fs.writeFileSync(freshOutFile, 'fresh');
+    const staleDate = new Date(twentyDaysAgo);
+    await fs.promises.utimes(oldOutFile, staleDate, staleDate);
+    await fs.promises.utimes(oldOutDir, staleDate, staleDate);
+
+    const res = await pruneDelegateArtifacts(stateDir, 14 * 24 * 3600 * 1000, now);
+    expect(res).toEqual({ removedRuns: 1, removedOutputDirs: 1 });
+    expect(fs.existsSync(oldRunPath)).toBe(false);
+    expect(fs.existsSync(oldOutDir)).toBe(false);
+    expect(fs.existsSync(freshRunPath)).toBe(true);
+    expect(fs.existsSync(freshOutFile)).toBe(true);
+  } finally {
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
 test('bub agent delegate: lists agents, delegates with session reuse, and enforces self/depth guards', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bub-delegate-test-'));
   const configDir = path.join(dir, 'config');
@@ -402,6 +439,16 @@ rl.on('line', (line) => {
         workingDir: dir,
         name: 'Leader AGY',
         permissionMode: 'full-access',
+        runtime: { responseStyle: 'concise' },
+      },
+      {
+        externalId: 'direct-thread-leader',
+        cliId: 'antigravity',
+        executable: codexBin,
+        workingDir: dir,
+        name: 'Thread Leader',
+        permissionMode: 'full-access',
+        runtime: { delegateVisibility: 'thread' },
       },
       {
         externalId: 'direct-codex-app-worker',
@@ -452,7 +499,15 @@ rl.on('line', (line) => {
     }, 'daemon delegate --list (lastErr: ' + lastErr + ', stderr: ' + daemonStderr + ')');
 
     expect(listRes.ok).toBe(true);
-    expect(listRes.agents.map((a: any) => a.name)).toEqual(['Leader AGY', 'CodexApp Worker']);
+    expect(listRes.agents.map((a: any) => a.name)).toEqual(['Leader AGY', 'Thread Leader', 'CodexApp Worker']);
+    expect(listRes.agents[0]).toMatchObject({ responseStyle: 'concise', delegateVisibility: 'progress-only' });
+    expect(listRes.agents[1]).toMatchObject({ responseStyle: 'balanced', delegateVisibility: 'thread' });
+    expect(listRes.agents[2]).toMatchObject({ responseStyle: 'balanced', delegateVisibility: 'progress-only' });
+
+    const listText = await runCli(nodeBin, [bundle, 'agent', 'delegate', '--list'], baseEnv);
+    expect(listText.code).toBe(0);
+    expect(listText.stdout).toContain('style:concise');
+    expect(listText.stdout).toContain('delegate:thread');
 
     const secret = loadOrCreatePostSecret(configDir);
     const leaderToken = signPostToken(secret, {
@@ -460,11 +515,18 @@ rl.on('line', (line) => {
       channelId: 'ch-1',
       turnId: 'turn-1',
     });
+    const threadLeaderToken = signPostToken(secret, {
+      botId: 'direct-thread-leader',
+      channelId: 'ch-1',
+      turnId: 'turn-thread-1',
+    });
 
     const parentOutputDir = path.join(dir, 'parent-out');
     fs.mkdirSync(parentOutputDir, { recursive: true });
 
-    // Turn 1 via CLI with explicit --title, session, --reasoning-effort low, --model, and parent BUBAI_OUTPUT_DIR
+    // Turn 1 (DEFAULT visibility = progress-only): NO thread message bubbles created, progress bubbles to parent card,
+    // outputs persisted under <stateDir>/delegate-outputs/<subId>/ (NOT copied into parent $BUBAI_OUTPUT_DIR),
+    // and compact execution record written to <stateDir>/delegate-runs/<subId>.json!
     const r1Proc = await runCli(
       nodeBin,
       [
@@ -479,10 +541,13 @@ rl.on('line', (line) => {
       ],
       { ...baseEnv, BUBAI_POST_TOKEN: leaderToken, BUBAI_OUTPUT_DIR: parentOutputDir },
     );
-    expect(r1Proc.code).toBe(0);
+    expect(r1Proc.code, r1Proc.stderr).toBe(0);
     const r1 = JSON.parse(r1Proc.stdout);
     expect(r1.ok).toBe(true);
+    expect(r1.visibility).toBe('progress-only');
+    expect(r1.messageId).toBeUndefined();
     expect(r1.sessionId).toBe('thr-del-1');
+    expect(createdMessages.length).toBe(0);
     const p1 = JSON.parse(r1.content);
     expect(p1).toMatchObject({
       turnCount: 1,
@@ -492,11 +557,23 @@ rl.on('line', (line) => {
       threadId: 'thr-del-1',
       text: 'open chrome and screenshot',
     });
-    // Artifact written to child $BUBAI_OUTPUT_DIR must be copied to parent $BUBAI_OUTPUT_DIR
-    expect(r1.artifacts).toEqual([path.join(parentOutputDir, 'shot.png')]);
-    expect(fs.readFileSync(path.join(parentOutputDir, 'shot.png'), 'utf8')).toBe('PNGDATA-1');
+    // Default (without --copy-outputs / --output-dir) MUST NOT copy into parent $BUBAI_OUTPUT_DIR!
+    expect(fs.readdirSync(parentOutputDir)).toEqual([]);
+    const expectedDelegateOutR1 = path.join(delegateOutputDirPath(configDir, r1.runId), 'shot.png');
+    expect(r1.outputDir).toBe(delegateOutputDirPath(configDir, r1.runId));
+    expect(r1.artifacts).toEqual([expectedDelegateOutR1]);
+    expect(fs.readFileSync(expectedDelegateOutR1, 'utf8')).toBe('PNGDATA-1');
+    expect(r1.runRecordPath).toBe(delegateRunRecordPath(configDir, r1.runId));
+    const r1Record = JSON.parse(fs.readFileSync(r1.runRecordPath, 'utf8'));
+    expect(r1Record).toMatchObject({
+      subId: r1.runId,
+      turnId: 'turn-1',
+      visibility: 'progress-only',
+      status: 'completed',
+      artifacts: [expectedDelegateOutR1],
+    });
 
-    // Progress updates must bubble up to parent turn 'turn-1' as a narrative milestone + single summary step with child detail
+    // Progress updates still bubble up to parent turn 'turn-1' even in default progress-only mode
     expect(progressPosts.some((p) =>
       p.messageId === 'turn-1' &&
       Array.isArray(p.progress?.narrative) &&
@@ -515,32 +592,79 @@ rl.on('line', (line) => {
       )
     )).toBe(true);
 
-    // Verify live Thread placeholder card lifecycle for Turn 1:
-    // 1) Created ONCE upfront under child bot identity in thread 'turn-1'
+    // Turn 1b (--mirror): forces Thread placeholder lifecycle + upload under leader's turn key, still does NOT copy to parentOutputDir
+    const r1MirrorProc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'CodexApp Worker',
+        '--title', '镜像到话题截图',
+        '--prompt', 'mirror screenshot check',
+        '--session', 'chrome-job',
+        '--mirror',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken, BUBAI_OUTPUT_DIR: parentOutputDir },
+    );
+    expect(r1MirrorProc.code, r1MirrorProc.stderr).toBe(0);
+    const r1Mirror = JSON.parse(r1MirrorProc.stdout);
+    expect(r1Mirror.visibility).toBe('thread');
+    expect(fs.readdirSync(parentOutputDir)).toEqual([]);
     expect(createdMessages.length).toBe(1);
-    const turn1Placeholder = createdMessages[0]!;
-    expect(turn1Placeholder.auth).toBe('Bearer key:direct-codex-app-worker');
-    expect(turn1Placeholder.body.botId).toBe('direct-codex-app-worker');
-    expect(turn1Placeholder.body.threadId).toBe('turn-1');
-    expect(turn1Placeholder.body.content).toContain('⏳');
-    expect(r1.messageId).toBe(turn1Placeholder.id);
-
-    // 2) Live running step streamed onto placeholder + final in-place completion with uploaded attachment
-    const turn1Patches = patchedMessages.filter((m) => m.id === turn1Placeholder.id);
-    expect(turn1Patches.some((m) => m.body.status === 'running' && String(m.body.content).includes('chrome_open'))).toBe(true);
-    const turn1FinalPatch = turn1Patches[turn1Patches.length - 1]!;
-    expect(turn1FinalPatch.body.status).toBe('completed');
-    expect(turn1FinalPatch.body.content).toBe(r1.content);
-    expect(turn1FinalPatch.body.attachments).toHaveLength(1);
-    expect(turn1FinalPatch.body.attachments[0].name).toBe('shot.png');
-    // Upload used leader's turn-owning apiKey so TurnUploadAuthGuard passed without 403
+    const mirrorPlaceholder = createdMessages[0]!;
+    expect(mirrorPlaceholder.auth).toBe('Bearer key:direct-codex-app-worker');
+    expect(mirrorPlaceholder.body.botId).toBe('direct-codex-app-worker');
+    expect(mirrorPlaceholder.body.threadId).toBe('turn-1');
+    expect(mirrorPlaceholder.body.content).toContain('⏳');
+    expect(r1Mirror.messageId).toBe(mirrorPlaceholder.id);
+    const mirrorPatches = patchedMessages.filter((m) => m.id === mirrorPlaceholder.id);
+    expect(mirrorPatches.some((m) => m.body.status === 'running' && String(m.body.content).includes('chrome_open'))).toBe(true);
+    const mirrorFinalPatch = mirrorPatches[mirrorPatches.length - 1]!;
+    expect(mirrorFinalPatch.body.status).toBe('completed');
+    expect(mirrorFinalPatch.body.content).toBe(r1Mirror.content);
+    expect(mirrorFinalPatch.body.attachments).toHaveLength(1);
+    expect(mirrorFinalPatch.body.attachments[0].name).toBe('shot.png');
     expect(uploadedFiles[0]).toEqual({
       auth: 'Bearer key:direct-antigravity-leader',
       turnHeader: 'turn-1',
       name: 'shot.png',
     });
 
-    // Turn 2 reusing same session -> same pooled codex-app PID, turnCount === 2, per-turn effort override 'high', and non-colliding artifact copy
+    // Turn 1c: Parent with runtime.delegateVisibility='thread' mirrors automatically; --silent overrides it back to progress-only
+    const rParentThreadProc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'CodexApp Worker',
+        '--prompt', 'parent thread default',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: threadLeaderToken },
+    );
+    expect(rParentThreadProc.code, rParentThreadProc.stderr).toBe(0);
+    const rParentThread = JSON.parse(rParentThreadProc.stdout);
+    expect(rParentThread.visibility).toBe('thread');
+    expect(rParentThread.messageId).toBeTruthy();
+
+    const createdBeforeSilentOverride = createdMessages.length;
+    const rParentSilentOverrideProc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'CodexApp Worker',
+        '--prompt', 'silent overrides parent thread setting',
+        '--silent',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: threadLeaderToken },
+    );
+    expect(rParentSilentOverrideProc.code, rParentSilentOverrideProc.stderr).toBe(0);
+    const rParentSilentOverride = JSON.parse(rParentSilentOverrideProc.stdout);
+    expect(rParentSilentOverride.visibility).toBe('progress-only');
+    expect(rParentSilentOverride.messageId).toBeUndefined();
+    expect(createdMessages.length).toBe(createdBeforeSilentOverride);
+
+    // Turn 2 reusing same session with EXPLICIT --copy-outputs -> same pooled PID, effort 'high', copies to parent $BUBAI_OUTPUT_DIR AND persists to delegate-outputs/<subId>/
     const r2Proc = await runCli(
       nodeBin,
       [
@@ -549,19 +673,61 @@ rl.on('line', (line) => {
         '--prompt', 'take second screenshot',
         '--session', 'chrome-job',
         '--reasoning-effort', 'high',
+        '--copy-outputs',
         '--json',
       ],
       { ...baseEnv, BUBAI_POST_TOKEN: leaderToken, BUBAI_OUTPUT_DIR: parentOutputDir },
     );
-    expect(r2Proc.code).toBe(0);
+    expect(r2Proc.code, r2Proc.stderr).toBe(0);
     const r2 = JSON.parse(r2Proc.stdout);
     const p2 = JSON.parse(r2.content);
     expect(p2.pid).toBe(p1.pid);
-    expect(p2.turnCount).toBe(2);
+    expect(p2.turnCount).toBe(3);
     expect(p2.effort).toBe('high');
     expect(p2.text).toBe('take second screenshot');
-    expect(r2.artifacts).toEqual([path.join(parentOutputDir, 'shot-2.png')]);
-    expect(fs.readFileSync(path.join(parentOutputDir, 'shot-2.png'), 'utf8')).toBe('PNGDATA-2');
+    expect(r2.artifacts).toEqual([path.join(parentOutputDir, 'shot.png')]);
+    expect(r2.copiedArtifacts).toEqual([path.join(parentOutputDir, 'shot.png')]);
+    expect(r2.persistedArtifacts).toEqual([path.join(delegateOutputDirPath(configDir, r2.runId), 'shot.png')]);
+    expect(fs.readFileSync(path.join(parentOutputDir, 'shot.png'), 'utf8')).toBe('PNGDATA-3');
+    expect(fs.readFileSync(r2.persistedArtifacts[0], 'utf8')).toBe('PNGDATA-3');
+
+    // Non-JSON delegate output with EXPLICIT --output-dir handles collision suffix (-2) and prints `[Child output files]:\n- <absPath>` + `[Delegate run record]:`
+    const r2TextProc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'CodexApp Worker',
+        '--prompt', 'take third screenshot',
+        '--session', 'chrome-job',
+        '--output-dir', parentOutputDir,
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken, BUBAI_OUTPUT_DIR: parentOutputDir },
+    );
+    expect(r2TextProc.code, r2TextProc.stderr).toBe(0);
+    expect(r2TextProc.stdout).toContain(`[Child output files]:\n- ${path.join(parentOutputDir, 'shot-2.png')}`);
+    expect(r2TextProc.stdout).toContain('[Delegate run record]:');
+    expect(fs.readFileSync(path.join(parentOutputDir, 'shot-2.png'), 'utf8')).toBe('PNGDATA-4');
+
+    // Silent delegate without --copy-outputs/--output-dir persists child artifacts under <stateDir>/delegate-outputs/<subId>/ (no /tmp leak, no copy to parentOutputDir)
+    const filesBeforeSilent = fs.readdirSync(parentOutputDir).sort();
+    const rSilentArtProc = await runCli(
+      nodeBin,
+      [
+        bundle, 'agent', 'delegate',
+        '--agent', 'CodexApp Worker',
+        '--prompt', 'silent screenshot check',
+        '--session', 'chrome-job',
+        '--silent',
+        '--json',
+      ],
+      { ...baseEnv, BUBAI_POST_TOKEN: leaderToken, BUBAI_OUTPUT_DIR: parentOutputDir },
+    );
+    expect(rSilentArtProc.code, rSilentArtProc.stderr).toBe(0);
+    const rSilentArt = JSON.parse(rSilentArtProc.stdout);
+    const expectedSilentPath = path.join(delegateOutputDirPath(configDir, rSilentArt.runId), 'shot.png');
+    expect(rSilentArt.artifacts).toEqual([expectedSilentPath]);
+    expect(fs.readFileSync(expectedSilentPath, 'utf8')).toBe('PNGDATA-5');
+    expect(fs.readdirSync(parentOutputDir).sort()).toEqual(filesBeforeSilent);
 
     // Turn 3: Delegated child directly invokes `bub chat post --file ...` inside its turn
     // Must upload via leader's uploadBotId SDK (no 403!) and post message as child bot in thread 'turn-1'
@@ -585,7 +751,7 @@ rl.on('line', (line) => {
       m.body.attachments?.[0]?.name === 'child-direct.png'
     )).toBe(true);
 
-    // Turn 3b: Delegated child outputs Markdown with local image path `![截图](<childOutputDir>/shot.png)`
+    // Turn 3b: Delegated child with --mirror outputs Markdown with local image path `![截图](<childOutputDir>/shot.png)`
     // Settled Thread card content must automatically rewrite the local path to `/api/uploads/...`
     const r3bProc = await runCli(
       nodeBin,
@@ -594,11 +760,12 @@ rl.on('line', (line) => {
         '--agent', 'CodexApp Worker',
         '--prompt', 'render inline-image-md',
         '--session', 'inline-img-job',
+        '--mirror',
         '--json',
       ],
       { ...baseEnv, BUBAI_POST_TOKEN: leaderToken, BUBAI_OUTPUT_DIR: parentOutputDir },
     );
-    expect(r3bProc.code).toBe(0);
+    expect(r3bProc.code, r3bProc.stderr).toBe(0);
     const r3b = JSON.parse(r3bProc.stdout);
     const inlinePatches = patchedMessages.filter((m) => m.id === r3b.messageId);
     const inlineFinalPatch = inlinePatches[inlinePatches.length - 1]!;
@@ -608,7 +775,8 @@ rl.on('line', (line) => {
     expect(inlineUploadedUrl).toMatch(/^\/api\/uploads\/att-\d+$/);
     expect(inlineFinalPatch.body.content).toBe(`验收截图如下：\n\n![截图](${inlineUploadedUrl})`);
 
-    // Turn 4: Failing child turn settles its Thread placeholder card in-place to status='failed'
+    // Turn 4: Failing child turn with --mirror settles its Thread placeholder card in-place to status='failed' and records failed run JSON
+    const runFilesBeforeCrash = fs.readdirSync(path.join(configDir, 'delegate-runs'));
     const crashProc = await runCli(
       nodeBin,
       [
@@ -616,11 +784,18 @@ rl.on('line', (line) => {
         '--agent', 'CodexApp Worker',
         '--prompt', 'trigger crash-turn',
         '--session', 'crash-job',
+        '--mirror',
         '--json',
       ],
       { ...baseEnv, BUBAI_POST_TOKEN: leaderToken },
     );
     expect(crashProc.code).not.toBe(0);
+    const runFilesAfterCrash = fs.readdirSync(path.join(configDir, 'delegate-runs'));
+    const newCrashRunFile = runFilesAfterCrash.find((f) => !runFilesBeforeCrash.includes(f));
+    expect(newCrashRunFile).toBeTruthy();
+    const crashRecord = JSON.parse(fs.readFileSync(path.join(configDir, 'delegate-runs', newCrashRunFile!), 'utf8'));
+    expect(crashRecord.status).toBe('failed');
+    expect(crashRecord.visibility).toBe('thread');
     const crashPlaceholder = createdMessages[createdMessages.length - 1]!;
     expect(crashPlaceholder.body.content).toContain('trigger crash-turn');
     const crashPatches = patchedMessages.filter((m) => m.id === crashPlaceholder.id);

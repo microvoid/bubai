@@ -88,7 +88,9 @@ export function createCodexAppSession(
     reasoningBuffers: Map<string, string>;
     reasoningHeadlines: Map<string, string>;
     itemText: Map<string, string>;
+    commentaryItemIds: Set<string>;
     finalText: string;
+    lastNonEmptyText: string;
     turnError?: string;
     signal: AbortSignal;
     progress: CliProgress;
@@ -99,6 +101,41 @@ export function createCodexAppSession(
     resolve: () => void;
     reject: (err: Error) => void;
   } | null = null;
+
+  const promoteBufferedProseToCommentary = (turn: NonNullable<typeof activeTurn>): boolean => {
+    let changed = false;
+    for (const [msgId, rawText] of turn.itemText) {
+      const trimmed = rawText.trim();
+      if (!trimmed) continue;
+      turn.lastNonEmptyText = trimmed;
+      turn.commentaryItemIds.add(msgId);
+      const headline = extractThoughtHeadline(trimmed);
+      if (headline) {
+        const narId = `commentary:${msgId}`;
+        if (!turn.narrative.has(narId)) {
+          settleRunningThoughts(turn, narId);
+          turn.narrative.set(narId, { id: narId, kind: 'thought', text: headline, status: 'done' });
+          changed = true;
+        }
+      }
+    }
+    if (turn.itemText.size > 0) {
+      turn.itemText.clear();
+    }
+    if (turn.finalText.trim()) {
+      const trimmed = turn.finalText.trim();
+      turn.lastNonEmptyText = trimmed;
+      const headline = extractThoughtHeadline(trimmed);
+      if (headline) {
+        const narId = `commentary:pre-tool:${turn.narrative.size}`;
+        settleRunningThoughts(turn, narId);
+        turn.narrative.set(narId, { id: narId, kind: 'thought', text: headline, status: 'done' });
+        changed = true;
+      }
+      turn.finalText = '';
+    }
+    return changed;
+  };
 
   const emitTurnProgress = (turn: NonNullable<typeof activeTurn>) => {
     const snapshot = normalizeProgressSnapshot({
@@ -332,26 +369,48 @@ export function createCodexAppSession(
         if (item.type === 'agentMessage') {
           const id = String(item.id || 'msg');
           if (method === 'item/completed') {
-            if (item.phase === 'final_answer' && typeof item.text === 'string') {
-              turn.finalText = item.text;
-            } else if (typeof item.text === 'string' && !turn.itemText.has(id)) {
-              turn.itemText.set(id, item.text);
+            const text = typeof item.text === 'string' ? item.text : (turn.itemText.get(id) ?? '');
+            const trimmed = text.trim();
+            if (trimmed) {
+              turn.lastNonEmptyText = trimmed;
             }
-            if (item.phase && item.phase !== 'final_answer' && typeof item.text === 'string') {
-              const headline = extractThoughtHeadline(item.text);
+            if (item.phase && item.phase !== 'final_answer') {
+              // Explicit commentary: move into narrative rail and never keep in final prose buffer.
+              turn.commentaryItemIds.add(id);
+              turn.itemText.delete(id);
+              const headline = extractThoughtHeadline(trimmed);
               if (headline) {
                 const narId = `commentary:${id}`;
                 settleRunningThoughts(turn, narId);
                 turn.narrative.set(narId, { id: narId, kind: 'thought', text: headline, status: 'done' });
                 emitTurnProgress(turn);
               }
+            } else if (item.phase === 'final_answer' && typeof item.text === 'string') {
+              turn.finalText = item.text;
+              turn.itemText.delete(id);
+            } else if (typeof item.text === 'string' && !turn.commentaryItemIds.has(id)) {
+              turn.itemText.set(id, item.text);
             }
           }
           return;
         }
-        if (item.type === 'commandExecution' || item.type === 'fileChange' || item.type === 'mcpToolCall') {
+        if (
+          item.type === 'commandExecution' ||
+          item.type === 'fileChange' ||
+          item.type === 'mcpToolCall' ||
+          item.type === 'webSearch' ||
+          item.type === 'toolCall'
+        ) {
+          promoteBufferedProseToCommentary(turn);
           const id = String(item.id || item.type);
-          const kind = item.type === 'commandExecution' ? 'shell' : item.type === 'fileChange' ? 'edit' : 'tool';
+          const kind =
+            item.type === 'commandExecution'
+              ? 'shell'
+              : item.type === 'fileChange'
+                ? 'edit'
+                : item.type === 'webSearch'
+                  ? 'web'
+                  : 'tool';
           let label: string;
           let detail: string | undefined;
           if (item.type === 'commandExecution') {
@@ -432,7 +491,11 @@ export function createCodexAppSession(
       }
       if (method === 'item/agentMessage/delta') {
         const id = String(params.itemId || 'msg');
-        turn.itemText.set(id, (turn.itemText.get(id) ?? '') + String(params.delta ?? ''));
+        if (!turn.commentaryItemIds.has(id)) {
+          const nextText = (turn.itemText.get(id) ?? '') + String(params.delta ?? '');
+          turn.itemText.set(id, nextText);
+          if (nextText.trim()) turn.lastNonEmptyText = nextText.trim();
+        }
         return;
       }
       if (method === 'turn/completed') {
@@ -525,7 +588,9 @@ export function createCodexAppSession(
         reasoningBuffers: new Map<string, string>(),
         reasoningHeadlines: new Map<string, string>(),
         itemText: new Map<string, string>(),
+        commentaryItemIds: new Set<string>(),
         finalText: '',
+        lastNonEmptyText: '',
         signal,
         progress,
         onDiagnostic,
@@ -615,7 +680,11 @@ export function createCodexAppSession(
 
         await turnDone;
         if (activeTurn.turnError) throw new Error(activeTurn.turnError);
-        const reply = (activeTurn.finalText || [...activeTurn.itemText.values()].join('')).trim();
+        const postToolText = [...activeTurn.itemText.values()]
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .join('\n\n');
+        const reply = (activeTurn.finalText.trim() || postToolText || activeTurn.lastNonEmptyText).trim();
         if (!reply) throw new Error('codex-app returned no final reply');
         return { content: reply, sessionId: threadId };
       } finally {

@@ -1,5 +1,15 @@
 import { rewriteInlineMarkdownImageUrls, type InlineImageAttachmentLike } from '@bubx/bot-adapters';
-import { createIdleStallGuard, DEFAULT_TURN_IDLE_TIMEOUT_MS } from '@bubx/bot-adapters/transports/gateway';
+import {
+  computeMessageFingerprint,
+  createIdleStallGuard,
+  DEFAULT_TURN_IDLE_TIMEOUT_MS,
+  downloadMessageAttachmentsToStore,
+  openTurnSendLedger,
+  persistOutputArtifactsToStore,
+  safeAttachmentFilename,
+  writeJson,
+  type TurnSendPostKind,
+} from '@bubx/bot-adapters/transports/gateway';
 import { TurnLimiter, waitForProcessGroups } from '@bubx/bot-adapters/process';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -28,6 +38,8 @@ import {
   verifyPostToken,
   WORKSPACE_MODES,
   WorkspaceTracker,
+  type DelegateVisibility,
+  type ResponseStyle,
   type WorkspaceMode,
 } from '@bubx/bot-adapters/runtimes/cli';
 import {
@@ -36,7 +48,7 @@ import {
   type AgentProgressSnapshot,
   type AgentProgressStepStatus,
 } from '@bubx/bot-adapters/progress';
-import type { MessageAttachment } from '@bubai/chat-client';
+import type { BotChannelMessage, BotMessageDetail, MessageAttachment } from '@bubai/chat-client';
 import { cliLogger } from './telemetry/logger';
 import { shutdownCliTelemetry, trackCliEvent } from './telemetry/reporter';
 
@@ -95,11 +107,57 @@ export interface DaemonPostRequest {
   text?: string;
   files?: string[];
   topLevel?: boolean;
+  kind?: TurnSendPostKind;
+  replyToId?: string;
 }
 
 export interface DaemonPostResponse {
   ok: true;
-  message: { id: string; channelId: string; threadId?: string | null; content: string; attachments?: MessageAttachment[] };
+  kind?: TurnSendPostKind;
+  inPlace?: boolean;
+  deliveredVia?: 'progress_track' | 'message';
+  replayed?: boolean;
+  messageId?: string;
+  message: {
+    id: string;
+    channelId: string;
+    threadId?: string | null;
+    replyToId?: string | null;
+    content: string;
+    attachments?: MessageAttachment[];
+  };
+}
+
+export interface DaemonHistoryRequest {
+  token: string;
+  limit?: number;
+  scope?: 'current' | 'ambient' | 'channel';
+  threadId?: string;
+  before?: string;
+}
+
+export interface DaemonHistoryResponse {
+  ok: true;
+  channelId: string;
+  threadId: string | null;
+  scope: 'current' | 'ambient' | 'channel';
+  messages: BotChannelMessage[];
+}
+
+export interface DaemonReadRequest {
+  token: string;
+  messageId: string;
+}
+
+export interface DaemonReadResponse {
+  ok: true;
+  message: BotMessageDetail;
+  localAttachments: Array<{
+    id: string;
+    name: string;
+    mimeType: string;
+    localPath: string;
+  }>;
 }
 
 export interface DaemonScheduleRequest {
@@ -137,7 +195,9 @@ export interface DaemonDelegateRequest {
   worktreeBase?: string;
   parentWorkdir?: string;
   outputDir?: string;
+  copyOutputs?: boolean;
   silent?: boolean;
+  mirror?: boolean;
   channelId?: string;
   threadId?: string;
 }
@@ -153,19 +213,161 @@ export interface DaemonDelegateAgentInfo {
   reasoningEffort?: string;
   workspaceMode?: WorkspaceMode;
   worktreeBase?: string;
+  responseStyle?: ResponseStyle;
+  delegateVisibility?: DelegateVisibility;
   online: boolean;
 }
 
 export interface DaemonDelegateResponse {
   ok: true;
   agents?: DaemonDelegateAgentInfo[];
+  runId?: string;
+  runRecordPath?: string;
+  visibility?: DelegateVisibility;
   agent?: { externalId: string; agentId?: string; name: string; cliId: string };
   sessionKey?: string;
   sessionId?: string;
   messageId?: string;
   content?: string;
+  outputDir?: string;
   artifacts?: string[];
+  persistedArtifacts?: string[];
+  copiedArtifacts?: string[];
   durationMs?: number;
+}
+
+export interface DelegateRunRecord {
+  subId: string;
+  turnId: string;
+  parentBotId?: string;
+  channelId?: string;
+  threadId?: string;
+  target: {
+    externalId: string;
+    agentId?: string;
+    name: string;
+    cliId: string;
+  };
+  visibility: DelegateVisibility;
+  sessionKey: string;
+  sessionId?: string;
+  messageId?: string;
+  status: 'completed' | 'failed' | 'timeout' | 'cancelled';
+  startedAt: number;
+  finishedAt: number;
+  durationMs: number;
+  promptSummary: string;
+  contentPreview?: string;
+  error?: string;
+  outputDir?: string;
+  artifacts: string[];
+  copiedArtifacts?: string[];
+}
+
+export const DEFAULT_DELEGATE_RECORDS_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
+const DELEGATE_RECORDS_MAX_ENTRIES = 500;
+const DELEGATE_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+
+export function delegateRunRecordPath(stateDir: string, subId: string): string {
+  return path.join(stateDir, 'delegate-runs', `${subId}.json`);
+}
+
+export function delegateOutputDirPath(stateDir: string, subId: string): string {
+  return path.join(stateDir, 'delegate-outputs', subId);
+}
+
+export async function pruneDelegateArtifacts(
+  stateDir: string,
+  maxAgeMs = DEFAULT_DELEGATE_RECORDS_MAX_AGE_MS,
+  now = Date.now(),
+  maxEntries = DELEGATE_RECORDS_MAX_ENTRIES,
+): Promise<{ removedRuns: number; removedOutputDirs: number }> {
+  let removedRuns = 0;
+  let removedOutputDirs = 0;
+
+  const runsDir = path.join(stateDir, 'delegate-runs');
+  try {
+    const entries = await fs.promises.readdir(runsDir, { withFileTypes: true });
+    const kept: Array<{ fullPath: string; ts: number }> = [];
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+      const fullPath = path.join(runsDir, entry.name);
+      try {
+        let ts: number | undefined;
+        try {
+          const parsed = JSON.parse(await fs.promises.readFile(fullPath, 'utf8')) as Partial<DelegateRunRecord>;
+          if (typeof parsed.finishedAt === 'number' && Number.isFinite(parsed.finishedAt)) {
+            ts = parsed.finishedAt;
+          }
+        } catch {
+          // Fall back to mtime for corrupted records.
+        }
+        if (ts === undefined) {
+          const st = await fs.promises.stat(fullPath);
+          ts = st.mtimeMs;
+        }
+        if (now - ts > maxAgeMs) {
+          await fs.promises.rm(fullPath, { force: true });
+          removedRuns += 1;
+        } else {
+          kept.push({ fullPath, ts });
+        }
+      } catch {
+        // Best-effort pruning.
+      }
+    }
+    if (maxEntries > 0 && kept.length > maxEntries) {
+      kept.sort((a, b) => a.ts - b.ts);
+      const excess = kept.slice(0, kept.length - maxEntries);
+      for (const item of excess) {
+        await fs.promises.rm(item.fullPath, { force: true }).catch(() => {});
+        removedRuns += 1;
+      }
+    }
+  } catch {
+    // Runs directory does not exist yet.
+  }
+
+  const outputsRoot = path.join(stateDir, 'delegate-outputs');
+  try {
+    const entries = await fs.promises.readdir(outputsRoot, { withFileTypes: true });
+    const keptDirs: Array<{ fullPath: string; ts: number }> = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const fullPath = path.join(outputsRoot, entry.name);
+      try {
+        const dirStat = await fs.promises.stat(fullPath);
+        let latestMtimeMs = dirStat.mtimeMs;
+        const files = await fs.promises.readdir(fullPath, { withFileTypes: true }).catch(() => []);
+        for (const f of files) {
+          const fStat = await fs.promises.stat(path.join(fullPath, f.name)).catch(() => null);
+          if (fStat && fStat.mtimeMs > latestMtimeMs) {
+            latestMtimeMs = fStat.mtimeMs;
+          }
+        }
+        if (now - latestMtimeMs > maxAgeMs) {
+          await fs.promises.rm(fullPath, { recursive: true, force: true });
+          removedOutputDirs += 1;
+        } else {
+          keptDirs.push({ fullPath, ts: latestMtimeMs });
+        }
+      } catch {
+        // Best-effort pruning.
+      }
+    }
+    if (maxEntries > 0 && keptDirs.length > maxEntries) {
+      keptDirs.sort((a, b) => a.ts - b.ts);
+      const excess = keptDirs.slice(0, keptDirs.length - maxEntries);
+      for (const item of excess) {
+        await fs.promises.rm(item.fullPath, { recursive: true, force: true }).catch(() => {});
+        removedOutputDirs += 1;
+      }
+    }
+  } catch {
+    // Outputs directory does not exist yet.
+  }
+
+  return { removedRuns, removedOutputDirs };
 }
 
 const DELEGATE_DEFAULT_IDLE_TIMEOUT_MS = DEFAULT_TURN_IDLE_TIMEOUT_MS;
@@ -526,6 +728,26 @@ export async function postViaDaemon(
   return response;
 }
 
+export async function historyViaDaemon(
+  payload: DaemonHistoryRequest,
+  customSocketPath?: string,
+): Promise<DaemonHistoryResponse> {
+  const sock = customSocketPath || socketPath();
+  const response = await sendRawDaemonCommand<DaemonHistoryResponse>('history ' + JSON.stringify(payload), sock, 15_000);
+  if (!response?.ok) throw new Error('Local bridge is not running or did not accept the history request.');
+  return response;
+}
+
+export async function readViaDaemon(
+  payload: DaemonReadRequest,
+  customSocketPath?: string,
+): Promise<DaemonReadResponse> {
+  const sock = customSocketPath || socketPath();
+  const response = await sendRawDaemonCommand<DaemonReadResponse>('read ' + JSON.stringify(payload), sock, 35_000);
+  if (!response?.ok) throw new Error('Local bridge is not running or did not accept the read request.');
+  return response;
+}
+
 export async function scheduleViaDaemon(
   payload: DaemonScheduleRequest,
   customSocketPath?: string,
@@ -684,8 +906,32 @@ export async function runDaemon(
   selectedAgents?: string[],
 ) {
   const online = new Set<string>();
-  const postSecret = loadOrCreatePostSecret(options.stateDir);
+  const daemonStateDir = options.stateDir || path.dirname(getConfigPath());
+  const postSecret = loadOrCreatePostSecret(daemonStateDir);
+  const turnSendLedger = openTurnSendLedger(daemonStateDir);
+  let lastDelegatePruneAt = Date.now();
+  void pruneDelegateArtifacts(daemonStateDir).catch(() => {});
+  const finalPostLocks = new Map<string, Promise<void>>();
   const postRateLimits = new Map<string, { count: number; windowStart: number }>();
+
+  async function withTurnFinalLock<T>(turnId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = finalPostLocks.get(turnId) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev.catch(() => {}).then(() => gate);
+    finalPostLocks.set(turnId, tail);
+    await prev.catch(() => {});
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (finalPostLocks.get(turnId) === tail) {
+        finalPostLocks.delete(turnId);
+      }
+    }
+  }
   const delegatePool = new DirectSessionPool();
   const workspaceTracker = new WorkspaceTracker();
   const envSessionIdleMs = Number(process.env.BUBAI_DIRECT_SESSION_IDLE_MS);
@@ -781,70 +1027,379 @@ export async function runDaemon(
       throw new Error('Missing BUBAI_POST_TOKEN');
     }
     const claims = verifyPostToken(postSecret, raw.token);
-    const now = Date.now();
-    for (const [turnKey, entry] of postRateLimits) {
-      if (now - entry.windowStart >= POST_RATE_LIMIT_WINDOW_MS) {
-        postRateLimits.delete(turnKey);
-      }
+    const kind: TurnSendPostKind = raw.kind ?? 'auxiliary';
+    if (kind !== 'progress' && kind !== 'auxiliary' && kind !== 'final') {
+      throw new Error(`Invalid --kind "${String(raw.kind)}". Expected progress, auxiliary, or final.`);
     }
-    const bucket = postRateLimits.get(claims.turnId);
-    if (bucket && now - bucket.windowStart < POST_RATE_LIMIT_WINDOW_MS) {
-      if (bucket.count >= POST_RATE_LIMIT_MAX) {
-        throw new Error(`Proactive post rate limit exceeded (max ${POST_RATE_LIMIT_MAX} per hour for this turn)`);
-      }
-      bucket.count += 1;
-    } else {
-      postRateLimits.set(claims.turnId, { count: 1, windowStart: now });
-    }
+    const replyToId = typeof raw.replyToId === 'string' && raw.replyToId.trim() ? raw.replyToId.trim() : undefined;
     const text = typeof raw.text === 'string' ? raw.text.trim() : '';
     const filePaths = Array.isArray(raw.files) ? raw.files.filter((f): f is string => typeof f === 'string' && f.trim().length > 0) : [];
+
+    if (kind === 'progress' && filePaths.length > 0) {
+      throw new Error('Cannot attach --file with --kind progress; use --kind auxiliary or --kind final to send files.');
+    }
+    if (kind === 'progress' && raw.topLevel) {
+      throw new Error('Cannot use --top-level with --kind progress; use --kind auxiliary to post a standalone top-level message.');
+    }
+    if (kind === 'progress' && turnSendLedger.hasFinal(claims.turnId)) {
+      throw new Error('Cannot send --kind progress after --kind final has already been published for this turn.');
+    }
+
+    const consumeRateLimit = () => {
+      const now = Date.now();
+      for (const [turnKey, entry] of postRateLimits) {
+        if (now - entry.windowStart >= POST_RATE_LIMIT_WINDOW_MS) {
+          postRateLimits.delete(turnKey);
+        }
+      }
+      const bucket = postRateLimits.get(claims.turnId);
+      if (bucket && now - bucket.windowStart < POST_RATE_LIMIT_WINDOW_MS) {
+        if (bucket.count >= POST_RATE_LIMIT_MAX) {
+          throw new Error(`Proactive post rate limit exceeded (max ${POST_RATE_LIMIT_MAX} per hour for this turn)`);
+        }
+        bucket.count += 1;
+      } else {
+        postRateLimits.set(claims.turnId, { count: 1, windowStart: now });
+      }
+    };
+
+    const uploadPostFiles = async (sdk: NonNullable<ReturnType<NonNullable<typeof bridge>['sdkFor']>>) => {
+      const uploadBotId = claims.uploadBotId || claims.botId;
+      const uploadSdk = bridge?.sdkFor(uploadBotId) ?? sdk;
+      const attachments: MessageAttachment[] = [];
+      const uploadedWithLocalPath: InlineImageAttachmentLike[] = [];
+      const uploadedBuffers: Array<{ name: string; bytes: Buffer<ArrayBuffer> }> = [];
+      let totalBytes = 0;
+      for (const filePath of filePaths) {
+        const resolved = path.resolve(filePath);
+        const bytes = await readSafeRegularFile(resolved, POST_MAX_TOTAL_BYTES - totalBytes, filePath);
+        totalBytes += bytes.length;
+        if (totalBytes > POST_MAX_TOTAL_BYTES) throw new Error('Attachments exceed 64 MiB limit');
+        const ext = path.extname(resolved).toLowerCase();
+        const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
+        const form = new FormData();
+        form.set('file', new File([bytes], path.basename(resolved), { type: mimeType }));
+        const uploaded = await uploadSdk.uploadFile(form, { turnId: claims.turnId, signal: AbortSignal.timeout(30_000) });
+        attachments.push(uploaded);
+        uploadedBuffers.push({ name: uploaded.name, bytes });
+        uploadedWithLocalPath.push({
+          name: uploaded.name,
+          url: uploaded.url,
+          mimeType: uploaded.mimeType,
+          localPath: resolved,
+        });
+      }
+      const finalContent =
+        text && attachments.length
+          ? rewriteInlineMarkdownImageUrls(text, uploadedWithLocalPath)
+          : text;
+      return { attachments, uploadedBuffers, finalContent };
+    };
+
     if (!text && !filePaths.length) throw new Error('Message text or --file is required');
     if (filePaths.length > POST_MAX_FILES) throw new Error(`Too many attachments (max ${POST_MAX_FILES})`);
     const stdinAlias = findStdinAliasPath(filePaths);
     if (stdinAlias) throw new Error(`Cannot attach stdin alias "${stdinAlias}" via --file`);
 
-    const sdk = bridge?.sdkFor(claims.botId);
-    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
-    const uploadBotId = claims.uploadBotId || claims.botId;
-    const uploadSdk = bridge?.sdkFor(uploadBotId) ?? sdk;
+    const threadId = raw.topLevel ? null : (claims.threadId ?? null);
 
-    const attachments: MessageAttachment[] = [];
-    const uploadedWithLocalPath: InlineImageAttachmentLike[] = [];
-    let totalBytes = 0;
-    for (const filePath of filePaths) {
-      const resolved = path.resolve(filePath);
-      const bytes = await readSafeRegularFile(resolved, POST_MAX_TOTAL_BYTES - totalBytes, filePath);
-      totalBytes += bytes.length;
-      if (totalBytes > POST_MAX_TOTAL_BYTES) throw new Error('Attachments exceed 64 MiB limit');
-      const ext = path.extname(resolved).toLowerCase();
-      const mimeType = MIME_BY_EXT[ext] || 'application/octet-stream';
-      const form = new FormData();
-      form.set('file', new File([bytes], path.basename(resolved), { type: mimeType }));
-      const uploaded = await uploadSdk.uploadFile(form, { turnId: claims.turnId, signal: AbortSignal.timeout(30_000) });
-      attachments.push(uploaded);
-      uploadedWithLocalPath.push({
-        name: uploaded.name,
-        url: uploaded.url,
-        mimeType: uploaded.mimeType,
-        localPath: resolved,
+    if (kind === 'final') {
+      return await withTurnFinalLock(claims.turnId, async () => {
+        // Idempotent final fence: if this turn already delivered a final reply, replay immediately without double-sending.
+        const existingFinal = turnSendLedger.getFinal(claims.turnId);
+        if (existingFinal) {
+          return {
+            ok: true,
+            kind: 'final',
+            deliveredVia: 'message',
+            replayed: true,
+            messageId: existingFinal.messageId,
+            message: {
+              id: existingFinal.messageId,
+              channelId: claims.channelId,
+              threadId,
+              ...(replyToId ? { replyToId } : {}),
+              content: existingFinal.content ?? text,
+              attachments: existingFinal.attachments ?? [],
+            },
+          };
+        }
+
+        consumeRateLimit();
+        const sdk = bridge?.sdkFor(claims.botId);
+        if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+
+        const { attachments, uploadedBuffers, finalContent } = await uploadPostFiles(sdk);
+        const fingerprint = computeMessageFingerprint({ content: finalContent, attachments });
+
+        const configuredLocal = loadCliConfig().localAgents ?? [];
+        const matchedLocal = configuredLocal.find((agent) => {
+          const agentId = bridge?.agentIdFor(agent.externalId);
+          return agentId === claims.botId || agent.externalId === claims.botId;
+        });
+        const finalAdapterMeta: Record<string, unknown> = {
+          adapter: 'bubai-cli-direct',
+          ...(matchedLocal?.cliId ? { cliId: matchedLocal.cliId } : {}),
+          messageKind: 'final',
+          explicitFinal: true,
+        };
+
+        let settledMessage: DaemonPostResponse['message'] | undefined;
+        let finalMessageId: string | undefined;
+        let alreadySettledOnServer = false;
+
+        try {
+          const completed = await sdk.completeBotTurn(
+            claims.turnId,
+            {
+              content: finalContent,
+              status: 'completed',
+              ...(attachments.length ? { attachments } : {}),
+              adapterMeta: finalAdapterMeta,
+            },
+            { signal: AbortSignal.timeout(15_000) },
+          );
+          if (completed?.settled) {
+            finalMessageId = completed.messageId || completed.message?.id || claims.turnId;
+            settledMessage = completed.message ?? {
+              id: finalMessageId,
+              channelId: claims.channelId,
+              threadId,
+              content: finalContent,
+              attachments,
+            };
+          } else if (completed?.settled === false && completed.message) {
+            alreadySettledOnServer = true;
+            finalMessageId = completed.message.id || completed.messageId || claims.turnId;
+            settledMessage = {
+              id: finalMessageId,
+              channelId: completed.message.channelId || claims.channelId,
+              threadId: completed.message.threadId ?? threadId,
+              ...(completed.message.replyToId ? { replyToId: completed.message.replyToId } : {}),
+              content: completed.message.content ?? '',
+              attachments: completed.message.attachments ?? [],
+            };
+          }
+        } catch (err) {
+          const statusCode = (err as { status?: number }).status;
+          if (statusCode !== 404 && statusCode !== 409 && statusCode !== 400) {
+            throw err;
+          }
+        }
+
+        if (!settledMessage || !finalMessageId) {
+          const fallback = await sdk.sendBotMessage({
+            botId: claims.botId,
+            channelId: claims.channelId,
+            threadId,
+            ...(replyToId ? { replyToId } : {}),
+            content: finalContent,
+            standalone: true,
+            ...(attachments.length ? { attachments } : {}),
+            adapterMeta: finalAdapterMeta,
+          });
+          settledMessage = fallback.message;
+          finalMessageId = fallback.message.id;
+        }
+
+        let persistedOutputPaths: string[] = [];
+        if (!alreadySettledOnServer && uploadedBuffers.length > 0) {
+          persistedOutputPaths = await persistOutputArtifactsToStore({
+            stateDir: daemonStateDir,
+            channelId: claims.channelId,
+            messageId: finalMessageId,
+            files: uploadedBuffers,
+          }).catch(() => []);
+        }
+
+        turnSendLedger.recordFinal(claims.turnId, {
+          fingerprint: alreadySettledOnServer
+            ? computeMessageFingerprint({
+                content: settledMessage.content,
+                attachments: settledMessage.attachments,
+              })
+            : fingerprint,
+          messageId: finalMessageId,
+          deliveredAtMs: Date.now(),
+          content: settledMessage.content,
+          ...(settledMessage.attachments?.length ? { attachments: settledMessage.attachments } : {}),
+          ...(persistedOutputPaths.length ? { persistedOutputPaths } : {}),
+        });
+
+        return {
+          ok: true,
+          kind: 'final',
+          deliveredVia: 'message',
+          replayed: alreadySettledOnServer,
+          messageId: finalMessageId,
+          message: settledMessage,
+        };
       });
     }
 
-    const finalContent =
-      text && attachments.length
-        ? rewriteInlineMarkdownImageUrls(text, uploadedWithLocalPath)
-        : text;
+    consumeRateLimit();
+    const sdk = bridge?.sdkFor(claims.botId);
+    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
 
-    const threadId = raw.topLevel ? null : (claims.threadId ?? null);
+    if (kind === 'progress') {
+      const fingerprint = computeMessageFingerprint({ content: text });
+      const reported = await bridge?.reportExplicitProgress?.(claims.turnId, text);
+      if (!reported) {
+        const nowTs = Date.now();
+        const snapshot = normalizeProgressSnapshot({
+          activeLabel: text,
+          toolCount: 1,
+          steps: [{ id: `explicit:${nowTs}`, kind: 'phase', label: text, status: 'running' }],
+          narrative: [{ id: `explicit:${nowTs}`, kind: 'phase', text, status: 'running' }],
+          updatedAt: nowTs,
+        });
+        if (snapshot) {
+          try {
+            await sdk.sendBotProgress(claims.turnId, snapshot, AbortSignal.timeout(5_000), { merge: true });
+          } catch (err) {
+            const statusCode = (err as { status?: number }).status;
+            if (statusCode !== 404 && statusCode !== 409) {
+              throw err;
+            }
+          }
+        }
+      }
+
+      turnSendLedger.recordPost(claims.turnId, {
+        kind: 'progress',
+        messageId: claims.turnId,
+        ts: Date.now(),
+        fingerprint,
+        inPlace: true,
+      });
+
+      return {
+        ok: true,
+        kind: 'progress',
+        inPlace: true,
+        deliveredVia: 'progress_track',
+        messageId: claims.turnId,
+        message: {
+          id: claims.turnId,
+          channelId: claims.channelId,
+          threadId,
+          content: text,
+        },
+      };
+    }
+
+    const { attachments, uploadedBuffers, finalContent } = await uploadPostFiles(sdk);
+    const fingerprint = computeMessageFingerprint({ content: finalContent, attachments });
+
     const res = await sdk.sendBotMessage({
       botId: claims.botId,
       channelId: claims.channelId,
       threadId,
+      ...(replyToId ? { replyToId } : {}),
       content: finalContent,
       standalone: true,
       ...(attachments.length ? { attachments } : {}),
+      adapterMeta: { messageKind: kind },
     });
-    return { ok: true, message: res.message };
+
+    if (uploadedBuffers.length > 0 && res.message?.id) {
+      await persistOutputArtifactsToStore({
+        stateDir: daemonStateDir,
+        channelId: claims.channelId,
+        messageId: res.message.id,
+        files: uploadedBuffers,
+      }).catch(() => {});
+    }
+
+    turnSendLedger.recordPost(claims.turnId, {
+      kind,
+      messageId: res.message.id,
+      ts: Date.now(),
+      fingerprint,
+    });
+
+    return { ok: true, kind, deliveredVia: 'message', messageId: res.message.id, message: res.message };
+  }
+
+  async function handleHistory(command: string): Promise<DaemonHistoryResponse> {
+    const raw = JSON.parse(command.slice('history '.length)) as Partial<DaemonHistoryRequest>;
+    if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing BUBAI_POST_TOKEN');
+    }
+    const claims = verifyPostToken(postSecret, raw.token);
+    const sdk = bridge?.sdkFor(claims.botId);
+    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+    const explicitThreadId =
+      typeof raw.threadId === 'string' && raw.threadId.trim() ? raw.threadId.trim() : undefined;
+    const scope = raw.scope ?? 'current';
+    if (scope !== 'current' && scope !== 'ambient' && scope !== 'channel') {
+      throw new Error(`Invalid --scope "${String(raw.scope)}". Expected current, ambient, or channel.`);
+    }
+    const effectiveThreadId = explicitThreadId || claims.threadId;
+    const limit =
+      typeof raw.limit === 'number' && Number.isFinite(raw.limit)
+        ? Math.min(Math.max(Math.floor(raw.limit), 1), 100)
+        : undefined;
+    const before = typeof raw.before === 'string' && raw.before.trim() ? raw.before.trim() : undefined;
+    const res = await sdk.getBotChannelMessages(claims.channelId, {
+      botId: claims.botId,
+      ...(effectiveThreadId ? { threadId: effectiveThreadId } : {}),
+      scope,
+      ...(before ? { before } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+      signal: AbortSignal.timeout(15_000),
+    });
+    return {
+      ok: true,
+      channelId: res.channelId,
+      threadId: res.threadId,
+      scope: res.scope ?? scope,
+      messages: res.messages,
+    };
+  }
+
+  async function handleRead(command: string): Promise<DaemonReadResponse> {
+    const raw = JSON.parse(command.slice('read '.length)) as Partial<DaemonReadRequest>;
+    if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || !raw.token) {
+      throw new Error('Missing BUBAI_POST_TOKEN');
+    }
+    const claims = verifyPostToken(postSecret, raw.token);
+    const messageId = typeof raw.messageId === 'string' ? raw.messageId.trim() : '';
+    if (!messageId) throw new Error('messageId is required');
+    const sdk = bridge?.sdkFor(claims.botId);
+    if (!sdk) throw new Error(`Bot ${claims.botId} is not online on this local bridge`);
+    const downloadBotId = claims.uploadBotId || claims.botId;
+    const downloadSdk = bridge?.sdkFor(downloadBotId) ?? sdk;
+
+    const detail = await sdk.getBotMessage(messageId, {
+      botId: claims.botId,
+      signal: AbortSignal.timeout(15_000),
+    });
+    const msg = detail.message;
+    if (msg.channelId !== claims.channelId) {
+      throw new Error('Forbidden: message belongs to a different channel');
+    }
+    const localAttachments: DaemonReadResponse['localAttachments'] = [];
+    if (msg.attachments?.length) {
+      const downloaded = await downloadMessageAttachmentsToStore({
+        stateDir: daemonStateDir,
+        channelId: msg.channelId,
+        messageId: msg.id,
+        turnId: claims.turnId,
+        attachments: msg.attachments,
+        sdk: downloadSdk,
+        signal: AbortSignal.timeout(30_000),
+      });
+      for (const item of downloaded) {
+        localAttachments.push({
+          id: item.id,
+          name: item.name,
+          mimeType: item.mimeType,
+          localPath: item.localPath,
+        });
+      }
+    }
+    return { ok: true, message: msg, localAttachments };
   }
 
   async function handleSchedule(command: string): Promise<Record<string, unknown>> {
@@ -956,6 +1511,8 @@ export async function runDaemon(
             ...(agent.runtime?.reasoningEffort ? { reasoningEffort: agent.runtime.reasoningEffort } : {}),
             ...(agent.runtime?.workspaceMode ? { workspaceMode: agent.runtime.workspaceMode } : {}),
             ...(agent.runtime?.worktreeBase ? { worktreeBase: agent.runtime.worktreeBase } : {}),
+            responseStyle: agent.runtime?.responseStyle ?? 'balanced',
+            delegateVisibility: agent.runtime?.delegateVisibility ?? 'progress-only',
             online: Boolean(agentId && online.has(agentId)),
           };
         }),
@@ -1146,7 +1703,8 @@ export async function runDaemon(
     idleCheckTimer.unref?.();
 
     const startedAt = Date.now();
-    const subId = randomUUID().slice(0, 8);
+    const subId = `${startedAt.toString(36)}-${randomUUID().slice(0, 8)}`;
+    const runRecordPath = delegateRunRecordPath(daemonStateDir, subId);
     const turnId = claims?.turnId || `delegate:${subId}`;
     const explicitTitle = typeof raw.title === 'string' ? raw.title.replace(/\s+/g, ' ').trim() : '';
     const milestoneLabel = explicitTitle
@@ -1156,7 +1714,20 @@ export async function runDaemon(
       : deriveDelegateMilestoneTitle(prompt);
     let lastChildSnapshot: AgentProgressSnapshot | undefined;
 
-    const targetSdk = !raw.silent && mirrorChannelId && targetAgentId ? bridge?.sdkFor(targetAgentId) : undefined;
+    const parentAgent = claims
+      ? agents.find((a) => {
+          const aid = bridge?.agentIdFor(a.externalId);
+          return a.externalId === claims.botId || aid === claims.botId;
+        })
+      : undefined;
+    const effectiveVisibility: DelegateVisibility = raw.silent
+      ? 'progress-only'
+      : raw.mirror
+        ? 'thread'
+        : (parentAgent?.runtime?.delegateVisibility ?? 'progress-only');
+    const shouldMirrorToThread = effectiveVisibility === 'thread';
+
+    const targetSdk = shouldMirrorToThread && mirrorChannelId && targetAgentId ? bridge?.sdkFor(targetAgentId) : undefined;
     const uploadSdk = (rootUploadBotId ? bridge?.sdkFor(rootUploadBotId) : undefined) ?? targetSdk;
     let placeholderMessageId: string | undefined;
     let placeholderSettled = false;
@@ -1371,48 +1942,14 @@ export async function runDaemon(
           /* Skip unsafe symlink/hardlink or oversized files in child output dir */
         }
       }
-      if (safeChildFiles.length > 0) {
-        let canCopyToParent = false;
-        if (parentOutputDir) {
-          try {
-            const st = await fs.promises.stat(parentOutputDir);
-            canCopyToParent = st.isDirectory();
-          } catch {
-            canCopyToParent = false;
-          }
-        }
-        if (canCopyToParent && parentOutputDir) {
-          for (const item of safeChildFiles) {
-            const ext = path.extname(item.name);
-            const base = path.basename(item.name, ext);
-            let destPath = path.join(parentOutputDir, item.name);
-            let suffix = 2;
-            for (;;) {
-              try {
-                await fs.promises.writeFile(destPath, item.bytes, { flag: 'wx', mode: 0o600 });
-                break;
-              } catch (copyErr) {
-                if ((copyErr as NodeJS.ErrnoException).code !== 'EEXIST') throw copyErr;
-                destPath = path.join(parentOutputDir, `${base}-${suffix}${ext}`);
-                suffix += 1;
-              }
-            }
-            artifacts.push(destPath);
-          }
-        } else {
-          keepChildOutputDir = true;
-          for (const item of safeChildFiles) {
-            artifacts.push(path.join(childOutputDir, item.name));
-          }
-        }
-      }
 
       // Settle the live Thread placeholder card in-place (or post standalone fallback)
-      // under the delegated bot's own identity unless --silent was passed.
-      if (!raw.silent && mirrorChannelId && targetAgentId && targetSdk && uploadSdk) {
+      // under the delegated bot's own identity only when visibility is 'thread'.
+      if (shouldMirrorToThread && mirrorChannelId && targetAgentId && targetSdk && uploadSdk) {
         try {
           const uploadedAttachments: MessageAttachment[] = [];
           const uploadedWithLocalPath: InlineImageAttachmentLike[] = [];
+          const uploadedFilesToPersist: Array<{ name: string; bytes: Buffer<ArrayBuffer> }> = [];
           for (const item of safeChildFiles) {
             try {
               const ext = path.extname(item.name).toLowerCase();
@@ -1424,6 +1961,7 @@ export async function runDaemon(
                 signal: AbortSignal.timeout(30_000),
               });
               uploadedAttachments.push(uploaded);
+              uploadedFilesToPersist.push({ name: uploaded.name, bytes: item.bytes });
               uploadedWithLocalPath.push({
                 name: uploaded.name,
                 url: uploaded.url,
@@ -1471,12 +2009,123 @@ export async function runDaemon(
             });
             settledMessageId = posted?.message?.id;
           }
+          if (settledMessageId && uploadedFilesToPersist.length > 0) {
+            await persistOutputArtifactsToStore({
+              stateDir: daemonStateDir,
+              channelId: mirrorChannelId,
+              messageId: settledMessageId,
+              files: uploadedFilesToPersist,
+            }).catch(() => []);
+          }
         } catch {
           /* Best-effort chat stream mirror; never fail the delegation result */
         }
       }
 
-      const durationMs = Date.now() - startedAt;
+      const persistedDelegateArtifacts: string[] = [];
+      const copiedArtifacts: string[] = [];
+      let persistedOutputDir: string | undefined;
+
+      if (safeChildFiles.length > 0) {
+        const targetPersistDir = delegateOutputDirPath(daemonStateDir, subId);
+        try {
+          await fs.promises.mkdir(targetPersistDir, { recursive: true, mode: 0o700 });
+          for (const item of safeChildFiles) {
+            const safeName = safeAttachmentFilename(item.name);
+            const ext = path.extname(safeName);
+            const base = path.basename(safeName, ext);
+            let destPath = path.join(targetPersistDir, safeName);
+            let suffix = 2;
+            for (;;) {
+              try {
+                await fs.promises.writeFile(destPath, item.bytes, { flag: 'wx', mode: 0o600 });
+                break;
+              } catch (persistErr) {
+                if ((persistErr as NodeJS.ErrnoException).code !== 'EEXIST') throw persistErr;
+                destPath = path.join(targetPersistDir, `${base}-${suffix}${ext}`);
+                suffix += 1;
+              }
+            }
+            persistedDelegateArtifacts.push(destPath);
+          }
+          persistedOutputDir = targetPersistDir;
+        } catch {
+          keepChildOutputDir = true;
+          for (const item of safeChildFiles) {
+            persistedDelegateArtifacts.push(path.join(childOutputDir, item.name));
+          }
+        }
+
+        let canCopyToExplicitOutputDir = false;
+        if (parentOutputDir) {
+          try {
+            const st = await fs.promises.stat(parentOutputDir);
+            canCopyToExplicitOutputDir = st.isDirectory();
+          } catch {
+            canCopyToExplicitOutputDir = false;
+          }
+        }
+        if (canCopyToExplicitOutputDir && parentOutputDir) {
+          for (const item of safeChildFiles) {
+            const ext = path.extname(item.name);
+            const base = path.basename(item.name, ext);
+            let destPath = path.join(parentOutputDir, item.name);
+            let suffix = 2;
+            for (;;) {
+              try {
+                await fs.promises.writeFile(destPath, item.bytes, { flag: 'wx', mode: 0o600 });
+                break;
+              } catch (copyErr) {
+                if ((copyErr as NodeJS.ErrnoException).code !== 'EEXIST') throw copyErr;
+                destPath = path.join(parentOutputDir, `${base}-${suffix}${ext}`);
+                suffix += 1;
+              }
+            }
+            copiedArtifacts.push(destPath);
+          }
+        }
+
+        if (copiedArtifacts.length > 0) {
+          artifacts.push(...copiedArtifacts);
+        } else {
+          artifacts.push(...persistedDelegateArtifacts);
+        }
+      }
+
+      const finishedAt = Date.now();
+      const durationMs = finishedAt - startedAt;
+      const runRecord: DelegateRunRecord = {
+        subId,
+        turnId,
+        ...(claims?.botId ? { parentBotId: claims.botId } : {}),
+        ...(mirrorChannelId ? { channelId: mirrorChannelId } : {}),
+        ...(mirrorThreadId ? { threadId: mirrorThreadId } : {}),
+        target: {
+          externalId: target.externalId,
+          ...(targetAgentId ? { agentId: targetAgentId } : {}),
+          name: target.name,
+          cliId: target.cliId,
+        },
+        visibility: effectiveVisibility,
+        sessionKey,
+        ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
+        ...(settledMessageId ? { messageId: settledMessageId } : {}),
+        status: 'completed',
+        startedAt,
+        finishedAt,
+        durationMs,
+        promptSummary: (milestoneLabel || prompt).slice(0, 240),
+        contentPreview: reply.content.slice(0, 2000),
+        ...(persistedOutputDir ? { outputDir: persistedOutputDir } : {}),
+        artifacts: persistedDelegateArtifacts,
+        ...(copiedArtifacts.length ? { copiedArtifacts } : {}),
+      };
+      try {
+        writeJson(runRecordPath, runRecord);
+      } catch {
+        /* Best-effort audit record; never fail the delegation result */
+      }
+
       cliLogger.info('agent_turn_finished', {
         'bubai.turn_id': turnId,
         cli_id: target.cliId,
@@ -1496,6 +2145,9 @@ export async function runDaemon(
 
       return {
         ok: true,
+        runId: subId,
+        runRecordPath,
+        visibility: effectiveVisibility,
         agent: {
           externalId: target.externalId,
           ...(targetAgentId ? { agentId: targetAgentId } : {}),
@@ -1506,11 +2158,15 @@ export async function runDaemon(
         ...(reply.sessionId ? { sessionId: reply.sessionId } : {}),
         ...(settledMessageId ? { messageId: settledMessageId } : {}),
         content: reply.content,
+        ...(persistedOutputDir ? { outputDir: persistedOutputDir } : {}),
         ...(artifacts.length ? { artifacts } : {}),
+        ...(persistedDelegateArtifacts.length ? { persistedArtifacts: persistedDelegateArtifacts } : {}),
+        ...(copiedArtifacts.length ? { copiedArtifacts } : {}),
         durationMs,
       };
     } catch (err) {
-      const durationMs = Date.now() - startedAt;
+      const finishedAt = Date.now();
+      const durationMs = finishedAt - startedAt;
       const classification = classifyDelegateFailure({
         err,
         clientAborted: clientSignal.aborted,
@@ -1518,6 +2174,33 @@ export async function runDaemon(
         abortReason: controller.signal.reason,
       });
       const { turnStatus } = classification;
+      try {
+        writeJson(runRecordPath, {
+          subId,
+          turnId,
+          ...(claims?.botId ? { parentBotId: claims.botId } : {}),
+          ...(mirrorChannelId ? { channelId: mirrorChannelId } : {}),
+          ...(mirrorThreadId ? { threadId: mirrorThreadId } : {}),
+          target: {
+            externalId: target.externalId,
+            ...(targetAgentId ? { agentId: targetAgentId } : {}),
+            name: target.name,
+            cliId: target.cliId,
+          },
+          visibility: effectiveVisibility,
+          sessionKey,
+          ...(settledMessageId ? { messageId: settledMessageId } : {}),
+          status: turnStatus,
+          startedAt,
+          finishedAt,
+          durationMs,
+          promptSummary: (milestoneLabel || prompt).slice(0, 240),
+          error: (classification.reasonText || classification.errText || '').slice(0, 1000),
+          artifacts: [],
+        } satisfies DelegateRunRecord);
+      } catch {
+        /* Best-effort error record */
+      }
       cliLogger.info('agent_turn_finished', {
         'bubai.turn_id': turnId,
         cli_id: target.cliId,
@@ -1618,6 +2301,32 @@ export async function runDaemon(
         busyIpcSockets.add(client);
         client.setTimeout(35_000);
         void handlePost(command)
+          .then(
+            result => client.end(JSON.stringify(result)),
+            error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
+        return;
+      }
+      if (command.startsWith('history ')) {
+        busyIpcSockets.add(client);
+        client.setTimeout(15_000);
+        void handleHistory(command)
+          .then(
+            result => client.end(JSON.stringify(result)),
+            error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
+          )
+          .finally(() => {
+            busyIpcSockets.delete(client);
+          });
+        return;
+      }
+      if (command.startsWith('read ')) {
+        busyIpcSockets.add(client);
+        client.setTimeout(35_000);
+        void handleRead(command)
           .then(
             result => client.end(JSON.stringify(result)),
             error => client.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })),
@@ -1992,6 +2701,10 @@ export async function runDaemon(
     const RECONNECT_WATCHDOG_MS = 60_000;
     keepaliveTimer = setInterval(() => {
       pruneExpiredDelegateSessions();
+      if (Date.now() - lastDelegatePruneAt >= DELEGATE_PRUNE_INTERVAL_MS) {
+        lastDelegatePruneAt = Date.now();
+        void pruneDelegateArtifacts(daemonStateDir).catch(() => {});
+      }
       if (closing || draining || !bridge) return;
       const expectedAgents = bridge.directIds.length + bridge.piIds.length;
       if (expectedAgents === 0) return;

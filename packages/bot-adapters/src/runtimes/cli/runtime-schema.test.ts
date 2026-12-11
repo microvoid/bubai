@@ -6,24 +6,37 @@ import {
   applyAgentRuntimePatch,
   buildAgentRuntimeSchema,
   clearDiscoveredModelCache,
+  DEFAULT_DELEGATE_VISIBILITY,
+  DEFAULT_RESPONSE_STYLE,
   discoverLocalModelOptions,
   discoverLocalModelOptionsAsync,
   getCachedDiscoveredModelOptions,
   isDiscoveredModelCacheStale,
+  normalizeAgentRuntime,
   parseCodexModelsCache,
   parseTabSeparatedModels,
   projectPublicAgentRuntime,
   RUNTIME_CONFIG_CAPABILITY,
+  sanitizeReportedRuntimeSchema,
 } from './runtime-schema.js';
 import { startDirectBridge } from './provider.js';
 import type { DirectRuntimeOptions } from './options.js';
 
 describe('AgentRuntimeSchema & runtime helpers', () => {
-  it('builds CLI-appropriate schema fields without leaking unsupported controls', () => {
+  it('builds CLI-appropriate schema fields including responseStyle and delegateVisibility for all CLIs without leaking unsupported controls', () => {
+    expect(DEFAULT_RESPONSE_STYLE).toBe('balanced');
+    expect(DEFAULT_DELEGATE_VISIBILITY).toBe('progress-only');
+
     const codex = buildAgentRuntimeSchema('codex-app', { mutable: true, includeLocalCache: false });
     expect(codex.cliId).toBe('codex-app');
     expect(codex.mutable).toBe(true);
-    expect(codex.fields.map((f) => f.key)).toEqual(['model', 'reasoningEffort', 'serviceTier']);
+    expect(codex.fields.map((f) => f.key)).toEqual([
+      'model',
+      'reasoningEffort',
+      'serviceTier',
+      'responseStyle',
+      'delegateVisibility',
+    ]);
     expect(codex.fields[0]?.allowCustom).toBe(true);
     expect(codex.fields[1]?.options.map((o) => o.value)).toEqual([
       'low',
@@ -38,9 +51,20 @@ describe('AgentRuntimeSchema & runtime helpers', () => {
       'priority',
       'ultrafast',
     ]);
+    const styleField = codex.fields.find((f) => f.key === 'responseStyle');
+    expect(styleField?.options.map((o) => o.value)).toEqual(['balanced', 'concise', 'detailed']);
+    expect(styleField?.nullable).toBe(false);
+    const visField = codex.fields.find((f) => f.key === 'delegateVisibility');
+    expect(visField?.options.map((o) => o.value)).toEqual(['progress-only', 'thread']);
+    expect(visField?.nullable).toBe(false);
 
     const claude = buildAgentRuntimeSchema('claude', { mutable: true });
-    expect(claude.fields.map((f) => f.key)).toEqual(['model', 'reasoningEffort']);
+    expect(claude.fields.map((f) => f.key)).toEqual([
+      'model',
+      'reasoningEffort',
+      'responseStyle',
+      'delegateVisibility',
+    ]);
     expect(claude.fields[1]?.options.map((o) => o.value)).toEqual([
       'low',
       'medium',
@@ -50,14 +74,20 @@ describe('AgentRuntimeSchema & runtime helpers', () => {
     ]);
 
     const grok = buildAgentRuntimeSchema('grok', { mutable: true });
-    expect(grok.fields.map((f) => f.key)).toEqual(['model', 'reasoningEffort']);
+    expect(grok.fields.map((f) => f.key)).toEqual([
+      'model',
+      'reasoningEffort',
+      'responseStyle',
+      'delegateVisibility',
+    ]);
     expect(grok.fields[1]?.options.map((o) => o.value)).toEqual(['low', 'medium', 'high', 'xhigh']);
 
+    // Even CLIs without model/effort overrides still expose universal responseStyle & delegateVisibility
     const cursor = buildAgentRuntimeSchema('cursor', { mutable: true });
-    expect(cursor.fields).toEqual([]);
-    expect(cursor.mutable).toBe(false);
+    expect(cursor.fields.map((f) => f.key)).toEqual(['responseStyle', 'delegateVisibility']);
+    expect(cursor.mutable).toBe(true);
 
-    // When isGitRepo: true, workspaceMode & worktreeBase fields are exposed for any CLI
+    // When isGitRepo: true, workspaceMode & worktreeBase fields are also exposed for any CLI
     const codexGit = buildAgentRuntimeSchema('codex-app', {
       mutable: true,
       includeLocalCache: false,
@@ -69,6 +99,8 @@ describe('AgentRuntimeSchema & runtime helpers', () => {
       'serviceTier',
       'workspaceMode',
       'worktreeBase',
+      'responseStyle',
+      'delegateVisibility',
     ]);
     const wsField = codexGit.fields.find((f) => f.key === 'workspaceMode');
     expect(wsField?.options.map((o) => o.value)).toEqual(['local', 'worktree', 'worktree-auto']);
@@ -79,8 +111,25 @@ describe('AgentRuntimeSchema & runtime helpers', () => {
     expect(baseField?.nullable).toBe(false);
 
     const cursorGit = buildAgentRuntimeSchema('cursor', { mutable: true, isGitRepo: true });
-    expect(cursorGit.fields.map((f) => f.key)).toEqual(['workspaceMode', 'worktreeBase']);
+    expect(cursorGit.fields.map((f) => f.key)).toEqual([
+      'workspaceMode',
+      'worktreeBase',
+      'responseStyle',
+      'delegateVisibility',
+    ]);
     expect(cursorGit.mutable).toBe(true);
+
+    // sanitizeReportedRuntimeSchema preserves responseStyle & delegateVisibility fields
+    const sanitized = sanitizeReportedRuntimeSchema(codexGit);
+    expect(sanitized?.fields.map((f) => f.key)).toEqual([
+      'model',
+      'reasoningEffort',
+      'serviceTier',
+      'workspaceMode',
+      'worktreeBase',
+      'responseStyle',
+      'delegateVisibility',
+    ]);
   });
 
   it('parses Codex models_cache.json and skips hidden or duplicate entries', () => {
@@ -311,12 +360,14 @@ process.exit(0);
     }
   });
 
-  it('projects only public runtime fields and strips sensitive runtime.env', () => {
+  it('projects only public runtime fields (including responseStyle & delegateVisibility), normalizes safely, and strips sensitive runtime.env', () => {
     const projected = projectPublicAgentRuntime({
       model: 'gpt-5.4',
       reasoningEffort: 'high',
       workspaceMode: 'worktree-auto',
       worktreeBase: 'origin/main',
+      responseStyle: 'concise',
+      delegateVisibility: 'thread',
       env: { CODEX_API_KEY: 'sk-super-secret', TZ: 'Asia/Shanghai' },
       capabilities: { browser: 'ask' },
     });
@@ -325,9 +376,30 @@ process.exit(0);
       reasoningEffort: 'high',
       workspaceMode: 'worktree-auto',
       worktreeBase: 'origin/main',
+      responseStyle: 'concise',
+      delegateVisibility: 'thread',
     });
     expect('env' in projected).toBe(false);
     expect('capabilities' in projected).toBe(false);
+
+    expect(
+      normalizeAgentRuntime({
+        model: ' gpt-5.4 ',
+        responseStyle: 'detailed',
+        delegateVisibility: 'progress-only',
+        bogus: 'ignored',
+      }),
+    ).toEqual({
+      model: 'gpt-5.4',
+      responseStyle: 'detailed',
+      delegateVisibility: 'progress-only',
+    });
+    expect(
+      normalizeAgentRuntime({
+        responseStyle: 'invalid-style',
+        delegateVisibility: 'invalid-vis',
+      }),
+    ).toEqual({});
   });
 
   it('merges partial patches, clears null fields, preserves env/capabilities, and validates against CLI rules', () => {
@@ -337,6 +409,8 @@ process.exit(0);
       serviceTier: 'default',
       workspaceMode: 'local',
       worktreeBase: 'HEAD',
+      responseStyle: 'balanced',
+      delegateVisibility: 'progress-only',
       env: { CODEX_API_KEY: 'sk-keep-me' },
       capabilities: { browser: 'auto-origin' },
     };
@@ -346,12 +420,16 @@ process.exit(0);
       serviceTier: null,
       workspaceMode: 'worktree',
       worktreeBase: 'origin/main',
+      responseStyle: 'concise',
+      delegateVisibility: 'thread',
     });
     expect(updated).toEqual({
       model: 'gpt-5.4',
       reasoningEffort: 'medium',
       workspaceMode: 'worktree',
       worktreeBase: 'origin/main',
+      responseStyle: 'concise',
+      delegateVisibility: 'thread',
       env: { CODEX_API_KEY: 'sk-keep-me' },
       capabilities: { browser: 'auto-origin' },
     });
@@ -359,9 +437,24 @@ process.exit(0);
     const clearedWs = applyAgentRuntimePatch('codex-app', updated, {
       workspaceMode: null,
       worktreeBase: '',
+      responseStyle: null,
+      delegateVisibility: '' as unknown as null,
     });
     expect(clearedWs?.workspaceMode).toBeUndefined();
     expect(clearedWs?.worktreeBase).toBeUndefined();
+    expect(clearedWs?.responseStyle).toBeUndefined();
+    expect(clearedWs?.delegateVisibility).toBeUndefined();
+
+    // Even cursor CLI accepts responseStyle and delegateVisibility patches
+    expect(
+      applyAgentRuntimePatch('cursor', undefined, {
+        responseStyle: 'concise',
+        delegateVisibility: 'thread',
+      }),
+    ).toEqual({
+      responseStyle: 'concise',
+      delegateVisibility: 'thread',
+    });
 
     expect(() =>
       applyAgentRuntimePatch('claude', undefined, { serviceTier: 'priority' }),
@@ -378,6 +471,14 @@ process.exit(0);
     expect(() =>
       applyAgentRuntimePatch('codex-app', undefined, { worktreeBase: '--bad-ref' }),
     ).toThrow(/worktreeBase/);
+
+    expect(() =>
+      applyAgentRuntimePatch('codex-app', undefined, { responseStyle: 'verbose' as 'concise' }),
+    ).toThrow(/responseStyle/);
+
+    expect(() =>
+      applyAgentRuntimePatch('codex-app', undefined, { delegateVisibility: 'channel' as 'thread' }),
+    ).toThrow(/delegateVisibility/);
   });
 
   it('handles live WS bot.runtime.update -> persist -> reconfigure -> bot.runtime.ack without extra bot.hello and updates group.agents', async () => {
@@ -488,6 +589,8 @@ process.exit(0);
               model: 'gpt-5.4',
               reasoningEffort: 'xhigh',
               serviceTier: 'priority',
+              responseStyle: 'concise',
+              delegateVisibility: 'thread',
             },
           },
         }),
@@ -501,6 +604,8 @@ process.exit(0);
             model: 'gpt-5.4',
             reasoningEffort: 'xhigh',
             serviceTier: 'priority',
+            responseStyle: 'concise',
+            delegateVisibility: 'thread',
             env: { CODEX_API_KEY: 'sk-do-not-leak' },
           },
         },
@@ -516,6 +621,8 @@ process.exit(0);
             model: 'gpt-5.4',
             reasoningEffort: 'xhigh',
             serviceTier: 'priority',
+            responseStyle: 'concise',
+            delegateVisibility: 'thread',
           },
         },
       ]);
@@ -529,6 +636,8 @@ process.exit(0);
         model: 'gpt-5.4',
         reasoningEffort: 'xhigh',
         serviceTier: 'priority',
+        responseStyle: 'concise',
+        delegateVisibility: 'thread',
       });
     } finally {
       bridge.stop();

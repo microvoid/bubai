@@ -12,11 +12,15 @@ import type {
 } from '@bubai/chat-client';
 import { cliExecutable, resolveCliId } from './adapters/registry.js';
 import {
+  DELEGATE_VISIBILITIES,
   directRuntimeValues,
   isValidWorktreeBaseRef,
+  RESPONSE_STYLES,
   validateDirectRuntime,
   WORKSPACE_MODES,
+  type DelegateVisibility,
   type DirectRuntimeOptions,
+  type ResponseStyle,
   type WorkspaceMode,
 } from './options.js';
 import type { CliId } from './types.js';
@@ -27,9 +31,15 @@ export type {
   AgentRuntimeFieldSchema,
   AgentRuntimePatch,
   AgentRuntimeSchema,
+  DelegateVisibility,
+  ResponseStyle,
   RuntimeFieldOption,
 };
 
+export { DELEGATE_VISIBILITIES, RESPONSE_STYLES };
+
+export const DEFAULT_RESPONSE_STYLE: ResponseStyle = 'balanced';
+export const DEFAULT_DELEGATE_VISIBILITY: DelegateVisibility = 'progress-only';
 export const RUNTIME_CONFIG_CAPABILITY = 'runtime_config';
 
 const BUILTIN_MODEL_OPTIONS: Partial<Record<CliId, readonly RuntimeFieldOption[]>> = {
@@ -417,6 +427,47 @@ export function buildAgentRuntimeSchema(
     });
   }
 
+  fields.push({
+    key: 'responseStyle',
+    label: 'Response style',
+    options: [
+      {
+        value: 'balanced',
+        label: 'Balanced (default)',
+        description: 'Clear and structured without unnecessary verbosity',
+      },
+      {
+        value: 'concise',
+        label: 'Concise',
+        description: 'Conclusion-first in 5–8 lines; expand on demand or for major decisions',
+      },
+      {
+        value: 'detailed',
+        label: 'Detailed',
+        description: 'Thorough explanation with reasoning, trade-offs, and evidence',
+      },
+    ],
+    nullable: false,
+  });
+
+  fields.push({
+    key: 'delegateVisibility',
+    label: 'Delegate visibility',
+    options: [
+      {
+        value: 'progress-only',
+        label: 'Progress card only (default)',
+        description: 'Bubble child progress to parent card without posting child messages to chat',
+      },
+      {
+        value: 'thread',
+        label: 'Mirror to thread',
+        description: 'Post live child progress cards and results into the thread',
+      },
+    ],
+    nullable: false,
+  });
+
   return {
     cliId,
     mutable: Boolean(options.mutable && fields.length > 0),
@@ -425,7 +476,8 @@ export function buildAgentRuntimeSchema(
 }
 
 /**
- * Projects ONLY non-sensitive public runtime fields (`model`, `reasoningEffort`, `serviceTier`, `workspaceMode`, `worktreeBase`).
+ * Projects ONLY non-sensitive public runtime fields
+ * (`model`, `reasoningEffort`, `serviceTier`, `workspaceMode`, `worktreeBase`, `responseStyle`, `delegateVisibility`).
  * Never includes `runtime.env` or `runtime.capabilities`.
  */
 export function projectPublicAgentRuntime(
@@ -451,10 +503,22 @@ export function projectPublicAgentRuntime(
   if (typeof runtime.worktreeBase === 'string' && isValidWorktreeBaseRef(runtime.worktreeBase)) {
     out.worktreeBase = runtime.worktreeBase.trim();
   }
+  if (
+    typeof runtime.responseStyle === 'string' &&
+    RESPONSE_STYLES.includes(runtime.responseStyle.trim() as ResponseStyle)
+  ) {
+    out.responseStyle = runtime.responseStyle.trim() as ResponseStyle;
+  }
+  if (
+    typeof runtime.delegateVisibility === 'string' &&
+    DELEGATE_VISIBILITIES.includes(runtime.delegateVisibility.trim() as DelegateVisibility)
+  ) {
+    out.delegateVisibility = runtime.delegateVisibility.trim() as DelegateVisibility;
+  }
   return out;
 }
 
-export function sanitizeReportedRuntimeConfig(raw: unknown): AgentRuntimeConfig | undefined {
+export function normalizeAgentRuntime(raw: unknown): AgentRuntimeConfig | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const rec = raw as Record<string, unknown>;
   const out: AgentRuntimeConfig = {};
@@ -473,7 +537,23 @@ export function sanitizeReportedRuntimeConfig(raw: unknown): AgentRuntimeConfig 
   if (typeof rec.worktreeBase === 'string' && isValidWorktreeBaseRef(rec.worktreeBase)) {
     out.worktreeBase = rec.worktreeBase.trim();
   }
+  if (
+    typeof rec.responseStyle === 'string' &&
+    RESPONSE_STYLES.includes(rec.responseStyle.trim() as ResponseStyle)
+  ) {
+    out.responseStyle = rec.responseStyle.trim() as ResponseStyle;
+  }
+  if (
+    typeof rec.delegateVisibility === 'string' &&
+    DELEGATE_VISIBILITIES.includes(rec.delegateVisibility.trim() as DelegateVisibility)
+  ) {
+    out.delegateVisibility = rec.delegateVisibility.trim() as DelegateVisibility;
+  }
   return out;
+}
+
+export function sanitizeReportedRuntimeConfig(raw: unknown): AgentRuntimeConfig | undefined {
+  return normalizeAgentRuntime(raw);
 }
 
 export function sanitizeReportedRuntimeSchema(
@@ -494,6 +574,8 @@ export function sanitizeReportedRuntimeSchema(
     'serviceTier',
     'workspaceMode',
     'worktreeBase',
+    'responseStyle',
+    'delegateVisibility',
   ]);
   const seenKeys = new Set<AgentRuntimeFieldKey>();
   const fields: AgentRuntimeFieldSchema[] = [];
@@ -560,6 +642,8 @@ export function applyAgentRuntimePatch(
     'serviceTier',
     'workspaceMode',
     'worktreeBase',
+    'responseStyle',
+    'delegateVisibility',
   ]);
   for (const key of Object.keys(patch)) {
     if (!allowedKeys.has(key)) {
@@ -597,6 +681,32 @@ export function applyAgentRuntimePatch(
     throw new Error('Invalid runtime.workspaceMode: expected string or null');
   } else {
     next.workspaceMode = patch.workspaceMode.trim() as WorkspaceMode;
+  }
+
+  if (patch.responseStyle === undefined) {
+    if (current?.responseStyle !== undefined) next.responseStyle = current.responseStyle;
+  } else if (
+    patch.responseStyle === null ||
+    (typeof patch.responseStyle === 'string' && (patch.responseStyle as string).trim() === '')
+  ) {
+    // cleared back to default (balanced)
+  } else if (typeof patch.responseStyle !== 'string') {
+    throw new Error('Invalid runtime.responseStyle: expected string or null');
+  } else {
+    next.responseStyle = patch.responseStyle.trim() as ResponseStyle;
+  }
+
+  if (patch.delegateVisibility === undefined) {
+    if (current?.delegateVisibility !== undefined) next.delegateVisibility = current.delegateVisibility;
+  } else if (
+    patch.delegateVisibility === null ||
+    (typeof patch.delegateVisibility === 'string' && (patch.delegateVisibility as string).trim() === '')
+  ) {
+    // cleared back to default (progress-only)
+  } else if (typeof patch.delegateVisibility !== 'string') {
+    throw new Error('Invalid runtime.delegateVisibility: expected string or null');
+  } else {
+    next.delegateVisibility = patch.delegateVisibility.trim() as DelegateVisibility;
   }
 
   validateDirectRuntime(cliId, next);

@@ -69,6 +69,62 @@ function buildToolStep(update: Record<string, any>, stepType: string): Partial<A
   };
 }
 
+function parsePlannerResponse(update: Record<string, any>, session?: string): StreamEvent {
+  const narrative: Partial<AgentProgressNarrativeItem>[] = [];
+  const stepId = String(update.step_index ?? 'planner');
+  const state = String(update.state || '').toUpperCase();
+  const status =
+    state === 'ERROR' || state === 'FAILED'
+      ? 'failed'
+      : state === 'DONE' || state === 'COMPLETED'
+        ? 'done'
+        : 'running';
+
+  const rawThinking = typeof update.thinking === 'string' ? update.thinking : '';
+  const thoughtHeadline = extractThoughtHeadline(rawThinking);
+  if (thoughtHeadline) {
+    narrative.push({
+      id: `thought:${stepId}`,
+      kind: 'thought',
+      text: thoughtHeadline,
+      status,
+    });
+  }
+
+  const rawText = [update.modified_response, update.response, update.text, update.content].find(
+    (v): v is string => typeof v === 'string' && v.trim().length > 0,
+  );
+  const hasToolCalls =
+    (Array.isArray(update.tool_calls) && update.tool_calls.length > 0) ||
+    update.has_tool_calls === true;
+
+  if (rawText) {
+    if (hasToolCalls) {
+      const commentaryHeadline = extractThoughtHeadline(rawText);
+      if (commentaryHeadline) {
+        narrative.push({
+          id: `commentary:${stepId}`,
+          kind: 'thought',
+          text: commentaryHeadline,
+          status: 'done',
+        });
+      }
+      return {
+        session,
+        commentary: rawText,
+        ...(narrative.length > 0 ? { narrative } : {}),
+      };
+    }
+    return {
+      session,
+      segmentResult: rawText,
+      ...(narrative.length > 0 ? { narrative } : {}),
+    };
+  }
+
+  return narrative.length > 0 ? { session, narrative } : { session };
+}
+
 interface AgentResponseSegment {
   stepIndex: string;
   text: string;
@@ -222,9 +278,12 @@ export function createAntigravityAdapter(): CliAdapter {
           return { session };
         }
 
+        if (normalizedStepType === 'planner_response') {
+          return parsePlannerResponse(update, session);
+        }
+
         if (
           normalizedStepType === 'user_input' ||
-          normalizedStepType === 'planner_response' ||
           normalizedStepType === 'error_message'
         ) {
           return { session };
@@ -276,10 +335,12 @@ export const antigravity: CliAdapter = {
       const update = record.step_update;
       const stepType = String(update.step_type || '');
       const normalizedStepType = stepType.toLowerCase();
+      if (normalizedStepType === 'planner_response') {
+        return parsePlannerResponse(update, session);
+      }
       if (
         !normalizedStepType ||
         normalizedStepType === 'user_input' ||
-        normalizedStepType === 'planner_response' ||
         normalizedStepType === 'error_message' ||
         normalizedStepType === 'system_message' ||
         normalizedStepType === 'agent_response'

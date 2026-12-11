@@ -177,6 +177,69 @@ export function normalizeProgressSnapshot(input: unknown): AgentProgressSnapshot
 }
 
 /**
+ * Merges an incoming incremental progress update (such as an explicit milestone phase)
+ * into an existing progress snapshot without wiping active running tool steps.
+ */
+export function mergeProgressSnapshots(
+  existing: AgentProgressSnapshot | undefined,
+  incoming: AgentProgressSnapshot,
+): AgentProgressSnapshot {
+  if (!existing) return incoming;
+
+  const hasNewRunningExplicitStep = incoming.steps.some(
+    (s) => s.kind === 'phase' && s.id.startsWith('explicit:') && s.status === 'running',
+  );
+  const mergedSteps: AgentProgressStep[] = existing.steps.map((step) =>
+    hasNewRunningExplicitStep &&
+    step.kind === 'phase' &&
+    step.id.startsWith('explicit:') &&
+    step.status === 'running'
+      ? { ...step, status: 'done' as const }
+      : { ...step },
+  );
+  let addedSteps = 0;
+  for (const step of incoming.steps) {
+    const idx = mergedSteps.findIndex((s) => s.id === step.id);
+    if (idx >= 0) {
+      mergedSteps[idx] = { ...step };
+    } else {
+      mergedSteps.push({ ...step });
+      addedSteps += 1;
+    }
+  }
+
+  const hasNewRunningExplicitNarrative = (incoming.narrative ?? []).some(
+    (n) => n.kind === 'phase' && n.id.startsWith('explicit:') && n.status === 'running',
+  );
+  const mergedNarrative: AgentProgressNarrativeItem[] = (existing.narrative ?? []).map((item) =>
+    hasNewRunningExplicitNarrative &&
+    item.kind === 'phase' &&
+    item.id.startsWith('explicit:') &&
+    item.status === 'running'
+      ? { ...item, status: 'done' as const }
+      : { ...item },
+  );
+  for (const item of incoming.narrative ?? []) {
+    const idx = mergedNarrative.findIndex((n) => n.id === item.id);
+    if (idx >= 0) {
+      mergedNarrative[idx] = { ...item };
+    } else {
+      mergedNarrative.push({ ...item });
+    }
+  }
+
+  return (
+    normalizeProgressSnapshot({
+      activeLabel: incoming.activeLabel ?? existing.activeLabel,
+      toolCount: Math.max(existing.toolCount + addedSteps, mergedSteps.length),
+      steps: mergedSteps,
+      narrative: mergedNarrative,
+      updatedAt: Math.max(existing.updatedAt ?? 0, incoming.updatedAt ?? Date.now()),
+    }) ?? incoming
+  );
+}
+
+/**
  * Transitions a live progress snapshot into a settled state while keeping
  * its collapsible tool-call trace intact on the completed/failed/cancelled message.
  */

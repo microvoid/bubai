@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import type { AgentProgressSnapshot } from '../../core/progress/index.js';
-import { composeDelegatedProgressSnapshot, type SubProgressEntry } from './gateway.js';
+import {
+  composeDelegatedProgressSnapshot,
+  type ExplicitProgressEntry,
+  type SubProgressEntry,
+} from './gateway.js';
 
 describe('composeDelegatedProgressSnapshot (milestone aggregation)', () => {
   it('aggregates many child tool steps into one narrative milestone and one summary step without flattening', () => {
@@ -225,6 +229,34 @@ describe('composeDelegatedProgressSnapshot (milestone aggregation)', () => {
     expect(retryDoneSnapshot!.narrative?.slice(1).map((n) => ({ id: n.id, status: n.status }))).toEqual([
       { id: 'sub:sub-dev-1', status: 'cancelled' },
       { id: 'sub:sub-dev-2', status: 'done' },
+    ]);
+  });
+
+  it('merges explicit --kind progress milestones as phase narrative+steps and preserves them across later CLI snapshots', () => {
+    const explicit: ExplicitProgressEntry[] = [
+      { id: 'explicit:1', text: '正在拉取并分析日志', status: 'done' },
+      { id: 'explicit:2', text: '正在执行回归验证', status: 'running' },
+    ];
+    const cliSnapshot: AgentProgressSnapshot = {
+      activeLabel: '运行 shell 命令',
+      toolCount: 1,
+      steps: [{ id: 'tool-1', kind: 'shell', label: '运行测试脚本', status: 'running' }],
+      narrative: [{ id: 'n-1', kind: 'thought', text: '检查测试输出', status: 'done' }],
+      updatedAt: 7000,
+    };
+
+    const composed = composeDelegatedProgressSnapshot(cliSnapshot, new Map(), 7500, explicit);
+    expect(composed).toBeDefined();
+    expect(composed!.activeLabel).toBe('正在执行回归验证');
+    expect(composed!.narrative).toEqual([
+      { id: 'n-1', kind: 'thought', text: '检查测试输出', status: 'done' },
+      { id: 'explicit:1', kind: 'phase', text: '正在拉取并分析日志', status: 'done' },
+      { id: 'explicit:2', kind: 'phase', text: '正在执行回归验证', status: 'running' },
+    ]);
+    expect(composed!.steps).toEqual([
+      { id: 'tool-1', kind: 'shell', label: '运行测试脚本', status: 'running' },
+      { id: 'explicit:1', kind: 'phase', label: '正在拉取并分析日志', status: 'done' },
+      { id: 'explicit:2', kind: 'phase', label: '正在执行回归验证', status: 'running' },
     ]);
   });
 });

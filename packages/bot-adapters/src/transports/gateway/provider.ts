@@ -6,9 +6,11 @@ import type {
   BotGatewayAgentDescriptor,
   BotTurnRequestedEvent,
   BubaiClient,
+  MessageAttachment,
 } from '@bubai/chat-client';
 import type { AgentProgressSnapshot } from '../../core/progress/index.js';
 import type { PendingTurn, TurnCompletion } from './turn-journal.js';
+import type { TurnSendLedgerEntry } from './turn-send-ledger.js';
 
 const MAX_SET_TIMEOUT_MS = 2_147_483_647;
 
@@ -105,11 +107,23 @@ export interface TurnContext {
   activity?(): void;
 }
 
+export interface TurnSettledInfo {
+  event?: BotTurnRequestedEvent;
+  turn: PendingTurn;
+  completion: TurnCompletion;
+  replyMessageId?: string;
+  suppressedByLedger: boolean;
+  ledgerEntry?: TurnSendLedgerEntry;
+  uploadedAttachments: MessageAttachment[];
+  persistedOutputPaths: string[];
+}
+
 export interface LocalRuntimeProvider {
   discoverAgents(): Promise<LocalAgentDescriptor[]>;
   prepareTurn(event: BotTurnRequestedEvent): PendingTurn;
   limiterFor?(turn: PendingTurn, event?: BotTurnRequestedEvent): TurnLimiter | undefined;
   executeTurn(ctx: TurnContext): Promise<TurnCompletion>;
+  onTurnSettled?(info: TurnSettledInfo): void | Promise<void>;
   onAskAnswered?: Parameters<BubaiClient['connectBotGateway']>[0]['onAskAnswered'];
   onRuntimeUpdate?(externalId: string, patch: AgentRuntimePatch): Promise<AgentRuntimeConfig>;
   stop(): void;

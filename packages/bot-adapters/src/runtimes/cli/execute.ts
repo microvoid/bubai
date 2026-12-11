@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import {
+  extractThoughtHeadline,
   normalizeProgressSnapshot,
   type AgentProgressNarrativeItem,
   type AgentProgressStep,
@@ -26,15 +27,19 @@ export { buildHydrationPrompt } from './hydration.js';
 export * from './adapters/registry.js';
 export { superviseDirectCli } from './worker.js';
 export {
+  DELEGATE_VISIBILITIES,
   directRuntimeValues,
   isDirectEnvKey,
   isDirectLocalEnvKey,
   isValidWorktreeBaseRef,
+  RESPONSE_STYLES,
   validateDirectRuntime,
   WORKSPACE_MODES,
   type BrowserCapabilityMode,
+  type DelegateVisibility,
   type DirectCapabilities,
   type DirectRuntimeOptions,
+  type ResponseStyle,
   type WorkspaceMode,
 } from './options.js';
 export {
@@ -483,8 +488,27 @@ export async function executeCli(
   };
   let sessionId = session;
   let result: string | undefined;
+  let postToolSegment: string | undefined;
   let accumulated = '';
+  let fallbackText = '';
+  const preToolSegments: string[] = [];
+  let sawToolStep = false;
+  let commentarySeq = 0;
   let error: string | undefined;
+
+  const promoteToCommentary = (rawText: string, addNarrative = true): boolean => {
+    const trimmed = rawText.trim();
+    if (!trimmed) return false;
+    fallbackText = trimmed;
+    if (!preToolSegments.includes(trimmed)) preToolSegments.push(trimmed);
+    if (!addNarrative) return false;
+    const headline = extractThoughtHeadline(trimmed);
+    if (!headline) return false;
+    const id = `commentary:segment:${++commentarySeq}`;
+    settleRunningThoughts(id);
+    narrative.set(id, { id, kind: 'thought', text: headline, status: 'done' });
+    return true;
+  };
   try {
     if (adapter.run) {
       try {
@@ -532,10 +556,64 @@ export async function executeCli(
           continue;
         }
         const event = adapter.parse(parsed, agent.runtime);
+        let narrativeUpdated = false;
         if (event.session) sessionId = event.session;
-        if (event.result !== undefined) result = event.result;
-        if (event.delta) accumulated += event.delta;
         if (event.error) error = event.error;
+
+        if (event.commentary?.trim()) {
+          const alreadyHasNarrative = Boolean(event.narrative && event.narrative.length > 0);
+          narrativeUpdated = promoteToCommentary(event.commentary, !alreadyHasNarrative) || narrativeUpdated;
+        }
+
+        const hasToolBoundary = Boolean(
+          event.steps?.some((step) => {
+            const existingKind = step.id ? steps.get(step.id)?.kind : undefined;
+            const kind = step.kind ?? existingKind ?? 'tool';
+            return kind !== 'thought' && kind !== 'phase';
+          }),
+        );
+        if (hasToolBoundary) {
+          sawToolStep = true;
+          if (result?.trim()) {
+            narrativeUpdated = promoteToCommentary(result) || narrativeUpdated;
+            result = undefined;
+          }
+          if (postToolSegment?.trim()) {
+            narrativeUpdated = promoteToCommentary(postToolSegment) || narrativeUpdated;
+            postToolSegment = undefined;
+          }
+          if (accumulated.trim()) {
+            narrativeUpdated = promoteToCommentary(accumulated) || narrativeUpdated;
+            accumulated = '';
+          }
+        }
+
+        if (event.segmentResult !== undefined) {
+          postToolSegment = event.segmentResult;
+          if (event.segmentResult.trim()) fallbackText = event.segmentResult.trim();
+        }
+        if (event.result !== undefined) {
+          const trimmedResult = event.result.trim();
+          const trimmedPostTool = postToolSegment?.trim();
+          if (
+            sawToolStep &&
+            trimmedPostTool &&
+            trimmedResult &&
+            trimmedResult !== trimmedPostTool &&
+            preToolSegments.some((seg) => trimmedResult.includes(seg)) &&
+            trimmedResult.endsWith(trimmedPostTool)
+          ) {
+            result = postToolSegment;
+          } else {
+            result = event.result;
+          }
+          if (result && result.trim()) fallbackText = result.trim();
+        }
+        if (event.delta) {
+          accumulated += event.delta;
+          if (accumulated.trim()) fallbackText = accumulated.trim();
+        }
+
         for (const item of event.narrative ?? []) {
           if (!item.id) continue;
           const previous = narrative.get(item.id);
@@ -570,7 +648,7 @@ export async function executeCli(
           }
           steps.set(step.id, mergedStep);
         }
-        if (event.steps?.length || event.narrative?.length) {
+        if (event.steps?.length || event.narrative?.length || narrativeUpdated) {
           const snapshot = normalizeProgressSnapshot({
             steps: [...steps.values()],
             toolCount: steps.size,
@@ -584,7 +662,11 @@ export async function executeCli(
     signal.throwIfAborted();
     if (code !== 0 || error)
       throw new Error(error || stderr.trim() || `${agent.cliId} exited with code ${code}`);
-    const finalContent = result ?? accumulated;
+    const finalContent =
+      (result && result.trim() ? result : undefined) ??
+      (postToolSegment && postToolSegment.trim() ? postToolSegment : undefined) ??
+      (accumulated.trim() ? accumulated : undefined) ??
+      fallbackText;
     if (!finalContent.trim()) throw new Error(`${agent.cliId} returned no final reply`);
     return { content: finalContent.trim(), sessionId };
   } finally {

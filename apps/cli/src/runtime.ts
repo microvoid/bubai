@@ -39,6 +39,7 @@ export async function startRuntime(
       outcome?: 'done' | 'failed' | 'cancelled',
       milestoneLabel?: string,
     ) => Promise<boolean>;
+    reportExplicitProgress?: (messageId: string, text: string) => Promise<boolean>;
   };
   const instances: Instance[] = [];
   const localAgents = new Map<string, { id: string; kind: 'direct' | 'pi' | 'botmux' }>();
@@ -211,6 +212,14 @@ export async function startRuntime(
       ): Promise<boolean> {
         for (const inst of instances) {
           if (await inst.reportSubProgress?.(messageId, subId, sourceLabel, snapshot, outcome, milestoneLabel)) {
+            return true;
+          }
+        }
+        return false;
+      },
+      async reportExplicitProgress(messageId: string, text: string): Promise<boolean> {
+        for (const inst of instances) {
+          if (await inst.reportExplicitProgress?.(messageId, text)) {
             return true;
           }
         }

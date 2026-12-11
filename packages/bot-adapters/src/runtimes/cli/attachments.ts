@@ -1,15 +1,25 @@
 import type { CliId } from './types.js';
 
-export const attachmentInstructions =
-  'For greetings and requests you can answer from the conversation, reply directly without using tools. Only when returning a file attachment, write the file to $BUBAI_OUTPUT_DIR.';
+export const attachmentInstructions = [
+  'Response & attachment rules:',
+  '- For greetings and requests you can answer directly from the conversation, reply directly without unnecessary tool calls.',
+  '- Only when returning a file attachment, write the file to $BUBAI_OUTPUT_DIR (files written there are automatically uploaded and attached when the turn finishes).',
+  '- NEVER include file:/// links, $BUBAI_OUTPUT_DIR paths, or local cache paths in user-facing chat text; always refer to attachments by their original filename.',
+].join('\n');
 
-export const proactivePostInstructions =
-  'Do NOT use bub chat post for routine mid-turn progress updates (the UI already shows a live progress card; just return your final answer directly). Only run bub chat post --text "<message>" [--file <path>] [--top-level] when you need an extra standalone message—such as a --silent scheduled alert, an async background notification, a --top-level channel broadcast, or when the user explicitly asks you to post separately. For scheduled tasks or reminders, run: bub schedule add (--every <1m|10m|...> | --cron "<5-field>" [--tz <IANA>] | --at "<ISO>" | --in <30m|2h>) --prompt "<task>" [--silent] [--top-level] [--max-runs N], or manage via bub schedule <list|update|pause|resume|remove|run>. To delegate a subtask to another local bot and wait for its result (e.g. delegating Chrome/Computer Use work to a CodexApp bot), run: bub agent delegate --list or bub agent delegate --agent "<name|id>" --prompt "<task>" [--title "<short summary>"] [--session <key>] [--reasoning-effort low|medium|high|xhigh|max|ultra] [--model <id>]. Child progress streams into your progress card automatically, and any files written by the child to its $BUBAI_OUTPUT_DIR are copied into your $BUBAI_OUTPUT_DIR.';
+export const proactivePostInstructions = [
+  'BubAI CLI tools (available inside this turn):',
+  '- Chat history: `bub chat history [--limit N] [--scope current|ambient|channel] [--thread <threadId>] [--before <id>] [--json]` — `current`: current main channel or current thread; `ambient`: main-channel background before this thread forked; `channel`: latest main-channel messages; `--thread <threadId>`: read a specific thread.',
+  '- Read full message & attachments: `bub chat read <messageId> --json` — fetches full message content and downloads its attachments locally, returning `localPath` for each file.',
+  '- Outbound post: `bub chat post --text "<message>" [--file <path>...] [--kind progress|auxiliary|final] [--top-level] [--reply-to <messageId>] [--json]` — by default, simply return your final answer directly without calling `bub chat post`. Only use `--kind progress` when the user explicitly requests status updates or at key milestones of a long-running task (updates the live progress card in-place without posting a chat bubble; `--file` and `--top-level` are rejected—use `--kind auxiliary` for those; rejected after `--kind final` is published). `--kind auxiliary` (default): standalone note/broadcast. `--kind final`: idempotently publish this turn\'s sole final reply and suppress duplicate auto-settlement.',
+  '- Schedules: `bub schedule add (--every <1m|10m|...> | --cron "<5-field>" [--tz <IANA>] | --at "<ISO>" | --in <30m|2h>) --prompt "<task>" [--silent] [--top-level] [--max-runs N]` or `bub schedule <list|update|pause|resume|remove|run>`.',
+  '- Delegation: `bub agent delegate --list` or `bub agent delegate --agent "<name|id>" --prompt "<task>" [--title "<short summary>"] [--session <key>] [--mirror | --silent] [--copy-outputs | --output-dir <dir>] [--reasoning-effort low|medium|high|xhigh|max|ultra] [--model <id>]`. By default (`delegateVisibility: progress-only`), delegation does not post child chat bubbles and only bubbles progress into your live progress card; pass `--mirror` only when the user wants child progress/results mirrored into the thread. Each run writes a compact record to `<stateDir>/delegate-runs/<subId>.json` and persists child output files under `<stateDir>/delegate-outputs/<subId>/` (NOT auto-copied into your $BUBAI_OUTPUT_DIR unless you pass `--copy-outputs` / `--output-dir` or copy chosen files yourself).',
+].join('\n');
 
 // Grok receives the rules through its native protocol, separately from the prompt.
 export function initialCliInstructions(cli: CliId, canProactivePost = false) {
   if (cli === 'grok') return '';
-  return canProactivePost ? `${attachmentInstructions} ${proactivePostInstructions}` : attachmentInstructions;
+  return canProactivePost ? `${attachmentInstructions}\n\n${proactivePostInstructions}` : attachmentInstructions;
 }
 
 export interface CliFiles {

@@ -46,38 +46,95 @@ function extractBasename(normalizedPath: string): string {
   return idx >= 0 ? normalizedPath.slice(idx + 1) : normalizedPath;
 }
 
-interface ParsedMarkdownImage {
+function tryRealpathSync(filePath: string): string | undefined {
+  try {
+    const proc = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process;
+    const fsMod = proc?.getBuiltinModule?.('node:fs') as
+      | { realpathSync?: (p: string) => string }
+      | undefined;
+    return fsMod?.realpathSync?.(filePath);
+  } catch {
+    return undefined;
+  }
+}
+
+function registerLocalPathVariants(
+  map: Map<string, InlineImageAttachmentLike>,
+  rawLocalPath: string,
+  att: InlineImageAttachmentLike,
+): void {
+  const addVariant = (candidate: string) => {
+    const normalized = normalizeLocalImageTarget(candidate);
+    if (!normalized) return;
+    if (!map.has(normalized)) {
+      map.set(normalized, att);
+    }
+    if (normalized.startsWith('/private/')) {
+      const stripped = normalized.slice('/private'.length);
+      if (stripped && !map.has(stripped)) {
+        map.set(stripped, att);
+      }
+    } else if (/^\/(?:var|tmp|etc)\//.test(normalized)) {
+      const prefixed = `/private${normalized}`;
+      if (!map.has(prefixed)) {
+        map.set(prefixed, att);
+      }
+    }
+  };
+
+  addVariant(rawLocalPath);
+  const normalizedRaw = normalizeLocalImageTarget(rawLocalPath);
+  if (normalizedRaw) {
+    const resolved = tryRealpathSync(normalizedRaw);
+    if (resolved && resolved !== rawLocalPath) {
+      addVariant(resolved);
+    }
+  }
+}
+
+interface ParsedMarkdownLink {
   endIndex: number;
-  alt: string;
+  label: string;
   rawTarget: string;
   titleSuffix: string;
 }
 
-function parseMarkdownImageAt(content: string, start: number): ParsedMarkdownImage | null {
-  if (content[start] !== '!' || content[start + 1] !== '[') return null;
+function parseMarkdownBracketLinkAt(content: string, bracketStart: number): ParsedMarkdownLink | null {
+  if (content[bracketStart] !== '[') return null;
 
-  // 1. Parse ![alt]
-  let i = start + 2;
-  let altEnd = -1;
+  // 1. Parse [label] with balanced nested brackets (e.g. [![img](a.png)](b.pdf))
+  let i = bracketStart + 1;
+  let labelEnd = -1;
+  let bracketDepth = 0;
   while (i < content.length) {
     const ch = content[i];
     if (ch === '\\') {
       i += 2;
       continue;
     }
+    if (ch === '[') {
+      bracketDepth += 1;
+      i += 1;
+      continue;
+    }
     if (ch === ']') {
-      altEnd = i;
-      break;
+      if (bracketDepth === 0) {
+        labelEnd = i;
+        break;
+      }
+      bracketDepth -= 1;
+      i += 1;
+      continue;
     }
     if (ch === '\n' && content[i + 1] === '\n') {
       return null;
     }
     i += 1;
   }
-  if (altEnd < 0 || content[altEnd + 1] !== '(') return null;
+  if (labelEnd < 0 || content[labelEnd + 1] !== '(') return null;
 
-  const alt = content.slice(start + 2, altEnd);
-  i = altEnd + 2;
+  const label = content.slice(bracketStart + 1, labelEnd);
+  i = labelEnd + 2;
 
   // Skip optional horizontal whitespace after '('
   while (i < content.length && (content[i] === ' ' || content[i] === '\t')) {
@@ -157,10 +214,15 @@ function parseMarkdownImageAt(content: string, start: number): ParsedMarkdownIma
 
   return {
     endIndex: i + 1,
-    alt,
+    label,
     rawTarget,
     titleSuffix,
   };
+}
+
+function parseMarkdownImageAt(content: string, start: number): ParsedMarkdownLink | null {
+  if (content[start] !== '!' || content[start + 1] !== '[') return null;
+  return parseMarkdownBracketLinkAt(content, start + 1);
 }
 
 function matchFenceLine(content: string, lineStart: number): { char: '`' | '~'; length: number; lineEnd: number } | null {
@@ -204,27 +266,33 @@ export function rewriteInlineMarkdownImageUrls(
   content: string,
   attachments: readonly InlineImageAttachmentLike[],
 ): string {
-  if (!content || !content.includes('![') || attachments.length === 0) {
+  if (!content || !content.includes('[') || attachments.length === 0) {
     return content;
   }
 
-  const imageAttachments = attachments.filter(
-    (att) => Boolean(att.url) && (!att.mimeType || att.mimeType.startsWith('image/')),
-  );
-  if (imageAttachments.length === 0) {
+  const uploadAttachments = attachments.filter((att) => Boolean(att.url));
+  if (uploadAttachments.length === 0) {
     return content;
   }
+
+  const imageAttachments = uploadAttachments.filter(
+    (att) => !att.mimeType || att.mimeType.startsWith('image/'),
+  );
 
   const byLocalPath = new Map<string, InlineImageAttachmentLike>();
   const byNameExact = new Map<string, InlineImageAttachmentLike>();
   const byNameLower = new Map<string, InlineImageAttachmentLike>();
+  const allByLocalPath = new Map<string, InlineImageAttachmentLike>();
+
+  for (const att of uploadAttachments) {
+    if (att.localPath) {
+      registerLocalPathVariants(allByLocalPath, att.localPath, att);
+    }
+  }
 
   for (const att of imageAttachments) {
     if (att.localPath) {
-      const normalized = normalizeLocalImageTarget(att.localPath);
-      if (normalized && !byLocalPath.has(normalized)) {
-        byLocalPath.set(normalized, att);
-      }
+      registerLocalPathVariants(byLocalPath, att.localPath, att);
     }
     const baseName = extractBasename(att.name.replace(/\\/g, '/').trim());
     if (baseName) {
@@ -236,6 +304,10 @@ export function rewriteInlineMarkdownImageUrls(
         byNameLower.set(lower, att);
       }
     }
+  }
+
+  if (imageAttachments.length === 0 && allByLocalPath.size === 0) {
+    return content;
   }
 
   let out = '';
@@ -297,12 +369,36 @@ export function rewriteInlineMarkdownImageUrls(
               out += content.slice(lastCopied, i);
             }
             const formattedUrl = /\s/.test(matched.url) ? `<${matched.url}>` : matched.url;
-            out += `![${parsed.alt}](${formattedUrl}${parsed.titleSuffix})`;
+            out += `![${parsed.label}](${formattedUrl}${parsed.titleSuffix})`;
             lastCopied = parsed.endIndex;
           }
         }
         i = parsed.endIndex;
         continue;
+      }
+    }
+
+    if (content[i] === '[' && (i === 0 || content[i - 1] !== '!') && allByLocalPath.size > 0) {
+      const parsed = parseMarkdownBracketLinkAt(content, i);
+      if (parsed) {
+        const targetTrimmed = parsed.rawTarget.trim();
+        if (targetTrimmed && !SKIP_TARGET_RE.test(targetTrimmed)) {
+          const normalized = normalizeLocalImageTarget(targetTrimmed);
+          const matched = normalized ? allByLocalPath.get(normalized) : undefined;
+          if (matched) {
+            if (i > lastCopied) {
+              out += content.slice(lastCopied, i);
+            }
+            const formattedUrl = /\s/.test(matched.url) ? `<${matched.url}>` : matched.url;
+            const rewrittenLabel = parsed.label.includes('[')
+              ? rewriteInlineMarkdownImageUrls(parsed.label, attachments)
+              : parsed.label;
+            out += `[${rewrittenLabel}](${formattedUrl}${parsed.titleSuffix})`;
+            lastCopied = parsed.endIndex;
+            i = parsed.endIndex;
+            continue;
+          }
+        }
       }
     }
 

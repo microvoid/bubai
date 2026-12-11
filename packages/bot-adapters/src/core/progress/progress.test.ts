@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   extractThoughtHeadline,
   finalizeProgressSnapshot,
+  mergeProgressSnapshots,
   normalizeProgressSnapshot,
   progressSnapshotEquals,
   summarizeShellCommand,
@@ -146,6 +147,57 @@ describe('AgentProgressSnapshot contract', () => {
       ['done', 'failed', 'cancelled', 'failed'],
     );
     assert.equal(progressSnapshotEquals(settledCancelled, settledFailed), false);
+  });
+
+  it('merges explicit progress phases without wiping running tool steps', () => {
+    const existing = normalizeProgressSnapshot({
+      activeLabel: '运行测试',
+      toolCount: 2,
+      steps: [
+        { id: 'tool-1', kind: 'read', label: '读取 daemon.ts', status: 'done' },
+        { id: 'tool-2', kind: 'shell', label: 'pnpm test', status: 'running' },
+      ],
+      narrative: [
+        { id: 'nar-1', kind: 'thought', text: '正在执行测试', status: 'running' },
+      ],
+      updatedAt: 1000,
+    })!;
+    const explicit1 = normalizeProgressSnapshot({
+      activeLabel: '第一阶段已完成',
+      toolCount: 1,
+      steps: [{ id: 'explicit:1001', kind: 'phase', label: '第一阶段已完成', status: 'running' }],
+      narrative: [{ id: 'explicit:1001', kind: 'phase', text: '第一阶段已完成', status: 'running' }],
+      updatedAt: 1001,
+    })!;
+
+    const merged1 = mergeProgressSnapshots(existing, explicit1);
+    assert.equal(merged1.activeLabel, '第一阶段已完成');
+    assert.equal(merged1.toolCount, 3);
+    assert.deepEqual(merged1.steps.map((s) => [s.id, s.status]), [
+      ['tool-1', 'done'],
+      ['tool-2', 'running'],
+      ['explicit:1001', 'running'],
+    ]);
+    assert.deepEqual(merged1.narrative?.map((n) => [n.id, n.status]), [
+      ['nar-1', 'running'],
+      ['explicit:1001', 'running'],
+    ]);
+
+    const explicit2 = normalizeProgressSnapshot({
+      activeLabel: '第二阶段进行中',
+      toolCount: 1,
+      steps: [{ id: 'explicit:1002', kind: 'phase', label: '第二阶段进行中', status: 'running' }],
+      narrative: [{ id: 'explicit:1002', kind: 'phase', text: '第二阶段进行中', status: 'running' }],
+      updatedAt: 1002,
+    })!;
+    const merged2 = mergeProgressSnapshots(merged1, explicit2);
+    assert.equal(merged2.activeLabel, '第二阶段进行中');
+    assert.deepEqual(merged2.steps.map((s) => [s.id, s.status]), [
+      ['tool-1', 'done'],
+      ['tool-2', 'running'],
+      ['explicit:1001', 'done'],
+      ['explicit:1002', 'running'],
+    ]);
   });
 });
 

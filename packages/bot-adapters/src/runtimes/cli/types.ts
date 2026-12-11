@@ -103,6 +103,10 @@ export interface CliExecutionOptions {
 export interface StreamEvent {
   session?: string;
   result?: string;
+  /** Candidate prose segment from an intermediate assistant turn; promoted to narrative commentary if followed by a tool step. */
+  segmentResult?: string;
+  /** Explicit pre-tool transition text (routed to narrative progress and fallback only, never final prose when post-tool prose exists). */
+  commentary?: string;
   delta?: string;
   error?: string;
   steps?: Partial<AgentProgressStep>[];

@@ -60,21 +60,27 @@ function makeEvent(overrides: Partial<BotTurnRequestedEvent> = {}): BotTurnReque
 }
 
 describe('Direct turn prompt parity with Botmux', () => {
-  test('first turn includes systemPrompt, channel metadata, history boundary instructions, senderName, and attachments', () => {
-    const prompt = buildDirectTurnPrompt(makeEvent(), 'antigravity', false, ['/tmp/in/spec.md']);
+  test('first turn includes systemPrompt, bot identity, channel metadata, history boundary instructions, senderName, and structured attachments', () => {
+    const prompt = buildDirectTurnPrompt(makeEvent(), 'antigravity', false, ['/tmp/in/spec.md'], false, undefined, undefined, {
+      botName: 'Local AGY Direct',
+    });
 
     expect(prompt).toContain('Always answer in concise Chinese.');
+    expect(prompt).toContain('当前身份: Local AGY Direct (id=direct-antigravity-1)');
     expect(prompt).toContain('bubai-desktop');
     expect(prompt).toContain('Tauri v2 desktop architecture');
     expect(prompt).toContain('thread-42');
     expect(prompt).toContain('会话历史仅供理解上下文，请根据下面的最新消息回复。');
-    expect(prompt).toContain('如果最新消息只是在呼叫你，同一人紧接在前面有尚未得到回复的提问，请接着回答。');
+    // Normal non-bare-mention turn must NOT emit bare-mention follow-up hint
+    expect(prompt).not.toContain('当前最新消息仅在呼叫你');
     expect(prompt).toContain('bob');
     expect(prompt).toContain('Local Codex');
     expect(prompt).toContain('建议先用 sidecar 打包 bub CLI');
-    expect(prompt).toContain('用户 alice 发送了消息：');
+    expect(prompt).toContain('alice (human, id=u-alice, msg=msg-10)：');
     expect(prompt).toContain('@Local AGY Direct D1-D4 落地');
+    expect(prompt).toContain('<attachments>');
     expect(prompt).toContain('/tmp/in/spec.md');
+    expect(prompt).toContain('NEVER include file:/// links');
   });
 
   test('resumed turn still preserves senderName, channel metadata, and latest channel history so multi-user/multi-bot context is never lost', () => {
@@ -87,9 +93,11 @@ describe('Direct turn prompt parity with Botmux', () => {
     expect(prompt).toContain('Local Codex');
     expect(prompt).toContain('建议先用 sidecar 打包 bub CLI');
     expect(prompt).toContain('会话历史仅供理解上下文，请根据下面的最新消息回复。');
-    expect(prompt).toContain('用户 alice 发送了消息：');
+    expect(prompt).toContain('alice (human, id=u-alice, msg=msg-10)：');
     expect(prompt).toContain('@Local AGY Direct D1-D4 落地');
-    expect(prompt).toContain('[附件] spec.md (text/markdown) https://bubai.app/files/spec.md');
+    expect(prompt).toContain('<attachments>');
+    expect(prompt).toContain('"name":"spec.md"');
+    expect(prompt).toContain('"url":"https://bubai.app/files/spec.md"');
     // First-turn-only system prompt / attachment rules should not be duplicated on resume.
     expect(prompt).not.toContain('$BUBAI_OUTPUT_DIR');
   });
@@ -113,7 +121,7 @@ describe('Direct turn prompt parity with Botmux', () => {
       false,
     );
 
-    expect(prompt).toContain('用户 alice 发送了消息：');
+    expect(prompt).toContain('alice (human, id=u-alice, msg=msg-1)：');
     expect(prompt).toContain('你好');
     expect(prompt).not.toContain('会话历史仅供理解上下文');
     // Grok receives attachment rules via --rules flag, not inline prompt.

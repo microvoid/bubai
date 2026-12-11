@@ -42,7 +42,28 @@ export const codex: CliAdapter = {
     if (record.type === 'turn.failed') return { error: record.error?.message || 'Codex turn failed' };
     const item = record.item;
     if (!item || !['item.started', 'item.updated', 'item.completed'].includes(record.type)) return {};
-    if (item.type === 'agent_message') return { result: item.text };
+    if (item.type === 'agent_message') {
+      const text = typeof item.text === 'string' ? item.text : '';
+      if (item.phase && item.phase !== 'final_answer') {
+        const headline = extractThoughtHeadline(text);
+        return {
+          commentary: text,
+          ...(headline
+            ? {
+                narrative: [
+                  {
+                    id: `commentary:${item.id || 'msg'}`,
+                    kind: 'thought',
+                    text: headline,
+                    status: record.type === 'item.completed' ? 'done' : 'running',
+                  },
+                ],
+              }
+            : {}),
+        };
+      }
+      return { segmentResult: text };
+    }
     // Codex reports an unsupported service tier as a successful turn with a
     // recoverable error item. Surface the native diagnostic to the caller.
     if (runtime?.serviceTier && item.type === 'error' && /^Configured service tier .*will be omitted from requests/i.test(item.message))

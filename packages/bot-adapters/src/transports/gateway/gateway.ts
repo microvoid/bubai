@@ -1,11 +1,14 @@
 import path from 'node:path';
 import { turnAbortSignal } from './provider.js';
 import {
+  persistOutputArtifactsToStore,
+  pruneAttachmentStore,
   rewriteInlineMarkdownImageUrls,
   uploadArtifacts,
   withTurnFiles,
   type TurnFiles,
 } from './attachments.js';
+import { openTurnSendLedger } from './turn-send-ledger.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   BubaiClient,
@@ -84,15 +87,41 @@ export interface SubProgressEntry {
   outcome?: 'done' | 'failed' | 'cancelled';
 }
 
+export interface ExplicitProgressEntry {
+  id: string;
+  text: string;
+  status: AgentProgressStepStatus;
+}
+
 export function composeDelegatedProgressSnapshot(
   parentSnapshot: AgentProgressSnapshot | undefined,
   subProgress: ReadonlyMap<string, SubProgressEntry>,
   updatedAt = Date.now(),
+  explicitProgress: readonly ExplicitProgressEntry[] = [],
 ): AgentProgressSnapshot | undefined {
-  if (subProgress.size === 0) return parentSnapshot;
+  if (subProgress.size === 0 && explicitProgress.length === 0) return parentSnapshot;
   const mergedSteps: AgentProgressStep[] = [...(parentSnapshot?.steps ?? [])];
   const mergedNarrative: AgentProgressNarrativeItem[] = [...(parentSnapshot?.narrative ?? [])];
   let activeSubLabel: string | undefined;
+  let activeExplicitLabel: string | undefined;
+
+  for (const entry of explicitProgress) {
+    mergedNarrative.push({
+      id: entry.id,
+      kind: 'phase',
+      text: entry.text,
+      status: entry.status,
+    });
+    mergedSteps.push({
+      id: entry.id,
+      kind: 'phase',
+      label: entry.text,
+      status: entry.status,
+    });
+    if (entry.status === 'running') {
+      activeExplicitLabel = entry.text;
+    }
+  }
 
   for (const [subId, entry] of subProgress) {
     const status: AgentProgressStepStatus = entry.outcome ?? 'running';
@@ -139,8 +168,8 @@ export function composeDelegatedProgressSnapshot(
 
   const parentCount = parentSnapshot?.toolCount ?? parentSnapshot?.steps.length ?? 0;
   return normalizeProgressSnapshot({
-    activeLabel: activeSubLabel ?? parentSnapshot?.activeLabel,
-    toolCount: parentCount + subProgress.size,
+    activeLabel: activeSubLabel ?? activeExplicitLabel ?? parentSnapshot?.activeLabel,
+    toolCount: parentCount + subProgress.size + explicitProgress.length,
     steps: mergedSteps,
     narrative: mergedNarrative,
     updatedAt,
@@ -264,6 +293,9 @@ export async function startRuntimeBridge(
   const agents = await provider.discoverAgents();
   if (!agents.length) throw new Error('No local agents configured');
   const activeTurns = new Set<string>();
+  const sendLedger = openTurnSendLedger(options.stateDir);
+  void pruneAttachmentStore(options.stateDir).catch(() => {});
+  void sendLedger.prune().catch(() => {});
 
   const controller = new AbortController();
   const { signal } = controller;
@@ -319,6 +351,7 @@ export async function startRuntimeBridge(
       milestoneLabel?: string,
     ) => Promise<void>
   >();
+  const activeTurnExplicitProgress = new Map<string, (text: string) => Promise<boolean>>();
   const drainWaiters = new Set<() => void>();
   let draining = false;
 
@@ -328,12 +361,17 @@ export async function startRuntimeBridge(
     drainWaiters.clear();
   }
 
-  async function deliverTurn(turn: Extract<PendingTurn, { stage: 'deliver' }>, sdk: BubaiClient) {
+  async function deliverTurn(
+    turn: Extract<PendingTurn, { stage: 'deliver' }>,
+    sdk: BubaiClient,
+  ): Promise<string> {
     let retryMs = 250;
+    let settledMessageId = turn.messageId;
     for (;;) {
       signal.throwIfAborted();
       try {
-        await sdk.completeBotTurn(turn.messageId, turn.completion, { signal: requestSignal(5_000) });
+        const res = await sdk.completeBotTurn(turn.messageId, turn.completion, { signal: requestSignal(5_000) });
+        settledMessageId = res?.messageId ?? res?.message?.id ?? turn.messageId;
         break;
       } catch (error) {
         const status = (error as { status?: number }).status;
@@ -346,6 +384,7 @@ export async function startRuntimeBridge(
     }
     signal.throwIfAborted();
     journal.remove(turn.messageId);
+    return settledMessageId;
   }
 
   function trackTurn(
@@ -365,6 +404,8 @@ export async function startRuntimeBridge(
         let lastProgress: AgentProgressSnapshot | undefined;
         let parentSnapshot: AgentProgressSnapshot | undefined;
         const subProgress = new Map<string, SubProgressEntry>();
+        const explicitProgress: ExplicitProgressEntry[] = [];
+        let explicitProgressSeq = 0;
         let lastBeatAt = Date.now();
         const event = loaded.event;
         const local = Boolean(event && (turn.stage === 'direct' || turn.stage === 'pi'));
@@ -399,7 +440,31 @@ export async function startRuntimeBridge(
           }
         };
         const composeProgressSnapshot = (): AgentProgressSnapshot | undefined =>
-          composeDelegatedProgressSnapshot(parentSnapshot, subProgress);
+          composeDelegatedProgressSnapshot(parentSnapshot, subProgress, Date.now(), explicitProgress);
+        activeTurnExplicitProgress.set(messageId, async (text) => {
+          const cleaned = text.replace(/\s+/g, ' ').trim();
+          if (!cleaned) return false;
+          idleGuard.touch();
+          const lastEntry = explicitProgress[explicitProgress.length - 1];
+          if (!lastEntry || lastEntry.text !== cleaned || lastEntry.status !== 'running') {
+            for (const item of explicitProgress) {
+              if (item.status === 'running') item.status = 'done';
+            }
+            explicitProgressSeq += 1;
+            explicitProgress.push({
+              id: `explicit:${explicitProgressSeq}`,
+              text: cleaned,
+              status: 'running',
+            });
+            if (explicitProgress.length > 12) {
+              explicitProgress.splice(0, explicitProgress.length - 12);
+            }
+          }
+          const composed = composeProgressSnapshot();
+          if (!composed) return false;
+          await reportProgress(composed, activeTurnSignal);
+          return true;
+        });
         activeTurnSubProgress.set(
           messageId,
           async (subId, sourceLabel, snapshot, outcome, milestoneLabel) => {
@@ -483,6 +548,7 @@ export async function startRuntimeBridge(
           activeTurnSignal = execSignal;
           let effectiveEvent = event!;
           let result: TurnCompletion;
+          let persistedOutputPaths: string[] = [];
           try {
             if (wasQueued && typeof sdk.getBotTurnHistory === 'function') {
               try {
@@ -497,34 +563,86 @@ export async function startRuntimeBridge(
                 /* Fall back to the original history snapshot if refresh fails. */
               }
             }
-            result = await withTurnFiles(effectiveEvent, sdk, execSignal, async (files) => {
-              const out = await execute(files, execSignal, effectiveEvent);
-              if (out.status === 'completed' && files.artifacts.length) {
-                const uploaded = await uploadArtifacts(files, sdk, messageId, execSignal);
-                out.attachments = uploaded;
-                if (out.content && uploaded.length) {
-                  const paired = uploaded.map((att, index) => ({
-                    name: att.name,
-                    url: att.url,
-                    mimeType: att.mimeType,
-                    localPath: files.artifacts[index]
-                      ? path.resolve(files.output, files.artifacts[index].path)
-                      : undefined,
-                  }));
-                  out.content = rewriteInlineMarkdownImageUrls(out.content, paired);
+            result = await withTurnFiles(
+              effectiveEvent,
+              sdk,
+              execSignal,
+              async (files) => {
+                const out = await execute(files, execSignal, effectiveEvent);
+                const alreadyFinal = sendLedger.hasFinal(messageId);
+                if (!alreadyFinal && out.status === 'completed' && files.artifacts.length) {
+                  const uploaded = await uploadArtifacts(files, sdk, messageId, execSignal);
+                  out.attachments = uploaded;
+                  if (out.content && uploaded.length) {
+                    const paired = uploaded.map((att, index) => ({
+                      name: att.name,
+                      url: att.url,
+                      mimeType: att.mimeType,
+                      localPath: files.artifacts[index]
+                        ? path.resolve(files.output, files.artifacts[index].path)
+                        : undefined,
+                    }));
+                    out.content = rewriteInlineMarkdownImageUrls(out.content, paired);
+                  }
+                  if (options.stateDir && uploaded.length) {
+                    persistedOutputPaths = await persistOutputArtifactsToStore({
+                      stateDir: options.stateDir,
+                      channelId: effectiveEvent.channel.id,
+                      messageId: effectiveEvent.replyTarget.messageId,
+                      files: uploaded.map((att, index) => ({
+                        name: att.name,
+                        localPath: files.artifacts[index]
+                          ? path.resolve(files.output, files.artifacts[index].path)
+                          : undefined,
+                      })),
+                    });
+                  }
                 }
-              }
-              return out;
-            }).catch(settleError);
+                return out;
+              },
+              { stateDir: options.stateDir },
+            ).catch(settleError);
           } finally {
             localTurnController.abort();
           }
           if (!signal.aborted) {
             stopHeartbeat();
-            turn = { ...turn, ownerPid: process.pid, stage: 'deliver', completion: result };
-            journal.save(turn);
-            await deliverTurn(turn, sdk);
-            deliveredInLimiter = true;
+            const ledgerEntry = sendLedger.get(messageId);
+            const ledgerFinal = ledgerEntry?.final;
+            if (ledgerFinal) {
+              // Final answer was already delivered via `bub chat post --kind final`; suppress duplicate settlement.
+              journal.remove(messageId);
+              deliveredInLimiter = true;
+              await Promise.resolve(
+                provider.onTurnSettled?.({
+                  event: effectiveEvent,
+                  turn,
+                  completion: result,
+                  replyMessageId: ledgerFinal.messageId,
+                  suppressedByLedger: true,
+                  ledgerEntry,
+                  uploadedAttachments: ledgerFinal.attachments ?? [],
+                  persistedOutputPaths: ledgerFinal.persistedOutputPaths ?? persistedOutputPaths,
+                }),
+              ).catch(() => {});
+            } else {
+              turn = { ...turn, ownerPid: process.pid, stage: 'deliver', completion: result };
+              journal.save(turn);
+              const settledMessageId = await deliverTurn(turn, sdk);
+              deliveredInLimiter = true;
+              await Promise.resolve(
+                provider.onTurnSettled?.({
+                  event: effectiveEvent,
+                  turn,
+                  completion: result,
+                  replyMessageId: settledMessageId,
+                  suppressedByLedger: false,
+                  ledgerEntry,
+                  uploadedAttachments: result.attachments ?? [],
+                  persistedOutputPaths,
+                }),
+              ).catch(() => {});
+            }
           }
           return result;
         };
@@ -563,6 +681,7 @@ export async function startRuntimeBridge(
         activeTurns.delete(messageId);
         activeTurnMeta.delete(messageId);
         activeTurnSubProgress.delete(messageId);
+        activeTurnExplicitProgress.delete(messageId);
         notifyDrainWaiters();
       });
   }
@@ -803,6 +922,11 @@ export async function startRuntimeBridge(
       await reporter(subId, sourceLabel, snapshot, outcome, milestoneLabel);
       return true;
     },
+    async reportExplicitProgress(messageId: string, text: string): Promise<boolean> {
+      const reporter = activeTurnExplicitProgress.get(messageId);
+      if (!reporter) return false;
+      return await reporter(text);
+    },
     async refreshAgent(agent: LocalAgentDescriptor, opts?: { sendHello?: boolean }) {
       const refresh = refreshers.get(agent.id);
       if (!refresh) throw new Error('Unknown gateway agent: ' + agent.id);
@@ -843,6 +967,10 @@ export async function startRuntimeBridge(
       await Promise.allSettled(
         interrupted.map(async ([messageId, meta]) => {
           try {
+            if (sendLedger.hasFinal(messageId)) {
+              journal.remove(messageId);
+              return;
+            }
             await meta.sdk.completeBotTurn(
               messageId,
               { content: reason, status: 'interrupted' },

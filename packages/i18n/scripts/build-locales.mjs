@@ -21,13 +21,17 @@ const SUPPORTED_LOCALES = [
   'ru',
 ];
 
-const I18N_NAMESPACES = [
+const CLIENT_I18N_NAMESPACES = [
   'common',
   'auth',
   'chat',
   'agents',
   'settings',
   'desktop',
+];
+
+const I18N_NAMESPACES = [
+  ...CLIENT_I18N_NAMESPACES,
   'server',
 ];
 
@@ -74,6 +78,15 @@ for (const locale of SUPPORTED_LOCALES) {
   if (writeIfChanged(join(outLocaleDir, 'index.ts'), localeIndexContent)) {
     writtenCount += 1;
   }
+
+  const clientNsImports = CLIENT_I18N_NAMESPACES.map(
+    (ns) => `import ${ns} from './${ns}.js';`,
+  ).join('\n');
+  const clientNsEntries = CLIENT_I18N_NAMESPACES.map((ns) => `  ${ns},`).join('\n');
+  const clientIndexContent = `${HEADER}\n${clientNsImports}\n\nconst clientLocaleResources = {\n${clientNsEntries}\n} as const;\n\nexport default clientLocaleResources;\n`;
+  if (writeIfChanged(join(outLocaleDir, 'client.ts'), clientIndexContent)) {
+    writtenCount += 1;
+  }
 }
 
 const rootImports = SUPPORTED_LOCALES.map(
@@ -104,6 +117,28 @@ export type EnResources = typeof en;
 `;
 
 if (writeIfChanged(join(generatedDir, 'index.ts'), rootIndexContent)) {
+  writtenCount += 1;
+}
+
+const clientLoaderEntries = SUPPORTED_LOCALES.map((locale) =>
+  locale === 'en'
+    ? `  'en': () => Promise.resolve(en),`
+    : `  '${locale}': () => import('./${locale}/client.js').then((m) => m.default),`,
+).join('\n');
+
+const browserIndexContent = `${HEADER}
+import en from './en/client.js';
+
+export const EN_CLIENT_RESOURCES = en;
+
+export const CLIENT_LOCALE_LOADERS = {
+${clientLoaderEntries}
+} as const;
+
+export type EnClientResources = typeof en;
+`;
+
+if (writeIfChanged(join(generatedDir, 'browser.ts'), browserIndexContent)) {
   writtenCount += 1;
 }
 

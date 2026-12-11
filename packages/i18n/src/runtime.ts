@@ -6,6 +6,7 @@ import i18next, {
 import ICU from 'i18next-icu';
 import {
   DEFAULT_LOCALE,
+  FALLBACK_LNG_MAP,
   I18N_NAMESPACES,
   LOCALE_META,
   resolveLocale,
@@ -15,10 +16,7 @@ import {
 } from './locales.js';
 import { ALL_LOCALE_RESOURCES } from './resources.js';
 
-export const FALLBACK_LNG_MAP: Readonly<Record<string, readonly SupportedLocale[]>> = {
-  'zh-TW': ['zh-CN', 'en'],
-  default: ['en'],
-};
+export { FALLBACK_LNG_MAP };
 
 export interface CreateBubaiI18nOptions {
   readonly locale?: string | null;

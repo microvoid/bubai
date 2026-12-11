@@ -17,17 +17,28 @@ export type LocalePreference = SupportedLocale | 'system';
 
 export const DEFAULT_LOCALE: SupportedLocale = 'en';
 
-export const I18N_NAMESPACES = [
+export const CLIENT_I18N_NAMESPACES = [
   'common',
   'auth',
   'chat',
   'agents',
   'settings',
   'desktop',
+] as const;
+
+export type ClientI18nNamespace = (typeof CLIENT_I18N_NAMESPACES)[number];
+
+export const I18N_NAMESPACES = [
+  ...CLIENT_I18N_NAMESPACES,
   'server',
 ] as const;
 
 export type I18nNamespace = (typeof I18N_NAMESPACES)[number];
+
+export const FALLBACK_LNG_MAP: Readonly<Record<string, readonly SupportedLocale[]>> = {
+  'zh-TW': ['zh-CN', 'en'],
+  default: ['en'],
+};
 
 export type TextDirection = 'ltr' | 'rtl';
 

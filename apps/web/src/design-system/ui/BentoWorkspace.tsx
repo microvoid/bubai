@@ -15,6 +15,7 @@ import {
   useState,
 } from "react";
 import { useColorScheme } from "../theme/useColorScheme";
+import "../styles/bento.css";
 import { dockTheme, readPanelGap } from "./dockTheme";
 import { PanelHeader } from "./PanelHeader";
 import { canPlaceBentoPanel } from "./bentoPlacement";

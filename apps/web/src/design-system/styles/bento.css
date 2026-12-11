@@ -1,3 +1,5 @@
+@import "dockview-react/dist/styles/dockview.css" layer(vendor);
+
 @layer components {
   /* The workspace backdrop. Panels sit on the gradient — DESIGN.md § Surface and
      depth — so the specimen supplies the real one rather than showing panels on

@@ -1,5 +1,4 @@
 import { isLocalTelemetryEndpoint } from './config';
-import { captureSentryException } from './sentry';
 
 export interface TelemetrySelfTestCrashResult {
   eventId: string | null;
@@ -18,6 +17,17 @@ declare global {
   }
 }
 
+type CaptureExceptionFn = (
+  error: unknown,
+  extra?: Record<string, unknown>,
+) => string | null;
+
+let captureExceptionImpl: CaptureExceptionFn = () => null;
+
+export function setCrashProbeCaptureException(fn: CaptureExceptionFn): void {
+  captureExceptionImpl = fn;
+}
+
 /**
  * Independent TypeScript probe function used exclusively during local/preview
  * E2E verification to emit a real minified stack frame that resolves back to
@@ -28,7 +38,7 @@ export function triggerTelemetrySelfTestCrash(
 ): TelemetrySelfTestCrashResult {
   const safeTag = typeof tag === 'string' && tag.trim() ? tag.trim() : 'preview-e2e';
   const error = new Error(`[bubai-telemetry-self-test] ${safeTag}`);
-  const eventId = captureSentryException(error, {
+  const eventId = captureExceptionImpl(error, {
     probe: true,
     probe_tag: safeTag,
   });

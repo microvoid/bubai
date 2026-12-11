@@ -3,8 +3,6 @@
  * inside Buzz's PopoverRoot / PopoverTrigger / PopoverPopup.
  * Thinly adapted from references/buzz-app/src/bundled/emoji/EmojiPicker.tsx & emoji-mart.ts.
  */
-import data from '@emoji-mart/data';
-import { Picker } from 'emoji-mart';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SupportedLocale } from '@bubai/i18n';
@@ -17,6 +15,34 @@ import {
 } from '../../design-system/ui/Popover';
 import { useLocale } from '../../shared/i18n';
 import styles from './EmojiPicker.module.css';
+
+type EmojiMartBundle = {
+  Picker: (typeof import('emoji-mart'))['Picker'];
+  data: unknown;
+};
+
+let emojiMartBundlePromise: Promise<EmojiMartBundle> | null = null;
+
+function loadEmojiMartBundle(): Promise<EmojiMartBundle> {
+  if (!emojiMartBundlePromise) {
+    emojiMartBundlePromise = Promise.all([
+      import('emoji-mart'),
+      import('@emoji-mart/data'),
+    ])
+      .then(([emojiMart, emojiData]) => ({
+        Picker: emojiMart.Picker,
+        data:
+          'default' in emojiData
+            ? (emojiData as { default: unknown }).default
+            : emojiData,
+      }))
+      .catch((error) => {
+        emojiMartBundlePromise = null;
+        throw error;
+      });
+  }
+  return emojiMartBundlePromise;
+}
 
 const EMOJI_MART_LOCALE_MAP: Record<SupportedLocale, string> = {
   en: 'en',
@@ -44,33 +70,47 @@ export function BuzzEmojiPicker({
   const { locale } = useLocale();
   const emojiLocale = EMOJI_MART_LOCALE_MAP[locale] ?? 'en';
   const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
 
   useEffect(() => {
     if (!open || !host) return;
-    const mode =
-      document.documentElement.dataset.colorMode === 'dark' ? 'dark' : 'light';
+    let cancelled = false;
+    setLoading(true);
 
-    const picker = new Picker({
-      data,
-      locale: emojiLocale,
-      theme: mode,
-      previewPosition: 'none',
-      skinTonePosition: 'search',
-      perLine: 8,
-      maxFrequentRows: 2,
-      onEmojiSelect: (emoji: { native?: string }) => {
-        if (emoji.native) {
-          onSelectRef.current(emoji.native);
-          setOpen(false);
-        }
-      },
-    }) as unknown as HTMLElement;
+    void loadEmojiMartBundle()
+      .then(({ Picker, data }) => {
+        if (cancelled) return;
+        const mode =
+          document.documentElement.dataset.colorMode === 'dark' ? 'dark' : 'light';
 
-    host.replaceChildren(picker);
+        const picker = new Picker({
+          data,
+          locale: emojiLocale,
+          theme: mode,
+          previewPosition: 'none',
+          skinTonePosition: 'search',
+          perLine: 8,
+          maxFrequentRows: 2,
+          onEmojiSelect: (emoji: { native?: string }) => {
+            if (emoji.native) {
+              onSelectRef.current(emoji.native);
+              setOpen(false);
+            }
+          },
+        }) as unknown as HTMLElement;
+
+        host.replaceChildren(picker);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+
     return () => {
+      cancelled = true;
       host.replaceChildren();
     };
   }, [open, host, emojiLocale]);
@@ -112,7 +152,7 @@ export function BuzzEmojiPicker({
           aria-label={pickerLabel}
         >
           <div className={styles.emojiContent}>
-            <div className={styles.emojiMart}>
+            <div className={styles.emojiMart} aria-busy={loading || undefined}>
               <div ref={setHost} />
             </div>
           </div>

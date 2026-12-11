@@ -740,6 +740,13 @@ const resource = {
     "shareFailed": "分享失敗：{error}",
     "switchFailed": "切換失敗：{error}",
     "switchWorkspace": "切換工作區"
+  },
+  "deliverables": {
+    "regionLabel": "交付物",
+    "preview": "预览",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "文档"
   }
 } as const;
 

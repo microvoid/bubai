@@ -740,6 +740,13 @@ const resource = {
     "shareFailed": "共有に失敗しました：{error}",
     "switchFailed": "切り替えに失敗しました：{error}",
     "switchWorkspace": "ワークスペースを切り替え"
+  },
+  "deliverables": {
+    "regionLabel": "Deliverables",
+    "preview": "Preview",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "Doc"
   }
 } as const;
 

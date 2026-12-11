@@ -782,4 +782,55 @@ describe('AgentProgressCard v2 delegations, Strategy A noise gate, and unified e
       await setLocalePreference(prevPref);
     }
   });
+
+  it('omits noisy tool counts in collapsed completed header when final content exists, and reveals them when expanded', async () => {
+    const prevPref = getLocalePreference();
+    try {
+      await setLocalePreference('zh-CN');
+      const card: MessageCard = {
+        title: 'Dev Bot',
+        status: 'completed',
+        startedAt: 1_000,
+        finishedAt: 15_000,
+        progress: {
+          toolCount: 42,
+          steps: [
+            { id: 's1', kind: 'shell', label: '运行测试', detail: 'pnpm test', status: 'done' },
+            { id: 's2', kind: 'read', label: '读取 gateway.ts', status: 'done' },
+          ],
+          narrative: [
+            { id: 'n1', kind: 'thought', text: '已完成全量回归测试', status: 'done' },
+          ],
+        },
+      };
+
+      const collapsedHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, { card, hasContent: true }),
+        ),
+      );
+      assert.ok(collapsedHtml.includes('已完成'));
+      assert.ok(collapsedHtml.includes('14s'));
+      assert.equal(collapsedHtml.includes('次工具'), false);
+      assert.equal(collapsedHtml.includes('42'), false);
+
+      const expandedHtml = renderToStaticMarkup(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(AgentProgressCard, {
+            card,
+            hasContent: true,
+            defaultExpanded: { summary: true },
+          }),
+        ),
+      );
+      assert.ok(expandedHtml.includes('2 次工具'));
+      assert.ok(expandedHtml.includes('执行细节 · 2 步'));
+    } finally {
+      await setLocalePreference(prevPref);
+    }
+  });
 });

@@ -31,6 +31,7 @@ import { AUTH_SERVER_HTTP } from '../auth/auth-client';
 import { buildMessageLink } from '../channel-navigation/workspace-route';
 import { FileTypeIcon } from './FileTypeIcon';
 import { MessageActionBar } from './MessageActionBar';
+import { MessageDeliverablesBar } from './MessageDeliverablesBar';
 import { MessageReactions } from './MessageReactions';
 import {
   canExportRawThread,
@@ -485,20 +486,25 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                         />
                       )}
                       {showMarkdownContent && (
-                        <BuzzMessageMarkdown
-                          content={inlineImages ? inlineImages.content : msg.content}
-                          edited={Boolean(msg.updatedAt) && !(isAgent && msg.card)}
-                          mentions={msg.mentions}
-                          participantMap={participantMap}
-                          currentUserId={currentUserId}
-                          attachments={attachments}
-                          serverHttp={serverHttp}
-                          urlToAttachmentId={inlineImages?.urlToAttachmentId}
-                          unresolvedLocalTargets={inlineImages?.unresolvedLocalTargets}
-                          onOpenMedia={onOpenMedia}
-                          onOpenAgentProfile={onOpenAgentProfile}
-                          onMentionParticipant={onMentionParticipant}
-                        />
+                        <>
+                          <BuzzMessageMarkdown
+                            content={inlineImages ? inlineImages.content : msg.content}
+                            edited={Boolean(msg.updatedAt) && !(isAgent && msg.card)}
+                            mentions={msg.mentions}
+                            participantMap={participantMap}
+                            currentUserId={currentUserId}
+                            attachments={attachments}
+                            serverHttp={serverHttp}
+                            urlToAttachmentId={inlineImages?.urlToAttachmentId}
+                            unresolvedLocalTargets={inlineImages?.unresolvedLocalTargets}
+                            onOpenMedia={onOpenMedia}
+                            onOpenAgentProfile={onOpenAgentProfile}
+                            onMentionParticipant={onMentionParticipant}
+                          />
+                          {isAgent && cardStatus !== 'running' && (
+                            <MessageDeliverablesBar content={msg.content} />
+                          )}
+                        </>
                       )}
                     </>
                   )}

@@ -740,6 +740,13 @@ const resource = {
     "shareFailed": "Échec du partage : {error}",
     "switchFailed": "Échec du changement : {error}",
     "switchWorkspace": "Changer d'espace de travail"
+  },
+  "deliverables": {
+    "regionLabel": "Deliverables",
+    "preview": "Preview",
+    "pr": "PR",
+    "ci": "CI",
+    "doc": "Doc"
   }
 } as const;
 

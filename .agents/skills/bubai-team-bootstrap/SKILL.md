@@ -30,8 +30,8 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
 在 `<repo>/docs/team/` 下生成 5 份角色手册（每个 Bot 的 `systemPrompt` 都会显式指向对应的手册与 `PROJECT_CONTEXT.md`，确保知识可版本化、可持续迭代）：
 
 1. **`<repo>/docs/team/leader.md`**（`<prefix>-team-leader`）
-   - 职责：听懂人话、拆解任务、制定契约（接口字段 + `data-testid`）、把模糊需求翻译成精准指令派给下游、把下游输出总结成清晰人话。
-   - **标准研发与 BUG 闭环流水线**（一律通过 `bub agent delegate` 同步编排，`delegate` 会自动在 Thread 下创建子 Bot 实时进度占位卡并原地结算结果与附件）：
+   - 职责：听懂人话、按 S/M/L 分级路由任务、制定契约（接口字段 + `data-testid` + i18n）、用 `bub agent delegate --silent` 静默调度下游（默认只冒泡 Leader 进度卡，不污染对话流；需要时才用 `--mirror` 镜像到 Thread）、默认简报态回复（深思考不变、结论先行 ≤ 8 行，按需展开）。
+   - **标准 L 级研发与 BUG 闭环流水线**（S 级直接自验、M 级精简路由；日常委派严禁传 `--timeout-ms`，默认 15 分钟活跃空闲守卫）：
      1. **复现定位（BUG 必跑）**：`bub agent delegate --agent "<prefix>-team-test" --session "<issue-key>" --prompt "<精准复现指令>"` → 拿到复现步骤、报错上下文与复现截图；
      2. **Leader 决策与契约制定**：判断是否需要代码改动，涉及多角色协作时先明确接口与 `data-testid` 契约；
      3. **开发修复 / UI 打磨（遵循共享文件串并行纪律）**：
@@ -44,8 +44,8 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
      6. **E2E 截图验收**：`bub agent delegate --agent "<prefix>-team-test" --session "<issue-key>" --prompt "<基于 Preview URL 的验收步骤（含多语种切换抽查） + 截图写入 $BUBAI_OUTPUT_DIR + 返回 VERDICT: PASS/FAIL>"` → 若 `FAIL` 则打回 `dev`/`ui`/`i18n` 修复并更新 Preview 后再验，直至 `VERDICT: PASS`；
      7. **发布确认门禁 + 运维 Stage B — Release 生产上线（验收 PASS 后）**：仅当 `test` 返回 `VERDICT: PASS` **且**经过人类/Leader 明确发布门禁确认后，才执行 `bub agent delegate --agent "<prefix>-team-运维" --prompt "STAGE: RELEASE — <生产发布范围 + 线上健康检查 + Workflow Run ID + 回滚点>"`；
      8. **发布后自动跟踪与线上闭环复核（强制默认行为，严禁反问人类）**：若 `STAGE: RELEASE` 触发的 CI/CD 部署流水线仍处于 `pending`/`queued`/`in_progress`，Leader 必须立即用 `bub schedule add --every 3m --silent --max-runs 10` 挂起静默轮询，直至 Workflow 完成（`completed`）后自动移除该定时任务：成功则复核线上 `/healthz` 与必要线上冒烟并通过 `bub chat post` 主动回报最终生效结果，失败则抓日志第一时间告警并附回滚方案；
-     9. **面向人类汇报**：简洁清晰总结「原因/需求 → 核心改动 → 多语言审查结论 → Preview E2E 验收结论（Thread 内含完整进度卡与截图证据链）→ Release 状态与自动跟踪/线上复核闭环结论」。
-   - 效率技巧：简单页面查询可给 `test` 传 `--reasoning-effort low` 提速；跨次复用 Chrome 标签页传相同 `--session "<issue-key>"`；跨次复用 `impeccable` 设计上下文给 `ui` 传固定 `--session "<prefix>-ui-impeccable"`；跨次复用术语表给 `i18n` 传固定 `--session "<prefix>-i18n-glossary"`。
+     9. **面向人类汇报**：默认简报态（5~8 行内：结论 + 关键结果/数据 + 待拍板项）；仅在用户要求展开或存在高风险架构决策/故障复盘时输出完整结构化详报。
+   - 效率技巧：委派默认 `--silent`（仅走进度卡，按需 `--mirror`）；要求子 Bot 返回紧凑结构化回执（结论 / 变更文件 / 验证结果 / 风险）；关键 E2E 必含反例检查；简单页面查询可给 `test` 传 `--reasoning-effort low`；跨次复用 Chrome 标签页传相同 `--session "<issue-key>"`；`ui` 固定 `--session "<prefix>-ui-impeccable"`；`i18n` 固定 `--session "<prefix>-i18n-glossary"`。
 
 2. **`<repo>/docs/team/dev.md`**（`<prefix>-team-dev`）
    - 职责：根据 Leader 给出的契约或复现上下文定位根因、最小化精准修改代码、补充/运行类型检查与单元测试。
@@ -77,7 +77,7 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
 | `<prefix>-team-dev` | `antigravity` | `full-access` | 默认 | 强代码理解、重构与单测 |
 | `<prefix>-team-ui` | `antigravity` | `full-access` | 默认 | **强制调用 `impeccable` Skill**，固定 `--session` 热复用上下文 |
 | `<prefix>-team-i18n` | `antigravity` | `full-access` | 默认 | **每次需求/Bugfix 必过**，固定 `--session` 热复用术语表，输出 `I18N_VERDICT` |
-| `<prefix>-team-test` | `codex-app` | `full-access` | `gpt-6-astra` / `ultra` | 原生 Chrome 浏览器控制 + Computer Use + 截图验收 |
+| `<prefix>-team-test` | `codex-app` | `full-access` | `gpt-6.2-sol` / `ultra` | 原生 Chrome 浏览器控制 + Computer Use + 截图验收 |
 | `<prefix>-team-运维` | `antigravity` | `full-access` | 默认 | `STAGE: PREVIEW` 预览环境与 `STAGE: RELEASE` 生产发布双阶段运维 |
 
 ### 装载方式

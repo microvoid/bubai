@@ -73,7 +73,9 @@ export class DiagnosticsController {
     uploadedAt: string;
   }> {
     const providedToken =
-      extractBearerToken(req) ?? readHeaderString(req, 'x-diagnostics-key');
+      extractBearerToken(req) ??
+      readHeaderString(req, 'x-bubai-diagnostics-token') ??
+      readHeaderString(req, 'x-diagnostics-key');
     if (!timingSafeTokenEqual(providedToken, this.config.diagnosticsToken)) {
       throw new UnauthorizedException('Invalid diagnostics upload credentials');
     }
@@ -94,9 +96,11 @@ export class DiagnosticsController {
     let extension = 'tar.gz';
     let uploadContentType = 'application/gzip';
     let rawMetadata: Record<string, unknown> = {
-      app: readHeaderString(req, 'x-telemetry-app'),
-      release: readHeaderString(req, 'x-telemetry-release'),
-      platform: readHeaderString(req, 'x-telemetry-platform'),
+      app: readHeaderString(req, 'x-telemetry-app') ?? readHeaderString(req, 'x-bubai-app'),
+      release:
+        readHeaderString(req, 'x-telemetry-release') ?? readHeaderString(req, 'x-bubai-release'),
+      platform:
+        readHeaderString(req, 'x-telemetry-platform') ?? readHeaderString(req, 'x-bubai-platform'),
     };
 
     if (isJson) {

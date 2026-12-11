@@ -95,7 +95,7 @@ flowchart TB
   3. `cacheStatus`: `HIT` | `MISS` | `RANGE` | `HEAD` | `BYPASS`
   4. `country`: `request.cf?.country || 'XX'`
   5. `colo`: `request.cf?.colo || 'UNK'`
-  6. `denyReason`: `''` | `missing_sign` | `bad_format` | `expired` | `invalid_sign` | `bad_prefix`
+  6. `denyReason`: `''` | `missing_sign` | `bad_format` | `expired` | `invalid_sign` | `empty_path` | `path_traversal` | `bad_prefix`
   7. `pathBucket`: 前两段路径（如 `bubai/organization`、`bubai/user`、`bubai/public`，避免高基数）
 - `doubles`：
   1. `statusCode`
@@ -235,7 +235,7 @@ CREATE TABLE IF NOT EXISTS health_events (
   - 新增 `[triggers] crons = ["*/15 * * * *"]`
   - 新增可选 Secret/Var：`DASHBOARD_TOKEN`、`PROBE_TOKEN`、`CDN_PUBLIC_DOMAIN`（如 `cdn.marktion.cn`）
 - [ ] **1.2 Analytics Engine 埋点**（`apps/cf-cdn-worker/src/worker.js` + `src/analytics.js`）
-  - 区分 `denyReason`（`missing_sign` / `bad_format` / `expired` / `invalid_sign` / `bad_prefix`）
+  - 区分 `denyReason`（`missing_sign` / `bad_format` / `expired` / `invalid_sign` / `empty_path` / `path_traversal` / `bad_prefix`）
   - 所有响应路径通过 `ctx.waitUntil` 异步写入 `CDN_ANALYTICS`，确保主链路 0 额外延迟
 - [ ] **1.3 受控拨测探针路由**（`GET /__probe`）
   - 返回确定性 10KB 负载 + `X-Worker-Colo` / `X-Probe-Region` / `Cache-Control: public, max-age=60`
@@ -255,7 +255,7 @@ CREATE TABLE IF NOT EXISTS health_events (
 - [ ] **2.1 轻量 TC3-HMAC-SHA256 签名客户端**（`apps/cf-cdn-worker/src/providers/tencent-tc3.js`）
   - 使用 Web Crypto `crypto.subtle` 实现，零 npm 依赖，原生兼容 Cloudflare Worker
 - [ ] **2.2 腾讯云 CDN 边缘流量同步**（`apps/cf-cdn-worker/src/providers/tencent-cdn.js`）
-  - Cron 每小时调用 `cdn.tencentcloudapi.com` `DescribeCdnData`（拉取 `flux` / `request` / `bandwidth` / `fluxCache`），写入 D1 `tencent_cdn_hourly`
+  - Cron 每小时调用 `cdn.tencentcloudapi.com` `DescribeCdnData`（拉取 `flux` / `request` / `bandwidth` / `hitFlux`），写入 D1 `tencent_cdn_hourly`
   - Dashboard 总览合并腾讯云国内边缘流量 + CF 海外流量，并计算预估费用
 - [ ] **2.3 腾讯云云拨测（CAT）Provider**（`apps/cf-cdn-worker/src/providers/tencent-cat.js`）
   - 对接 `cat.tencentcloudapi.com` `DescribeProbeMetricData`（或 `DescribeDetailedSingleTaskData`），拉取国内华东/华北/华南 × 电信/联通/移动的 DNS/TCP/TLS/TTFB/可用率，写入 D1 `probe_samples`

@@ -59,6 +59,7 @@ export const VerifyResponseSchema = z.object({
 export const OverviewResponseSchema = z.object({
   range: z.enum(['24h', '7d', '30d']),
   domain: z.string(),
+  domains: z.array(z.string()).optional(),
   originDomain: z.string().nullable(),
   integrations: z.object({
     cfAnalytics: z.boolean(),
@@ -96,6 +97,15 @@ export const OverviewResponseSchema = z.object({
       bytes: z.number(),
     }),
   ),
+  topDeniedPaths: z
+    .array(
+      z.object({
+        reason: z.string(),
+        pathBucket: z.string(),
+        requests: z.number(),
+      }),
+    )
+    .optional(),
   lastVerify: VerifyResponseSchema.nullable(),
   lastProbeAt: z.number().nullable(),
 });
@@ -233,6 +243,8 @@ export const TriggerActionResponseSchema = z.object({
   ok: z.boolean(),
   inserted: z.number(),
   detail: z.string(),
+  hours: z.number().optional(),
+  errors: z.array(z.string()).optional(),
 });
 
 export class RangeQueryDto extends createZodDto(RangeQuerySchema) {}

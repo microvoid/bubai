@@ -1,13 +1,31 @@
 import posthog from 'posthog-js/dist/module.no-external';
 import { createPosthogBrowserPreset, TURN_ID_LOG_FIELD } from '@bubai/telemetry';
 import type { PosthogEventLike } from '@bubai/telemetry';
-import { isTauriDesktop } from '../desktop-bridge';
+import { desktopFetch, isTauriDesktop } from '../desktop-bridge';
 import { isLocalTelemetryEndpoint, type ResolvedWebTelemetryConfig } from './config';
 import { getActiveTurnId } from './fetch-trace';
 
 export interface TrackPosthogEventOptions {
   sendInstantly?: boolean;
   transport?: 'fetch' | 'XHR' | 'sendBeacon';
+}
+
+interface PosthogRequestConfigLike {
+  url?: string;
+  method?: string;
+  data?: unknown;
+  headers?: Record<string, string>;
+  callback?: (response: {
+    statusCode: number;
+    text?: string;
+    json?: unknown;
+    error?: unknown;
+  }) => void;
+}
+
+interface PosthogTransportHost {
+  _send_request?: (req: PosthogRequestConfigLike) => void;
+  _send_retriable_request?: (req: PosthogRequestConfigLike, transport?: string) => void;
 }
 
 export function shouldOptOutPosthogUserAgentFilter(
@@ -17,6 +35,94 @@ export function shouldOptOutPosthogUserAgentFilter(
 }
 
 let posthogInitialized = false;
+let desktopBridgeInstalled = false;
+
+function resolveOrigin(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function dispatchPosthogRequestViaDesktopFetch(
+  req: PosthogRequestConfigLike | undefined,
+  telemetryOrigin: string,
+): boolean {
+  if (!isTauriDesktop() || !req?.url) return false;
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(req.url);
+  } catch {
+    return false;
+  }
+  if (parsedUrl.origin !== telemetryOrigin) {
+    return false;
+  }
+
+  const method = (req.method || 'POST').toUpperCase();
+  const headers: Record<string, string> = { ...(req.headers ?? {}) };
+  let body: string | undefined;
+  if (method !== 'GET' && method !== 'HEAD' && req.data !== undefined) {
+    parsedUrl.searchParams.delete('compression');
+    body = typeof req.data === 'string' ? req.data : JSON.stringify(req.data);
+    if (!Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) {
+      headers['Content-Type'] = 'application/json';
+    }
+  }
+
+  void desktopFetch(parsedUrl.toString(), {
+    method,
+    headers,
+    ...(body !== undefined ? { body } : {}),
+  })
+    .then(async (response) => {
+      const text = await response.text().catch(() => '');
+      let json: unknown;
+      if (response.status === 200 && text) {
+        try {
+          json = JSON.parse(text);
+        } catch {
+          /* ignore non-JSON body */
+        }
+      }
+      req.callback?.({
+        statusCode: response.status,
+        text,
+        ...(json !== undefined ? { json } : {}),
+      });
+    })
+    .catch((error: unknown) => {
+      req.callback?.({ statusCode: 0, error });
+    });
+
+  return true;
+}
+
+function installDesktopPosthogBridge(telemetryEndpoint: string): void {
+  if (desktopBridgeInstalled || !isTauriDesktop()) return;
+  const telemetryOrigin = resolveOrigin(telemetryEndpoint);
+  if (!telemetryOrigin) return;
+
+  const host = posthog as unknown as PosthogTransportHost;
+  if (typeof host._send_request === 'function') {
+    const originalSendRequest = host._send_request.bind(posthog);
+    host._send_request = (req) => {
+      if (dispatchPosthogRequestViaDesktopFetch(req, telemetryOrigin)) return;
+      originalSendRequest(req);
+    };
+  }
+  if (typeof host._send_retriable_request === 'function') {
+    const originalSendRetriable = host._send_retriable_request.bind(posthog);
+    host._send_retriable_request = (req, transport) => {
+      if (dispatchPosthogRequestViaDesktopFetch(req, telemetryOrigin)) return;
+      originalSendRetriable(req, transport);
+    };
+  }
+  desktopBridgeInstalled = true;
+}
 
 function getTelemetryLibName(): 'bubai-desktop' | 'bubai-web' {
   return isTauriDesktop() ? 'bubai-desktop' : 'bubai-web';
@@ -57,8 +163,14 @@ export function initPosthog(config: ResolvedWebTelemetryConfig): boolean {
     return false;
   }
 
+  const desktop = isTauriDesktop();
+  if (desktop) {
+    installDesktopPosthogBridge(preset.api_host);
+  }
+
   posthog.init(config.posthogKey, {
     api_host: preset.api_host,
+    ...(desktop ? { api_transport: 'fetch' as const, disable_beacon: true } : {}),
     autocapture: false,
     capture_pageview: preset.capture_pageview,
     capture_pageleave: false,

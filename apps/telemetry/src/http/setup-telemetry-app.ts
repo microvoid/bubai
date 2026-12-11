@@ -24,8 +24,12 @@ const ALLOWED_CORS_HEADERS = [
   'X-Telemetry-Release',
   'X-Telemetry-Filename',
   'X-Diagnostics-Key',
+  'X-Bubai-Diagnostics-Token',
   'X-Telemetry-App',
   'X-Telemetry-Platform',
+  'X-Bubai-App',
+  'X-Bubai-Release',
+  'X-Bubai-Platform',
   'X-Bubai-Turn-Id',
 ].join(', ');
 

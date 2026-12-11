@@ -23,7 +23,7 @@
   },
   "scripts": {
     "dev": "bun run src/index.ts",
-    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/main.js --banner:js=\"import { createRequire as __bubRequire } from 'node:module'; const require = __bubRequire(import.meta.url);\"",
+    "build": "node scripts/build.mjs",
     "build:sidecar": "node ../desktop/scripts/build-sidecar.mjs",
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit"

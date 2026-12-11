@@ -1,4 +1,9 @@
 import { join } from 'node:path';
+import {
+  BubaiClient,
+  type BotGatewayAgentDescriptor,
+  type BotTurnRequestedEvent,
+} from '@bubai/chat-client';
 import { normalizeDesktopBotmuxEndpoint, type DesktopBotmuxAgentConfig } from './desktop-botmux';
 import { fileURLToPath } from 'node:url';
 import { TurnLimiter } from '@bubx/bot-adapters/process';
@@ -12,6 +17,149 @@ import {
   type PiAgentConfig,
 } from './config';
 import { configuredAgents, type RuntimeMode } from './direct-config';
+import { trackCliEvent } from './telemetry/reporter';
+
+type RuntimeAdapterKind = 'direct' | 'pi' | 'botmux';
+type TelemetryTurnStatus = 'completed' | 'failed' | 'timeout' | 'cancelled';
+
+interface TrackedRuntimeTurn {
+  turnId: string;
+  adapter: RuntimeAdapterKind;
+  cliId?: string;
+  startedAt: number;
+}
+
+const turnsByGatewayClient = new WeakMap<BubaiClient, Map<string, TrackedRuntimeTurn>>();
+let activeRuntimeTelemetryRefs = 0;
+let originalConnectBotGateway: BubaiClient['connectBotGateway'] | null = null;
+let originalCompleteBotTurn: BubaiClient['completeBotTurn'] | null = null;
+
+function inferRuntimeAdapter(agent: BotGatewayAgentDescriptor): RuntimeAdapterKind {
+  const caps = agent.capabilities ?? [];
+  if (caps.includes('terminal_attach') || caps.includes('session_control')) {
+    return 'botmux';
+  }
+  if (agent.cliId?.trim().toLowerCase() === 'pi') {
+    return 'pi';
+  }
+  return 'direct';
+}
+
+function normalizeTurnOutcome(
+  rawStatus: string | undefined,
+): { status: TelemetryTurnStatus; ok: boolean; errorCode?: string } {
+  if (rawStatus === 'completed') {
+    return { status: 'completed', ok: true };
+  }
+  if (rawStatus === 'timeout') {
+    return { status: 'timeout', ok: false, errorCode: 'turn_timeout' };
+  }
+  if (rawStatus === 'interrupted' || rawStatus === 'cancelled') {
+    return { status: 'cancelled', ok: false, errorCode: 'turn_cancelled' };
+  }
+  return { status: 'failed', ok: false, errorCode: 'turn_failed' };
+}
+
+function acquireRuntimeTurnTelemetry(): () => void {
+  if (activeRuntimeTelemetryRefs === 0) {
+    originalConnectBotGateway = BubaiClient.prototype.connectBotGateway;
+    originalCompleteBotTurn = BubaiClient.prototype.completeBotTurn;
+
+    const baseConnect = originalConnectBotGateway;
+    const baseComplete = originalCompleteBotTurn;
+
+    BubaiClient.prototype.connectBotGateway = function patchedConnectBotGateway(
+      this: BubaiClient,
+      params,
+    ) {
+      let turns = turnsByGatewayClient.get(this);
+      if (!turns) {
+        turns = new Map<string, TrackedRuntimeTurn>();
+        turnsByGatewayClient.set(this, turns);
+      }
+      const sdkTurns = turns;
+      const originalOnTurnRequested = params.onTurnRequested;
+      const wrappedParams = originalOnTurnRequested
+        ? {
+            ...params,
+            onTurnRequested: (event: BotTurnRequestedEvent) => {
+              const messageId = event.replyTarget?.messageId;
+              const matchedAgent = params.agents.find((agent) => agent.id === event.botId);
+              if (messageId && matchedAgent && !sdkTurns.has(messageId)) {
+                const adapter = inferRuntimeAdapter(matchedAgent);
+                const cliId = matchedAgent.cliId?.trim() || undefined;
+                const turnId = event.turnId?.trim() || messageId;
+                sdkTurns.set(messageId, {
+                  turnId,
+                  adapter,
+                  cliId,
+                  startedAt: Date.now(),
+                });
+                trackCliEvent('agent_turn_started', {
+                  turn_id: turnId,
+                  adapter,
+                  adapter_type: adapter,
+                  ...(cliId ? { cli_id: cliId } : {}),
+                });
+              }
+              originalOnTurnRequested(event);
+            },
+          }
+        : params;
+      return baseConnect.call(this, wrappedParams);
+    };
+
+    BubaiClient.prototype.completeBotTurn = function patchedCompleteBotTurn(
+      this: BubaiClient,
+      messageId,
+      input,
+      options,
+    ) {
+      const sdkTurns = turnsByGatewayClient.get(this);
+      const tracked = sdkTurns?.get(messageId);
+      if (tracked) {
+        sdkTurns!.delete(messageId);
+        const outcome = normalizeTurnOutcome(input?.status);
+        const metaCliId =
+          typeof input?.adapterMeta?.cliId === 'string' && input.adapterMeta.cliId.trim()
+            ? input.adapterMeta.cliId.trim()
+            : undefined;
+        const cliId = metaCliId ?? tracked.cliId;
+        const artifactCount = Array.isArray(input?.attachments) ? input.attachments.length : 0;
+        trackCliEvent('agent_turn_finished', {
+          turn_id: tracked.turnId,
+          adapter: tracked.adapter,
+          adapter_type: tracked.adapter,
+          ...(cliId ? { cli_id: cliId } : {}),
+          status: outcome.status,
+          ok: outcome.ok,
+          ...(outcome.errorCode ? { error_code: outcome.errorCode } : {}),
+          duration_ms: Math.max(0, Date.now() - tracked.startedAt),
+          artifact_count: artifactCount,
+        });
+      }
+      return baseComplete.call(this, messageId, input, options);
+    };
+  }
+  activeRuntimeTelemetryRefs += 1;
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    activeRuntimeTelemetryRefs = Math.max(0, activeRuntimeTelemetryRefs - 1);
+    if (activeRuntimeTelemetryRefs === 0) {
+      if (originalConnectBotGateway) {
+        BubaiClient.prototype.connectBotGateway = originalConnectBotGateway;
+        originalConnectBotGateway = null;
+      }
+      if (originalCompleteBotTurn) {
+        BubaiClient.prototype.completeBotTurn = originalCompleteBotTurn;
+        originalCompleteBotTurn = null;
+      }
+    }
+  };
+}
 
 export async function startRuntime(
   options: BotmuxBridgeOptions & {
@@ -50,12 +198,14 @@ export async function startRuntime(
   const hasBotmux = hasDefaultBotmux || desktopBotmux.length > 0;
   let stopped = false;
   let activation = Promise.resolve();
+  const releaseTurnTelemetry = acquireRuntimeTurnTelemetry();
 
   function stop() {
     stopped = true;
     for (const instance of instances.splice(0)) instance.stop();
     localAgents.clear();
     directBridges.clear();
+    releaseTurnTelemetry();
   }
 
   function attach(kind: 'direct' | 'pi' | 'botmux', configs: { externalId: string }[], instance: Instance) {
@@ -261,13 +411,17 @@ export async function startRuntime(
         const active = instances.splice(0);
         localAgents.clear();
         directBridges.clear();
-        await Promise.allSettled(
-          active.map((inst) =>
-            inst.stopAndReportInterrupted
-              ? inst.stopAndReportInterrupted(reason)
-              : Promise.resolve(inst.stop()),
-          ),
-        );
+        try {
+          await Promise.allSettled(
+            active.map((inst) =>
+              inst.stopAndReportInterrupted
+                ? inst.stopAndReportInterrupted(reason)
+                : Promise.resolve(inst.stop()),
+            ),
+          );
+        } finally {
+          releaseTurnTelemetry();
+        }
       },
       stop,
     };

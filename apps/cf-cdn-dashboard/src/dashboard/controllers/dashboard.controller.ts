@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Inject, Post, Query, UseGuards } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -185,15 +185,30 @@ export class DashboardController {
     operationId: 'dashboard_sync_tencent',
     summary: 'Sync recent Tencent Cloud CDN hourly traffic metrics',
   })
+  @ApiQuery({
+    name: 'hours',
+    required: false,
+    type: Number,
+    description: 'Hours to sync/backfill (default 24, max 720)',
+  })
   @ApiOkResponse({ type: TriggerActionResponseDto })
-  async syncTencent() {
-    const res = await this.tencentCdn.syncRecentHours(24);
+  async syncTencent(@Query('hours') rawHours?: string) {
+    const parsedHours = rawHours !== undefined && rawHours.trim() !== '' ? Number(rawHours) : 24;
+    if (!Number.isFinite(parsedHours) || parsedHours < 1) {
+      throw new BadRequestException('Invalid hours parameter (expected integer 1..720)');
+    }
+    const safeHours = Math.max(1, Math.min(720, Math.floor(parsedHours)));
+    const res = await this.tencentCdn.syncRecentHours(safeHours);
     return {
-      ok: res.configured,
+      ok: res.configured && res.errors.length === 0,
       inserted: res.synced,
-      detail: res.configured
-        ? `已同步腾讯云 CDN 最近 ${res.synced} 小时数据`
-        : '未配置 TENCENT_SECRET_ID / TENCENT_SECRET_KEY',
+      hours: res.hours,
+      errors: res.errors,
+      detail: !res.configured
+        ? '未配置 TENCENT_SECRET_ID / TENCENT_SECRET_KEY'
+        : res.errors.length > 0
+          ? `已同步腾讯云 CDN 最近 ${res.synced} 小时数据（${res.errors.length} 项指标失败：${res.errors.join('; ')}）`
+          : `已同步腾讯云 CDN 最近 ${res.synced} 小时数据（窗口 ${res.hours}h）`,
     };
   }
 }

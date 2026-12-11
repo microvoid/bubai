@@ -8,6 +8,8 @@ export interface CfTrafficSummary {
   originPullBytes: number;
   totalRequests: number;
   hitRequests: number;
+  directCacheableRequests: number;
+  directHitRequests: number;
   originPullRequests: number;
   avgOriginLatencyMs: number;
   deniedTotal: number;
@@ -20,6 +22,7 @@ export interface CfTrafficSummary {
     denied: number;
   }>;
   topPaths: Array<{ pathBucket: string; requests: number; bytes: number }>;
+  topDeniedPaths: Array<{ reason: string; pathBucket: string; requests: number }>;
 }
 
 @Injectable()
@@ -40,12 +43,15 @@ export class CloudflareAnalyticsService {
       originPullBytes: 0,
       totalRequests: 0,
       hitRequests: 0,
+      directCacheableRequests: 0,
+      directHitRequests: 0,
       originPullRequests: 0,
       avgOriginLatencyMs: 0,
       deniedTotal: 0,
       deniedByReason: {},
       hourly: [],
       topPaths: [],
+      topDeniedPaths: [],
     };
     const cfg = this.config.cfAnalyticsConfig;
     if (!cfg) return empty;
@@ -54,7 +60,7 @@ export class CloudflareAnalyticsService {
     const dataset = cfg.dataset.replace(/[^a-zA-Z0-9_]/g, '');
 
     try {
-      const [hourlyRows, denyRows, pathRows] = await Promise.all([
+      const [hourlyRows, denyRows, pathRows, directHitRows, deniedPathRows] = await Promise.all([
         this.runSql<{
           hour_ts: number;
           source: string;
@@ -99,6 +105,31 @@ export class CloudflareAnalyticsService {
           ORDER BY bytes DESC
           LIMIT 8`,
         ),
+        this.runSql<{ cache_status: string; reqs: number }>(
+          cfg,
+          `SELECT
+            blob3 AS cache_status,
+            sum(double4) AS reqs
+          FROM ${dataset}
+          WHERE timestamp >= NOW() - INTERVAL '${safeHours}' HOUR
+            AND blob2 = 'cf-direct'
+            AND blob1 != 'probe'
+            AND double1 < 400
+          GROUP BY cache_status`,
+        ),
+        this.runSql<{ reason: string; bucket: string; reqs: number }>(
+          cfg,
+          `SELECT
+            blob6 AS reason,
+            blob7 AS bucket,
+            sum(double4) AS reqs
+          FROM ${dataset}
+          WHERE timestamp >= NOW() - INTERVAL '${safeHours}' HOUR
+            AND double1 = 403
+          GROUP BY reason, bucket
+          ORDER BY reqs DESC
+          LIMIT 10`,
+        ),
       ]);
 
       const hourlyMap = new Map<
@@ -140,6 +171,14 @@ export class CloudflareAnalyticsService {
         hourlyMap.set(hourTs, bucket);
       }
 
+      for (const d of directHitRows) {
+        const reqs = Number(d.reqs || 0);
+        empty.directCacheableRequests += reqs;
+        if (d.cache_status === 'HIT') {
+          empty.directHitRequests += reqs;
+        }
+      }
+
       if (empty.originPullRequests > 0) {
         empty.avgOriginLatencyMs = Math.round(originLatWeighted / empty.originPullRequests);
       }
@@ -156,6 +195,11 @@ export class CloudflareAnalyticsService {
         pathBucket: p.bucket || 'unknown',
         requests: Number(p.reqs || 0),
         bytes: Number(p.bytes || 0),
+      }));
+      empty.topDeniedPaths = deniedPathRows.map((p) => ({
+        reason: p.reason || 'unknown',
+        pathBucket: p.bucket || '/',
+        requests: Number(p.reqs || 0),
       }));
       return empty;
     } catch (err) {

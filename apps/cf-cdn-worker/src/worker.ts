@@ -7,7 +7,13 @@ import {
   verifyTypeDSignature,
 } from './crypto.js';
 import { handleProbeRequest } from './probe.js';
-import type { ExecutionContextLike, R2ObjectLike, WorkerEnv, WorkerRequest } from './types.js';
+import type {
+  ExecutionContextLike,
+  R2ObjectLike,
+  SignatureDenyReason,
+  WorkerEnv,
+  WorkerRequest,
+} from './types.js';
 
 export { classifyTypeDSignature, md5Hex, verifyTypeDSignature };
 
@@ -114,6 +120,20 @@ function parsePrefixes(raw: string | undefined, fallback: string): string[] {
     .filter(Boolean);
 }
 
+function parseOriginHostnames(raw: string | undefined): Set<string> {
+  const hosts = new Set<string>();
+  if (typeof raw !== 'string') return hosts;
+  for (const part of raw.split(',')) {
+    const normalized = part
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/.*$/, '');
+    if (normalized) hosts.add(normalized);
+  }
+  return hosts;
+}
+
 interface DefaultCacheStorage {
   default?: Cache;
 }
@@ -137,7 +157,11 @@ export default {
     const isTrustedOriginPull = Boolean(
       env.ORIGIN_SECRET && originSecret && constantTimeEqual(originSecret, env.ORIGIN_SECRET),
     );
-    const source: 'tc-origin' | 'cf-direct' = isTrustedOriginPull ? 'tc-origin' : 'cf-direct';
+    const isOriginHostname = parseOriginHostnames(env.ORIGIN_HOSTNAMES).has(
+      url.hostname.toLowerCase(),
+    );
+    const source: 'tc-origin' | 'cf-direct' =
+      isTrustedOriginPull || isOriginHostname ? 'tc-origin' : 'cf-direct';
 
     if (url.pathname === '/__probe' || url.pathname === '/__probe.js') {
       return handleProbeRequest({
@@ -165,12 +189,20 @@ export default {
     const isSigned = signedPrefixes.some((prefix) => key.startsWith(prefix));
     const pathBucket = toPathBucket(key);
 
-    if (!key || key.includes('..') || (!isPublic && !isSigned)) {
+    const denyReason: SignatureDenyReason | null = !key
+      ? 'empty_path'
+      : key.includes('..')
+        ? 'path_traversal'
+        : !isPublic && !isSigned
+          ? 'bad_prefix'
+          : null;
+
+    if (denyReason) {
       writeMetric(env, ctx, request, {
         zone: 'denied',
         source,
         cacheStatus: 'BYPASS',
-        denyReason: 'bad_prefix',
+        denyReason,
         pathBucket,
         statusCode: 403,
         bytes: 0,
@@ -206,7 +238,7 @@ export default {
     const hasRange = request.headers.has('Range');
     const cache =
       typeof caches !== 'undefined' ? (caches as unknown as DefaultCacheStorage).default ?? null : null;
-    const cacheKey = new Request(`${url.origin}${url.pathname}`, { method: 'GET' });
+    const cacheKey = new Request(`https://cache.internal${url.pathname}`, { method: 'GET' });
 
     if (request.method === 'GET' && !hasRange && cache) {
       const cached = await cache.match(cacheKey);

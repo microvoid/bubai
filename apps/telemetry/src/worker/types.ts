@@ -67,7 +67,8 @@ export const DEFAULT_GCP_LOG_NAME = 'bubai-telemetry';
 export const DEFAULT_DAILY_BYTE_BUDGET = 1_288_490_188; // 1.2 GiB
 export const DEFAULT_RATE_LIMIT_PER_MIN = 120;
 export const DEFAULT_SOURCEMAP_MAX_PARSE_BYTES = 16 * 1024 * 1024; // 16 MiB
-export const DEFAULT_CORS_ORIGINS = 'https://bubai.app,tauri://localhost,http://tauri.localhost';
+export const DEFAULT_CORS_ORIGINS =
+  'https://bubai.app,tauri://localhost,http://tauri.localhost,https://tauri.localhost';
 
 export const INGEST_MAX_BODY_BYTES = 256 * 1024; // 256 KiB
 export const DIAGNOSTICS_MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MiB

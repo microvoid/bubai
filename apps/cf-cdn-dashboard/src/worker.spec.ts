@@ -1,5 +1,5 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DAY_MS, HOUR_MS, type ProbesResponse, type ProbeNodeHistoryResponse } from './common/probe-analytics.js';
 import { ProbeNodeHistoryResponseSchema, ProbesResponseSchema } from './dashboard/dto/dashboard.dto.js';
 import worker, {
@@ -590,6 +590,268 @@ describe('@bubai/cf-cdn-dashboard worker arbitrary time-range probes & node-hist
     expect(emptyBody.latestByNode).toEqual([]);
     expect(emptyBody.regionAverages).toEqual([]);
     expect(emptyBody.timeseries).toEqual([]);
+
+    db.close();
+  });
+});
+
+describe('@bubai/cf-cdn-dashboard Tencent hitFlux sync & CF Analytics metric formulas', () => {
+  const token = 'worker-metrics-secret';
+  const authHeaders = { Authorization: `Bearer ${token}` };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('requests hitFlux (never fluxCache), persists non-zero cnHitRate, logs/returns partial errors, and supports ?hours=N backfill', async () => {
+    const { db, d1 } = createSqliteD1();
+    const nowHour = Math.floor(Date.now() / 3600_000) * 3600;
+    const bj = new Date((nowHour + 8 * 3600) * 1000);
+    const bjTimeStr = `${bj.getUTCFullYear()}-${String(bj.getUTCMonth() + 1).padStart(2, '0')}-${String(bj.getUTCDate()).padStart(2, '0')} ${String(bj.getUTCHours()).padStart(2, '0')}:00:00`;
+
+    const requestedMetrics: string[] = [];
+    const requestedPayloads: Array<Record<string, unknown>> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://cdn.tencentcloudapi.com/') {
+        const payload = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        const metric = String(payload.Metric ?? '');
+        requestedMetrics.push(metric);
+        requestedPayloads.push(payload);
+        const valueByMetric: Record<string, number> = {
+          flux: 1_000_000,
+          request: 500,
+          hitFlux: 900_000,
+          bandwidth: 8_000_000,
+        };
+        return new Response(
+          JSON.stringify({
+            Response: {
+              Data: [
+                { CdnData: [{ DetailData: [{ Time: bjTimeStr, Value: valueByMetric[metric] ?? 0 }] }] },
+                { CdnData: [{ DetailData: [{ Time: bjTimeStr, Value: (valueByMetric[metric] ?? 0) / 2 }] }] },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    const env: DashboardWorkerEnv = {
+      DASHBOARD_TOKEN: token,
+      CDN_DB: d1,
+      TENCENT_SECRET_ID: 'AKID_TEST',
+      TENCENT_SECRET_KEY: 'SECRET_TEST',
+      TENCENT_CDN_DOMAINS: 'files.marktion.cn,cdn.marktion.cn',
+    };
+
+    // 1) Invalid hours returns 400
+    const badHoursRes = await worker.fetch(
+      new Request('https://dash.example.com/api/sync-tencent?hours=0', {
+        method: 'POST',
+        headers: authHeaders,
+      }),
+      env,
+    );
+    expect(badHoursRes.status).toBe(400);
+
+    // 2) Valid backfill ?hours=72 calls DescribeCdnData with Metric='hitFlux' and both domains
+    const syncRes = await worker.fetch(
+      new Request('https://dash.example.com/api/sync-tencent?hours=72', {
+        method: 'POST',
+        headers: authHeaders,
+      }),
+      env,
+    );
+    expect(syncRes.status).toBe(200);
+    const syncBody = (await syncRes.json()) as {
+      ok: boolean;
+      inserted: number;
+      hours: number;
+      errors: string[];
+    };
+    expect(syncBody).toMatchObject({ ok: true, inserted: 1, hours: 72, errors: [] });
+    expect(requestedMetrics).toEqual(['flux', 'request', 'hitFlux', 'bandwidth']);
+    expect(requestedMetrics).not.toContain('fluxCache');
+    expect(requestedPayloads[0]?.Domains).toEqual(['files.marktion.cn', 'cdn.marktion.cn']);
+
+    // 3) Overview computes non-zero cnHitRate = 90.0% (1_350_000 / 1_500_000) and overallHitRate = 90.0%
+    const ovRes = await worker.fetch(
+      new Request('https://dash.example.com/api/overview?range=24h', { headers: authHeaders }),
+      env,
+    );
+    expect(ovRes.status).toBe(200);
+    const ovBody = (await ovRes.json()) as {
+      kpis: { cnFluxBytes: number; cnHitRate: number; overallHitRate: number };
+    };
+    expect(ovBody.kpis.cnFluxBytes).toBe(1_500_000);
+    expect(ovBody.kpis.cnHitRate).toBe(90);
+    expect(ovBody.kpis.overallHitRate).toBe(90);
+
+    // 4) Partial metric failure logs console.error, returns errors[], and preserves prior hit_flux_bytes
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchSpy.mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://cdn.tencentcloudapi.com/') {
+        const payload = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        const metric = String(payload.Metric ?? '');
+        if (metric === 'hitFlux') {
+          return new Response(
+            JSON.stringify({
+              Response: { Error: { Code: 'LimitExceeded', Message: 'Rate limit hit' } },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            Response: {
+              Data: [{ CdnData: [{ DetailData: [{ Time: bjTimeStr, Value: 1_500_000 }] }] }],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    const partialRes = await worker.fetch(
+      new Request('https://dash.example.com/api/sync-tencent?hours=9999', {
+        method: 'POST',
+        headers: authHeaders,
+      }),
+      env,
+    );
+    expect(partialRes.status).toBe(200);
+    const partialBody = (await partialRes.json()) as {
+      ok: boolean;
+      hours: number;
+      errors: string[];
+    };
+    expect(partialBody.ok).toBe(false);
+    expect(partialBody.hours).toBe(720);
+    expect(partialBody.errors).toHaveLength(1);
+    expect(partialBody.errors[0]).toContain('hitFlux:');
+    expect(errorSpy).toHaveBeenCalled();
+
+    // Existing hit_flux_bytes (1_350_000) must NOT be wiped to 0 when hitFlux call failed
+    const rowAfter = db
+      .prepare('SELECT hit_flux_bytes FROM tencent_cdn_hourly WHERE hour_ts = ?')
+      .get(nowHour) as { hit_flux_bytes: number };
+    expect(rowAfter.hit_flux_bytes).toBe(1_350_000);
+
+    db.close();
+  });
+
+  it('excludes probe/403/origin from overseasHitRate, eliminates deniedRate double-counting, and returns topDeniedPaths', async () => {
+    const { db, d1 } = createSqliteD1();
+    const nowHour = Math.floor(Date.now() / 3600_000) * 3600;
+    const executedSql: string[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/analytics_engine/sql')) {
+        const sql = String(init?.body ?? '');
+        executedSql.push(sql);
+        if (sql.includes("blob2 = 'cf-direct'") && sql.includes("blob1 != 'probe'") && sql.includes('double1 < 400')) {
+          // Only real overseas cacheable traffic: 80 HIT + 20 MISS = 80.0%
+          return new Response(
+            JSON.stringify({
+              data: [
+                { cache_status: 'HIT', reqs: 80 },
+                { cache_status: 'MISS', reqs: 20 },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (sql.includes('GROUP BY reason, bucket')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                { reason: 'bad_prefix', bucket: 'wp-login.php', reqs: 15 },
+                { reason: 'empty_path', bucket: '', reqs: 5 },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (sql.includes('GROUP BY reason')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                { reason: 'bad_prefix', reqs: 15 },
+                { reason: 'empty_path', reqs: 5 },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (sql.includes('GROUP BY bucket')) {
+          return new Response(
+            JSON.stringify({
+              data: [{ bucket: 'bubai/public', reqs: 100, bytes: 200_000 }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        // Main hourly summary: totalRequests = 200 (100 cf-direct + 50 probe HIT + 30 tc-origin MISS + 20 denied 403)
+        return new Response(
+          JSON.stringify({
+            data: [
+              { hour_ts: nowHour, source: 'cf-direct', cache_status: 'HIT', bytes: 160_000, reqs: 130, avg_lat: 8 },
+              { hour_ts: nowHour, source: 'cf-direct', cache_status: 'MISS', bytes: 40_000, reqs: 20, avg_lat: 45 },
+              { hour_ts: nowHour, source: 'cf-direct', cache_status: 'BYPASS', bytes: 0, reqs: 20, avg_lat: 2 },
+              { hour_ts: nowHour, source: 'tc-origin', cache_status: 'MISS', bytes: 300_000, reqs: 30, avg_lat: 120 },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    const env: DashboardWorkerEnv = {
+      DASHBOARD_TOKEN: token,
+      CDN_DB: d1,
+      CF_ACCOUNT_ID: 'acc_123',
+      CF_API_TOKEN: 'cf_tok',
+      CF_ANALYTICS_DATASET: 'bubai_cdn_metrics',
+    };
+
+    const res = await worker.fetch(
+      new Request('https://dash.example.com/api/overview?range=24h', { headers: authHeaders }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      kpis: { overseasHitRate: number; deniedTotal: number; deniedRate: number; overallHitRate: number };
+      topDeniedPaths: Array<{ reason: string; pathBucket: string; requests: number }>;
+    };
+
+    // Must filter cf-direct + zone != probe + statusCode < 400 -> 80 / 100 = 80.0%
+    // (Old buggy formula would have done 130 / 200 = 65.0%)
+    expect(body.kpis.overseasHitRate).toBe(80);
+    expect(body.kpis.overallHitRate).toBe(80);
+
+    // Must NOT double-count deniedTotal in denominator: 20 / 200 = 10.0% (NOT 20 / 220 = 9.09%)
+    expect(body.kpis.deniedTotal).toBe(20);
+    expect(body.kpis.deniedRate).toBe(10);
+
+    expect(body.topDeniedPaths).toEqual([
+      { reason: 'bad_prefix', pathBucket: 'wp-login.php', requests: 15 },
+      { reason: 'empty_path', pathBucket: '/', requests: 5 },
+    ]);
+    expect(
+      executedSql.some(
+        (s) =>
+          s.includes("blob2 = 'cf-direct'") &&
+          s.includes("blob1 != 'probe'") &&
+          s.includes('double1 < 400'),
+      ),
+    ).toBe(true);
 
     db.close();
   });

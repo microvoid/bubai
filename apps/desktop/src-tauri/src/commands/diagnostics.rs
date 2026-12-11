@@ -15,6 +15,9 @@ use tauri::{AppHandle, Manager};
 pub const MAX_RAW_DIAGNOSTICS_BYTES: usize = 2 * 1024 * 1024; // 2 MiB
 pub const MAX_COMPRESSED_DIAGNOSTICS_BYTES: usize = 5 * 1024 * 1024; // 5 MiB
 const DEFAULT_TELEMETRY_ENDPOINT: &str = "https://telemetry.bubai.app";
+pub(crate) const DIAGNOSTICS_APP_HEADER: &str = "X-Telemetry-App";
+pub(crate) const DIAGNOSTICS_RELEASE_HEADER: &str = "X-Telemetry-Release";
+pub(crate) const DIAGNOSTICS_PLATFORM_HEADER: &str = "X-Telemetry-Platform";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -283,14 +286,18 @@ pub async fn upload_diagnostics(
         option_env!("BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN"),
     );
 
-    let release = format!("bubai-desktop@{}", env!("CARGO_PKG_VERSION"));
+    let runtime_release = std::env::var("BUBAI_TELEMETRY_RELEASE").ok();
+    let release = telemetry::resolve_release(
+        runtime_release.as_deref(),
+        option_env!("BUBAI_TELEMETRY_RELEASE"),
+    );
     let client = &app.state::<HttpClientState>().client;
     let mut req = client
         .post(&url)
         .header(CONTENT_TYPE, "application/gzip")
-        .header("X-Bubai-App", "desktop")
-        .header("X-Bubai-Release", &release)
-        .header("X-Bubai-Platform", std::env::consts::OS)
+        .header(DIAGNOSTICS_APP_HEADER, "desktop")
+        .header(DIAGNOSTICS_RELEASE_HEADER, &release)
+        .header(DIAGNOSTICS_PLATFORM_HEADER, std::env::consts::OS)
         .body(archive);
 
     if let Some(tok) = token {
@@ -514,5 +521,9 @@ mod tests {
             Some("cmp-tok")
         );
         assert_eq!(resolve_token(None, None, None), None);
+
+        assert_eq!(DIAGNOSTICS_APP_HEADER, "X-Telemetry-App");
+        assert_eq!(DIAGNOSTICS_RELEASE_HEADER, "X-Telemetry-Release");
+        assert_eq!(DIAGNOSTICS_PLATFORM_HEADER, "X-Telemetry-Platform");
     }
 }

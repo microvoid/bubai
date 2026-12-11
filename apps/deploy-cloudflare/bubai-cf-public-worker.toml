@@ -8,6 +8,7 @@ workers_dev = true
 [vars]
 PUBLIC_PREFIXES = "bubai/public/"
 SIGNED_PREFIXES = ""
+ORIGIN_HOSTNAMES = "r2-public.microvoid.io"
 PUBLIC_PROBE = "true"
 
 [[r2_buckets]]

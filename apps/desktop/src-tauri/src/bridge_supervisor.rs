@@ -63,6 +63,62 @@ pub struct BridgeSupervisor {
 /// only the bare binary name here.
 pub(crate) const BUB_SIDECAR_NAME: &str = "bub";
 
+pub(crate) fn resolve_sidecar_telemetry_env(
+    user_env: &HashMap<String, String>,
+    process_disabled: Option<&str>,
+    process_posthog_key: Option<&str>,
+    process_endpoint: Option<&str>,
+    process_diagnostics_token: Option<&str>,
+    compile_posthog_key: Option<&str>,
+    compile_endpoint: Option<&str>,
+    compile_diagnostics_token: Option<&str>,
+) -> Vec<(&'static str, String)> {
+    let user_disabled = user_env.get("BUBAI_TELEMETRY_DISABLED").map(String::as_str);
+    if telemetry::is_telemetry_disabled_value(user_disabled) {
+        return Vec::new();
+    }
+    if telemetry::is_telemetry_disabled_value(process_disabled) {
+        return vec![("BUBAI_TELEMETRY_DISABLED", "1".to_string())];
+    }
+
+    let mut injected = Vec::new();
+    let candidates = [
+        (
+            "BUBAI_TELEMETRY_POSTHOG_KEY",
+            process_posthog_key,
+            compile_posthog_key,
+        ),
+        (
+            "BUBAI_TELEMETRY_ENDPOINT",
+            process_endpoint,
+            compile_endpoint,
+        ),
+        (
+            "BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN",
+            process_diagnostics_token,
+            compile_diagnostics_token,
+        ),
+    ];
+
+    for (key, process_val, compile_val) in candidates {
+        let has_user_value = user_env
+            .get(key)
+            .is_some_and(|v| !v.trim().is_empty());
+        if has_user_value {
+            continue;
+        }
+        let fallback = process_val
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .or_else(|| compile_val.map(str::trim).filter(|v| !v.is_empty()));
+        if let Some(val) = fallback {
+            injected.push((key, val.to_string()));
+        }
+    }
+
+    injected
+}
+
 pub fn sidecar_command(
     app: &AppHandle,
     profile: &BridgeProfile,
@@ -84,6 +140,22 @@ pub fn sidecar_command(
         ) {
             cmd = cmd.env(key, value);
         }
+    }
+    let process_disabled = std::env::var("BUBAI_TELEMETRY_DISABLED").ok();
+    let process_posthog_key = std::env::var("BUBAI_TELEMETRY_POSTHOG_KEY").ok();
+    let process_endpoint = std::env::var("BUBAI_TELEMETRY_ENDPOINT").ok();
+    let process_diagnostics_token = std::env::var("BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN").ok();
+    for (key, value) in resolve_sidecar_telemetry_env(
+        env,
+        process_disabled.as_deref(),
+        process_posthog_key.as_deref(),
+        process_endpoint.as_deref(),
+        process_diagnostics_token.as_deref(),
+        option_env!("BUBAI_TELEMETRY_POSTHOG_KEY"),
+        option_env!("BUBAI_TELEMETRY_ENDPOINT"),
+        option_env!("BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN"),
+    ) {
+        cmd = cmd.env(key, value);
     }
     Ok(cmd.env("BUBAI_CONFIG_DIR", &profile.config_dir))
 }
@@ -681,6 +753,88 @@ mod tests {
         assert_eq!(BUB_SIDECAR_NAME, "bub");
         assert!(!BUB_SIDECAR_NAME.contains('/'));
         assert!(!BUB_SIDECAR_NAME.contains('\\'));
+    }
+
+    #[test]
+    fn resolves_sidecar_telemetry_env_respecting_user_overrides_and_disabled() {
+        // 1. Injects compile-time defaults when user env does not set them.
+        let empty = HashMap::new();
+        let injected = resolve_sidecar_telemetry_env(
+            &empty,
+            None,
+            None,
+            None,
+            None,
+            Some("phc_compile"),
+            Some("https://telemetry.bubai.app"),
+            Some("diag_compile"),
+        );
+        assert_eq!(
+            injected,
+            vec![
+                ("BUBAI_TELEMETRY_POSTHOG_KEY", "phc_compile".to_string()),
+                (
+                    "BUBAI_TELEMETRY_ENDPOINT",
+                    "https://telemetry.bubai.app".to_string()
+                ),
+                ("BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN", "diag_compile".to_string()),
+            ]
+        );
+
+        // 2. Preserves explicit user env without overwriting.
+        let mut user_env = HashMap::new();
+        user_env.insert(
+            "BUBAI_TELEMETRY_POSTHOG_KEY".to_string(),
+            "phc_user".to_string(),
+        );
+        user_env.insert(
+            "BUBAI_TELEMETRY_ENDPOINT".to_string(),
+            "http://127.0.0.1:4100".to_string(),
+        );
+        let partial = resolve_sidecar_telemetry_env(
+            &user_env,
+            None,
+            Some("phc_proc"),
+            Some("https://proc.example"),
+            None,
+            Some("phc_compile"),
+            Some("https://telemetry.bubai.app"),
+            Some("diag_compile"),
+        );
+        assert_eq!(
+            partial,
+            vec![("BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN", "diag_compile".to_string())]
+        );
+
+        // 3. Respects BUBAI_TELEMETRY_DISABLED=1 from user env (injects nothing).
+        let mut disabled_user = HashMap::new();
+        disabled_user.insert("BUBAI_TELEMETRY_DISABLED".to_string(), "1".to_string());
+        assert!(resolve_sidecar_telemetry_env(
+            &disabled_user,
+            None,
+            Some("phc_proc"),
+            Some("https://proc.example"),
+            Some("diag_proc"),
+            Some("phc_compile"),
+            Some("https://telemetry.bubai.app"),
+            Some("diag_compile"),
+        )
+        .is_empty());
+
+        // 4. Respects BUBAI_TELEMETRY_DISABLED=1 from process env (propagates disable flag, no keys).
+        assert_eq!(
+            resolve_sidecar_telemetry_env(
+                &empty,
+                Some("true"),
+                Some("phc_proc"),
+                Some("https://proc.example"),
+                None,
+                Some("phc_compile"),
+                Some("https://telemetry.bubai.app"),
+                None,
+            ),
+            vec![("BUBAI_TELEMETRY_DISABLED", "1".to_string())]
+        );
     }
 
     #[test]

@@ -256,12 +256,15 @@ async function queryCfAnalytics(env: DashboardWorkerEnv, hours: number) {
     originPullBytes: 0,
     totalRequests: 0,
     hitRequests: 0,
+    directCacheableRequests: 0,
+    directHitRequests: 0,
     originPullRequests: 0,
     avgOriginLatencyMs: 0,
     deniedTotal: 0,
     deniedByReason: {} as Record<string, number>,
     hourly: [] as Array<{ hourTs: number; cfBytes: number; originPullBytes: number }>,
     topPaths: [] as Array<{ pathBucket: string; requests: number; bytes: number }>,
+    topDeniedPaths: [] as Array<{ reason: string; pathBucket: string; requests: number }>,
   };
   if (!env.CF_ACCOUNT_ID || !env.CF_API_TOKEN) return empty;
   const dataset = (env.CF_ANALYTICS_DATASET || 'bubai_cdn_metrics').replace(/[^a-zA-Z0-9_]/g, '');
@@ -282,7 +285,7 @@ async function queryCfAnalytics(env: DashboardWorkerEnv, hours: number) {
   };
 
   try {
-    const [rows, denies, pathRows] = await Promise.all([
+    const [rows, denies, pathRows, directHitRows, deniedPathRows] = await Promise.all([
       runSql<{ hour_ts: number; source: string; cache_status: string; bytes: number; reqs: number; avg_lat: number }>(
         `SELECT intDiv(toUInt32(timestamp), 3600) * 3600 AS hour_ts, blob2 AS source, blob3 AS cache_status, sum(double2) AS bytes, sum(double4) AS reqs, avg(double3) AS avg_lat FROM ${dataset} WHERE timestamp >= NOW() - INTERVAL '${safeHours}' HOUR GROUP BY hour_ts, source, cache_status ORDER BY hour_ts ASC`,
       ),
@@ -291,6 +294,12 @@ async function queryCfAnalytics(env: DashboardWorkerEnv, hours: number) {
       ),
       runSql<{ bucket: string; reqs: number; bytes: number }>(
         `SELECT blob7 AS bucket, sum(double4) AS reqs, sum(double2) AS bytes FROM ${dataset} WHERE timestamp >= NOW() - INTERVAL '${safeHours}' HOUR AND double1 >= 200 AND double1 < 300 GROUP BY bucket ORDER BY bytes DESC LIMIT 8`,
+      ),
+      runSql<{ cache_status: string; reqs: number }>(
+        `SELECT blob3 AS cache_status, sum(double4) AS reqs FROM ${dataset} WHERE timestamp >= NOW() - INTERVAL '${safeHours}' HOUR AND blob2 = 'cf-direct' AND blob1 != 'probe' AND double1 < 400 GROUP BY cache_status`,
+      ),
+      runSql<{ reason: string; bucket: string; reqs: number }>(
+        `SELECT blob6 AS reason, blob7 AS bucket, sum(double4) AS reqs FROM ${dataset} WHERE timestamp >= NOW() - INTERVAL '${safeHours}' HOUR AND double1 = 403 GROUP BY reason, bucket ORDER BY reqs DESC LIMIT 10`,
       ),
     ]);
 
@@ -315,6 +324,11 @@ async function queryCfAnalytics(env: DashboardWorkerEnv, hours: number) {
       if (r.cache_status === 'HIT') empty.hitRequests += reqs;
       hMap.set(hourTs, cur);
     }
+    for (const d of directHitRows) {
+      const reqs = Number(d.reqs || 0);
+      empty.directCacheableRequests += reqs;
+      if (d.cache_status === 'HIT') empty.directHitRequests += reqs;
+    }
     if (empty.originPullRequests > 0) {
       empty.avgOriginLatencyMs = Math.round(latWeighted / empty.originPullRequests);
     }
@@ -329,6 +343,11 @@ async function queryCfAnalytics(env: DashboardWorkerEnv, hours: number) {
       pathBucket: p.bucket || 'unknown',
       requests: Number(p.reqs || 0),
       bytes: Number(p.bytes || 0),
+    }));
+    empty.topDeniedPaths = deniedPathRows.map((p) => ({
+      reason: p.reason || 'unknown',
+      pathBucket: p.bucket || '/',
+      requests: Number(p.reqs || 0),
     }));
   } catch {
     // Non-fatal
@@ -829,18 +848,27 @@ async function sendAlertWebhook(env: DashboardWorkerEnv, title: string, detail: 
   }
 }
 
-async function syncTencentCdn(env: DashboardWorkerEnv): Promise<{ synced: number; configured: boolean }> {
+export async function syncTencentCdn(
+  env: DashboardWorkerEnv,
+  hours = 24,
+): Promise<{ synced: number; configured: boolean; hours: number; errors: string[] }> {
+  const safeHours = Math.max(1, Math.min(720, Math.floor(hours)));
   const secretId = env.TENCENT_SECRET_ID?.trim();
   const secretKey = env.TENCENT_SECRET_KEY?.trim();
-  if (!secretId || !secretKey) return { synced: 0, configured: false };
+  if (!secretId || !secretKey) {
+    return { synced: 0, configured: false, hours: safeHours, errors: [] };
+  }
   const domains = getTencentDomains(env);
   const domainLabel = domains.join(',');
   const end = new Date();
-  const start = new Date(end.getTime() - 24 * 3600 * 1000);
+  const start = new Date(end.getTime() - safeHours * 3600 * 1000);
 
   const byHour = new Map<number, TcHourlyRow>();
   const nowSec = Math.floor(Date.now() / 1000);
-  for (const metric of ['flux', 'request', 'fluxCache', 'bandwidth'] as const) {
+  const errors: string[] = [];
+  const succeededMetrics = new Set<'flux' | 'request' | 'hitFlux' | 'bandwidth'>();
+
+  for (const metric of ['flux', 'request', 'hitFlux', 'bandwidth'] as const) {
     try {
       const res = await callTencentTc3Api<{
         Data?: Array<{ CdnData?: Array<{ DetailData?: Array<{ Time?: string; Value?: number }> }> }>;
@@ -860,6 +888,7 @@ async function syncTencentCdn(env: DashboardWorkerEnv): Promise<{ synced: number
           Area: 'mainland',
         },
       });
+      succeededMetrics.add(metric);
       for (const domainEntry of res.Data ?? []) {
         for (const pt of domainEntry.CdnData?.[0]?.DetailData ?? []) {
           if (!pt.Time) continue;
@@ -877,31 +906,59 @@ async function syncTencentCdn(env: DashboardWorkerEnv): Promise<{ synced: number
           const val = Math.max(0, Math.round(Number(pt.Value ?? 0)));
           if (metric === 'flux') row.flux_bytes += val;
           else if (metric === 'request') row.requests += val;
-          else if (metric === 'fluxCache') row.hit_flux_bytes += val;
+          else if (metric === 'hitFlux') row.hit_flux_bytes += val;
           else row.bandwidth_bps += val;
           byHour.set(ts, row);
         }
       }
-    } catch {
-      // ignore individual metric error
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[cf-cdn-dashboard] Tencent CDN DescribeCdnData(${metric}) failed:`, msg);
+      errors.push(`${metric}: ${msg}`);
     }
   }
+
+  const hasFlux = succeededMetrics.has('flux') ? 1 : 0;
+  const hasRequest = succeededMetrics.has('request') ? 1 : 0;
+  const hasHitFlux = succeededMetrics.has('hitFlux') ? 1 : 0;
+  const hasBandwidth = succeededMetrics.has('bandwidth') ? 1 : 0;
 
   if (env.CDN_DB) await ensureSchema(env.CDN_DB);
   let synced = 0;
   for (const row of byHour.values()) {
     if (env.CDN_DB) {
       await env.CDN_DB.prepare(
-        `INSERT INTO tencent_cdn_hourly (hour_ts, domain, flux_bytes, requests, hit_flux_bytes, bandwidth_bps, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(hour_ts) DO UPDATE SET domain=excluded.domain, flux_bytes=excluded.flux_bytes, requests=excluded.requests, hit_flux_bytes=excluded.hit_flux_bytes, bandwidth_bps=excluded.bandwidth_bps, updated_at=excluded.updated_at`,
+        `INSERT INTO tencent_cdn_hourly (hour_ts, domain, flux_bytes, requests, hit_flux_bytes, bandwidth_bps, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(hour_ts) DO UPDATE SET domain=excluded.domain, flux_bytes=CASE WHEN ?=1 THEN excluded.flux_bytes ELSE tencent_cdn_hourly.flux_bytes END, requests=CASE WHEN ?=1 THEN excluded.requests ELSE tencent_cdn_hourly.requests END, hit_flux_bytes=CASE WHEN ?=1 THEN excluded.hit_flux_bytes ELSE tencent_cdn_hourly.hit_flux_bytes END, bandwidth_bps=CASE WHEN ?=1 THEN excluded.bandwidth_bps ELSE tencent_cdn_hourly.bandwidth_bps END, updated_at=excluded.updated_at`,
       )
-        .bind(row.hour_ts, row.domain, row.flux_bytes, row.requests, row.hit_flux_bytes, row.bandwidth_bps, row.updated_at)
+        .bind(
+          row.hour_ts,
+          row.domain,
+          row.flux_bytes,
+          row.requests,
+          row.hit_flux_bytes,
+          row.bandwidth_bps,
+          row.updated_at,
+          hasFlux,
+          hasRequest,
+          hasHitFlux,
+          hasBandwidth,
+        )
         .run();
     } else {
-      memTcHourly.set(row.hour_ts, row);
+      const prev = memTcHourly.get(row.hour_ts);
+      memTcHourly.set(row.hour_ts, {
+        hour_ts: row.hour_ts,
+        domain: row.domain,
+        flux_bytes: hasFlux ? row.flux_bytes : (prev?.flux_bytes ?? 0),
+        requests: hasRequest ? row.requests : (prev?.requests ?? 0),
+        hit_flux_bytes: hasHitFlux ? row.hit_flux_bytes : (prev?.hit_flux_bytes ?? 0),
+        bandwidth_bps: hasBandwidth ? row.bandwidth_bps : (prev?.bandwidth_bps ?? 0),
+        updated_at: row.updated_at,
+      });
     }
     synced++;
   }
-  return { synced, configured: true };
+  return { synced, configured: true, hours: safeHours, errors };
 }
 
 function renderSwaggerUiHtml(): string {
@@ -1001,7 +1058,10 @@ export default {
       const overseasFluxBytes = cf.directBytes;
       const totalFluxBytes = cnFluxBytes + overseasFluxBytes;
       const cnHitRate = cnFluxBytes > 0 ? Number(((cnHitFluxBytes / cnFluxBytes) * 100).toFixed(1)) : 0;
-      const overseasHitRate = cf.totalRequests > 0 ? Number(((cf.hitRequests / cf.totalRequests) * 100).toFixed(1)) : 0;
+      const overseasHitRate =
+        cf.directCacheableRequests > 0
+          ? Number(((cf.directHitRequests / cf.directCacheableRequests) * 100).toFixed(1))
+          : 0;
       const overallHitRate =
         totalFluxBytes > 0
           ? Number(((cnFluxBytes * cnHitRate + overseasFluxBytes * overseasHitRate) / totalFluxBytes).toFixed(1))
@@ -1011,7 +1071,7 @@ export default {
       const monthCnBytes = monthTcRows.reduce((acc, r) => acc + Number(r.flux_bytes || 0), 0);
       const estimatedMonthlyCostCny = Number(((monthCnBytes / 1024 ** 3) * unitPrice).toFixed(2));
       const originPullRate = cnFluxBytes > 0 ? Number(((cf.originPullBytes / cnFluxBytes) * 100).toFixed(2)) : 0;
-      const totalReqs = cf.totalRequests + cf.deniedTotal;
+      const totalReqs = Math.max(cf.totalRequests, cf.deniedTotal);
       const deniedRate = totalReqs > 0 ? Number(((cf.deniedTotal / totalReqs) * 100).toFixed(2)) : 0;
 
       return jsonResponse({
@@ -1042,6 +1102,7 @@ export default {
         deniedByReason: cf.deniedByReason,
         hourly: [...hMap.values()].sort((a, b) => a.hourTs - b.hourTs),
         topPaths: cf.topPaths,
+        topDeniedPaths: cf.topDeniedPaths,
         lastVerify,
         lastProbeAt,
       });
@@ -1105,13 +1166,23 @@ export default {
     }
 
     if (request.method === 'POST' && url.pathname === '/api/sync-tencent') {
-      const res = await syncTencentCdn(env);
+      const rawHours = url.searchParams.get('hours');
+      const parsedHours = rawHours !== null && rawHours.trim() !== '' ? Number(rawHours) : 24;
+      if (!Number.isFinite(parsedHours) || parsedHours < 1) {
+        return jsonResponse({ message: 'Invalid hours parameter (expected integer 1..720)' }, 400);
+      }
+      const safeHours = Math.max(1, Math.min(720, Math.floor(parsedHours)));
+      const res = await syncTencentCdn(env, safeHours);
       return jsonResponse({
-        ok: res.configured,
+        ok: res.configured && res.errors.length === 0,
         inserted: res.synced,
-        detail: res.configured
-          ? `已同步腾讯云 CDN 最近 ${res.synced} 小时数据`
-          : '未配置 TENCENT_SECRET_ID / TENCENT_SECRET_KEY',
+        hours: res.hours,
+        errors: res.errors,
+        detail: !res.configured
+          ? '未配置 TENCENT_SECRET_ID / TENCENT_SECRET_KEY'
+          : res.errors.length > 0
+            ? `已同步腾讯云 CDN 最近 ${res.synced} 小时数据（${res.errors.length} 项指标失败：${res.errors.join('; ')}）`
+            : `已同步腾讯云 CDN 最近 ${res.synced} 小时数据（窗口 ${res.hours}h）`,
       });
     }
 

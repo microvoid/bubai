@@ -4,9 +4,28 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { sanitizeRecord, sanitizeString } from '@bubai/telemetry/sanitize';
 import { version as pkgVersion } from '../../package.json';
-import { loadCliConfig } from '../config';
 import { resolveCliLogDir } from './logger';
 import { resolveCliTelemetryEndpoint } from './reporter';
+
+declare const __BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN__: string | undefined;
+
+function readCompileTimeDiagnosticsToken(): string {
+  return typeof __BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN__ === 'string'
+    ? __BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN__.trim()
+    : '';
+}
+
+export function resolveCliDiagnosticsToken(
+  explicitToken?: string,
+  env: NodeJS.ProcessEnv = process.env,
+  compileFallback = readCompileTimeDiagnosticsToken(),
+): string | undefined {
+  const token =
+    explicitToken?.trim() ||
+    env.BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN?.trim() ||
+    compileFallback.trim();
+  return token || undefined;
+}
 
 export const DIAGNOSTICS_MAX_RAW_BYTES = 2 * 1024 * 1024; // 2 MiB
 export const DIAGNOSTICS_MAX_GZIP_BYTES = 5 * 1024 * 1024; // 5 MiB
@@ -278,14 +297,12 @@ export async function uploadCliDiagnostics(
     };
   }
 
-  const token =
-    options.token?.trim() ||
-    process.env.BUBAI_TOKEN?.trim() ||
-    process.env.BUBAI_BOT_TOKEN?.trim() ||
-    loadCliConfig().token?.trim();
+  const token = resolveCliDiagnosticsToken(options.token);
 
   if (!token) {
-    throw new Error('Missing authentication token for diagnostics upload. Run "bub login" or pass --token <token>.');
+    throw new Error(
+      'Missing diagnostics upload token. Set BUBAI_TELEMETRY_DIAGNOSTICS_TOKEN or pass --token <token>.',
+    );
   }
 
   const version = process.env.BUBAI_TEST_CLI_VERSION || pkgVersion;
@@ -295,9 +312,9 @@ export async function uploadCliDiagnostics(
     headers: {
       'Content-Type': 'application/gzip',
       Authorization: `Bearer ${token}`,
-      'X-Bubai-App': 'cli',
-      'X-Bubai-Release': `bubai-cli@${version}`,
-      'X-Bubai-Platform': process.platform,
+      'X-Telemetry-App': 'cli',
+      'X-Telemetry-Release': `bubai-cli@${version}`,
+      'X-Telemetry-Platform': process.platform,
     },
     body: new Uint8Array(bundle.gzipBuffer),
   });

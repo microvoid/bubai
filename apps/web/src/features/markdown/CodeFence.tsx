@@ -19,7 +19,7 @@ import { useToastNotification } from '../../design-system/ui/Toast';
 import { writeClipboardText } from '../../shared/clipboard';
 import styles from './Markdown.module.css';
 
-type ShikiThemeName = 'github-dark' | 'github-light';
+type ShikiThemeName = 'github-dark' | 'github-light-high-contrast';
 type ShikiLangLoader = () => Promise<{ default: LanguageRegistration[] }>;
 
 const SHIKI_THEME_LOADERS: Record<
@@ -27,7 +27,12 @@ const SHIKI_THEME_LOADERS: Record<
   () => Promise<{ default: ThemeRegistrationRaw }>
 > = {
   'github-dark': () => import('shiki/themes/github-dark.mjs'),
-  'github-light': () => import('shiki/themes/github-light.mjs'),
+  'github-light-high-contrast': () => import('shiki/themes/github-light-high-contrast.mjs'),
+};
+
+// Keep comments >= 5.5:1 on light code surfaces (#f0f2f5 / --affordance-subtle) for WCAG 2.1 AA.
+const LIGHT_HIGH_CONTRAST_REPLACEMENTS: Record<string, string> = {
+  '#66707b': '#57606a',
 };
 
 const SHIKI_LANG_LOADERS: Record<string, ShikiLangLoader> = {
@@ -189,6 +194,9 @@ async function highlightCodeLazy(
   return highlighter.codeToHtml(code, {
     lang: canonicalLang,
     theme,
+    ...(theme === 'github-light-high-contrast'
+      ? { colorReplacements: LIGHT_HIGH_CONTRAST_REPLACEMENTS }
+      : {}),
   });
 }
 
@@ -236,6 +244,13 @@ function rememberCodeHtml(key: string, html: string): void {
   codeHtmlCache.set(key, html);
 }
 
+function readColorModeTheme(): ShikiThemeName {
+  return typeof document !== 'undefined' &&
+    document.documentElement.getAttribute('data-color-mode') === 'light'
+    ? 'github-light-high-contrast'
+    : 'github-dark';
+}
+
 export function CodeFence({ node, children, ...props }: ComponentProps<'pre'> & ExtraProps) {
   const { t } = useTranslation(['chat', 'common']);
   const notify = useToastNotification();
@@ -244,10 +259,19 @@ export function CodeFence({ node, children, ...props }: ComponentProps<'pre'> & 
   const code = labelText(children).replace(/\n$/, '');
   const lang = codeLanguage(node);
   const canonicalLang = resolveShikiLang(lang);
-  const theme: ShikiThemeName =
-    typeof document !== 'undefined' && document.documentElement.getAttribute('data-color-mode') === 'light'
-      ? 'github-light'
-      : 'github-dark';
+  const [theme, setTheme] = useState<ShikiThemeName>(readColorModeTheme);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const syncTheme = () => setTheme(readColorModeTheme());
+    syncTheme();
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-color-mode'],
+    });
+    return () => observer.disconnect();
+  }, []);
   const cacheKey = canonicalLang && code ? `${theme}\0${canonicalLang}\0${code}` : null;
   const [highlightedHtml, setHighlightedHtml] = useState<string | null>(() =>
     cacheKey ? (codeHtmlCache.get(cacheKey) ?? null) : null,

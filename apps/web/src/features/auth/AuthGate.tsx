@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import bubaiLogoUrl from '../../assets/bubai-logo.svg';
-import { LanguageSelect } from '../../shared/i18n';
+import { LanguageSelect, useLocale } from '../../shared/i18n';
 import { useAppearance } from '../../shared/theme/service';
 import {
   AuthContext,
@@ -91,6 +91,7 @@ export function isTransientSessionError(error: unknown): boolean {
 
 export function AuthGate({ children }: { children: ReactNode }) {
   useAppearance();
+  const { ready: localeReady } = useLocale();
   const { t } = useTranslation(['auth', 'common']);
   const [instanceInfo, setInstanceInfo] = useState<InstanceAuthInfo | null>(null);
   const {
@@ -450,6 +451,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
       navigatePath(WORKSPACE_ENTRY_PATH, true);
     }
   }, [pathname, instanceInfo, user, sessionExpired, activeOrgId, organizations.length, navigatePath]);
+
+  if (!localeReady) {
+    return (
+      <AuthContext.Provider value={contextValue}>
+        <div className={`${styles.landing} ${styles.step}`} data-auth-screen="boot" aria-busy="true">
+          <div className={styles.progress}>
+            <img className={styles.brandIcon} src={bubaiLogoUrl} alt="BubAI" />
+          </div>
+        </div>
+      </AuthContext.Provider>
+    );
+  }
 
   if (
     shouldRenderHomePage({

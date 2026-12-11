@@ -25,6 +25,7 @@ export interface LocaleSnapshot {
   readonly locale: SupportedLocale;
   readonly preference: LocalePreference;
   readonly systemLocale: SupportedLocale;
+  readonly ready: boolean;
 }
 
 const listeners = new Set<() => void>();
@@ -96,6 +97,7 @@ let currentSnapshot: LocaleSnapshot = {
   locale: initialResolved,
   preference: initialPreference,
   systemLocale: initialSystem,
+  ready: isClientLocaleLoaded(initialResolved),
 };
 
 export const i18n = createBrowserBubaiI18n({
@@ -148,12 +150,18 @@ if (initialResolved !== DEFAULT_LOCALE) {
         locale: initialResolved,
         preference: currentSnapshot.preference,
         systemLocale: currentSnapshot.systemLocale,
+        ready: true,
       };
       applyDocumentAndDesktopLocale(initialResolved, desktopLabels);
       emitChange();
     })
     .catch(() => {
-      // Keep English fallback active if async locale chunk fails to load.
+      if (bootSeq !== switchSequence) return;
+      currentSnapshot = {
+        ...currentSnapshot,
+        ready: true,
+      };
+      emitChange();
     });
 }
 
@@ -168,30 +176,32 @@ export function preloadLocale(pref: LocalePreference): void {
 async function switchI18nLocale(
   nextLocale: SupportedLocale,
   nextPreference: LocalePreference,
-): Promise<SupportedLocale> {
-  const seq = ++switchSequence;
+  providedSeq?: number,
+): Promise<{ locale: SupportedLocale; stale: boolean }> {
+  const seq = providedSeq ?? ++switchSequence;
   const systemLocale = getSystemLocale();
   const loadedDesktopLabels = await ensureLocaleLoaded(nextLocale);
   if (seq !== switchSequence) {
-    return currentSnapshot.locale;
+    return { locale: currentSnapshot.locale, stale: true };
   }
 
   if (i18n.language !== nextLocale) {
     await i18n.changeLanguage(nextLocale);
   }
   if (seq !== switchSequence) {
-    return currentSnapshot.locale;
+    return { locale: currentSnapshot.locale, stale: true };
   }
 
   currentSnapshot = {
     locale: nextLocale,
     preference: nextPreference,
     systemLocale,
+    ready: true,
   };
 
   applyDocumentAndDesktopLocale(nextLocale, loadedDesktopLabels);
   emitChange();
-  return nextLocale;
+  return { locale: nextLocale, stale: false };
 }
 
 export function getActiveLocale(): SupportedLocale {
@@ -215,13 +225,17 @@ export async function setLocalePreference(
   pref: LocalePreference,
   options?: { syncServer?: ServerLocaleSyncFn },
 ): Promise<SupportedLocale> {
+  const seq = ++switchSequence;
   const normalizedPref: LocalePreference =
     pref === 'system' ? 'system' : resolveLocale(pref, DEFAULT_LOCALE);
 
   writeStoredPreference(normalizedPref);
   const systemLocale = getSystemLocale();
   const nextLocale = normalizedPref === 'system' ? systemLocale : normalizedPref;
-  const resolved = await switchI18nLocale(nextLocale, normalizedPref);
+  const { locale: resolved, stale } = await switchI18nLocale(nextLocale, normalizedPref, seq);
+  if (stale || seq !== switchSequence) {
+    return currentSnapshot.locale;
+  }
 
   const syncFn = options?.syncServer ?? registeredServerSync;
   if (syncFn) {
@@ -260,7 +274,8 @@ export async function hydrateUserLocale(
     return currentSnapshot.locale;
   }
 
-  return switchI18nLocale(nextLocale, nextPref);
+  const { locale } = await switchI18nLocale(nextLocale, nextPref);
+  return locale;
 }
 
 export function subscribeLocale(listener: () => void): () => void {

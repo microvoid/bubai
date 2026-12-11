@@ -160,10 +160,13 @@ export function BuzzPageSearch({
   const begin = useCallback(
     (channelId?: string, initialQuery?: string) => {
       if (!open) {
-        returnFocus.current =
-          document.activeElement instanceof HTMLElement
+        const active =
+          document.activeElement instanceof HTMLElement &&
+          document.activeElement !== document.body &&
+          document.activeElement.isConnected
             ? document.activeElement
-            : trigger.current;
+            : null;
+        returnFocus.current = active ?? trigger.current;
       }
       const memory = remembered.current;
       setQuery(
@@ -435,7 +438,9 @@ export function BuzzPageSearch({
         bodyLayout="flex"
         footerGap="none"
         initialFocus={input}
-        finalFocus={() => returnFocus.current ?? false}
+        finalFocus={() =>
+          (returnFocus.current?.isConnected ? returnFocus.current : trigger.current) ?? false
+        }
         onEscape={() => {
           if (currentGroup) {
             chooseGroup();

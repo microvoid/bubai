@@ -151,7 +151,8 @@
   max-height: none;
 }
 /* Keep every line end reachable beside the pinned action. */
-.document pre:has(> .codeActions) code {
+.document pre:has(> .codeActions) code,
+.document .codeFrame:has(> .codeActions) code {
   padding-inline-end: calc(var(--size-control-sm) + var(--space-3));
 }
 /* `pre` clips, so a focusable scroller draws its ring inside. */
@@ -160,6 +161,7 @@ html[data-keyboard-navigation] .document pre code:focus-visible {
 }
 .codeActions {
   position: absolute;
+  z-index: 2;
   display: flex;
   gap: var(--space-half);
   top: var(--space-1);

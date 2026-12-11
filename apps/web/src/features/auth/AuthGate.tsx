@@ -1,4 +1,6 @@
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useMemo,
@@ -7,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import bubaiLogoUrl from '../../assets/bubai-logo.svg?no-inline';
+import bubaiLogoUrl from '../../assets/bubai-logo.svg';
 import { LanguageSelect } from '../../shared/i18n';
 import { useAppearance } from '../../shared/theme/service';
 import {
@@ -26,11 +28,8 @@ import {
   syncDesktopBridgeSession,
   type InstanceAuthInfo,
 } from './auth-client';
-import { DeviceApproveView } from './DeviceApproveView';
 import styles from './IdentitySetup.module.css';
-import { InviteLanding } from './InviteLanding';
 import { OnboardingScreen } from './OnboardingScreen';
-import { OnboardingSetup } from './OnboardingSetup';
 import { clearAccountHistory } from '../messages/channel-history-storage';
 import { forgetLastChannels } from '../channel-navigation/last-channel';
 import { parseWorkspaceRoute } from '../channel-navigation/workspace-route';
@@ -38,13 +37,27 @@ import { ServerSettings } from './ServerSettings';
 import { isTauriDesktop } from '../../shared/desktop-bridge';
 import { identifyUser, resetTelemetry, trackEvent } from '../../shared/telemetry';
 import { SessionExpiredOverlay } from './SessionExpiredOverlay';
-import { HomePage } from '../home/HomePage';
 import {
   isHomeEnabledByEnv,
+  isHomePathname,
   isLoginPathname,
   shouldRenderHomePage,
   WORKSPACE_ENTRY_PATH,
 } from '../home/home-route';
+
+const loadHomePage = () =>
+  import('../home/HomePage').then((mod) => ({ default: mod.HomePage }));
+const HomePage = lazy(loadHomePage);
+
+const DeviceApproveView = lazy(() =>
+  import('./DeviceApproveView').then((mod) => ({ default: mod.DeviceApproveView })),
+);
+const InviteLanding = lazy(() =>
+  import('./InviteLanding').then((mod) => ({ default: mod.InviteLanding })),
+);
+const OnboardingSetup = lazy(() =>
+  import('./OnboardingSetup').then((mod) => ({ default: mod.OnboardingSetup })),
+);
 
 const BUILD_HOME_ENABLED = isHomeEnabledByEnv(import.meta.env.VITE_HOME_ENABLED);
 
@@ -133,6 +146,22 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   // Track last focused element before SessionExpiredOverlay (ported from Buzz LaunchSignIn)
   const savedFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (
+      BUILD_HOME_ENABLED &&
+      !isTauriDesktop() &&
+      isHomePathname(pathname) &&
+      !deviceRouteActive &&
+      !inviteId &&
+      !signingOut
+    ) {
+      // Preload HomePage chunk in parallel with /api/instance so `/` renders
+      // immediately once instanceHomeEnabled === true resolves (without
+      // flashing HomePage when a self-hosted instance sets homeEnabled=false).
+      void loadHomePage();
+    }
+  }, [pathname, deviceRouteActive, inviteId, signingOut]);
 
   useEffect(() => {
     let cancelled = false;
@@ -436,11 +465,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
     const canEnterDirectly = Boolean(user) || instanceInfo?.authRequired === false;
     return (
       <AuthContext.Provider value={contextValue}>
-        <HomePage
-          isAuthenticated={canEnterDirectly}
-          onEnterWorkspace={() => navigatePath(canEnterDirectly ? WORKSPACE_ENTRY_PATH : '/login')}
-          onSignIn={() => navigatePath('/login')}
-        />
+        <Suspense
+          fallback={
+            <div className={`${styles.landing} ${styles.step}`} data-auth-screen="boot">
+              <div className={styles.progress}>
+                <img className={styles.brandIcon} src={bubaiLogoUrl} alt="BubAI" />
+              </div>
+            </div>
+          }
+        >
+          <HomePage
+            isAuthenticated={canEnterDirectly}
+            onEnterWorkspace={() => navigatePath(canEnterDirectly ? WORKSPACE_ENTRY_PATH : '/login')}
+            onSignIn={() => navigatePath('/login')}
+          />
+        </Suspense>
       </AuthContext.Provider>
     );
   }
@@ -547,14 +586,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (deviceRouteActive) {
     return (
       <AuthContext.Provider value={contextValue}>
-        <DeviceApproveView
-          user={user}
-          initialUserCode={deviceInitialCode}
-          onContinue={() => {
-            setDeviceRouteActive(false);
-            navigatePath(WORKSPACE_ENTRY_PATH, true);
-          }}
-        />
+        <Suspense fallback={null}>
+          <DeviceApproveView
+            user={user}
+            initialUserCode={deviceInitialCode}
+            onContinue={() => {
+              setDeviceRouteActive(false);
+              navigatePath(WORKSPACE_ENTRY_PATH, true);
+            }}
+          />
+        </Suspense>
       </AuthContext.Provider>
     );
   }
@@ -562,18 +603,20 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (inviteId) {
     return (
       <AuthContext.Provider value={contextValue}>
-        <InviteLanding
-          inviteId={inviteId}
-          user={user}
-          onAccepted={async () => {
-            await refreshOrganizations();
-            navigatePath(WORKSPACE_ENTRY_PATH, true);
-            setOrgRevision((r) => r + 1);
-          }}
-          onRejected={() => {
-            navigatePath(WORKSPACE_ENTRY_PATH, true);
-          }}
-        />
+        <Suspense fallback={null}>
+          <InviteLanding
+            inviteId={inviteId}
+            user={user}
+            onAccepted={async () => {
+              await refreshOrganizations();
+              navigatePath(WORKSPACE_ENTRY_PATH, true);
+              setOrgRevision((r) => r + 1);
+            }}
+            onRejected={() => {
+              navigatePath(WORKSPACE_ENTRY_PATH, true);
+            }}
+          />
+        </Suspense>
       </AuthContext.Provider>
     );
   }
@@ -581,18 +624,20 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (organizations.length === 0 && (!activeOrgId || loadedOrgsForUserId === user.id)) {
     return (
       <AuthContext.Provider value={contextValue}>
-        <OnboardingSetup
-          user={user}
-          onCompleted={async () => {
-            await refetchSession();
-            await refreshOrganizations();
-            if (isLoginPathname(window.location.pathname)) {
-              navigatePath(WORKSPACE_ENTRY_PATH, true);
-            }
-            setOrgRevision((r) => r + 1);
-          }}
-          onSignOut={signOut}
-        />
+        <Suspense fallback={null}>
+          <OnboardingSetup
+            user={user}
+            onCompleted={async () => {
+              await refetchSession();
+              await refreshOrganizations();
+              if (isLoginPathname(window.location.pathname)) {
+                navigatePath(WORKSPACE_ENTRY_PATH, true);
+              }
+              setOrgRevision((r) => r + 1);
+            }}
+            onSignOut={signOut}
+          />
+        </Suspense>
       </AuthContext.Provider>
     );
   }

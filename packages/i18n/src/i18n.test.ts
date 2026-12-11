@@ -528,3 +528,39 @@ describe('Intl.PluralRules polyfill (Hermes fallback)', () => {
     }
   });
 });
+
+describe('@bubai/i18n/browser lazy entry', () => {
+  test('bundles only en client namespaces (excluding server) and lazy-loads other locales on demand', async () => {
+    const browserMod = await import('./browser.js');
+
+    expect(Object.keys(browserMod.EN_CLIENT_RESOURCES).sort()).toEqual(
+      [...browserMod.CLIENT_I18N_NAMESPACES].sort(),
+    );
+    expect('server' in browserMod.EN_CLIENT_RESOURCES).toBe(false);
+    expect(Object.keys(browserMod.CLIENT_LOCALE_LOADERS)).toHaveLength(10);
+
+    const instance = browserMod.createBrowserBubaiI18n({
+      locale: 'en',
+      defaultNS: 'common',
+    });
+    expect(instance.hasResourceBundle('en', 'common')).toBe(true);
+    expect(instance.hasResourceBundle('en', 'server')).toBe(false);
+
+    const zhResources = await browserMod.ensureBrowserLocaleLoaded(instance, 'zh-CN');
+    expect(Object.keys(zhResources).sort()).toEqual(
+      [...browserMod.CLIENT_I18N_NAMESPACES].sort(),
+    );
+    expect('server' in zhResources).toBe(false);
+    expect(instance.hasResourceBundle('zh-CN', 'chat')).toBe(true);
+    expect(instance.hasResourceBundle('zh-CN', 'server')).toBe(false);
+
+    await instance.changeLanguage('zh-CN');
+    expect(instance.t('chat:channel.membersCount', { count: 4 })).toBe('4 位成员');
+    expect(browserMod.getDesktopLabels('zh-CN').tray.quit).toBe(
+      ALL_LOCALE_RESOURCES['zh-CN'].desktop.tray.quit,
+    );
+    expect(browserMod.translateServer('zh-CN', 'agents:schedule.weekdays.separator')).toBe(
+      ALL_LOCALE_RESOURCES['zh-CN'].agents.schedule.weekdays.separator,
+    );
+  });
+});

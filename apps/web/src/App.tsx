@@ -1,11 +1,19 @@
 import { BubaiClient, groupDmLabel, isPermissionAskFor, type ActiveWorkingTurn, type BotmuxPendingAsk, type MessageMention } from '@bubai/chat-client';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Ref,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { hydrateUserLocale, registerServerLocaleSync, setLocalePreference, translate, useLocale } from './shared/i18n';
-import { ActivityPanel } from './features/activity/ActivityPanel';
 import { useActivityFeed } from './features/activity/use-activity-feed';
-import { AgentProfilePanel } from './features/agent-profile/AgentProfilePanel';
-import { TerminalPane } from './features/terminal/TerminalPane';
 import { lastChannelId, rememberChannel } from './features/channel-navigation/last-channel';
 import { ResizableSidebar } from './features/channel-navigation/ResizableSidebar';
 import { ConversationSection, useConversationSections } from './features/channel-navigation/ConversationSections';
@@ -23,9 +31,7 @@ import {
   ChannelMembersDialog,
   type ChannelMember,
 } from './features/channel-navigation/ChannelMembers';
-import { DmMembersDialog } from './features/channel-navigation/DmMembersDialog';
 import { ChannelPinsButton, ChannelPinsPanel } from './features/channel-navigation/ChannelPins';
-import { ChannelSchedulesPanel } from './features/channel-navigation/ChannelSchedules';
 import {
   SidebarChannelRow,
   hasSidebarUnread,
@@ -51,10 +57,7 @@ import { MessageOutbox, type OutboxMessage, type OutboxStatus } from './features
 import { VisibleReadQueue } from './features/messages/visible-read-queue';
 import { BuzzChannelTimeline, type BuzzChannelTimelineProps } from './features/messages/BuzzChannelTimeline';
 import { BuzzInlineThreadSheet } from './features/messages/BuzzInlineThreadSheet';
-import {
-  BuzzMediaViewer,
-  type MediaViewerSelection,
-} from './features/messages/BuzzMediaViewer';
+import type { MediaViewerSelection } from './features/messages/BuzzMediaViewer';
 import {
   ComposerScopeProvider,
   useComposerDockRef,
@@ -72,16 +75,16 @@ import {
   type ChannelMembersState,
 } from './features/conversation/MentionCompletions';
 import type { ChatMessage as Message, MessageFocus, Participant } from './features/messages/types';
-import { BuzzPageSearch, type BuzzPageSearchHandle } from './features/search/BuzzPageSearch';
+import type {
+  BuzzPageSearchHandle,
+  BuzzPageSearchProps,
+} from './features/search/BuzzPageSearch';
 import {
   SlashCommandProvider,
   type SlashCommandBaseContext,
   type SlashCommandChannel,
   type SlashCommandParticipant,
 } from './features/slash-commands';
-import { NotificationSettingsDialog } from './features/settings/NotificationSettingsDialog';
-import { AgentsPage } from './features/agent-profile/AgentsPage';
-import { WorkshopPage } from './features/workshop/WorkshopPage';
 import { useWorkspaceHistory, type WorkspacePage } from './features/channel-navigation/use-workspace-history';
 import { buildChannelLink, parseRouteString, parseWorkspaceRoute } from './features/channel-navigation/workspace-route';
 import { readView, writeView } from './shared/view-state';
@@ -93,15 +96,9 @@ import { createTracedFetch, trackEvent } from './shared/telemetry';
 import { appNotify, appSetBadge, appTakePendingRoute, appUpdateTray, bridgeListAgents, isTauriDesktop, onDesktopEvent } from './shared/desktop-bridge';
 import { AlertHistory, approvalAlerts, messageAlert } from './features/desktop/notifications';
 import { DesktopUpdate } from './features/desktop/DesktopUpdate';
-import { DesktopOnboardingWizard } from './features/desktop/DesktopOnboardingWizard';
 import { markDesktopOnboardingDone, readDesktopOnboardingStatus } from './features/desktop/cli-runtime-options';
 import { useBubaiAuth } from './features/auth/AuthGate';
 import { ProfileButton } from './features/auth/ProfileButton';
-import {
-  CommunityMembersDialog,
-  CreateCommunityDialog,
-  ProfileSettingsDialog,
-} from './features/auth/AuthDialogs';
 import { NavigationItem } from './design-system/ui/NavigationItem';
 import { Panel } from './design-system/ui/Panel';
 import { PanelHeader } from './design-system/ui/PanelHeader';
@@ -128,6 +125,7 @@ import {
   HashIcon,
   LinkIcon,
   FolderSimpleIcon,
+  MagnifyingGlassIcon,
   PencilSimpleIcon,
   SidebarIcon,
   SignOutIcon,
@@ -135,6 +133,167 @@ import {
   TrashIcon,
   XIcon,
 } from './design-system/icons/index';
+
+const ActivityPanel = lazy(() =>
+  import('./features/activity/ActivityPanel').then((mod) => ({ default: mod.ActivityPanel })),
+);
+const AgentProfilePanel = lazy(() =>
+  import('./features/agent-profile/AgentProfilePanel').then((mod) => ({
+    default: mod.AgentProfilePanel,
+  })),
+);
+const AgentsPage = lazy(() =>
+  import('./features/agent-profile/AgentsPage').then((mod) => ({ default: mod.AgentsPage })),
+);
+const WorkshopPage = lazy(() =>
+  import('./features/workshop/WorkshopPage').then((mod) => ({ default: mod.WorkshopPage })),
+);
+const ChannelSchedulesPanel = lazy(() =>
+  import('./features/channel-navigation/ChannelSchedules').then((mod) => ({
+    default: mod.ChannelSchedulesPanel,
+  })),
+);
+const DmMembersDialog = lazy(() =>
+  import('./features/channel-navigation/DmMembersDialog').then((mod) => ({
+    default: mod.DmMembersDialog,
+  })),
+);
+const TerminalPane = lazy(() =>
+  import('./features/terminal/TerminalPane').then((mod) => ({ default: mod.TerminalPane })),
+);
+const BuzzMediaViewer = lazy(() =>
+  import('./features/messages/BuzzMediaViewer').then((mod) => ({ default: mod.BuzzMediaViewer })),
+);
+const LazyBuzzPageSearch = lazy(() =>
+  import('./features/search/BuzzPageSearch').then((mod) => ({ default: mod.BuzzPageSearch })),
+);
+const NotificationSettingsDialog = lazy(() =>
+  import('./features/settings/NotificationSettingsDialog').then((mod) => ({
+    default: mod.NotificationSettingsDialog,
+  })),
+);
+const DesktopOnboardingWizard = lazy(() =>
+  import('./features/desktop/DesktopOnboardingWizard').then((mod) => ({
+    default: mod.DesktopOnboardingWizard,
+  })),
+);
+const ProfileSettingsDialog = lazy(() =>
+  import('./features/auth/AuthDialogs').then((mod) => ({ default: mod.ProfileSettingsDialog })),
+);
+const CommunityMembersDialog = lazy(() =>
+  import('./features/auth/AuthDialogs').then((mod) => ({ default: mod.CommunityMembersDialog })),
+);
+const CreateCommunityDialog = lazy(() =>
+  import('./features/auth/AuthDialogs').then((mod) => ({ default: mod.CreateCommunityDialog })),
+);
+
+type PendingSearchAction =
+  | { kind: 'global'; initialQuery?: string }
+  | { kind: 'channel'; channelId: string; initialQuery?: string };
+
+function DeferredBuzzPageSearch(props: BuzzPageSearchProps & { searchRef?: Ref<BuzzPageSearchHandle> }) {
+  const { searchRef, activeChannelId } = props;
+  const [loaded, setLoaded] = useState(false);
+  const innerRef = useRef<BuzzPageSearchHandle | null>(null);
+  const pendingActionRef = useRef<PendingSearchAction | null>(null);
+  const apple =
+    typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || '');
+  const shortcutHint = apple ? '⌘K' : 'Ctrl+K';
+
+  const triggerAction = useCallback((action: PendingSearchAction) => {
+    if (innerRef.current) {
+      if (action.kind === 'channel') {
+        innerRef.current.openChannel(action.channelId, action.initialQuery);
+      } else {
+        innerRef.current.openGlobal(action.initialQuery);
+      }
+      return;
+    }
+    pendingActionRef.current = action;
+    setLoaded(true);
+  }, []);
+
+  useImperativeHandle(
+    searchRef,
+    () => ({
+      openGlobal(initialQuery?: string) {
+        triggerAction({ kind: 'global', initialQuery });
+      },
+      openChannel(channelId: string, initialQuery?: string) {
+        triggerAction({ kind: 'channel', channelId, initialQuery });
+      },
+    }),
+    [triggerAction],
+  );
+
+  useEffect(() => {
+    if (loaded) return;
+    const onShortcut = (event: KeyboardEvent) => {
+      const modifier = apple
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey;
+      if (
+        !modifier ||
+        event.altKey ||
+        event.shiftKey ||
+        event.isComposing ||
+        event.defaultPrevented
+      ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key !== 'k' && (key !== 'f' || !activeChannelId)) return;
+      if (activeModal(document)) return;
+      event.preventDefault();
+      if (!event.repeat) {
+        triggerAction(
+          key === 'f' ? { kind: 'channel', channelId: activeChannelId } : { kind: 'global' },
+        );
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [activeChannelId, apple, loaded, triggerAction]);
+
+  const handleInnerRef = useCallback((handle: BuzzPageSearchHandle | null) => {
+    innerRef.current = handle;
+    if (handle && pendingActionRef.current) {
+      const action = pendingActionRef.current;
+      pendingActionRef.current = null;
+      if (action.kind === 'channel') {
+        handle.openChannel(action.channelId, action.initialQuery);
+      } else {
+        handle.openGlobal(action.initialQuery);
+      }
+    }
+  }, []);
+
+  const compactTrigger = (
+    <div className="shell-menu-search-compact">
+      <button
+        type="button"
+        className="shell-search-icon-button"
+        aria-label="Search BubAI"
+        aria-haspopup="dialog"
+        aria-expanded={false}
+        title={`Search (${shortcutHint})`}
+        onClick={() => triggerAction({ kind: 'global' })}
+      >
+        <MagnifyingGlassIcon size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+
+  if (!loaded) {
+    return compactTrigger;
+  }
+
+  return (
+    <Suspense fallback={compactTrigger}>
+      <LazyBuzzPageSearch {...props} searchRef={handleInnerRef} />
+    </Suspense>
+  );
+}
 
 interface Channel {
   id: string;
@@ -735,8 +894,11 @@ function Workspace() {
     [auth.user, bubaiClient],
   );
   const [showProfileSettings, setShowProfileSettings] = useState(false);
+  const [profileSettingsMounted, setProfileSettingsMounted] = useState(false);
   const [showCommunityMembers, setShowCommunityMembers] = useState(false);
+  const [communityMembersMounted, setCommunityMembersMounted] = useState(false);
   const [showCreateCommunity, setShowCreateCommunity] = useState(false);
+  const [createCommunityMounted, setCreateCommunityMounted] = useState(false);
 
   const [channels, setChannels] = useState<Channel[]>([]);
   const [sidebarGroups, setSidebarGroups] = useState<SidebarGroup[]>([]);
@@ -788,6 +950,11 @@ function Workspace() {
   desktopNotificationsRef.current = desktopNotifications;
   const desktopAlertHistory = useRef(new AlertHistory());
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsMounted, setSettingsMounted] = useState(false);
+  useEffect(() => { if (showSettings) setSettingsMounted(true); }, [showSettings]);
+  useEffect(() => { if (showProfileSettings) setProfileSettingsMounted(true); }, [showProfileSettings]);
+  useEffect(() => { if (showCommunityMembers) setCommunityMembersMounted(true); }, [showCommunityMembers]);
+  useEffect(() => { if (showCreateCommunity) setCreateCommunityMounted(true); }, [showCreateCommunity]);
   const [desktopAgentSetup, setDesktopAgentSetup] = useState<'onboarding' | 'new-agent' | null>(null);
   const desktopOnboardingCheckedRef = useRef<string | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
@@ -831,9 +998,13 @@ function Workspace() {
   const outboxScope = JSON.stringify([SERVER_HTTP, currentUserId, workspaceId]);
   const shellHistory = useWorkspaceHistory();
   const { page, visit } = shellHistory;
+  const [sidebarReady, setSidebarReady] = useState(false);
   const showActivityPanel = page === 'activity';
   const [activityUnreadOnly, setActivityUnreadOnly] = useState(false);
-  const unreadActivity = useActivityFeed(SERVER_HTTP, currentUserId);
+  const unreadActivity = useActivityFeed(SERVER_HTTP, currentUserId, false, {
+    enabled: sidebarReady || showActivityPanel,
+    defer: !showActivityPanel,
+  });
   const recentActivity = useActivityFeed(SERVER_HTTP, showActivityPanel && !activityUnreadOnly ? currentUserId : '', true);
   const activityFeed = activityUnreadOnly ? unreadActivity : recentActivity;
   const invalidateActivity = useCallback(() => {
@@ -847,7 +1018,6 @@ function Workspace() {
   const sectionView = useConversationSections(outboxScope);
   const [outbox] = useState(() => new MessageOutbox(outboxScope));
   const outgoing = useSyncExternalStore(outbox.subscribe, outbox.snapshot);
-  const [sidebarReady, setSidebarReady] = useState(false);
   useEffect(() => {
     const userId = auth.user?.id;
     if (!isTauriDesktop() || !userId || !sidebarReady) return;
@@ -1838,17 +2008,20 @@ function Workspace() {
           JSON.stringify({ type: 'presence.identify', payload: { userId: currentUserIdRef.current } }),
         );
         for (const send of pendingSends.current.values()) void send.checkDelivery();
-        // A snapshot fetched before connection (or before reconnection) may
-        // have missed changes. Keep it visible while reconciling its full range.
-        for (const entry of historyCache.values()) {
-          entry.invalidate();
-          entry.cancel();
-        }
         const visibleChannel = channelRef.current;
-        if (visibleChannel) void historyCache.peek(visibleChannel)?.refresh(readPageFor(visibleChannel));
-        invalidateActivity();
-        if (isReconnect) refreshUnread();
-        if (isReconnect && visibleChannel) setMembersRevision((revision) => revision + 1);
+        if (isReconnect) {
+          // A snapshot fetched before reconnection may have missed changes.
+          // Keep it visible while reconciling its full range; avoid cancelling
+          // in-flight initial `/messages` requests during the very first connect.
+          for (const entry of historyCache.values()) {
+            entry.invalidate();
+            entry.cancel();
+          }
+          if (visibleChannel) void historyCache.peek(visibleChannel)?.refresh(readPageFor(visibleChannel));
+          invalidateActivity();
+          refreshUnread();
+          if (visibleChannel) setMembersRevision((revision) => revision + 1);
+        }
         stopHeartbeat();
         heartbeatTimer = setInterval(() => {
           if (closed || wsRef.current !== ws) return;
@@ -4295,7 +4468,7 @@ function Workspace() {
         </nav>
         <div className={workspaceStyles.titleBarActions}>
           <DesktopUpdate banner />
-          <BuzzPageSearch
+          <DeferredBuzzPageSearch
             searchRef={pageSearchRef}
             compact
             serverHttp={SERVER_HTTP}
@@ -4421,41 +4594,47 @@ function Workspace() {
               onClick={() => { setMobileNavOpen(false); navButton.current?.focus(); }} />}
             <div className={workspaceStyles.conversationLayout} inert={drawerOpen && page !== 'agents' && page !== 'workshop'}>
               {page === 'agents' ? (
-                <AgentsPage
-                  agents={activeAgents}
-                  archived={archivedAgents}
-                  selected={selectedAgentProfileId}
-                  onSelect={handleSelectAgentFromPage}
-                  onOpenDm={(agent) => void handleOpenDm(agent)}
-                  onOpenWorkshop={() => openPage('workshop')}
-                  onCreateLocalAgent={isTauriDesktop() ? () => setDesktopAgentSetup('new-agent') : undefined}
-                  serverUrl={SERVER_HTTP}
-                  communityId={auth.activeOrganizationId ?? undefined}
-                />
+                <Suspense fallback={null}>
+                  <AgentsPage
+                    agents={activeAgents}
+                    archived={archivedAgents}
+                    selected={selectedAgentProfileId}
+                    onSelect={handleSelectAgentFromPage}
+                    onOpenDm={(agent) => void handleOpenDm(agent)}
+                    onOpenWorkshop={() => openPage('workshop')}
+                    onCreateLocalAgent={isTauriDesktop() ? () => setDesktopAgentSetup('new-agent') : undefined}
+                    serverUrl={SERVER_HTTP}
+                    communityId={auth.activeOrganizationId ?? undefined}
+                  />
+                </Suspense>
               ) : page === 'workshop' ? (
-                <WorkshopPage
-                  serverHttp={SERVER_HTTP}
-                  agents={activeAgents}
-                  initialInstallationId={workshopRouteTarget.installationId}
-                  initialPluginId={workshopRouteTarget.pluginId}
-                  onTryAgent={(agent, draftPrompt) => void handleOpenDm(agent, draftPrompt)}
-                />
+                <Suspense fallback={null}>
+                  <WorkshopPage
+                    serverHttp={SERVER_HTTP}
+                    agents={activeAgents}
+                    initialInstallationId={workshopRouteTarget.installationId}
+                    initialPluginId={workshopRouteTarget.pluginId}
+                    onTryAgent={(agent, draftPrompt) => void handleOpenDm(agent, draftPrompt)}
+                  />
+                </Suspense>
               ) : showActivityPanel ? (
                 <main id="main-content" tabIndex={-1} className={workspaceStyles.conversation}>
-                  <ActivityPanel
-                    items={activityFeed.items.map((item) => {
-                      const matched = channels.find((c) => c.id === item.channelId);
-                      if (!matched) return item;
-                      const resolved = displayChannel(matched);
-                      return {
-                        ...item,
-                        channelName: getChannelDisplayName(resolved, t),
-                        channelUntitled: isUntitledChannel(resolved),
-                      };
-                    })}
-                    totalUnread={unreadActivity.totalUnread} loading={activityFeed.loading} failed={activityFeed.failed}
-                    onRefresh={() => { unreadActivity.refresh(); recentActivity.refresh(); }}
-                    unreadOnly={activityUnreadOnly} onUnreadChange={setActivityUnreadOnly} onOpenMessage={openMessage} />
+                  <Suspense fallback={null}>
+                    <ActivityPanel
+                      items={activityFeed.items.map((item) => {
+                        const matched = channels.find((c) => c.id === item.channelId);
+                        if (!matched) return item;
+                        const resolved = displayChannel(matched);
+                        return {
+                          ...item,
+                          channelName: getChannelDisplayName(resolved, t),
+                          channelUntitled: isUntitledChannel(resolved),
+                        };
+                      })}
+                      totalUnread={unreadActivity.totalUnread} loading={activityFeed.loading} failed={activityFeed.failed}
+                      onRefresh={() => { unreadActivity.refresh(); recentActivity.refresh(); }}
+                      unreadOnly={activityUnreadOnly} onUnreadChange={setActivityUnreadOnly} onOpenMessage={openMessage} />
+                  </Suspense>
                 </main>
               ) : <main id="main-content" tabIndex={-1} className={workspaceStyles.conversation} data-buzz-surface="" data-overlay-boundary="">
                 <h1 className="sr-only">
@@ -4885,23 +5064,25 @@ function Workspace() {
                     />
                   )}
                   {showSchedulesPanel && activeChannel && (
-                    <ChannelSchedulesPanel
-                      key={`schedules-${activeChannelId}`}
-                      channelId={activeChannel.id}
-                      channelName={getChannelDisplayName(activeChannel, t)}
-                      channelHasHashPrefix={
-                        activeChannel.kind !== 'dm' && !isUntitledChannel(activeChannel)
-                      }
-                      bots={participants
-                        .filter((p) => p.role === 'agent' && !p.archived)
-                        .map((p) => ({ id: p.id, name: p.name }))}
-                      apiBaseUrl={SERVER_HTTP}
-                      apiFetch={apiFetch}
-                      refreshSignal={scheduleRevision}
-                      onActiveCountChange={setActiveChannelSchedulesCount}
-                      onOpenMessage={openMessageById}
-                      onClose={() => setShowSchedulesPanel(false)}
-                    />
+                    <Suspense fallback={null}>
+                      <ChannelSchedulesPanel
+                        key={`schedules-${activeChannelId}`}
+                        channelId={activeChannel.id}
+                        channelName={getChannelDisplayName(activeChannel, t)}
+                        channelHasHashPrefix={
+                          activeChannel.kind !== 'dm' && !isUntitledChannel(activeChannel)
+                        }
+                        bots={participants
+                          .filter((p) => p.role === 'agent' && !p.archived)
+                          .map((p) => ({ id: p.id, name: p.name }))}
+                        apiBaseUrl={SERVER_HTTP}
+                        apiFetch={apiFetch}
+                        refreshSignal={scheduleRevision}
+                        onActiveCountChange={setActiveChannelSchedulesCount}
+                        onOpenMessage={openMessageById}
+                        onClose={() => setShowSchedulesPanel(false)}
+                      />
+                    </Suspense>
                   )}
                   {showPinsPanel && activeChannel && (
                     <ChannelPinsPanel
@@ -4920,47 +5101,49 @@ function Workspace() {
 
                   {/* Buzz-style Agent Profile Detail Panel */}
                   {selectedAgentProfileId && (
-                    <AgentProfilePanel
-                      key={selectedAgentProfileId}
-                      agentId={selectedAgentProfileId}
-                      activeChannelId={activeChannelId}
-                      currentUserId={currentUserId}
-                      serverHttp={SERVER_HTTP}
-                      allChannels={channels}
-                      scheduleRefreshSignal={scheduleRevision}
-                      presenceRefreshSignal={presenceRevision}
-                      onClose={() => closeAgentProfile(true)}
-                      onOpenDm={(agentId) => {
-                        const target = agents.find((a) => a.id === agentId);
-                        if (target) void handleOpenDm(target);
-                      }}
-                      onOpenChannel={openChannel}
-                      onOpenMessage={openMessageById}
-                      onOpenTerminal={openTerminalSession}
-                      onUploadFile={handleUploadFile}
-                      onDirtyChange={setAgentPanelDirty}
-                      onAgentUpdated={(updated) => {
-                        setParticipants((prev) =>
-                          prev.map((p) =>
-                            p.id === updated.id
-                              ? {
-                                  ...p,
-                                  name: updated.name,
-                                  description: updated.description,
-                                  avatarUrl: updated.avatarUrl || undefined,
-                                  archived: updated.archived,
-                                  status: updated.status,
-                                }
-                              : p,
-                          ),
-                        );
-                      }}
-                      onChannelMembersChanged={(channelId) => {
-                        if (channelRef.current === channelId) {
-                          setMembersRevision((revision) => revision + 1);
-                        }
-                      }}
-                    />
+                    <Suspense fallback={null}>
+                      <AgentProfilePanel
+                        key={selectedAgentProfileId}
+                        agentId={selectedAgentProfileId}
+                        activeChannelId={activeChannelId}
+                        currentUserId={currentUserId}
+                        serverHttp={SERVER_HTTP}
+                        allChannels={channels}
+                        scheduleRefreshSignal={scheduleRevision}
+                        presenceRefreshSignal={presenceRevision}
+                        onClose={() => closeAgentProfile(true)}
+                        onOpenDm={(agentId) => {
+                          const target = agents.find((a) => a.id === agentId);
+                          if (target) void handleOpenDm(target);
+                        }}
+                        onOpenChannel={openChannel}
+                        onOpenMessage={openMessageById}
+                        onOpenTerminal={openTerminalSession}
+                        onUploadFile={handleUploadFile}
+                        onDirtyChange={setAgentPanelDirty}
+                        onAgentUpdated={(updated) => {
+                          setParticipants((prev) =>
+                            prev.map((p) =>
+                              p.id === updated.id
+                                ? {
+                                    ...p,
+                                    name: updated.name,
+                                    description: updated.description,
+                                    avatarUrl: updated.avatarUrl || undefined,
+                                    archived: updated.archived,
+                                    status: updated.status,
+                                  }
+                                : p,
+                            ),
+                          );
+                        }}
+                        onChannelMembersChanged={(channelId) => {
+                          if (channelRef.current === channelId) {
+                            setMembersRevision((revision) => revision + 1);
+                          }
+                        }}
+                      />
+                    </Suspense>
                   )}
 
                   {pendingAgentLeave && (
@@ -5018,41 +5201,43 @@ function Workspace() {
                     }));
 
                     return (
-                      <TerminalPane
-                        sessionId={terminalSessionId}
-                        agent={termAgent}
-                        sessionLabel={activeTermSession?.title}
-                        sessionState={
-                          activeTermSession?.state || activeTermSession?.status || 'active'
-                        }
-                        workingDir={activeTermSession?.workingDir}
-                        siblingSessions={siblingSessions}
-                        terminalUrl={activeTerminalLink?.url ?? null}
-                        terminalLinkLoaded={Boolean(activeTerminalLink)}
-                        historyContent={activeSessionHistory?.content ?? null}
-                        showingHistory={Boolean(activeSessionHistory)}
-                        actionBusy={sessionActionBusy}
-                        expanded={terminalExpanded}
-                        canReturnToProfile={Boolean(terminalReturnAgentId)}
-                        onReturnToProfile={
-                          terminalReturnAgentId
-                            ? () => openAgentProfile(terminalReturnAgentId)
-                            : undefined
-                        }
-                        onOpenAgentProfile={openAgentProfile}
-                        onSelectSession={(nextSid) =>
-                          openTerminalSession(nextSid, {
-                            agentId: terminalReturnAgentId || termAgentId,
-                          })
-                        }
-                        onSessionAction={(op) => void handleSessionAction(op)}
-                        onToggleHistory={() => void handleLoadSessionHistory()}
-                        onToggleExpand={() => setTerminalExpanded((v) => !v)}
-                        onClose={() => {
-                          setTerminalSessionId(null);
-                          setTerminalReturnAgentId(null);
-                        }}
-                      />
+                      <Suspense fallback={null}>
+                        <TerminalPane
+                          sessionId={terminalSessionId}
+                          agent={termAgent}
+                          sessionLabel={activeTermSession?.title}
+                          sessionState={
+                            activeTermSession?.state || activeTermSession?.status || 'active'
+                          }
+                          workingDir={activeTermSession?.workingDir}
+                          siblingSessions={siblingSessions}
+                          terminalUrl={activeTerminalLink?.url ?? null}
+                          terminalLinkLoaded={Boolean(activeTerminalLink)}
+                          historyContent={activeSessionHistory?.content ?? null}
+                          showingHistory={Boolean(activeSessionHistory)}
+                          actionBusy={sessionActionBusy}
+                          expanded={terminalExpanded}
+                          canReturnToProfile={Boolean(terminalReturnAgentId)}
+                          onReturnToProfile={
+                            terminalReturnAgentId
+                              ? () => openAgentProfile(terminalReturnAgentId)
+                              : undefined
+                          }
+                          onOpenAgentProfile={openAgentProfile}
+                          onSelectSession={(nextSid) =>
+                            openTerminalSession(nextSid, {
+                              agentId: terminalReturnAgentId || termAgentId,
+                            })
+                          }
+                          onSessionAction={(op) => void handleSessionAction(op)}
+                          onToggleHistory={() => void handleLoadSessionHistory()}
+                          onToggleExpand={() => setTerminalExpanded((v) => !v)}
+                          onClose={() => {
+                            setTerminalSessionId(null);
+                            setTerminalReturnAgentId(null);
+                          }}
+                        />
+                      </Suspense>
                     );
                   })()}
                 </div>
@@ -5062,33 +5247,39 @@ function Workspace() {
         </Panel>
       </div>
 
-      <NotificationSettingsDialog
-        open={showSettings}
-        onOpenChange={setShowSettings}
-        triggerRef={settingsButton}
-        enabled={desktopNotifications}
-        onEnabledChange={changeDesktopNotifications}
-        channels={channels.filter(channel => channel.kind === 'channel' && !channel.archived)}
-        localAgentsAvailable={Boolean(auth.user?.id)}
-        onReplayOnboarding={auth.user?.id ? () => {
-          setShowSettings(false);
-          setDesktopAgentSetup('onboarding');
-        } : undefined}
-      />
+      {settingsMounted && (
+        <Suspense fallback={null}>
+          <NotificationSettingsDialog
+            open={showSettings}
+            onOpenChange={setShowSettings}
+            triggerRef={settingsButton}
+            enabled={desktopNotifications}
+            onEnabledChange={changeDesktopNotifications}
+            channels={channels.filter(channel => channel.kind === 'channel' && !channel.archived)}
+            localAgentsAvailable={Boolean(auth.user?.id)}
+            onReplayOnboarding={auth.user?.id ? () => {
+              setShowSettings(false);
+              setDesktopAgentSetup('onboarding');
+            } : undefined}
+          />
+        </Suspense>
+      )}
       {desktopAgentSetup && auth.user?.id && (
-        <DesktopOnboardingWizard
-          key={desktopAgentSetup}
-          mode={desktopAgentSetup}
-          userId={auth.user.id}
-          channels={channels.filter(channel => channel.kind === 'channel' && !channel.archived)}
-          onClose={agentAdded => {
-            if (desktopAgentSetup === 'onboarding' || agentAdded) {
-              markDesktopOnboardingDone(SERVER_HTTP, auth.user!.id);
-            }
-            setDesktopAgentSetup(null);
-            if (agentAdded) openPage('agents');
-          }}
-        />
+        <Suspense fallback={null}>
+          <DesktopOnboardingWizard
+            key={desktopAgentSetup}
+            mode={desktopAgentSetup}
+            userId={auth.user.id}
+            channels={channels.filter(channel => channel.kind === 'channel' && !channel.archived)}
+            onClose={agentAdded => {
+              if (desktopAgentSetup === 'onboarding' || agentAdded) {
+                markDesktopOnboardingDone(SERVER_HTTP, auth.user!.id);
+              }
+              setDesktopAgentSetup(null);
+              if (agentAdded) openPage('agents');
+            }}
+          />
+        </Suspense>
       )}
       {desktopAgentSetup === 'new-agent' && !auth.user?.id && (
         <Dialog
@@ -5105,22 +5296,26 @@ function Workspace() {
           }}>{t('desktop:localAgent.openSettings', 'Open settings')}</Button>}
         />
       )}
-      {activeChannel?.kind === 'dm' && addingDmId === activeChannel.id && <DmMembersDialog key={activeChannel.id}
-        participants={participants} dmKey={activeChannel.dmKey ?? ''} close={() => setAddingDmId('')}
-        submit={async (participantKeys, history) => {
-          const response = await apiFetch(`${SERVER_HTTP}/api/channels/${encodeURIComponent(activeChannel.id)}/dm-members`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ participantKeys, history }),
-          });
-          const result = await response.json() as { historyChoiceRequired?: boolean; channel?: Channel; error?: string };
-          if (!response.ok) throw new Error(result.error || 'Could not add members');
-          if (result.historyChoiceRequired) return true;
-          const channel = result.channel;
-          if (!channel) throw new Error('Could not open direct conversation');
-          setChannels(current => current.some(c => c.id === channel.id)
-            ? current.map(c => c.id === channel.id ? { ...c, ...channel } : c) : [...current, channel]);
-          openChannel(channel.id);
-          return false;
-        }} />}
+      {activeChannel?.kind === 'dm' && addingDmId === activeChannel.id && (
+        <Suspense fallback={null}>
+          <DmMembersDialog key={activeChannel.id}
+            participants={participants} dmKey={activeChannel.dmKey ?? ''} close={() => setAddingDmId('')}
+            submit={async (participantKeys, history) => {
+              const response = await apiFetch(`${SERVER_HTTP}/api/channels/${encodeURIComponent(activeChannel.id)}/dm-members`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ participantKeys, history }),
+              });
+              const result = await response.json() as { historyChoiceRequired?: boolean; channel?: Channel; error?: string };
+              if (!response.ok) throw new Error(result.error || 'Could not add members');
+              if (result.historyChoiceRequired) return true;
+              const channel = result.channel;
+              if (!channel) throw new Error('Could not open direct conversation');
+              setChannels(current => current.some(c => c.id === channel.id)
+                ? current.map(c => c.id === channel.id ? { ...c, ...channel } : c) : [...current, channel]);
+              openChannel(channel.id);
+              return false;
+            }} />
+        </Suspense>
+      )}
       {activeChannel && (
         <ChannelMembersDialog
           key={activeChannelId}
@@ -5666,39 +5861,53 @@ function Workspace() {
 
       {/* Buzz In-App Media Viewer */}
       {mediaViewer && (
-        <BuzzMediaViewer
-          selection={mediaViewer}
-          serverHttp={SERVER_HTTP}
-          onSelectId={(selectedId) =>
-            setMediaViewer((prev) => (prev ? { ...prev, selectedId } : null))
-          }
-          onClose={() => setMediaViewer(null)}
-        />
+        <Suspense fallback={null}>
+          <BuzzMediaViewer
+            selection={mediaViewer}
+            serverHttp={SERVER_HTTP}
+            onSelectId={(selectedId) =>
+              setMediaViewer((prev) => (prev ? { ...prev, selectedId } : null))
+            }
+            onClose={() => setMediaViewer(null)}
+          />
+        </Suspense>
       )}
 
       {/* Phase 2 Auth & Community Dialogs */}
-      <ProfileSettingsDialog
-        open={showProfileSettings}
-        user={auth.user}
-        onOpenChange={setShowProfileSettings}
-        onSaved={async () => {
-          await auth.refreshSession();
-        }}
-      />
-      <CommunityMembersDialog
-        open={showCommunityMembers}
-        activeOrg={auth.activeOrg}
-        currentUserId={auth.user?.id}
-        onOpenChange={setShowCommunityMembers}
-      />
-      <CreateCommunityDialog
-        open={showCreateCommunity}
-        onOpenChange={setShowCreateCommunity}
-        onCreated={async (orgId) => {
-          await auth.refreshOrganizations();
-          await auth.switchOrganization(orgId);
-        }}
-      />
+      {profileSettingsMounted && (
+        <Suspense fallback={null}>
+          <ProfileSettingsDialog
+            open={showProfileSettings}
+            user={auth.user}
+            onOpenChange={setShowProfileSettings}
+            onSaved={async () => {
+              await auth.refreshSession();
+            }}
+          />
+        </Suspense>
+      )}
+      {communityMembersMounted && (
+        <Suspense fallback={null}>
+          <CommunityMembersDialog
+            open={showCommunityMembers}
+            activeOrg={auth.activeOrg}
+            currentUserId={auth.user?.id}
+            onOpenChange={setShowCommunityMembers}
+          />
+        </Suspense>
+      )}
+      {createCommunityMounted && (
+        <Suspense fallback={null}>
+          <CreateCommunityDialog
+            open={showCreateCommunity}
+            onOpenChange={setShowCreateCommunity}
+            onCreated={async (orgId) => {
+              await auth.refreshOrganizations();
+              await auth.switchOrganization(orgId);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
     </SlashCommandProvider>
   );

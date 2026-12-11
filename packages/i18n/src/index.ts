@@ -1,4 +1,5 @@
 export {
+  CLIENT_I18N_NAMESPACES,
   DEFAULT_LOCALE,
   I18N_NAMESPACES,
   LOCALE_META,
@@ -7,6 +8,7 @@ export {
   normalizeLocale,
   parseAcceptLanguage,
   resolveLocale,
+  type ClientI18nNamespace,
   type I18nNamespace,
   type LocaleMeta,
   type LocalePreference,

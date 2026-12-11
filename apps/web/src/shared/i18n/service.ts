@@ -2,18 +2,19 @@ import { useSyncExternalStore } from 'react';
 import { initReactI18next } from 'react-i18next';
 import {
   DEFAULT_LOCALE,
-  I18N_NAMESPACES,
   LOCALE_META,
-  createBubaiI18n,
+  createBrowserBubaiI18n,
+  ensureBrowserLocaleLoaded,
   getDesktopLabels,
+  isClientLocaleLoaded,
   isSupportedLocale,
-  loadLocaleResources,
   normalizeLocale,
+  preloadClientLocale,
   resolveLocale,
   type DesktopLabels,
   type LocalePreference,
   type SupportedLocale,
-} from '@bubai/i18n';
+} from '@bubai/i18n/browser';
 import { setDesktopLocale } from '../desktop-bridge';
 
 export const LOCALE_STORAGE_KEY = 'bubai-locale.v1';
@@ -27,10 +28,10 @@ export interface LocaleSnapshot {
 }
 
 const listeners = new Set<() => void>();
-const loadedLocales = new Set<SupportedLocale>();
 
 let registeredServerSync: ServerLocaleSyncFn | null = null;
 let serverHydratedLocale: SupportedLocale | null = null;
+let switchSequence = 0;
 
 function readStoredPreference(): LocalePreference | null {
   if (typeof window === 'undefined') return null;
@@ -97,20 +98,13 @@ let currentSnapshot: LocaleSnapshot = {
   systemLocale: initialSystem,
 };
 
-export const i18n = createBubaiI18n({
-  locale: initialResolved,
+export const i18n = createBrowserBubaiI18n({
+  locale: isClientLocaleLoaded(initialResolved) ? initialResolved : DEFAULT_LOCALE,
   defaultNS: 'common',
-  lazy: true,
 });
 
 i18n.use(initReactI18next);
 initReactI18next.init(i18n);
-
-loadedLocales.add(DEFAULT_LOCALE);
-loadedLocales.add(initialResolved);
-for (const fb of LOCALE_META[initialResolved].fallback) {
-  loadedLocales.add(fb);
-}
 
 function applyDocumentAndDesktopLocale(
   locale: SupportedLocale,
@@ -136,37 +130,52 @@ function emitChange(): void {
   }
 }
 
-async function ensureLocaleLoaded(locale: SupportedLocale): Promise<DesktopLabels | undefined> {
-  const toLoad = [locale, ...LOCALE_META[locale].fallback];
-  let primaryDesktopLabels: DesktopLabels | undefined;
+async function ensureLocaleLoaded(locale: SupportedLocale): Promise<DesktopLabels> {
+  const resources = await ensureBrowserLocaleLoaded(i18n, locale);
+  return resources.desktop;
+}
 
-  for (const code of toLoad) {
-    if (loadedLocales.has(code)) continue;
-    const resources = await loadLocaleResources(code);
-    for (const ns of I18N_NAMESPACES) {
-      const bundle = resources[ns];
-      if (bundle) {
-        i18n.addResourceBundle(code, ns, bundle, true, true);
+if (initialResolved !== DEFAULT_LOCALE) {
+  const bootSeq = switchSequence;
+  void ensureLocaleLoaded(initialResolved)
+    .then(async (desktopLabels) => {
+      if (bootSeq !== switchSequence) return;
+      if (i18n.language !== initialResolved) {
+        await i18n.changeLanguage(initialResolved);
       }
-    }
-    loadedLocales.add(code);
-    if (code === locale) {
-      primaryDesktopLabels = resources.desktop;
-    }
-  }
+      if (bootSeq !== switchSequence) return;
+      applyDocumentAndDesktopLocale(initialResolved, desktopLabels);
+      emitChange();
+    })
+    .catch(() => {
+      // Keep English fallback active if async locale chunk fails to load.
+    });
+}
 
-  return primaryDesktopLabels;
+export function preloadLocale(pref: LocalePreference): void {
+  const target = pref === 'system' ? getSystemLocale() : resolveLocale(pref, DEFAULT_LOCALE);
+  if (isClientLocaleLoaded(target)) return;
+  void preloadClientLocale(target).catch(() => {
+    // Ignore speculative preload failures.
+  });
 }
 
 async function switchI18nLocale(
   nextLocale: SupportedLocale,
   nextPreference: LocalePreference,
 ): Promise<SupportedLocale> {
+  const seq = ++switchSequence;
   const systemLocale = getSystemLocale();
   const loadedDesktopLabels = await ensureLocaleLoaded(nextLocale);
+  if (seq !== switchSequence) {
+    return currentSnapshot.locale;
+  }
 
   if (i18n.language !== nextLocale) {
     await i18n.changeLanguage(nextLocale);
+  }
+  if (seq !== switchSequence) {
+    return currentSnapshot.locale;
   }
 
   currentSnapshot = {
@@ -239,7 +248,9 @@ export async function hydrateUserLocale(
 
   if (
     nextLocale === currentSnapshot.locale &&
-    nextPref === currentSnapshot.preference
+    nextPref === currentSnapshot.preference &&
+    isClientLocaleLoaded(nextLocale) &&
+    i18n.language === nextLocale
   ) {
     return currentSnapshot.locale;
   }

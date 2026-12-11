@@ -1,9 +1,13 @@
-import type { ReactNode } from 'react';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { i18n } from '../i18n';
-import { Sentry } from './sentry';
+import { captureTelemetryException } from './index';
 
 export interface TelemetryErrorBoundaryProps {
   children: ReactNode;
+}
+
+interface TelemetryErrorBoundaryState {
+  hasError: boolean;
 }
 
 function TelemetryErrorFallback({ resetError }: { resetError: () => void }) {
@@ -50,12 +54,30 @@ function TelemetryErrorFallback({ resetError }: { resetError: () => void }) {
   );
 }
 
-export function TelemetryErrorBoundary({ children }: TelemetryErrorBoundaryProps) {
-  return (
-    <Sentry.ErrorBoundary
-      fallback={({ resetError }) => <TelemetryErrorFallback resetError={resetError} />}
-    >
-      {children}
-    </Sentry.ErrorBoundary>
-  );
+export class TelemetryErrorBoundary extends Component<
+  TelemetryErrorBoundaryProps,
+  TelemetryErrorBoundaryState
+> {
+  state: TelemetryErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): TelemetryErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    captureTelemetryException(error, {
+      ...(info.componentStack ? { componentStack: info.componentStack } : {}),
+    });
+  }
+
+  private resetError = (): void => {
+    this.setState({ hasError: false });
+  };
+
+  render(): ReactNode {
+    if (this.state.hasError) {
+      return <TelemetryErrorFallback resetError={this.resetError} />;
+    }
+    return this.props.children;
+  }
 }

@@ -1143,6 +1143,11 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
 .composerInput :global(.ProseMirror) {
   min-width: 0;
   overflow-wrap: anywhere;
+  outline: none;
+}
+.composerInput :global(.ProseMirror):focus,
+.composerInput :global(.ProseMirror):focus-visible {
+  outline: none;
 }
 .composerInput :global(.ProseMirror) pre {
   box-sizing: border-box;
@@ -5843,6 +5848,21 @@ html[data-keyboard-navigation]
   box-shadow:
     0 0 0 3px color-mix(in srgb, var(--bub-accent, #2563eb) 12%, transparent),
     0 4px 16px rgba(15, 23, 42, 0.06);
+}
+
+html[data-keyboard-navigation]
+  .composer:has(:global(.ProseMirror):focus-visible) {
+  border-color: var(--bub-accent, #2563eb);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--bub-accent, #2563eb) 30%, transparent),
+    0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+@media (forced-colors: active) {
+  .composer:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 .jumpToLatestSurface {

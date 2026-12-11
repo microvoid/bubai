@@ -1383,7 +1383,7 @@ export function ProseMirrorComposer({
       editable: () => !stateRef.current.disabled,
       attributes: {
         class: 'spike-editor',
-        style: 'min-height: 1.5lh; resize: none;',
+        style: 'min-height: 1.5lh; outline: none; resize: none;',
         role: 'textbox',
         'aria-multiline': 'true',
         'aria-label': placeholder || fallbackMessageLabel,
@@ -1600,7 +1600,7 @@ export function ProseMirrorComposer({
     const popupActive = mentionActive || slashActive;
     const attrs: Record<string, string> = {
       class: 'spike-editor',
-      style: 'min-height: 1.5lh; resize: none;',
+      style: 'min-height: 1.5lh; outline: none; resize: none;',
       role: popupActive ? 'combobox' : 'textbox',
       'aria-multiline': 'true',
       'aria-label': placeholder || fallbackMessageLabel,

@@ -63,6 +63,26 @@ describe('Full-stack static accessibility guards', () => {
       assert.match(src, /['"]aria-multiline['"]:\s*['"]true['"]/, 'ProseMirrorComposer must set aria-multiline="true"');
     });
 
+    it('ProseMirrorComposer delegates focus ring to outer .composer without clipped inner .spike-editor outline', () => {
+      const formsCss = read('apps/web/src/design-system/styles/forms.css');
+      assert.match(
+        formsCss,
+        /\[contenteditable="true"\]:not\(\.spike-editor\)/,
+        'forms.css must exclude .spike-editor from global contenteditable focus outlines that clip inside .composerInput',
+      );
+      const messagesCss = read('apps/web/src/features/messages/Messages.module.css');
+      assert.match(
+        messagesCss,
+        /\.composerInput\s+:global\(\.ProseMirror\):focus-visible[\s\S]*?outline:\s*none/,
+        'Messages.module.css must keep inner ProseMirror editor outline-free',
+      );
+      assert.match(
+        messagesCss,
+        /@media\s*\(forced-colors:\s*active\)[\s\S]*?\.composer:focus-within[\s\S]*?outline:\s*2px solid Highlight/,
+        'Messages.module.css must preserve forced-colors focus outline on the outer .composer surface',
+      );
+    });
+
     it('SearchField retains visible keyboard focus indicator instead of bare outline: none', () => {
       const src = read('apps/web/src/design-system/styles/search-field.css');
       assert.doesNotMatch(src, /Unresolved visible-focus gap/, 'SearchField focus ring gap must be resolved');

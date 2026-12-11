@@ -307,6 +307,42 @@ describe('Web / Desktop Accessibility E2E (WCAG 2.1 AA)', () => {
       })()`);
       await page.send('Input.insertText', { text: '@' });
       await until('Thread @mention opens', () => page.eval<boolean>(`document.querySelectorAll('[data-mention] [role="option"]').length > 0`));
+
+      // Regression guard: inner ProseMirror editor must NOT draw a clipped inner focus outline
+      // (even under keyboard navigation), while outer [data-message-composer] shows visible focus.
+      await pressKey(page, 'ArrowDown');
+      const threadComposerFocus = await page.eval<{
+        innerOutlineStyle: string;
+        innerOutlineWidth: string;
+        outerBoxShadow: string;
+        keyboardNavActive: boolean;
+      }>(`(() => {
+        const editors = document.querySelectorAll('.spike-editor');
+        const threadEd = editors[editors.length - 1];
+        const outer = threadEd?.closest('[data-message-composer]');
+        const innerCs = threadEd ? getComputedStyle(threadEd) : null;
+        const outerCs = outer ? getComputedStyle(outer) : null;
+        return {
+          innerOutlineStyle: innerCs?.outlineStyle ?? '',
+          innerOutlineWidth: innerCs?.outlineWidth ?? '',
+          outerBoxShadow: outerCs?.boxShadow ?? '',
+          keyboardNavActive: document.documentElement.hasAttribute('data-keyboard-navigation'),
+        };
+      })()`);
+      assert.equal(
+        threadComposerFocus.keyboardNavActive,
+        true,
+        'ArrowDown in @mention popup activates keyboard navigation modality',
+      );
+      assert.ok(
+        threadComposerFocus.innerOutlineStyle === 'none' || threadComposerFocus.innerOutlineWidth === '0px',
+        `Inner Thread .spike-editor must not render a clipped focus outline (got ${threadComposerFocus.innerOutlineStyle} ${threadComposerFocus.innerOutlineWidth})`,
+      );
+      assert.ok(
+        threadComposerFocus.outerBoxShadow !== 'none' && threadComposerFocus.outerBoxShadow !== '',
+        `Outer Thread [data-message-composer] must render a visible focus ring (got ${threadComposerFocus.outerBoxShadow})`,
+      );
+
       await pressKey(page, 'Escape');
       await Bun.sleep(150);
 

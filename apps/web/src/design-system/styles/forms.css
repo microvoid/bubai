@@ -1,11 +1,12 @@
-/* Keyboard focus rings remain clearly visible on editable fields, choices, and
-   rich editors; forced-colors mode preserves system focus outlines. */
-:is(
-  .buzz-input:not([readonly]),
-  .buzz-textarea:not([readonly]),
-  [contenteditable="true"][role="textbox"],
-  [contenteditable="true"][role="combobox"]
-):focus-visible {
+/* Keyboard focus rings remain clearly visible on standalone editable fields,
+   choices, and composite wrappers; rich editors inside a composite composer
+   (.spike-editor) delegate focus appearance to their outer .composer surface
+   so scroll clipping never leaves partial vertical outline bars. */
+html[data-keyboard-navigation]
+  [contenteditable="true"]:not(.spike-editor):is(
+    [role="textbox"],
+    [role="combobox"]
+  ):focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
@@ -17,11 +18,17 @@
     .buzz-radio,
     .buzz-checkbox,
     .buzz-select-trigger,
-    [contenteditable="true"][role="textbox"],
-    [contenteditable="true"][role="combobox"]
-  ):focus-visible {
+    [contenteditable="true"]:not(.spike-editor):is(
+      [role="textbox"],
+      [role="combobox"]
+    )
+  ):focus-visible,
+  .buzz-input-group:has(> .buzz-input:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: 2px;
+  }
+  .buzz-input-group > .buzz-input:focus-visible {
+    outline: none;
   }
 }
 
@@ -315,7 +322,8 @@
     display: flex;
     color: var(--interaction-selected-text);
   }
-  :is(
+  html[data-keyboard-navigation]
+    :is(
       .buzz-input,
       .buzz-textarea,
       .buzz-radio,
@@ -579,8 +587,13 @@
   .buzz-input-group input::-webkit-search-cancel-button {
     display: none;
   }
-  html[data-keyboard-navigation] .buzz-input-group > .buzz-input:focus-visible {
-    outline-offset: 0;
+  .buzz-input-group > .buzz-input:focus-visible {
+    outline: none;
+  }
+  html[data-keyboard-navigation]
+    .buzz-input-group:has(> .buzz-input:focus-visible) {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
   }
   /* A chip: a choice that reads as a label until hovered or opened. Its value
      opens the list, so the browse button is dropped. */

@@ -347,6 +347,27 @@ export const BUILTIN_WORKSHOP_PLUGINS: readonly WorkshopPluginManifest[] = [
           description: '将此飞书用户映射为 Bot Owner，用于「Owner only」回复策略识别',
           'x-group': 'advanced',
         },
+        reactionsEnabled: {
+          type: 'boolean',
+          title: '启用消息表态反馈（OnIt → DONE）',
+          default: true,
+          description: '收到触发消息时先表态处理中，回复完成后撤回并打完成表态（需飞书应用开通 im:message.reactions:write_only；无权限时静默降级）。',
+          'x-group': 'advanced',
+        },
+        workingReactionEmoji: {
+          type: 'string',
+          title: '处理中表态 Emoji 类型',
+          default: 'OnIt',
+          description: '飞书官方表情枚举名（如 OnIt、GoGoGo、THINKING）。',
+          'x-group': 'advanced',
+        },
+        doneReactionEmoji: {
+          type: 'string',
+          title: '完成表态 Emoji 类型',
+          default: 'DONE',
+          description: '飞书官方表情枚举名（如 DONE、OK、THUMBSUP）。',
+          'x-group': 'advanced',
+        },
         verificationToken: {
           type: 'string',
           title: 'Verification Token（可选）',

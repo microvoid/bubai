@@ -22,7 +22,25 @@ export interface FeishuInstallationConfig {
   targetChannelId?: string;
   contextHistoryLimit?: number;
   threadIsolation?: FeishuThreadIsolation;
+  reactionsEnabled?: boolean;
+  workingReactionEmoji?: string;
+  doneReactionEmoji?: string;
+  failedReactionEmoji?: string;
 }
+
+export interface FeishuReactionConfig {
+  enabled: boolean;
+  workingEmoji: string;
+  doneEmoji: string;
+  failedEmoji: string;
+}
+
+export type TerminalAgentStatus =
+  | 'completed'
+  | 'failed'
+  | 'interrupted'
+  | 'timeout'
+  | 'dispatch_failed';
 
 @Injectable()
 export class FeishuProtocol {
@@ -66,6 +84,27 @@ export class FeishuProtocol {
         ? (config as Record<string, unknown>).threadIsolation
         : undefined;
     return mode === 'channel' ? 'channel' : 'auto';
+  }
+
+  static resolveReactionConfig(
+    config?: FeishuInstallationConfig | Record<string, unknown> | null,
+  ): FeishuReactionConfig {
+    const rec = config && typeof config === 'object' ? (config as Record<string, unknown>) : {};
+    const enabled = rec.reactionsEnabled !== false;
+    const readEmoji = (raw: unknown, fallback: string): string => {
+      if (typeof raw !== 'string') return fallback;
+      const trimmed = raw.trim();
+      return /^[A-Za-z0-9_]{1,40}$/.test(trimmed) ? trimmed : fallback;
+    };
+    const workingEmoji = readEmoji(rec.workingReactionEmoji, 'OnIt');
+    const doneEmoji = readEmoji(rec.doneReactionEmoji, 'DONE');
+    const rawFailed = typeof rec.failedReactionEmoji === 'string' ? rec.failedReactionEmoji.trim() : '';
+    const failedEmoji = /^[A-Za-z0-9_]{1,40}$/.test(rawFailed) ? rawFailed : '';
+    return { enabled, workingEmoji, doneEmoji, failedEmoji };
+  }
+
+  static isPermissionDenied(status: number, code?: number): boolean {
+    return status === 403 || code === 99991672 || code === 99991679;
   }
 
   static resolveConnectionMode(
@@ -121,14 +160,11 @@ export class FeishuProtocol {
     return FeishuContentParser.extractMessagePayload(messageType, rawContent, options);
   }
 
-  static isTerminalAgentPayload(payload: Record<string, unknown>): boolean {
-    if (payload.senderRole !== 'agent') return false;
-    const content = typeof payload.content === 'string' ? payload.content.trim() : '';
-    if (!content) return false;
+  static resolveTerminalAgentStatus(payload: Record<string, unknown>): TerminalAgentStatus | null {
+    if (payload.senderRole !== 'agent') return null;
     const card = payload.card as { status?: string } | undefined;
     const status = card?.status;
-    if (status === 'running' || status === 'waiting_approval') return false;
-    if (payload.justCompleted === true) return true;
+    if (status === 'running' || status === 'waiting_approval') return null;
     if (
       status === 'completed' ||
       status === 'failed' ||
@@ -136,9 +172,18 @@ export class FeishuProtocol {
       status === 'timeout' ||
       status === 'dispatch_failed'
     ) {
-      return true;
+      return status;
     }
-    return !card;
+    if (payload.justCompleted === true) return 'completed';
+    return !card ? 'completed' : null;
+  }
+
+  static isTerminalAgentPayload(payload: Record<string, unknown>): boolean {
+    if (payload.senderRole !== 'agent') return false;
+    const content = typeof payload.content === 'string' ? payload.content.trim() : '';
+    const hasAttachments = Array.isArray(payload.attachments) && payload.attachments.length > 0;
+    if (!content && !hasAttachments) return false;
+    return FeishuProtocol.resolveTerminalAgentStatus(payload) !== null;
   }
 
   static extractExternalMessageId(adapterMeta: unknown): string | undefined {

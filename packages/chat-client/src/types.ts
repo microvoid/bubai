@@ -114,6 +114,11 @@ export interface MessageAttachment {
   durationMs?: number;
 }
 
+export type BotTurnAttachment = MessageAttachment & {
+  sourceMessageId?: string;
+  sourceIndex?: number;
+};
+
 export type AgentProgressStepKind =
   | 'read'
   | 'shell'
@@ -167,6 +172,8 @@ export interface MessageCard {
   status: MessageCardStatus;
   phase?: 'connecting' | 'thinking';
   parallel?: boolean;
+  triggerMessageId?: string;
+  attachmentSourceId?: string;
   startedAt?: number;
   finishedAt?: number;
   summary?: string;
@@ -302,12 +309,17 @@ export interface RuntimeFieldOption {
   description?: string;
 }
 
+export type AgentResponseStyle = 'concise' | 'balanced' | 'detailed';
+export type AgentDelegateVisibility = 'progress-only' | 'thread';
+
 export type AgentRuntimeFieldKey =
   | 'model'
   | 'reasoningEffort'
   | 'serviceTier'
   | 'workspaceMode'
-  | 'worktreeBase';
+  | 'worktreeBase'
+  | 'responseStyle'
+  | 'delegateVisibility';
 
 export interface AgentRuntimeFieldSchema {
   key: AgentRuntimeFieldKey;
@@ -329,6 +341,8 @@ export interface AgentRuntimeConfig {
   serviceTier?: string;
   workspaceMode?: 'local' | 'worktree' | 'worktree-auto';
   worktreeBase?: string;
+  responseStyle?: AgentResponseStyle;
+  delegateVisibility?: AgentDelegateVisibility;
 }
 
 export interface AgentRuntimePatch {
@@ -337,6 +351,8 @@ export interface AgentRuntimePatch {
   serviceTier?: string | null;
   workspaceMode?: 'local' | 'worktree' | 'worktree-auto' | null;
   worktreeBase?: string | null;
+  responseStyle?: AgentResponseStyle | null;
+  delegateVisibility?: AgentDelegateVisibility | null;
 }
 
 export interface BotRuntimeUpdateEvent {
@@ -523,6 +539,53 @@ export interface BotGatewayAgentDescriptor {
   runtimeSchema?: AgentRuntimeSchema;
 }
 
+export interface BotTurnReplyTo {
+  id: string;
+  sender: string;
+  senderId?: string;
+  role: 'human' | 'agent';
+  content: string;
+  createdAt?: number;
+  attachments?: BotTurnAttachment[];
+}
+
+export interface BotTurnHistoryItem {
+  id?: string;
+  sender: string;
+  senderId?: string;
+  role: 'human' | 'agent';
+  content: string;
+  createdAt?: number;
+  completedAt?: number;
+  triggerMessageId?: string;
+  status?: 'running';
+  scope?: 'ancestor' | 'thread_root' | 'thread_reply';
+  threadReplyCount?: number;
+  replyToId?: string | null;
+  messageKind?: 'final' | 'auxiliary' | 'progress';
+  attachments?: BotTurnAttachment[];
+}
+
+export interface BotMessageDetail {
+  id: string;
+  channelId: string;
+  threadId?: string | null;
+  replyToId?: string | null;
+  senderId: string;
+  sender: string;
+  role: 'human' | 'agent';
+  content: string;
+  attachments: MessageAttachment[];
+  card?: Pick<MessageCard, 'title' | 'status' | 'summary' | 'startedAt' | 'finishedAt'>;
+  adapterMeta?: Record<string, unknown>;
+  createdAt: number;
+  updatedAt?: number;
+}
+
+export interface BotChannelMessage extends ChatMessage {
+  senderName?: string;
+}
+
 export interface BotTurnRequestedEvent {
   eventId: string;
   type: 'turn.requested';
@@ -541,8 +604,11 @@ export interface BotTurnRequestedEvent {
     id: string;
     senderId: string;
     senderName: string;
+    senderRole?: 'human' | 'agent';
     content: string;
-    attachments: MessageAttachment[];
+    createdAt?: number;
+    attachments: BotTurnAttachment[];
+    replyTo?: BotTurnReplyTo;
   };
   replyTarget: {
     channelId: string;
@@ -550,12 +616,11 @@ export interface BotTurnRequestedEvent {
     messageId: string;
   };
   systemPrompt?: string;
-  history: Array<{
-    id?: string;
-    sender: string;
-    role: 'human' | 'agent';
-    content: string;
-  }>;
+  history: BotTurnHistoryItem[];
+  historyMeta?: {
+    omittedAncestorCount?: number;
+    postForkMainCount?: number;
+  };
   outboundApi: {
     endpoint: string;
     progressEndpoint: string;

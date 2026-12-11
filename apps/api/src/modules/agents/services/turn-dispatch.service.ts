@@ -16,6 +16,7 @@ import type { ResolvedAgent } from '../adapters/agent-adapter.interface.js';
 import { AgentDispatcherService } from '../adapters/agent-dispatcher.service.js';
 import { BotmuxAgentAdapter } from '../adapters/botmux-agent.adapter.js';
 import { AgentMentionPolicy } from '../policies/agent-mention.policy.js';
+import { ConversationHistoryPolicy } from '../policies/conversation-history.policy.js';
 import { ReplyPolicy } from '../policies/reply.policy.js';
 import { SmartGateService } from './smart-gate.service.js';
 import { TurnContextBuilderService, type BuiltTurnContext } from './turn-context-builder.service.js';
@@ -283,10 +284,7 @@ export class TurnDispatchService {
         agentRequestId: p.replyThreadId ? null : p.ctx.request.id,
         senderAgentId: p.agent.id,
         content: '',
-        adapterMeta:
-          p.initialAdapterMeta === null
-            ? Prisma.DbNull
-            : (p.initialAdapterMeta as unknown as Prisma.InputJsonValue),
+        adapterMeta: p.initialAdapterMeta === null ? Prisma.DbNull : (p.initialAdapterMeta as unknown as Prisma.InputJsonValue),
         card: {
           title: p.agent.name,
           status: 'running',
@@ -297,11 +295,7 @@ export class TurnDispatchService {
         } as unknown as Prisma.InputJsonValue,
       },
     })) as unknown as MessageRow;
-    await this.broadcast.broadcastChannel(
-      { type: 'message.created', payload: this.messageMapper.formatMessageRow(placeholder) },
-      p.channelRow,
-    );
-
+    await this.broadcast.broadcastChannel({ type: 'message.created', payload: this.messageMapper.formatMessageRow(placeholder) }, p.channelRow);
     await this.dispatchExistingPlaceholderTurn(placeholder, p);
   }
 
@@ -310,6 +304,7 @@ export class TurnDispatchService {
       turnId: placeholder.id, cliId: p.agent.cliId, adapterType: p.agent.adapterType,
       triggerMode: p.triggerMode, botId: p.agent.id, channelId: p.channelRow.id,
     });
+    const effectiveAttachmentSourceId = p.ctx.attachmentSourceId ?? placeholder.card?.attachmentSourceId ?? null;
     const dispatched = await this.dispatcher.dispatchTurn(this.buildDispatchRequest(p, placeholder.id, false));
     if (!dispatched.ok) {
       const errMsg = dispatched.error || 'Agent 派发失败';
@@ -319,8 +314,9 @@ export class TurnDispatchService {
           content: errMsg,
           card: {
             title: p.agent.name, status: 'dispatch_failed', ...(dispatched.parallel ? { parallel: true } : {}),
-            ...(p.ctx.attachmentSourceId ? { attachmentSourceId: p.ctx.attachmentSourceId } : {}),
-            triggerMessageId: p.saved.id, startedAt: p.turnStartedAt, finishedAt: Date.now(), summary: errMsg,
+            triggerMessageId: p.saved.id,
+            ...(effectiveAttachmentSourceId ? { attachmentSourceId: effectiveAttachmentSourceId } : {}),
+            startedAt: p.turnStartedAt, finishedAt: Date.now(), summary: errMsg,
           } as unknown as Prisma.InputJsonValue,
         },
       });
@@ -355,8 +351,9 @@ export class TurnDispatchService {
         card: {
           title: p.agent.name, status: 'running', phase: 'thinking',
           ...(dispatched.parallel ? { parallel: true } : {}),
-          ...(p.ctx.attachmentSourceId ? { attachmentSourceId: p.ctx.attachmentSourceId } : {}),
-          triggerMessageId: p.saved.id, startedAt: p.turnStartedAt, summary,
+          triggerMessageId: p.saved.id,
+          ...(effectiveAttachmentSourceId ? { attachmentSourceId: effectiveAttachmentSourceId } : {}),
+          startedAt: p.turnStartedAt, summary,
         } as unknown as Prisma.InputJsonValue,
       },
     });
@@ -365,26 +362,17 @@ export class TurnDispatchService {
     if (running) {
       const reactions = (await this.messageMapper.getReactionsForMessages([running.id])).get(running.id) || [];
       formatted = this.messageMapper.formatMessageRow(running, 0, reactions);
-      await this.broadcast.broadcastChannel(
-        { type: 'message.updated', payload: formatted },
-        p.channelRow,
-      );
-      await this.turnReactions.markTurnWorking({
-        messageId: p.saved.id,
-        channel: p.channelRow,
-        botId: p.agent.id,
-        useAsyncPush: false,
-      });
+      await this.broadcast.broadcastChannel({ type: 'message.updated', payload: formatted }, p.channelRow);
+      await this.turnReactions.markTurnWorking({ messageId: p.saved.id, channel: p.channelRow, botId: p.agent.id, useAsyncPush: false });
     }
     if (dispatched.adapterType === 'botmux') {
-      void this.dispatcher.getSessions().then((sessions) => {
-        this.events.emit(EventNames.SessionsChanged, new SessionsChangedEvent(sessions));
-      });
+      void this.dispatcher.getSessions().then((sessions) => this.events.emit(EventNames.SessionsChanged, new SessionsChangedEvent(sessions)));
     }
     return { dispatched: true, message: formatted };
   }
 
   private buildDispatchRequest(p: SingleAgentDispatchParams, turnId: string, asyncPush: boolean) {
+    const triggerCreatedAt = ConversationHistoryPolicy.toTimestampMs(p.saved.createdAt);
     return {
       agent: p.agent,
       turnId,
@@ -401,11 +389,15 @@ export class TurnDispatchService {
         id: p.saved.id,
         senderId: p.ctx.senderId,
         senderName: p.ctx.senderName,
+        senderRole: p.saved.senderAgentId ? ('agent' as const) : ('human' as const),
         content: p.trimmed,
+        ...(triggerCreatedAt !== undefined ? { createdAt: triggerCreatedAt } : {}),
         attachments: p.ctx.triggerAttachments,
+        ...(p.ctx.replyTo ? { replyTo: p.ctx.replyTo } : {}),
       },
       promptWithAttachments: `${p.trimmed}${p.ctx.attachmentNote}`,
       history: p.ctx.historyMessages,
+      ...(p.ctx.historyMeta ? { historyMeta: p.ctx.historyMeta } : {}),
       outboundApi: {
         endpoint: `${p.baseOutboundUrl}/api/bot/messages`,
         progressEndpoint: `${p.baseOutboundUrl}/api/bot/messages/${turnId}/progress`,

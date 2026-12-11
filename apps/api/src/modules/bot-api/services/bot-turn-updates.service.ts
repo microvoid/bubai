@@ -8,7 +8,11 @@ import {
   type ChatPrismaClient,
   type MessageCardData,
 } from '@bubai/db';
-import { finalizeProgressSnapshot, normalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
+import {
+  finalizeProgressSnapshot,
+  mergeProgressSnapshots,
+  normalizeProgressSnapshot,
+} from '@bubx/bot-adapters/progress';
 import type { BotAuthResult } from '../../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
@@ -86,7 +90,7 @@ export class BotTurnUpdatesService {
         botId: row.senderAgentId,
         channelId: row.channelId,
         threadId: row.threadId,
-        excludeMessageId: row.agentRequestId ?? undefined,
+        excludeMessageId: row.card?.triggerMessageId ?? row.agentRequestId ?? undefined,
         excludeTurnId: row.id,
       };
     }
@@ -108,6 +112,7 @@ export class BotTurnUpdatesService {
     const trimmedId = messageId?.trim();
     if (!trimmedId) throw new BadRequestException('messageId is required');
     const isHeartbeat = body?.heartbeat === true;
+    const shouldMerge = body?.merge === true;
     const rawProgress = body && 'progress' in body ? body.progress : body;
     const normalized = normalizeProgressSnapshot(rawProgress);
     if (!normalized && !isHeartbeat) {
@@ -129,7 +134,10 @@ export class BotTurnUpdatesService {
         await this.turnState.touchActiveTurn(activeTurn);
         return { ok: true, updated: false, heartbeat: true };
       }
-      const working = await this.turnState.applyActiveTurnProgress(activeTurn, normalized);
+      const nextProgress = shouldMerge
+        ? mergeProgressSnapshots(activeTurn.progress, normalized)
+        : normalized;
+      const working = await this.turnState.applyActiveTurnProgress(activeTurn, nextProgress);
       return { ok: true, updated: Boolean(working), working };
     }
 
@@ -156,7 +164,10 @@ export class BotTurnUpdatesService {
       return { ok: true, updated: false, heartbeat: true };
     }
 
-    const updated = await this.turnState.applyMessageProgress(row, normalized);
+    const nextProgress = shouldMerge
+      ? mergeProgressSnapshots(row.card.progress, normalized)
+      : normalized;
+    const updated = await this.turnState.applyMessageProgress(row, nextProgress);
     const effective = updated ?? row;
     const reactions = (await this.messageMapper.getReactionsForMessages([effective.id])).get(effective.id) || [];
     return {
@@ -190,52 +201,36 @@ export class BotTurnUpdatesService {
         },
         { requireChannelMembership },
       );
-      if ('forbidden' in outcome) {
-        throw new ForbiddenException('Forbidden: agent is not a member of this channel');
-      }
-      return { ok: true, settled: outcome.settled, message: outcome.message };
+      if ('forbidden' in outcome) throw new ForbiddenException('Forbidden: agent is not a member of this channel');
+      return { ok: true, settled: outcome.settled, messageId: outcome.message?.id ?? messageId, message: outcome.message };
     }
 
     const row = await this.turnState.findBotTurnMessage(messageId);
     if (!row) throw new NotFoundException('Message not found');
-    if (!row.senderAgentId) {
-      throw new ForbiddenException('Forbidden: bots cannot update human messages');
-    }
+    if (!row.senderAgentId) throw new ForbiddenException('Forbidden: bots cannot update human messages');
     if (requireChannelMembership && row.senderAgentId !== botAuth.botUserId) {
       throw new ForbiddenException('Forbidden: message belongs to another agent');
     }
 
     const message = await this.turnSettlement.settleBotTurn(
       row,
-      {
-        content: body.content,
-        status: body.status,
-        attachments: body.attachments,
-        adapterMeta: body.adapterMeta,
-      },
+      { content: body.content, status: body.status, attachments: body.attachments, adapterMeta: body.adapterMeta },
       { requireChannelMembership },
     );
     if (message !== undefined) {
-      return { ok: true, settled: true, message };
+      return { ok: true, settled: true, messageId: message?.id ?? messageId, message };
     }
 
     const effective = row.card?.status === 'running' ? await this.turnState.findBotTurnMessage(messageId) : row;
     if (!effective) throw new NotFoundException('Message not found');
-    if (
-      requireChannelMembership &&
-      !(await this.channelAccess.isBotChannelMember(row.channelId, row.senderAgentId))
-    ) {
+    if (requireChannelMembership && !(await this.channelAccess.isBotChannelMember(row.channelId, row.senderAgentId))) {
       throw new ForbiddenException('Forbidden: agent is not a member of this channel');
     }
     if (!BOT_TURN_TERMINAL_STATUSES.some((value) => value === effective.card?.status)) {
       throw new ConflictException('Message is not an active or settled turn');
     }
     const reactions = (await this.messageMapper.getReactionsForMessages([effective.id])).get(effective.id) || [];
-    return {
-      ok: true,
-      settled: false,
-      message: this.messageMapper.formatMessageRow(effective, 0, reactions),
-    };
+    return { ok: true, settled: false, messageId: effective.id, message: this.messageMapper.formatMessageRow(effective, 0, reactions) };
   }
 
   async patchMessage(botAuth: BotAuthResult, messageId: string, body: BotPatchMessageDto) {

@@ -206,7 +206,7 @@ class ServerBootstrap {
       }
       if (fs.existsSync(indexFile)) {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.sendFile(indexFile);
+        res.sendFile('index.html', { root: staticDir });
         return;
       }
       next();

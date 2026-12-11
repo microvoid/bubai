@@ -4,12 +4,13 @@ import { ChannelsModule } from '../channels/channels.module.js';
 import { MessagesModule } from '../messages/messages.module.js';
 import { BotApiController } from './bot-api.controller.js';
 import { BotControlService } from './services/bot-control.service.js';
+import { BotMessageReadService } from './services/bot-message-read.service.js';
 import { BotMessagesService } from './services/bot-messages.service.js';
 import { BotTurnUpdatesService } from './services/bot-turn-updates.service.js';
 
 @Module({
   imports: [AgentsModule, ChannelsModule, MessagesModule],
   controllers: [BotApiController],
-  providers: [BotMessagesService, BotTurnUpdatesService, BotControlService],
+  providers: [BotMessageReadService, BotMessagesService, BotTurnUpdatesService, BotControlService],
 })
 export class BotApiModule {}

@@ -7,9 +7,11 @@ import type {
   AgentRuntimePatch,
   AgentUpdateInput,
   BootstrapPayload,
+  BotChannelMessage,
   BotGatewayAgentDescriptor,
   BotGatewayDisconnectInfo,
   BotGatewayHandle,
+  BotMessageDetail,
   BotmuxPendingAskQuestion,
   BotRuntimeUpdateEvent,
   BotTurnRequestedEvent,
@@ -1099,12 +1101,28 @@ export class BubaiClient {
       adapterMeta?: Record<string, unknown>;
     },
     options?: { signal?: AbortSignal },
-  ): Promise<{ ok: true; settled: boolean; message: ChatMessage }> {
+  ): Promise<{ ok: true; settled: boolean; messageId?: string; message: ChatMessage | null }> {
     return this.requestJson(`/api/bot/messages/${encodeURIComponent(messageId)}/complete`, {
       method: 'POST',
       body: JSON.stringify(input),
       signal: options?.signal,
     });
+  }
+
+  getBotMessage(
+    messageId: string,
+    opts?: { botId?: string; signal?: AbortSignal },
+  ): Promise<{ ok: boolean; message: BotMessageDetail }> {
+    const params = new URLSearchParams();
+    if (opts?.botId) params.set('botId', opts.botId);
+    const qs = params.toString();
+    return this.requestJson(
+      `/api/bot/messages/${encodeURIComponent(messageId)}${qs ? `?${qs}` : ''}`,
+      {
+        method: 'GET',
+        signal: opts?.signal,
+      },
+    );
   }
 
   getBotTurnHistory(
@@ -1121,10 +1139,11 @@ export class BubaiClient {
     messageId: string,
     progress: AgentProgressSnapshot,
     signal?: AbortSignal,
+    options?: { merge?: boolean },
   ): Promise<{ ok: boolean; updated: boolean; message: ChatMessage }> {
     return this.requestJson(`/api/bot/messages/${encodeURIComponent(messageId)}/progress`, {
       method: 'POST', signal,
-      body: JSON.stringify({ progress }),
+      body: JSON.stringify(options?.merge ? { progress, merge: true } : { progress }),
     });
   }
 
@@ -1166,14 +1185,33 @@ export class BubaiClient {
 
   getBotChannelMessages(
     channelId: string,
-    opts?: { threadId?: string; limit?: number },
-  ): Promise<{ channelId: string; threadId: string | null; messages: ChatMessage[] }> {
+    opts?: {
+      botId?: string;
+      threadId?: string;
+      scope?: 'current' | 'ambient' | 'channel';
+      before?: string;
+      limit?: number;
+      signal?: AbortSignal;
+    },
+  ): Promise<{
+    channelId: string;
+    threadId: string | null;
+    scope?: 'current' | 'ambient' | 'channel';
+    messages: BotChannelMessage[];
+  }> {
     const params = new URLSearchParams();
+    if (opts?.botId) params.set('botId', opts.botId);
     if (opts?.threadId) params.set('threadId', opts.threadId);
+    if (opts?.scope) params.set('scope', opts.scope);
+    if (opts?.before) params.set('before', opts.before);
     if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
     const qs = params.toString();
     return this.requestJson(
       `/api/bot/channels/${encodeURIComponent(channelId)}/messages${qs ? `?${qs}` : ''}`,
+      {
+        method: 'GET',
+        signal: opts?.signal,
+      },
     );
   }
 

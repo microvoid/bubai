@@ -6,41 +6,33 @@ import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type { MessageRow } from '../../../common/events/domain-events.js';
 import { AppConfigService } from '../../../config/app-config.service.js';
 import type { ResolvedAgent } from '../adapters/agent-adapter.interface.js';
+import {
+  TurnHistoryMapper,
+  type BuiltTurnAttachment,
+  type BuiltTurnHistoryMeta,
+  type BuiltTurnReplyTo,
+} from '../mappers/turn-history.mapper.js';
+import {
+  ConversationHistoryPolicy,
+  type ScopedHistoryRow,
+} from '../policies/conversation-history.policy.js';
 import { TurnStateService } from './turn-state.service.js';
+
+export type { BuiltTurnAttachment, BuiltTurnHistoryMeta, BuiltTurnReplyTo };
 
 export interface BuiltTurnContext {
   senderId: string;
   senderName: string;
   request: MessageRow;
-  triggerAttachments: MessageAttachment[];
+  replyTo?: BuiltTurnReplyTo;
+  triggerAttachments: BuiltTurnAttachment[];
   attachmentSourceId: string | null;
   attachmentNote: string;
   historyMessages: BuzzTurnContext['messages'];
+  historyMeta?: BuiltTurnHistoryMeta;
 }
 
 const MAX_TRIGGER_ATTACHMENTS = 8;
-
-function formatInFlightHint(triggerContent?: string): string {
-  const cleaned = triggerContent?.replace(/\s+/g, ' ').trim();
-  if (!cleaned) return '[正在处理上一条消息，尚未完成]';
-  const snippet = cleaned.length > 40 ? `${cleaned.slice(0, 40)}…` : cleaned;
-  return `[正在处理「${snippet}」，尚未完成]`;
-}
-
-function isIsolatedBridgeThread(root?: MessageRow): boolean {
-  return (
-    (root?.adapterMeta as { bridge?: { isolatedThread?: unknown } } | null)?.bridge
-      ?.isolatedThread === true
-  );
-}
-
-function extractContextAttachmentIds(saved: MessageRow): string[] {
-  const raw = (
-    saved.adapterMeta as { bridge?: { contextAttachmentMessageIds?: unknown } } | null
-  )?.bridge?.contextAttachmentMessageIds;
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).slice(0, 16);
-}
 
 @Injectable()
 export class TurnContextBuilderService {
@@ -64,48 +56,88 @@ export class TurnContextBuilderService {
     const hasFiles = attachments.length > 0;
     const senderAgentId = saved.senderAgentId ?? null;
     const botNameMap = new Map(knownAgents.map((a) => [a.id, a.name]));
-    const { senderId, senderName } = await this.resolveSender(senderAgentId, saved.senderUserId, botNameMap);
 
-    const loaded = await this.loadRawHistory({
-      channelId,
+    const [loaded, replyToRow] = await Promise.all([
+      this.loadRawHistory({ channelId, threadId, excludeMessageId: saved.id }),
+      saved.replyToId
+        ? ((this.prisma.message.findFirst({
+            where: { id: saved.replyToId, channelId, deletedAt: null },
+          }) as Promise<unknown>) as Promise<MessageRow | null>)
+        : Promise.resolve(null),
+    ]);
+
+    const userNameMap = await this.loadUserNameMap([
+      ...loaded.scopedRawHistoryRows.map((entry) => entry.row),
+      replyToRow,
+      saved,
+    ]);
+    const { senderId, senderName } = await this.resolveSender(
+      senderAgentId,
+      saved.senderUserId,
+      botNameMap,
+      userNameMap,
+    );
+
+    const replyTo = replyToRow
+      ? TurnHistoryMapper.buildReplyTo({
+          replyToRow,
+          botNameMap,
+          userNameMap,
+          contentLookupRows: [
+            ...loaded.scopedRawHistoryRows.map((entry) => entry.row),
+            ...loaded.historyRowsDesc,
+          ],
+        })
+      : undefined;
+
+    const request = ConversationHistoryPolicy.resolveBareMentionRequest({
+      saved,
+      trimmed,
+      hasFiles,
+      hasReplyTo: Boolean(replyToRow),
       threadId,
-      excludeMessageId: saved.id,
+      targets,
+      historyRowsDesc: loaded.historyRowsDesc,
+      threadRootRow: loaded.threadRootRow,
     });
-
-    const bareMention =
-      !hasFiles &&
-      saved.senderUserId &&
-      targets.some((agent) =>
-        [agent.name, agent.defaultName, agent.id].some(
-          (name) => trimmed.toLowerCase() === `@${name.toLowerCase()}`,
-        ),
-      );
-    const triggerIndex = loaded.historyRowsDesc.findIndex((row) => row.id === saved.id);
-    const preceding = triggerIndex >= 0 ? loaded.historyRowsDesc[triggerIndex + 1] : undefined;
-    const request =
-      bareMention && preceding?.senderUserId === saved.senderUserId && preceding.createdAt < saved.createdAt
-        ? preceding
-        : saved;
     const inheritedAttachments =
       !hasFiles && request.id !== saved.id && request.attachments?.length ? request.attachments : [];
-    const baseTriggerAttachments = hasFiles ? attachments : inheritedAttachments;
+    const threadRootAttachments =
+      loaded.threadRootRow &&
+      loaded.threadRootRow.id !== saved.id &&
+      Array.isArray(loaded.threadRootRow.attachments) &&
+      loaded.threadRootRow.attachments.length > 0
+        ? loaded.threadRootRow.attachments
+        : [];
+
+    const priorityGroups: Array<{ sourceMessageId: string; attachments: readonly BuiltTurnAttachment[] }> = [
+      { sourceMessageId: saved.id, attachments },
+      ...(replyToRow && replyTo?.attachments?.length
+        ? [{ sourceMessageId: replyToRow.id, attachments: replyTo.attachments }]
+        : []),
+      ...(inheritedAttachments.length ? [{ sourceMessageId: request.id, attachments: inheritedAttachments }] : []),
+      ...(threadRootAttachments.length && loaded.threadRootRow
+        ? [{ sourceMessageId: loaded.threadRootRow.id, attachments: threadRootAttachments }]
+        : []),
+    ];
     const triggerAttachments = await this.mergeContextAttachments({
       channelId,
       threadId: threadId ?? null,
       saved,
-      base: baseTriggerAttachments,
+      priorityGroups,
     });
     const attachmentSourceId = inheritedAttachments.length ? request.id : null;
     const attachmentNote = triggerAttachments.length
       ? `\n\n[附件]\n${triggerAttachments.map((a) => `- ${a.name} (${a.mimeType}, http://localhost:${this.config.port}${a.url})`).join('\n')}`
       : '';
 
-    const historyMessages = this.formatHistoryMessages({
+    const historyMessages = await this.formatHistoryMessages({
       channelId,
       threadId: threadId ?? null,
-      rawHistoryRows: loaded.rawHistoryRows,
+      scopedRawHistoryRows: loaded.scopedRawHistoryRows,
+      extraContentRows: loaded.historyRowsDesc,
       botNameMap,
-      userNameMap: loaded.userNameMap,
+      userNameMap,
       excludeMessageId: saved.id,
     });
 
@@ -113,10 +145,12 @@ export class TurnContextBuilderService {
       senderId,
       senderName,
       request,
+      ...(replyTo ? { replyTo } : {}),
       triggerAttachments,
       attachmentSourceId,
       attachmentNote,
       historyMessages,
+      ...(loaded.historyMeta ? { historyMeta: loaded.historyMeta } : {}),
     };
   }
 
@@ -131,18 +165,18 @@ export class TurnContextBuilderService {
     const threadId = params.threadId ?? undefined;
     const botNameMap = new Map(knownAgents.map((a) => [a.id, a.name]));
 
-    const loaded = await this.loadRawHistory({
-      channelId,
-      threadId,
-      excludeMessageId,
-    });
+    const loaded = await this.loadRawHistory({ channelId, threadId, excludeMessageId, excludeTurnId });
+    const userNameMap = await this.loadUserNameMap(
+      loaded.scopedRawHistoryRows.map((entry) => entry.row),
+    );
 
     return this.formatHistoryMessages({
       channelId,
       threadId: threadId ?? null,
-      rawHistoryRows: loaded.rawHistoryRows,
+      scopedRawHistoryRows: loaded.scopedRawHistoryRows,
+      extraContentRows: loaded.historyRowsDesc,
       botNameMap,
-      userNameMap: loaded.userNameMap,
+      userNameMap,
       excludeMessageId,
       excludeTurnId,
     });
@@ -152,37 +186,47 @@ export class TurnContextBuilderService {
     channelId: string;
     threadId?: string;
     excludeMessageId?: string;
+    excludeTurnId?: string;
   }) {
-    const { channelId, threadId, excludeMessageId } = params;
+    const { channelId, threadId, excludeMessageId, excludeTurnId } = params;
     const contextLimit = this.config.contextHistoryLimit;
+    const mainTake = contextLimit * 2 + 1;
 
-    const [historyRowsDescRaw, threadRootRow, allUsers] = await Promise.all([
+    const [historyRowsDescRaw, threadRootRow] = await Promise.all([
       this.prisma.message.findMany({
-        where: {
-          channelId,
-          threadId: threadId ?? null,
-          deletedAt: null,
-        },
+        where: { channelId, threadId: threadId ?? null, deletedAt: null },
         orderBy: { createdAt: 'desc' },
-        take: contextLimit + 1,
+        take: mainTake,
       }),
       threadId
         ? this.prisma.message.findFirst({
             where: { id: threadId, channelId, deletedAt: null },
           })
         : Promise.resolve(null),
-      this.prisma.user.findMany({
-        select: { id: true, name: true, email: true },
-      }),
     ]);
 
     const historyRowsDesc = historyRowsDescRaw as unknown as MessageRow[];
-    const threadRootRows = threadRootRow ? [threadRootRow as unknown as MessageRow] : [];
-    const userNameMap = new Map(
-      allUsers.map((u) => [u.id, this.authService.resolveDisplayName(u.name, u.email)]),
-    );
+    const root = (threadRootRow as unknown as MessageRow | null) ?? undefined;
 
-    const [root] = threadRootRows;
+    let recentlySettledSlowRows: MessageRow[] = [];
+    if (historyRowsDesc.length >= mainTake) {
+      const oldestWindowCreatedAt = historyRowsDesc[historyRowsDesc.length - 1]?.createdAt;
+      if (oldestWindowCreatedAt) {
+        recentlySettledSlowRows = (await this.prisma.message.findMany({
+          where: {
+            channelId,
+            threadId: threadId ?? null,
+            deletedAt: null,
+            senderAgentId: { not: null },
+            createdAt: { lt: oldestWindowCreatedAt },
+            updatedAt: { gte: oldestWindowCreatedAt },
+          },
+          orderBy: { updatedAt: 'desc' },
+          take: contextLimit,
+        })) as unknown as MessageRow[];
+      }
+    }
+
     const originRow = root?.agentRequestId
       ? await this.prisma.message.findFirst({
           where: { id: root.agentRequestId, channelId, deletedAt: null },
@@ -190,10 +234,12 @@ export class TurnContextBuilderService {
       : null;
     const origin = (originRow as unknown as MessageRow | null) ?? undefined;
     const forkAnchor = origin ?? root;
-    const skipAncestors = isIsolatedBridgeThread(root);
-    const ancestorRowsDesc = (
-      !skipAncestors && threadId && forkAnchor && this.config.threadAncestorHistoryLimit > 0
-        ? await this.prisma.message.findMany({
+    const skipAncestors = ConversationHistoryPolicy.isIsolatedBridgeThread(root);
+    const ancestorLimit = this.config.threadAncestorHistoryLimit;
+
+    const [ancestorRowsDescRaw, postForkMainCount] = await Promise.all([
+      !skipAncestors && threadId && forkAnchor && ancestorLimit > 0
+        ? this.prisma.message.findMany({
             where: {
               channelId,
               threadId: null,
@@ -201,187 +247,132 @@ export class TurnContextBuilderService {
               createdAt: { lt: forkAnchor.createdAt },
             },
             orderBy: { createdAt: 'desc' },
-            take: this.config.threadAncestorHistoryLimit,
+            take: ancestorLimit * 2 + 1,
           })
-        : []
-    ) as unknown as MessageRow[];
+        : Promise.resolve([]),
+      !skipAncestors && threadId && root && typeof this.prisma.message.count === 'function'
+        ? this.prisma.message.count({
+            where: {
+              channelId,
+              threadId: null,
+              deletedAt: null,
+              createdAt: { gt: root.createdAt },
+            },
+          })
+        : Promise.resolve(0),
+    ]);
 
-    const seenHistoryIds = new Set<string>();
-    const rawHistoryRows = [
-      ...ancestorRowsDesc
-        .filter((r) => r.id !== excludeMessageId && r.id !== threadId && r.id !== origin?.id)
-        .reverse(),
-      ...(origin ? [origin] : []),
-      ...threadRootRows,
-      ...historyRowsDesc
-        .filter((r) => r.id !== excludeMessageId && r.id !== threadId && r.id !== origin?.id)
-        .slice(0, contextLimit)
-        .reverse(),
-    ].filter((r) => {
-      if (seenHistoryIds.has(r.id)) return false;
-      seenHistoryIds.add(r.id);
-      return true;
+    const { scopedRawHistoryRows, historyMeta } = TurnHistoryMapper.assembleScopedHistoryRows({
+      threadId,
+      contextLimit,
+      ancestorLimit,
+      excludeMessageId,
+      excludeTurnId,
+      historyRowsDesc,
+      recentlySettledSlowRows,
+      ancestorRowsDescRaw: ancestorRowsDescRaw as unknown as MessageRow[],
+      origin,
+      root,
+      postForkMainCount,
     });
 
-    return { historyRowsDesc, rawHistoryRows, userNameMap };
+    return { historyRowsDesc, threadRootRow: root, scopedRawHistoryRows, historyMeta };
+  }
+
+  private async loadUserNameMap(rows: readonly (MessageRow | null | undefined)[]): Promise<Map<string, string>> {
+    const userIds = [
+      ...new Set(
+        rows
+          .map((r) => r?.senderUserId)
+          .filter((id): id is string => typeof id === 'string' && id.trim().length > 0),
+      ),
+    ];
+    if (userIds.length === 0) return new Map();
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, name: true, email: true },
+    });
+    return new Map(
+      users.map((u) => [u.id, this.authService.resolveDisplayName(u.name, u.email)]),
+    );
+  }
+
+  private async loadThreadReplyCounts(channelId: string, parentIds: readonly string[]): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    if (parentIds.length === 0) return counts;
+    if (typeof this.prisma.message.groupBy === 'function') {
+      const grouped = await this.prisma.message.groupBy({
+        by: ['threadId'],
+        where: { channelId, deletedAt: null, threadId: { in: [...parentIds] } },
+        _count: { _all: true },
+      });
+      for (const item of grouped) {
+        if (item.threadId && item._count._all > 0) counts.set(item.threadId, item._count._all);
+      }
+      return counts;
+    }
+    if (typeof this.prisma.message.findMany === 'function') {
+      const parentSet = new Set(parentIds);
+      const rows = await this.prisma.message.findMany({
+        where: { channelId, deletedAt: null, threadId: { in: [...parentIds] } },
+        select: { threadId: true },
+      });
+      for (const row of rows) {
+        if (row.threadId && parentSet.has(row.threadId)) {
+          counts.set(row.threadId, (counts.get(row.threadId) ?? 0) + 1);
+        }
+      }
+    }
+    return counts;
   }
 
   private async mergeContextAttachments(params: {
     channelId: string;
     threadId: string | null;
     saved: MessageRow;
-    base: MessageAttachment[];
-  }): Promise<MessageAttachment[]> {
-    const contextIds = extractContextAttachmentIds(params.saved);
-    if (contextIds.length === 0) return params.base;
-
-    const rows = await this.prisma.message.findMany({
-      where: {
-        id: { in: contextIds },
-        channelId: params.channelId,
-        threadId: params.threadId,
-        deletedAt: null,
-      },
-      select: { id: true, attachments: true },
-    });
-    const byId = new Map(
-      rows.map((r) => [r.id, (r.attachments as unknown as MessageAttachment[] | null) ?? []]),
-    );
-
-    const merged: MessageAttachment[] = [];
-    const seen = new Set<string>();
-    const pushUnique = (list: MessageAttachment[]) => {
-      for (const att of list) {
-        if (merged.length >= MAX_TRIGGER_ATTACHMENTS) return;
-        const key = att.id || att.url;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        merged.push(att);
+    priorityGroups: Array<{ sourceMessageId: string; attachments: readonly BuiltTurnAttachment[] }>;
+  }): Promise<BuiltTurnAttachment[]> {
+    const groups = [...params.priorityGroups];
+    const contextIds = ConversationHistoryPolicy.extractContextAttachmentIds(params.saved);
+    if (contextIds.length > 0) {
+      const rows = await this.prisma.message.findMany({
+        where: { id: { in: contextIds }, channelId: params.channelId, threadId: params.threadId, deletedAt: null },
+        select: { id: true, attachments: true },
+      });
+      const byId = new Map(
+        rows.map((r) => [r.id, (r.attachments as unknown as MessageAttachment[] | null) ?? []]),
+      );
+      for (const id of contextIds) {
+        const list = byId.get(id);
+        if (list?.length) groups.push({ sourceMessageId: id, attachments: list });
       }
-    };
-
-    pushUnique(params.base);
-    for (const id of contextIds) {
-      const list = byId.get(id);
-      if (list?.length) pushUnique(list);
-      if (merged.length >= MAX_TRIGGER_ATTACHMENTS) break;
     }
-    return merged;
+    return TurnHistoryMapper.mergePriorityAttachments(groups, MAX_TRIGGER_ATTACHMENTS);
   }
 
-  private formatHistoryMessages(params: {
+  private async formatHistoryMessages(params: {
     channelId: string;
     threadId: string | null;
-    rawHistoryRows: MessageRow[];
+    scopedRawHistoryRows: ScopedHistoryRow[];
+    extraContentRows?: MessageRow[];
     botNameMap: Map<string, string>;
     userNameMap: Map<string, string>;
     excludeMessageId?: string;
     excludeTurnId?: string;
-  }): BuzzTurnContext['messages'] {
-    const {
-      channelId,
-      threadId,
-      rawHistoryRows,
-      botNameMap,
-      userNameMap,
-      excludeMessageId,
-      excludeTurnId,
-    } = params;
+  }): Promise<BuzzTurnContext['messages']> {
+    const historyMessages = TurnHistoryMapper.projectHistoryMessages({
+      ...params,
+      activeTurns: this.turnState ? [...this.turnState.entries()].map(([, turn]) => turn) : [],
+    });
 
-    const rowContentById = new Map<string, string>();
-    for (const row of rawHistoryRows) {
-      if (row.content.trim().length > 0) rowContentById.set(row.id, row.content);
-    }
-
-    const seenInFlight = new Set<string>();
-    const historyMessages: BuzzTurnContext['messages'] = [];
-
-    for (const rawRow of rawHistoryRows) {
-      const row = rawRow.attachments?.length
-        ? {
-            ...rawRow,
-            content: [
-              rawRow.content,
-              '[附件]',
-              ...rawRow.attachments.map((a) => `- ${a.name} (${a.mimeType}, ${a.url})`),
-            ]
-              .join('\n')
-              .trim(),
-          }
-        : rawRow;
-
-      if (row.card?.status === 'running') {
-        if (!row.senderAgentId) continue;
-        if (row.id === excludeTurnId) continue;
-        if (excludeMessageId && row.agentRequestId === excludeMessageId) continue;
-        const key = `${row.senderAgentId}:${row.agentRequestId ?? ''}`;
-        if (seenInFlight.has(key)) continue;
-        seenInFlight.add(key);
-        historyMessages.push({
-          sender: botNameMap.get(row.senderAgentId) || row.senderAgentId,
-          role: 'agent',
-          content: formatInFlightHint(row.agentRequestId ? rowContentById.get(row.agentRequestId) : undefined),
-        });
-        continue;
-      }
-
-      if (
-        row.content.trim().length === 0 ||
-        row.content.startsWith('正在向本地 Botmux') ||
-        row.content.startsWith('已在本地 Botmux 启动会话') ||
-        row.content.startsWith('主会话正忙，正在并行启动')
-      ) {
-        continue;
-      }
-
-      historyMessages.push({
-        id: row.id,
-        sender: row.senderAgentId
-          ? botNameMap.get(row.senderAgentId) || row.senderAgentId
-          : userNameMap.get(row.senderUserId || '') || row.senderUserId || 'User',
-        role: row.senderAgentId ? ('agent' as const) : ('human' as const),
-        content: row.content,
-      });
-    }
-
-    if (this.turnState) {
-      const activeTurns = [...this.turnState.entries()]
-        .map(([, turn]) => turn)
-        .filter((turn) => {
-          if (turn.channelId !== channelId) return false;
-          if ((turn.threadId ?? null) !== threadId) return false;
-          if (excludeTurnId && turn.turnId === excludeTurnId) return false;
-          if (excludeMessageId && turn.triggerMessageId === excludeMessageId) return false;
-          return true;
-        })
-        .sort((a, b) => a.startedAt - b.startedAt);
-
-      for (const turn of activeTurns) {
-        const key = `${turn.botId}:${turn.triggerMessageId ?? ''}`;
-        if (seenInFlight.has(key)) continue;
-        seenInFlight.add(key);
-        const hintEntry = {
-          sender: turn.botName || botNameMap.get(turn.botId) || turn.botId,
-          role: 'agent' as const,
-          content: formatInFlightHint(
-            turn.triggerMessageId ? rowContentById.get(turn.triggerMessageId) : undefined,
-          ),
-        };
-        const anchorIndex = turn.triggerMessageId
-          ? historyMessages.findIndex((item) => item.id === turn.triggerMessageId)
-          : -1;
-        if (anchorIndex >= 0) {
-          let insertAt = anchorIndex + 1;
-          while (insertAt < historyMessages.length && !historyMessages[insertAt].id) {
-            insertAt += 1;
-          }
-          historyMessages.splice(insertAt, 0, hintEntry);
-        } else {
-          historyMessages.push(hintEntry);
-        }
+    if (!params.threadId) {
+      const mainIds = historyMessages.map((item) => item.id).filter((id): id is string => Boolean(id));
+      const threadReplyCounts = await this.loadThreadReplyCounts(params.channelId, mainIds);
+      for (const item of historyMessages) {
+        const count = item.id ? threadReplyCounts.get(item.id) : undefined;
+        if (count && count > 0) item.threadReplyCount = count;
       }
     }
-
     return historyMessages;
   }
 
@@ -389,11 +380,14 @@ export class TurnContextBuilderService {
     senderAgentId: string | null,
     senderUserId: string | null,
     botNameMap: Map<string, string>,
+    userNameMap?: Map<string, string>,
   ) {
     if (senderAgentId) {
       return { senderId: senderAgentId, senderName: botNameMap.get(senderAgentId) || senderAgentId };
     }
     const senderId = senderUserId || 'anonymous';
+    const cachedName = userNameMap?.get(senderId);
+    if (cachedName) return { senderId, senderName: cachedName };
     const senderUser = await this.prisma.user.findUnique({
       where: { id: senderId },
       select: { id: true, name: true, email: true },

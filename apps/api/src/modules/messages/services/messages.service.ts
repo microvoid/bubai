@@ -233,26 +233,15 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
   }): Promise<void> {
     const { ws, payload } = params;
     const {
-      messageId,
-      channelId,
-      senderId: payloadSenderId,
-      content,
-      threadId,
-      replyToId,
-      attachments,
-      mentions: rawMentions,
+      messageId, channelId, senderId: payloadSenderId, content,
+      threadId, replyToId, attachments, mentions: rawMentions,
     } = payload;
 
     const failSend =
       messageId !== undefined
         ? (message: string) => {
             if (ws.readyState === WebSocket.OPEN) {
-              ws.send(
-                JSON.stringify({
-                  type: 'message.send_failed',
-                  payload: { messageId, message },
-                }),
-              );
+              ws.send(JSON.stringify({ type: 'message.send_failed', payload: { messageId, message } }));
             }
           }
         : undefined;
@@ -284,7 +273,13 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     }
 
     const storedThreadId = threadId?.toLowerCase() || null;
-    const storedReplyToId = storedThreadId ? replyToId?.toLowerCase() || null : null;
+    const hasReplyTo = replyToId !== undefined && replyToId !== null;
+    const normalizedReplyTo = typeof replyToId === 'string' ? replyToId.trim().toLowerCase() : '';
+    if (hasReplyTo && (typeof replyToId !== 'string' || (normalizedReplyTo && !UUID_REGEX.test(normalizedReplyTo)))) {
+      failSend?.('The reply target message ID is invalid.');
+      return;
+    }
+    const storedReplyToId = normalizedReplyTo || null;
     const storedAttachments = hasFiles ? attachments : null;
 
     const channelRow = await this.messageRepo.findChannelById(channelId);
@@ -298,6 +293,19 @@ export class MessagesService implements OnModuleInit, ChatWsMessageIngress {
     ) {
       failSend?.('Forbidden: this channel is unavailable.');
       return;
+    }
+
+    if (storedReplyToId) {
+      const replyTarget =
+        typeof this.messageRepo.findMessageById === 'function'
+          ? await this.messageRepo.findMessageById(storedReplyToId)
+          : typeof this.messageRepo.findActiveMessageById === 'function'
+            ? await this.messageRepo.findActiveMessageById(storedReplyToId)
+            : null;
+      if (!replyTarget || replyTarget.deletedAt || replyTarget.channelId !== channelRow.id) {
+        failSend?.('The replied message is unavailable in this channel.');
+        return;
+      }
     }
 
     const share = payload.shareToChannel === true && Boolean(storedThreadId);

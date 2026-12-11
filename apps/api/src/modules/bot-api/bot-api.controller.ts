@@ -74,6 +74,17 @@ export class BotApiController {
     return this.botTurnUpdates.getTurnHistory(botAuth, messageId);
   }
 
+  @Get('messages/:messageId')
+  @ApiOperation({ operationId: 'bot_messages_get', summary: 'Fetch a single message visible to the bot' })
+  @ApiOkResponse({ description: 'Message details with attachments' })
+  getMessage(
+    @BotAuth() botAuth: BotAuthResult,
+    @Param('messageId') messageId: string,
+    @Query('botId') botId?: string,
+  ) {
+    return this.botMessages.getMessage(botAuth, messageId, { botId });
+  }
+
   @Post('messages/:messageId/progress')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ operationId: 'bot_messages_progress', summary: 'Push live tool progress for a running turn' })
@@ -170,9 +181,11 @@ export class BotApiController {
     @Param('channelId') channelId: string,
     @Query('botId') botId?: string,
     @Query('threadId') threadId?: string,
+    @Query('scope') scope?: string,
+    @Query('before') before?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.botMessages.getChannelMessages(botAuth, channelId, { botId, threadId, limit });
+    return this.botMessages.getChannelMessages(botAuth, channelId, { botId, threadId, scope, before, limit });
   }
 
   @Post('messages/:messageId/permission-asks')

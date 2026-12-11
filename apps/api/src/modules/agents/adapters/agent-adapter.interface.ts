@@ -77,6 +77,11 @@ export interface ResolvedAgent {
   updatedAt: number | null;
 }
 
+export type StandardTurnAttachment = MessageAttachment & {
+  sourceMessageId?: string;
+  sourceIndex?: number;
+};
+
 export interface StandardTurnEvent {
   eventId: string;
   type: 'turn.requested';
@@ -95,8 +100,19 @@ export interface StandardTurnEvent {
     id: string;
     senderId: string;
     senderName: string;
+    senderRole?: 'human' | 'agent';
     content: string;
-    attachments: MessageAttachment[];
+    createdAt?: number;
+    attachments: StandardTurnAttachment[];
+    replyTo?: {
+      id: string;
+      sender: string;
+      senderId?: string;
+      role: 'human' | 'agent';
+      content: string;
+      createdAt?: number;
+      attachments?: StandardTurnAttachment[];
+    };
   };
   replyTarget: {
     channelId: string;
@@ -105,6 +121,10 @@ export interface StandardTurnEvent {
   };
   systemPrompt?: string;
   history: BuzzTurnContext['messages'];
+  historyMeta?: {
+    omittedAncestorCount?: number;
+    postForkMainCount?: number;
+  };
   outboundApi: {
     endpoint: string;
     progressEndpoint: string;
@@ -126,6 +146,7 @@ export interface TurnDispatchRequest {
   triggerMessage: StandardTurnEvent['triggerMessage'];
   promptWithAttachments: string;
   history: BuzzTurnContext['messages'];
+  historyMeta?: StandardTurnEvent['historyMeta'];
   outboundApi: StandardTurnEvent['outboundApi'];
   turnStartedAt: number;
 }

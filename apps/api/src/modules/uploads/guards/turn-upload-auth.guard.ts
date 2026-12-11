@@ -23,6 +23,8 @@ import { ChannelAccessPolicy } from '../../channels/policies/channel-access.poli
 interface TurnMessageRecord {
   channelId: string;
   threadId: string | null;
+  replyToId?: string | null;
+  deletedAt?: Date | null;
   senderAgentId: string | null;
   agentRequestId: string | null;
   card: MessageCardData | null;
@@ -102,6 +104,7 @@ export class TurnUploadAuthGuard implements CanActivate {
 
       const inheritedSource =
         !matchesFile(source) &&
+        source?.channelId === turn.channelId &&
         turn.attachmentSourceId &&
         turn.attachmentSourceId !== sourceId &&
         (!turn.triggerMessageId || sourceId === turn.triggerMessageId)
@@ -109,6 +112,15 @@ export class TurnUploadAuthGuard implements CanActivate {
           : null;
 
       let matched = matchesFile(source) || matchesFile(inheritedSource);
+      if (
+        !matched &&
+        source?.channelId === turn.channelId &&
+        source.replyToId &&
+        UUID_REGEX.test(source.replyToId)
+      ) {
+        const replyTarget = await this.findMessage(source.replyToId);
+        matched = matchesFile(replyTarget);
+      }
       if (!matched && source?.channelId === turn.channelId) {
         const rawCtxIds = (
           source.adapterMeta as { bridge?: { contextAttachmentMessageIds?: unknown } } | null
@@ -185,6 +197,8 @@ export class TurnUploadAuthGuard implements CanActivate {
       select: {
         channelId: true,
         threadId: true,
+        replyToId: true,
+        deletedAt: true,
         senderAgentId: true,
         agentRequestId: true,
         card: true,
@@ -192,6 +206,7 @@ export class TurnUploadAuthGuard implements CanActivate {
         adapterMeta: true,
       },
     });
+    if (!row || (row as { deletedAt?: Date | null }).deletedAt) return null;
     return (row as unknown as TurnMessageRecord | null) ?? null;
   }
 }

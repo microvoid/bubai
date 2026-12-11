@@ -418,3 +418,60 @@ describe('BubaiClient.downloadTurnAttachment', () => {
     expect(calls[1].init?.headers).toBeUndefined();
   });
 });
+
+describe('BubaiClient Bot API v2 read & outbound methods', () => {
+  test('supports getBotMessage, getBotChannelMessages(scope, before), sendBotMessage(replyToId, adapterMeta), and completeBotTurn(messageId)', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calls.push({ url, method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? init.body : undefined });
+      if (url.includes('/api/bot/messages/msg-1/complete')) {
+        return Response.json({ ok: true, settled: true, messageId: 'msg-1', message: { id: 'msg-1', content: 'done' } });
+      }
+      if (url.includes('/api/bot/messages/msg-1')) {
+        return Response.json({
+          ok: true,
+          message: { id: 'msg-1', channelId: 'ch-1', senderId: 'u-1', sender: 'Alice', role: 'human', content: 'hi', attachments: [], createdAt: 1 },
+        });
+      }
+      if (url.includes('/api/bot/channels/ch-1/messages')) {
+        return Response.json({ channelId: 'ch-1', threadId: 'thr-1', scope: 'ambient', messages: [] });
+      }
+      return Response.json({ message: { id: 'msg-2', channelId: 'ch-1', content: 'aux' } });
+    }) as typeof fetch;
+
+    const client = new BubaiClient({ baseUrl: 'http://localhost:3000', token: 'bot_123', fetchImpl });
+    const msg = await client.getBotMessage('msg-1', { botId: 'bot-1' });
+    expect(msg.message.sender).toBe('Alice');
+
+    const hist = await client.getBotChannelMessages('ch-1', {
+      botId: 'bot-1',
+      threadId: 'thr-1',
+      scope: 'ambient',
+      before: 'msg-0',
+      limit: 15,
+    });
+    expect(hist.scope).toBe('ambient');
+
+    await client.sendBotMessage({
+      botId: 'bot-1',
+      channelId: 'ch-1',
+      replyToId: 'msg-1',
+      content: 'aux',
+      standalone: true,
+      adapterMeta: { messageKind: 'auxiliary' },
+    });
+
+    const completed = await client.completeBotTurn('msg-1', {
+      content: 'done',
+      status: 'completed',
+      adapterMeta: { messageKind: 'final', explicitFinal: true },
+    });
+    expect(completed.messageId).toBe('msg-1');
+
+    expect(calls[0]!.url).toBe('http://localhost:3000/api/bot/messages/msg-1?botId=bot-1');
+    expect(calls[1]!.url).toBe('http://localhost:3000/api/bot/channels/ch-1/messages?botId=bot-1&threadId=thr-1&scope=ambient&before=msg-0&limit=15');
+    expect(JSON.parse(calls[2]!.body!)).toMatchObject({ replyToId: 'msg-1', adapterMeta: { messageKind: 'auxiliary' } });
+    expect(JSON.parse(calls[3]!.body!)).toMatchObject({ status: 'completed', adapterMeta: { messageKind: 'final', explicitFinal: true } });
+  });
+});

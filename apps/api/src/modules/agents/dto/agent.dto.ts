@@ -19,6 +19,8 @@ export const UpdateAgentRuntimeSchema = z
     serviceTier: z.string().max(64).nullable().optional(),
     workspaceMode: z.enum(['local', 'worktree', 'worktree-auto']).nullable().optional(),
     worktreeBase: z.string().max(128).nullable().optional(),
+    responseStyle: z.enum(['concise', 'balanced', 'detailed']).nullable().optional(),
+    delegateVisibility: z.enum(['progress-only', 'thread']).nullable().optional(),
   })
   .strict();
 

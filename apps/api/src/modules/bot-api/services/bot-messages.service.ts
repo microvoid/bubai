@@ -5,7 +5,7 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { finalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
-import type { BotAuthResult } from '../../../auth/auth.service.js';
+import { AuthService, type BotAuthResult } from '../../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import { UUID_REGEX } from '../../../common/constants/patterns.js';
 import { AttachmentUrlPolicy } from '../../../common/security/attachment-url.policy.js';
@@ -26,6 +26,7 @@ import { TurnReactionsService } from '../../agents/services/turn-reactions.servi
 import { ChannelAccessPolicy } from '../../channels/policies/channel-access.policy.js';
 import { MessageMapper } from '../../messages/mappers/message.mapper.js';
 import type { BotPostMessageDto, BotReactionDto } from '../dto/bot-api.dto.js';
+import { BotMessageReadService } from './bot-message-read.service.js';
 
 const MESSAGE_SELECT_COLS = Prisma.sql`
   id, channel_id AS "channelId", thread_id AS "threadId", reply_to_id AS "replyToId",
@@ -51,7 +52,26 @@ export class BotMessagesService {
     private readonly scheduleSettlement: AgentScheduleSettlementService,
     @Optional() private readonly gatewayAdapter?: BotGatewayAdapter,
     @Optional() private readonly attachmentUrlPolicy?: AttachmentUrlPolicy,
+    @Optional() private readonly authService?: AuthService,
+    @Optional() private readonly readService?: BotMessageReadService,
   ) {}
+
+  private getReadService(): BotMessageReadService {
+    return (
+      this.readService ??
+      new BotMessageReadService(this.prisma, this.config, this.channelAccess, this.messageMapper, this.dispatcher, this.authService)
+    );
+  }
+
+  private matchAgentRef<T extends { id: string; externalId?: string | null; name: string; defaultName: string }>(
+    agents: readonly T[],
+    rawBotRef: string,
+  ): T | undefined {
+    const lower = rawBotRef.toLowerCase();
+    return agents.find(
+      (a) => a.id === rawBotRef || a.externalId === rawBotRef || a.name.toLowerCase() === lower || a.defaultName.toLowerCase() === lower,
+    );
+  }
 
   async postMessage(botAuth: BotAuthResult, body: BotPostMessageDto) {
     const rawBotRef = body.botId?.trim() || (botAuth.method === 'bot-key' ? botAuth.botUserId : undefined);
@@ -83,13 +103,7 @@ export class BotMessagesService {
       await this.dispatcher.syncBotmuxAgents();
       knownAgents = await this.dispatcher.listAgents(channelRow.organizationId);
     }
-    const matchedAgent = knownAgents.find(
-      (a) =>
-        a.id === rawBotRef ||
-        a.externalId === rawBotRef ||
-        a.name.toLowerCase() === rawBotRef.toLowerCase() ||
-        a.defaultName.toLowerCase() === rawBotRef.toLowerCase(),
-    );
+    const matchedAgent = this.matchAgentRef(knownAgents, rawBotRef);
     const botId = matchedAgent?.id || rawBotRef;
     if (botAuth.method === 'bot-key' && botAuth.botUserId && botId !== botAuth.botUserId) {
       throw new ForbiddenException('Forbidden: bot key does not match botId');
@@ -103,7 +117,20 @@ export class BotMessagesService {
     }
 
     const resolvedThreadId = body.threadId ? body.threadId.trim() : null;
-    const resolvedReplyToId = resolvedThreadId && body.replyToId ? body.replyToId.trim() : null;
+    const rawReplyToId = body.replyToId ? body.replyToId.trim() : null;
+    if (rawReplyToId && !UUID_REGEX.test(rawReplyToId)) {
+      throw new BadRequestException('Invalid replyToId');
+    }
+    const resolvedReplyToId = rawReplyToId || null;
+    if (resolvedReplyToId) {
+      const replyTarget = await this.prisma.message.findFirst({
+        where: { id: resolvedReplyToId, channelId: channelRow.id, deletedAt: null },
+        select: { id: true },
+      });
+      if (!replyTarget) {
+        throw new BadRequestException('The replied message is unavailable in this channel');
+      }
+    }
     const requestedMessageId = body.messageId ? body.messageId.trim() : null;
     const requestedSessionId = body.botmuxSessionId ? body.botmuxSessionId.trim() : null;
 
@@ -328,14 +355,7 @@ export class BotMessagesService {
     } else {
       if (!rawBotRef) throw new BadRequestException('botId is required');
       const knownAgents = await this.dispatcher.listAgents(ch.organizationId);
-      const matchedAgent = knownAgents.find(
-        (a) =>
-          a.id === rawBotRef ||
-          a.externalId === rawBotRef ||
-          a.name.toLowerCase() === rawBotRef.toLowerCase() ||
-          a.defaultName.toLowerCase() === rawBotRef.toLowerCase(),
-      );
-      botId = matchedAgent?.id || rawBotRef;
+      botId = this.matchAgentRef(knownAgents, rawBotRef)?.id || rawBotRef;
     }
 
     if (
@@ -378,40 +398,16 @@ export class BotMessagesService {
     return { ok: true, messageId: trimmedId, reactions };
   }
 
-  async getChannelMessages(
+  getMessage(botAuth: BotAuthResult, messageId: string, query: { botId?: string } = {}) {
+    return this.getReadService().getMessage(botAuth, messageId, query);
+  }
+
+  getChannelMessages(
     botAuth: BotAuthResult,
     channelId: string,
-    query: { botId?: string; threadId?: string; limit?: string },
+    query: { botId?: string; threadId?: string; scope?: string; before?: string; limit?: string },
   ) {
-    const requestedBotId = query.botId?.trim() || botAuth.botUserId;
-    const channel = await this.prisma.channel.findUnique({ where: { id: channelId } });
-    if (!channel) throw new NotFoundException('Channel not found');
-    const botId = botAuth.method === 'bot-key' ? botAuth.botUserId : requestedBotId;
-    if (
-      botAuth.method === 'bot-key' ||
-      channel.visibility === 'private' ||
-      (this.config.authRequired && botId)
-    ) {
-      if (!botId || !(await this.channelAccess.isBotChannelMember(channelId, botId))) {
-        throw new ForbiddenException('Forbidden: agent is not a member of this channel');
-      }
-    }
-    const threadId = query.threadId?.trim() || null;
-    const limit = Math.min(Math.max(Number(query.limit || 30), 1), 100);
-    const rows = (await this.prisma.message.findMany({
-      where: {
-        channelId,
-        deletedAt: null,
-        threadId: threadId ?? null,
-      },
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-    })) as unknown as MessageRow[];
-    return {
-      channelId,
-      threadId,
-      messages: rows.reverse().map((r) => this.messageMapper.formatMessageRow(r)),
-    };
+    return this.getReadService().getChannelMessages(botAuth, channelId, query);
   }
 
   private emitFollowupEvents(channelRow: ChannelRow, saved: MessageRow, dto: Record<string, unknown>): void {

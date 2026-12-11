@@ -50,6 +50,9 @@ function createSavedMessage(channelId: string): MessageRow {
 function createHarness(
   channelRow: ChannelRow,
   configOverride?: Partial<AppConfigService>,
+  repoOverrides?: {
+    findMessageById?: ReturnType<typeof vi.fn>;
+  },
 ) {
   const saved = createSavedMessage(channelRow.id);
   const unhideChannelReads = vi.fn<(channelId: string) => Promise<void>>(async () => {});
@@ -59,6 +62,7 @@ function createHarness(
     findChannelById: vi.fn(async () => channelRow),
     insertWsMessage: vi.fn(async () => ({ saved, reference: undefined })),
     unhideChannelReads,
+    ...(repoOverrides ?? {}),
   };
   const channelAccess = {
     channelBelongsToOrg: vi.fn(() => true),
@@ -93,7 +97,7 @@ function createHarness(
     send: vi.fn(),
   } as unknown as GatewaySocket<ChatWsData>;
 
-  return { service, ws, unhideChannelReads, emitAsync };
+  return { service, ws, unhideChannelReads, emitAsync, messageRepo };
 }
 
 describe('MessagesService.handleWsMessageSend', () => {
@@ -207,6 +211,99 @@ describe('MessagesService.handleWsMessageSend', () => {
       },
     });
     expect(emitAsync).toHaveBeenCalled();
+  });
+
+  it('persists valid same-channel replyToId on top-level channel messages', async () => {
+    const channelRow = createChannelRow({ kind: 'channel', visibility: 'public', archived: false, dmKey: null });
+    const targetId = '55555555-5555-4555-8555-555555555555';
+    const findMessageById = vi.fn(async (id: string) => ({
+      ...createSavedMessage(channelRow.id),
+      id,
+      channelId: channelRow.id,
+      deletedAt: null,
+    }));
+    const { service, ws, emitAsync, messageRepo } = createHarness(channelRow, undefined, {
+      findMessageById,
+    });
+
+    await service.handleWsMessageSend({
+      ws,
+      payload: {
+        messageId: '66666666-6666-4666-8666-666666666666',
+        channelId: channelRow.id,
+        senderId: 'user-1',
+        content: '@bot check this quoted message',
+        replyToId: targetId.toUpperCase(),
+      },
+    });
+
+    expect(findMessageById).toHaveBeenCalledWith(targetId);
+    expect(messageRepo.insertWsMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channelId: channelRow.id,
+        threadId: null,
+        replyToId: targetId,
+      }),
+    );
+    expect(ws.send).not.toHaveBeenCalled();
+    expect(emitAsync.mock.calls.some(([eventName]) => eventName === EventNames.MessageCreated)).toBe(true);
+  });
+
+  it('rejects cross-channel, deleted, missing, and malformed replyToId on top-level messages', async () => {
+    const channelRow = createChannelRow({ kind: 'channel', visibility: 'public', archived: false, dmKey: null });
+    const otherChannelId = '99999999-9999-4999-8999-999999999999';
+    const crossChannelMsgId = '77777777-7777-4777-8777-777777777777';
+    const deletedMsgId = '88888888-8888-4888-8888-888888888888';
+    const missingMsgId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+    const findMessageById = vi.fn(async (id: string) => {
+      if (id === crossChannelMsgId) {
+        return { ...createSavedMessage(otherChannelId), id, channelId: otherChannelId, deletedAt: null };
+      }
+      if (id === deletedMsgId) {
+        return { ...createSavedMessage(channelRow.id), id, channelId: channelRow.id, deletedAt: new Date() };
+      }
+      return null;
+    });
+    const { service, ws, emitAsync, messageRepo } = createHarness(channelRow, undefined, {
+      findMessageById,
+    });
+
+    for (const [replyToId, expectedMessage, expectLookup] of [
+      [crossChannelMsgId, 'The replied message is unavailable in this channel.', true],
+      [deletedMsgId, 'The replied message is unavailable in this channel.', true],
+      [missingMsgId, 'The replied message is unavailable in this channel.', true],
+      ['not-a-uuid', 'The reply target message ID is invalid.', false],
+    ] as const) {
+      (ws.send as ReturnType<typeof vi.fn>).mockClear();
+      findMessageById.mockClear();
+      await service.handleWsMessageSend({
+        ws,
+        payload: {
+          messageId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          channelId: channelRow.id,
+          senderId: 'user-1',
+          content: 'trying invalid quote',
+          replyToId,
+        },
+      });
+      expect(ws.send).toHaveBeenCalledWith(
+        JSON.stringify({
+          type: 'message.send_failed',
+          payload: {
+            messageId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+            message: expectedMessage,
+          },
+        }),
+      );
+      if (expectLookup) {
+        expect(findMessageById).toHaveBeenCalledWith(replyToId);
+      } else {
+        expect(findMessageById).not.toHaveBeenCalled();
+      }
+      expect(messageRepo.insertWsMessage).not.toHaveBeenCalled();
+      expect(emitAsync).not.toHaveBeenCalled();
+    }
   });
 });
 

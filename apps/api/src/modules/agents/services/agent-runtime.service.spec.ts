@@ -266,4 +266,66 @@ describe('AgentRuntimeService', () => {
     });
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
   });
+
+  it('validates and forwards responseStyle and delegateVisibility runtime patches', async () => {
+    expect(
+      UpdateAgentRuntimeSchema.safeParse({
+        responseStyle: 'concise',
+        delegateVisibility: 'thread',
+      }).success,
+    ).toBe(true);
+    expect(
+      UpdateAgentRuntimeSchema.safeParse({
+        responseStyle: 'balanced',
+        delegateVisibility: 'progress-only',
+      }).success,
+    ).toBe(true);
+    expect(
+      UpdateAgentRuntimeSchema.safeParse({
+        responseStyle: 'detailed',
+      }).success,
+    ).toBe(true);
+    expect(
+      UpdateAgentRuntimeSchema.safeParse({
+        responseStyle: null,
+        delegateVisibility: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      UpdateAgentRuntimeSchema.safeParse({
+        responseStyle: 'verbose',
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateAgentRuntimeSchema.safeParse({
+        delegateVisibility: 'channel',
+      }).success,
+    ).toBe(false);
+
+    const requestRuntimeUpdate = vi.fn(async () => ({
+      model: 'gpt-5',
+      reasoningEffort: 'medium',
+      responseStyle: 'concise' as const,
+      delegateVisibility: 'thread' as const,
+    }));
+    const { service, prisma } = createHarness({ requestRuntimeUpdate });
+
+    await expect(
+      service.updateAgentRuntime('bot_1', 'user_owner', 'user_owner', 'org_1', {
+        responseStyle: 'invalid' as 'concise',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(requestRuntimeUpdate).not.toHaveBeenCalled();
+
+    await service.updateAgentRuntime('bot_1', 'user_owner', 'user_owner', 'org_1', {
+      responseStyle: 'concise',
+      delegateVisibility: 'thread',
+    });
+    expect(requestRuntimeUpdate).toHaveBeenCalledWith({
+      agentId: 'bot_1',
+      externalId: 'ext_1',
+      runtime: { responseStyle: 'concise', delegateVisibility: 'thread' },
+    });
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+  });
 });

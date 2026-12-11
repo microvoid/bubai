@@ -67,6 +67,10 @@ const botRuntimeConfigSchema = z
     model: z.string().max(128).optional(),
     reasoningEffort: z.string().max(64).optional(),
     serviceTier: z.string().max(64).optional(),
+    workspaceMode: z.enum(['local', 'worktree', 'worktree-auto']).optional(),
+    worktreeBase: z.string().max(128).optional(),
+    responseStyle: z.enum(['concise', 'balanced', 'detailed']).optional(),
+    delegateVisibility: z.enum(['progress-only', 'thread']).optional(),
   })
   .strict();
 

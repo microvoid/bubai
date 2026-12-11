@@ -284,9 +284,22 @@
       "stepsToggle": "{count, plural, one {Détails · # étape} other {Détails · # étapes}}",
       "toolsToggle": "{count, plural, one {Détails · # outil} other {Détails · # outils}}",
       "toolsCount": "{count, plural, one {# outil} other {# outils}}",
+      "subtasksCount": "{count, plural, one {# sous-tâche} other {# sous-tâches}}",
+      "detailsToggle": "{count, plural, one {Détails d’exécution · # étape} other {Détails d’exécution · # étapes}}",
+      "expandAll": "Tout développer",
+      "collapseAll": "Tout réduire",
+      "copyDetail": "Copier les détails",
+      "copiedDetail": "Détails copiés",
+      "expandStepAria": "Afficher ou masquer les détails de l’étape : {label}",
+      "expandNarrativeAria": "Afficher ou masquer la note complète",
       "parallelSession": "Session parallèle",
       "parallelShort": "Parallèle",
       "openTerminal": "Ouvrir le terminal"
+    },
+    "delegation": {
+      "resultLabel": "Résultat",
+      "runningFallback": "En cours…",
+      "expandAria": "Afficher ou masquer les détails de la sous-tâche : {actor}"
     },
     "verbs": {
       "shell": "Exécuter",

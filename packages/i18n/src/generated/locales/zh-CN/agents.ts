@@ -287,9 +287,22 @@ const resource = {
       "stepsToggle": "{count, plural, other {执行详情 · # 步}}",
       "toolsToggle": "{count, plural, other {执行详情 · # 次工具}}",
       "toolsCount": "{count, plural, other {# 次工具}}",
+      "subtasksCount": "{count, plural, other {# 个子任务}}",
+      "detailsToggle": "{count, plural, other {执行细节 · # 步}}",
+      "expandAll": "全部展开",
+      "collapseAll": "全部收起",
+      "copyDetail": "复制详情",
+      "copiedDetail": "已复制详情",
+      "expandStepAria": "展开或收起步骤详情：{label}",
+      "expandNarrativeAria": "展开或收起完整说明",
       "parallelSession": "并行会话",
       "parallelShort": "并行",
       "openTerminal": "查看终端"
+    },
+    "delegation": {
+      "resultLabel": "回执",
+      "runningFallback": "执行中…",
+      "expandAria": "展开或收起子任务详情：{actor}"
     },
     "verbs": {
       "shell": "运行命令",

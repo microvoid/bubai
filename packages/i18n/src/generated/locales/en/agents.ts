@@ -287,9 +287,22 @@ const resource = {
       "stepsToggle": "{count, plural, one {Details · # step} other {Details · # steps}}",
       "toolsToggle": "{count, plural, one {Details · # tool} other {Details · # tools}}",
       "toolsCount": "{count, plural, one {# tool} other {# tools}}",
+      "subtasksCount": "{count, plural, one {# subtask} other {# subtasks}}",
+      "detailsToggle": "{count, plural, one {Execution details · # step} other {Execution details · # steps}}",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all",
+      "copyDetail": "Copy details",
+      "copiedDetail": "Details copied",
+      "expandStepAria": "Toggle step details: {label}",
+      "expandNarrativeAria": "Toggle full note",
       "parallelSession": "Parallel session",
       "parallelShort": "Parallel",
       "openTerminal": "Open terminal"
+    },
+    "delegation": {
+      "resultLabel": "Result",
+      "runningFallback": "Working…",
+      "expandAria": "Toggle subtask details: {actor}"
     },
     "verbs": {
       "shell": "Run command",

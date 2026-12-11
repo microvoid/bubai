@@ -284,9 +284,22 @@
       "stepsToggle": "{count, plural, other {実行詳細 · # ステップ}}",
       "toolsToggle": "{count, plural, other {実行詳細 · ツール # 回}}",
       "toolsCount": "{count, plural, other {ツール # 回}}",
+      "subtasksCount": "{count, plural, other {サブタスク # 件}}",
+      "detailsToggle": "{count, plural, other {実行詳細 · # ステップ}}",
+      "expandAll": "すべて展開",
+      "collapseAll": "すべて折りたたむ",
+      "copyDetail": "詳細をコピー",
+      "copiedDetail": "詳細をコピー済み",
+      "expandStepAria": "ステップ詳細の表示を切り替え：{label}",
+      "expandNarrativeAria": "全文の表示を切り替え",
       "parallelSession": "並列セッション",
       "parallelShort": "並列",
       "openTerminal": "ターミナルを開く"
+    },
+    "delegation": {
+      "resultLabel": "結果",
+      "runningFallback": "実行中…",
+      "expandAria": "サブタスク詳細の表示を切り替え：{actor}"
     },
     "verbs": {
       "shell": "コマンド実行",

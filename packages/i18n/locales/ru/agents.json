@@ -284,9 +284,22 @@
       "stepsToggle": "{count, plural, one {Детали · # шаг} few {Детали · # шага} many {Детали · # шагов} other {Детали · # шага}}",
       "toolsToggle": "{count, plural, one {Детали · # инструмент} few {Детали · # инструмента} many {Детали · # инструментов} other {Детали · # инструмента}}",
       "toolsCount": "{count, plural, one {# инструмент} few {# инструмента} many {# инструментов} other {# инструмента}}",
+      "subtasksCount": "{count, plural, one {# подзадача} few {# подзадачи} many {# подзадач} other {# подзадачи}}",
+      "detailsToggle": "{count, plural, one {Детали выполнения · # шаг} few {Детали выполнения · # шага} many {Детали выполнения · # шагов} other {Детали выполнения · # шага}}",
+      "expandAll": "Развернуть всё",
+      "collapseAll": "Свернуть всё",
+      "copyDetail": "Копировать детали",
+      "copiedDetail": "Детали скопированы",
+      "expandStepAria": "Показать или скрыть детали шага: {label}",
+      "expandNarrativeAria": "Показать или скрыть полный текст",
       "parallelSession": "Параллельный сеанс",
       "parallelShort": "Параллельно",
       "openTerminal": "Открыть терминал"
+    },
+    "delegation": {
+      "resultLabel": "Результат",
+      "runningFallback": "Выполняется…",
+      "expandAria": "Показать или скрыть детали подзадачи: {actor}"
     },
     "verbs": {
       "shell": "Команда",

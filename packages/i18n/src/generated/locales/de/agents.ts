@@ -287,9 +287,22 @@ const resource = {
       "stepsToggle": "{count, plural, one {Details · # Schritt} other {Details · # Schritte}}",
       "toolsToggle": "{count, plural, one {Details · # Tool} other {Details · # Tools}}",
       "toolsCount": "{count, plural, one {# Tool} other {# Tools}}",
+      "subtasksCount": "{count, plural, one {# Unteraufgabe} other {# Unteraufgaben}}",
+      "detailsToggle": "{count, plural, one {Ausführungsdetails · # Schritt} other {Ausführungsdetails · # Schritte}}",
+      "expandAll": "Alle aufklappen",
+      "collapseAll": "Alle zuklappen",
+      "copyDetail": "Details kopieren",
+      "copiedDetail": "Details kopiert",
+      "expandStepAria": "Schrittdetails ein- oder ausblenden: {label}",
+      "expandNarrativeAria": "Vollständigen Text ein- oder ausblenden",
       "parallelSession": "Parallele Sitzung",
       "parallelShort": "Parallel",
       "openTerminal": "Terminal öffnen"
+    },
+    "delegation": {
+      "resultLabel": "Ergebnis",
+      "runningFallback": "Wird ausgeführt…",
+      "expandAria": "Unteraufgabendetails ein- oder ausblenden: {actor}"
     },
     "verbs": {
       "shell": "Befehl",

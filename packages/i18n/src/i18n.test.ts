@@ -305,6 +305,91 @@ describe('createBubaiI18n, ICU plurals & fallback chains', () => {
     expect(ru.t('common:a11y.reactionPill', { emoji: '👍', count: 2 })).toBe('👍, 2 реакции');
     expect(ru.t('common:a11y.reactionPill', { emoji: '👍', count: 5 })).toBe('👍, 5 реакций');
   });
+
+  test('renders agents:progress v2 ICU templates cleanly across all 10 locales', () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      const i18n = createBubaiI18n({ locale, defaultNS: 'agents' });
+
+      for (const count of [1, 2, 5, 21]) {
+        const subtasks = i18n.t('agents:progress.trace.subtasksCount', { count });
+        expect(subtasks).toContain(String(count));
+        expect(subtasks).not.toMatch(/[{}]/);
+
+        const details = i18n.t('agents:progress.trace.detailsToggle', { count });
+        expect(details).toContain(String(count));
+        expect(details).not.toMatch(/[{}]/);
+      }
+
+      const stepAria = i18n.t('agents:progress.trace.expandStepAria', {
+        label: 'Read package.json',
+      });
+      expect(stepAria).toContain('Read package.json');
+      expect(stepAria).not.toMatch(/[{}]/);
+
+      const delegationAria = i18n.t('agents:progress.delegation.expandAria', {
+        actor: 'dev-bot',
+      });
+      expect(delegationAria).toContain('dev-bot');
+      expect(delegationAria).not.toMatch(/[{}]/);
+
+      for (const key of [
+        'agents:progress.trace.expandAll',
+        'agents:progress.trace.collapseAll',
+        'agents:progress.trace.copyDetail',
+        'agents:progress.trace.copiedDetail',
+        'agents:progress.trace.expandNarrativeAria',
+        'agents:progress.delegation.resultLabel',
+        'agents:progress.delegation.runningFallback',
+      ]) {
+        const val = i18n.t(key);
+        expect(val.trim().length).toBeGreaterThan(0);
+        expect(val).not.toMatch(/[{}]/);
+      }
+
+      if (locale === 'fr') {
+        expect(i18n.t('agents:progress.trace.detailsToggle', { count: 1 })).toBe(
+          'Détails d’exécution · 1 étape',
+        );
+        expect(i18n.t('agents:progress.trace.detailsToggle', { count: 3 })).toBe(
+          'Détails d’exécution · 3 étapes',
+        );
+        expect(i18n.t('agents:progress.trace.subtasksCount', { count: 1 })).toBe(
+          '1 sous-tâche',
+        );
+        expect(i18n.t('agents:progress.trace.subtasksCount', { count: 2 })).toBe(
+          '2 sous-tâches',
+        );
+      }
+    }
+
+    const ru = createBubaiI18n({ locale: 'ru', defaultNS: 'agents' });
+    expect(ru.t('agents:progress.trace.subtasksCount', { count: 1 })).toBe('1 подзадача');
+    expect(ru.t('agents:progress.trace.subtasksCount', { count: 2 })).toBe('2 подзадачи');
+    expect(ru.t('agents:progress.trace.subtasksCount', { count: 5 })).toBe('5 подзадач');
+    expect(ru.t('agents:progress.trace.subtasksCount', { count: 21 })).toBe('21 подзадача');
+    expect(ru.t('agents:progress.trace.detailsToggle', { count: 1 })).toBe(
+      'Детали выполнения · 1 шаг',
+    );
+    expect(ru.t('agents:progress.trace.detailsToggle', { count: 2 })).toBe(
+      'Детали выполнения · 2 шага',
+    );
+    expect(ru.t('agents:progress.trace.detailsToggle', { count: 5 })).toBe(
+      'Детали выполнения · 5 шагов',
+    );
+    expect(ru.t('agents:progress.trace.detailsToggle', { count: 21 })).toBe(
+      'Детали выполнения · 21 шаг',
+    );
+
+    const zhCN = createBubaiI18n({ locale: 'zh-CN', defaultNS: 'agents' });
+    expect(zhCN.t('agents:progress.trace.subtasksCount', { count: 2 })).toBe('2 个子任务');
+    expect(zhCN.t('agents:progress.trace.detailsToggle', { count: 3 })).toBe('执行细节 · 3 步');
+    expect(zhCN.t('agents:progress.delegation.resultLabel')).toBe('回执');
+
+    const zhTW = createBubaiI18n({ locale: 'zh-TW', defaultNS: 'agents' });
+    expect(zhTW.t('agents:progress.trace.subtasksCount', { count: 2 })).toBe('2 個子任務');
+    expect(zhTW.t('agents:progress.trace.detailsToggle', { count: 3 })).toBe('執行細節 · 3 步');
+    expect(zhTW.t('agents:progress.delegation.resultLabel')).toBe('結果');
+  });
 });
 
 describe('translateServer', () => {

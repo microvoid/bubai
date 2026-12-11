@@ -287,9 +287,22 @@ const resource = {
       "stepsToggle": "{count, plural, other {실행 상세 · #단계}}",
       "toolsToggle": "{count, plural, other {실행 상세 · 도구 #회}}",
       "toolsCount": "{count, plural, other {도구 #회}}",
+      "subtasksCount": "{count, plural, other {하위 작업 #개}}",
+      "detailsToggle": "{count, plural, other {실행 세부 정보 · #단계}}",
+      "expandAll": "모두 펼치기",
+      "collapseAll": "모두 접기",
+      "copyDetail": "세부 정보 복사",
+      "copiedDetail": "세부 정보 복사됨",
+      "expandStepAria": "단계 세부 정보 펼치기/접기: {label}",
+      "expandNarrativeAria": "전체 내용 펼치기/접기",
       "parallelSession": "병렬 세션",
       "parallelShort": "병렬",
       "openTerminal": "터미널 보기"
+    },
+    "delegation": {
+      "resultLabel": "결과",
+      "runningFallback": "실행 중…",
+      "expandAria": "하위 작업 세부 정보 펼치기/접기: {actor}"
     },
     "verbs": {
       "shell": "명령 실행",

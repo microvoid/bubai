@@ -873,6 +873,7 @@ html[data-keyboard-navigation] .authorLink:focus-visible {
   pointer-events: none;
 }
 
+.attachmentImage:focus-visible,
 html[data-keyboard-navigation] .attachmentImage:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
@@ -3360,15 +3361,20 @@ html[data-keyboard-navigation] .rawDiff:focus-visible {
 }
 .imageOutline {
   position: absolute;
-  /* Paint one hairline above the pixels so transparency cannot double it. */
+  /* Paint one hairline above the pixels so white screenshots never blend into the canvas. */
   z-index: 2;
   inset: 0;
   width: 100%;
   height: 100%;
+  box-sizing: border-box;
   pointer-events: none;
   overflow: visible;
   border-radius: inherit;
-  box-shadow: 0 0 0 1px var(--border-image);
+  border: 1px solid var(--border-subtle, var(--border-image, var(--border-standard)));
+  transition: border-color 140ms ease;
+}
+.attachmentImage:hover .imageOutline {
+  border-color: color-mix(in srgb, var(--text-standard) 26%, transparent);
 }
 .mediaPreview[data-smooth-corners] .imageOutline,
 .attachmentImage[data-smooth-corners] .imageOutline {
@@ -3696,6 +3702,7 @@ button.bylineAvatar {
   align-items: flex-start;
   gap: var(--space-half);
   margin-top: var(--space-half);
+  max-width: 100%;
   min-width: 0;
 }
 .message:is([data-layout="continuation"], [data-stack-previous])
@@ -5585,32 +5592,182 @@ html[data-keyboard-navigation]
   display: none;
 }
 
-/* P1: Multi-Image Gallery Grid (2, 3, 4+ images) */
-.imageGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 0;
-  width: min(520px, 100%);
+/* Multi-image horizontal Filmstrip (locked single-row height, adaptive aspect ratios) */
+.imageFilmstrip {
+  --filmstrip-height: 11.25rem;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
-.imageGrid[data-image-count="3"] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  width: min(640px, 100%);
+.imageFilmstripThread {
+  --filmstrip-height: 8.75rem;
 }
 
-.imageGrid .attachmentImage {
-  width: 100% !important;
-  aspect-ratio: 4 / 3;
-  border-radius: 10px;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--border-standard) 45%, transparent);
+.filmstripViewport {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
-.imageGrid .attachmentImage img {
+.filmstripViewport::before,
+.filmstripViewport::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 36px;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.filmstripViewport::before {
+  inset-inline-start: 0;
+  background: linear-gradient(to right, var(--surface-panel) 12%, transparent);
+}
+
+.filmstripViewport::after {
+  inset-inline-end: 0;
+  background: linear-gradient(to left, var(--surface-panel) 12%, transparent);
+}
+
+.imageFilmstrip[data-can-scroll-left] .filmstripViewport::before {
+  opacity: 1;
+}
+
+.imageFilmstrip[data-can-scroll-right] .filmstripViewport::after {
+  opacity: 1;
+}
+
+.filmstripTrack {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: var(--space-2);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 4px 2px;
+  margin-block: -4px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.filmstripTrack::-webkit-scrollbar {
+  display: none;
+}
+
+.filmstripTile {
+  --media-preview-radius: 12px;
+  height: var(--filmstrip-height);
+  width: calc(var(--filmstrip-height) * var(--tile-ratio, 1.3333));
+  max-width: min(100%, calc(var(--filmstrip-height) * 1.85));
+  aspect-ratio: auto;
+  flex: 0 0 auto;
+  margin: 0;
+  border-radius: 12px;
+  scroll-snap-align: start;
+  scroll-margin-inline: 44px;
+}
+
+.filmstripTile .attachmentImagePixels,
+.filmstripTile[data-image-ready] .attachmentImagePixels {
+  background: var(--surface-inset);
+}
+
+.filmstripTile img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: top center;
+}
+
+.filmstripNavBtn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text-standard) 16%, transparent);
+  background: color-mix(in srgb, var(--surface-panel) 92%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--text-standard);
+  box-shadow: 0 2px 10px oklch(0 0 0 / 0.14);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.filmstripNavPrev {
+  inset-inline-start: 8px;
+}
+
+.filmstripNavNext {
+  inset-inline-end: 8px;
+}
+
+.filmstripNavBtn:hover {
+  background: var(--surface-panel);
+  border-color: color-mix(in srgb, var(--text-standard) 28%, transparent);
+  transform: translateY(-50%) scale(1.04);
+}
+
+.filmstripNavBtn:active {
+  transform: translateY(-50%) scale(0.96);
+}
+
+.filmstripNavBtn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.filmstripMeta {
+  display: flex;
+  align-items: center;
+  padding-inline: 2px;
+}
+
+.message[data-viewer-message] .filmstripMeta {
+  justify-content: flex-end;
+}
+
+.filmstripCount {
+  font-size: 11.5px;
+  line-height: 1.35;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-metadata);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .filmstripNavBtn {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .imageOutline,
+  .filmstripViewport::before,
+  .filmstripViewport::after,
+  .filmstripNavBtn {
+    transition: none;
+  }
 }
 
 /* P2: Calm DayDivider pill */
@@ -5734,11 +5891,8 @@ html[data-keyboard-navigation]
   .message .messageBubble > .reactions[data-populated] {
     padding-inline: 0;
   }
-  .imageGrid,
-  .imageGrid[data-image-count="3"] {
-    width: 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
+  .imageFilmstrip {
+    --filmstrip-height: 8.75rem;
   }
   .composer {
     border-radius: 14px;

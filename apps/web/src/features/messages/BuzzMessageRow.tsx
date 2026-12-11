@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
@@ -14,6 +14,7 @@ import {
   ThreadIcon,
 } from '../../design-system/icons/index';
 import { BuzzMessageMarkdown } from './BuzzMessageMarkdown';
+import { BuzzAttachmentImage, ImageFilmstrip } from './ImageFilmstrip';
 import { resolveInlineMarkdownImages } from './inline-markdown-images';
 import { isMarkdownAttachment, MarkdownAttachmentDialog } from './MarkdownAttachmentDialog';
 import { AgentProgressCard } from './AgentProgressCard';
@@ -23,7 +24,6 @@ import {
   resolveAttachmentSource,
   UploadAudio,
   UploadVideo,
-  useUploadImage,
 } from './upload-image';
 import { writeClipboardText } from '../../shared/clipboard';
 import { isTauriDesktop } from '../../shared/desktop-bridge';
@@ -47,126 +47,6 @@ const RETRYABLE_AGENT_STATUSES = new Set<MessageCardStatus>([
   'timeout',
   'dispatch_failed',
 ]);
-
-const MAX_IMAGE_WIDTH = 360;
-const MAX_IMAGE_HEIGHT = 320;
-const MAX_DIMENSION_CACHE_SIZE = 500;
-const imageDimensionCache = new Map<string, { width: number; height: number }>();
-
-function rememberImageDimensions(src: string, width: number, height: number): void {
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-    return;
-  }
-  if (imageDimensionCache.size >= MAX_DIMENSION_CACHE_SIZE && !imageDimensionCache.has(src)) {
-    const oldest = imageDimensionCache.keys().next().value;
-    if (oldest) imageDimensionCache.delete(oldest);
-  }
-  imageDimensionCache.set(src, { width, height });
-}
-
-function BuzzAttachmentImage({
-  src,
-  alt,
-  compact,
-  intrinsicWidth,
-  intrinsicHeight,
-  onClick,
-}: {
-  src: string;
-  alt: string;
-  compact: boolean;
-  intrinsicWidth?: number;
-  intrinsicHeight?: number;
-  onClick: () => void;
-}) {
-  const { t } = useTranslation(['chat']);
-  const imgRef = useRef<HTMLImageElement>(null);
-  const image = useUploadImage(src, imgRef);
-  const intrinsic =
-    intrinsicWidth && intrinsicHeight && intrinsicWidth > 0 && intrinsicHeight > 0
-      ? { width: intrinsicWidth, height: intrinsicHeight }
-      : undefined;
-  const [dimensions, setDimensions] = useState<{ width: number; height: number } | undefined>(
-    () => imageDimensionCache.get(src) ?? intrinsic,
-  );
-  const [ready, setReady] = useState(() => imageDimensionCache.has(src));
-
-  const syncFromImage = (img: HTMLImageElement | null) => {
-    if (!img || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
-      return;
-    }
-    const next = { width: img.naturalWidth, height: img.naturalHeight };
-    rememberImageDimensions(src, next.width, next.height);
-    setDimensions(next);
-    setReady(true);
-  };
-
-  useLayoutEffect(() => {
-    const cached = imageDimensionCache.get(src);
-    if (cached) {
-      setDimensions(cached);
-      setReady(true);
-      return;
-    }
-    setDimensions(
-      intrinsicWidth && intrinsicHeight && intrinsicWidth > 0 && intrinsicHeight > 0
-        ? { width: intrinsicWidth, height: intrinsicHeight }
-        : undefined,
-    );
-    setReady(false);
-    syncFromImage(imgRef.current);
-  }, [src, intrinsicWidth, intrinsicHeight]);
-
-  let style: CSSProperties | undefined;
-  if (compact) {
-    style = { width: '100%', height: 0, paddingBottom: '100%', aspectRatio: 'auto' };
-  } else if (dimensions) {
-    const previewWidth = Math.max(
-      1,
-      Math.min(
-        MAX_IMAGE_WIDTH,
-        dimensions.width,
-        (MAX_IMAGE_HEIGHT * dimensions.width) / dimensions.height,
-      ),
-    );
-    const previewHeight = Math.max(1, (previewWidth * dimensions.height) / dimensions.width);
-    if (Number.isFinite(previewWidth) && Number.isFinite(previewHeight)) {
-      style = {
-        width: previewWidth,
-        aspectRatio: `${previewWidth} / ${previewHeight}`,
-      };
-    }
-  }
-
-  return (
-    <button
-      type="button"
-      className={styles.attachmentImage}
-      style={style}
-      data-media-preview=""
-      data-image-ready={ready || undefined}
-      aria-label={t('chat:attachment.viewImage', 'View image {name}', { name: alt })}
-      onClick={onClick}
-    >
-      <span className={styles.attachmentImagePixels}>
-        {image.failed ? (
-          <span className={styles.attachmentImageUnavailable}>
-            {t('chat:attachment.imageUnavailable', 'Image unavailable')}
-          </span>
-        ) : (
-          <img
-            ref={imgRef}
-            src={image.src}
-            alt={alt}
-            loading="lazy"
-            onLoad={(e) => syncFromImage(e.currentTarget)}
-          />
-        )}
-      </span>
-      <span className={styles.imageOutline} data-image-outline="" aria-hidden="true" />
-    </button>
-  );
-}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -599,32 +479,40 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                 <div className={styles.messageAttachments} data-message-attachments="">
                   {visibleImageAttachments.length > 0 && (
                     <div className={styles.imageGroup}>
-                      <div
-                        className={`${styles.imageList} ${visibleImageAttachments.length >= 2 ? styles.imageGrid : ''}`}
-                        data-image-grid={visibleImageAttachments.length >= 2 || undefined}
-                        data-image-count={visibleImageAttachments.length >= 3 ? (visibleImageAttachments.length === 3 ? '3' : '4+') : visibleImageAttachments.length === 2 ? '2' : undefined}
-                        role="group"
-                        aria-label={t(
-                          'chat:attachment.imageCount',
-                          '{count, plural, one {# image} other {# images}}',
-                          { count: visibleImageAttachments.length },
-                        )}
-                      >
-                        {visibleImageAttachments.map((att) => {
-                          const fullUrl = resolveAttachmentSource(att.url, serverHttp);
-                          return (
-                            <BuzzAttachmentImage
-                              key={att.id}
-                              src={fullUrl}
-                              alt={att.name}
-                              compact={visibleImageAttachments.length >= 2}
-                              intrinsicWidth={att.width}
-                              intrinsicHeight={att.height}
-                              onClick={() => onOpenMedia?.(attachments, att.id)}
-                            />
-                          );
-                        })}
-                      </div>
+                      {visibleImageAttachments.length >= 2 ? (
+                        <ImageFilmstrip
+                          images={visibleImageAttachments}
+                          allAttachments={attachments}
+                          serverHttp={serverHttp}
+                          inThread={inThread}
+                          onOpenMedia={onOpenMedia}
+                        />
+                      ) : (
+                        <div
+                          className={styles.imageList}
+                          role="group"
+                          aria-label={t(
+                            'chat:attachment.imageCount',
+                            '{count, plural, one {# image} other {# images}}',
+                            { count: visibleImageAttachments.length },
+                          )}
+                        >
+                          {visibleImageAttachments.map((att) => {
+                            const fullUrl = resolveAttachmentSource(att.url, serverHttp);
+                            return (
+                              <BuzzAttachmentImage
+                                key={att.id}
+                                src={fullUrl}
+                                alt={att.name}
+                                variant="single"
+                                intrinsicWidth={att.width}
+                                intrinsicHeight={att.height}
+                                onClick={() => onOpenMedia?.(attachments, att.id)}
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
 

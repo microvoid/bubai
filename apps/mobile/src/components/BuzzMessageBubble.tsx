@@ -93,6 +93,35 @@ export function conversationPair(channel: Channel | undefined): ReadonlySet<stri
   return roster;
 }
 
+const MOBILE_FILMSTRIP_HEIGHT = 156;
+const MOBILE_FILMSTRIP_DEFAULT_WIDTH = 180;
+const MOBILE_FILMSTRIP_MIN_RATIO = 0.58;
+const MOBILE_FILMSTRIP_MAX_RATIO = 1.75;
+
+function resolveFilmstripThumbSize(
+  imgWidth?: number,
+  imgHeight?: number,
+): { width: number; height: number } {
+  if (
+    !imgWidth ||
+    !imgHeight ||
+    !Number.isFinite(imgWidth) ||
+    !Number.isFinite(imgHeight) ||
+    imgWidth <= 0 ||
+    imgHeight <= 0
+  ) {
+    return { width: MOBILE_FILMSTRIP_DEFAULT_WIDTH, height: MOBILE_FILMSTRIP_HEIGHT };
+  }
+  const clampedRatio = Math.min(
+    MOBILE_FILMSTRIP_MAX_RATIO,
+    Math.max(MOBILE_FILMSTRIP_MIN_RATIO, imgWidth / imgHeight),
+  );
+  return {
+    width: Math.round(MOBILE_FILMSTRIP_HEIGHT * clampedRatio),
+    height: MOBILE_FILMSTRIP_HEIGHT,
+  };
+}
+
 function resolveSingleImageThumbSize(
   imgWidth?: number,
   imgHeight?: number,
@@ -145,12 +174,14 @@ const MessageThumbImage = React.memo(function MessageThumbImage({
   height,
   placeholderBg,
   iconColor,
+  contentPosition = 'center',
 }: {
   source: ResolvedMediaSource;
   width: number;
   height: number;
   placeholderBg: string;
   iconColor: string;
+  contentPosition?: 'top' | 'center';
 }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
@@ -169,6 +200,7 @@ const MessageThumbImage = React.memo(function MessageThumbImage({
           cachePolicy="memory-disk"
           recyclingKey={source.uri}
           contentFit="cover"
+          contentPosition={contentPosition}
           transition={100}
           style={[StyleSheet.absoluteFill, { width, height }]}
           onLoad={handleLoad}
@@ -831,8 +863,6 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
   const columnMaxWidth = isOwn
     ? width * buzzMessageLayout.ownWidthFraction
     : width * buzzMessageLayout.widthFraction;
-  const multiThumbWidth = 132;
-  const multiThumbHeight = 112;
 
   return (
     <SwipeReply
@@ -1228,22 +1258,65 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
             )}
 
             {/* Image Attachments */}
-            {visibleImageAttachments.length > 0 && (
-              <View style={styles.imageGrid}>
+            {visibleImageAttachments.length === 1 && (() => {
+              const att = visibleImageAttachments[0];
+              const thumbSize = resolveSingleImageThumbSize(
+                att.width,
+                att.height,
+                Math.min(224, columnMaxWidth),
+              );
+              return (
+                <View style={styles.imageSingleWrap}>
+                  <Pressable
+                    key={att.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={att.name || t('chat:message.image', 'Image')}
+                    onLongPress={standaloneAttachment ? showActions : undefined}
+                    delayLongPress={260}
+                    onPress={() => openGalleryAt(inlineImageSegments.length, att)}
+                    style={[styles.imageWrap, { borderColor: colors.outline }]}
+                  >
+                    <MessageThumbImage
+                      source={imageAttachmentSources[0]}
+                      width={thumbSize.width}
+                      height={thumbSize.height}
+                      placeholderBg={colors.surfaceContainerHigh}
+                      iconColor={colors.onSurfaceVariant}
+                    />
+                  </Pressable>
+                </View>
+              );
+            })()}
+            {visibleImageAttachments.length >= 2 && (
+              <GestureScrollView
+                horizontal
+                nestedScrollEnabled
+                showsHorizontalScrollIndicator={false}
+                disallowInterruption
+                accessibilityLabel={t('chat:attachment.imageCount', {
+                  defaultValue: '{count, plural, one {# image} other {# images}}',
+                  count: visibleImageAttachments.length,
+                })}
+                onTouchStart={() => handleTableTouchChange(true)}
+                onScrollBeginDrag={() => handleTableTouchChange(true)}
+                onScrollEndDrag={() => handleTableTouchChange(false)}
+                onMomentumScrollEnd={() => handleTableTouchChange(false)}
+                onTouchEnd={() => handleTableTouchChange(false)}
+                onTouchCancel={() => handleTableTouchChange(false)}
+                style={[styles.imageFilmstrip, { maxWidth: columnMaxWidth }]}
+                contentContainerStyle={styles.imageFilmstripContent}
+              >
                 {visibleImageAttachments.map((att, idx) => {
-                  const thumbSize =
-                    visibleImageAttachments.length > 1
-                      ? { width: multiThumbWidth, height: multiThumbHeight }
-                      : resolveSingleImageThumbSize(att.width, att.height, Math.min(224, columnMaxWidth));
+                  const thumbSize = resolveFilmstripThumbSize(att.width, att.height);
                   return (
                     <Pressable
                       key={att.id}
                       accessibilityRole="button"
-                      accessibilityLabel={att.name}
+                      accessibilityLabel={att.name || t('chat:message.image', 'Image')}
                       onLongPress={standaloneAttachment ? showActions : undefined}
                       delayLongPress={260}
                       onPress={() => openGalleryAt(inlineImageSegments.length + idx, att)}
-                      style={[styles.imageWrap, { borderColor: colors.outline }]}
+                      style={[styles.imageFilmstripTile, { borderColor: colors.outline }]}
                     >
                       <MessageThumbImage
                         source={imageAttachmentSources[idx]}
@@ -1251,11 +1324,12 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
                         height={thumbSize.height}
                         placeholderBg={colors.surfaceContainerHigh}
                         iconColor={colors.onSurfaceVariant}
+                        contentPosition="top"
                       />
                     </Pressable>
                   );
                 })}
-              </View>
+              </GestureScrollView>
             )}
 
             {/* Video Attachments */}
@@ -1625,11 +1699,22 @@ const styles = StyleSheet.create({
     opacity: 0.65,
     paddingLeft: 4,
   },
-  imageGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+  imageSingleWrap: {
     marginTop: 2,
+  },
+  imageFilmstrip: {
+    marginTop: 2,
+    maxWidth: '100%',
+  },
+  imageFilmstripContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  imageFilmstripTile: {
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
   },
   imageWrap: {
     borderRadius: 14,

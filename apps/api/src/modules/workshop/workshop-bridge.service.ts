@@ -6,6 +6,7 @@ import { PRISMA_CLIENT } from '../../common/constants/injection-tokens.js';
 import { EventNames } from '../../common/events/event-names.js';
 import { MessageCreatedEvent, type ChannelRow } from '../../common/events/domain-events.js';
 import { AppConfigService } from '../../config/app-config.service.js';
+import { BroadcastService } from '../../realtime/broadcast.service.js';
 import { ChannelAccessPolicy } from '../channels/policies/channel-access.policy.js';
 import { MessageMapper } from '../messages/mappers/message.mapper.js';
 import { UploadsService } from '../uploads/services/uploads.service.js';
@@ -37,6 +38,7 @@ export class WorkshopBridgeService {
     @Optional() private readonly config?: AppConfigService,
     @Optional() private readonly channelAccess?: ChannelAccessPolicy,
     @Optional() private readonly workspaceAccess?: WorkspaceAccessPolicy,
+    @Optional() private readonly broadcast?: BroadcastService,
   ) {}
 
   private matchesInstallationOrg(
@@ -212,6 +214,7 @@ export class WorkshopBridgeService {
         });
         if (dto.chatType === 'dm' && actorUserId) {
           await this.prisma.channelMember.create({ data: { channelId: channel.id, userId: actorUserId } });
+          this.broadcast?.invalidateChannel?.(channel.id);
         }
         channelRecord = channel as unknown as ChannelRecord;
       }
@@ -249,6 +252,8 @@ export class WorkshopBridgeService {
             triggerMode: null,
           },
         });
+        this.channelAccess?.invalidateBotChannelMember?.(binding.bubChannelId, targetBotId);
+        this.broadcast?.invalidateChannelMembers?.(binding.bubChannelId);
       }
     }
 

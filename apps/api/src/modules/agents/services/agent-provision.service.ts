@@ -336,6 +336,7 @@ export class AgentProvisionService {
         const issued = await botCredentials(auth.api, scope).issueBotKey(agentId, {
           name: `cli-${adapterType}`,
         });
+        this.authService.invalidateBotKeyCacheForUser?.(agentId);
         apiKey = issued.key;
       }
     }
@@ -362,6 +363,7 @@ export class AgentProvisionService {
           },
         });
       }
+      this.channelAccess.invalidateBotChannelMember?.(targetChannel.id, agentId);
       await this.channelMembersService.broadcastChannelMembers(targetChannel.id, targetChannel);
     }
 

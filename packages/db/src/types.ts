@@ -129,8 +129,9 @@ export type ChannelMemberRecord = Omit<ChannelMember, 'triggerMode' | 'acceptUse
   acceptUsers: AcceptUserPolicy | null;
 };
 
-export type MessageRecord = Omit<Message, 'card' | 'attachments' | 'adapterMeta'> & {
+export type MessageRecord = Omit<Message, 'card' | 'attachments' | 'adapterMeta' | 'activityAt'> & {
   card: MessageCardData | null;
   attachments: MessageAttachment[] | null;
   adapterMeta: Record<string, unknown> | null;
+  activityAt?: Date | null;
 };

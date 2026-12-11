@@ -8,11 +8,31 @@ import { AppConfigService } from '../../../config/app-config.service.js';
 
 @Injectable()
 export class ChannelAccessPolicy {
+  static readonly BOT_MEMBER_CACHE_TTL_MS = 15_000;
+  private static readonly BOT_MEMBER_CACHE_MAX_ENTRIES = 2_000;
+
+  private readonly botMemberCache = new Map<string, { value: boolean; expiresAt: number }>();
+  private readonly channelMembershipReqCache = new Map<string, { value: boolean; expiresAt: number }>();
+
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
     private readonly config: AppConfigService,
     private readonly workspaceAccess: WorkspaceAccessPolicy,
   ) {}
+
+  get isAuthRequired(): boolean {
+    return this.config.authRequired;
+  }
+
+  channelOrgWhere(organizationId?: string | null): Prisma.ChannelWhereInput {
+    if (this.config.authRequired) {
+      return { organizationId: organizationId ?? null };
+    }
+    if (!organizationId) {
+      return {};
+    }
+    return { OR: [{ organizationId }, { organizationId: null }] };
+  }
 
   channelAccessSql(userId?: string | null, tableAlias = 'c'): Prisma.Sql {
     const col = (name: string) => Prisma.raw(`${tableAlias}.${name}`);
@@ -86,12 +106,77 @@ export class ChannelAccessPolicy {
     return this.config.authRequired || channel.kind === 'dm' || channel.visibility === 'private';
   }
 
+  async channelRequiresAgentMembership(channelId: string): Promise<boolean> {
+    if (this.config.authRequired) return true;
+    const now = Date.now();
+    const cached = this.channelMembershipReqCache.get(channelId);
+    if (cached && cached.expiresAt > now) {
+      return cached.value;
+    }
+    if (cached) this.channelMembershipReqCache.delete(channelId);
+    const channel = await this.prisma.channel.findUnique({
+      where: { id: channelId },
+      select: { kind: true, visibility: true },
+    });
+    const required = !channel || this.requiresAgentMembership(channel);
+    if (channel) {
+      if (this.channelMembershipReqCache.size >= ChannelAccessPolicy.BOT_MEMBER_CACHE_MAX_ENTRIES) {
+        const oldest = this.channelMembershipReqCache.keys().next().value;
+        if (oldest) this.channelMembershipReqCache.delete(oldest);
+      }
+      this.channelMembershipReqCache.set(channelId, {
+        value: required,
+        expiresAt: now + ChannelAccessPolicy.BOT_MEMBER_CACHE_TTL_MS,
+      });
+    }
+    return required;
+  }
+
   async isBotChannelMember(channelId: string, botId: string): Promise<boolean> {
+    const cacheKey = `${channelId}\0${botId}`;
+    const now = Date.now();
+    const cached = this.botMemberCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.value;
+    }
+    if (cached) this.botMemberCache.delete(cacheKey);
     const row = await this.prisma.channelMember.findFirst({
       where: { channelId, agentId: botId },
       select: { id: true },
     });
-    return Boolean(row);
+    const isMember = Boolean(row);
+    if (this.botMemberCache.size >= ChannelAccessPolicy.BOT_MEMBER_CACHE_MAX_ENTRIES) {
+      const oldest = this.botMemberCache.keys().next().value;
+      if (oldest) this.botMemberCache.delete(oldest);
+    }
+    this.botMemberCache.set(cacheKey, {
+      value: isMember,
+      expiresAt: now + ChannelAccessPolicy.BOT_MEMBER_CACHE_TTL_MS,
+    });
+    return isMember;
+  }
+
+  invalidateBotChannelMember(channelId: string, botId?: string): void {
+    if (botId) {
+      this.botMemberCache.delete(`${channelId}\0${botId}`);
+      return;
+    }
+    const prefix = `${channelId}\0`;
+    for (const key of this.botMemberCache.keys()) {
+      if (key.startsWith(prefix)) {
+        this.botMemberCache.delete(key);
+      }
+    }
+  }
+
+  invalidateChannel(channelId: string): void {
+    this.channelMembershipReqCache.delete(channelId);
+    this.invalidateBotChannelMember(channelId);
+  }
+
+  clearBotChannelMemberCache(): void {
+    this.botMemberCache.clear();
+    this.channelMembershipReqCache.clear();
   }
 
   async channelForHistory(

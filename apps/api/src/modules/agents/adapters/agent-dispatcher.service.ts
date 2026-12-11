@@ -153,47 +153,62 @@ export class AgentDispatcherService {
     return { owner, count: registrations.length };
   }
 
-  async listAgents(organizationId?: string | null): Promise<ResolvedAgent[]> {
-    if (this.config?.authRequired && !organizationId) {
-      return [];
-    }
-    type ProfileRow = Awaited<ReturnType<ChatPrismaClient['agentProfile']['findMany']>>[number];
-    const rows = organizationId
-      ? await this.prisma.$queryRaw<ProfileRow[]>(Prisma.sql`
+  private static readonly LIGHT_PROFILE_SELECT = {
+    agentId: true, organizationId: true, ownerUserId: true, adapterType: true, externalId: true,
+    defaultName: true, displayName: true, description: true, avatarUrl: true, cliId: true,
+    workingDir: true, capabilities: true, webhookUrl: true, archived: true,
+    lastSeenAt: true, createdAt: true, updatedAt: true,
+  } as const;
+
+  async listAgents(
+    organizationId?: string | null,
+    options?: { light?: boolean },
+  ): Promise<ResolvedAgent[]> {
+    if (this.config?.authRequired && !organizationId) return [];
+    const light = options?.light === true;
+    type FullProfileRow = Awaited<ReturnType<ChatPrismaClient['agentProfile']['findMany']>>[number];
+    type AgentProfileQueryRow = Omit<
+      FullProfileRow,
+      'systemPrompt' | 'runtimeConfig' | 'webhookSecret' | 'defaultTriggerMode' | 'defaultSmartGuide' | 'defaultAcceptUsers'
+    > & { systemPrompt?: string | null; runtimeConfig?: unknown; webhookSecret?: string | null };
+
+    const extraCols = light
+      ? Prisma.empty
+      : Prisma.sql`, ap.system_prompt AS "systemPrompt", ap.runtime_config AS "runtimeConfig", ap.webhook_secret AS "webhookSecret"`;
+    const rows: AgentProfileQueryRow[] = organizationId
+      ? await this.prisma.$queryRaw<AgentProfileQueryRow[]>(Prisma.sql`
           SELECT
-            ap.agent_id AS "agentId",
-            ap.organization_id AS "organizationId",
-            ap.owner_user_id AS "ownerUserId",
-            ap.adapter_type AS "adapterType",
-            ap.external_id AS "externalId",
-            ap.default_name AS "defaultName",
-            ap.display_name AS "displayName",
-            ap.description,
-            ap.system_prompt AS "systemPrompt",
-            ap.avatar_url AS "avatarUrl",
-            ap.cli_id AS "cliId",
-            ap.working_dir AS "workingDir",
-            ap.capabilities,
-            ap.runtime_config AS "runtimeConfig",
-            ap.webhook_url AS "webhookUrl",
-            ap.webhook_secret AS "webhookSecret",
-            ap.archived,
-            ap.last_seen_at AS "lastSeenAt",
-            ap.created_at AS "createdAt",
-            ap.updated_at AS "updatedAt"
+            ap.agent_id AS "agentId", ap.organization_id AS "organizationId", ap.owner_user_id AS "ownerUserId",
+            ap.adapter_type AS "adapterType", ap.external_id AS "externalId", ap.default_name AS "defaultName",
+            ap.display_name AS "displayName", ap.description, ap.avatar_url AS "avatarUrl", ap.cli_id AS "cliId",
+            ap.working_dir AS "workingDir", ap.capabilities, ap.webhook_url AS "webhookUrl", ap.archived,
+            ap.last_seen_at AS "lastSeenAt", ap.created_at AS "createdAt", ap.updated_at AS "updatedAt"
+            ${extraCols}
           FROM agent_profiles ap
-          INNER JOIN "member" m
-            ON m.user_id = ap.agent_id AND m.organization_id = ${organizationId}
+          INNER JOIN "member" m ON m.user_id = ap.agent_id AND m.organization_id = ${organizationId}
           ORDER BY ap.created_at ASC
         `)
-      : await this.prisma.agentProfile.findMany({ orderBy: { createdAt: 'asc' } });
+      : light
+        ? await this.prisma.agentProfile.findMany({
+            orderBy: { createdAt: 'asc' },
+            select: AgentDispatcherService.LIGHT_PROFILE_SELECT,
+          })
+        : await this.prisma.agentProfile.findMany({ orderBy: { createdAt: 'asc' } });
 
-    return this.resolveProfileRows(rows);
+    return this.resolveProfileRows(rows, { light });
   }
 
   private resolveProfileRows(
-    rows: Awaited<ReturnType<ChatPrismaClient['agentProfile']['findMany']>>,
+    rows: Array<{
+      agentId: string; organizationId: string | null; ownerUserId: string | null; adapterType: string;
+      externalId: string | null; defaultName: string | null; displayName: string | null; description: string | null;
+      systemPrompt?: string | null; avatarUrl: string | null; cliId: string | null; workingDir: string | null;
+      capabilities: unknown; runtimeConfig?: unknown; webhookUrl: string | null; webhookSecret?: string | null;
+      archived: boolean; lastSeenAt: Date | null; createdAt: Date; updatedAt: Date;
+    }>,
+    options?: { light?: boolean },
   ): ResolvedAgent[] {
+    const light = options?.light === true;
 
     const now = Date.now();
     const resolved: ResolvedAgent[] = [];
@@ -252,34 +267,27 @@ export class AgentDispatcherService {
         (rowCaps && rowCaps.length > 0 ? rowCaps : (activePresence?.capabilities ?? []));
 
       const effectiveCliId = activePresence?.cliId ?? row.cliId ?? '';
-      const runtime: AgentRuntimeConfig =
-        gatewayPresence?.runtime ?? sanitizeReportedRuntimeConfig(row.runtimeConfig) ?? {};
-      const baseRuntimeSchema =
-        gatewayPresence?.runtimeSchema ??
-        (adapterType === 'gateway' || Object.keys(runtime).length > 0
-          ? buildAgentRuntimeSchema(effectiveCliId || 'agent')
-          : {
-              cliId: effectiveCliId || 'agent',
-              mutable: false,
-              fields: [],
-            });
-      const runtimeMutable = Boolean(
-        gatewayPresence?.online &&
-          capabilities.includes(RUNTIME_CONFIG_CAPABILITY) &&
-          baseRuntimeSchema.fields.length > 0,
-      );
+      const runtime: AgentRuntimeConfig = light
+        ? {}
+        : (gatewayPresence?.runtime ?? sanitizeReportedRuntimeConfig(row.runtimeConfig) ?? {});
+      const baseRuntimeSchema = light
+        ? { cliId: effectiveCliId || 'agent', mutable: false, fields: [] }
+        : (gatewayPresence?.runtimeSchema ??
+          (adapterType === 'gateway' || Object.keys(runtime).length > 0
+            ? buildAgentRuntimeSchema(effectiveCliId || 'agent')
+            : { cliId: effectiveCliId || 'agent', mutable: false, fields: [] }));
       const runtimeSchema = {
         ...baseRuntimeSchema,
-        mutable: runtimeMutable,
+        mutable: !light && Boolean(gatewayPresence?.online && capabilities.includes(RUNTIME_CONFIG_CAPABILITY) && baseRuntimeSchema.fields.length > 0),
       };
 
       resolved.push({
         id: row.agentId, organizationId: row.organizationId ?? null, ownerUserId: row.ownerUserId ?? null,
         name, defaultName, adapterType, externalId: row.externalId ?? row.agentId,
         cliId: effectiveCliId, workingDir: activePresence?.workingDir ?? row.workingDir ?? null,
-        description: row.description ?? null, systemPrompt: row.systemPrompt ?? null,
+        description: row.description ?? null, systemPrompt: light ? null : (row.systemPrompt ?? null),
         avatarUrl: row.avatarUrl ?? null, capabilities, runtime, runtimeSchema,
-        webhookUrl: row.webhookUrl ?? null, webhookSecret: row.webhookSecret ?? null,
+        webhookUrl: row.webhookUrl ?? null, webhookSecret: light ? null : (row.webhookSecret ?? null),
         archived: row.archived, online,
         lastSeenAt: row.lastSeenAt ? new Date(row.lastSeenAt).getTime() : null,
         createdAt: row.createdAt ? new Date(row.createdAt).getTime() : null,

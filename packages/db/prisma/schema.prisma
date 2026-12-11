@@ -160,6 +160,7 @@ model Member {
 
   @@index([organizationId], map: "member_organizationId_idx")
   @@index([userId], map: "member_userId_idx")
+  @@index([organizationId, userId], map: "member_org_user_idx")
   @@map("member")
 }
 
@@ -270,6 +271,7 @@ model AsyncAgentTurn {
 
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
+  @@index([channelId], map: "async_agent_turns_channel_idx")
   @@map("async_agent_turns")
 }
 
@@ -366,6 +368,7 @@ model ChannelMember {
 
   @@unique([channelId, userId], map: "channel_members_channel_user_uidx")
   @@unique([channelId, agentId], map: "channel_members_channel_agent_uidx")
+  @@index([userId, channelId], map: "channel_members_user_channel_idx")
   @@map("channel_members")
 }
 
@@ -385,6 +388,7 @@ model Message {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime? @map("updated_at") @db.Timestamptz(6)
   deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
+  activityAt      DateTime? @default(now()) @map("activity_at") @db.Timestamptz(6)
 
   channel           Channel            @relation(fields: [channelId], references: [id], onDelete: Cascade)
   senderUser        User?              @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
@@ -459,6 +463,7 @@ model BotmuxBinding {
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
   @@id([channelId, botId])
+  @@index([sessionId], map: "botmux_bindings_session_idx")
   @@map("botmux_bindings")
 }
 
@@ -579,6 +584,7 @@ model AgentScheduleRun {
   schedule AgentSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
 
   @@index([scheduleId, startedAt], map: "agent_schedule_runs_schedule_idx")
+  @@index([turnId], map: "agent_schedule_runs_turn_idx")
   @@map("agent_schedule_runs")
 }
 

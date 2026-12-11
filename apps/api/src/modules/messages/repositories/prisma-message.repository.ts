@@ -364,10 +364,7 @@ export class PrismaMessageRepository implements MessageRepository {
               AND (m.sender_user_id IS NULL OR m.sender_user_id <> ${userId})
               AND (
                 COALESCE(tr.last_read_at, cr.last_read_at) IS NULL
-                OR (
-                  CASE WHEN m.card->>'status' = 'completed' AND m.updated_at IS NOT NULL
-                    THEN m.updated_at ELSE m.created_at END
-                ) > COALESCE(tr.last_read_at, cr.last_read_at)
+                OR m.activity_at > COALESCE(tr.last_read_at, cr.last_read_at)
               )
             GROUP BY m.thread_id
           `)

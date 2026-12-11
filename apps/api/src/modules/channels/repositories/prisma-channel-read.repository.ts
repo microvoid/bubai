@@ -4,6 +4,7 @@ import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import type { ChannelRow } from '../../../common/events/domain-events.js';
 import type {
   ChannelLastActivityRow,
+  ChannelMemberIdRow,
   ChannelMemberRow,
   ChannelReadRepository,
   ChannelReadRow,
@@ -26,18 +27,31 @@ export class PrismaChannelReadRepository implements ChannelReadRepository {
     };
   }
 
-  async loadUserChannelsSnapshot(userId: string) {
+  async loadUserChannelsSnapshot(
+    userId: string,
+    organizationId?: string | null,
+    opts?: { strictOrg?: boolean },
+  ) {
+    const orgWhere: Prisma.ChannelWhereInput = opts?.strictOrg
+      ? { organizationId: organizationId ?? null }
+      : organizationId
+        ? { OR: [{ organizationId }, { organizationId: null }] }
+        : {};
+    const hasOrgFilter = Object.keys(orgWhere).length > 0;
+    const channelWhere: Prisma.ChannelWhereInput = hasOrgFilter
+      ? { AND: [this.channelAccessWhere(userId), orgWhere] }
+      : this.channelAccessWhere(userId);
     const [channelRows, readRows, user] = await Promise.all([
       this.prisma.channel.findMany({
-        where: this.channelAccessWhere(userId),
+        where: channelWhere,
         orderBy: { createdAt: 'asc' },
       }),
       this.prisma.channelRead.findMany({
-        where: { userId },
+        where: hasOrgFilter ? { userId, channel: orgWhere } : { userId },
       }),
       this.prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, name: true, email: true },
+        select: { id: true, name: true, email: true, locale: true },
       }),
     ]);
     return {
@@ -159,7 +173,7 @@ export class PrismaChannelReadRepository implements ChannelReadRepository {
   }
 
   async loadMembersAndLastActivity(channelIds: string[]): Promise<{
-    members: ChannelMemberRow[];
+    members: ChannelMemberIdRow[];
     activities: ChannelLastActivityRow[];
   }> {
     if (channelIds.length === 0) return { members: [], activities: [] };
@@ -168,18 +182,25 @@ export class PrismaChannelReadRepository implements ChannelReadRepository {
     const [members, activityRows] = await Promise.all([
       this.prisma.channelMember.findMany({
         where: { channelId: { in: channelIds } },
+        select: { channelId: true, userId: true, agentId: true },
       }),
       this.prisma.$queryRaw<{ channelId: string; lastMessageAt: string | number }[]>(Prisma.sql`
         SELECT
-          channel_id AS "channelId",
-          (extract(epoch from max(created_at)) * 1000)::bigint AS "lastMessageAt"
-        FROM messages
-        WHERE channel_id IN (${idList}) AND deleted_at IS NULL
-        GROUP BY channel_id
+          c.cid AS "channelId",
+          (extract(epoch from lm.created_at) * 1000)::bigint AS "lastMessageAt"
+        FROM unnest(ARRAY[${idList}]) AS c(cid)
+        CROSS JOIN LATERAL (
+          SELECT m.created_at
+          FROM messages m
+          WHERE m.channel_id = c.cid
+            AND m.deleted_at IS NULL
+          ORDER BY m.created_at DESC
+          LIMIT 1
+        ) lm
       `),
     ]);
     return {
-      members: members as ChannelMemberRow[],
+      members: members as ChannelMemberIdRow[],
       activities: activityRows.map((row) => ({
         channelId: row.channelId,
         lastMessageAt: Number(row.lastMessageAt),

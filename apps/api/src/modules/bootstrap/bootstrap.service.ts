@@ -61,9 +61,9 @@ export class BootstrapService {
       await this.runtimeProvider.syncBotmuxAndSeedDefaults();
     }
 
-    const [initialChannelList, participants, sessions, asks, botmuxStatus, groupRows, userRow] =
+    const [initialSnapshot, participants, sessions, asks, botmuxStatus, groupRows] =
       await Promise.all([
-        this.channelsService.listChannelsWithUnread(userId, organizationId),
+        this.channelsService.listChannelsWithUnreadSnapshot(userId, organizationId),
         this.runtimeProvider
           ? this.runtimeProvider.listParticipants(organizationId)
           : Promise.resolve([]),
@@ -77,13 +77,9 @@ export class BootstrapService {
           ? this.runtimeProvider.checkBotmuxHealth()
           : Promise.resolve({ connected: false, authenticated: false }),
         this.channelReadRepo.listSidebarGroups(userId, organizationId),
-        this.prisma.user.findUnique({
-          where: { id: userId },
-          select: { locale: true },
-        }),
       ]);
 
-    let channelList = initialChannelList;
+    let channelList = initialSnapshot.channels;
     if (organizationId && channelList.length === 0) {
       await this.channelsService.ensureOrgDefaultChannel(organizationId, userId);
       channelList = await this.channelsService.listChannelsWithUnread(userId, organizationId);
@@ -107,7 +103,7 @@ export class BootstrapService {
         authenticated,
         userId,
         organizationId,
-        locale: userRow?.locale ?? null,
+        locale: initialSnapshot.userLocale ?? null,
       },
     };
   }

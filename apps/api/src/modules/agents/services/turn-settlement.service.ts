@@ -3,6 +3,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, type ChatPrismaClient, type MessageAttachment } from '@bubai/db';
 import { finalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
+import { SETTLEMENT_TX_OPTIONS } from '../../../common/constants/patterns.js';
 import { MessageCreatedEvent, type MessageRow } from '../../../common/events/domain-events.js';
 import { EventNames } from '../../../common/events/event-names.js';
 import { RequestContextService } from '../../../logging/request-context.service.js';
@@ -71,30 +72,20 @@ export class TurnSettlementService {
           : 'failed',
     );
     const finishedAt = Date.now();
+    const membershipGuardSql = options?.requireChannelMembership
+      ? Prisma.sql`AND EXISTS (SELECT 1 FROM channel_members WHERE channel_id = ${turn.channelId}::uuid AND agent_id = ${turn.botId})`
+      : Prisma.empty;
     const result = await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        UPDATE async_agent_turns
-        SET settled_silently = true
-        WHERE id = ${turn.turnId}::uuid
-          AND settled_silently = false
-          ${
-            options?.requireChannelMembership
-              ? Prisma.sql`AND EXISTS (
-                  SELECT 1 FROM channel_members
-                  WHERE channel_id = ${turn.channelId}::uuid
-                    AND agent_id = ${turn.botId}
-                )`
-              : Prisma.empty
-          }
-        RETURNING id
-      `);
+      // Non-silent completions atomically claim & DELETE in one statement (avoids UPDATE + DELETE).
+      const claimed = await tx.$queryRaw<Array<{ id: string }>>(
+        silent
+          ? Prisma.sql`UPDATE async_agent_turns SET settled_silently = true WHERE id = ${turn.turnId}::uuid AND settled_silently = false ${membershipGuardSql} RETURNING id`
+          : Prisma.sql`DELETE FROM async_agent_turns WHERE id = ${turn.turnId}::uuid AND settled_silently = false ${membershipGuardSql} RETURNING id`,
+      );
       if (!claimed.length) return { settled: false as const, schedule: null };
       if (silent) {
         const schedule = await this.scheduleSettlement.settleRunInTransaction(tx, {
-          turnId: turn.turnId,
-          status,
-          messageId: null,
-          finishedAt: new Date(finishedAt),
+          turnId: turn.turnId, status, messageId: null, finishedAt: new Date(finishedAt),
         });
         return { settled: true as const, schedule };
       }
@@ -134,7 +125,6 @@ export class TurnSettlementService {
         ],
         skipDuplicates: true,
       });
-      await tx.asyncAgentTurn.deleteMany({ where: { id: turn.turnId } });
       const inserted = insertedRows[0] as unknown as MessageRow | undefined;
       const schedule = inserted
         ? await this.scheduleSettlement.settleRunInTransaction(tx, {
@@ -146,7 +136,7 @@ export class TurnSettlementService {
           })
         : null;
       return { settled: Boolean(inserted), inserted, schedule };
-    });
+    }, SETTLEMENT_TX_OPTIONS);
     await this.scheduleSettlement.emitUpdated(result.schedule);
 
     if (!result.settled) {
@@ -288,7 +278,7 @@ export class TurnSettlementService {
         finishedAt: new Date(finishedAt),
       });
       return { settled, schedule };
-    });
+    }, SETTLEMENT_TX_OPTIONS);
     const settled = result.settled;
     if (!settled) return undefined;
     const settledAdapter =
@@ -302,6 +292,7 @@ export class TurnSettlementService {
     await this.scheduleSettlement.emitUpdated(result.schedule);
     await this.gatewayAdapter.removeTurnPermissions(settled.id);
 
+    let settledMessage: (ReturnType<MessageMapper['formatMessageRow']> & { justCompleted: true }) | undefined;
     if (silent) {
       if (!isSilentTurn) {
         await this.broadcast.broadcastChannel(
@@ -311,8 +302,8 @@ export class TurnSettlementService {
       }
     } else {
       const reactions = (await this.messageMapper.getReactionsForMessages([settled.id])).get(settled.id) || [];
-      const message = { ...this.messageMapper.formatMessageRow(settled, 0, reactions), justCompleted: true };
-      await this.broadcast.broadcastChannel({ type: 'message.updated', payload: message }, settled.channelId);
+      settledMessage = { ...this.messageMapper.formatMessageRow(settled, 0, reactions), justCompleted: true };
+      await this.broadcast.broadcastChannel({ type: 'message.updated', payload: settledMessage }, settled.channelId);
     }
     await this.turnReactions.settleTurnReaction({
       messageId: row.card.triggerMessageId,
@@ -390,6 +381,7 @@ export class TurnSettlementService {
     if (status === 'completed') {
       await this.emitAgentMentionFollowup(settled);
     }
+    if (settledMessage) return settledMessage;
     const reactions = (await this.messageMapper.getReactionsForMessages([settled.id])).get(settled.id) || [];
     return { ...this.messageMapper.formatMessageRow(settled, 0, reactions), justCompleted: true };
   }

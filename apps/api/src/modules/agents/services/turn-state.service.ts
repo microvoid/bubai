@@ -19,7 +19,14 @@ export interface ActiveWorkingTurnRecord extends AsyncAgentTurnContext {
 
 @Injectable()
 export class TurnStateService {
+  static readonly PROGRESS_DB_WRITE_THROTTLE_MS = 1_500;
+  static readonly ACTIVITY_DB_WRITE_THROTTLE_MS = 30_000;
+
   private readonly activeWorkingTurns = new Map<string, ActiveWorkingTurnRecord>();
+  private readonly turnDbWriteState = new Map<
+    string,
+    { lastProgressWriteAt: number; lastActivityWriteAt: number }
+  >();
 
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: ChatPrismaClient,
@@ -41,6 +48,7 @@ export class TurnStateService {
   }
 
   deleteActiveTurn(turnId: string): boolean {
+    this.turnDbWriteState.delete(turnId);
     return this.activeWorkingTurns.delete(turnId);
   }
 
@@ -178,6 +186,7 @@ export class TurnStateService {
     for (const [turnId, turn] of this.activeWorkingTurns.entries()) {
       if (targets.has(turn.botId)) {
         this.activeWorkingTurns.delete(turnId);
+        this.turnDbWriteState.delete(turnId);
         removed.push(turn);
       }
     }
@@ -207,17 +216,26 @@ export class TurnStateService {
   }
 
   async touchActiveTurn(turn: ActiveWorkingTurnRecord): Promise<void> {
-    turn.lastActivityAt = Date.now();
+    const now = Date.now();
+    turn.lastActivityAt = now;
     if (!UUID_REGEX.test(turn.turnId)) return;
+    const writeState = this.turnDbWriteState.get(turn.turnId);
+    if (writeState && now - writeState.lastActivityWriteAt < TurnStateService.ACTIVITY_DB_WRITE_THROTTLE_MS) {
+      return;
+    }
     // Progress and heartbeat requests can land on another worker. Persist only
     // the activity timestamp, without overwriting newer context/progress fields.
     await this.prisma.$executeRaw(Prisma.sql`
       UPDATE async_agent_turns
       SET context = jsonb_set(context, '{lastActivityAt}', to_jsonb(GREATEST(
-        COALESCE((context->>'lastActivityAt')::bigint, 0), ${turn.lastActivityAt}::bigint
+        COALESCE((context->>'lastActivityAt')::bigint, 0), ${now}::bigint
       )))
       WHERE id = ${turn.turnId}::uuid AND settled_silently = false
     `);
+    this.turnDbWriteState.set(turn.turnId, {
+      lastProgressWriteAt: writeState?.lastProgressWriteAt ?? 0,
+      lastActivityWriteAt: now,
+    });
   }
 
   async touchRunningTurn(messageId: string): Promise<boolean> {
@@ -237,21 +255,46 @@ export class TurnStateService {
   async applyActiveTurnProgress(turn: ActiveWorkingTurnRecord, rawProgress: unknown) {
     const normalized = normalizeProgressSnapshot(rawProgress);
     if (!normalized) return null;
-    await this.touchActiveTurn(turn);
-    if (progressSnapshotEquals(turn.progress, normalized)) return null;
+    const now = Date.now();
+    turn.lastActivityAt = now;
+    if (progressSnapshotEquals(turn.progress, normalized)) {
+      await this.touchActiveTurn(turn);
+      return null;
+    }
+    const phaseChanged = turn.phase !== 'working';
     turn.progress = normalized;
     turn.phase = 'working';
     this.activeWorkingTurns.set(turn.turnId, turn);
+
     if (UUID_REGEX.test(turn.turnId)) {
-      await this.prisma.$executeRaw(Prisma.sql`
-        UPDATE async_agent_turns
-        SET context = jsonb_set(
-          jsonb_set(context, '{phase}', '"working"'::jsonb),
-          '{progress}',
-          ${JSON.stringify(normalized)}::jsonb
-        )
-        WHERE id = ${turn.turnId}::uuid AND settled_silently = false
-      `);
+      const writeState = this.turnDbWriteState.get(turn.turnId);
+      const shouldPersist =
+        phaseChanged ||
+        !writeState ||
+        now - writeState.lastProgressWriteAt >= TurnStateService.PROGRESS_DB_WRITE_THROTTLE_MS;
+      if (shouldPersist) {
+        await this.prisma.$executeRaw(Prisma.sql`
+          UPDATE async_agent_turns
+          SET context = jsonb_set(
+            jsonb_set(
+              jsonb_set(
+                context,
+                '{lastActivityAt}',
+                to_jsonb(GREATEST(COALESCE((context->>'lastActivityAt')::bigint, 0), ${now}::bigint))
+              ),
+              '{phase}',
+              '"working"'::jsonb
+            ),
+            '{progress}',
+            ${JSON.stringify(normalized)}::jsonb
+          )
+          WHERE id = ${turn.turnId}::uuid AND settled_silently = false
+        `);
+        this.turnDbWriteState.set(turn.turnId, {
+          lastProgressWriteAt: now,
+          lastActivityWriteAt: now,
+        });
+      }
     }
     const payload = this.toPublicWorkingTurn(turn);
     if (!this.isSilentTurn(turn)) {
@@ -260,7 +303,13 @@ export class TurnStateService {
     return payload;
   }
 
-  async applyMessageProgress(row: MessageRow, rawProgress: unknown): Promise<MessageRow | null> {
+  async applyMessageProgress(
+    row: MessageRow,
+    rawProgress: unknown,
+    options?: {
+      onFormatted?: (formatted: ReturnType<MessageMapper['formatMessageRow']>) => void;
+    },
+  ): Promise<MessageRow | null> {
     if (!row.card || row.card.status !== 'running') return null;
     const normalized = normalizeProgressSnapshot(rawProgress);
     if (!normalized) return null;
@@ -292,10 +341,12 @@ export class TurnStateService {
       );
       if (!isSilentMessage) {
         const reactions = (await this.messageMapper.getReactionsForMessages([updated.id])).get(updated.id) || [];
+        const formatted = this.messageMapper.formatMessageRow(updated, 0, reactions);
+        options?.onFormatted?.(formatted);
         await this.broadcast.broadcastChannel(
           {
             type: 'message.updated',
-            payload: this.messageMapper.formatMessageRow(updated, 0, reactions),
+            payload: formatted,
           },
           updated.channelId,
         );

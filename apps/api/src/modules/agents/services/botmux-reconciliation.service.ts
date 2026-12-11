@@ -12,6 +12,7 @@ import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
 import {
   BOTMUX_RESULT_GRACE_MS,
   BOTMUX_TRIGGER_SUMMARY_PREFIX,
+  SETTLEMENT_TX_OPTIONS,
 } from '../../../common/constants/patterns.js';
 import {
   MessageCreatedEvent,
@@ -325,7 +326,7 @@ export class BotmuxReconciliationService {
         finishedAt: new Date(finishedAt),
       });
       return { updated, schedule };
-    });
+    }, SETTLEMENT_TX_OPTIONS);
     if (!outcome) return false;
     const { updated } = outcome;
     await this.scheduleSettlement.emitUpdated(outcome.schedule);

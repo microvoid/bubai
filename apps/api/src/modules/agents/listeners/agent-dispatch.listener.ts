@@ -115,6 +115,9 @@ export class AgentDispatchListener implements OnModuleInit {
   }
 
   private async gatewayRequiresMembership(channelId: string): Promise<boolean> {
+    if (typeof this.channelAccess.channelRequiresAgentMembership === 'function') {
+      return this.channelAccess.channelRequiresAgentMembership(channelId);
+    }
     const channel = await this.prisma.channel.findUnique({
       where: { id: channelId },
       select: { kind: true, visibility: true },

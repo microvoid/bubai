@@ -7,7 +7,7 @@ import { Prisma, type ChatPrismaClient } from '@bubai/db';
 import { finalizeProgressSnapshot } from '@bubx/bot-adapters/progress';
 import { AuthService, type BotAuthResult } from '../../../auth/auth.service.js';
 import { PRISMA_CLIENT } from '../../../common/constants/injection-tokens.js';
-import { UUID_REGEX } from '../../../common/constants/patterns.js';
+import { SETTLEMENT_TX_OPTIONS, UUID_REGEX } from '../../../common/constants/patterns.js';
 import { AttachmentUrlPolicy } from '../../../common/security/attachment-url.policy.js';
 import {
   MessageCreatedEvent,
@@ -185,7 +185,7 @@ export class BotMessagesService {
               })
             : null;
           return { settled, schedule };
-        });
+        }, SETTLEMENT_TX_OPTIONS);
         await this.scheduleSettlement.emitUpdated(result.schedule);
 
         if (result.settled) {
@@ -246,7 +246,7 @@ export class BotMessagesService {
             })
           : null;
         return { settled, schedule };
-      });
+      }, SETTLEMENT_TX_OPTIONS);
       const settled = result.settled;
       await this.scheduleSettlement.emitUpdated(result.schedule);
 

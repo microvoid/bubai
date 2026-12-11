@@ -196,9 +196,10 @@ class ServerBootstrap {
         res.sendStatus(404);
         return;
       }
+      const isGetOrHead = req.method === 'GET' || req.method === 'HEAD';
       if (
         cachedIndexHtml &&
-        req.method === 'GET' &&
+        isGetOrHead &&
         (pathname === '/' || pathname === '/index.html')
       ) {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -227,7 +228,7 @@ class ServerBootstrap {
 
     expressApp.use((req: Request, res: Response, next: NextFunction) => {
       if (
-        req.method !== 'GET' ||
+        (req.method !== 'GET' && req.method !== 'HEAD') ||
         req.path.startsWith('/api/') ||
         req.path === '/healthz' ||
         req.path === '/health' ||

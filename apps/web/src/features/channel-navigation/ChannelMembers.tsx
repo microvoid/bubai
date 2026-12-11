@@ -70,10 +70,10 @@ export function ChannelHeaderIdentity({
   canManage?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }) {
-  const { t } = useTranslation(["chat"]);
+  const { t } = useTranslation(["chat", "common"]);
   const actionHint = canManage
-    ? t("chat:channel.viewMembers", "View channel members")
-    : t("chat:channel.channelDetails", "Channel details");
+    ? t("common:a11y.manageMembers", "Manage members")
+    : t("common:a11y.channelAccess", "Channel access");
   const prevTitleRef = useRef<{
     channelId?: string;
     status: ChannelAutoTitleStatus;
@@ -97,7 +97,6 @@ export function ChannelHeaderIdentity({
     setTitleTransition(undefined);
     return undefined;
   }, [channelId, autoTitleStatus]);
-
   const profiles = new Map(
     participants.map((participant) => [participant.id, participant]),
   );
@@ -150,6 +149,11 @@ export function ChannelHeaderIdentity({
             {topic}
           </span>
         )}
+        <span className="sr-only">
+          {canManage
+            ? `, ${t('common:a11y.manageMembers', 'Manage members')}`
+            : `, ${t('common:a11y.channelAccess', 'Channel access')}`}
+        </span>
       </span>
     </SurfaceButton>
   );

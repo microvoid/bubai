@@ -35,8 +35,10 @@
   - `pnpm test`（全量 API + 核心包单测）
   - `bun test packages/bot-adapters/src/runtimes/cli/adapters/`
   - `bun test apps/cli/src/delegate.test.ts`
-- **E2E 测试**：
+- **E2E 与无障碍测试**：
   - `pnpm test:e2e`（见 `tests/e2e/`）
+  - `pnpm test:e2e:a11y`（WCAG 2.1 AA 全栈无障碍 Chrome `axe-core` + 键盘焦点验收，见 `tests/e2e/accessibility.e2e.test.ts`）
+  - `bun test tests/unit/accessibility-static.test.ts`（Web / Mobile / Docs / CDN Dashboard / Design Tokens 静态无障碍守门）
 - **构建 CLI 与核心适配器**：
   - `pnpm --filter @bubx/bot-adapters build && pnpm --filter @bubx/cli build`
 

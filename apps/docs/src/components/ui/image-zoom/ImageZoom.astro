@@ -18,7 +18,14 @@ const resolvedLocale = normalizeDocsLocale(locale ?? getLocaleFromPathname(Astro
 const strings = getDocsStrings(resolvedLocale).imageZoom;
 ---
 
-<dialog data-slot="image-zoom" data-nb-image-zoom aria-label={strings.enlargedImage} class="nb-zoom">
+<dialog
+  data-slot="image-zoom"
+  data-nb-image-zoom
+  data-locale={resolvedLocale}
+  data-enlarge-label={strings.enlargeImage}
+  aria-label={strings.enlargedImage}
+  class="nb-zoom"
+>
   <img alt="" class="nb-zoom-img" />
   <button type="button" data-nb-zoom-close aria-label={strings.close} class="nb-zoom-close">
     <Icon name="ph:x" class="h-5 w-5" />

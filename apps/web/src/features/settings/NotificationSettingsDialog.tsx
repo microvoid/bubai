@@ -153,7 +153,7 @@ export function NotificationSettingsDialog({
   const desktopSections = visibleSections.filter(s => s.desktopOnly);
 
   const navigationContent = (
-    <div className={styles.navList} role="list">
+    <div className={styles.navList}>
       {generalSections.map(section => {
         const label = t(section.labelKey, section.defaultLabel);
         return (

@@ -611,6 +611,8 @@ function ConversationSurface({
       {typingLabels && typingLabels.length > 0 && (
         <div
           data-typing-indicator="true"
+          role="status"
+          aria-live="polite"
           className="text-caption text-subtle"
           style={{ padding: '2px 24px 4px', minHeight: 20 }}
         >
@@ -2468,8 +2470,9 @@ function Workspace() {
         openChannel(list[nextIdx]!.id);
         return;
       }
-      if (event.key === 'Escape' && !event.altKey && !event.metaKey && !event.ctrlKey) {
-        if (activeModal(document)) return;
+      if (event.key === 'Escape' && !event.isComposing && !event.altKey && !event.metaKey && !event.ctrlKey) {
+        const modal = activeModal(document);
+        if (modal && modal.id !== 'workspace-navigation') return;
         if (drawerOpen) {
           event.preventDefault();
           setMobileNavOpen(false);
@@ -2477,15 +2480,18 @@ function Workspace() {
         } else if (showPinsPanel) {
           event.preventDefault();
           closePins();
+        } else if (showSchedulesPanel) {
+          event.preventDefault();
+          setShowSchedulesPanel(false);
         } else if (selectedAgentProfileId) {
           event.preventDefault();
-          setSelectedAgentProfileId(null);
+          closeAgentProfile(true);
         } else if (terminalSessionId) {
           event.preventDefault();
           setTerminalSessionId(null);
           setTerminalReturnAgentId(null);
         } else if (page === 'messages' && activeThreadRootId) {
-          if (document.querySelector('.buzz-popover-popup:not([data-closed])')) {
+          if (document.querySelector('.buzz-popover-popup:not([data-closed]), [data-mention], [data-slash-menu]')) {
             return;
           }
           event.preventDefault();
@@ -2499,6 +2505,7 @@ function Workspace() {
     sidebarOrder,
     activeChannelId,
     showPinsPanel,
+    showSchedulesPanel,
     selectedAgentProfileId,
     terminalSessionId,
     activeThreadRootId,
@@ -2992,7 +2999,7 @@ function Workspace() {
     if (shouldRestoreFocus && closingId) {
       requestAnimationFrame(() => {
         document
-          .querySelector<HTMLElement>(`[role="option"][data-agent="${CSS.escape(closingId)}"]`)
+          .querySelector<HTMLElement>(`button[data-agent="${CSS.escape(closingId)}"]`)
           ?.focus();
       });
     }
@@ -4223,8 +4230,20 @@ function Workspace() {
     <SlashCommandProvider context={slashCommandContext}>
     <div className={workspaceStyles.shell} data-thread-visible={page === 'messages' && activeThreadRootId ? true : undefined}>
       <header className={workspaceStyles.titleBar} data-tauri-drag-region={isTauriDesktop() ? 'deep' : undefined}>
-        <nav aria-label="Workspace controls" className={workspaceStyles.history}>
-          {page !== 'agents' && page !== 'workshop' && (
+        <a
+          href="#main-content"
+          data-skip-link=""
+          className={workspaceStyles.skipLink}
+          onClick={() => {
+            requestAnimationFrame(() => {
+              document.getElementById('main-content')?.focus();
+            });
+          }}
+        >
+          {t('common:a11y.skipToMain', 'Skip to main content')}
+        </a>
+        {page !== 'agents' && page !== 'workshop' ? (
+          <nav aria-label="Workspace controls" className={workspaceStyles.history}>
             <IconButton ref={navButton} data-highlight-expanded="false"
               aria-label={isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar')}
               title={isNarrow ? (mobileNavOpen ? 'Hide navigation' : 'Show navigation') : (sidebarOpen ? 'Hide sidebar' : 'Show sidebar')}
@@ -4236,8 +4255,10 @@ function Workspace() {
                   writeView(outboxScope, 'shell-sidebar-open', !sidebarOpen);
                 }
               }} />
-          )}
-        </nav>
+          </nav>
+        ) : (
+          <div className={workspaceStyles.history} aria-hidden="true" />
+        )}
         <nav aria-label="Primary navigation" className={workspaceStyles.topNav}>
           <div role="tablist" aria-label="Apps" aria-orientation="horizontal" style={{ display: 'inline-flex', gap: 2 }}
             onKeyDown={event => {
@@ -4265,7 +4286,7 @@ function Workspace() {
                     onClick={() => openPage('messages')}><ChatsCircleIcon size={15} aria-hidden="true" /><span>{messagesLabel}</span></button>
                   <button type="button" role="tab" data-app="agents" aria-label={agentsLabel} title={agentsLabel} aria-selected={page === 'agents'} tabIndex={page === 'agents' ? 0 : -1}
                     onClick={() => openPage('agents')}><RobotIcon size={15} aria-hidden="true" /><span>{agentsLabel}</span></button>
-                  <button type="button" role="tab" data-app="workshop" title={workshopBetaLabel} aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
+                  <button type="button" role="tab" data-app="workshop" aria-label={workshopBetaLabel} title={workshopBetaLabel} aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
                     onClick={() => openPage('workshop')}><SparklesIcon size={15} aria-hidden="true" /><span>{workshopLabel}</span>{' '}<span className={workspaceStyles.topNavBeta}>Beta</span></button>
                 </>
               );
@@ -4294,16 +4315,34 @@ function Workspace() {
             className={workspaceStyles.activityButton}
             data-activity-nav="true"
             data-selected={showActivityPanel ? 'true' : undefined}
-            aria-label={t('common:nav.activity', 'Activity')}
+            aria-label={
+              unreadActivity.totalUnread > 0
+                ? `${t('common:nav.activity', 'Activity')} ${unreadActivity.totalUnread > 99 ? '99+' : unreadActivity.totalUnread}`
+                : t('common:nav.activity', 'Activity')
+            }
+            aria-describedby={unreadActivity.totalUnread > 0 ? 'activity-unread-summary' : undefined}
             aria-current={showActivityPanel ? 'page' : undefined}
             title={t('common:nav.activity', 'Activity')}
             onClick={() => openPage('activity')}
           >
-            <BellIcon size={16} />
+            <BellIcon size={16} aria-hidden="true" />
+            <span className="sr-only">{t('common:nav.activity', 'Activity')}</span>
             {unreadActivity.totalUnread > 0 ? (
-              <CountBadge count={unreadActivity.totalUnread} label={`${unreadActivity.totalUnread} unread items`} />
+              <CountBadge
+                count={unreadActivity.totalUnread}
+                label={t('common:a11y.unreadActivityCount', '{count} unread items', {
+                  count: unreadActivity.totalUnread,
+                })}
+              />
             ) : null}
           </button>
+          {unreadActivity.totalUnread > 0 ? (
+            <span id="activity-unread-summary" className="sr-only">
+              {t('common:a11y.unreadActivityCount', '{count} unread items', {
+                count: unreadActivity.totalUnread,
+              })}
+            </span>
+          ) : null}
           <ProfileButton user={auth.user}
             fallbackName={participants.find(p => p.id === currentUserId)?.name || 'Owner'}
             fallbackAvatarUrl={participants.find(p => p.id === currentUserId)?.avatarUrl}
@@ -4318,9 +4357,17 @@ function Workspace() {
       <div className={workspaceStyles.workspace}>
         <Panel as="div" joined>
           <div className={workspaceStyles.columns} data-mobile-nav-open={drawerOpen}>
-            {page !== 'agents' && page !== 'workshop' && <div className={workspaceStyles.navigation} id="workspace-navigation" hidden={!navigationVisible}>
-            <ResizableSidebar scope={outboxScope}>
-              <SidebarFrame label="Workspace navigation">
+            {page !== 'agents' && page !== 'workshop' && (
+              <aside
+                className={workspaceStyles.navigation}
+                id="workspace-navigation"
+                hidden={!navigationVisible}
+                role={drawerOpen ? 'dialog' : undefined}
+                aria-modal={drawerOpen ? true : undefined}
+                aria-label={t('common:a11y.workspaceNavigation', 'Workspace navigation')}
+              >
+                <ResizableSidebar scope={outboxScope}>
+                  <SidebarFrame as="div" label={t('common:a11y.workspaceNavigation', 'Workspace navigation')}>
                 {reconnecting && <div role="status" className={workspaceStyles.connection}>Reconnecting…</div>}
                 {visibleConversationSections.map(({ key, title }) => {
                   const group = key.startsWith('group:') ? sidebarGroups.find(g => 'group:' + g.id === key) : undefined;
@@ -4353,7 +4400,7 @@ function Workspace() {
                           .catch(() => setNavigationError('Could not open Notes to self'));
                       }} />}
                     {key === 'channels' && archivedChannels.length > 0 && <div>
-                      <Button variant="quiet" size="xs" onClick={() => setShowArchivedChannels(v => !v)}>
+                      <Button variant="quiet" size="xs" aria-expanded={showArchivedChannels} onClick={() => setShowArchivedChannels(v => !v)}>
                         {showArchivedChannels
                           ? t('chat:channel.hideArchived', 'Hide archived channels ({count})', {
                               count: archivedChannels.length,
@@ -4368,7 +4415,8 @@ function Workspace() {
                 })}
               </SidebarFrame>
             </ResizableSidebar>
-            </div>}
+            </aside>
+            )}
             {drawerOpen && page !== 'agents' && page !== 'workshop' && <button type="button" aria-label="Dismiss navigation" className={workspaceStyles.scrim}
               onClick={() => { setMobileNavOpen(false); navButton.current?.focus(); }} />}
             <div className={workspaceStyles.conversationLayout} inert={drawerOpen && page !== 'agents' && page !== 'workshop'}>
@@ -4393,7 +4441,7 @@ function Workspace() {
                   onTryAgent={(agent, draftPrompt) => void handleOpenDm(agent, draftPrompt)}
                 />
               ) : showActivityPanel ? (
-                <main className={workspaceStyles.conversation}>
+                <main id="main-content" tabIndex={-1} className={workspaceStyles.conversation}>
                   <ActivityPanel
                     items={activityFeed.items.map((item) => {
                       const matched = channels.find((c) => c.id === item.channelId);
@@ -4409,10 +4457,12 @@ function Workspace() {
                     onRefresh={() => { unreadActivity.refresh(); recentActivity.refresh(); }}
                     unreadOnly={activityUnreadOnly} onUnreadChange={setActivityUnreadOnly} onOpenMessage={openMessage} />
                 </main>
-              ) : <main className={workspaceStyles.conversation} data-buzz-surface="" data-overlay-boundary="">
-                {activeChannel && (
-                  <h1 className="sr-only">{getChannelDisplayTitle(activeChannel, t)}</h1>
-                )}
+              ) : <main id="main-content" tabIndex={-1} className={workspaceStyles.conversation} data-buzz-surface="" data-overlay-boundary="">
+                <h1 className="sr-only">
+                  {activeChannel
+                    ? getChannelDisplayTitle(activeChannel, t)
+                    : t('common:a11y.selectChannel', 'Select a channel')}
+                </h1>
                 <PanelHeader
                   title={activeChannel ? (
                     <ChannelHeaderIdentity
@@ -4446,7 +4496,7 @@ function Workspace() {
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: 6,
-                                  color: 'var(--accent-standard, #e5484d)',
+                                  color: 'var(--text-danger)',
                                   fontWeight: 600,
                                 }}
                               >
@@ -4456,7 +4506,7 @@ function Workspace() {
                                     width: 6,
                                     height: 6,
                                     borderRadius: '50%',
-                                    background: 'var(--accent-standard, #e5484d)',
+                                    background: 'var(--surface-status-danger)',
                                   }}
                                 />
                                 {unreadThreadsInChannel.length}{' '}
@@ -4489,7 +4539,7 @@ function Workspace() {
                                     marginLeft: 8,
                                     fontSize: 11,
                                     fontWeight: 600,
-                                    color: 'var(--accent-standard, #e5484d)',
+                                    color: 'var(--text-danger)',
                                   }}
                                 >
                                   {root.unreadReplyCount} new
@@ -5354,6 +5404,7 @@ function Workspace() {
             }}
           >
             <Input
+              aria-label={t('common:a11y.sectionName', 'Section name')}
               value={newGroupName}
               onChange={(e) => setNewGroupName(e.target.value)}
               placeholder="Section name (e.g. Projects)"
@@ -5407,6 +5458,7 @@ function Workspace() {
             }}
           >
             <Input
+              aria-label={t('common:a11y.sectionName', 'Section name')}
               value={renameGroupName}
               onChange={(e) => setRenameGroupName(e.target.value)}
               placeholder="Section name"

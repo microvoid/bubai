@@ -531,8 +531,15 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                       style={{ display: 'flex', gap: 8, alignItems: 'center' }}
                     >
                       <Input
+                        aria-label={t('common:a11y.editMessage', 'Edit message')}
                         value={editingDraft}
                         onChange={(e) => onEditingDraftChange?.(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            onCancelEdit?.();
+                          }
+                        }}
                         autoFocus
                       />
                       <Button type="submit" variant="primary" size="xs">
@@ -804,7 +811,7 @@ export const BuzzMessageRow = memo(function BuzzMessageRow({
                     width: 6,
                     height: 6,
                     borderRadius: '50%',
-                    background: 'var(--accent-standard, #e5484d)',
+                    background: 'var(--surface-status-danger)',
                     marginRight: 6,
                     flexShrink: 0,
                   }}

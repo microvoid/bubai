@@ -216,6 +216,26 @@ const resource = {
     "byoaAutoComment": "Установка @bubx/cli, вход и автонастройка локальных агентов",
     "byoaAutoRescanComment": "Пересканировать новых локальных агентов: bub setup",
     "byoaAutoReceipt": "bub setup · найдены codex, claude-code, antigravity"
+  },
+  "a11y": {
+    "channelAccess": "Доступ к каналу",
+    "downArrow": "Стрелка вниз",
+    "editMessage": "Изменить сообщение",
+    "inviteEmail": "Электронная почта для приглашения",
+    "lightboxImageOf": "Изображение {current} из {total}",
+    "manageMembers": "Управление участниками",
+    "reactWithEmoji": "Добавить реакцию {emoji}",
+    "reactionPill": "{emoji}, {count, plural, one {# реакция} few {# реакции} many {# реакций} other {# реакции}}",
+    "repositionAvatar": "Перетащите или используйте клавиши со стрелками, чтобы изменить положение аватара",
+    "sectionName": "Название раздела",
+    "selectChannel": "Выберите канал",
+    "skipToMain": "Перейти к основному содержимому",
+    "stepCompleted": "Завершено",
+    "stepFailed": "Ошибка",
+    "stepRunning": "Выполняется",
+    "unreadActivityCount": "{count, plural, =0 {Нет непрочитанных событий} one {# непрочитанное событие} few {# непрочитанных события} many {# непрочитанных событий} other {# непрочитанного события}}",
+    "upArrow": "Стрелка вверх",
+    "workspaceNavigation": "Навигация по рабочему пространству"
   }
 } as const;
 

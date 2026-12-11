@@ -213,5 +213,25 @@
     "byoaAutoComment": "@bubx/cli 설치, 로그인 및 로컬 에이전트 자동 구성",
     "byoaAutoRescanComment": "새로 설치한 로컬 에이전트 언제든 다시 스캔: bub setup",
     "byoaAutoReceipt": "bub setup · codex, claude-code, antigravity 감지됨"
+  },
+  "a11y": {
+    "channelAccess": "채널 접근 권한",
+    "downArrow": "아래쪽 화살표",
+    "editMessage": "메시지 편집",
+    "inviteEmail": "초대할 이메일 주소",
+    "lightboxImageOf": "이미지 {total}개 중 {current}번째",
+    "manageMembers": "멤버 관리",
+    "reactWithEmoji": "{emoji} 반응 추가",
+    "reactionPill": "{emoji}, {count, plural, other {반응 #개}}",
+    "repositionAvatar": "드래그하거나 화살표 키로 아바타 위치 조정",
+    "sectionName": "섹션 이름",
+    "selectChannel": "채널 선택",
+    "skipToMain": "본문으로 건너뛰기",
+    "stepCompleted": "완료됨",
+    "stepFailed": "실패",
+    "stepRunning": "실행 중",
+    "unreadActivityCount": "{count, plural, =0 {읽지 않은 활동 없음} other {읽지 않은 활동 #개}}",
+    "upArrow": "위쪽 화살표",
+    "workspaceNavigation": "워크스페이스 탐색"
   }
 }

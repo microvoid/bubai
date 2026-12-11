@@ -77,6 +77,7 @@ export function ActivityPanel({ items, totalUnread, loading, failed, onRefresh, 
 
   return (
     <section className={styles.page} aria-label={t('chat:activity.title', 'Activity')} data-activity-panel="true">
+      <h1 className="sr-only">{t('chat:activity.title', 'Activity')}</h1>
       <header className={styles.filters}>
         <Tabs
           variant="panel"

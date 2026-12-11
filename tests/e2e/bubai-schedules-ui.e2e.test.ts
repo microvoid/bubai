@@ -444,9 +444,9 @@ describe('Web Schedules UI E2E (ChannelSchedulesPanel + ScheduleEditorDialog + A
     // 6. Switch to Agents dock -> open Claude Architect -> switch to Schedules tab
     await page.eval(`document.querySelector('button[data-app="agents"]')?.click()`);
     await until('Agent card visible', () =>
-      page.eval(`Boolean(document.querySelector('[role="option"][data-agent="agent-claude"]'))`),
+      page.eval(`Boolean(document.querySelector('button[data-agent="agent-claude"]'))`),
     );
-    await page.eval(`document.querySelector('[role="option"][data-agent="agent-claude"]')?.click()`);
+    await page.eval(`document.querySelector('button[data-agent="agent-claude"]')?.click()`);
     await until('Schedules tab visible and clicked', () =>
       page.eval(`(() => {
         const tab = [...document.querySelectorAll('aside[aria-label="Agent details"] [role="tab"]')].find(el => el.textContent?.trim() === 'Schedules');

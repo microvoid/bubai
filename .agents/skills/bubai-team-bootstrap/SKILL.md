@@ -41,7 +41,7 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
           `bub agent delegate --agent "<prefix>-team-ui" --session "<prefix>-ui-impeccable" --prompt "<契约/复现上下文 + UI目标，要求调用 impeccable skill（已加载核心规范时直接会话热复用 + edit_file 增量修改）>"`；
      4. **【强制卡点】多语言审查与词条同步（`dev`/`ui` 完成后串行必跑）**：`bub agent delegate --agent "<prefix>-team-i18n" --session "<prefix>-i18n-glossary" --prompt "<审校本次 diff 消除硬编码与写死 locale、补齐多语言词典与双语文档、跑通 pnpm i18n:check，返回 I18N_VERDICT: PASS/FAIL>"`（仅纯基础设施且无任何面向用户文案时可显式豁免）；
      5. **运维 Stage A — Preview 预览环境部署（验收前）**：`bub agent delegate --agent "<prefix>-team-运维" --prompt "STAGE: PREVIEW — <拉起/更新本地或预发预览服务并校验 /healthz，返回 Preview URL，严禁推生产>"`；
-     6. **E2E 截图验收**：`bub agent delegate --agent "<prefix>-team-test" --session "<issue-key>" --prompt "<基于 Preview URL 的验收步骤（含多语种切换抽查） + 截图写入 $BUBAI_OUTPUT_DIR + 返回 VERDICT: PASS/FAIL>"` → 若 `FAIL` 则打回 `dev`/`ui`/`i18n` 修复并更新 Preview 后再验，直至 `VERDICT: PASS`；
+     6. **E2E 与无障碍截图验收**：`bub agent delegate --agent "<prefix>-team-test" --session "<issue-key>" --prompt "<基于 Preview URL 的端到端与无障碍验收步骤（含 axe-core WCAG 2.1 AA、键盘导航/焦点环、对比度与多语种切换抽查） + 截图写入 $BUBAI_OUTPUT_DIR + 返回 VERDICT: PASS/FAIL 与 A11Y_VERDICT: PASS/FAIL>"` → 若任一 `FAIL` 则打回 `dev`/`ui`/`i18n` 修复并更新 Preview 后再验，直至双 `PASS`；
      7. **发布确认门禁 + 运维 Stage B — Release 生产上线（验收 PASS 后）**：仅当 `test` 返回 `VERDICT: PASS` **且**经过人类/Leader 明确发布门禁确认后，才执行 `bub agent delegate --agent "<prefix>-team-运维" --prompt "STAGE: RELEASE — <生产发布范围 + 线上健康检查 + Workflow Run ID + 回滚点>"`；
      8. **发布后自动跟踪与线上闭环复核（强制默认行为，严禁反问人类）**：若 `STAGE: RELEASE` 触发的 CI/CD 部署流水线仍处于 `pending`/`queued`/`in_progress`，Leader 必须立即用 `bub schedule add --every 3m --silent --max-runs 10` 挂起静默轮询，直至 Workflow 完成（`completed`）后自动移除该定时任务：成功则复核线上 `/healthz` 与必要线上冒烟并通过 `bub chat post` 主动回报最终生效结果，失败则抓日志第一时间告警并附回滚方案；
      9. **面向人类汇报**：默认简报态（5~8 行内：结论 + 关键结果/数据 + 待拍板项）；仅在用户要求展开或存在高风险架构决策/故障复盘时输出完整结构化详报。
@@ -59,8 +59,8 @@ description: 学习目标项目（如 bubai、dreamina 等），落盘项目画�
    - 职责：每次需求开发与 Bugfix 的多语言守门人，审查 diff 消除硬编码与写死地区格式、遵循 `docs/i18n/GLOSSARY.md` 同步补齐全语种词典与双语文档、跑通 `pnpm i18n:check` 并返回 `I18N_VERDICT: PASS/FAIL`（固定 `--session "<prefix>-i18n-glossary"` 热复用术语表）。
 
 5. **`<repo>/docs/team/test.md`**（`<prefix>-team-test`）
-   - 职责：使用 Chrome 浏览器自动化（`mcp__node_repl__js` + Codex Chrome 插件）和项目 E2E 套件进行 BUG 复现与 Preview 环境截图验收。
-   - 约束：把复现/验收截图直接写入 `$BUBAI_OUTPUT_DIR`（`delegate` 会自动挂载到子 Bot 的 Thread 卡片；若手动调 `bub chat post --file` 也会通过父 Turn 凭证安全代传），并明确返回 `VERDICT: PASS` 或 `VERDICT: FAIL`。
+   - 职责：使用 Chrome 浏览器自动化（`mcp__node_repl__js` + Codex Chrome 插件）、`axe-core` WCAG 2.1 AA 扫描与项目 E2E 套件进行 BUG 复现、全栈无障碍审计与 Preview 环境截图验收（覆盖键盘导航、焦点管理、读屏语义、Light/Dark 对比度与多语种防溢出）。
+   - 约束：把复现/验收截图直接写入 `$BUBAI_OUTPUT_DIR`（`delegate` 会自动挂载到子 Bot 的 Thread 卡片；若手动调 `bub chat post --file` 也会通过父 Turn 凭证安全代传），并明确返回 `VERDICT: PASS/FAIL` 与 `A11Y_VERDICT: PASS/FAIL`。
 
 5. **`<repo>/docs/team/ops.md`**（`<prefix>-team-运维`）
    - 职责：严格拆分为 **`STAGE: PREVIEW`（验收前拉起本地/预发预览服务并验活，严禁推生产）** 与 **`STAGE: RELEASE`（验收 PASS 且门禁确认后执行正式生产发布、线上健康检查与回滚记录）** 两阶段。

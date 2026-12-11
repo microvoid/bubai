@@ -79,6 +79,7 @@ interface BuzzImageLightboxProps {
 
 interface ZoomableImageSlideProps {
   source: ImageSourcePropType;
+  imageLabel: string;
   containerWidth: number;
   containerHeight: number;
   isActive: boolean;
@@ -98,6 +99,7 @@ interface ZoomableImageSlideProps {
 
 const ZoomableImageSlide = React.memo(function ZoomableImageSlide({
   source,
+  imageLabel,
   containerWidth,
   containerHeight,
   isActive,
@@ -679,6 +681,9 @@ const ZoomableImageSlide = React.memo(function ZoomableImageSlide({
           <Animated.View style={[styles.imageStage, imageAnimatedStyle]}>
             <ExpoImage
               testID={isActive ? 'lightbox-image' : undefined}
+              accessible
+              accessibilityRole="image"
+              accessibilityLabel={imageLabel}
               source={source as ExpoImageSource}
               style={styles.fullImage}
               contentFit="contain"
@@ -924,9 +929,18 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
   const renderSlideItem = useCallback(
     ({ item, index }: { item: ImageSourcePropType; index: number }) => {
       const isActive = index === activeIndex;
+      const imageLabel =
+        cachedItems.length > 1
+          ? t('common:a11y.lightboxImageOf', {
+              defaultValue: 'Image {current} of {total}',
+              current: index + 1,
+              total: cachedItems.length,
+            })
+          : t('chat:message.image', 'Image');
       return (
         <ZoomableImageSlide
           source={item}
+          imageLabel={imageLabel}
           containerWidth={windowWidth}
           containerHeight={windowHeight}
           isActive={isActive}
@@ -948,6 +962,7 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
     [
       activeIndex,
       beginDragDismiss,
+      cachedItems.length,
       closing,
       completeDragDismiss,
       dragY,
@@ -956,6 +971,7 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
       reduceMotionShared,
       requestClose,
       sessionId,
+      t,
       windowHeight,
       windowHeightShared,
       windowWidth,
@@ -1011,7 +1027,11 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
       onRequestClose={requestClose}
     >
       <GestureHandlerRootView style={styles.flexOne}>
-        <View style={styles.root}>
+        <View
+          accessibilityViewIsModal
+          onAccessibilityEscape={requestClose}
+          style={styles.root}
+        >
           <Animated.View
             pointerEvents="none"
             style={[StyleSheet.absoluteFill, styles.backdrop, backdropAnimatedStyle]}
@@ -1020,6 +1040,7 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
             {singleItem ? (
               <ZoomableImageSlide
                 source={singleItem}
+                imageLabel={t('chat:message.image', 'Image')}
                 containerWidth={windowWidth}
                 containerHeight={windowHeight}
                 isActive
@@ -1057,6 +1078,7 @@ export const BuzzImageLightbox = React.memo(function BuzzImageLightbox({
             <Animated.View
               pointerEvents="none"
               testID="lightbox-counter"
+              accessibilityLiveRegion="polite"
               style={[styles.counterPill, { top: insets.top + 14 }, counterAnimatedStyle]}
             >
               <Text style={styles.counterText}>

@@ -3,6 +3,7 @@
  *  appear (a tab or disclosure opening) or the viewport changes. */
 
 import { lockScroll, mount, unlockScroll } from "@cloudflare/nimbus-docs/client";
+import { getDocsStrings } from "@/lib/i18n";
 
 // Below this gain, zooming isn't worth a button (a phone screenshot already
 // fills the column).
@@ -14,6 +15,9 @@ mount("[data-nb-image-zoom]", (root) => {
   const content = document.querySelector<HTMLElement>("article.docs-content");
   const initial = dialog.querySelector<HTMLElement>(".nb-zoom-img");
   if (!content || !initial) return () => {};
+  const enlargeLabel =
+    dialog.dataset.enlargeLabel ||
+    getDocsStrings(dialog.dataset.locale ?? document.documentElement.lang).imageZoom.enlargeImage;
   let media: HTMLElement = initial;
   let opener: HTMLElement | null = null;
 
@@ -35,7 +39,7 @@ mount("[data-nb-image-zoom]", (root) => {
     button.type = "button";
     button.setAttribute("data-nb-zoom-trigger", "");
     button.setAttribute("aria-haspopup", "dialog");
-    button.setAttribute("aria-label", img.alt ? `Enlarge image: ${img.alt}` : "Enlarge image");
+    button.setAttribute("aria-label", img.alt ? `${enlargeLabel}: ${img.alt}` : enlargeLabel);
     button.style.display = display === "inline" ? "inline-block" : "block";
     target.replaceWith(button);
     button.append(target);

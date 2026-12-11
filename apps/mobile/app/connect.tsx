@@ -279,6 +279,7 @@ export default function ConnectScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t('common:actions.back')}
                 testID="change-server"
+                hitSlop={4}
                 onPress={goBack}
                 style={({ pressed }) => [
                   styles.closeBtn,
@@ -295,7 +296,9 @@ export default function ConnectScreen() {
           {router.canGoBack() && (
             <NavigationGlass appearance={mode} fallbackColor={colors.surfaceContainerLow}>
               <Pressable
+                accessibilityRole="button"
                 accessibilityLabel={t('common:actions.close')}
+                hitSlop={4}
                 onPress={() => router.back()}
                 style={({ pressed }) => [
                   styles.closeBtn,
@@ -349,6 +352,7 @@ export default function ConnectScreen() {
               </Text>
               <TextInput
                 testID="auth-email"
+                accessibilityLabel={t('auth:emailLabel')}
                 value={email}
                 onChangeText={setEmail}
                 onFocus={() => setFocusedField('email')}
@@ -373,12 +377,17 @@ export default function ConnectScreen() {
               />
               {error && (
                 <Text
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
                   style={[buzzTypography.bodySmall, { color: colors.error }]}
                 >
                   {error}
                 </Text>
               )}
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('auth:sendCode')}
+                accessibilityState={{ disabled: busy || !email.trim(), busy }}
                 disabled={busy || !email.trim()}
                 onPress={() => void handleSendOtp()}
                 style={({ pressed }) => [
@@ -404,6 +413,8 @@ export default function ConnectScreen() {
               </Pressable>
               {instance?.emailAndPasswordEnabled && (
                 <Pressable
+                  accessibilityRole="button"
+                  hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
                   onPress={() => {
                     setError(null);
                     setPassword('');
@@ -426,6 +437,8 @@ export default function ConnectScreen() {
               )}
               {instance?.emailAndPasswordEnabled && (
                 <Pressable
+                  accessibilityRole="button"
+                  hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
                   onPress={() => setStep('signup')}
                   style={styles.linkBtn}
                 >
@@ -447,6 +460,7 @@ export default function ConnectScreen() {
               </Text>
               <TextInput
                 testID="auth-otp"
+                accessibilityLabel={t('auth:otpLabel')}
                 value={otp}
                 onChangeText={setOtp}
                 keyboardType="number-pad"
@@ -467,12 +481,17 @@ export default function ConnectScreen() {
               />
               {error && (
                 <Text
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
                   style={[buzzTypography.bodySmall, { color: colors.error }]}
                 >
                   {error}
                 </Text>
               )}
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('auth:connect.verifyAndSignIn', 'Verify and sign in')}
+                accessibilityState={{ disabled: busy || otp.trim().length < 6, busy }}
                 disabled={busy || otp.trim().length < 6}
                 onPress={() => void handleVerifyOtp()}
                 style={({ pressed }) => [
@@ -512,6 +531,7 @@ export default function ConnectScreen() {
               </Text>
               <TextInput
                 testID="auth-email"
+                accessibilityLabel={t('auth:emailLabel')}
                 value={email}
                 onChangeText={setEmail}
                 autoCapitalize="none"
@@ -542,7 +562,9 @@ export default function ConnectScreen() {
                   </Text>
                   <TextInput
                     testID="auth-name"
+                    accessibilityLabel={t('auth:connect.nameLabel', 'Name')}
                     placeholder={t('auth:connect.namePlaceholder', 'Name')}
+                    placeholderTextColor={colors.onSurfaceVariant}
                     value={name}
                     onChangeText={setName}
                     style={[
@@ -566,6 +588,7 @@ export default function ConnectScreen() {
               </Text>
               <TextInput
                 testID="auth-password"
+                accessibilityLabel={t('auth:passwordLabel')}
                 value={password}
                 onChangeText={setPassword}
                 returnKeyType="go"
@@ -586,12 +609,17 @@ export default function ConnectScreen() {
               />
               {error && (
                 <Text
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
                   style={[buzzTypography.bodySmall, { color: colors.error }]}
                 >
                   {error}
                 </Text>
               )}
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={step === 'signup' ? t('auth:signUp') : t('auth:signIn')}
+                accessibilityState={{ disabled: busy || !email.trim() || !password, busy }}
                 disabled={busy || !email.trim() || !password}
                 onPress={() => void handlePasswordSignIn()}
                 style={({ pressed }) => [
@@ -621,6 +649,8 @@ export default function ConnectScreen() {
                 )}
               </Pressable>
               <Pressable
+                accessibilityRole="button"
+                hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
                 onPress={() => {
                   setError(null);
                   setStep('email');

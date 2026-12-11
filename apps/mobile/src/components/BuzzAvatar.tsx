@@ -13,6 +13,7 @@ export interface BuzzAvatarProps {
   status?: 'online' | 'offline';
   ringColor?: string;
   backgroundColor?: string;
+  accessibilityLabel?: string;
 }
 
 /**
@@ -30,6 +31,7 @@ export const BuzzAvatar = React.memo(function BuzzAvatar({
   status,
   ringColor,
   backgroundColor,
+  accessibilityLabel,
 }: BuzzAvatarProps) {
   const { colors } = useBuzzTheme();
   const { serverUrl, authToken } = useMediaCredentials();
@@ -54,8 +56,17 @@ export const BuzzAvatar = React.memo(function BuzzAvatar({
   const fg = colors.onSurface;
   const radius = isAgent ? Math.round(size * 0.28) : size / 2;
 
+  const isAccessibleImage = Boolean(accessibilityLabel);
+
   return (
-    <View style={{ width: size, height: size }}>
+    <View
+      accessible={isAccessibleImage}
+      accessibilityRole={isAccessibleImage ? 'image' : undefined}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityElementsHidden={!isAccessibleImage}
+      importantForAccessibility={isAccessibleImage ? 'yes' : 'no-hide-descendants'}
+      style={{ width: size, height: size }}
+    >
       <View
         style={[
           styles.frame,

@@ -230,7 +230,7 @@ export function ScheduleEditorDialog({
           disabled={saving}
         />
 
-        {error && <div className={styles.errorText}>{error}</div>}
+        {error && <div className={styles.errorText} role="alert">{error}</div>}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
           <Button type="button" variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>

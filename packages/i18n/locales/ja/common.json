@@ -213,5 +213,25 @@
     "byoaAutoComment": "@bubx/cli を導入・サインインし、ローカルエージェントを自動設定",
     "byoaAutoRescanComment": "新しく追加したローカルエージェントをいつでも再スキャン: bub setup",
     "byoaAutoReceipt": "bub setup · codex, claude-code, antigravity を検出"
+  },
+  "a11y": {
+    "channelAccess": "チャンネルのアクセス権",
+    "downArrow": "下矢印",
+    "editMessage": "メッセージを編集",
+    "inviteEmail": "招待するメールアドレス",
+    "lightboxImageOf": "{total} 枚中 {current} 枚目の画像",
+    "manageMembers": "メンバーを管理",
+    "reactWithEmoji": "{emoji} でリアクション",
+    "reactionPill": "{emoji}、{count, plural, other {# 件のリアクション}}",
+    "repositionAvatar": "ドラッグまたは矢印キーでアバターの位置を調整",
+    "sectionName": "セクション名",
+    "selectChannel": "チャンネルを選択",
+    "skipToMain": "メインコンテンツへスキップ",
+    "stepCompleted": "完了",
+    "stepFailed": "失敗",
+    "stepRunning": "実行中",
+    "unreadActivityCount": "{count, plural, =0 {未読アクティビティなし} other {# 件の未読アクティビティ}}",
+    "upArrow": "上矢印",
+    "workspaceNavigation": "ワークスペースナビゲーション"
   }
 }

@@ -5,6 +5,7 @@ import styles from "./SidebarFrame.module.css";
 
 /** Shared sidebar surface with a scrollable list between the header and footer. */
 export function SidebarFrame({
+  as = "aside",
   label,
   busy,
   launchPending,
@@ -13,6 +14,7 @@ export function SidebarFrame({
   footer,
   panelId,
 }: {
+  as?: "aside" | "div";
   label: string;
   header?: ReactNode;
   /** Sits below the scrollport and follows it in tab order. */
@@ -24,8 +26,8 @@ export function SidebarFrame({
 }) {
   return (
     <Panel
-      as="aside"
-      aria-label={label}
+      as={as}
+      aria-label={as === "aside" ? label : undefined}
       aria-busy={busy}
       data-buzz-launch-pending={launchPending}
     >

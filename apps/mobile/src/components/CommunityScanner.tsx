@@ -131,7 +131,11 @@ const CommunityScanner = React.memo(function CommunityScanner({ progress, onRead
   );
 
   if (!origin || !target) return (
-    <View style={[styles.fullscreen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+    <View
+      accessibilityViewIsModal
+      onAccessibilityEscape={close}
+      style={[styles.fullscreen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
+    >
       <View style={styles.fullscreenCamera}>
         {camera}
         <Pressable accessibilityRole="button" onPress={close} style={styles.back}>

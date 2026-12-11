@@ -1,11 +1,13 @@
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   type DragEvent,
   type KeyboardEvent,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ChatCircleIcon,
   CopyIcon,
@@ -99,6 +101,7 @@ export function AgentsPage({
   serverUrl?: string;
   communityId?: string;
 }) {
+  const { t } = useTranslation(['agents']);
   const [tab, setTab] = useState<AgentsTab>('yours');
   const [showCliSetup, setShowCliSetup] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
@@ -106,7 +109,8 @@ export function AgentsPage({
   const [focusedId, setFocusedId] = useState<string | null>(selected);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const listUid = useId();
 
   const usesLoopbackServer = Boolean(serverUrl &&
     /^https?:\/\/(?:localhost|127(?:\.\d+){3}|\[::1\])(?:[:/]|$)/i.test(serverUrl));
@@ -188,14 +192,14 @@ export function AgentsPage({
     setFocusedId(id);
     requestAnimationFrame(() => {
       listRef.current
-        ?.querySelector<HTMLElement>(`[role="option"][data-agent="${CSS.escape(id)}"]`)
+        ?.querySelector<HTMLElement>(`button[data-agent="${CSS.escape(id)}"]`)
         ?.focus();
     });
   };
 
-  const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const handleListKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     const target = event.target;
-    if (!(target instanceof HTMLElement) || target.getAttribute('role') !== 'option') {
+    if (!(target instanceof HTMLButtonElement) || !target.dataset.agent) {
       return;
     }
     const id = target.dataset.agent;
@@ -242,12 +246,6 @@ export function AgentsPage({
       if (last) focusAgentRow(last.id);
       return;
     }
-
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      const current = visibleAgents[index];
-      onSelect(selected === current.id ? null : current.id);
-    }
   };
 
   const handleDragStart = (event: DragEvent<HTMLDivElement>, id: string) => {
@@ -285,13 +283,12 @@ export function AgentsPage({
     const subtitle =
       agent.description?.trim() ||
       (agent.status === 'online' ? 'Online' : 'Offline');
+    const descId = `${listUid}-desc-${agent.id}`;
+    const srSummary = [agent.cliId, subtitle].filter(Boolean).join(', ');
 
     const rowNode = (
       <div
-        role="option"
-        tabIndex={isTabbable ? 0 : -1}
         draggable={activeTab === 'yours'}
-        data-agent={agent.id}
         data-selected={isSelected || undefined}
         data-unavailable={agent.status === 'offline' || undefined}
         data-dragging={draggingId === agent.id || undefined}
@@ -300,15 +297,11 @@ export function AgentsPage({
             ? ''
             : undefined
         }
-        aria-selected={isSelected}
-        aria-label={agent.name}
         className={styles.agentRow}
-        onFocus={() => setFocusedId(agent.id)}
         onDragStart={(event) => handleDragStart(event, agent.id)}
         onDragOver={(event) => handleDragOver(event, agent.id)}
         onDrop={(event) => handleDrop(event, agent.id)}
         onDragEnd={handleDragEnd}
-        onClick={() => onSelect(isSelected ? null : agent.id)}
       >
         <span className={styles.avatarWrap} aria-hidden="true">
           <Avatar
@@ -327,22 +320,36 @@ export function AgentsPage({
 
         <span className={styles.main}>
           <span className={styles.topLine}>
-            <span className={styles.name}>{agent.name}</span>
+            <button
+              type="button"
+              className={styles.agentSelectBtn}
+              data-agent={agent.id}
+              data-selected={isSelected || undefined}
+              aria-pressed={isSelected}
+              aria-label={agent.name}
+              aria-describedby={descId}
+              tabIndex={isTabbable ? 0 : -1}
+              onFocus={() => setFocusedId(agent.id)}
+              onClick={() => onSelect(isSelected ? null : agent.id)}
+            >
+              <span className={styles.name}>{agent.name}</span>
+            </button>
             {agent.cliId && (
-              <span className={styles.cliTag}>
+              <span className={styles.cliTag} aria-hidden="true">
                 <HarnessIcon cliId={agent.cliId} size={13} />
                 <span>{agent.cliId}</span>
               </span>
             )}
           </span>
-          <span className={styles.description}>{subtitle}</span>
+          <span className={styles.description} aria-hidden="true">
+            {subtitle}
+          </span>
+        </span>
+        <span id={descId} className="sr-only">
+          {srSummary}
         </span>
 
-        <span
-          className={styles.rowActions}
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
+        <span className={styles.rowActions}>
           {onOpenDm && (
             <Button
               size="xs"
@@ -376,20 +383,23 @@ export function AgentsPage({
     );
 
     return (
-      <ContextMenuRoot key={agent.id}>
-        <ContextMenuTrigger render={rowNode} />
-        <MenuPopup aria-label={`Actions for ${agent.name}`}>
-          <MenuItem onClick={() => onSelect(agent.id)}>Open details</MenuItem>
-          {onOpenDm && (
-            <MenuItem onClick={() => onOpenDm(agent)}>Message</MenuItem>
-          )}
-        </MenuPopup>
-      </ContextMenuRoot>
+      <li key={agent.id} className={styles.agentItem}>
+        <ContextMenuRoot>
+          <ContextMenuTrigger render={rowNode} />
+          <MenuPopup aria-label={`Actions for ${agent.name}`}>
+            <MenuItem onClick={() => onSelect(agent.id)}>Open details</MenuItem>
+            {onOpenDm && (
+              <MenuItem onClick={() => onOpenDm(agent)}>Message</MenuItem>
+            )}
+          </MenuPopup>
+        </ContextMenuRoot>
+      </li>
     );
   };
 
   return (
-    <main className={styles.page} aria-label="Agents">
+    <main id="main-content" tabIndex={-1} className={styles.page} aria-label={t('agents:title', 'Agents')}>
+      <h1 className="sr-only">{t('agents:title', 'Agents')}</h1>
       <PanelHeader
         title={
           <Tabs
@@ -457,9 +467,8 @@ export function AgentsPage({
             aria-labelledby={`agents-${activeTab}-tab`}
           >
             {visibleAgents.length > 0 ? (
-              <div
+              <ul
                 ref={listRef}
-                role="listbox"
                 aria-label={
                   activeTab === 'archived' ? 'Archived agents' : 'Your agents'
                 }
@@ -467,7 +476,7 @@ export function AgentsPage({
                 onKeyDown={handleListKeyDown}
               >
                 {visibleAgents.map(renderRow)}
-              </div>
+              </ul>
             ) : onCreateLocalAgent ? (
               <div className={styles.emptyCard}>
                 <h2 className={styles.emptyTitle}>Add your first agent</h2>

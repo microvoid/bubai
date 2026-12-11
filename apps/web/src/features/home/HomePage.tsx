@@ -429,10 +429,20 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
       <div className={styles.container}>
         {/* Minimal Header (4 items only) */}
         <header className={styles.header}>
+          <a
+            href="#main-content"
+            data-skip-link=""
+            className={styles.skipLink}
+            onClick={() => {
+              requestAnimationFrame(() => {
+                document.getElementById('main-content')?.focus();
+              });
+            }}
+          >
+            {tr('common:a11y.skipToMain', 'Skip to main content')}
+          </a>
           <a href="/" className={styles.brand} aria-label={t.aria.brandHome}>
-            <span className={styles.brandMark} aria-hidden="true">
-              b
-            </span>
+            <span className={styles.brandMark} aria-hidden="true" />
             <span>BubAI</span>
           </a>
           <nav className={styles.navRight} aria-label={t.aria.primaryNav}>
@@ -464,7 +474,10 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
           </nav>
         </header>
 
-        <main>
+        <main id="main-content" tabIndex={-1}>
+          <span className="sr-only" role="status" aria-live="polite">
+            {copiedKey ? t.copied : ''}
+          </span>
           {/* SECTION 1: Hero + 4-Tab Quiet Product Stage */}
           <section className={styles.hero} aria-labelledby="home-hero-title">
             <h1 id="home-hero-title" className={styles.heroTitle}>
@@ -603,13 +616,35 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
             </div>
 
             {/* 4 Quiet Text-Only Tabs */}
-            <div className={styles.tabsNav} role="tablist" aria-label={t.aria.productViews}>
+            <div
+              className={styles.tabsNav}
+              role="tablist"
+              aria-label={t.aria.productViews}
+              onKeyDown={(e) => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+                e.preventDefault();
+                const currentIdx = Math.max(0, STAGE_TAB_IDS.indexOf(stageTab));
+                const next =
+                  e.key === 'Home'
+                    ? STAGE_TAB_IDS[0]
+                    : e.key === 'End'
+                      ? STAGE_TAB_IDS[STAGE_TAB_IDS.length - 1]
+                      : STAGE_TAB_IDS[(currentIdx + (e.key === 'ArrowRight' ? 1 : -1) + STAGE_TAB_IDS.length) % STAGE_TAB_IDS.length];
+                if (next) {
+                  setStageTab(next);
+                  document.getElementById(`home-stage-tab-${next}`)?.focus();
+                }
+              }}
+            >
               {STAGE_TAB_IDS.map((tabId) => (
                 <button
                   key={tabId}
+                  id={`home-stage-tab-${tabId}`}
                   type="button"
                   role="tab"
                   aria-selected={stageTab === tabId}
+                  aria-controls="home-stage-panel"
+                  tabIndex={stageTab === tabId ? 0 : -1}
                   className={styles.tabBtn}
                   data-testid={`home-stage-tab-${tabId}`}
                   onClick={() => setStageTab(tabId)}
@@ -621,14 +656,16 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
 
             {/* Single-Focus Product Stage */}
             <div
+              id="home-stage-panel"
               className={styles.stage}
               role="tabpanel"
+              aria-labelledby={`home-stage-tab-${stageTab}`}
               data-testid="home-stage-panel"
               data-active-tab={stageTab}
             >
               {stageTab === 'workspace' && (
                 <div className={styles.wsGrid}>
-                  <aside className={styles.wsRail} aria-label={t.aria.workspaceSidebar}>
+                  <div className={styles.wsRail} aria-label={t.aria.workspaceSidebar}>
                     <div>
                       <div className={styles.railTitle}>{t.stage.channels}</div>
                       <div className={`${styles.railItem} ${styles.railItemActive}`}>
@@ -652,7 +689,7 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                         chrome-e2e
                       </div>
                     </div>
-                  </aside>
+                  </div>
 
                   <div className={styles.wsMain}>
                     <div className={styles.wsMainHead}>
@@ -836,13 +873,38 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
 
             <div className={styles.codeSurface}>
               <div className={styles.codeHead}>
-                <div className={styles.codeTabs} role="tablist" aria-label={t.aria.localRuntimes}>
+                <div
+                  className={styles.codeTabs}
+                  role="tablist"
+                  aria-label={t.aria.localRuntimes}
+                  onKeyDown={(e) => {
+                    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+                    e.preventDefault();
+                    const currentIdx = Math.max(
+                      0,
+                      RUNTIME_SPECS.findIndex((item) => item.id === runtimeTab),
+                    );
+                    const next =
+                      e.key === 'Home'
+                        ? RUNTIME_SPECS[0]
+                        : e.key === 'End'
+                          ? RUNTIME_SPECS[RUNTIME_SPECS.length - 1]
+                          : RUNTIME_SPECS[(currentIdx + (e.key === 'ArrowRight' ? 1 : -1) + RUNTIME_SPECS.length) % RUNTIME_SPECS.length];
+                    if (next) {
+                      setRuntimeTab(next.id);
+                      document.getElementById(`home-byoa-tab-${next.id}`)?.focus();
+                    }
+                  }}
+                >
                   {RUNTIME_SPECS.map((spec) => (
                     <button
                       key={spec.id}
+                      id={`home-byoa-tab-${spec.id}`}
                       type="button"
                       role="tab"
                       aria-selected={runtimeTab === spec.id}
+                      aria-controls="home-byoa-panel"
+                      tabIndex={runtimeTab === spec.id ? 0 : -1}
                       className={styles.codeTab}
                       data-testid={`home-byoa-tab-${spec.id}`}
                       onClick={() => setRuntimeTab(spec.id)}
@@ -872,7 +934,13 @@ export function HomePage({ isAuthenticated, onEnterWorkspace }: HomePageProps) {
                 </button>
               </div>
 
-              <div className={styles.codeLinesWrap} data-testid="home-byoa-code">
+              <div
+                id="home-byoa-panel"
+                role="tabpanel"
+                aria-labelledby={`home-byoa-tab-${runtimeTab}`}
+                className={styles.codeLinesWrap}
+                data-testid="home-byoa-code"
+              >
                 {activeRuntime.id === 'auto' ? (
                   <>
                     <div className={`${styles.codeLine} ${styles.codeComment}`}>

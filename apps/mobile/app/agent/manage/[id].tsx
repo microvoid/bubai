@@ -488,6 +488,7 @@ const ManageSessionRow = memo(function ManageSessionRow({
           defaultValue: 'More actions for {title}',
           title,
         })}
+        accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={handleOpenActions}
         style={[styles.actionHitTarget, disabled && styles.disabled]}
@@ -689,6 +690,7 @@ const EditAgentSheet = memo(function EditAgentSheet({
             {t('agents:manage.displayName', 'Display name')}
           </Text>
           <TextInput
+            accessibilityLabel={t('agents:manage.displayName', 'Display name')}
             value={editName}
             onChangeText={setEditName}
             onFocus={handleFocusName}
@@ -708,6 +710,7 @@ const EditAgentSheet = memo(function EditAgentSheet({
             })}
           </Text>
           <TextInput
+            accessibilityLabel={t('agents:profile.description', 'Description')}
             value={editDesc}
             onChangeText={handleDescChange}
             onFocus={handleFocusDesc}
@@ -727,6 +730,7 @@ const EditAgentSheet = memo(function EditAgentSheet({
             {t('agents:manage.avatarUrl', 'Avatar URL')}
           </Text>
           <TextInput
+            accessibilityLabel={t('agents:manage.avatarUrl', 'Avatar URL')}
             value={editAvatar}
             onChangeText={setEditAvatar}
             onFocus={handleFocusAvatar}
@@ -749,6 +753,7 @@ const EditAgentSheet = memo(function EditAgentSheet({
             {t('agents:profile.instructions', 'System instructions')}
           </Text>
           <TextInput
+            accessibilityLabel={t('agents:profile.instructions', 'System instructions')}
             value={editPrompt}
             onChangeText={setEditPrompt}
             onFocus={handleFocusPrompt}

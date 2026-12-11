@@ -305,7 +305,7 @@ describe('Workspace shell', () => {
       await visible(tab, '[data-message-id="general-2"]');
       badgeScenario = 'mention';
       api.push('message.updated', message('unread', 1, '@Reader please review'));
-      await visible(tab, `${activity} [aria-label="1 unread items"]`);
+      await visible(tab, `${activity} [aria-label="1 unread item"]`);
       await tab.clickElement(activity);
       await visible(tab, '[data-activity-message-id="direct-2"]');
       assert.equal(await tab.eval(`document.querySelector('${badge}').textContent`), '1');

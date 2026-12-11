@@ -36,6 +36,7 @@ export interface DocsStrings {
     dialogLabel: string;
     inputPlaceholder: string;
     closeEsc: string;
+    closeLabel: string;
     typeToSearch: string;
     searching: string;
     noResults: string;
@@ -100,8 +101,15 @@ export interface DocsStrings {
     dismiss: string;
   };
   imageZoom: {
+    enlargeImage: string;
     enlargedImage: string;
     close: string;
+  };
+  tabs: {
+    tablistLabel: string;
+  };
+  agentDirective: {
+    label: string;
   };
   packageManagers: {
     tablistLabel: string;
@@ -127,7 +135,7 @@ const EN_STRINGS: DocsStrings = {
     docsTab: "Docs",
     apiTab: "API reference",
     localeSwitcherLabel: "Switch language",
-    switchToTarget: "Switch to Chinese (中文)",
+    switchToTarget: "EN / 中文 — Switch to Chinese",
     githubLabel: "GitHub",
   },
   sidebar: {
@@ -144,6 +152,7 @@ const EN_STRINGS: DocsStrings = {
     dialogLabel: "Search documentation",
     inputPlaceholder: "Search documentation…",
     closeEsc: "Esc",
+    closeLabel: "Close — Esc",
     typeToSearch: "Type to search…",
     searching: "Searching…",
     noResults: "No results found.",
@@ -209,8 +218,15 @@ const EN_STRINGS: DocsStrings = {
     dismiss: "Dismiss banner",
   },
   imageZoom: {
+    enlargeImage: "Enlarge image",
     enlargedImage: "Enlarged image",
     close: "Close",
+  },
+  tabs: {
+    tablistLabel: "Options",
+  },
+  agentDirective: {
+    label: "For AI agents",
   },
   packageManagers: {
     tablistLabel: "Package manager",
@@ -236,7 +252,7 @@ const ZH_CN_STRINGS: DocsStrings = {
     docsTab: "文档",
     apiTab: "API 参考",
     localeSwitcherLabel: "切换语言",
-    switchToTarget: "切换到英文 (English)",
+    switchToTarget: "EN / 中文 — 切换到英文",
     githubLabel: "GitHub",
   },
   sidebar: {
@@ -253,6 +269,7 @@ const ZH_CN_STRINGS: DocsStrings = {
     dialogLabel: "搜索文档",
     inputPlaceholder: "搜索文档…",
     closeEsc: "Esc",
+    closeLabel: "关闭 — Esc",
     typeToSearch: "输入关键词开始搜索…",
     searching: "搜索中…",
     noResults: "未找到相关结果。",
@@ -317,8 +334,15 @@ const ZH_CN_STRINGS: DocsStrings = {
     dismiss: "关闭横幅",
   },
   imageZoom: {
-    enlargedImage: "放大图片",
+    enlargeImage: "放大图片",
+    enlargedImage: "放大后的图片",
     close: "关闭",
+  },
+  tabs: {
+    tablistLabel: "选项",
+  },
+  agentDirective: {
+    label: "面向 AI Agent",
   },
   packageManagers: {
     tablistLabel: "包管理器",

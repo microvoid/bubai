@@ -3,8 +3,10 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Avatar } from '../../design-system/ui/Avatar';
 import { Button } from '../../design-system/ui/Button';
 import { Dialog } from '../../design-system/ui/Dialog';
@@ -126,6 +128,7 @@ export function AgentAvatarDialog({
   onOpenChange: (open: boolean) => void;
   onSave: (avatarUrl: string | null) => Promise<void>;
 }) {
+  const { t } = useTranslation(['common']);
   const [mode, setMode] = useState<AvatarMode>('image');
   const [avatarUrl, setAvatarUrl] = useState(agent.avatarUrl);
   const [localCropSrc, setLocalCropSrc] = useState<string | null>(null);
@@ -209,6 +212,27 @@ export function AgentAvatarDialog({
 
   const handleCropPointerUp = () => {
     dragStartRef.current = null;
+  };
+
+  const handleCropKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!localCropSrc || mode !== 'image') return;
+    const step = event.shiftKey ? 0.1 : 0.05;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      setCropPan((prev) => ({ x: clampPan(prev.x - step, cropZoom), y: prev.y }));
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      setCropPan((prev) => ({ x: clampPan(prev.x + step, cropZoom), y: prev.y }));
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setCropPan((prev) => ({ x: prev.x, y: clampPan(prev.y - step, cropZoom) }));
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setCropPan((prev) => ({ x: prev.x, y: clampPan(prev.y + step, cropZoom) }));
+    } else if (event.key === 'Home' || event.key === '0') {
+      event.preventDefault();
+      setCropPan({ x: 0, y: 0 });
+    }
   };
 
   const uploadAndResolve = async (file: File): Promise<string | null> => {
@@ -343,7 +367,9 @@ export function AgentAvatarDialog({
             <div
               className={styles.avatarCropFrame}
               role="application"
-              aria-label="Drag to reposition avatar"
+              tabIndex={0}
+              aria-label={t('common:a11y.repositionAvatar', 'Drag or use arrow keys to reposition avatar')}
+              onKeyDown={handleCropKeyDown}
               onPointerDown={handleCropPointerDown}
               onPointerMove={handleCropPointerMove}
               onPointerUp={handleCropPointerUp}
@@ -400,6 +426,7 @@ export function AgentAvatarDialog({
                   key={item}
                   type="button"
                   className={styles.emojiChip}
+                  aria-pressed={emoji === item}
                   data-selected={emoji === item ? '' : undefined}
                   onClick={() => setEmoji(item)}
                 >
@@ -417,6 +444,7 @@ export function AgentAvatarDialog({
                   key={color}
                   type="button"
                   aria-label={`Background ${color}`}
+                  aria-pressed={bgColor === color}
                   className={styles.colorSwatch}
                   data-selected={bgColor === color ? '' : undefined}
                   style={{ background: color }}

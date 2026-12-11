@@ -586,7 +586,11 @@ function scrollRowIntoContainer(
   const delta = rowRect.top - containerRect.top - (container.clientHeight - rowRect.height) / 2;
   const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
   const targetTop = Math.max(0, Math.min(maxScroll, container.scrollTop + delta));
-  if (behavior === 'smooth') {
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (behavior === 'smooth' && !prefersReducedMotion) {
     container.scrollTo({ top: targetTop, behavior: 'smooth' });
   } else {
     container.scrollTop = targetTop;

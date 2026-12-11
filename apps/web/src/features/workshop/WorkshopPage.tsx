@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowRightIcon,
   PlusIcon,
@@ -54,6 +55,7 @@ export function WorkshopPage({
   initialPluginId?: string | null;
   onTryAgent?: (agent: Participant, draftPrompt?: string) => void;
 }) {
+  const { t } = useTranslation(['common']);
   const [tab, setTab] = useState<WorkshopTab>(() => (initialInstallationId ? 'installed' : 'discover'));
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [query, setQuery] = useState('');
@@ -293,7 +295,8 @@ export function WorkshopPage({
 
   return (
     <div className={styles.shell}>
-      <main className={styles.page} data-workshop-page="true">
+      <main id="main-content" tabIndex={-1} className={styles.page} data-workshop-page="true">
+        <h1 className="sr-only">{t('common:nav.workshop', 'Workshop')}</h1>
         <div className={styles.content}>
           <div className={styles.canvas}>
             <div className={styles.commandBar}>
@@ -389,7 +392,7 @@ export function WorkshopPage({
             )}
 
             {error && (
-              <div className={styles.statusBanner} data-tone="error">
+              <div className={styles.statusBanner} data-tone="error" role="alert">
                 {error}
               </div>
             )}
@@ -426,7 +429,7 @@ export function WorkshopPage({
                     >
                       <div className={styles.groupHeader}>
                         <div className={styles.groupTitleWrap}>
-                          <h3 className={styles.groupTitle}>{adapter.sectionTitle}</h3>
+                          <h2 className={styles.groupTitle}>{adapter.sectionTitle}</h2>
                           <span className={styles.groupSub}>{adapter.sectionSubtitle}</span>
                         </div>
                         <span className={styles.groupCount}>{plugins.length}</span>
@@ -455,7 +458,7 @@ export function WorkshopPage({
               <section className={styles.group} aria-label="Installed plugins">
                 <div className={styles.groupHeader}>
                   <div className={styles.groupTitleWrap}>
-                    <h3 className={styles.groupTitle}>Installed in Workspace</h3>
+                    <h2 className={styles.groupTitle}>Installed in Workspace</h2>
                     <span className={styles.groupSub}>
                       Inspect status, activate, edit credentials, or run diagnostics
                     </span>

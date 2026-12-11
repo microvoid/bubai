@@ -303,6 +303,7 @@ function CopyToast({ message, reduceMotion, screenReader, dismiss }: {
         {ready && (
           <View
             testID="copy-toast"
+            accessibilityLiveRegion="polite"
             style={[styles.clip, {
               width: Math.min(size.height, size.width) * (1 - reveal) + size.width * reveal,
               height: size.height,

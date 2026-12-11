@@ -237,7 +237,7 @@ const PendingAttachmentItem = React.memo(function PendingAttachmentItem({
           defaultValue: 'Remove {name}',
           name: attachment.name,
         })}
-        hitSlop={{ top: 10, right: 10, bottom: 6, left: 6 }}
+        hitSlop={{ top: 12, right: 12, bottom: 12, left: 12 }}
         onPress={handleRemovePress}
         style={({ pressed }) => [
           styles.attachmentRemoveBtn,
@@ -624,6 +624,7 @@ export const BuzzComposer = React.memo(function BuzzComposer({
               '@' +
               p.name
             }
+            hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
             onPress={() => handlePickMention(p)}
             style={({ pressed }) => [
               styles.mentionChip,
@@ -672,7 +673,7 @@ export const BuzzComposer = React.memo(function BuzzComposer({
             pointerEvents="none"
             style={styles.typingGlass}
           >
-            <View style={styles.typingPill}>
+            <View style={styles.typingPill} accessibilityLiveRegion="polite">
               <Text
                 style={[buzzTypography.caption, { color: colors.onSurfaceVariant }]}
                 numberOfLines={1}
@@ -683,6 +684,7 @@ export const BuzzComposer = React.memo(function BuzzComposer({
           </NavigationGlass>
         ) : (
           <Text
+            accessibilityLiveRegion="polite"
             style={[buzzTypography.caption, styles.typingTextAndroid, { color: colors.onSurfaceVariant }]}
             numberOfLines={1}
           >
@@ -738,7 +740,7 @@ export const BuzzComposer = React.memo(function BuzzComposer({
                 accessibilityRole="button"
                 accessibilityLabel={t('chat:composer.cancelEdit', 'Cancel editing')}
                 onPress={onCancelEdit}
-                hitSlop={10}
+                hitSlop={13}
                 style={({ pressed }) => pressed && { opacity: 0.65 }}
               >
                 <Ionicons name="close-circle" size={18} color={colors.onSurfaceVariant} />
@@ -763,7 +765,7 @@ export const BuzzComposer = React.memo(function BuzzComposer({
               accessibilityRole="button"
               accessibilityLabel={t('chat:composer.cancelEdit', 'Cancel editing')}
               onPress={onCancelEdit}
-              hitSlop={8}
+              hitSlop={13}
             >
               <Ionicons name="close-circle" size={18} color={colors.onSurfaceVariant} />
             </Pressable>
@@ -789,6 +791,7 @@ export const BuzzComposer = React.memo(function BuzzComposer({
               <Pressable
                 testID="attach-button"
                 disabled={disabled || uploading}
+                accessibilityState={{ disabled: Boolean(disabled || uploading), busy: uploading }}
                 onPress={handleAttachPress}
                 style={[
                   styles.attachBtnIOS,
@@ -826,6 +829,7 @@ export const BuzzComposer = React.memo(function BuzzComposer({
                 <TextInput
                   ref={inputRef}
                   testID="message-input"
+                  accessibilityLabel={placeholder || t('chat:composer.defaultPlaceholder')}
                   value={value}
                   onFocus={handleFocus}
                   onBlur={handleBlur}
@@ -842,6 +846,7 @@ export const BuzzComposer = React.memo(function BuzzComposer({
                   testID="send-message"
                   accessibilityRole="button"
                   disabled={!canSend}
+                  accessibilityState={{ disabled: !canSend }}
                   onPress={handleSendPress}
                   hitSlop={5}
                   style={({ pressed }) => [
@@ -889,6 +894,8 @@ export const BuzzComposer = React.memo(function BuzzComposer({
                 testID="attach-button"
                 accessibilityRole="button"
                 disabled={disabled || uploading}
+                accessibilityState={{ disabled: Boolean(disabled || uploading), busy: uploading }}
+                hitSlop={4}
                 onPress={handleAttachPress}
                 style={({ pressed }) => [
                   styles.attachBtn,
@@ -909,6 +916,7 @@ export const BuzzComposer = React.memo(function BuzzComposer({
             <TextInput
               ref={inputRef}
               testID="message-input"
+              accessibilityLabel={placeholder || t('chat:composer.defaultPlaceholder')}
               value={value}
               onFocus={handleFocus}
               onBlur={handleBlur}
@@ -925,6 +933,8 @@ export const BuzzComposer = React.memo(function BuzzComposer({
               testID="send-message"
               accessibilityRole="button"
               disabled={!canSend}
+              accessibilityState={{ disabled: !canSend }}
+              hitSlop={4}
               onPress={handleSendPress}
               style={({ pressed }) => [
                 styles.sendBtn,

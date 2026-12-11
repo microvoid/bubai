@@ -69,10 +69,10 @@ describe('Workspace navigation in short and narrow viewports', () => {
     await until('archived agents tab', () => page.eval(`Boolean(document.querySelector('${archivedTab}'))`));
     assert.equal(await page.eval(`document.querySelector('${archivedTab}').getAttribute('aria-selected')`), 'false');
     await page.clickElement(archivedTab);
-    await until('archived agent appears', () => page.eval(`Boolean(document.querySelector('main [role="option"][data-agent="archived-agent"]'))`));
+    await until('archived agent appears', () => page.eval(`Boolean(document.querySelector('main button[data-agent="archived-agent"]'))`));
     await page.clickElement(activeTab);
     await until('archived list hides on active tab', () => page.eval(`document.querySelector('${archivedTab}').getAttribute('aria-selected') === 'false' &&
-      !document.querySelector('main [role="option"][data-agent="archived-agent"]')`));
+      !document.querySelector('main button[data-agent="archived-agent"]')`));
   }, 45000);
 
   it('opens the selected channel at the latest visible message after the mobile drawer closes', async () => {

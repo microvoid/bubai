@@ -134,6 +134,8 @@ export function ScheduleFields({
                   key={day.value}
                   type="button"
                   disabled={disabled}
+                  aria-pressed={selected}
+                  aria-label={day.label}
                   data-selected={selected ? 'true' : 'false'}
                   className={styles.weekdayBtn}
                   title={day.label}

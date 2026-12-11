@@ -182,7 +182,7 @@ export function BuzzChannelTimeline(props: BuzzChannelTimelineProps) {
     <>
       <Timeline key={JSON.stringify([props.channelId, props.hasHistoryPage])} {...props} messages={messages} />
       {props.historyStatus === 'error' && (
-        <div className={styles.historyError} data-history-error="" role="status">
+        <div className={styles.historyError} data-history-error="" role="alert">
           {props.hasHistoryPage
             ? t('chat:timeline.refreshError', 'Could not refresh messages.')
             : t('chat:timeline.loadError', 'Could not load messages.')}
@@ -567,7 +567,14 @@ function Timeline({
     jumpingToLatest.current = true;
     layoutAnchor.current = undefined;
     setJumpVisible(false);
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({
+      top: el.scrollHeight,
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    });
     rememberPosition({ bottom: true });
     if (jumpTimer.current !== undefined) clearTimeout(jumpTimer.current);
     jumpTimer.current = window.setTimeout(() => {
@@ -759,7 +766,7 @@ function Timeline({
                         alignItems: 'center',
                         gap: 10,
                         margin: '12px 24px 6px',
-                        color: 'var(--accent-standard, #e5484d)',
+                        color: 'var(--text-danger)',
                         fontSize: 11,
                         fontWeight: 600,
                         letterSpacing: '0.02em',
@@ -769,7 +776,7 @@ function Timeline({
                         style={{
                           flex: 1,
                           height: 1,
-                          background: 'var(--accent-standard, #e5484d)',
+                          background: 'var(--surface-status-danger)',
                           opacity: 0.45,
                         }}
                       />
@@ -778,7 +785,7 @@ function Timeline({
                         style={{
                           flex: 1,
                           height: 1,
-                          background: 'var(--accent-standard, #e5484d)',
+                          background: 'var(--surface-status-danger)',
                           opacity: 0.45,
                         }}
                       />

@@ -75,17 +75,38 @@ try {
   NativeWebView = null;
 }
 
-type TouchKeySpec = { label: string; key: string; code: string; ctrl?: boolean };
+type TouchKeySpec = {
+  label: string;
+  a11yKey?: string;
+  a11yFallback?: string;
+  key: string;
+  code: string;
+  ctrl?: boolean;
+};
 type SessionOp = 'restart' | 'close' | 'resume';
 
 const TOUCH_KEYS: readonly TouchKeySpec[] = [
   { label: 'Esc', key: 'Escape', code: 'Escape' },
   { label: 'Ctrl+C', key: 'c', code: 'KeyC', ctrl: true },
   { label: 'Tab', key: 'Tab', code: 'Tab' },
-  { label: '↑', key: 'ArrowUp', code: 'ArrowUp' },
-  { label: '↓', key: 'ArrowDown', code: 'ArrowDown' },
+  {
+    label: '↑',
+    a11yKey: 'common:a11y.upArrow',
+    a11yFallback: 'Up arrow',
+    key: 'ArrowUp',
+    code: 'ArrowUp',
+  },
+  {
+    label: '↓',
+    a11yKey: 'common:a11y.downArrow',
+    a11yFallback: 'Down arrow',
+    key: 'ArrowDown',
+    code: 'ArrowDown',
+  },
   { label: 'Enter', key: 'Enter', code: 'Enter' },
 ];
+
+const TOUCH_KEY_HIT_SLOP = { top: 5, bottom: 5, left: 4, right: 4 } as const;
 
 const EMPTY_SESSIONS_LIST: BotmuxSession[] = [];
 const ORIGIN_WHITELIST = ['*'];
@@ -124,12 +145,14 @@ const TerminalTitleSlot = memo(function TerminalTitleSlot({
   agentName,
   isLive,
   canSwitch,
+  expanded,
   onPress,
 }: {
   sessionTitle: string;
   agentName?: string;
   isLive: boolean;
   canSwitch: boolean;
+  expanded: boolean;
   onPress: () => void;
 }) {
   const { t } = useTranslation();
@@ -208,6 +231,7 @@ const TerminalTitleSlot = memo(function TerminalTitleSlot({
         defaultValue: 'Switch session, current {title}',
         title: sessionTitle,
       })}
+      accessibilityState={{ expanded }}
       onPress={onPress}
       style={pressableStyle}
     >
@@ -339,9 +363,14 @@ const TerminalWebViewStage = memo(function TerminalWebViewStage({
         onLoadEnd={handleLoadEnd}
       />
       {Boolean(webError) && (
-        <View style={[styles.placeholder, styles.errorOverlay]}>
+        <View
+          accessibilityLiveRegion="polite"
+          style={[styles.placeholder, styles.errorOverlay]}
+        >
           <Ionicons name="warning-outline" size={24} color="#f59e0b" />
-          <Text style={styles.placeholderText}>{webError}</Text>
+          <Text accessibilityRole="alert" style={styles.placeholderText}>
+            {webError}
+          </Text>
         </View>
       )}
     </View>
@@ -357,6 +386,7 @@ const TouchKeyButton = memo(function TouchKeyButton({
   spec: TouchKeySpec;
   onSend: (spec: TouchKeySpec) => void;
 }) {
+  const { t } = useTranslation();
   const tokens = useSecondaryTokens();
 
   const handlePress = useCallback(() => {
@@ -384,10 +414,15 @@ const TouchKeyButton = memo(function TouchKeyButton({
     [dynamicStyles.btn, dynamicStyles.pressed],
   );
 
+  const a11yLabel = spec.a11yKey
+    ? t(spec.a11yKey, spec.a11yFallback ?? spec.label)
+    : spec.label;
+
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={spec.label}
+      accessibilityLabel={a11yLabel}
+      hitSlop={TOUCH_KEY_HIT_SLOP}
       onPress={handlePress}
       style={pressableStyle}
     >
@@ -926,6 +961,7 @@ const TerminalScreen = memo(function TerminalScreen() {
             agentName={agent?.name}
             isLive={isLive}
             canSwitch={siblingSessions.length > 1}
+            expanded={switcherOpen}
             onPress={handleOpenSwitcher}
           />
         }
@@ -993,7 +1029,7 @@ const TerminalScreen = memo(function TerminalScreen() {
           </View>
 
           {/* Status Footer */}
-          <View style={styles.statusBar}>
+          <View accessibilityLiveRegion="polite" style={styles.statusBar}>
             <View style={styles.statusLeft}>
               <View
                 style={[

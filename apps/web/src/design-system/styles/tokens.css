@@ -1160,11 +1160,11 @@
   --text-standard: var(--neutral-standard-text);
   --text-subtle: var(--neutral-10);
   --text-metadata: var(--neutral-9);
-  --text-quiet-control: var(--neutral-8);
+  --text-quiet-control: var(--neutral-9);
   --text-inverse: var(--neutral-1);
   --text-unavailable: var(--neutral-7);
   --text-danger: var(--red-text);
-  --text-call-leave: var(--red-10);
+  --text-call-leave: var(--red-text);
   --text-warning: var(--amber-12);
   --text-success: var(--green-text);
   --icon-status-progress: var(--amber-10);
@@ -1284,10 +1284,10 @@
   --affordance-success-hover: var(--green-4);
   --affordance-success-pressed: var(--green-5);
   /* Incoming call decisions remain opaque over glass, paired with text-inverse. */
-  --affordance-call-join: var(--green-10);
-  --affordance-call-join-hover: var(--green-9);
-  --affordance-call-decline: var(--red-10);
-  --affordance-call-decline-hover: var(--red-9);
+  --affordance-call-join: var(--green-11);
+  --affordance-call-join-hover: var(--green-text);
+  --affordance-call-decline: var(--red-11);
+  --affordance-call-decline-hover: var(--red-text);
   --border-success-subtle: var(--green-6);
 }
 
@@ -1346,11 +1346,11 @@
   --text-standard: var(--neutral-12);
   --text-subtle: var(--neutral-11);
   --text-metadata: var(--neutral-10);
-  --text-quiet-control: var(--neutral-9);
+  --text-quiet-control: var(--neutral-10);
   --text-inverse: var(--neutral-1);
   --text-unavailable: var(--neutral-7);
   --text-danger: var(--red-12);
-  --text-call-leave: var(--red-10);
+  --text-call-leave: var(--red-11);
   --text-warning: var(--amber-12);
   --text-success: var(--green-12);
   --icon-status-progress: var(--amber-10);
@@ -1462,10 +1462,10 @@
   --affordance-success-hover: var(--green-4);
   --affordance-success-pressed: var(--green-5);
   /* Incoming call decisions remain opaque over glass, paired with text-inverse. */
-  --affordance-call-join: var(--green-10);
-  --affordance-call-join-hover: var(--green-9);
-  --affordance-call-decline: var(--red-10);
-  --affordance-call-decline-hover: var(--red-9);
+  --affordance-call-join: var(--green-11);
+  --affordance-call-join-hover: var(--green-text);
+  --affordance-call-decline: var(--red-11);
+  --affordance-call-decline-hover: var(--red-text);
   --border-success-subtle: var(--green-6);
 }
 

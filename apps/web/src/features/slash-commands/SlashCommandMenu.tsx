@@ -283,6 +283,8 @@ export interface SlashCommandMenuProps {
   onShowAll: () => void;
   onShowSuggested?: () => void;
   t: SlashCommandTranslateFn;
+  listId?: string;
+  getOptionId?: (index: number, cmd: SlashCommandDefinition) => string;
 }
 
 export function SlashCommandMenu({
@@ -293,8 +295,11 @@ export function SlashCommandMenu({
   onShowAll,
   onShowSuggested,
   t,
+  listId: externalListId,
+  getOptionId,
 }: SlashCommandMenuProps) {
-  const listId = useId();
+  const generatedListId = useId();
+  const listId = externalListId ?? generatedListId;
   const listRef = useRef<HTMLDivElement | null>(null);
   const { items, totalAvailable, hiddenCount, showingAll, query } = result;
   const clampedIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : 0;
@@ -340,7 +345,7 @@ export function SlashCommandMenu({
     return (
       <div
         key={cmd.name}
-        id={`${listId}-${cmd.name}`}
+        id={getOptionId ? getOptionId(idx, cmd) : `${listId}-${cmd.name}`}
         role="option"
         tabIndex={-1}
         aria-selected={selected}
@@ -444,15 +449,11 @@ export function SlashCommandMenu({
         </span>
       </div>
 
-      <div
-        id={listId}
-        ref={listRef}
-        role="listbox"
-        data-testid="composer-slash-list"
-        aria-label={t('chat:slashCommands.menuAria', 'Slash commands')}
-        className={styles.list}
-      >
-        {items.length === 0 ? (
+      {items.length === 0 ? (
+        <div
+          className={styles.list}
+          data-testid="composer-slash-list"
+        >
           <div
             className={styles.empty}
             data-testid="composer-slash-empty"
@@ -481,31 +482,42 @@ export function SlashCommandMenu({
               {t('chat:slashCommands.browseAll', 'Browse all commands')}
             </button>
           </div>
-        ) : groupedSections ? (
-          groupedSections.map((section) => {
-            const label = getCategoryLabel(section.category, t);
-            return (
-              <div
-                key={section.category}
-                role="group"
-                aria-label={label}
-                data-testid={`composer-slash-group-${section.category}`}
-                className={styles.group}
-              >
-                <div className={styles.groupHeader} role="presentation">
-                  <span className={styles.groupLabel}>{label}</span>
-                  <span className={styles.groupCount} aria-hidden="true">
-                    {section.commands.length}
-                  </span>
+        </div>
+      ) : (
+        <div
+          id={listId}
+          ref={listRef}
+          role="listbox"
+          data-testid="composer-slash-list"
+          aria-label={t('chat:slashCommands.menuAria', 'Slash commands')}
+          className={styles.list}
+        >
+          {groupedSections ? (
+            groupedSections.map((section) => {
+              const label = getCategoryLabel(section.category, t);
+              return (
+                <div
+                  key={section.category}
+                  role="group"
+                  aria-label={label}
+                  data-testid={`composer-slash-group-${section.category}`}
+                  className={styles.group}
+                >
+                  <div className={styles.groupHeader} role="presentation">
+                    <span className={styles.groupLabel}>{label}</span>
+                    <span className={styles.groupCount} aria-hidden="true">
+                      {section.commands.length}
+                    </span>
+                  </div>
+                  {section.commands.map(renderOption)}
                 </div>
-                {section.commands.map(renderOption)}
-              </div>
-            );
-          })
-        ) : (
-          items.map(renderOption)
-        )}
-      </div>
+              );
+            })
+          ) : (
+            items.map(renderOption)
+          )}
+        </div>
+      )}
 
       {showDiscoverFooter && (
         <div className={styles.footer}>

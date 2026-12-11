@@ -4,11 +4,28 @@
  * Renders `role="tablist"` with a sliding underline indicator.
  */
 import { cn } from "@/lib/cn";
+import {
+  getDocsStrings,
+  getLocaleFromPathname,
+  normalizeDocsLocale,
+  type DocsLocale,
+} from "@/lib/i18n";
 import type { HTMLAttributes } from "astro/types";
 
-interface Props extends HTMLAttributes<"div"> {}
+interface Props extends HTMLAttributes<"div"> {
+  locale?: DocsLocale;
+}
 
-const { class: className, ...attrs } = Astro.props;
+const {
+  class: className,
+  locale,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledby,
+  ...attrs
+} = Astro.props;
+const resolvedLocale = normalizeDocsLocale(locale ?? getLocaleFromPathname(Astro.url.pathname));
+const resolvedAriaLabel =
+  ariaLabel ?? (ariaLabelledby ? undefined : getDocsStrings(resolvedLocale).tabs.tablistLabel);
 ---
 
 <div
@@ -23,6 +40,8 @@ const { class: className, ...attrs } = Astro.props;
     className,
   )}
   role="tablist"
+  aria-label={resolvedAriaLabel}
+  aria-labelledby={ariaLabelledby}
   data-slot="tabs-list"
   {...attrs}
 >

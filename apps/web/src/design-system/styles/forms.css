@@ -1,14 +1,28 @@
-/* Temporary text-field policy: keep editable fields' perimeter borders and hide
-   rich textboxes' inner outline. Read-only controls keep their keyboard rings;
-   rich editors retain the visible-focus exception. Focus and caret behavior are
-   unchanged. Preserve the recipes for a future pass. */
+/* Keyboard focus rings remain clearly visible on editable fields, choices, and
+   rich editors; forced-colors mode preserves system focus outlines. */
 :is(
   .buzz-input:not([readonly]),
   .buzz-textarea:not([readonly]),
-  [contenteditable="true"][role="textbox"]
-):focus {
-  /* biome-ignore lint/complexity/noImportantStyles: Central text-field policy must override layered recipes and unlayered editor outlines without deleting them. */
-  outline: none !important;
+  [contenteditable="true"][role="textbox"],
+  [contenteditable="true"][role="combobox"]
+):focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  :is(
+    .buzz-input,
+    .buzz-textarea,
+    .buzz-radio,
+    .buzz-checkbox,
+    .buzz-select-trigger,
+    [contenteditable="true"][role="textbox"],
+    [contenteditable="true"][role="combobox"]
+  ):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 @layer components {
@@ -301,12 +315,12 @@
     display: flex;
     color: var(--interaction-selected-text);
   }
-  html[data-keyboard-navigation]
-    :is(
+  :is(
       .buzz-input,
       .buzz-textarea,
       .buzz-radio,
-      .buzz-checkbox
+      .buzz-checkbox,
+      .buzz-select-trigger
     ):focus-visible {
     outline: 2px solid var(--border-focus);
     outline-offset: 2px;
@@ -611,7 +625,7 @@
     text-align: inherit;
   }
   .buzz-input[data-appearance="title"]::placeholder {
-    color: var(--text-unavailable);
+    color: var(--text-metadata);
   }
 
   .buzz-input:where(

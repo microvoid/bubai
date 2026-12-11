@@ -430,8 +430,8 @@ export function SidebarChannelRow({
           fontSize: 11,
           fontWeight: 700,
           lineHeight: 1,
-          background: 'var(--accent-standard, #e5484d)',
-          color: '#fff',
+          background: 'var(--surface-status-danger)',
+          color: 'var(--neutral-status-ink, #fff)',
         }}
       >
         @{mentionCount}

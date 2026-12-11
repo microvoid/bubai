@@ -43,10 +43,12 @@ export function initSearch(config: SearchConfig): SearchInstance {
     options.forEach((option, index) => {
       if (index === activeIndex) {
         option.setAttribute("data-highlighted", "");
+        option.setAttribute("aria-selected", "true");
         option.scrollIntoView({ block: "nearest" });
         input.setAttribute("aria-activedescendant", option.id);
       } else {
         option.removeAttribute("data-highlighted");
+        option.setAttribute("aria-selected", "false");
       }
     });
     if (activeIndex < 0) input.removeAttribute("aria-activedescendant");
@@ -77,6 +79,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
     const option = document.createElement("div");
     option.id = `search-result-${resultIdCounter++}`;
     option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", "false");
     option.className = className;
     link.id = `${option.id}-title`;
     option.setAttribute("aria-labelledby", link.id);
@@ -92,7 +95,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
   // arrow keys reach every link and each option's name is its own title.
   function buildResult(result: SearchResult): HTMLElement[] {
     const option = resultOption(
-      resultLink(result.title, result.url, "block truncate text-sm font-medium text-foreground no-underline focus-visible:outline-none"),
+      resultLink(result.title, result.url, "block truncate rounded-sm text-sm font-medium text-foreground no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"),
       "rounded-lg px-2 py-2 transition-colors cursor-pointer hover:bg-accent data-[highlighted]:bg-accent",
     );
 

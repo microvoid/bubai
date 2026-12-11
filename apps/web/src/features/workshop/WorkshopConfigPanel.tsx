@@ -718,7 +718,7 @@ export function WorkshopConfigPanel({
             {renderConfigFields(true)}
 
             {error && (
-              <div className={styles.statusBanner} data-tone="error">
+              <div className={styles.statusBanner} data-tone="error" role="alert">
                 {error}
               </div>
             )}
@@ -744,7 +744,7 @@ export function WorkshopConfigPanel({
             {adapter.renderActivation(adapterCtx)}
 
             {error && (
-              <div className={styles.statusBanner} data-tone="error">
+              <div className={styles.statusBanner} data-tone="error" role="alert">
                 {error}
               </div>
             )}
@@ -838,12 +838,12 @@ export function WorkshopConfigPanel({
                 )}
 
                 {error && (
-                  <div className={styles.statusBanner} data-tone="error">
+                  <div className={styles.statusBanner} data-tone="error" role="alert">
                     {error}
                   </div>
                 )}
                 {feedback && (
-                  <div className={styles.statusBanner} data-tone="success">
+                  <div className={styles.statusBanner} data-tone="success" role="status">
                     {feedback}
                   </div>
                 )}
@@ -855,12 +855,12 @@ export function WorkshopConfigPanel({
                 {renderConfigFields(false)}
 
                 {error && (
-                  <div className={styles.statusBanner} data-tone="error">
+                  <div className={styles.statusBanner} data-tone="error" role="alert">
                     {error}
                   </div>
                 )}
                 {feedback && (
-                  <div className={styles.statusBanner} data-tone="success">
+                  <div className={styles.statusBanner} data-tone="success" role="status">
                     {feedback}
                   </div>
                 )}
@@ -895,7 +895,7 @@ export function WorkshopConfigPanel({
               <>
                 {adapter.renderDiagnostics(adapterCtx)}
                 {error && (
-                  <div className={styles.statusBanner} data-tone="error">
+                  <div className={styles.statusBanner} data-tone="error" role="alert">
                     {error}
                   </div>
                 )}

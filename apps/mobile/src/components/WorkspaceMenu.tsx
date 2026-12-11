@@ -330,6 +330,7 @@ export const WorkspaceMenu = React.memo(function WorkspaceMenu({
       />
       <Animated.View
         accessibilityViewIsModal
+        onAccessibilityEscape={animateClose}
         style={[
           styles.popupShadow,
           placement,

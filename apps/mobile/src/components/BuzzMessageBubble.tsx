@@ -884,35 +884,65 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
             {/* Stacked Author Header (avatar + name + role + time on one compact line above content) */}
             {!stackPrevious && !isOwn && (
               <View style={styles.byline}>
-                {!hideSender && (
-                  <Pressable
-                    disabled={!isAgent || !onOpenAgentProfile}
-                    onPress={() => isAgent && onOpenAgentProfile?.(message.senderId)}
-                    style={styles.authorRow}
-                  >
-                    <BuzzAvatar
-                      name={senderName}
-                      uri={sender?.avatarUrl}
-                      size={buzzMessageLayout.avatar}
-                      isAgent={isAgent}
-                      status={isAgent ? sender?.status : undefined}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.authorName, { color: colors.onSurface }]}
+                {!hideSender &&
+                  (isAgent && onOpenAgentProfile ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('agents:profile.viewDetails', {
+                        defaultValue: 'View {name} details',
+                        name: senderName,
+                      })}
+                      hitSlop={{ top: 10, bottom: 10, left: 4, right: 4 }}
+                      onPress={() => onOpenAgentProfile(message.senderId)}
+                      style={styles.authorRow}
                     >
-                      {senderName}
-                    </Text>
-                    {isAgent && sender?.cliId && (
+                      <BuzzAvatar
+                        name={senderName}
+                        uri={sender?.avatarUrl}
+                        size={buzzMessageLayout.avatar}
+                        isAgent={isAgent}
+                        status={isAgent ? sender?.status : undefined}
+                      />
                       <Text
                         numberOfLines={1}
-                        style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}
+                        style={[styles.authorName, { color: colors.onSurface }]}
                       >
-                        · {sender.cliId}
+                        {senderName}
                       </Text>
-                    )}
-                  </Pressable>
-                )}
+                      {sender?.cliId && (
+                        <Text
+                          numberOfLines={1}
+                          style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}
+                        >
+                          · {sender.cliId}
+                        </Text>
+                      )}
+                    </Pressable>
+                  ) : (
+                    <View style={styles.authorRow}>
+                      <BuzzAvatar
+                        name={senderName}
+                        uri={sender?.avatarUrl}
+                        size={buzzMessageLayout.avatar}
+                        isAgent={isAgent}
+                        status={isAgent ? sender?.status : undefined}
+                      />
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.authorName, { color: colors.onSurface }]}
+                      >
+                        {senderName}
+                      </Text>
+                      {isAgent && sender?.cliId && (
+                        <Text
+                          numberOfLines={1}
+                          style={[buzzTypography.micro, { color: colors.onSurfaceVariant }]}
+                        >
+                          · {sender.cliId}
+                        </Text>
+                      )}
+                    </View>
+                  ))}
                 <Text
                   accessibilityLabel={hideSender ? `${senderName}, ${formatTime(message.createdAt)}` : undefined}
                   style={[styles.bylineTime, { color: colors.onSurfaceVariant }]}
@@ -982,6 +1012,9 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
                     ))}
                     {message.botmuxSessionId && onOpenTerminal && (
                       <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t('chat:message.openTerminal', 'Open terminal')} · ${message.botmuxSessionId.slice(0, 8)}`}
+                        hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
                         onPress={() => onOpenTerminal(message.botmuxSessionId!, message.senderId)}
                         style={[
                           styles.terminalChip,
@@ -1076,6 +1109,9 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
                           ))}
                         {isLastMd && message.botmuxSessionId && onOpenTerminal && (
                           <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`${t('chat:message.openTerminal', 'Open terminal')} · ${message.botmuxSessionId.slice(0, 8)}`}
+                            hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
                             onPress={() => onOpenTerminal(message.botmuxSessionId!, message.senderId)}
                             style={[
                               styles.terminalChip,
@@ -1112,6 +1148,9 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
                           ))}
                           {message.botmuxSessionId && onOpenTerminal && (
                             <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`${t('chat:message.openTerminal', 'Open terminal')} · ${message.botmuxSessionId.slice(0, 8)}`}
+                              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
                               onPress={() => onOpenTerminal(message.botmuxSessionId!, message.senderId)}
                               style={[
                                 styles.terminalChip,
@@ -1136,10 +1175,13 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
             {message.delivery && (
               <Pressable
                 accessibilityRole="button"
+                accessibilityState={{ disabled: message.delivery !== 'failed' }}
                 disabled={message.delivery !== 'failed'}
+                hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }}
                 onPress={() => onRetry?.(message)}
               >
                 <Text
+                  accessibilityLiveRegion="polite"
                   style={{
                     color: message.delivery === 'failed' ? colors.error : colors.onSurfaceVariant,
                     fontSize: 13,
@@ -1177,6 +1219,7 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('chat:message.addReaction', 'Add reaction to message')}
+                hitSlop={{ top: 9, bottom: 9, left: 4, right: 4 }}
                 onPress={() => onLongPress(message)}
                 style={[styles.rootAction, { backgroundColor: colors.surfaceContainerHigh }]}
               >
@@ -1340,6 +1383,14 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
                         void Haptics.selectionAsync();
                         onToggleReaction(message.id, rx.emoji);
                       }}
+                      hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('common:a11y.reactionPill', {
+                        defaultValue: '{emoji}, {count}',
+                        emoji: rx.emoji,
+                        count: rx.userIds.length,
+                      })}
+                      accessibilityState={{ selected: mine }}
                       style={[
                         styles.reactionPill,
                         {
@@ -1371,6 +1422,7 @@ export const BuzzMessageBubble = React.memo(function BuzzMessageBubble({
                       t('chat:message.attachment', 'Attachment'),
                   ),
                 ].join(', ')}
+                hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
                 onPress={() => onOpenThread(message)}
                 style={[styles.threadPill, { alignSelf: isOwn ? 'flex-end' : 'flex-start' }]}
               >

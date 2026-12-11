@@ -13,18 +13,19 @@
  * - data-message-composer="" & dockRef for Buzz's inline ComposerSheet
  */
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { useTranslation } from 'react-i18next';
 import type { MessageMention } from '@bubai/chat-client';
 import { resolveAttachmentSource, UploadImage } from './upload-image';
 import {
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type Ref,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import {
   Schema,
   type MarkType,
@@ -643,7 +644,7 @@ export function ProseMirrorComposer({
   autoFocus?: boolean;
 }) {
   const { t } = useTranslation(['chat']);
-  const messageAriaLabel = t('chat:message.fallbackLabel', 'Message');
+  const fallbackMessageLabel = t('chat:message.fallbackLabel', 'Message');
   const slashCtx = useOptionalSlashCommandContext();
   const inputRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -704,6 +705,40 @@ export function ProseMirrorComposer({
     return slashCtx.registry.resolveExact(slashState.commandName, effectiveSlashContext);
   }, [slashCtx, effectiveSlashContext, slashState]);
 
+  const mentionListId = useId();
+  const slashListId = useId();
+
+  const filteredMentions = useMemo(
+    () => (mentionState ? filterMentionCandidates(candidates, mentionState.query) : []),
+    [candidates, mentionState],
+  );
+  const mentionActive = Boolean(mentionState && filteredMentions.length > 0);
+  const slashActive = Boolean(
+    !mentionState && slashQueryResult && effectiveSlashContext && slashQueryResult.items.length > 0,
+  );
+  const clampedMentionIndex =
+    filteredMentions.length > 0 ? Math.min(mentionIndex, filteredMentions.length - 1) : 0;
+  const clampedSlashIndex =
+    slashQueryResult && slashQueryResult.items.length > 0
+      ? Math.min(slashIndex, slashQueryResult.items.length - 1)
+      : 0;
+  const mentionOptionId = useCallback(
+    (index: number) => `${mentionListId}-${index}`,
+    [mentionListId],
+  );
+  const slashOptionId = useCallback(
+    (_index: number, cmd: SlashCommandDefinition) => `${slashListId}-${cmd.name}`,
+    [slashListId],
+  );
+  const activeListId = mentionActive ? mentionListId : slashActive ? slashListId : undefined;
+  const activeSlashCmd =
+    slashActive && slashQueryResult ? slashQueryResult.items[clampedSlashIndex] : undefined;
+  const activeOptionId = mentionActive
+    ? mentionOptionId(clampedMentionIndex)
+    : slashActive && activeSlashCmd
+      ? slashOptionId(clampedSlashIndex, activeSlashCmd)
+      : undefined;
+
   const stateRef = useRef({
     mentionState,
     mentionIndex,
@@ -722,7 +757,6 @@ export function ProseMirrorComposer({
     isMessageAccepted,
     onDraftAccepted,
     onTyping,
-    messageAriaLabel,
   });
   stateRef.current = {
     mentionState,
@@ -742,7 +776,6 @@ export function ProseMirrorComposer({
     isMessageAccepted,
     onDraftAccepted,
     onTyping,
-    messageAriaLabel,
   };
 
   const persistDraft = useCallback((scope: string, doc: PMNode, files: UploadedAttachment[]) => {
@@ -1350,10 +1383,11 @@ export function ProseMirrorComposer({
       editable: () => !stateRef.current.disabled,
       attributes: {
         class: 'spike-editor',
-        style: 'min-height: 1.5lh; outline: none; resize: none;',
+        style: 'min-height: 1.5lh; resize: none;',
         role: 'textbox',
         'aria-multiline': 'true',
-        'aria-label': stateRef.current.messageAriaLabel,
+        'aria-label': placeholder || fallbackMessageLabel,
+        ...(stateRef.current.disabled ? { 'aria-disabled': 'true' } : {}),
         enterkeyhint: 'enter',
       },
       dispatchTransaction(tr) {
@@ -1401,6 +1435,39 @@ export function ProseMirrorComposer({
         }
       },
       handleDOMEvents: {
+        keydown(_view, event) {
+          if (
+            event.key === 'Escape' &&
+            !event.isComposing &&
+            event.keyCode !== 229 &&
+            !event.altKey &&
+            !event.metaKey &&
+            !event.ctrlKey
+          ) {
+            if (stateRef.current.slashState) {
+              const currentView = viewRef.current;
+              if (currentView) {
+                slashDismissedTextRef.current = serializeDoc(currentView.state.doc);
+              }
+              event.preventDefault();
+              setSlashState(null);
+              setSlashIndex(0);
+              setSlashShowAll(false);
+              return true;
+            }
+            if (stateRef.current.mentionState) {
+              event.preventDefault();
+              setMentionState(null);
+              setMentionIndex(0);
+              return true;
+            }
+            // Skip ProseMirror's captureKeyDown (which unconditionally calls
+            // event.preventDefault() on Escape) when no popup is open, so
+            // enclosing overlays such as the Thread drawer can handle Escape.
+            return true;
+          }
+          return false;
+        },
         mousedown() {
           // A click selects the insertion point the user chose.
           restoreCaretOnFocus.current = false;
@@ -1525,42 +1592,81 @@ export function ProseMirrorComposer({
     persistDraft(draftScope, view.state.doc, attachments);
   }, [attachments, draftScope, persistDraft]);
 
-  // Re-evaluate ProseMirror's contenteditable attribute whenever `disabled` changes
-  // (fixes initial channel load leaving contenteditable="false" after /api/bootstrap resolves).
+  // Re-evaluate ProseMirror's contenteditable and combobox/textbox ARIA attributes
+  // whenever disabled, placeholder, or @mention / slash popup state changes.
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
-    view.setProps({ editable: () => !disabled });
+    const popupActive = mentionActive || slashActive;
+    const attrs: Record<string, string> = {
+      class: 'spike-editor',
+      style: 'min-height: 1.5lh; resize: none;',
+      role: popupActive ? 'combobox' : 'textbox',
+      'aria-multiline': 'true',
+      'aria-label': placeholder || fallbackMessageLabel,
+      enterkeyhint: 'enter',
+    };
+    if (disabled) {
+      attrs['aria-disabled'] = 'true';
+    }
+    if (popupActive && activeListId) {
+      attrs['aria-autocomplete'] = 'list';
+      attrs['aria-expanded'] = 'true';
+      attrs['aria-controls'] = activeListId;
+      if (activeOptionId) {
+        attrs['aria-activedescendant'] = activeOptionId;
+      }
+    }
+    view.setProps({
+      editable: () => !disabled,
+      attributes: attrs,
+    });
+  }, [disabled, placeholder, fallbackMessageLabel, mentionActive, slashActive, activeListId, activeOptionId]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
     if (autoFocus && !disabled) {
       view.focus();
     }
   }, [disabled, autoFocus]);
 
-  useEffect(() => {
-    const view = viewRef.current;
-    if (!view) return;
-    view.setProps({
-      attributes: {
-        class: 'spike-editor',
-        style: 'min-height: 1.5lh; outline: none; resize: none;',
-        role: 'textbox',
-        'aria-multiline': 'true',
-        'aria-label': messageAriaLabel,
-        enterkeyhint: 'enter',
-      },
-    });
-  }, [messageAriaLabel]);
-
   const canSend = !disabled && !uploading && !sending && (!isEmpty || attachments.length > 0);
 
   return (
     <div className={styles.composerContext}>
-      <div className={styles.composerDock} data-composer-dock="" ref={dockRef}>
+      <div
+        className={styles.composerDock}
+        data-composer-dock=""
+        ref={dockRef}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && !e.altKey && !e.metaKey && !e.ctrlKey && !e.defaultPrevented) {
+            if (slashState) {
+              const currentView = viewRef.current;
+              if (currentView) {
+                slashDismissedTextRef.current = serializeDoc(currentView.state.doc);
+              }
+              e.preventDefault();
+              setSlashState(null);
+              setSlashIndex(0);
+              setSlashShowAll(false);
+              currentView?.focus();
+            } else if (mentionState) {
+              e.preventDefault();
+              setMentionState(null);
+              setMentionIndex(0);
+              viewRef.current?.focus();
+            }
+          }
+        }}
+      >
         {mentionState && (
           <MentionCompletions
             candidates={candidates}
             query={mentionState.query}
             activeIndex={mentionIndex}
+            listId={mentionListId}
+            getOptionId={mentionOptionId}
             onActiveIndexChange={setMentionIndex}
             onSelect={insertMention}
           />
@@ -1569,6 +1675,8 @@ export function ProseMirrorComposer({
           <SlashCommandMenu
             result={slashQueryResult}
             activeIndex={slashIndex}
+            listId={slashListId}
+            getOptionId={slashOptionId}
             onActiveIndexChange={setSlashIndex}
             onSelect={(cmd) => {
               const normalizedQuery =
@@ -1820,6 +1928,7 @@ export function ProseMirrorComposer({
                       )}
                       aria-expanded={Boolean(slashQueryResult)}
                       aria-haspopup="listbox"
+                      aria-controls={slashActive ? slashListId : undefined}
                       title={effectiveSlashContext.t(
                         'chat:slashCommands.triggerTitle',
                         'Slash commands (/)',

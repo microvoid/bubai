@@ -37,15 +37,20 @@ export function MentionCompletions({
   activeIndex,
   onActiveIndexChange,
   onSelect,
+  listId: externalListId,
+  getOptionId,
 }: {
   candidates: readonly MentionCandidate[];
   query: string;
   activeIndex: number;
   onActiveIndexChange?: (index: number) => void;
   onSelect: (candidate: MentionCandidate) => void;
+  listId?: string;
+  getOptionId?: (index: number, candidate: MentionCandidate) => string;
 }) {
   const { t } = useTranslation(['chat']);
-  const listId = useId();
+  const generatedListId = useId();
+  const listId = externalListId ?? generatedListId;
   const listRef = useRef<HTMLDivElement | null>(null);
   const filtered = filterMentionCandidates(candidates, query);
   const clampedIndex = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : 0;
@@ -99,7 +104,7 @@ export function MentionCompletions({
                 </div>
               )}
               <div
-                id={`${listId}-${idx}`}
+                id={getOptionId ? getOptionId(idx, item) : `${listId}-${idx}`}
                 role="option"
                 tabIndex={-1}
                 aria-selected={selected}

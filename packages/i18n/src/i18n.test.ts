@@ -260,6 +260,51 @@ describe('createBubaiI18n, ICU plurals & fallback chains', () => {
       }
     }
   });
+
+  test('renders common:a11y ICU templates cleanly across all 10 locales', () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      const i18n = createBubaiI18n({ locale, defaultNS: 'common' });
+
+      const react = i18n.t('common:a11y.reactWithEmoji', { emoji: '👍' });
+      expect(react).toContain('👍');
+      expect(react).not.toMatch(/[{}]/);
+
+      for (const count of [1, 2, 5]) {
+        const pill = i18n.t('common:a11y.reactionPill', { emoji: '🔥', count });
+        expect(pill).toContain('🔥');
+        expect(pill).toContain(String(count));
+        expect(pill).not.toMatch(/[{}]/);
+      }
+
+      for (const count of [0, 1, 2, 5]) {
+        const unread = i18n.t('common:a11y.unreadActivityCount', { count });
+        expect(unread.length).toBeGreaterThan(0);
+        if (count > 0) expect(unread).toContain(String(count));
+        expect(unread).not.toMatch(/[{}]/);
+      }
+
+      const lightbox = i18n.t('common:a11y.lightboxImageOf', {
+        current: 2,
+        total: 5,
+      });
+      expect(lightbox).toContain('2');
+      expect(lightbox).toContain('5');
+      expect(lightbox).not.toMatch(/[{}]/);
+
+      if (locale === 'fr') {
+        expect(i18n.t('common:a11y.workspaceNavigation')).toContain('l’espace de travail');
+        expect(i18n.t('common:a11y.repositionAvatar')).toContain('l’avatar');
+      }
+    }
+
+    const ru = createBubaiI18n({ locale: 'ru', defaultNS: 'common' });
+    expect(ru.t('common:a11y.unreadActivityCount', { count: 1 })).toBe('1 непрочитанное событие');
+    expect(ru.t('common:a11y.unreadActivityCount', { count: 2 })).toBe('2 непрочитанных события');
+    expect(ru.t('common:a11y.unreadActivityCount', { count: 5 })).toBe('5 непрочитанных событий');
+    expect(ru.t('common:a11y.reactionPill', { emoji: '👍', count: 1 })).toBe('👍, 1 реакция');
+    expect(ru.t('common:a11y.reactionPill', { emoji: '👍', count: 2 })).toBe('👍, 2 реакции');
+    expect(ru.t('common:a11y.reactionPill', { emoji: '👍', count: 5 })).toBe('👍, 5 реакций');
+  });
 });
 
 describe('translateServer', () => {

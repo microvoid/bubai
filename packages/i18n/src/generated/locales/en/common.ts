@@ -216,6 +216,26 @@ const resource = {
     "byoaAutoComment": "Install @bubx/cli, sign in, and auto-configure local agents",
     "byoaAutoRescanComment": "Re-scan newly installed local agents anytime: bub setup",
     "byoaAutoReceipt": "bub setup · codex, claude-code, antigravity detected"
+  },
+  "a11y": {
+    "channelAccess": "Channel access",
+    "downArrow": "Down arrow",
+    "editMessage": "Edit message",
+    "inviteEmail": "Email address to invite",
+    "lightboxImageOf": "Image {current} of {total}",
+    "manageMembers": "Manage members",
+    "reactWithEmoji": "React with {emoji}",
+    "reactionPill": "{emoji}, {count, plural, one {# reaction} other {# reactions}}",
+    "repositionAvatar": "Drag or use arrow keys to reposition avatar",
+    "sectionName": "Section name",
+    "selectChannel": "Select a channel",
+    "skipToMain": "Skip to main content",
+    "stepCompleted": "Completed",
+    "stepFailed": "Failed",
+    "stepRunning": "Running",
+    "unreadActivityCount": "{count, plural, =0 {No unread items} one {# unread item} other {# unread items}}",
+    "upArrow": "Up arrow",
+    "workspaceNavigation": "Workspace navigation"
   }
 } as const;
 

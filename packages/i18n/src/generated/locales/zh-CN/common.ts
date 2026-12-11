@@ -216,6 +216,26 @@ const resource = {
     "byoaAutoComment": "自动安装 @bubx/cli、登录并配置本机 Agent",
     "byoaAutoRescanComment": "后续随时重新扫描本机 Agent：bub setup",
     "byoaAutoReceipt": "bub setup · 已探测 codex、claude-code、antigravity"
+  },
+  "a11y": {
+    "channelAccess": "频道权限",
+    "downArrow": "向下箭头",
+    "editMessage": "编辑消息",
+    "inviteEmail": "受邀邮箱地址",
+    "lightboxImageOf": "第 {current} 张图片，共 {total} 张",
+    "manageMembers": "管理成员",
+    "reactWithEmoji": "用 {emoji} 回应",
+    "reactionPill": "{emoji}，{count, plural, other {# 个回应}}",
+    "repositionAvatar": "拖动或使用方向键调整头像位置",
+    "sectionName": "分组名称",
+    "selectChannel": "选择频道",
+    "skipToMain": "跳至主要内容",
+    "stepCompleted": "已完成",
+    "stepFailed": "失败",
+    "stepRunning": "运行中",
+    "unreadActivityCount": "{count, plural, =0 {无未读动态} other {# 条未读动态}}",
+    "upArrow": "向上箭头",
+    "workspaceNavigation": "工作区导航"
   }
 } as const;
 

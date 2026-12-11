@@ -619,6 +619,7 @@ export const BuzzBottomSheet = React.memo(function BuzzBottomSheet({
     <Animated.View
       testID={testID}
       accessibilityViewIsModal={visible}
+      onAccessibilityEscape={requestClose}
       onLayout={handleSheetLayout}
       style={[
         styles.sheet,
@@ -668,7 +669,11 @@ export const BuzzBottomSheet = React.memo(function BuzzBottomSheet({
   );
 
   const overlay = (
-    <View style={styles.root} pointerEvents="box-none">
+    <View
+      style={styles.root}
+      pointerEvents="box-none"
+      onAccessibilityEscape={requestClose}
+    >
       <Animated.View
         pointerEvents="none"
         style={[

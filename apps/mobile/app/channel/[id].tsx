@@ -227,6 +227,7 @@ const JumpToLatestButton = React.memo(
           testID="jump-to-latest"
           accessibilityRole="button"
           accessibilityLabel={t('chat:message.jumpToLatest', 'Jump to latest messages')}
+          hitSlop={4}
           onPress={onPress}
           style={({ pressed }) => [
             styles.jumpToLatestBtn,
@@ -1101,7 +1102,9 @@ export default function ChannelScreen() {
                 <Pressable
                   testID="directory-join"
                   accessibilityRole="button"
+                  accessibilityState={{ disabled: joining, busy: joining }}
                   disabled={joining}
+                  hitSlop={{ top: 7, bottom: 7, left: 4, right: 4 }}
                   onPress={handleJoinPress}
                   style={{
                     backgroundColor: colors.primary,

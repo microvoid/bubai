@@ -24,7 +24,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       --border-strong: #d4d4d8;
       --fg: #09090b;
       --fg-2: #52525b;
-      --fg-3: #71717a;
+      --fg-3: #606068;
       --accent: #2563eb;
       --accent-soft: rgba(37, 99, 235, 0.1);
       --accent-2: #0d9488;
@@ -60,7 +60,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       --border-strong: #3f3f46;
       --fg: #fafafa;
       --fg-2: #a1a1aa;
-      --fg-3: #71717a;
+      --fg-3: #92929c;
       --accent: #3b82f6;
       --accent-soft: rgba(59, 130, 246, 0.16);
       --accent-2: #14b8a6;
@@ -110,6 +110,36 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     :focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .skip-link {
+      position: absolute;
+      left: 12px;
+      top: -48px;
+      z-index: 100;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: var(--fg);
+      color: var(--surface);
+      font-size: 13px;
+      font-weight: 500;
+      text-decoration: none;
+    }
+
+    .skip-link:focus {
+      top: 12px;
     }
 
     ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -166,6 +196,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     }
 
     .brand-title {
+      margin: 0;
       font-size: 14px;
       font-weight: 600;
       letter-spacing: -0.015em;
@@ -335,6 +366,14 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     }
 
     .section-cta {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      padding: 4px 6px;
+      margin: -4px -6px;
+      border-radius: 6px;
+      font-family: inherit;
+      cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 4px;
@@ -344,11 +383,15 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       transition: color 150ms ease, transform 150ms ease;
     }
 
-    .section:hover .section-cta {
+    .section:hover .section-cta,
+    .section-cta:hover,
+    .section-cta:focus-visible {
       color: var(--fg);
     }
 
-    .section:hover .section-cta svg {
+    .section:hover .section-cta svg,
+    .section-cta:hover svg,
+    .section-cta:focus-visible svg {
       transform: translateX(2px);
     }
 
@@ -532,6 +575,11 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     .map-node {
       cursor: pointer;
+    }
+
+    .map-node:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
     }
 
     .map-node-pulse {
@@ -788,8 +836,12 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
     .speed-dt-input:focus {
       border-color: var(--accent);
-      outline: none;
       box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+
+    .speed-dt-input:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
     }
 
     .speed-popover-foot {
@@ -903,7 +955,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       transform: translateX(-50%);
       padding: 3px 9px;
       border-radius: 999px;
-      background: var(--accent);
+      background: #1d4ed8;
       color: #ffffff;
       font-size: 11px;
       font-weight: 500;
@@ -1405,17 +1457,40 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       vertical-align: middle;
     }
 
+    tbody th[scope="row"] {
+      color: var(--fg);
+      font-weight: 400;
+      white-space: normal;
+      padding: 10px 8px 10px 0;
+      vertical-align: middle;
+    }
+
     th.r, td.r {
       text-align: right;
       padding-right: 0;
       padding-left: 8px;
     }
 
-    tr:last-child td { border-bottom: 0; }
+    tr:last-child td, tr:last-child th { border-bottom: 0; }
 
     tr.probe-row { cursor: pointer; transition: background 120ms ease; }
     tr.probe-row:hover { background: var(--hover); }
     tr.probe-row.selected { background: var(--accent-soft); }
+
+    .probe-row-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border-radius: 4px;
+    }
 
     .node-inspector {
       border: 1px solid var(--border);
@@ -1552,8 +1627,23 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     }
 
     .toast.err {
-      background: var(--err-dot);
+      background: #b91c1c;
       color: #ffffff;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+      .map-node-pulse,
+      .skel {
+        animation: none !important;
+      }
     }
 
     @media (max-width: 760px) {
@@ -1583,17 +1673,18 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
   </style>
 </head>
 <body>
+  <a class="skip-link" href="#main">跳转到主要内容</a>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M2.5 11.5L8 2.5L13.5 11.5H2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
             <circle cx="8" cy="9.2" r="1.2" fill="currentColor"/>
           </svg>
         </div>
-        <span class="brand-title">BubAI Edge CDN</span>
-        <span class="brand-sep">/</span>
+        <h1 class="brand-title">BubAI Edge CDN</h1>
+        <span class="brand-sep" aria-hidden="true">/</span>
         <span class="brand-domains mono" id="domainLabel">${safeDomain}</span>
       </div>
       <div class="topbar-controls">
@@ -1602,8 +1693,8 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           <button type="button" class="seg-btn" data-range="7d" aria-pressed="false">7d</button>
           <button type="button" class="seg-btn" data-range="30d" aria-pressed="false">30d</button>
         </div>
-        <button type="button" class="icon-btn" id="themeBtn" aria-label="切换浅色或深色主题" title="切换主题">
-          <svg id="themeIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="icon-btn" id="themeBtn" aria-label="切换浅色或深色主题" aria-pressed="false" title="切换主题">
+          <svg id="themeIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
           </svg>
         </button>
@@ -1611,27 +1702,28 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     </div>
   </header>
 
-  <main class="main">
+  <main class="main" id="main" tabindex="-1">
     <div class="auth-bar" id="authBar">
       <span style="font-size:13px;color:var(--fg-2)">此面板已启用访问口令，请输入后加载实时数据</span>
       <div style="display:flex;gap:8px;align-items:center">
+        <label for="tokenInput" class="sr-only">访问口令</label>
         <input class="auth-input mono" id="tokenInput" type="password" placeholder="DASHBOARD_TOKEN" />
         <button type="button" class="btn btn-primary" id="tokenSaveBtn">解锁</button>
       </div>
     </div>
 
     <!-- Section 1: Traffic & Spend -->
-    <section class="section" id="secTraffic" role="button" tabindex="0" aria-label="展开流量与成本详情">
+    <section class="section" id="secTraffic" aria-labelledby="secTrafficHeading">
       <div class="section-head">
         <div class="section-title-group">
-          <h2 class="section-title">流量与成本</h2>
+          <h2 class="section-title" id="secTrafficHeading">流量与成本</h2>
           <span class="section-meta" id="trafficMeta">加载中…</span>
         </div>
         <div class="section-right">
           <span class="section-summary mono" id="trafficSummary">—</span>
-          <span class="section-cta">查看明细
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8L6 12.5"/></svg>
-          </span>
+          <button type="button" class="section-cta" data-open-drawer="traffic" aria-label="查看明细 · 流量与成本">查看明细
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5"/></svg>
+          </button>
         </div>
       </div>
 
@@ -1660,13 +1752,13 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       </div>
 
       <div class="chart-wrap">
-        <svg class="chart-svg" id="trendSvg" viewBox="0 0 950 136" preserveAspectRatio="none" aria-label="境内外每小时流量趋势"></svg>
+        <svg class="chart-svg" id="trendSvg" role="img" viewBox="0 0 950 136" preserveAspectRatio="none" aria-label="境内外每小时流量趋势"></svg>
         <div class="chart-tooltip mono" id="chartTooltip"></div>
         <div class="chart-foot">
           <span class="mono" id="chartAxisLeft">—</span>
           <div class="chart-legend">
-            <span class="legend-item"><i class="swatch" style="background:var(--accent)"></i>境内腾讯云</span>
-            <span class="legend-item"><i class="swatch" style="background:var(--accent-2)"></i>境外 Cloudflare</span>
+            <span class="legend-item"><i class="swatch" aria-hidden="true" style="background:var(--accent)"></i>境内腾讯云</span>
+            <span class="legend-item"><i class="swatch" aria-hidden="true" style="background:var(--accent-2)"></i>境外 Cloudflare</span>
           </div>
           <span class="mono" id="chartAxisRight">—</span>
         </div>
@@ -1674,17 +1766,17 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     </section>
 
     <!-- Section 2: Global Speed & Routing -->
-    <section class="section" id="secSpeed" role="button" tabindex="0" aria-label="展开全球速度与分流详情">
+    <section class="section" id="secSpeed" aria-labelledby="secSpeedHeading">
       <div class="section-head">
         <div class="section-title-group">
-          <h2 class="section-title">全球速度与分流</h2>
+          <h2 class="section-title" id="secSpeedHeading">全球速度与分流</h2>
           <span class="section-meta mono" id="speedMeta">加载中…</span>
         </div>
         <div class="section-right">
           <span class="section-summary mono" id="speedSummary">—</span>
-          <span class="section-cta">节点明细
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8L6 12.5"/></svg>
-          </span>
+          <button type="button" class="section-cta" data-open-drawer="speed" aria-label="节点明细 · 全球速度与分流">节点明细
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5"/></svg>
+          </button>
         </div>
       </div>
 
@@ -1728,12 +1820,12 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
             <span class="speed-available-window mono" id="speedAvailableWindow" data-testid="speed-available-window">已存历史：加载中…</span>
           </div>
           <div class="speed-quick-presets" id="speedQuickPresets" data-testid="speed-quick-presets">
-            <button type="button" class="preset-chip" data-quick="6h">近 6 小时</button>
-            <button type="button" class="preset-chip" data-quick="today">今天</button>
-            <button type="button" class="preset-chip" data-quick="yesterday">昨天</button>
-            <button type="button" class="preset-chip" data-quick="last-peak" data-testid="speed-quick-peak">昨晚高峰 (20:00–23:00)</button>
-            <button type="button" class="preset-chip" data-quick="3d">近 3 天</button>
-            <button type="button" class="preset-chip" data-quick="all-available">全部已有数据</button>
+            <button type="button" class="preset-chip" data-quick="6h" aria-pressed="false">近 6 小时</button>
+            <button type="button" class="preset-chip" data-quick="today" aria-pressed="false">今天</button>
+            <button type="button" class="preset-chip" data-quick="yesterday" aria-pressed="false">昨天</button>
+            <button type="button" class="preset-chip" data-quick="last-peak" data-testid="speed-quick-peak" aria-pressed="false">昨晚高峰 (20:00–23:00)</button>
+            <button type="button" class="preset-chip" data-quick="3d" aria-pressed="false">近 3 天</button>
+            <button type="button" class="preset-chip" data-quick="all-available" aria-pressed="false">全部已有数据</button>
           </div>
           <div class="speed-datetime-row">
             <label class="speed-field">
@@ -1757,17 +1849,17 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
       <div class="map-stage">
         <div class="map-canvas">
-          <svg class="world-map-svg" id="speedMapSvg" viewBox="0 25 1000 430" aria-label="全球边缘节点与境内外分流地图"></svg>
+          <svg class="world-map-svg" id="speedMapSvg" role="region" viewBox="0 25 1000 430" aria-label="全球边缘节点与境内外分流地图"></svg>
           <div class="map-tooltip mono" id="mapTooltip"></div>
         </div>
         <div class="map-foot">
           <div class="map-region-pills" id="mapRegionPills"></div>
           <div class="map-legend">
-            <span class="legend-item"><i class="swatch" style="background:var(--accent)"></i>境内腾讯云</span>
-            <span class="legend-item"><i class="swatch" style="background:var(--accent-2)"></i>境外 Cloudflare</span>
-            <span class="legend-item"><i class="dot ok"></i>&le;80ms</span>
-            <span class="legend-item"><i class="dot warn"></i>&le;220ms</span>
-            <span class="legend-item"><i class="dot err"></i>&gt;220ms</span>
+            <span class="legend-item"><i class="swatch" aria-hidden="true" style="background:var(--accent)"></i>境内腾讯云</span>
+            <span class="legend-item"><i class="swatch" aria-hidden="true" style="background:var(--accent-2)"></i>境外 Cloudflare</span>
+            <span class="legend-item"><i class="dot ok" aria-hidden="true"></i>&le;80ms</span>
+            <span class="legend-item"><i class="dot warn" aria-hidden="true"></i>&le;220ms</span>
+            <span class="legend-item"><i class="dot err" aria-hidden="true"></i>&gt;220ms</span>
           </div>
         </div>
       </div>
@@ -1784,7 +1876,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           </div>
         </div>
         <div class="speed-trend-stage" id="speedTrendStage">
-          <svg class="speed-trend-svg" id="speedTrendSvg" viewBox="0 0 950 184" aria-label="全球多区域访问速度时间趋势"></svg>
+          <svg class="speed-trend-svg" id="speedTrendSvg" role="img" viewBox="0 0 950 184" aria-label="全球多区域访问速度时间趋势"></svg>
           <div class="trend-brush-badge mono" id="speedTrendBrushBadge"></div>
           <div class="speed-trend-tooltip mono" id="speedTrendTooltip" data-testid="speed-trend-tooltip"></div>
           <div id="speedTrendEmpty" hidden></div>
@@ -1793,17 +1885,17 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     </section>
 
     <!-- Section 3: Security & Protocol Health -->
-    <section class="section" id="secSecurity" role="button" tabindex="0" aria-label="展开安全与协议健康详情">
+    <section class="section" id="secSecurity" aria-labelledby="secSecurityHeading">
       <div class="section-head">
         <div class="section-title-group">
-          <h2 class="section-title">安全与协议健康</h2>
+          <h2 class="section-title" id="secSecurityHeading">安全与协议健康</h2>
           <span class="section-meta" id="securityMeta">加载中…</span>
         </div>
         <div class="section-right">
           <span id="securityBadge"></span>
-          <span class="section-cta">体检详情
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8L6 12.5"/></svg>
-          </span>
+          <button type="button" class="section-cta" data-open-drawer="security" aria-label="体检详情 · 安全与协议健康">体检详情
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5"/></svg>
+          </button>
         </div>
       </div>
       <div class="security-grid">
@@ -1823,20 +1915,20 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
   </main>
 
   <div class="drawer-backdrop" id="drawerBackdrop"></div>
-  <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+  <div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" inert aria-hidden="true">
     <div class="drawer-head">
       <h3 class="drawer-title" id="drawerTitle">详情</h3>
       <div class="drawer-actions">
         <div id="drawerPrimaryAction"></div>
         <button type="button" class="icon-btn" id="drawerCloseBtn" aria-label="关闭详情">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
             <path d="M18 6L6 18M6 6l12 12"/>
           </svg>
         </button>
       </div>
     </div>
     <div class="drawer-body" id="drawerBody"></div>
-  </aside>
+  </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -2104,6 +2196,13 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       if (grade === 'good') return 'ok';
       if (grade === 'fair') return 'warn';
       return 'err';
+    }
+
+    function gradeToStatusText(grade) {
+      if (grade === 'good') return '正常';
+      if (grade === 'fair') return '偏慢';
+      if (grade === 'poor') return '较慢';
+      return '异常';
     }
 
     function gradeToColor(grade) {
@@ -2494,6 +2593,8 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     function applyTheme(theme) {
       document.documentElement.setAttribute('data-theme', theme);
       localStorage.setItem('cdn_dash_theme', theme);
+      const themeBtn = $('themeBtn');
+      if (themeBtn) themeBtn.setAttribute('aria-pressed', String(theme === 'dark'));
       $('themeIcon').innerHTML = theme === 'dark'
         ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>'
         : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
@@ -2737,7 +2838,9 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       if (pop) {
         pop.hidden = !state.speedPopoverOpen;
         pop.querySelectorAll('[data-quick]').forEach((chip) => {
-          chip.classList.toggle('active', state.speedQuickActive === chip.dataset.quick);
+          const isActive = state.speedQuickActive === chip.dataset.quick;
+          chip.classList.toggle('active', isActive);
+          chip.setAttribute('aria-pressed', String(isActive));
         });
       }
 
@@ -2912,7 +3015,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       }
       if (legendEl) {
         legendEl.innerHTML = activeSeries.map((s) =>
-          '<span class="legend-item"><i class="swatch" style="background:' + s.color + '"></i>' + esc(s.group) + '</span>'
+          '<span class="legend-item"><i class="swatch" aria-hidden="true" style="background:' + s.color + '"></i>' + esc(s.group) + '</span>'
         ).join('');
       }
 
@@ -3093,7 +3196,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
             dotsHtml += '<circle cx="' + nearest.x.toFixed(1) + '" cy="' + yOf(plotVal).toFixed(1) + '" r="4.2" fill="' + s.color + '" stroke="var(--surface)" stroke-width="1.6"/>';
           }
           rowsHtml += '<div class="trend-tip-row">' +
-            '<span class="trend-tip-grp"><i class="swatch" style="background:' + s.color + '"></i>' + esc(s.group) + '</span>' +
+            '<span class="trend-tip-grp"><i class="swatch" aria-hidden="true" style="background:' + s.color + '"></i>' + esc(s.group) + '</span>' +
             '<span>均 ' + (g.avgTtfbMs != null ? (g.avgTtfbMs + 'ms') : '—') + ' · P95 ' + (g.p95TtfbMs != null ? (g.p95TtfbMs + 'ms') : '—') + '</span>' +
           '</div>';
         }
@@ -3393,12 +3496,16 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
       const labelStyleAttr = 'font-size="' + labelFontSize + '" style="font-size:' + labelFontSize + 'px;stroke-width:' + labelStrokeW + 'px"';
       const pinsSvg = allPins.map((p, i) => {
+        const route = p.isChina ? '境内腾讯云 CDN' : '境外 Cloudflare Edge';
         if (!p.hasSample) {
-          return '<g class="map-node" data-pin="' + i + '">' +
+          const ghostAria = p.label + ' (' + p.region + ')，' + route + '，该时段无样本';
+          return '<g class="map-node" data-pin="' + i + '" tabindex="0" role="button" aria-label="' + esc(ghostAria) + '">' +
             '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + ghostDotR.toFixed(1) + '" fill="' + p.color + '" opacity="0.45"/>' +
           '</g>';
         }
-        return '<g class="map-node" data-pin="' + i + '">' +
+        const valText = p.ms != null ? (p.ms + 'ms') : '异常';
+        const activeAria = p.label + ' (' + p.region + ')，' + route + '，' + valText + '，查看节点详情';
+        return '<g class="map-node" data-pin="' + i + '" tabindex="0" role="button" aria-label="' + esc(activeAria) + '">' +
           (hitTargetR > 0 ? '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + hitTargetR.toFixed(1) + '" fill="transparent"/>' : '') +
           '<circle class="map-node-pulse" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + activePulseR.toFixed(1) + '" fill="' + p.color + '"/>' +
           '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + activeDotR.toFixed(1) + '" fill="' + p.color + '" stroke="var(--surface)" stroke-width="' + activeStrokeW + '"/>' +
@@ -3421,49 +3528,76 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         '<path class="map-china" d="' + CHINA_TERRITORY_D + '"/>' +
         arcs +
         pinsSvg +
-        '<g class="map-labels-layer">' + labelsSvg + '</g>';
+        '<g class="map-labels-layer" aria-hidden="true">' + labelsSvg + '</g>';
 
-      svg.onmousemove = (e) => {
-        const g = e.target.closest('.map-node');
-        if (!g) { hideTip(tip); return; }
-        const p = allPins[Number(g.dataset.pin)];
-        if (!p) return;
+      const buildPinTipHtml = (p) => {
         const route = p.isChina ? '境内 · 腾讯云 CDN' : '境外 · Cloudflare Edge';
-        let tipHtml;
         if (p.hasSample) {
           const avgTxt = p.avgTtfbMs != null ? (p.avgTtfbMs + 'ms') : '—';
           const p95Txt = p.p95TtfbMs != null ? (p.p95TtfbMs + 'ms') : '—';
           const latestTxt = p.latestTtfbMs != null ? (p.latestTtfbMs + 'ms') : '—';
           const availTxt = p.availabilityPct != null ? (p.availabilityPct + '%') : '—';
-          tipHtml =
+          return (
             '<strong>' + esc(p.label) + '</strong> (' + esc(p.region) + ') · ' + route +
             '<br/>均值 ' + avgTxt + ' · P95 ' + p95Txt + ' · 最新 ' + latestTxt +
             '<br/>可用率 ' + availTxt + ' · ' + p.sampleCount + ' 样本 · HTTP ' + (p.statusCode ?? '—') +
-            '<br/>IP ' + esc(p.ip || '—');
-        } else {
-          tipHtml = '<strong>' + esc(p.label) + '</strong> (' + esc(p.region) + ')<br/>' + route + '<br/>该时段无样本';
+            '<br/>IP ' + esc(p.ip || '—')
+          );
         }
-        const rect = svg.getBoundingClientRect();
-        const relX = e.clientX - rect.left;
-        const relY = e.clientY - rect.top;
-        showTip(tip, tipHtml, (tipW, tipH) => ({
+        return '<strong>' + esc(p.label) + '</strong> (' + esc(p.region) + ')<br/>' + route + '<br/>该时段无样本';
+      };
+
+      const showPinTipAt = (p, relX, relY, rect) => {
+        showTip(tip, buildPinTipHtml(p), (tipW, tipH) => ({
           left: relX > rect.width * 0.62
             ? Math.max(8, relX - tipW - 12)
             : Math.min(Math.max(8, relX + 12), Math.max(8, rect.width - tipW - 8)),
           top: Math.min(Math.max(8, relY - 12), Math.max(8, rect.height - tipH - 8)),
         }));
       };
-      svg.onmouseleave = () => { hideTip(tip); };
-      svg.onclick = (e) => {
-        const g = e.target.closest('.map-node');
-        if (!g) return;
-        const p = allPins[Number(g.dataset.pin)];
-        if (p && p.hasSample && p.probeKey) {
+
+      const activateMapPin = (p, e) => {
+        if (!p) return;
+        if (p.hasSample && p.probeKey) {
           e.stopPropagation();
           state.selectedProbeKey = p.probeKey;
           state.probeScope = 'all';
           openDrawer('speed');
+        } else {
+          const rect = svg.getBoundingClientRect();
+          showPinTipAt(p, (p.x / 1000) * rect.width, ((p.y - 25) / 430) * rect.height, rect);
         }
+      };
+
+      svg.onmousemove = (e) => {
+        const g = e.target.closest('.map-node');
+        if (!g) { hideTip(tip); return; }
+        const p = allPins[Number(g.dataset.pin)];
+        if (!p) return;
+        const rect = svg.getBoundingClientRect();
+        showPinTipAt(p, e.clientX - rect.left, e.clientY - rect.top, rect);
+      };
+      svg.onmouseleave = () => { hideTip(tip); };
+      svg.onfocusin = (e) => {
+        const g = e.target.closest && e.target.closest('.map-node');
+        if (!g) return;
+        const p = allPins[Number(g.dataset.pin)];
+        if (!p) return;
+        const rect = svg.getBoundingClientRect();
+        showPinTipAt(p, (p.x / 1000) * rect.width, ((p.y - 25) / 430) * rect.height, rect);
+      };
+      svg.onfocusout = () => { hideTip(tip); };
+      svg.onclick = (e) => {
+        const g = e.target.closest('.map-node');
+        if (!g) return;
+        activateMapPin(allPins[Number(g.dataset.pin)], e);
+      };
+      svg.onkeydown = (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const g = e.target.closest && e.target.closest('.map-node');
+        if (!g) return;
+        e.preventDefault();
+        activateMapPin(allPins[Number(g.dataset.pin)], e);
       };
 
       const avgMap = new Map((pr.regionAverages || []).map((g) => [g.group, g]));
@@ -3474,15 +3608,18 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
       pills.innerHTML = groups.map((name) => {
         const st = avgMap.get(name);
         if (!st || !st.sampleCount) {
-          return '<span class="map-region-item"><span class="dot"></span>' + esc(name) + '<span class="map-region-ms mono" style="color:var(--fg-3)">—</span></span>';
+          return '<span class="map-region-item"><span class="dot" aria-hidden="true"></span><span class="sr-only">无样本：</span>' + esc(name) + '<span class="map-region-ms mono" style="color:var(--fg-3)">—</span></span>';
         }
         const refMs = state.speedMetric === 'p95' ? st.p95TtfbMs : st.avgTtfbMs;
-        const dotCls = gradeToDotClass(getGradeFromMs(refMs));
+        const grade = getGradeFromMs(refMs);
+        const dotCls = gradeToDotClass(grade);
+        const statusTxt = gradeToStatusText(grade);
         const avgTxt = fmtMs(st.avgTtfbMs, true);
         const p95Txt = 'P95 ' + fmtMs(st.p95TtfbMs, true);
         const availTxt = st.availabilityPct != null ? (st.availabilityPct + '%') : '—';
         return '<span class="map-region-item">' +
-          '<span class="dot ' + dotCls + '"></span>' +
+          '<span class="dot ' + dotCls + '" aria-hidden="true"></span>' +
+          '<span class="sr-only">' + esc(statusTxt) + '：</span>' +
           esc(name) +
           '<span class="map-region-ms mono">' + avgTxt + '</span>' +
           '<span class="map-region-sub mono">' + p95Txt + ' · ' + availTxt + '</span>' +
@@ -3516,10 +3653,10 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         $('checkSummaryList').innerHTML = '<div class="empty-state" style="grid-column:1/-1;padding:6px 0">点击进入详情运行 6 项协议与安全体检</div>';
       } else {
         const allOk = passCount === checks.length;
-        $('securityBadge').innerHTML = '<span class="pill ' + (allOk ? 'ok' : 'err') + '"><i class="dot ' + (allOk ? 'ok' : 'err') + '"></i>' + passCount + '/' + checks.length + ' 通过</span>';
+        $('securityBadge').innerHTML = '<span class="pill ' + (allOk ? 'ok' : 'err') + '"><i class="dot ' + (allOk ? 'ok' : 'err') + '" aria-hidden="true"></i>' + passCount + '/' + checks.length + ' 通过</span>';
         $('checkSummaryList').innerHTML = checks.map((c) =>
           '<div class="check-item">' +
-            '<div class="check-left"><span class="dot ' + (c.ok ? 'ok' : 'err') + '"></span><span class="check-label">' + esc(c.label.replace(/\\s*\\(\\d+\\)$/, '')) + '</span></div>' +
+            '<div class="check-left"><span class="dot ' + (c.ok ? 'ok' : 'err') + '" aria-hidden="true"></span><span class="sr-only">' + (c.ok ? '通过：' : '失败：') + '</span><span class="check-label">' + esc(c.label.replace(/\\s*\\(\\d+\\)$/, '')) + '</span></div>' +
             '<span class="check-code mono">' + (c.statusCode ?? '—') + '</span>' +
           '</div>'
         ).join('');
@@ -3541,25 +3678,50 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
         ['腾讯云 CAT', Boolean(intg.tencentCat)],
       ];
       $('integrationLine').innerHTML = items.map(([label, ok]) =>
-        '<span class="int-item"><span class="dot ' + (ok ? 'ok' : '') + '"></span>' + esc(label) + '</span>'
+        '<span class="int-item"><span class="dot ' + (ok ? 'ok' : '') + '" aria-hidden="true"></span>' + esc(label) + '<span class="sr-only">（' + (ok ? '已接入' : '未配置') + '）</span></span>'
       ).join('');
     }
 
     /* Drawer */
+    let drawerOpener = null;
+
     function openDrawer(section) {
+      if (!state.drawerSection) {
+        drawerOpener = document.activeElement instanceof Element ? document.activeElement : null;
+      }
       state.drawerSection = section;
+      const drawer = $('drawer');
+      const headerEl = document.querySelector('header.topbar');
+      const mainEl = $('main');
+      if (headerEl) headerEl.setAttribute('inert', '');
+      if (mainEl) mainEl.setAttribute('inert', '');
+      drawer.removeAttribute('inert');
+      drawer.removeAttribute('aria-hidden');
       $('drawerBackdrop').classList.add('open');
-      $('drawer').classList.add('open');
+      drawer.classList.add('open');
       document.body.style.overflow = 'hidden';
       renderDrawer();
+      const closeBtn = $('drawerCloseBtn');
+      if (closeBtn) closeBtn.focus();
     }
 
     function closeDrawer() {
       state.drawerSection = null;
       hideAllTooltips();
+      const drawer = $('drawer');
+      const headerEl = document.querySelector('header.topbar');
+      const mainEl = $('main');
       $('drawerBackdrop').classList.remove('open');
-      $('drawer').classList.remove('open');
+      drawer.classList.remove('open');
+      drawer.setAttribute('inert', '');
+      drawer.setAttribute('aria-hidden', 'true');
+      if (headerEl) headerEl.removeAttribute('inert');
+      if (mainEl) mainEl.removeAttribute('inert');
       document.body.style.overflow = '';
+      if (drawerOpener && document.contains(drawerOpener) && typeof drawerOpener.focus === 'function') {
+        drawerOpener.focus();
+      }
+      drawerOpener = null;
     }
 
     function renderNodeHistorySparkline() {
@@ -3694,7 +3856,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           '<span class="node-history-stats mono">' + esc(statsText) + '</span>' +
         '</div>' +
         '<div class="node-history-stage">' +
-          '<svg class="node-history-svg" id="nodeHistorySvg" style="height:' + H + 'px" viewBox="0 0 ' + W + ' ' + H + '" aria-label="单节点历史 TTFB 走势">' + svgHtml + '</svg>' +
+          '<svg class="node-history-svg" id="nodeHistorySvg" role="img" style="height:' + H + 'px" viewBox="0 0 ' + W + ' ' + H + '" aria-label="单节点历史 TTFB 走势">' + svgHtml + '</svg>' +
           '<div class="node-history-tip mono" id="nodeHistoryTip"></div>' +
         '</div>';
 
@@ -3811,16 +3973,16 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           '</div>' +
           '<div>' +
             '<h4 class="drawer-block-title">月度费用拆解<span class="drawer-block-sub">国内按量 · 海外零出网费</span></h4>' +
-            '<div class="table-wrap"><table>' +
-              '<tr><td>腾讯云 CDN（境内按量）</td><td class="r mono">' + usedGb.toFixed(3) + ' GB · ¥' + Number(k.estimatedMonthlyCostCny || 0).toFixed(2) + '</td></tr>' +
-              '<tr><td>Cloudflare R2 + Edge（境外）</td><td class="r mono">' + fmtBytes(k.overseasFluxBytes) + ' · ¥0.00</td></tr>' +
-              '<tr><td>月度警戒阈值</td><td class="r mono">' + (k.monthlyCnFluxLimitGb || 100) + ' GB</td></tr>' +
-            '</table></div>' +
+            '<div class="table-wrap"><table><tbody>' +
+              '<tr><th scope="row">腾讯云 CDN（境内按量）</th><td class="r mono">' + usedGb.toFixed(3) + ' GB · ¥' + Number(k.estimatedMonthlyCostCny || 0).toFixed(2) + '</td></tr>' +
+              '<tr><th scope="row">Cloudflare R2 + Edge（境外）</th><td class="r mono">' + fmtBytes(k.overseasFluxBytes) + ' · ¥0.00</td></tr>' +
+              '<tr><th scope="row">月度警戒阈值</th><td class="r mono">' + (k.monthlyCnFluxLimitGb || 100) + ' GB</td></tr>' +
+            '</tbody></table></div>' +
           '</div>' +
           '<div>' +
             '<h4 class="drawer-block-title">活跃小时明细<span class="drawer-block-sub">仅展示有流量时段</span></h4>' +
             (hourly.length
-              ? '<div class="table-wrap"><table><thead><tr><th>时间</th><th class="r">境内</th><th class="r">境外</th><th class="r">回源</th></tr></thead><tbody>' +
+              ? '<div class="table-wrap"><table><thead><tr><th scope="col">时间</th><th scope="col" class="r">境内</th><th scope="col" class="r">境外</th><th scope="col" class="r">回源</th></tr></thead><tbody>' +
                 hourly.map((h) => '<tr><td class="mono">' + esc(fmtTimeShort(h.hourTs)) + '</td><td class="r mono">' + fmtBytes(h.cnBytes) + '</td><td class="r mono">' + fmtBytes(h.cfBytes) + '</td><td class="r mono">' + fmtBytes(h.originPullBytes) + '</td></tr>').join('') +
                 '</tbody></table></div>'
               : '<div class="empty-state">暂无活跃小时记录。</div>') +
@@ -3871,11 +4033,11 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
             '<div class="drawer-speed-bar">' +
               '<div class="segmented" role="group" aria-label="全球速度时间范围">' +
                 ['6h', '24h', '7d', '30d', 'custom'].map((r) =>
-                  '<button type="button" class="seg-btn js-drawer-range" data-range-key="' + r + '" aria-pressed="' + (state.speedRange === r) + '">' + (r === 'custom' ? '自定义' : r) + '</button>'
+                  '<button type="button" class="seg-btn js-drawer-range" data-range-key="' + r + '" aria-pressed="' + (state.speedRange === r) + '"' + (r === 'custom' ? (' aria-expanded="' + Boolean(state.drawerPopoverOpen) + '" aria-controls="drawerCustomPopover"') : '') + '>' + (r === 'custom' ? '自定义' : r) + '</button>'
                 ).join('') +
               '</div>' +
               '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-                '<button type="button" class="speed-window-pill mono' + (state.speedRange === 'custom' ? ' is-custom' : '') + '" id="drawerWindowPill">' +
+                '<button type="button" class="speed-window-pill mono' + (state.speedRange === 'custom' ? ' is-custom' : '') + '" id="drawerWindowPill" aria-expanded="' + Boolean(state.drawerPopoverOpen) + '" aria-controls="drawerCustomPopover">' +
                   '<span class="speed-window-pill-text">' + esc(winLabel) + '</span>' +
                 '</button>' +
                 (state.speedWindowHistory.length
@@ -3889,12 +4051,12 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
                 '<span class="speed-available-window mono">' + esc(fmtAvailableWindowText(avail)) + '</span>' +
               '</div>' +
               '<div class="speed-quick-presets">' +
-                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === '6h' ? ' active' : '') + '" data-quick="6h">近 6 小时</button>' +
-                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === 'today' ? ' active' : '') + '" data-quick="today">今天</button>' +
-                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === 'yesterday' ? ' active' : '') + '" data-quick="yesterday">昨天</button>' +
-                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === 'last-peak' ? ' active' : '') + '" data-quick="last-peak">昨晚高峰 (20:00–23:00)</button>' +
-                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === '3d' ? ' active' : '') + '" data-quick="3d">近 3 天</button>' +
-                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === 'all-available' ? ' active' : '') + '" data-quick="all-available">全部已有数据</button>' +
+                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === '6h' ? ' active' : '') + '" data-quick="6h" aria-pressed="' + (state.speedQuickActive === '6h') + '">近 6 小时</button>' +
+                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === 'today' ? ' active' : '') + '" data-quick="today" aria-pressed="' + (state.speedQuickActive === 'today') + '">今天</button>' +
+                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === 'yesterday' ? ' active' : '') + '" data-quick="yesterday" aria-pressed="' + (state.speedQuickActive === 'yesterday') + '">昨天</button>' +
+                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === 'last-peak' ? ' active' : '') + '" data-quick="last-peak" aria-pressed="' + (state.speedQuickActive === 'last-peak') + '">昨晚高峰 (20:00–23:00)</button>' +
+                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === '3d' ? ' active' : '') + '" data-quick="3d" aria-pressed="' + (state.speedQuickActive === '3d') + '">近 3 天</button>' +
+                '<button type="button" class="preset-chip js-drawer-quick' + (state.speedQuickActive === 'all-available' ? ' active' : '') + '" data-quick="all-available" aria-pressed="' + (state.speedQuickActive === 'all-available') + '">全部已有数据</button>' +
               '</div>' +
               '<div class="speed-datetime-row">' +
                 '<label class="speed-field"><span class="speed-field-label">开始时间</span><input type="datetime-local" class="speed-dt-input mono" id="drawerFromInput" value="' + esc(toLocalDateTimeInputValue(curWin.fromMs)) + '" /></label>' +
@@ -3944,7 +4106,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
               '<div class="speed-trend-legend" id="drawerTrendLegend"></div>' +
             '</div>' +
             '<div class="speed-trend-stage">' +
-              '<svg class="speed-trend-svg compact" id="drawerTrendSvg" viewBox="0 0 580 132" aria-label="全球访问速度时间趋势"></svg>' +
+              '<svg class="speed-trend-svg compact" id="drawerTrendSvg" role="img" viewBox="0 0 580 132" aria-label="全球访问速度时间趋势"></svg>' +
               '<div class="trend-brush-badge mono" id="drawerTrendBrushBadge"></div>' +
               '<div class="speed-trend-tooltip mono" id="drawerTrendTooltip"></div>' +
               '<div id="drawerTrendEmpty" hidden></div>' +
@@ -3953,7 +4115,9 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
 
         let inspectorHtml = '';
         if (selected) {
-          const sDot = gradeToDotClass(getNodeMetricGrade(selected, state.speedMetric));
+          const sGrade = getNodeMetricGrade(selected, state.speedMetric);
+          const sDot = gradeToDotClass(sGrade);
+          const sStatusTxt = gradeToStatusText(sGrade);
           const wfMax = Math.max(1, selected.totalMs || selected.ttfbMs || 1);
           const wfItems = [
             ['DNS', selected.dnsMs, 'var(--accent-2)'],
@@ -3966,7 +4130,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
             '<div class="node-inspector">' +
               '<div class="inspector-head">' +
                 '<div>' +
-                  '<div class="inspector-title"><span class="dot ' + sDot + '"></span>' + esc(selected.city) + ' <span class="mono" style="font-size:12px;color:var(--fg-2)">(' + esc(selected.region) + ')</span></div>' +
+                  '<div class="inspector-title"><span class="dot ' + sDot + '" aria-hidden="true"></span><span class="sr-only">' + esc(sStatusTxt) + '：</span>' + esc(selected.city) + ' <span class="mono" style="font-size:12px;color:var(--fg-2)">(' + esc(selected.region) + ')</span></div>' +
                   '<div class="inspector-sub">' + esc(selected.isp) + ' · ' + esc(selected.routingLabel) + ' · 最新实测 ' + fmtRel(selected.checkedAt) + ' · ' + (selected.sampleCount ?? 0) + ' 样本</div>' +
                 '</div>' +
                 '<button type="button" class="btn btn-primary" id="btnCopyNodeAi">复制给 AI 排查</button>' +
@@ -4009,16 +4173,18 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           '</div>' +
           '<div class="table-wrap">' +
             (nodes.length
-              ? '<table><thead><tr><th>节点 / 运营商</th><th>分流路由</th><th class="r">时段均值</th><th class="r">可用率</th><th class="r">最新总耗时</th></tr></thead><tbody>' +
+              ? '<table><thead><tr><th scope="col">节点 / 运营商</th><th scope="col">分流路由</th><th scope="col" class="r">时段均值</th><th scope="col" class="r">可用率</th><th scope="col" class="r">最新总耗时</th></tr></thead><tbody>' +
                 nodes.map((n) => {
                   const key = probeKey(n);
                   const isSel = selected && probeKey(selected) === key;
-                  const dotCls = gradeToDotClass(getNodeMetricGrade(n, state.speedMetric));
+                  const nGrade = getNodeMetricGrade(n, state.speedMetric);
+                  const dotCls = gradeToDotClass(nGrade);
+                  const gradeTxt = gradeToStatusText(nGrade);
                   const avgTxt = n.avgTtfbMs != null ? (n.avgTtfbMs + ' ms') : '—';
                   const p95Txt = n.p95TtfbMs != null ? ('P95 ' + n.p95TtfbMs + ' ms') : 'P95 —';
                   const availTxt = n.availabilityPct != null ? (n.availabilityPct + '%') : '—';
                   return '<tr class="probe-row' + (isSel ? ' selected' : '') + '" data-probe-key="' + esc(key) + '">' +
-                    '<td><div style="display:flex;align-items:center;gap:7px"><span class="dot ' + dotCls + '"></span><span>' + esc(n.city) + '</span></div><span class="td-sub">' + esc(n.isp) + '</span></td>' +
+                    '<td><button type="button" class="probe-row-btn" data-probe-key="' + esc(key) + '" aria-pressed="' + Boolean(isSel) + '"><span class="dot ' + dotCls + '" aria-hidden="true"></span><span class="sr-only">' + esc(gradeTxt) + '：</span><span>' + esc(n.city) + '</span></button><span class="td-sub">' + esc(n.isp) + '</span></td>' +
                     '<td>' + esc(n.routingLabel) + '<span class="td-sub mono">' + esc(n.provider) + ' · ' + n.statusCode + '</span></td>' +
                     '<td class="r mono" style="font-weight:600">' + avgTxt + '<span class="td-sub">' + p95Txt + '</span></td>' +
                     '<td class="r mono">' + availTxt + '<span class="td-sub">' + (n.sampleCount ?? 0) + ' 样本</span></td>' +
@@ -4138,10 +4304,25 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           btn.onclick = () => { state.probeScope = btn.dataset.scope; renderDrawer(); };
         });
 
+        const selectProbeRow = (key, restoreFocus) => {
+          state.selectedProbeKey = key;
+          renderDrawer();
+          if (restoreFocus) {
+            const matchBtn = Array.from(body.querySelectorAll('.probe-row-btn')).find((b) => b.dataset.probeKey === key);
+            if (matchBtn) matchBtn.focus();
+          }
+        };
+
+        body.querySelectorAll('.probe-row-btn').forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            selectProbeRow(btn.dataset.probeKey, e.detail === 0);
+          };
+        });
+
         body.querySelectorAll('tr.probe-row').forEach((tr) => {
           tr.onclick = () => {
-            state.selectedProbeKey = tr.dataset.probeKey;
-            renderDrawer();
+            selectProbeRow(tr.dataset.probeKey, false);
           };
         });
 
@@ -4185,7 +4366,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
             '<h4 class="drawer-block-title">协议与防盗链体检<span class="drawer-block-sub">' + (ov?.lastVerify?.checkedAt ? fmtRel(ov.lastVerify.checkedAt) : '尚未运行') + '</span></h4>' +
             (checks.length
               ? '<div class="table-wrap"><table><tbody>' +
-                checks.map((c) => '<tr><td><div style="display:flex;align-items:center;gap:8px"><span class="dot ' + (c.ok ? 'ok' : 'err') + '"></span><span>' + esc(c.label) + '</span></div></td><td class="r mono">' + (c.statusCode ?? '—') + '<span class="td-sub">' + esc(c.detail) + '</span></td></tr>').join('') +
+                checks.map((c) => '<tr><th scope="row"><div style="display:flex;align-items:center;gap:8px"><span class="dot ' + (c.ok ? 'ok' : 'err') + '" aria-hidden="true"></span><span class="sr-only">' + (c.ok ? '通过：' : '失败：') + '</span><span>' + esc(c.label) + '</span></div></th><td class="r mono">' + (c.statusCode ?? '—') + '<span class="td-sub">' + esc(c.detail) + '</span></td></tr>').join('') +
                 '</tbody></table></div>'
               : '<div class="empty-state">尚未运行体检，点击右上角「重新体检」立即检测。</div>') +
           '</div>' +
@@ -4204,7 +4385,7 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
           '<div>' +
             '<h4 class="drawer-block-title">数据源与存储状态</h4>' +
             '<div class="table-wrap"><table><tbody>' +
-              sources.map(([name, ok, text]) => '<tr><td><div style="display:flex;align-items:center;gap:8px"><span class="dot ' + (ok ? 'ok' : '') + '"></span><span>' + esc(name) + '</span></div></td><td class="r" style="color:' + (ok ? 'var(--ok)' : 'var(--fg-3)') + '">' + esc(text) + '</td></tr>').join('') +
+              sources.map(([name, ok, text]) => '<tr><th scope="row"><div style="display:flex;align-items:center;gap:8px"><span class="dot ' + (ok ? 'ok' : '') + '" aria-hidden="true"></span><span>' + esc(name) + '</span></div></th><td class="r" style="color:' + (ok ? 'var(--ok)' : 'var(--fg-3)') + '">' + esc(text) + '</td></tr>').join('') +
             '</tbody></table></div>' +
           '</div>';
 
@@ -4385,17 +4566,19 @@ export function renderDashboardHtml(params: { domain: string; requiresToken: boo
     const bindSection = (id, key) => {
       const el = $(id);
       el.addEventListener('click', (e) => {
-        if (e.target && e.target.closest && e.target.closest('[data-stop-drawer="true"]')) return;
+        if (e.target && e.target.closest && e.target.closest('[data-stop-drawer="true"], button, a, input, select, textarea, .map-node')) return;
         openDrawer(key);
-      });
-      el.addEventListener('keydown', (e) => {
-        if (e.target && e.target.closest && e.target.closest('[data-stop-drawer="true"]')) return;
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDrawer(key); }
       });
     };
     bindSection('secTraffic', 'traffic');
     bindSection('secSpeed', 'speed');
     bindSection('secSecurity', 'security');
+    document.querySelectorAll('[data-open-drawer]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openDrawer(btn.dataset.openDrawer);
+      });
+    });
 
     $('drawerBackdrop').addEventListener('click', closeDrawer);
     $('drawerCloseBtn').addEventListener('click', closeDrawer);

@@ -253,7 +253,12 @@ const CreateChannelModal = React.memo(function CreateChannelModal({
         <Pressable
           testID="create-channel-submit"
           accessibilityRole="button"
+          accessibilityState={{
+            disabled: creating || !name.trim() || !client,
+            busy: creating,
+          }}
           disabled={creating || !name.trim() || !client}
+          hitSlop={{ top: 5, bottom: 5, left: 4, right: 4 }}
           style={({ pressed }) => [
             styles.submitPill,
             {
@@ -281,6 +286,7 @@ const CreateChannelModal = React.memo(function CreateChannelModal({
         </Text>
         <TextInput
           testID="new-channel-name"
+          accessibilityLabel={t('chat:channel.nameLabel')}
           autoFocus
           value={name}
           onChangeText={setName}
@@ -294,6 +300,7 @@ const CreateChannelModal = React.memo(function CreateChannelModal({
           {t('chat:channel.descriptionOptionalLabel', 'Description (optional)')}
         </Text>
         <TextInput
+          accessibilityLabel={t('chat:channel.descriptionOptionalLabel', 'Description (optional)')}
           value={topic}
           onChangeText={setTopic}
           onFocus={() => setFocusedField('topic')}
@@ -428,6 +435,7 @@ const NewDmModal = React.memo(function NewDmModal({
         <TextInput
           autoFocus
           testID="dm-recipient-search"
+          accessibilityLabel={t('chat:dm.searchContactsPlaceholder', 'Search contacts')}
           value={query}
           onChangeText={setQuery}
           onFocus={() => setFocused(true)}
@@ -450,6 +458,7 @@ const NewDmModal = React.memo(function NewDmModal({
             key={p.role + p.id}
             disabled={creating}
             accessibilityRole="button"
+            accessibilityState={{ disabled: creating }}
             onPress={() => void openDirect(p)}
             style={({ pressed }) => [
               styles.recipient,
@@ -694,7 +703,11 @@ function WorkspaceMessages() {
     () => (
       <>
         {error && !channels.length && (
-          <Pressable onPress={() => router.push('/connect')} style={styles.section}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/connect')}
+            style={styles.section}
+          >
             <Text style={{ color: colors.error }}>
               {t('chat:messages.connectFailed', {
                 defaultValue: 'Connection failed ({serverUrl})',
@@ -815,6 +828,7 @@ function WorkspaceMessages() {
                     accessibilityLabel={cat.label}
                     accessibilityState={{ selected }}
                     testID={'section-' + cat.id}
+                    hitSlop={{ top: 5, bottom: 5, left: 2, right: 2 }}
                     onPress={() => setSelectedCategoryId(cat.id)}
                     style={({ pressed }) => [
                       styles.categoryPill,
@@ -888,6 +902,7 @@ function WorkspaceMessages() {
       {notice && (
         <Pressable
           accessibilityRole="button"
+          hitSlop={{ top: 7, bottom: 7, left: 4, right: 4 }}
           onPress={() => router.push('/connect')}
           style={[
             styles.notice,

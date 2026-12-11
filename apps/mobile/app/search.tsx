@@ -65,7 +65,7 @@ type Hit =
 
 type SearchSection = { key: string; title: string; data: Hit[] };
 
-const CLEAR_HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 } as const;
+const CLEAR_HIT_SLOP = { top: 13, bottom: 13, left: 13, right: 13 } as const;
 
 function readCachedHistory(historyKey: string): string[] {
   const stored = cached<unknown>(historyKey);
@@ -872,6 +872,7 @@ const WorkspaceSearch = memo(function WorkspaceSearch({
             <TextInput
               ref={inputRef}
               testID="message-search-input"
+              accessibilityLabel={t('chat:search.placeholder', 'Search messages and channels')}
               autoFocus
               autoCapitalize="none"
               autoCorrect={false}

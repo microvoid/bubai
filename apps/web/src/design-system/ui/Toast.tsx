@@ -274,12 +274,13 @@ function ToastCard({
     if (exiting && reachableOverModal && item === document.activeElement)
       item?.blur();
   }, [exiting, reachableOverModal]);
+  const hasInteractiveActions = Boolean(navigation || children);
   return (
     <div
       ref={card}
       inert={exiting}
       aria-hidden={exiting}
-      role="dialog"
+      role={hasInteractiveActions ? "dialog" : tone === "error" ? "alert" : "status"}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       data-buzz-ui=""

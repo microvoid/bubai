@@ -22,7 +22,7 @@
 - **`bubai-team-dev`**（`antigravity`）：后端/API/DB/CLI/Adapter 根因定位、开发重构与单测。
 - **`bubai-team-ui`**（`antigravity`，**强制绑定 `impeccable` Skill**）：UI/UX 设计、界面改版、视觉与交互打磨。调用必传 `--session "bubai-ui-impeccable"` 热复用规范上下文。
 - **`bubai-team-i18n`**（`antigravity`，**有用户文案改动时必过卡点**）：审查 diff 消除硬编码与写死地区格式、同步补齐 10 语种词典及 `apps/docs` 中英双语、跑通 `pnpm i18n:check` 并返回 `I18N_VERDICT: PASS/FAIL`。调用必传 `--session "bubai-i18n-glossary"`。
-- **`bubai-team-test`**（`codex-app` · `gpt-6.2-sol` · `ultra`）：BUG 复现、Preview 真 Chrome E2E 截图验收（含多语种抽查与反例检查），返回 `VERDICT: PASS/FAIL`。
+- **`bubai-team-test`**（`codex-app` · `gpt-6.2-sol` · `ultra`）：BUG 复现、Preview 真 Chrome E2E 截图与 **WCAG 2.1 AA 无障碍验收**（`axe-core` 零 Critical/Serious、键盘导航/焦点环、读屏语义、Light/Dark 对比度、多语种抽查与反例检查），返回 `VERDICT: PASS/FAIL` 与 `A11Y_VERDICT: PASS/FAIL`。
 - **`bubai-team-运维`**（`codex-app` · `gpt-6.2-sol` · `ultra`）：严格分为 `STAGE: PREVIEW`（验收前拉起预览验活）与 `STAGE: RELEASE`（门禁确认后生产发布）。
 
 > 要求所有子 Bot 返回紧凑结构化回执：`结论 / 变更文件 / 验证命令与结果 / 风险与阻塞`（拒绝冗长散文）。
@@ -37,5 +37,5 @@
   1. **复现与契约先行**：BUG 先派 `test` 复现；跨模块先定接口、错误码、`data-testid` 与 i18n namespace 契约。
   2. **开发与 UI**：同一工作树共享目录时先 `dev` 后 `ui` 串行；物理隔离或启用 `worktree-auto` 时可并行。
   3. **多语言必过卡点**：涉及面向用户文案/文档时串行派 `bubai-team-i18n` 至 `I18N_VERDICT: PASS`（纯内部基础设施显式标注 `i18n-exempt`）。
-  4. **Preview + 对抗性 E2E 验收**：`STAGE: PREVIEW` 验活 → `test` 基于 Preview URL 走 Chrome E2E；关键改动必须包含**反例/破坏性检查**（如重复注入、边界顺序、冷缓存、权限拒绝、多语种溢出），`VERDICT: PASS` 后方可进入发布确认。
+  4. **Preview + 对抗性 E2E 与无障碍验收**：`STAGE: PREVIEW` 验活 → `test` 基于 Preview URL 走 Chrome E2E 与 WCAG 2.1 AA 无障碍检查（`axe-core` 零 Critical/Serious、键盘/焦点环、Light+Dark 对比度、静态门禁 `accessibility-static.test.ts`）；关键改动必须包含**反例/破坏性检查**（如重复注入、边界顺序、冷缓存、权限拒绝、多语种溢出），`VERDICT: PASS` 且 `A11Y_VERDICT: PASS` 后方可进入发布确认。
   5. **发布门禁 + 异步闭环跟踪**：`VERDICT: PASS` 且获人类明确确认后执行 `STAGE: RELEASE`；若触发异步 CI/CD 流水线，必须立即用 `bub schedule add --every 3m --silent --max-runs 10` 自动跟踪直至结束，成功后移除任务并线上复核主动回报，失败则抓日志第一时间告警并附回滚点（禁止反问“要不要帮你回查”）。

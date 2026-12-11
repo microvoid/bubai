@@ -1407,7 +1407,7 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent-standard, #3b82f6);
+  background: var(--affordance-accent-prominent, var(--text-link));
   flex-shrink: 0;
   animation: threadPreviewPulseAnim 1.4s ease-in-out infinite;
 }
@@ -5432,7 +5432,7 @@ html[data-keyboard-navigation]
 .threadSummaryUnread {
   margin-inline-start: 2px;
   font-weight: 600;
-  color: var(--accent-standard, #e5484d);
+  color: var(--text-danger);
 }
 
 .message[data-role="agent"] .messageBubble {
@@ -5493,6 +5493,15 @@ html[data-keyboard-navigation]
 .byline time {
   font-variant-numeric: tabular-nums;
   font-size: 11.5px;
+  color: var(--text-metadata);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .threadPreviewPulse,
+  .threadSummaryDot,
+  .messageRetrySpinner {
+    animation: none;
+  }
 }
 
 .author {

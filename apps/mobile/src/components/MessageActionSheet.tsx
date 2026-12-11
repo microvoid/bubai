@@ -32,11 +32,18 @@ const QuickEmojiBar = React.memo(function QuickEmojiBar({
   onReact: (messageId: string, emoji: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <View style={[styles.emojiBar, { backgroundColor: surfaceColor }]}>
       {QUICK_EMOJIS.map((emoji) => (
         <Pressable
           key={emoji}
+          accessibilityRole="button"
+          accessibilityLabel={t('common:a11y.reactWithEmoji', {
+            defaultValue: 'React with {emoji}',
+            emoji,
+          })}
+          hitSlop={4}
           onPress={() => {
             void Haptics.selectionAsync();
             onReact(messageId, emoji);
@@ -270,7 +277,10 @@ const styles = StyleSheet.create({
     borderRadius: buzzRadii.card,
   },
   emojiBtn: {
-    padding: 6,
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emojiGlyph: {
     fontSize: 22,

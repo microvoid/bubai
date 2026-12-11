@@ -120,12 +120,14 @@ const FilterPill = memo(function FilterPill({
   testID,
   label,
   active,
+  expanded,
   showCaret,
   onPress,
 }: {
   testID: string;
   label: string;
   active: boolean;
+  expanded?: boolean;
   showCaret?: boolean;
   onPress: (event: GestureResponderEvent) => void;
 }) {
@@ -158,7 +160,10 @@ const FilterPill = memo(function FilterPill({
     [dynamicStyles.pill],
   );
 
-  const accessibilityState = useMemo(() => ({ selected: active }), [active]);
+  const accessibilityState = useMemo(
+    () => (expanded === undefined ? { selected: active } : { selected: active, expanded }),
+    [active, expanded],
+  );
 
   return (
     <Pressable
@@ -383,7 +388,9 @@ const AskOptionButton = memo(function AskOptionButton({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled }}
       disabled={disabled}
+      hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
       onPress={handlePress}
       style={pressableStyle}
     >
@@ -958,6 +965,7 @@ const ActivityScreen = memo(function ActivityScreen() {
             testID="activity-filter-kind"
             label={kindLabels[filter]}
             active={filter !== 'all'}
+            expanded={menu === 'kind'}
             showCaret
             onPress={handlePressKindFilter}
           />
@@ -965,6 +973,7 @@ const ActivityScreen = memo(function ActivityScreen() {
             testID="activity-filter-sender"
             label={senderLabels[sender]}
             active={sender !== 'all'}
+            expanded={menu === 'sender'}
             showCaret
             onPress={handlePressSenderFilter}
           />

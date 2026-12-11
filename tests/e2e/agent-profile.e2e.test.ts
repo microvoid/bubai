@@ -458,7 +458,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
     );
     await until('Agent cards rendered', () =>
       browser.page.eval(
-        `document.querySelectorAll('[role="option"][data-agent]').length === 2`,
+        `document.querySelectorAll('button[data-agent]').length === 2`,
       ),
     );
   }, 30000);
@@ -476,7 +476,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
     const { page } = browser;
 
     const rovingOk = await page.eval(`(() => {
-      const cards = [...document.querySelectorAll('[role="option"][data-agent]')];
+      const cards = [...document.querySelectorAll('button[data-agent]')];
       return cards.filter(c => c.tabIndex === 0).length === 1 &&
         cards.filter(c => c.tabIndex === -1).length === 1;
     })()`);
@@ -484,7 +484,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
 
     // Open Claude Architect -> hash includes agent=agent-claude
     await page.eval(
-      `document.querySelector('[role="option"][data-agent="agent-claude"]')?.click()`,
+      `document.querySelector('button[data-agent="agent-claude"]')?.click()`,
     );
     await until('Claude detail panel open', () =>
       page.eval(
@@ -494,7 +494,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
 
     // Switch to Codex Builder -> hash includes agent=agent-codex
     await page.eval(
-      `document.querySelector('[role="option"][data-agent="agent-codex"]')?.click()`,
+      `document.querySelector('button[data-agent="agent-codex"]')?.click()`,
     );
     await until('Codex detail panel open', () =>
       page.eval(
@@ -527,7 +527,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
     const { page } = browser;
 
     await page.eval(
-      `document.querySelector('[role="option"][data-agent="agent-claude"]')?.click()`,
+      `document.querySelector('button[data-agent="agent-claude"]')?.click()`,
     );
     await until('Detail panel ready', () =>
       page.eval(`Boolean(document.querySelector('aside[aria-label="Agent details"] textarea'))`),
@@ -621,7 +621,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
     });
     await until('Renamed synced to card', () =>
       page.eval(
-        `document.querySelector('[role="option"][data-agent="agent-claude"]')?.getAttribute('aria-label') === 'Claude Prime'`,
+        `document.querySelector('button[data-agent="agent-claude"]')?.getAttribute('aria-label') === 'Claude Prime'`,
       ),
     );
 
@@ -656,7 +656,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
 
     // Toggle-close by clicking the selected card again
     await page.eval(
-      `document.querySelector('[role="option"][data-agent="agent-claude"]')?.click()`,
+      `document.querySelector('button[data-agent="agent-claude"]')?.click()`,
     );
     await until('Toggled closed', () =>
       page.eval(`!document.querySelector('aside[aria-label="Agent details"]')`),
@@ -683,7 +683,7 @@ describe('Web AgentsPage and AgentProfilePanel Buzz parity', () => {
 
     // Open Claude Prime detail panel
     await page.eval(
-      `document.querySelector('[role="option"][data-agent="agent-claude"]')?.click()`,
+      `document.querySelector('button[data-agent="agent-claude"]')?.click()`,
     );
     await until('Overview tab ready', () =>
       page.eval(`Boolean(document.querySelector('aside[aria-label="Agent details"] textarea'))`),

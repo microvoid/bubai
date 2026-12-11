@@ -120,6 +120,8 @@ export const BuzzPageModal = React.memo(function BuzzPageModal({
       onRequestClose={onClose}
     >
       <SafeAreaView
+        accessibilityViewIsModal
+        onAccessibilityEscape={onClose}
         style={[styles.root, { backgroundColor: surfaceColor ?? colors.surface }]}
         edges={safeAreaEdges}
       >

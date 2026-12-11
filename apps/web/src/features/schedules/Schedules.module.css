@@ -114,8 +114,8 @@
   background: var(--surface-hover, rgba(15, 23, 42, 0.04));
 }
 
-.itemPaused .rowContent {
-  opacity: 0.52;
+.itemPaused .rowTitle {
+  color: var(--text-metadata);
 }
 
 .rowMain {
@@ -124,8 +124,6 @@
   justify-content: space-between;
   gap: 10px;
   min-width: 0;
-  cursor: pointer;
-  outline: none;
 }
 
 .rowContent {
@@ -136,11 +134,32 @@
   gap: 3px;
 }
 
+.rowToggleBtn {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rowToggleBtn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
 .rowTitle {
+  display: block;
   font-size: 13.5px;
   font-weight: 500;
   line-height: 1.38;
-  color: var(--text-primary, #111827);
+  color: var(--text-standard, #111827);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -391,6 +410,16 @@
 
 .channelLink:hover {
   text-decoration: underline;
+}
+
+.channelLink:focus-visible,
+.runLink:focus-visible,
+.runsCloseBtn:focus-visible,
+.groupToggle:focus-visible,
+.createActionRow:focus-visible,
+.weekdayBtn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 .weekdayRow {

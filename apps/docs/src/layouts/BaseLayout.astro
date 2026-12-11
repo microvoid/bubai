@@ -175,7 +175,11 @@ const resolvedMarkdownUrl =
       {strings.skipToContent}
     </a>
     {!isHiddenVersion && (
-      <AgentDirective markdownUrl={resolvedMarkdownUrl ?? null} llmsUrl={llmsUrl} />
+      <AgentDirective
+        markdownUrl={resolvedMarkdownUrl ?? null}
+        llmsUrl={llmsUrl}
+        locale={resolvedLocale}
+      />
     )}
     <slot />
     {config.search !== false && <SearchDialog locale={resolvedLocale} />}

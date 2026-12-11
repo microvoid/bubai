@@ -48,11 +48,18 @@
   background: transparent;
 }
 
-html[data-keyboard-navigation] .search-field:has(input:focus-visible),
-:host([data-keyboard-navigation]) .search-field:has(input:focus-visible) {
-  /* Unresolved visible-focus gap: this cancels the ring with no perimeter
-     replacement. See DESIGN.md § Focus appearance. */
-  outline: none;
+.search-field:has(input:focus-visible),
+:host .search-field:has(input:focus-visible) {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .search-field:has(input:focus-visible),
+  .search-field [data-search-clear]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 .search-field input[type="search"]::placeholder {
@@ -95,13 +102,10 @@ html[data-keyboard-navigation] .search-field:has(input:focus-visible),
   background: var(--affordance-subtle-pressed);
 }
 
-html[data-keyboard-navigation]
-  .search-field:not([data-variant="palette"])
-  [data-search-clear]:focus-visible,
-:host([data-keyboard-navigation])
-  .search-field:not([data-variant="palette"])
-  [data-search-clear]:focus-visible {
-  outline: none;
+.search-field [data-search-clear]:focus-visible,
+:host .search-field [data-search-clear]:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 .search-field:has(input:disabled) {

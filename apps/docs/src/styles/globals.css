@@ -57,7 +57,7 @@
 	--nb-selected: oklch(0.92 0 0);
 	/* Inline code's tint. */
 	--nb-code-tint: color-mix(in oklch, var(--nb-foreground) 4.5%, transparent);
-	--nb-ring: oklch(0.373 0.034 260.2 / 0.4);
+	--nb-ring: oklch(0.373 0.034 260.2 / 0.85);
 
 	/* Status colors — paired (saturated for text/border + muted for bg) */
 	--nb-info: oklch(0.424 0.199 265.638);
@@ -181,7 +181,7 @@
 	--nb-border-strong: oklch(0.371 0 0);
 	--nb-selected: oklch(0.371 0 0);
 	--nb-code-tint: color-mix(in oklch, var(--nb-foreground) 6%, transparent);
-	--nb-ring: oklch(0.837 0.018 261.3 / 0.45);
+	--nb-ring: oklch(0.837 0.018 261.3 / 0.75);
 
 	--nb-info: oklch(0.707 0.165 254.624);
 	--nb-info-foreground: oklch(0.707 0.165 254.624);
@@ -368,6 +368,12 @@ pre.astro-code span {
 }
 [data-mode="dark"] pre.astro-code span {
 	color: var(--shiki-dark, inherit);
+}
+/* Brighten github-dark comment tokens (#6A737D = 3.98:1 on #0F0F0F) to #9198a1 (6.58:1) for WCAG AA. */
+[data-mode="dark"] pre.astro-code span.nb-shiki-21nrsd,
+[data-mode="dark"] pre.astro-code span[style*="--shiki-dark:#6A737D" i] {
+	--shiki-dark: #9198a1;
+	color: #9198a1;
 }
 
 /* Copy button injected by initCodeCopy. */

@@ -64,7 +64,7 @@ export const lightColorScheme: BuzzColorScheme = {
   warning: '#B25A00',
   surface: '#FAFAFB',
   onSurface: '#141417',
-  onSurfaceVariant: '#63636B',
+  onSurfaceVariant: '#575760',
   outline: 'rgba(24, 24, 27, 0.12)',
   outlineVariant: 'rgba(24, 24, 27, 0.07)',
   inverseSurface: '#18181B',
@@ -126,11 +126,11 @@ export interface BuzzAccentChoice {
 export const buzzAccentChoices: readonly BuzzAccentChoice[] = [
   { id: 'neutral', name: 'Black', light: '#18181B', dark: '#F4F4F5', onLight: '#FFFFFF', onDark: '#111113' },
   { id: '#d7d72e', name: 'Chartreuse', light: '#D7D72E', dark: '#D7D72E', onLight: '#000000', onDark: '#000000' },
-  { id: '#f97316', name: 'Flame', light: '#D93A0C', dark: '#E55A2B', onLight: '#FFFFFF', onDark: '#FFFFFF' },
-  { id: '#ec4899', name: 'Magenta', light: '#CC1F7A', dark: '#E04495', onLight: '#FFFFFF', onDark: '#FFFFFF' },
-  { id: '#c0a2f1', name: 'Iris', light: '#6C4EF0', dark: '#8A70FF', onLight: '#FFFFFF', onDark: '#FFFFFF' },
-  { id: '#3b82f6', name: 'Cobalt', light: '#2B4FE0', dark: '#5678FF', onLight: '#FFFFFF', onDark: '#FFFFFF' },
-  { id: '#22c55e', name: 'Jade', light: '#0B8467', dark: '#1CA583', onLight: '#FFFFFF', onDark: '#FFFFFF' },
+  { id: '#f97316', name: 'Flame', light: '#D93A0C', dark: '#E55A2B', onLight: '#FFFFFF', onDark: '#111113' },
+  { id: '#ec4899', name: 'Magenta', light: '#CC1F7A', dark: '#E04495', onLight: '#FFFFFF', onDark: '#111113' },
+  { id: '#c0a2f1', name: 'Iris', light: '#6C4EF0', dark: '#8A70FF', onLight: '#FFFFFF', onDark: '#111113' },
+  { id: '#3b82f6', name: 'Cobalt', light: '#2B4FE0', dark: '#5678FF', onLight: '#FFFFFF', onDark: '#111113' },
+  { id: '#22c55e', name: 'Jade', light: '#0B8467', dark: '#1CA583', onLight: '#FFFFFF', onDark: '#111113' },
 ] as const;
 
 export const DEFAULT_BUZZ_ACCENT_ID = 'neutral';

@@ -318,6 +318,7 @@ const CreateCommunitySheet = memo(function CreateCommunitySheet({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common:actions.create')}
+          accessibilityState={{ disabled: !canCreate, busy }}
           disabled={!canCreate}
           onPress={handleSubmit}
           style={submitPressableStyle}
@@ -669,6 +670,7 @@ const SettingsScreen = memo(function SettingsScreen() {
             <Pressable
               accessibilityRole={authUser ? 'button' : undefined}
               accessibilityLabel={authUser ? t('settings:profile.editAvatar', 'Edit avatar') : undefined}
+              accessibilityState={authUser ? { disabled: !authUser || busy } : undefined}
               disabled={!authUser || busy}
               onPress={handleChoosePhoto}
               style={avatarPressableStyle}
@@ -696,6 +698,7 @@ const SettingsScreen = memo(function SettingsScreen() {
                   {name}
                 </Text>
                 <View
+                  accessible
                   accessibilityLabel={online ? t('common:status.online') : t('common:status.offline')}
                   style={[
                     styles.onlineDot,

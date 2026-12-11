@@ -470,6 +470,7 @@ export function CommunityMembersDialog({
           <div style={{ flex: 1 }}>
             <Input
               type="email"
+              aria-label={t('common:a11y.inviteEmail', 'Email address to invite')}
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
               placeholder={t('auth:members.inviteEmailPlaceholder', 'Enter email to invite...')}
@@ -687,7 +688,7 @@ export function CreateCommunityDialog({
             data-auth-input="new-org-name"
           />
         </label>
-        {error && <p className={styles.errorText}>{error}</p>}
+        {error && <p className={styles.errorText} role="alert">{error}</p>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {t('common:actions.cancel')}

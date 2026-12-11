@@ -25,6 +25,7 @@ function initPackageManager(container: HTMLElement): () => void {
   const copyLabel = container.dataset.copyLabel || "Copy to clipboard";
   const copiedLabel = container.dataset.copiedLabel || "Copied";
   const copyErrorLabel = container.dataset.copyErrorLabel || "Couldn't copy";
+  const statusEl = container.querySelector<HTMLElement>("[data-pm-status]");
 
   const copyHandlers: Array<{ btn: HTMLButtonElement; handler: () => void; timer?: number }> = [];
 
@@ -38,12 +39,18 @@ function initPackageManager(container: HTMLElement): () => void {
         } catch {
           copied = false;
         }
+        const feedback = copied ? copiedLabel : copyErrorLabel;
         btn.replaceChildren(cloneIcon(copied ? checkTpl : (failTpl ?? copyTpl)));
-        btn.setAttribute("aria-label", copied ? copiedLabel : copyErrorLabel);
+        btn.setAttribute("aria-label", feedback);
+        if (statusEl) {
+          statusEl.textContent = "";
+          statusEl.textContent = feedback;
+        }
         if (handlerInfo.timer) window.clearTimeout(handlerInfo.timer);
         handlerInfo.timer = window.setTimeout(() => {
           btn.replaceChildren(cloneIcon(copyTpl));
           btn.setAttribute("aria-label", copyLabel);
+          if (statusEl) statusEl.textContent = "";
         }, 1500);
       },
     };

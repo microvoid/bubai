@@ -314,6 +314,7 @@ const AgentsScreen = memo(function AgentsScreen() {
       <View style={styles.footerWrap}>
         <Pressable
           accessibilityRole="button"
+          accessibilityState={{ expanded: showArchived }}
           onPress={handleToggleArchived}
           style={archivedBtnStyle}
         >

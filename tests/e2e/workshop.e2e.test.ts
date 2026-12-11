@@ -285,7 +285,7 @@ describe('Web Workshop E2E', () => {
     // 0b. Capture Agents view (borderless tonal agent list)
     await page.eval(`document.querySelector('button[data-app="agents"]')?.click()`);
     await until('agent row rendered', async () => {
-      return page.eval<boolean>(`Boolean(document.querySelector('[role="option"][data-agent]'))`);
+      return page.eval<boolean>(`Boolean(document.querySelector('button[data-agent]'))`);
     }, 10_000);
     await new Promise((r) => setTimeout(r, 250));
     await saveShot('00b-agents-low-line.png');

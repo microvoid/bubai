@@ -52,7 +52,11 @@ export const ConversationAsks = React.memo(function ConversationAsks({
           ? (q?.options ?? [])
           : [q?.options?.[0] ?? { key: 'approve', label: t('agents:approvals.approve') }];
         return (
-          <View key={ask.askId} style={[styles.card, { backgroundColor: colors.surfaceContainerLow, borderBottomColor: colors.outline }]}>
+          <View
+            key={ask.askId}
+            accessibilityLiveRegion="polite"
+            style={[styles.card, { backgroundColor: colors.surfaceContainerLow, borderBottomColor: colors.outline }]}
+          >
             <Text style={[buzzTypography.label, { color: colors.onSurface }]}>
               {t('agents:approvals.waitingApproval', {
                 defaultValue: '{name} is waiting for approval',
@@ -64,9 +68,14 @@ export const ConversationAsks = React.memo(function ConversationAsks({
             </Text>
             <View style={styles.actions}>
               {options.map(option => (
-                <Pressable accessibilityRole="button" key={option.key} disabled={busy !== null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: busy !== null, busy: busy === ask.askId }}
+                  key={option.key}
+                  disabled={busy !== null}
                   onPress={() => void answer(ask, option.key)}
-                  style={[styles.button, { borderColor: colors.outline, opacity: busy === ask.askId ? 0.5 : 1 }]}>
+                  style={[styles.button, { borderColor: colors.outline, opacity: busy === ask.askId ? 0.5 : 1 }]}
+                >
                   <Text style={[buzzTypography.label, { color: colors.onSurface }]}>{option.label}</Text>
                 </Pressable>
               ))}

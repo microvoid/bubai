@@ -219,7 +219,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
   onOpenTerminal,
   hasContent = false,
 }: AgentProgressCardProps) {
-  const { t, i18n } = useTranslation(['agents']);
+  const { t, i18n } = useTranslation(['agents', 'common']);
   const status = card.status;
   const isRunning = status === 'running';
   const progress = card.progress;
@@ -327,6 +327,9 @@ export const AgentProgressCard = memo(function AgentProgressCard({
       data-compact={!hasContent ? '' : undefined}
       data-abnormal={isAbnormalStatus(status) ? '' : undefined}
     >
+      <span className="sr-only" role="status" aria-live="polite">
+        {primaryText}
+      </span>
       <div data-testid="agent-progress-header" className={styles.headerRow}>
         {isRunning ? (
           <>
@@ -481,6 +484,14 @@ export const AgentProgressCard = memo(function AgentProgressCard({
         <ul data-testid="agent-progress-trace" className={styles.stepList}>
           {steps.map((step) => {
             const indicator = resolveTraceStepIndicator(step.status);
+            const stepStatusText =
+              indicator === 'running'
+                ? t('common:a11y.stepRunning', 'Running')
+                : indicator === 'failed'
+                  ? t('common:a11y.stepFailed', 'Failed')
+                  : indicator === 'cancelled'
+                    ? cancelledLabel
+                    : t('common:a11y.stepCompleted', 'Completed');
             const stepTitle = [
               step.detail || step.label,
               indicator === 'cancelled' ? cancelledLabel : undefined,
@@ -494,6 +505,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
                 data-status={step.status}
                 title={stepTitle}
               >
+                <span className="sr-only">{stepStatusText}: </span>
                 <span className={styles.stepMark} aria-hidden="true">
                   {indicator === 'running' ? (
                     <span className={styles.stepLiveDot} />

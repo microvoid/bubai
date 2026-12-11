@@ -213,5 +213,25 @@
     "byoaAutoComment": "@bubx/cli installieren, anmelden & lokale Agents einrichten",
     "byoaAutoRescanComment": "Neue lokale Agents jederzeit neu scannen: bub setup",
     "byoaAutoReceipt": "bub setup · codex, claude-code, antigravity erkannt"
+  },
+  "a11y": {
+    "channelAccess": "Kanalzugriff",
+    "downArrow": "Pfeil nach unten",
+    "editMessage": "Nachricht bearbeiten",
+    "inviteEmail": "E-Mail-Adresse zum Einladen",
+    "lightboxImageOf": "Bild {current} von {total}",
+    "manageMembers": "Mitglieder verwalten",
+    "reactWithEmoji": "Mit {emoji} reagieren",
+    "reactionPill": "{emoji}, {count, plural, one {# Reaktion} other {# Reaktionen}}",
+    "repositionAvatar": "Ziehen oder Pfeiltasten verwenden, um den Avatar neu zu positionieren",
+    "sectionName": "Abschnittsname",
+    "selectChannel": "Kanal auswählen",
+    "skipToMain": "Zum Hauptinhalt springen",
+    "stepCompleted": "Abgeschlossen",
+    "stepFailed": "Fehlgeschlagen",
+    "stepRunning": "Läuft",
+    "unreadActivityCount": "{count, plural, =0 {Keine ungelesenen Einträge} one {# ungelesener Eintrag} other {# ungelesene Einträge}}",
+    "upArrow": "Pfeil nach oben",
+    "workspaceNavigation": "Arbeitsbereich-Navigation"
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   getChannelDisplayName,
@@ -169,6 +169,8 @@ export function AgentChannelsTab({
   );
 
   const defaultMode: TriggerMode = policyData?.defaults.defaultTriggerMode ?? 'mention';
+  const defaultGuideId = useId();
+  const defaultAllowedId = useId();
   const defaultAcceptMode: AcceptUserMode =
     policyData?.defaults.defaultAcceptUsers?.mode ?? 'all';
   const serverGuide = policyData?.defaults.defaultSmartGuide ?? '';
@@ -249,7 +251,7 @@ export function AgentChannelsTab({
         <div className={styles.sectionBar}>
           <InlineHeader
             title={`Joined channels (${channelsList.length})`}
-            level={4}
+            level={3}
           />
           {unjoinedChannels.length > 0 && (
             <Button
@@ -359,7 +361,7 @@ export function AgentChannelsTab({
       {/* 2. Default Policy — Clean iOS/Buzz SettingsGroup with instant-save Select */}
       <section className={styles.section} aria-label="Default policy">
         <div className={styles.sectionBar}>
-          <InlineHeader title="Default policy" level={4} />
+          <InlineHeader title="Default policy" level={3} />
           {savedNotice && (
             <span className={styles.savedChip} role="status">
               <CheckIcon size={12} />
@@ -393,10 +395,11 @@ export function AgentChannelsTab({
           {defaultMode === 'smart' && (
             <div className={styles.expandedField}>
               <div className={styles.expandedFieldHeader}>
-                <span>Smart guide</span>
+                <label htmlFor={defaultGuideId}>Smart guide</label>
                 <span>Optional</span>
               </div>
               <Textarea
+                id={defaultGuideId}
                 rows={2}
                 value={guideDraft}
                 disabled={!canEdit || savingDefaults}
@@ -457,10 +460,11 @@ export function AgentChannelsTab({
           {defaultAcceptMode === 'allowlist' && (
             <div className={styles.expandedField}>
               <div className={styles.expandedFieldHeader}>
-                <span>Allowed user IDs</span>
+                <label htmlFor={defaultAllowedId}>Allowed user IDs</label>
                 <span>Comma-separated</span>
               </div>
               <Input
+                id={defaultAllowedId}
                 value={allowedDraft}
                 disabled={!canEdit || savingDefaults}
                 placeholder="u-alice, u-bob"
@@ -626,6 +630,8 @@ export function ChannelPolicySubView({
     [defaultMode],
   );
 
+  const channelGuideId = useId();
+  const channelAllowedId = useId();
   const channelAcceptGroups: readonly SelectGroup[] = useMemo(
     () => [
       {
@@ -685,7 +691,7 @@ export function ChannelPolicySubView({
 
       <section className={styles.section}>
         <div className={styles.sectionBar}>
-          <InlineHeader title="Channel policy" level={4} />
+          <InlineHeader title="Channel policy" level={3} />
           {savedNotice && (
             <span className={styles.savedChip} role="status">
               <CheckIcon size={12} />
@@ -717,10 +723,11 @@ export function ChannelPolicySubView({
           {effectiveMode === 'smart' && (
             <div className={styles.expandedField}>
               <div className={styles.expandedFieldHeader}>
-                <span>Channel Smart guide</span>
+                <label htmlFor={channelGuideId}>Channel Smart guide</label>
                 <span>Leave empty to inherit</span>
               </div>
               <Textarea
+                id={channelGuideId}
                 rows={3}
                 value={guideDraft}
                 disabled={!canEdit || saving}
@@ -789,10 +796,11 @@ export function ChannelPolicySubView({
           {acceptValue === 'allowlist' && (
             <div className={styles.expandedField}>
               <div className={styles.expandedFieldHeader}>
-                <span>Allowed user IDs</span>
+                <label htmlFor={channelAllowedId}>Allowed user IDs</label>
                 <span>Comma-separated</span>
               </div>
               <Input
+                id={channelAllowedId}
                 value={allowedDraft}
                 disabled={!canEdit || saving}
                 placeholder="u-alice, u-bob"

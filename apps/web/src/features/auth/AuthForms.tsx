@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../design-system/ui/Button';
 import { Input } from '../../design-system/ui/Input';
@@ -43,6 +43,18 @@ export function AuthForm({
   const [cooldown, setCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<'email' | 'password' | 'otp' | 'form' | null>(null);
+  const formUid = useId();
+  const errorId = `${formUid}-error`;
+  const otpHintId = `${formUid}-otp-hint`;
+
+  const setValidationError = (
+    message: string | null,
+    field: 'email' | 'password' | 'otp' | 'form' | null = null,
+  ) => {
+    setError(message);
+    setErrorField(message ? field : null);
+  };
 
   useEffect(() => {
     if (lockedEmail) setEmail(lockedEmail);
@@ -72,25 +84,25 @@ export function AuthForm({
     e?.preventDefault();
     const trimmed = email.trim().toLowerCase();
     if (!trimmed || !trimmed.includes('@')) {
-      setError(t('auth:errors.invalidEmail', 'Please enter a valid email address'));
+      setValidationError(t('auth:errors.invalidEmail', 'Please enter a valid email address'), 'email');
       return;
     }
     setBusy(true);
-    setError(null);
+    setValidationError(null);
     try {
       const res = await authClient.emailOtp.sendVerificationOtp({
         email: trimmed,
         type: 'sign-in',
       });
       if (res.error) {
-        setError(res.error.message || t('auth:errors.sendOtpFailedRetry', 'Failed to send verification code, please try again'));
+        setValidationError(res.error.message || t('auth:errors.sendOtpFailedRetry', 'Failed to send verification code, please try again'), 'email');
         return;
       }
       setOtpStep('verify');
       setResendAvailableAt(Date.now() + OTP_RESEND_COOLDOWN_MS);
       setCooldown(OTP_RESEND_COOLDOWN_MS / 1000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth:errors.sendOtpFailed', 'Failed to send verification code'));
+      setValidationError(err instanceof Error ? err.message : t('auth:errors.sendOtpFailed', 'Failed to send verification code'), 'email');
     } finally {
       setBusy(false);
     }
@@ -100,23 +112,23 @@ export function AuthForm({
     e.preventDefault();
     const code = otp.trim();
     if (code.length < 6) {
-      setError(t('auth:errors.otpRequired', 'Please enter the 6-digit verification code'));
+      setValidationError(t('auth:errors.otpRequired', 'Please enter the 6-digit verification code'), 'otp');
       return;
     }
     setBusy(true);
-    setError(null);
+    setValidationError(null);
     try {
       const res = await authClient.signIn.emailOtp({
         email: email.trim().toLowerCase(),
         otp: code,
       });
       if (res.error) {
-        setError(res.error.message || t('auth:errors.otpInvalid', 'Verification code is invalid or expired'));
+        setValidationError(res.error.message || t('auth:errors.otpInvalid', 'Verification code is invalid or expired'), 'otp');
         return;
       }
       onAuthenticated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth:errors.signInFailed', 'Sign in failed'));
+      setValidationError(err instanceof Error ? err.message : t('auth:errors.signInFailed', 'Sign in failed'), 'otp');
     } finally {
       setBusy(false);
     }
@@ -126,15 +138,15 @@ export function AuthForm({
     e.preventDefault();
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      setError(t('auth:errors.invalidEmail', 'Please enter a valid email address'));
+      setValidationError(t('auth:errors.invalidEmail', 'Please enter a valid email address'), 'email');
       return;
     }
     if (password.length < 8) {
-      setError(t('auth:errors.passwordMinLength', 'Password must be at least 8 characters'));
+      setValidationError(t('auth:errors.passwordMinLength', 'Password must be at least 8 characters'), 'password');
       return;
     }
     setBusy(true);
-    setError(null);
+    setValidationError(null);
     try {
       if (passwordSubmode === 'signup' && !lockedEmail) {
         const displayName = name.trim() || trimmedEmail.split('@')[0] || 'User';
@@ -145,7 +157,7 @@ export function AuthForm({
           callbackURL: accountCallback('verify'),
         });
         if (res.error) {
-          setError(res.error.message || t('auth:errors.signUpFailed', 'Sign up failed'));
+          setValidationError(res.error.message || t('auth:errors.signUpFailed', 'Sign up failed'), 'form');
           return;
         }
         if (!res.data?.token) {
@@ -166,13 +178,13 @@ export function AuthForm({
             setMailAction('verify');
             return;
           }
-          setError(res.error.message || t('auth:errors.invalidCredentials', 'Incorrect email or password'));
+          setValidationError(res.error.message || t('auth:errors.invalidCredentials', 'Incorrect email or password'), 'form');
           return;
         }
       }
       onAuthenticated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth:errors.authFailed', 'Authentication failed'));
+      setValidationError(err instanceof Error ? err.message : t('auth:errors.authFailed', 'Authentication failed'), 'form');
     } finally {
       setBusy(false);
     }
@@ -228,10 +240,15 @@ export function AuthForm({
           <Input
             type="email"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (errorField === 'email' || errorField === 'form') setValidationError(null);
+            }}
             placeholder={t('auth:emailPlaceholder')}
             autoComplete="email"
             disabled={Boolean(lockedEmail)}
+            aria-invalid={error && (errorField === 'email' || errorField === 'form') ? true : undefined}
+            aria-describedby={error && (errorField === 'email' || errorField === 'form') ? errorId : undefined}
             data-auth-input="email"
           />
         </label>
@@ -241,16 +258,21 @@ export function AuthForm({
           <Input
             type="password"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (errorField === 'password' || errorField === 'form') setValidationError(null);
+            }}
             placeholder={t('auth:forms.passwordMinPlaceholder', 'At least 8 characters')}
             autoComplete={passwordSubmode === 'signup' ? 'new-password' : 'current-password'}
+            aria-invalid={error && (errorField === 'password' || errorField === 'form') ? true : undefined}
+            aria-describedby={error && (errorField === 'password' || errorField === 'form') ? errorId : undefined}
             data-auth-input="password"
           />
         </label>
 
         {passwordSubmode === 'signin' && <button type="button" data-auth-action="forgot-password" className={styles.linkButton} onClick={() => setMailAction('reset')}>{t('auth:forgotPassword')}</button>}
         {error && (
-          <p className={styles.errorText} role="alert" data-auth-error="">
+          <p id={errorId} className={styles.errorText} role="alert" data-auth-error="">
             {error}
           </p>
         )}
@@ -324,7 +346,10 @@ export function AuthForm({
             inputMode="numeric"
             maxLength={6}
             value={otp}
-            onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            onChange={(e) => {
+              setOtp(e.target.value.replace(/\D/g, '').slice(0, 6));
+              if (error) setValidationError(null);
+            }}
             placeholder="000000"
             style={{
               fontFamily: 'var(--font-mono, monospace)',
@@ -333,14 +358,16 @@ export function AuthForm({
               paddingLeft: '0.35em',
               textAlign: 'center',
             }}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${otpHintId} ${errorId}` : otpHintId}
             autoFocus
             data-auth-input="otp"
           />
-          <span className={styles.fieldHint}>{t('auth:forms.otpValidHint', 'Code is valid for 5 minutes.')}</span>
+          <span id={otpHintId} className={styles.fieldHint}>{t('auth:forms.otpValidHint', 'Code is valid for 5 minutes.')}</span>
         </label>
 
         {error && (
-          <p className={styles.errorText} role="alert" data-auth-error="">
+          <p id={errorId} className={styles.errorText} role="alert" data-auth-error="">
             {error}
           </p>
         )}
@@ -388,17 +415,22 @@ export function AuthForm({
         <Input
           type="email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (error) setValidationError(null);
+          }}
           placeholder={t('auth:emailPlaceholder')}
           autoComplete="email"
           disabled={Boolean(lockedEmail)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           autoFocus={!lockedEmail}
           data-auth-input="email"
         />
       </label>
 
       {error && (
-        <p className={styles.errorText} role="alert" data-auth-error="">
+        <p id={errorId} className={styles.errorText} role="alert" data-auth-error="">
           {error}
         </p>
       )}

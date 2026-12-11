@@ -18,8 +18,14 @@ export function SessionExpiredOverlay({
   const { t } = useTranslation(['auth']);
 
   return createPortal(
-    <div className={styles.topLayerOverlay}>
+    <div
+      className={styles.topLayerOverlay}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-expired-title"
+    >
       <OnboardingScreen
+        asModal
         screenId="session-expired"
         labelledBy="auth-expired-title"
         intro={

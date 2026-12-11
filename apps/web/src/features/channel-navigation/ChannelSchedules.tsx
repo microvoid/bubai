@@ -109,7 +109,7 @@ export function ChannelSchedulesPanel({
           <span>{t('agents:schedule.channelPanel.newTask', 'New schedule')}</span>
         </button>
 
-        {error && <div className={styles.errorText} style={{ padding: '0 10px' }}>{error}</div>}
+        {error && <div className={styles.errorText} role="alert" style={{ padding: '0 10px' }}>{error}</div>}
         {loading && !schedules.length ? (
           <div className={styles.emptyBox}>{t('common:status.loading', 'Loading...')}</div>
         ) : !schedules.length ? (

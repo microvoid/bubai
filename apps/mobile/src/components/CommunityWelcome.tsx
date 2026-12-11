@@ -157,6 +157,9 @@ export function CommunityWelcome({
       <StatusBar style={editing ? 'light' : 'dark'} />
       {editing ? (
         <ImageBackground
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
           source={require('../../assets/welcome/shell-gradient.png')}
           style={StyleSheet.absoluteFill}
           resizeMode="cover"
@@ -178,6 +181,7 @@ export function CommunityWelcome({
             onPress={onBack}
             accessibilityRole="button"
             accessibilityLabel={t('common:actions.close')}
+            hitSlop={10}
             style={[styles.close, { top: insets.top + 8 }]}
           >
             <Text style={{ fontSize: 24, color: ink }}>×</Text>
@@ -231,6 +235,7 @@ export function CommunityWelcome({
               <Pressable
                 testID="connect-continue"
                 accessibilityRole="button"
+                accessibilityState={{ disabled: busy || !address.trim(), busy }}
                 disabled={busy || !address.trim()}
                 onPress={onContinue}
                 style={[
@@ -247,6 +252,7 @@ export function CommunityWelcome({
               </Pressable>
               <Pressable
                 accessibilityRole="button"
+                accessibilityState={{ disabled: busy }}
                 disabled={busy}
                 onPress={onBack}
                 style={styles.button}

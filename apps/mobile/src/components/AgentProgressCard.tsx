@@ -17,7 +17,7 @@ import {
   isVerboseRawCommand,
 } from './progressNarrative';
 
-const TOGGLE_HIT_SLOP = { top: 6, bottom: 6, left: 6, right: 6 } as const;
+const TOGGLE_HIT_SLOP = { top: 14, bottom: 14, left: 10, right: 10 } as const;
 
 function formatElapsed(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -391,7 +391,11 @@ export const AgentProgressCard = memo(function AgentProgressCard({
       style={[styles.root, isRunning && styles.rootRunning]}
     >
       {/* Top Status Header */}
-      <View testID="agent-progress-header" style={styles.headerRow}>
+      <View
+        testID="agent-progress-header"
+        accessibilityLiveRegion={isRunning ? 'polite' : 'none'}
+        style={styles.headerRow}
+      >
         {isRunning ? (
           <>
             <View style={styles.headerLeft}>
@@ -423,6 +427,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
                 <Pressable
                   testID="agent-progress-trace-toggle"
                   accessibilityRole="button"
+                  accessibilityState={{ expanded: traceExpanded }}
                   hitSlop={TOGGLE_HIT_SLOP}
                   onPress={toggleTrace}
                   style={styles.toggleBtn}
@@ -449,6 +454,7 @@ export const AgentProgressCard = memo(function AgentProgressCard({
           <Pressable
             testID={canExpandSettled ? 'agent-progress-trace-toggle' : undefined}
             accessibilityRole={canExpandSettled ? 'button' : undefined}
+            accessibilityState={canExpandSettled ? { expanded: summaryExpanded } : undefined}
             disabled={!canExpandSettled}
             hitSlop={TOGGLE_HIT_SLOP}
             onPress={canExpandSettled ? toggleSummary : undefined}
@@ -499,7 +505,10 @@ export const AgentProgressCard = memo(function AgentProgressCard({
       </View>
 
       {isAbnormal && Boolean(card.summary) && (
-        <Text style={[buzzTypography.bodySmall, dynamicStyles.errorText]}>
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[buzzTypography.bodySmall, dynamicStyles.errorText]}
+        >
           {card.summary}
         </Text>
       )}

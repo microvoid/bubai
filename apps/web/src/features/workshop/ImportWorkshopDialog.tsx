@@ -137,7 +137,7 @@ export function ImportWorkshopDialog({
           />
         </Field>
         {error && (
-          <div className={styles.statusBanner} data-tone="error">
+          <div className={styles.statusBanner} data-tone="error" role="alert">
             {error}
           </div>
         )}

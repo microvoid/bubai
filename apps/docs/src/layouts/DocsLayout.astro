@@ -327,7 +327,7 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
             <Logo class="h-5 w-8 shrink-0" />
             <span class="sr-only">{config.title}</span>
           </a>
-          <button data-close-sidebar class="flex items-center justify-center w-8 h-8 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors" aria-label={strings.sidebar.closeSidebar}>
+          <button type="button" data-close-sidebar class="flex items-center justify-center w-8 h-8 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors" aria-label={strings.sidebar.closeSidebar}>
             <Icon name="ph:x" class="w-5 h-5" />
           </button>
         </div>

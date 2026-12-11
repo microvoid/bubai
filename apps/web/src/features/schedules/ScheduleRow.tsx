@@ -146,36 +146,28 @@ export function ScheduleRow({
 
   return (
     <div className={`${styles.item} ${!schedule.enabled ? styles.itemPaused : ''} ${showRuns ? styles.itemExpanded : ''}`}>
-      <div
-        className={styles.rowMain}
-        role="button"
-        tabIndex={0}
-        aria-expanded={showRuns}
-        onClick={toggleRuns}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            toggleRuns();
-          }
-        }}
-      >
+      <div className={styles.rowMain}>
         <div className={styles.rowContent}>
-          <div className={styles.rowTitle} title={schedule.prompt}>
-            {primaryText}
-          </div>
+          <button
+            type="button"
+            className={styles.rowToggleBtn}
+            aria-expanded={showRuns}
+            onClick={toggleRuns}
+          >
+            <span className={styles.rowTitle} title={schedule.prompt}>
+              {primaryText}
+            </span>
+          </button>
           <div className={styles.rowMeta} title={subtitleText}>
             <span>{subtitleText}</span>
             {(channelTitle || channelName) && (
               <>
-                <span> · </span>
+                <span aria-hidden="true"> · </span>
                 {onSelectChannel ? (
                   <button
                     type="button"
                     className={styles.channelLink}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectChannel(schedule.channelId);
-                    }}
+                    onClick={() => onSelectChannel(schedule.channelId)}
                   >
                     {channelTitle ?? `#${channelName}`}
                   </button>
@@ -187,11 +179,7 @@ export function ScheduleRow({
           </div>
         </div>
 
-        <div
-          className={styles.rowRight}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
+        <div className={styles.rowRight}>
           {(status.kind === 'failing' ||
             status.kind === 'expired' ||
             (status.kind === 'active' && Boolean(schedule.lastRunAt))) && (

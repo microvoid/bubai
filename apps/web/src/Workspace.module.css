@@ -9,6 +9,27 @@
   color: var(--text-standard);
 }
 
+.skipLink {
+  position: fixed;
+  top: 8px;
+  left: 12px;
+  z-index: 1000;
+  padding: 6px 12px;
+  border-radius: var(--radius-control, 8px);
+  background: var(--affordance-prominent);
+  color: var(--text-on-prominent);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skipLink:focus,
+.skipLink:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
 .titleBar {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -57,6 +78,10 @@
 .topNav button:hover {
   color: var(--text-standard);
 }
+.topNav button:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
 .topNav button[aria-selected="true"] {
   background: var(--surface-sidebar-selected);
   color: var(--text-sidebar-selected);
@@ -95,6 +120,10 @@
   background: var(--affordance-backdrop-hover);
   color: var(--text-standard);
 }
+.titleBarActions :global(.shell-search-icon-button:focus-visible) {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
 .activityButton {
   display: inline-flex;
   align-items: center;
@@ -113,6 +142,10 @@
 .activityButton:hover {
   background: var(--affordance-backdrop-hover);
   color: var(--text-standard);
+}
+.activityButton:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 .activityButton[data-selected="true"] {
   background: var(--surface-sidebar-selected);
@@ -358,7 +391,28 @@
   .shell {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
-  .titleBar {
+  .skipLink {
+  position: fixed;
+  top: 8px;
+  left: 12px;
+  z-index: 1000;
+  padding: 6px 12px;
+  border-radius: var(--radius-control, 8px);
+  background: var(--affordance-prominent);
+  color: var(--text-on-prominent);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skipLink:focus,
+.skipLink:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.titleBar {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 4px;
     min-height: 44px;

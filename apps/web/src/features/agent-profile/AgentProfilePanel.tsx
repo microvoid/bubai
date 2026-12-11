@@ -1315,7 +1315,7 @@ export function AgentProfilePanel({
                     </div>
 
                     <div className={styles.sectionBlock}>
-                      <InlineHeader title="Runtime" level={4} />
+                      <InlineHeader title="Runtime" level={3} />
                       <SettingsGroup>
                         <PreferenceRow
                           icon={<HarnessIcon cliId={agent.cliId} size={16} />}
@@ -1443,7 +1443,7 @@ export function AgentProfilePanel({
                       <div className={styles.sectionBlock}>
                         <InlineHeader
                           title={`Pending approvals (${agent.pendingAsks.length})`}
-                          level={4}
+                          level={3}
                         />
                         <SettingsGroup>
                           {agent.pendingAsks.map((ask) => (
@@ -1461,7 +1461,7 @@ export function AgentProfilePanel({
                     <div className={styles.sectionBlock}>
                       <InlineHeader
                         title={`Sessions (${agent.sessions.length})`}
-                        level={4}
+                        level={3}
                       />
                       <SettingsGroup>
                         {sortedSessions.length === 0 ? (
@@ -1564,7 +1564,7 @@ export function AgentProfilePanel({
                       <div className={styles.activityFilterRow}>
                         <InlineHeader
                           title={`Recent messages (${filteredRecentMessages.length})`}
-                          level={4}
+                          level={3}
                         />
                         {recentMessageChannels.length > 1 && (
                           <Select

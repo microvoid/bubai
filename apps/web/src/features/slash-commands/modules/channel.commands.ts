@@ -24,12 +24,10 @@ export const channelSlashCommandModule: SlashCommandModule = {
       acceptsArgs: true,
       execute: async (args, ctx) => {
         const name = args.trim().replace(/^#+/, '').trim();
-        if (name) {
-          const ok = await ctx.actions.createChannel(name);
-          return { ok, clearComposer: ok };
-        }
-        ctx.actions.openCreateChannelDialog();
-        return { ok: true };
+        const ok = name
+          ? await ctx.actions.createChannel(name)
+          : await ctx.actions.createChannel();
+        return { ok, clearComposer: ok };
       },
     },
     {

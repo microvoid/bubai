@@ -16,6 +16,14 @@ describe('desktop alerts', () => {
     expect(messageAlert(message, { ...channel, archived: true }, viewer)).toBeNull();
     expect(messageAlert(message, undefined, viewer)).toBeNull();
     expect(messageAlert({ ...message, card: { title: '', status: 'running' } }, channel, viewer)).toBeNull();
+    expect(
+      messageAlert(
+        message,
+        { ...channel, name: 'untitled-a1b2c3d4', autoTitleStatus: 'untitled' },
+        viewer,
+        'Agent',
+      )?.title,
+    ).toBe('Agent · Untitled channel');
   });
 
   test('approval routing checks owner and visible channels, including legacy sessions', () => {

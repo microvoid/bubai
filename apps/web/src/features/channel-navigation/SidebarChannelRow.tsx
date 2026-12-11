@@ -52,6 +52,11 @@ import {
   TrashIcon,
   XIcon,
 } from '../../design-system/icons/index';
+import {
+  getChannelDisplayName,
+  isUntitledChannel,
+  type ChannelAutoTitleStatus,
+} from './channel-display';
 import styles from './SidebarChannelRow.module.css';
 
 export interface SidebarGroup {
@@ -65,6 +70,7 @@ export interface SidebarChannelItem {
   topic: string;
   kind?: 'channel' | 'dm';
   archived?: boolean;
+  autoTitleStatus?: ChannelAutoTitleStatus;
   createdByUserId?: string;
   unreadCount: number;
   threadUnreadCount?: number;
@@ -164,6 +170,10 @@ export function SidebarChannelRow({
   };
 
   const isDm = channel.kind === 'dm';
+  const isUntitled = isUntitledChannel(channel);
+  const autoTitleStatus: ChannelAutoTitleStatus = isDm
+    ? 'manual'
+    : (channel.autoTitleStatus ?? 'manual');
   const isArchived = Boolean(channel.archived);
   const isMuted = Boolean(channel.muted);
   const isStarred = Boolean(channel.starred);
@@ -174,7 +184,7 @@ export function SidebarChannelRow({
   const hasUnread = channelHasUnread(channel);
   const showUnreadStyle = !isMuted && hasUnread && !selected;
   const canManage = !isDm && (!channel.createdByUserId || channel.createdByUserId === currentUserId);
-  const label = isDm ? channel.topic || channel.name : channel.name;
+  const label = getChannelDisplayName(channel, t);
   const homeKey = isDm ? 'dm' : 'channels';
   const homeLabel = isDm
     ? t('chat:channel.directMessages', 'Direct Messages')
@@ -444,6 +454,8 @@ export function SidebarChannelRow({
           <div
             className={styles.row}
             data-channel-id={channel.id}
+            data-auto-title-status={autoTitleStatus}
+            data-channel-untitled={isUntitled ? 'true' : 'false'}
             data-unread={showUnreadStyle || undefined}
             data-muted={isMuted || undefined}
             data-archived={isArchived || undefined}

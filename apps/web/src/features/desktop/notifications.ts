@@ -2,6 +2,11 @@ import type { BotmuxPendingAsk, BotmuxSession } from '@bubai/chat-client';
 import type { ChatMessage } from '../messages/types';
 import type { DesktopNotificationRequest } from '../../shared/desktop-bridge';
 
+import {
+  getChannelDisplayTitle,
+  type ChannelAutoTitleStatus,
+  type ChannelTranslateFn,
+} from '../channel-navigation/channel-display';
 import { buildWorkspaceUrl } from '../channel-navigation/workspace-route';
 
 export function desktopRoute(channelId: string, messageId?: string): string {
@@ -10,14 +15,23 @@ export function desktopRoute(channelId: string, messageId?: string): string {
 
 export function messageAlert(
   message: ChatMessage,
-  channel: { id: string; name: string; kind?: string; topic?: string; muted?: boolean; archived?: boolean } | undefined,
+  channel: {
+    id: string;
+    name: string;
+    kind?: string;
+    topic?: string;
+    autoTitleStatus?: ChannelAutoTitleStatus;
+    muted?: boolean;
+    archived?: boolean;
+  } | undefined,
   viewer: { userId: string; enabled: boolean; focused: boolean; mentioned: boolean },
   senderName?: string,
+  t?: ChannelTranslateFn,
 ): DesktopNotificationRequest | null {
   if (!viewer.enabled || viewer.focused || message.senderId === viewer.userId ||
       !channel || channel.muted || channel.archived ||
       (channel.kind !== 'dm' && !viewer.mentioned) || message.card?.status === 'running') return null;
-  const label = channel.kind === 'dm' ? channel.topic || channel.name : `#${channel.name}`;
+  const label = getChannelDisplayTitle(channel, t);
   return {
     title: `${senderName || message.senderId} · ${label}`,
     body: message.content.trim().slice(0, 120) || 'Sent an attachment',

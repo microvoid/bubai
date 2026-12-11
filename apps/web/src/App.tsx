@@ -1,14 +1,20 @@
 import { BubaiClient, groupDmLabel, isPermissionAskFor, type ActiveWorkingTurn, type BotmuxPendingAsk, type MessageMention } from '@bubai/chat-client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { hydrateUserLocale, registerServerLocaleSync, setLocalePreference, useLocale } from './shared/i18n';
+import { hydrateUserLocale, registerServerLocaleSync, setLocalePreference, translate, useLocale } from './shared/i18n';
 import { ActivityPanel } from './features/activity/ActivityPanel';
 import { useActivityFeed } from './features/activity/use-activity-feed';
 import { AgentProfilePanel } from './features/agent-profile/AgentProfilePanel';
 import { TerminalPane } from './features/terminal/TerminalPane';
 import { lastChannelId, rememberChannel } from './features/channel-navigation/last-channel';
 import { ResizableSidebar } from './features/channel-navigation/ResizableSidebar';
-import { ConversationSection, SidebarNewOptions, useConversationSections } from './features/channel-navigation/ConversationSections';
+import { ConversationSection, useConversationSections } from './features/channel-navigation/ConversationSections';
+import {
+  getChannelDisplayName,
+  getChannelDisplayTitle,
+  isUntitledChannel,
+  type ChannelAutoTitleStatus,
+} from './features/channel-navigation/channel-display';
 import { NewConversation } from './features/channel-navigation/NewConversation';
 import { Dialog } from './design-system/ui/Dialog';
 import { SidebarFrame } from './features/channel-navigation/SidebarFrame';
@@ -137,6 +143,7 @@ interface Channel {
   kind?: 'channel' | 'dm';
   replyMode?: string;
   archived?: boolean;
+  autoTitleStatus?: ChannelAutoTitleStatus;
   createdByUserId?: string;
   dmKey?: string;
   memberIds?: string[];
@@ -312,6 +319,8 @@ function ConversationSurface({
   onSendThreadReply, approvalActions,
   onTyping,
   onUnarchiveChannel,
+  onOpenChannelSettings,
+  composerFocusTarget,
 }: {
   activeChannel: Channel | undefined;
   historyView: Pick<BuzzChannelTimelineProps,
@@ -369,6 +378,8 @@ function ConversationSurface({
   approvalActions?: (reply: Message) => React.ReactNode;
   onTyping?: () => void;
   onUnarchiveChannel?: (channel: Channel) => void;
+  onOpenChannelSettings?: (channel: Channel, trigger?: HTMLElement | null) => void;
+  composerFocusTarget?: { channelId: string; nonce: number } | null;
 }) {
   const { t } = useTranslation(['chat', 'common']);
   const [compose, setCompose] = useState(false);
@@ -383,6 +394,7 @@ function ConversationSurface({
   }, [activeThreadRootId]);
   const dockRef = useComposerDockRef();
   const composerRef = useRef<ProseMirrorComposerHandle | null>(null);
+  const lastHandledFocusNonceRef = useRef(0);
 
   const channelMemberIds = useMemo(() => {
     const ids = new Set<string>();
@@ -452,11 +464,34 @@ function ConversationSurface({
     threadReplies,
   ]);
   const isArchived = Boolean(activeChannel?.archived);
+  const isUntitled = isUntitledChannel(activeChannel);
+  const canManageActiveChannel = Boolean(
+    activeChannel &&
+      activeChannel.kind !== 'dm' &&
+      (!activeChannel.createdByUserId || activeChannel.createdByUserId === currentUserId),
+  );
   const canUnarchive = Boolean(
     activeChannel &&
       isArchived &&
       (!activeChannel.createdByUserId || activeChannel.createdByUserId === currentUserId),
   );
+
+  useEffect(() => {
+    if (
+      !composerFocusTarget ||
+      composerFocusTarget.nonce === lastHandledFocusNonceRef.current ||
+      !activeChannel ||
+      activeChannel.id !== composerFocusTarget.channelId ||
+      isArchived
+    ) {
+      return;
+    }
+    lastHandledFocusNonceRef.current = composerFocusTarget.nonce;
+    const raf = requestAnimationFrame(() => {
+      composerRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [composerFocusTarget, activeChannel, isArchived]);
 
   return (
     <div className={messageStyles.conversationSplit} data-topic-open={activeThreadRootId || undefined}>
@@ -496,14 +531,17 @@ function ConversationSurface({
         onOpenAgentProfile={onOpenAgentProfile}
         onMentionParticipant={(p) => composerRef.current?.insertMention(p)}
         emptyState={
-          <div className={messageStyles.channelWelcome}>
+          <div
+            className={messageStyles.channelWelcome}
+            data-testid={isUntitled ? 'untitled-channel-welcome' : undefined}
+          >
             <span className={messageStyles.welcomeIcon} aria-hidden="true">
               <SparklesIcon size={22} />
             </span>
             <h2 className={messageStyles.welcomeTitle}>
-              {activeChannel?.kind === 'dm'
-                ? activeChannel.topic || activeChannel.name
-                : `#${activeChannel?.name || 'channel'}`}
+              {activeChannel
+                ? getChannelDisplayTitle(activeChannel, t)
+                : `#${t('chat:channel.fallbackName', 'channel')}`}
             </h2>
             <p className={messageStyles.welcomeSub}>
               {activeChannel?.kind === 'dm'
@@ -511,12 +549,30 @@ function ConversationSurface({
                     'chat:channel.dmWelcome',
                     'Direct message: send a message directly to collaborate with this agent in real time (no @ needed).',
                   )
-                : activeChannel?.topic ||
-                  t(
-                    'chat:channel.channelWelcome',
-                    'Type @ to summon local or cloud agents to collaborate on tasks, with file and image context.',
-                  )}
+                : isUntitled
+                  ? t(
+                      'chat:channel.untitledWelcome',
+                      'Start chatting and the title will summarize automatically from your first message — or rename it anytime.',
+                    )
+                  : activeChannel?.topic ||
+                    t(
+                      'chat:channel.channelWelcome',
+                      'Type @ to summon local or cloud agents to collaborate on tasks, with file and image context.',
+                    )}
             </p>
+            {isUntitled && activeChannel && canManageActiveChannel && onOpenChannelSettings && (
+              <div className={messageStyles.welcomeActions}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="untitled-rename-button"
+                  onClick={(e) => onOpenChannelSettings(activeChannel, e.currentTarget)}
+                >
+                  <PencilSimpleIcon size={14} aria-hidden="true" />
+                  {t('chat:channel.renameNow', 'Rename channel')}
+                </Button>
+              </div>
+            )}
           </div>
         }
       />
@@ -580,19 +636,26 @@ function ConversationSurface({
         )}
         placeholder={
           isArchived
-            ? 'This channel is archived (read-only)'
+            ? t('chat:channel.archivedReadOnly', 'This channel is archived and read-only.')
             : activeChannel?.kind === 'dm'
-              ? 'Message directly...'
-              : activeChannel
-                ? `Message #${activeChannel.name}`
-                : 'Select a channel'
+              ? t('chat:composer.placeholderDm', 'Message directly...')
+              : isUntitled
+                ? t(
+                    'chat:composer.placeholderUntitled',
+                    'Start chatting — title updates automatically…',
+                  )
+                : activeChannel
+                  ? t('chat:composer.placeholder', 'Message {target}', {
+                      target: getChannelDisplayTitle(activeChannel, t),
+                    })
+                  : t('chat:channel.selectChannel', 'Select a channel')
         }
       />
 
     </div>
       <BuzzInlineThreadSheet
         key={activeThreadRootId}
-        channelName={activeChannel?.kind === 'dm' ? activeChannel.name : '#' + (activeChannel?.name || '')}
+        channelName={activeChannel ? getChannelDisplayTitle(activeChannel, t) : ''}
         compose={compose}
         approvalActions={approvalActions}
         open={Boolean(activeThreadRootId)}
@@ -689,6 +752,9 @@ function Workspace() {
   const [renameGroupName, setRenameGroupName] = useState('');
   const [renamingGroupPending, setRenamingGroupPending] = useState(false);
   const [channelSettingsTarget, setChannelSettingsTarget] = useState<Channel | null>(null);
+  const [channelSettingsOpen, setChannelSettingsOpen] = useState(false);
+  const channelSettingsTriggerRef = useRef<HTMLElement | null>(null);
+  const settingsNameInputRef = useRef<HTMLInputElement | null>(null);
   const [settingsName, setSettingsName] = useState('');
   const [settingsTopic, setSettingsTopic] = useState('');
   const [settingsReplyMode, setSettingsReplyMode] = useState('follow_source');
@@ -703,6 +769,7 @@ function Workspace() {
   const [mentionInviteDialog, setMentionInviteDialog] = useState<{
     channelId: string;
     channelName: string;
+    isUntitled: boolean;
     agents: Participant[];
     resolve: (decision: 'invite' | 'send-only' | 'cancel') => void;
   } | null>(null);
@@ -911,6 +978,7 @@ function Workspace() {
   const [membersError, setMembersError] = useState<string | null>(null);
   const [membersRevision, setMembersRevision] = useState(0);
   const membersButton = useRef<HTMLButtonElement>(null);
+  const channelMenuButton = useRef<HTMLButtonElement>(null);
 
   // Inline Thread sheet
   const [activeThreadRootId, setActiveThreadRootId] = useState<string | null>(null);
@@ -997,10 +1065,18 @@ function Workspace() {
   const [terminalReturnAgentId, setTerminalReturnAgentId] = useState<string | null>(null);
   const [terminalExpanded, setTerminalExpanded] = useState(false);
 
-  const [creatingChannelTarget, setCreatingChannelTarget] = useState<string | null>(null);
-  const [newChannelName, setNewChannelName] = useState('');
-  const [createChannelError, setCreateChannelError] = useState<string | null>(null);
   const [creatingChannelPending, setCreatingChannelPending] = useState(false);
+  const creatingChannelInFlightRef = useRef(false);
+  const [composerFocusTarget, setComposerFocusTarget] = useState<{
+    channelId: string;
+    nonce: number;
+  } | null>(null);
+  const requestComposerFocus = useCallback((channelId: string) => {
+    setComposerFocusTarget((prev) => ({
+      channelId,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }, []);
 
   // Botmux Web Terminal & History
   const [terminalSessionId, setTerminalSessionId] = useState<string | null>(null);
@@ -1822,7 +1898,7 @@ function Workspace() {
                 enabled: desktopNotificationsRef.current,
                 focused: !document.hidden && document.hasFocus(),
                 mentioned: contentMentionsCurrentUser(msg.content),
-              }, participantsRef.current.find(p => p.id === msg.senderId)?.name);
+              }, participantsRef.current.find(p => p.id === msg.senderId)?.name, translate);
               if (alert && desktopAlertHistory.current.take(`message:${msg.id}`))
                 void appNotify(alert).catch(error => console.warn('[Desktop] Could not show message alert', error));
             } else if (
@@ -1835,7 +1911,7 @@ function Workspace() {
               const targetCh = channelsRef.current.find((c) => c.id === msg.channelId);
               if (targetCh && !targetCh.muted) {
                 const sender = participantsRef.current.find((p) => p.id === msg.senderId);
-                const chLabel = targetCh.kind === 'dm' ? targetCh.topic || targetCh.name : `#${targetCh.name}`;
+                const chLabel = getChannelDisplayTitle(targetCh, translate);
                 const title = `${sender?.name || msg.senderId} · ${chLabel}`;
                 const body = msg.content.trim().slice(0, 120) || 'Sent an attachment';
                 const notif = new Notification(title, { body });
@@ -2038,7 +2114,18 @@ function Workspace() {
             }
           } else if (event.type === 'channel.created') {
             const ch = event.payload as Channel;
-            setChannels((prev) => (prev.some((c) => c.id === ch.id) ? prev : [...prev, ch]));
+            setChannels((prev) => {
+              if (!prev.some((c) => c.id === ch.id)) return [...prev, ch];
+              return prev.map((c) =>
+                c.id === ch.id
+                  ? {
+                      ...ch,
+                      ...c,
+                      autoTitleStatus: c.autoTitleStatus ?? ch.autoTitleStatus,
+                    }
+                  : c,
+              );
+            });
           } else if (event.type === 'channel.updated') {
             const ch = event.payload as Channel;
             const channelMeta = stripChannelUnreadFields(ch);
@@ -2072,6 +2159,9 @@ function Workspace() {
               }
               return prev;
             });
+            setChannelSettingsTarget((prev) =>
+              prev && prev.id === ch.id ? { ...prev, ...channelMeta } : prev,
+            );
             if (isAutoUnhideDm) refreshUnread(ch.id);
           } else if (event.type === 'channel.deleted') {
             const { id } = event.payload as { id: string };
@@ -2590,47 +2680,73 @@ function Workspace() {
     }
   };
 
-  const openChannelSettings = (channel: Channel) => {
+  const openChannelSettings = (channel: Channel, trigger?: HTMLElement | null) => {
+    const active = document.activeElement;
+    const candidate =
+      trigger ??
+      (active instanceof HTMLElement &&
+      active !== document.body &&
+      !active.closest('[role="menu"]')
+        ? active
+        : null);
+    channelSettingsTriggerRef.current = candidate;
     setChannelSettingsTarget(channel);
-    setSettingsName(channel.name);
+    setChannelSettingsOpen(true);
+    setSettingsName(isUntitledChannel(channel) ? '' : channel.name);
     setSettingsTopic(channel.topic || '');
     setSettingsReplyMode(channel.replyMode || 'follow_source');
     setSettingsError(null);
   };
 
+  const closeChannelSettings = () => {
+    setChannelSettingsOpen(false);
+    setSettingsError(null);
+  };
+
   const handleSaveChannelSettings = async () => {
-    if (!channelSettingsTarget || settingsPending) return;
+    if (!channelSettingsOpen || !channelSettingsTarget || settingsPending) return;
+    const isTargetUntitled = isUntitledChannel(channelSettingsTarget);
     const trimmedName = settingsName.trim();
-    if (!trimmedName) {
-      setSettingsError('Channel name is required');
+    if (!isTargetUntitled && !trimmedName) {
+      setSettingsError(t('chat:channel.nameRequired', 'Channel name is required'));
       return;
     }
     setSettingsPending(true);
     setSettingsError(null);
     try {
+      const payload: {
+        userId: string;
+        name?: string;
+        topic: string;
+        replyMode: string;
+      } = {
+        userId: currentUserId,
+        topic: settingsTopic.trim(),
+        replyMode: settingsReplyMode,
+      };
+      if (trimmedName) {
+        payload.name = trimmedName;
+      }
       const res = await apiFetch(
         `${SERVER_HTTP}/api/channels/${encodeURIComponent(channelSettingsTarget.id)}/settings`,
         {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId: currentUserId,
-            name: trimmedName,
-            topic: settingsTopic.trim(),
-            replyMode: settingsReplyMode,
-          }),
+          body: JSON.stringify(payload),
         },
       );
       if (!res.ok) {
         const err = (await res.json().catch(() => null)) as { error?: string } | null;
-        setSettingsError(err?.error || 'Could not update channel settings');
+        setSettingsError(
+          err?.error || t('chat:channel.settingsUpdateFailed', 'Could not update channel settings'),
+        );
         return;
       }
       const data = (await res.json()) as { channel: Channel };
       setChannels((prev) =>
         prev.map((c) => (c.id === data.channel.id ? { ...c, ...data.channel } : c)),
       );
-      setChannelSettingsTarget(null);
+      closeChannelSettings();
     } finally {
       setSettingsPending(false);
     }
@@ -3278,7 +3394,8 @@ function Workspace() {
         const decision = await new Promise<'invite' | 'send-only' | 'cancel'>((resolve) => {
           setMentionInviteDialog({
             channelId: targetChannelId,
-            channelName: activeChannel.name,
+            channelName: getChannelDisplayName(activeChannel, t),
+            isUntitled: isUntitledChannel(activeChannel),
             agents: nonMemberAgents,
             resolve,
           });
@@ -3522,57 +3639,84 @@ function Workspace() {
       onRequestDelete={() => setChannelLifecycleDialog({ action: 'delete', channel: ch })}
       onCloseDm={() => void handleCloseDm(ch)} />;
   };
-  const openChannelCreator = (target: string) => {
-    setCreateChannelError(null);
-    setNewChannelName('');
-    setCreatingChannelTarget(target);
-  };
-
-  const handleCreateChannel = async (targetGroupId?: string | null) => {
-    const name = newChannelName.trim();
-    if (!name || creatingChannelPending) return;
-    setCreateChannelError(null);
+  const createChannelInstant = async (options?: {
+    name?: string;
+    targetSection?: string;
+    toastOnSuccess?: boolean;
+  }): Promise<boolean> => {
+    if (creatingChannelInFlightRef.current || creatingChannelPending) return false;
+    creatingChannelInFlightRef.current = true;
     setCreatingChannelPending(true);
     try {
+      const trimmedName = options?.name?.trim();
+      const bodyPayload: { userId: string; name?: string } = { userId: currentUserId };
+      if (trimmedName) {
+        bodyPayload.name = trimmedName;
+      }
       const res = await apiFetch(`${SERVER_HTTP}/api/channels`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, userId: currentUserId }),
+        body: JSON.stringify(bodyPayload),
       });
       if (!res.ok) {
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
-        setCreateChannelError(
+        notify(
           errData.error ||
             t('chat:channel.createFailedStatus', 'Failed to create ({status})', {
               status: res.status,
             }),
+          'error',
         );
-        return;
+        return false;
       }
       const data = (await res.json()) as { channel: Channel };
-      const starred = creatingChannelTarget === 'starred';
       const createdChannel = data.channel;
+      const targetSection = options?.targetSection ?? 'channels';
+      const starred = targetSection === 'starred';
+      const targetGroupId =
+        targetSection !== 'channels' && targetSection !== 'starred' ? targetSection : null;
+
       setChannels((prev) =>
         prev.some((c) => c.id === createdChannel.id)
-          ? prev.map((c) => (c.id === createdChannel.id ? { ...c, ...createdChannel } : c))
+          ? prev.map((c) =>
+              c.id === createdChannel.id
+                ? { ...c, ...stripChannelUnreadFields(createdChannel) }
+                : c,
+            )
           : [...prev, createdChannel],
       );
       if (targetGroupId || starred) {
         await handleSetChannelPlacement(createdChannel, {
           starred,
-          groupId: targetGroupId ?? null,
+          groupId: targetGroupId,
         });
       }
-      sectionView.change(targetGroupId ? 'group:' + targetGroupId : starred ? 'starred' : 'channels', 'collapsed', false);
-      openChannel(createdChannel.id);
-      setNewChannelName('');
-      setCreateChannelError(null);
-      setCreatingChannelTarget(null);
-    } catch {
-      setCreateChannelError(
-        t('chat:channel.createNetworkError', 'Network error, failed to create channel'),
+      sectionView.change(
+        targetGroupId ? 'group:' + targetGroupId : starred ? 'starred' : 'channels',
+        'collapsed',
+        false,
       );
+      openChannel(createdChannel.id);
+      requestComposerFocus(createdChannel.id);
+      if (options?.toastOnSuccess) {
+        notify(
+          isUntitledChannel(createdChannel)
+            ? t('chat:slashCommands.newChannel.createdUntitled', 'Created a new channel')
+            : t('chat:slashCommands.newChannel.created', 'Created #{name}', {
+                name: createdChannel.name,
+              }),
+          'success',
+        );
+      }
+      return true;
+    } catch {
+      notify(
+        t('chat:channel.createNetworkError', 'Network error, failed to create channel'),
+        'error',
+      );
+      return false;
     } finally {
+      creatingChannelInFlightRef.current = false;
       setCreatingChannelPending(false);
     }
   };
@@ -3671,48 +3815,8 @@ function Workspace() {
   const findFullChannel = (target: SlashCommandChannel): Channel | undefined =>
     channelsRef.current.find((item) => item.id === target.id);
 
-  const createChannelDirect = async (name: string): Promise<boolean> => {
-    try {
-      const res = await apiFetch(`${SERVER_HTTP}/api/channels`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, userId: currentUserId }),
-      });
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => ({}))) as { error?: string };
-        notify(
-          errData.error ||
-            t('chat:channel.createFailedStatus', 'Failed to create ({status})', {
-              status: res.status,
-            }),
-          'error',
-        );
-        return false;
-      }
-      const data = (await res.json()) as { channel: Channel };
-      const createdChannel = data.channel;
-      setChannels((prev) =>
-        prev.some((c) => c.id === createdChannel.id)
-          ? prev.map((c) => (c.id === createdChannel.id ? { ...c, ...createdChannel } : c))
-          : [...prev, createdChannel],
-      );
-      sectionView.change('channels', 'collapsed', false);
-      openChannel(createdChannel.id);
-      notify(
-        t('chat:slashCommands.newChannel.created', 'Created #{name}', {
-          name: createdChannel.name,
-        }),
-        'success',
-      );
-      return true;
-    } catch {
-      notify(
-        t('chat:channel.createNetworkError', 'Network error, failed to create channel'),
-        'error',
-      );
-      return false;
-    }
-  };
+  const createChannelDirect = (name?: string): Promise<boolean> =>
+    createChannelInstant({ name, targetSection: 'channels', toastOnSuccess: true });
 
   const updateChannelSettingsDirect = async (
     target: SlashCommandChannel,
@@ -3721,21 +3825,28 @@ function Workspace() {
     failMessage: string,
   ): Promise<boolean> => {
     const full = findFullChannel(target);
-    const currentName = full?.name ?? target.name;
     const currentTopic = full?.topic ?? target.topic ?? '';
     const replyMode = full?.replyMode ?? target.replyMode ?? 'follow_source';
+    const payload: {
+      userId: string;
+      name?: string;
+      topic: string;
+      replyMode: string;
+    } = {
+      userId: currentUserId,
+      topic: patch.topic ?? currentTopic,
+      replyMode,
+    };
+    if (patch.name !== undefined) {
+      payload.name = patch.name;
+    }
     try {
       const res = await apiFetch(
         `${SERVER_HTTP}/api/channels/${encodeURIComponent(target.id)}/settings`,
         {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId: currentUserId,
-            name: patch.name ?? currentName,
-            topic: patch.topic ?? currentTopic,
-            replyMode,
-          }),
+          body: JSON.stringify(payload),
         },
       );
       if (!res.ok) {
@@ -3865,7 +3976,6 @@ function Workspace() {
     t: slashTranslate,
     actions: {
       createChannel: createChannelDirect,
-      openCreateChannelDialog: () => openChannelCreator('channels'),
       togglePinsPanel: () => {
         if (showPinsPanel) {
           closePins();
@@ -3915,9 +4025,11 @@ function Workspace() {
         const ok = await handleSetChannelArchived(full, false);
         if (ok) {
           notify(
-            t('chat:slashCommands.unarchiveChannel.success', 'Unarchived #{name}', {
-              name: full.name,
-            }),
+            isUntitledChannel(full)
+              ? t('chat:slashCommands.unarchiveChannel.successUntitled', 'Unarchived channel')
+              : t('chat:slashCommands.unarchiveChannel.success', 'Unarchived #{name}', {
+                  name: full.name,
+                }),
             'success',
           );
         }
@@ -4146,15 +4258,15 @@ function Workspace() {
               const messagesLabel = t('chat:messages.title', 'Messages');
               const agentsLabel = t('agents:title', 'Agents');
               const workshopLabel = t('common:nav.workshop', 'Workshop');
-              const workshopBetaLabel = `${workshopLabel} (Beta)`;
+              const workshopBetaLabel = `${workshopLabel} Beta`;
               return (
                 <>
                   <button type="button" role="tab" data-app="messages" aria-label={messagesLabel} title={messagesLabel} aria-selected={page !== 'agents' && page !== 'workshop'} tabIndex={page !== 'agents' && page !== 'workshop' ? 0 : -1}
-                    onClick={() => openPage('messages')}><ChatsCircleIcon size={15} /><span>{messagesLabel}</span></button>
+                    onClick={() => openPage('messages')}><ChatsCircleIcon size={15} aria-hidden="true" /><span>{messagesLabel}</span></button>
                   <button type="button" role="tab" data-app="agents" aria-label={agentsLabel} title={agentsLabel} aria-selected={page === 'agents'} tabIndex={page === 'agents' ? 0 : -1}
-                    onClick={() => openPage('agents')}><RobotIcon size={15} /><span>{agentsLabel}</span></button>
-                  <button type="button" role="tab" data-app="workshop" aria-label={workshopBetaLabel} title={workshopBetaLabel} aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
-                    onClick={() => openPage('workshop')}><SparklesIcon size={15} /><span>{workshopLabel}</span><span className={workspaceStyles.topNavBeta}>Beta</span></button>
+                    onClick={() => openPage('agents')}><RobotIcon size={15} aria-hidden="true" /><span>{agentsLabel}</span></button>
+                  <button type="button" role="tab" data-app="workshop" title={workshopBetaLabel} aria-selected={page === 'workshop'} tabIndex={page === 'workshop' ? 0 : -1}
+                    onClick={() => openPage('workshop')}><SparklesIcon size={15} aria-hidden="true" /><span>{workshopLabel}</span>{' '}<span className={workspaceStyles.topNavBeta}>Beta</span></button>
                 </>
               );
             })()}
@@ -4213,8 +4325,13 @@ function Workspace() {
                 {visibleConversationSections.map(({ key, title }) => {
                   const group = key.startsWith('group:') ? sidebarGroups.find(g => 'group:' + g.id === key) : undefined;
                   const add = key === 'dms' ? { label: 'New message', run: () => setNewConversation('dm') }
-                    : { label: group ? `New channel in ${title}` : key === 'starred' ? 'New channel in Starred' : 'New channel',
-                        run: () => openChannelCreator(group?.id ?? key) };
+                    : { label: group
+                          ? t('chat:channel.newChannelInSection', 'New channel in {section}', { section: title })
+                          : key === 'starred'
+                            ? t('chat:channel.newChannelInStarred', 'New channel in Starred')
+                            : t('chat:channel.newChannel', 'New channel'),
+                        disabled: creatingChannelPending,
+                        run: () => void createChannelInstant({ targetSection: group?.id ?? key }) };
                   return <ConversationSection key={key} id={key} title={title} view={sectionView} add={add}
                     actions={group ? <>
                       <MenuItem onClick={() => { setRenameGroupTarget(group); setRenameGroupName(group.name); }}>
@@ -4277,16 +4394,36 @@ function Workspace() {
                 />
               ) : showActivityPanel ? (
                 <main className={workspaceStyles.conversation}>
-                  <ActivityPanel items={activityFeed.items} totalUnread={unreadActivity.totalUnread} loading={activityFeed.loading} failed={activityFeed.failed}
+                  <ActivityPanel
+                    items={activityFeed.items.map((item) => {
+                      const matched = channels.find((c) => c.id === item.channelId);
+                      if (!matched) return item;
+                      const resolved = displayChannel(matched);
+                      return {
+                        ...item,
+                        channelName: getChannelDisplayName(resolved, t),
+                        channelUntitled: isUntitledChannel(resolved),
+                      };
+                    })}
+                    totalUnread={unreadActivity.totalUnread} loading={activityFeed.loading} failed={activityFeed.failed}
                     onRefresh={() => { unreadActivity.refresh(); recentActivity.refresh(); }}
                     unreadOnly={activityUnreadOnly} onUnreadChange={setActivityUnreadOnly} onOpenMessage={openMessage} />
                 </main>
               ) : <main className={workspaceStyles.conversation} data-buzz-surface="" data-overlay-boundary="">
+                {activeChannel && (
+                  <h1 className="sr-only">{getChannelDisplayTitle(activeChannel, t)}</h1>
+                )}
                 <PanelHeader
                   title={activeChannel ? (
                     <ChannelHeaderIdentity
                       ref={membersButton}
-                      name={activeChannel.kind === 'dm' ? activeChannel.topic || activeChannel.name : activeChannel.name}
+                      channelId={activeChannel.id}
+                      name={getChannelDisplayTitle(activeChannel, t)}
+                      autoTitleStatus={
+                        activeChannel.kind === 'dm'
+                          ? 'manual'
+                          : (activeChannel.autoTitleStatus ?? 'manual')
+                      }
                       topic={activeChannel.kind !== 'dm' ? activeChannel.topic : undefined}
                       members={channelMembersList}
                       participants={participants}
@@ -4294,7 +4431,7 @@ function Workspace() {
                       canManage={activeChannel.kind !== 'dm'}
                       onOpen={() => setShowMembersPanel(true)}
                     />
-                  ) : 'Select a channel'}
+                  ) : t('chat:channel.selectChannel', 'Select a channel')}
                   actions={activeChannel && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                       {unreadThreadsInChannel.length > 0 && (
@@ -4380,6 +4517,7 @@ function Workspace() {
                         <MenuTrigger
                           render={
                             <IconButton
+                              ref={channelMenuButton}
                               hint="familiar"
                               size="toolbar"
                               aria-label="Channel menu"
@@ -4421,7 +4559,7 @@ function Workspace() {
                           {activeChannel.kind !== 'dm' &&
                             (!activeChannel.createdByUserId ||
                               activeChannel.createdByUserId === currentUserId) && (
-                              <MenuItem onClick={() => openChannelSettings(activeChannel)}>
+                              <MenuItem onClick={() => openChannelSettings(activeChannel, channelMenuButton.current)}>
                                 <MenuIcon>
                                   <GearIcon size={14} />
                                 </MenuIcon>
@@ -4643,6 +4781,8 @@ function Workspace() {
                     onSendThreadReply={handleSendThreadReply}
                     onTyping={handleTyping}
                     onUnarchiveChannel={(channel) => void handleSetChannelArchived(channel, false)}
+                    onOpenChannelSettings={openChannelSettings}
+                    composerFocusTarget={composerFocusTarget}
                   />
                 </ComposerScopeProvider>
               </main>}
@@ -4698,7 +4838,10 @@ function Workspace() {
                     <ChannelSchedulesPanel
                       key={`schedules-${activeChannelId}`}
                       channelId={activeChannel.id}
-                      channelName={activeChannel.name}
+                      channelName={getChannelDisplayName(activeChannel, t)}
+                      channelHasHashPrefix={
+                        activeChannel.kind !== 'dm' && !isUntitledChannel(activeChannel)
+                      }
                       bots={participants
                         .filter((p) => p.role === 'agent' && !p.archived)
                         .map((p) => ({ id: p.id, name: p.name }))}
@@ -4932,7 +5075,7 @@ function Workspace() {
         <ChannelMembersDialog
           key={activeChannelId}
           open={showMembersPanel}
-          channelName={activeChannel.kind === 'dm' ? activeChannel.topic || activeChannel.name : activeChannel.name}
+          channelName={getChannelDisplayTitle(activeChannel, t)}
           currentUserId={currentUserId}
           ownerId={channelOwnerId}
           canManage={activeChannel.kind !== 'dm'}
@@ -4955,18 +5098,34 @@ function Workspace() {
       {/* Non-member Agent @-mention Invite Confirmation Dialog (Buzz/Slack UX) */}
       {mentionInviteDialog && (
         <AlertDialog
-          title={t('chat:channel.inviteMentionTitle', 'Invite {agents} to #{channel}?', {
-            agents: mentionInviteDialog.agents.map((a) => a.name).join(', '),
-            channel: mentionInviteDialog.channelName,
-          })}
-          description={t(
-            'chat:channel.inviteMentionDescription',
-            '{agents} is not currently in #{channel}, so sending directly will not trigger a reply. You can invite them first and send, or send as a plain mention.',
-            {
-              agents: mentionInviteDialog.agents.map((a) => a.name).join(', '),
-              channel: mentionInviteDialog.channelName,
-            },
-          )}
+          title={
+            mentionInviteDialog.isUntitled
+              ? t('chat:channel.inviteMentionUntitledTitle', 'Invite {agents} to this channel?', {
+                  agents: mentionInviteDialog.agents.map((a) => a.name).join(', '),
+                })
+              : t('chat:channel.inviteMentionTitle', 'Invite {agents} to #{channel}?', {
+                  agents: mentionInviteDialog.agents.map((a) => a.name).join(', '),
+                  channel: mentionInviteDialog.channelName,
+                })
+          }
+          description={
+            mentionInviteDialog.isUntitled
+              ? t(
+                  'chat:channel.inviteMentionUntitledDescription',
+                  '{agents} is not currently in this channel, so sending directly will not trigger a reply. You can invite them first and send, or send as a plain mention.',
+                  {
+                    agents: mentionInviteDialog.agents.map((a) => a.name).join(', '),
+                  },
+                )
+              : t(
+                  'chat:channel.inviteMentionDescription',
+                  '{agents} is not currently in #{channel}, so sending directly will not trigger a reply. You can invite them first and send, or send as a plain mention.',
+                  {
+                    agents: mentionInviteDialog.agents.map((a) => a.name).join(', '),
+                    channel: mentionInviteDialog.channelName,
+                  },
+                )
+          }
           pending={mentionInvitePending}
           onClose={() => {
             if (mentionInvitePending) return;
@@ -5076,10 +5235,16 @@ function Workspace() {
         <AlertDialog
           title={
             channelLifecycleDialog.action === 'delete'
-              ? `Delete #${channelLifecycleDialog.channel.name}?`
+              ? t('chat:channel.deleteTitle', 'Delete {channel}?', {
+                  channel: getChannelDisplayTitle(channelLifecycleDialog.channel, t),
+                })
               : channelLifecycleDialog.action === 'archive'
-                ? `Archive #${channelLifecycleDialog.channel.name}?`
-                : `Leave #${channelLifecycleDialog.channel.name}?`
+                ? t('chat:channel.archiveTitle', 'Archive {channel}?', {
+                    channel: getChannelDisplayTitle(channelLifecycleDialog.channel, t),
+                  })
+                : t('chat:channel.leaveTitle', 'Leave {channel}?', {
+                    channel: getChannelDisplayTitle(channelLifecycleDialog.channel, t),
+                  })
           }
           description={
             channelLifecycleDialog.action === 'delete'
@@ -5137,19 +5302,6 @@ function Workspace() {
       {newConversation && <NewConversation key={newConversation}
         participants={participants} currentUserId={currentUserId} onClose={() => setNewConversation(null)}
         openDm={handleOpenDm} />}
-      {creatingChannelTarget && <Dialog open size="compact" title="New channel" preventClose={creatingChannelPending}
-        onOpenChange={open => { if (!open) setCreatingChannelTarget(null); }}
-        actions={<Button type="submit" form="sidebar-create-channel" variant="primary" disabled={!newChannelName.trim()}
-          loading={creatingChannelPending}>Create channel</Button>}>
-        <form id="sidebar-create-channel" onSubmit={event => {
-          event.preventDefault();
-          void handleCreateChannel(['channels', 'starred'].includes(creatingChannelTarget) ? null : creatingChannelTarget);
-        }}>
-          <Input aria-label="Channel name" placeholder="channel-name" value={newChannelName} disabled={creatingChannelPending}
-            onChange={e => { setNewChannelName(e.target.value); setCreateChannelError(null); }} autoFocus />
-          {createChannelError && <p role="alert">{createChannelError}</p>}
-        </form>
-      </Dialog>}
       {/* Create Custom Sidebar Section Dialog */}
       {createGroupTarget && (
         <AlertDialog
@@ -5161,10 +5313,7 @@ function Workspace() {
                   'chat:sidebar.createGroupMoveDescription',
                   'Create a custom section and move "{target}" into it.',
                   {
-                    target:
-                      createGroupTarget.kind === 'dm'
-                        ? createGroupTarget.topic || createGroupTarget.name
-                        : `#${createGroupTarget.name}`,
+                    target: getChannelDisplayTitle(displayChannel(createGroupTarget), t),
                   },
                 )
           }
@@ -5268,104 +5417,153 @@ function Workspace() {
       )}
 
       {/* Channel Settings Dialog (Rename / Topic / Bot Reply Mode) */}
-      {channelSettingsTarget && (
-        <AlertDialog
-          title={`Channel settings · #${channelSettingsTarget.name}`}
-          description={t(
-            'chat:channel.settingsDescription',
-            'Edit channel name, topic, and bot reply destination policy.',
-          )}
-          pending={settingsPending}
-          onClose={() => {
-            setChannelSettingsTarget(null);
-            setSettingsError(null);
-          }}
-          actions={
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <Button
-                variant="quiet"
-                size="sm"
-                disabled={settingsPending}
-                onClick={() => {
-                  setChannelSettingsTarget(null);
-                  setSettingsError(null);
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                loading={settingsPending}
-                disabled={!settingsName.trim()}
-                onClick={() => void handleSaveChannelSettings()}
-              >
-                Save changes
-              </Button>
-            </div>
-          }
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleSaveChannelSettings();
-            }}
-            style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-          >
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span className="text-caption text-subtle">Channel name</span>
-              <Input
-                value={settingsName}
-                onChange={(e) => setSettingsName(e.target.value)}
-                placeholder="channel-name"
-                autoFocus
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span className="text-caption text-subtle">Topic</span>
-              <Input
-                value={settingsTopic}
-                onChange={(e) => setSettingsTopic(e.target.value)}
-                placeholder="What is this channel about?"
-              />
-            </label>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-              }}
-            >
-              <span className="text-caption text-subtle">Bot reply mode</span>
-              <Select
-                variant="compact"
-                label="Bot reply mode"
-                value={settingsReplyMode}
-                groups={[
-                  {
-                    label: 'Reply destination',
-                    options: [
-                      { value: 'follow_source', label: 'Follow source (default)' },
-                      { value: 'always_thread', label: 'Always thread' },
-                      { value: 'always_main', label: 'Always main stream' },
-                      { value: 'dm_main_channel_thread', label: 'DM main / Channel thread' },
-                    ],
-                  },
-                ]}
-                onValueChange={(value) => {
-                  if (value) setSettingsReplyMode(value);
-                }}
-              />
-            </div>
-            {settingsError && (
-              <div className="text-caption" style={{ color: 'var(--text-danger, #e5484d)' }} role="alert">
-                {settingsError}
-              </div>
+      {(() => {
+        const isTargetUntitled = isUntitledChannel(channelSettingsTarget);
+        return (
+          <Dialog
+            open={channelSettingsOpen}
+            size="compact"
+            preventClose={settingsPending}
+            closeLabel={t('common:actions.close', 'Close')}
+            initialFocus={settingsNameInputRef}
+            finalFocus={() =>
+              channelSettingsTriggerRef.current?.isConnected
+                ? channelSettingsTriggerRef.current
+                : true
+            }
+            title={
+              channelSettingsTarget
+                ? t('chat:channel.settingsTitle', 'Channel settings · {channel}', {
+                    channel: getChannelDisplayTitle(channelSettingsTarget, t),
+                  })
+                : ''
+            }
+            description={t(
+              'chat:channel.settingsDescription',
+              'Edit channel name, topic, and bot reply destination policy.',
             )}
-          </form>
-        </AlertDialog>
-      )}
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) {
+                closeChannelSettings();
+              }
+            }}
+            onOpenChangeComplete={(nextOpen) => {
+              if (!nextOpen) {
+                setChannelSettingsTarget(null);
+                setSettingsError(null);
+              }
+            }}
+            actions={
+              <>
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  disabled={settingsPending}
+                  onClick={closeChannelSettings}
+                >
+                  {t('common:actions.cancel', 'Cancel')}
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={settingsPending}
+                  disabled={!isTargetUntitled && !settingsName.trim()}
+                  onClick={() => void handleSaveChannelSettings()}
+                >
+                  {t('chat:channel.saveChanges', 'Save changes')}
+                </Button>
+              </>
+            }
+          >
+            {channelSettingsTarget && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleSaveChannelSettings();
+                }}
+                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+              >
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span className="text-caption text-subtle">
+                    {t('chat:channel.nameLabel', 'Channel name')}
+                  </span>
+                  <Input
+                    ref={settingsNameInputRef}
+                    value={settingsName}
+                    onChange={(e) => setSettingsName(e.target.value)}
+                    placeholder={
+                      isTargetUntitled
+                        ? t('chat:channel.namePlaceholderUntitled', 'Name this channel (optional)')
+                        : t('chat:channel.namePlaceholder', 'channel-name')
+                    }
+                  />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span className="text-caption text-subtle">
+                    {t('chat:channel.topicLabel', 'Topic')}
+                  </span>
+                  <Input
+                    value={settingsTopic}
+                    onChange={(e) => setSettingsTopic(e.target.value)}
+                    placeholder={t('chat:channel.topicPlaceholder', 'What is this channel about?')}
+                  />
+                </label>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                  }}
+                >
+                  <span className="text-caption text-subtle">
+                    {t('chat:channel.replyMode', 'Reply mode')}
+                  </span>
+                  <Select
+                    variant="compact"
+                    label={t('chat:channel.replyMode', 'Reply mode')}
+                    value={settingsReplyMode}
+                    groups={[
+                      {
+                        label: t('chat:channel.replyMode', 'Reply mode'),
+                        options: [
+                          {
+                            value: 'follow_source',
+                            label: t('chat:channel.replyModeFollowSource', 'Follow message source'),
+                          },
+                          {
+                            value: 'always_thread',
+                            label: t('chat:channel.replyModeAlwaysThread', 'Always reply in thread'),
+                          },
+                          {
+                            value: 'always_main',
+                            label: t('chat:channel.replyModeAlwaysMain', 'Always reply in channel'),
+                          },
+                          {
+                            value: 'dm_main_channel_thread',
+                            label: t(
+                              'chat:channel.replyModeDmMainChannelThread',
+                              'Reply directly in DM, in thread in channels',
+                            ),
+                          },
+                        ],
+                      },
+                    ]}
+                    onValueChange={(value) => {
+                      if (value) setSettingsReplyMode(value);
+                    }}
+                  />
+                </div>
+                {settingsError && (
+                  <div className="text-caption" style={{ color: 'var(--text-danger, #e5484d)' }} role="alert">
+                    {settingsError}
+                  </div>
+                )}
+              </form>
+            )}
+          </Dialog>
+        );
+      })()}
 
       {/* Delete Message Confirmation Dialog */}
       {deleteMessageTarget && (

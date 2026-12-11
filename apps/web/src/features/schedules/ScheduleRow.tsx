@@ -32,6 +32,7 @@ import styles from './Schedules.module.css';
 export interface ScheduleRowProps {
   schedule: AgentSchedule;
   channelName?: string;
+  channelTitle?: string;
   botName?: string;
   refreshSignal?: number;
   onSelectChannel?: (channelId: string) => void;
@@ -46,6 +47,7 @@ export interface ScheduleRowProps {
 export function ScheduleRow({
   schedule,
   channelName,
+  channelTitle,
   botName,
   refreshSignal = 0,
   onSelectChannel,
@@ -163,7 +165,7 @@ export function ScheduleRow({
           </div>
           <div className={styles.rowMeta} title={subtitleText}>
             <span>{subtitleText}</span>
-            {channelName && (
+            {(channelTitle || channelName) && (
               <>
                 <span> · </span>
                 {onSelectChannel ? (
@@ -175,10 +177,10 @@ export function ScheduleRow({
                       onSelectChannel(schedule.channelId);
                     }}
                   >
-                    #{channelName}
+                    {channelTitle ?? `#${channelName}`}
                   </button>
                 ) : (
-                  <span>#{channelName}</span>
+                  <span>{channelTitle ?? `#${channelName}`}</span>
                 )}
               </>
             )}

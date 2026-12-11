@@ -1,4 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  getChannelDisplayName,
+  getChannelDisplayTitle,
+  type ChannelAutoTitleStatus,
+} from '../channel-navigation/channel-display';
 import { Badge } from '../../design-system/ui/Badge';
 import { Button } from '../../design-system/ui/Button';
 import { InlineHeader } from '../../design-system/ui/Header';
@@ -35,6 +41,7 @@ export interface ChannelSummaryItem {
   name: string;
   topic: string;
   kind?: 'channel' | 'dm';
+  autoTitleStatus?: ChannelAutoTitleStatus;
 }
 
 export function formatTriggerLabel(mode: TriggerMode): string {
@@ -152,9 +159,14 @@ export function AgentChannelsTab({
   onSelectChannelPolicy: (channelId: string) => void;
   onOpenSmartDecisions: () => void;
 }) {
+  const { t } = useTranslation(['chat']);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [selectedAddChannelId, setSelectedAddChannelId] = useState('');
   const [addingChannel, setAddingChannel] = useState(false);
+  const channelsById = useMemo(
+    () => new Map(allChannels.map((c) => [c.id, c])),
+    [allChannels],
+  );
 
   const defaultMode: TriggerMode = policyData?.defaults.defaultTriggerMode ?? 'mention';
   const defaultAcceptMode: AcceptUserMode =
@@ -199,11 +211,11 @@ export function AgentChannelsTab({
         label: 'Channels',
         options: unjoinedChannels.map((ch) => ({
           value: ch.id,
-          label: `#${ch.name}`,
+          label: getChannelDisplayTitle(ch, t),
         })),
       },
     ],
-    [unjoinedChannels],
+    [unjoinedChannels, t],
   );
 
   const handleInvite = async () => {
@@ -320,7 +332,10 @@ export function AgentChannelsTab({
                     icon={
                       isDm ? <ChatCircleIcon size={15} /> : <HashIcon size={15} />
                     }
-                    title={ch.channelName}
+                    title={(() => {
+                      const known = channelsById.get(ch.channelId);
+                      return known ? getChannelDisplayName(known, t) : ch.channelName;
+                    })()}
                     subtitle={subtitle}
                     trailing={
                       <span className={styles.rowTrailing}>
@@ -508,6 +523,7 @@ export function AgentChannelsTab({
 
 export function ChannelPolicySubView({
   channel,
+  channelDisplayTitle,
   defaultMode,
   defaultSmartGuide,
   defaultAcceptMode,
@@ -522,6 +538,7 @@ export function ChannelPolicySubView({
   onRemoveFromChannel,
 }: {
   channel: ChannelReplyPolicyItem;
+  channelDisplayTitle?: string;
   defaultMode: TriggerMode;
   defaultSmartGuide: string | null;
   defaultAcceptMode: AcceptUserMode;
@@ -825,7 +842,7 @@ export function ChannelPolicySubView({
           )}
           <PreferenceRow
             title="Remove from channel"
-            subtitle={`Agent will stop listening in #${channel.channelName}`}
+            subtitle={`Agent will stop listening in ${channelDisplayTitle || `#${channel.channelName}`}`}
             trailing={
               <Button
                 size="xs"

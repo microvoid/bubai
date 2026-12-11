@@ -15,6 +15,10 @@ import {
   type DetectedCli,
   type LocalAgentConfig,
 } from '../../shared/desktop-bridge';
+import {
+  getChannelDisplayTitle,
+  type ChannelAutoTitleStatus,
+} from '../channel-navigation/channel-display';
 import { HarnessIcon } from '../agent-profile/HarnessIcon';
 import { ensureDesktopBridgeSession } from '../auth/auth-client';
 import { trackEvent } from '../../shared/telemetry';
@@ -36,14 +40,20 @@ export function LocalAgentForm({
   showRuntimeDetails = false,
 }: {
   userId?: string;
-  channels?: readonly { id: string; name: string }[];
+  channels?: readonly {
+    id: string;
+    name: string;
+    kind?: string;
+    topic?: string;
+    autoTitleStatus?: ChannelAutoTitleStatus;
+  }[];
   onCreated?: (agent: LocalAgentConfig) => void;
   onBusyChange?: (busy: boolean) => void;
   cancelAction?: { label: string; onClick: () => void };
   disabled?: boolean;
   showRuntimeDetails?: boolean;
 }) {
-  const { t } = useTranslation(['desktop', 'common']);
+  const { t } = useTranslation(['desktop', 'common', 'chat']);
   const [clis, setClis] = useState<DetectedCli[]>([]);
   const [detectionAttempt, setDetectionAttempt] = useState(0);
   const [detecting, setDetecting] = useState(true);
@@ -320,7 +330,10 @@ export function LocalAgentForm({
                     label: '',
                     options: [
                       { value: '', label: t('desktop:localAgentForm.noBoundChannel', 'Do not bind channel') },
-                      ...channels.map(item => ({ value: item.id, label: `#${item.name}` })),
+                      ...channels.map(item => ({
+                        value: item.id,
+                        label: getChannelDisplayTitle(item, t),
+                      })),
                     ],
                   }]}
                 />

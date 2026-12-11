@@ -74,10 +74,9 @@ function createTestContext(
 
   const actions: SlashCommandActions = {
     createChannel: async (name) => {
-      calls.push({ action: 'createChannel', args: [name] });
+      calls.push({ action: 'createChannel', args: name === undefined ? [] : [name] });
       return true;
     },
-    openCreateChannelDialog: record('openCreateChannelDialog'),
     togglePinsPanel: record('togglePinsPanel'),
     toggleSchedulesPanel: record('toggleSchedulesPanel'),
     setChannelMuted: async (channel, muted) => {
@@ -525,18 +524,28 @@ describe('Built-in slash command modules execution', () => {
     expect(registry.getAllCommands().length).toBeGreaterThanOrEqual(35);
   });
 
-  it('/new-channel creates directly when given a name and opens dialog when empty', async () => {
+  it('/new-channel creates directly when given a name and creates an untitled channel when empty', async () => {
     const registry = new SlashCommandRegistry();
     registerBuiltinSlashCommandModules(registry);
 
     const direct = createTestContext();
     const cmd = registry.resolveExact('new-channel', direct.ctx)!;
-    await cmd.execute('release-ops', direct.ctx);
+    const directRes = await cmd.execute('release-ops', direct.ctx);
     expect(direct.calls).toEqual([{ action: 'createChannel', args: ['release-ops'] }]);
+    expect(directRes).toEqual({ ok: true, clearComposer: true });
 
-    const dialog = createTestContext();
-    await cmd.execute('', dialog.ctx);
-    expect(dialog.calls).toEqual([{ action: 'openCreateChannelDialog', args: [] }]);
+    const untitled = createTestContext();
+    const untitledRes = await cmd.execute('', untitled.ctx);
+    expect(untitled.calls).toEqual([{ action: 'createChannel', args: [] }]);
+    expect(untitledRes).toEqual({ ok: true, clearComposer: true });
+
+    const failed = createTestContext({
+      actionOverrides: {
+        createChannel: async () => false,
+      },
+    });
+    const failedRes = await cmd.execute('', failed.ctx);
+    expect(failedRes).toEqual({ ok: false, clearComposer: false });
   });
 
   it('/archive-channel triggers confirmation lifecycle dialog with danger tone', async () => {
@@ -636,6 +645,26 @@ describe('Built-in slash command modules execution', () => {
       { action: 'openChannelSearch', args: ['ch-general', 'deploy'] },
       { action: 'openChannel', args: ['ch-release'] },
       { action: 'openGlobalSearch', args: [] },
+    ]);
+
+    const untitledSwitch = createTestContext({
+      channels: [
+        {
+          id: 'ch-untitled',
+          name: 'untitled-9f8e7d6c',
+          topic: '',
+          kind: 'channel',
+          autoTitleStatus: 'untitled',
+        },
+      ],
+    });
+    const switchCmd = registry.resolveExact('switch', untitledSwitch.ctx)!;
+    // Never matches hidden placeholder slug; matches localized display name instead
+    await switchCmd.execute('untitled-9f8e7d6c', untitledSwitch.ctx);
+    await switchCmd.execute('Untitled channel', untitledSwitch.ctx);
+    expect(untitledSwitch.calls).toEqual([
+      { action: 'openGlobalSearch', args: ['untitled-9f8e7d6c'] },
+      { action: 'openChannel', args: ['ch-untitled'] },
     ]);
   });
 

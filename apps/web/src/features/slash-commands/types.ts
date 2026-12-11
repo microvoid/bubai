@@ -1,4 +1,5 @@
 import type { LocalePreference, SupportedLocale } from '@bubai/i18n';
+import type { ChannelAutoTitleStatus } from '../channel-navigation/channel-display';
 import type { ColorMode, ColorModePreference } from '../../shared/theme/service';
 
 export type SlashCommandVisibility = 'featured' | 'searchable';
@@ -61,6 +62,7 @@ export interface SlashCommandChannel {
   kind?: 'channel' | 'dm';
   replyMode?: string;
   archived?: boolean;
+  autoTitleStatus?: ChannelAutoTitleStatus;
   createdByUserId?: string;
   dmKey?: string;
   memberIds?: string[];
@@ -95,8 +97,7 @@ export type SlashCommandTranslateFn = (
 
 export interface SlashCommandActions {
   // Channel actions
-  createChannel: (name: string) => Promise<boolean>;
-  openCreateChannelDialog: () => void;
+  createChannel: (name?: string) => Promise<boolean>;
   togglePinsPanel: () => void;
   toggleSchedulesPanel: () => void;
   setChannelMuted: (channel: SlashCommandChannel, muted: boolean) => Promise<void>;

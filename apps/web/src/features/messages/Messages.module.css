@@ -995,6 +995,13 @@ html[data-keyboard-navigation] .attachmentImage:focus-visible {
   color: var(--text-subtle);
 }
 
+.welcomeActions {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .composer[data-chat-presentation] {
   max-width: 840px;
   width: calc(100% - 48px);
@@ -5486,7 +5493,6 @@ html[data-keyboard-navigation]
 .byline time {
   font-variant-numeric: tabular-nums;
   font-size: 11.5px;
-  opacity: 0.72;
 }
 
 .author {

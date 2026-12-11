@@ -43,7 +43,7 @@ export function ConversationSection({ id, title, icon, view, add, actions, child
   title: string;
   icon?: ReactNode;
   view: ReturnType<typeof useConversationSections>;
-  add?: { label: string; run: () => void };
+  add?: { label: string; run: () => void; disabled?: boolean };
   actions?: ReactNode;
   children?: ReactNode;
 }) {
@@ -74,6 +74,7 @@ export function ConversationSection({ id, title, icon, view, add, actions, child
           </MenuPopup>
         </MenuRoot>
         {add && <IconButton hint="familiar" size="compact" aria-label={add.label} title={add.label}
+          disabled={add.disabled}
           onClick={add.run} icon={<PlusIcon size={15} strokeWidth={2.5} />} />}
       </>}>
         <button type="button" className={styles.sectionToggle} aria-expanded={!collapsed} aria-controls={rows}

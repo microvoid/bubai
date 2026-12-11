@@ -1,12 +1,26 @@
-import type { SlashCommandChannel, SlashCommandModule } from '../types';
+import {
+  getChannelDisplayName,
+  isUntitledChannel,
+} from '../../channel-navigation/channel-display';
+import type {
+  SlashCommandChannel,
+  SlashCommandModule,
+  SlashCommandTranslateFn,
+} from '../types';
 
-function channelDisplayName(channel: SlashCommandChannel): string {
-  return channel.kind === 'dm' ? channel.topic || channel.name : channel.name;
+function matchesChannelQuery(
+  channel: SlashCommandChannel,
+  t: SlashCommandTranslateFn,
+  matcher: (candidate: string) => boolean,
+): boolean {
+  if (matcher(getChannelDisplayName(channel, t).toLowerCase())) return true;
+  return !isUntitledChannel(channel) && matcher(channel.name.toLowerCase());
 }
 
 function findMatchingChannel(
   channels: readonly SlashCommandChannel[],
   rawQuery: string,
+  t: SlashCommandTranslateFn,
 ): SlashCommandChannel | null {
   const query = rawQuery.trim().replace(/^#+/, '').trim().toLowerCase();
   if (!query) return null;
@@ -14,17 +28,13 @@ function findMatchingChannel(
   // Prefer active (non-archived) channels when ranking matches
   const ordered = [...channels].sort((a, b) => Number(Boolean(a.archived)) - Number(Boolean(b.archived)));
 
-  const exact = ordered.find(
-    (ch) =>
-      channelDisplayName(ch).toLowerCase() === query ||
-      ch.name.toLowerCase() === query,
+  const exact = ordered.find((ch) =>
+    matchesChannelQuery(ch, t, (candidate) => candidate === query),
   );
   if (exact) return exact;
 
-  const prefix = ordered.find(
-    (ch) =>
-      channelDisplayName(ch).toLowerCase().startsWith(query) ||
-      ch.name.toLowerCase().startsWith(query),
+  const prefix = ordered.find((ch) =>
+    matchesChannelQuery(ch, t, (candidate) => candidate.startsWith(query)),
   );
   return prefix ?? null;
 }
@@ -131,7 +141,7 @@ export const navigationSlashCommandModule: SlashCommandModule = {
           ctx.actions.openGlobalSearch();
           return { ok: true };
         }
-        const matched = findMatchingChannel(ctx.channels, query);
+        const matched = findMatchingChannel(ctx.channels, query, ctx.t);
         if (matched) {
           ctx.actions.openChannel(matched.id);
           return { ok: true };

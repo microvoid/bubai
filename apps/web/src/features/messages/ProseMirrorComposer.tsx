@@ -24,6 +24,7 @@ import {
   useState,
   type Ref,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Schema,
   type MarkType,
@@ -599,6 +600,7 @@ export function seedSavedComposerDraft(scope: string, text: string): void {
 }
 
 export interface ProseMirrorComposerHandle {
+  focus: () => void;
   insertMention: (candidate: Pick<MentionCandidate, 'id' | 'name'>) => void;
 }
 
@@ -640,6 +642,8 @@ export function ProseMirrorComposer({
   replyContext?: ReplyContextTarget | null;
   autoFocus?: boolean;
 }) {
+  const { t } = useTranslation(['chat']);
+  const messageAriaLabel = t('chat:message.fallbackLabel', 'Message');
   const slashCtx = useOptionalSlashCommandContext();
   const inputRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -718,6 +722,7 @@ export function ProseMirrorComposer({
     isMessageAccepted,
     onDraftAccepted,
     onTyping,
+    messageAriaLabel,
   });
   stateRef.current = {
     mentionState,
@@ -737,6 +742,7 @@ export function ProseMirrorComposer({
     isMessageAccepted,
     onDraftAccepted,
     onTyping,
+    messageAriaLabel,
   };
 
   const persistDraft = useCallback((scope: string, doc: PMNode, files: UploadedAttachment[]) => {
@@ -831,6 +837,11 @@ export function ProseMirrorComposer({
   useImperativeHandle(
     composerRef,
     () => ({
+      focus() {
+        const view = viewRef.current;
+        if (!view || stateRef.current.disabled) return;
+        view.focus();
+      },
       insertMention(candidate: Pick<MentionCandidate, 'id' | 'name'> & { role?: MentionCandidate['role'] }) {
         const view = viewRef.current;
         if (!view || stateRef.current.disabled) return;
@@ -1340,7 +1351,9 @@ export function ProseMirrorComposer({
       attributes: {
         class: 'spike-editor',
         style: 'min-height: 1.5lh; outline: none; resize: none;',
-        'aria-label': 'Message',
+        role: 'textbox',
+        'aria-multiline': 'true',
+        'aria-label': stateRef.current.messageAriaLabel,
         enterkeyhint: 'enter',
       },
       dispatchTransaction(tr) {
@@ -1522,6 +1535,21 @@ export function ProseMirrorComposer({
       view.focus();
     }
   }, [disabled, autoFocus]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.setProps({
+      attributes: {
+        class: 'spike-editor',
+        style: 'min-height: 1.5lh; outline: none; resize: none;',
+        role: 'textbox',
+        'aria-multiline': 'true',
+        'aria-label': messageAriaLabel,
+        enterkeyhint: 'enter',
+      },
+    });
+  }, [messageAriaLabel]);
 
   const canSend = !disabled && !uploading && !sending && (!isEmpty || attachments.length > 0);
 

@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ChatCircleIcon,
   HashIcon,
@@ -23,6 +24,11 @@ import { KeyboardShortcut } from "../../design-system/ui/KeyboardShortcut";
 import { LoadingRegion } from "../../design-system/ui/LoadingRegion";
 import { NavigationItem } from "../../design-system/ui/NavigationItem";
 import { SearchField } from "../../design-system/ui/SearchField";
+import {
+  getChannelDisplayName,
+  getChannelDisplayTitle,
+  type ChannelAutoTitleStatus,
+} from "../channel-navigation/channel-display";
 import { BuzzMessageMarkdown } from "../messages/BuzzMessageMarkdown";
 import { MessageTimestamp } from "../messages/MessageTimestamp";
 import type { ChatMessage, Participant } from "../messages/types";
@@ -37,6 +43,7 @@ interface SearchChannel {
   name: string;
   topic?: string;
   kind?: string;
+  autoTitleStatus?: ChannelAutoTitleStatus;
 }
 
 interface SearchDestination {
@@ -58,10 +65,6 @@ interface SearchGroup {
 const searchBinding = { mod: true, key: "k" };
 const channelSearchBinding = { mod: true, key: "f" };
 const searchMemory = 5 * 60_000;
-
-function channelLabel(channel: SearchChannel) {
-  return channel.kind === "dm" ? channel.topic || channel.name : channel.name;
-}
 
 function findNames<T>(
   items: readonly T[],
@@ -121,6 +124,9 @@ export function BuzzPageSearch({
   compact = false,
   searchRef,
 }: BuzzPageSearchProps) {
+  const { t } = useTranslation(["chat"]);
+  const channelLabel = (channel: SearchChannel) =>
+    getChannelDisplayName(channel, t);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<string>();
@@ -312,10 +318,7 @@ export function BuzzPageSearch({
         const channel = channelsById.get(message.channelId);
         if (!channel) return [];
         const sender = participantsById.get(message.senderId)?.name;
-        const conversation =
-          channel.kind === "dm"
-            ? channelLabel(channel)
-            : `#${channelLabel(channel)}`;
+        const conversation = getChannelDisplayTitle(channel, t);
         const label = messageSnippet(message, normalized);
         return [
           {

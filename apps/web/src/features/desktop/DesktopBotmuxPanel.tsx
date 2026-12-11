@@ -12,10 +12,24 @@ import {
   type AvailableBotmuxAgent,
   type DesktopBotmuxAgent,
 } from '../../shared/desktop-bridge';
+import {
+  getChannelDisplayTitle,
+  type ChannelAutoTitleStatus,
+} from '../channel-navigation/channel-display';
 import styles from './DesktopSettings.module.css';
 
-export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id: string; name: string }[] }) {
-  const { t } = useTranslation();
+export function DesktopBotmuxPanel({
+  channels = [],
+}: {
+  channels?: readonly {
+    id: string;
+    name: string;
+    kind?: string;
+    topic?: string;
+    autoTitleStatus?: ChannelAutoTitleStatus;
+  }[];
+}) {
+  const { t } = useTranslation(['desktop', 'chat']);
   const [endpoint, setEndpoint] = useState('http://127.0.0.1:7891');
   const [discoveredEndpoint, setDiscoveredEndpoint] = useState('');
   const [available, setAvailable] = useState<AvailableBotmuxAgent[]>([]);
@@ -194,7 +208,10 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
                     label: '',
                     options: [
                       { value: '', label: t('desktop:botmux.noChannel', 'No bound channel') },
-                      ...channels.map(item => ({ value: item.id, label: `#${item.name}` })),
+                      ...channels.map(item => ({
+                        value: item.id,
+                        label: getChannelDisplayTitle(item, t),
+                      })),
                     ],
                   }]}
                 />
@@ -235,9 +252,14 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
             aria-label={t('desktop:botmux.configuredTitle', 'Configured Botmux Connections')}
           >
             {configured.map(agent => {
-              const channelName = agent.channel
-                ? channels.find(c => c.id === agent.channel)?.name ?? agent.channel
-                : null;
+              const boundChannel = agent.channel
+                ? channels.find(c => c.id === agent.channel)
+                : undefined;
+              const channelTitle = boundChannel
+                ? getChannelDisplayTitle(boundChannel, t)
+                : agent.channel
+                  ? `#${agent.channel}`
+                  : null;
               const cwdFallback = t('desktop:botmux.workingDirectoryFallback', 'Botmux working directory');
               return (
                 <li key={agent.id} className={styles.agentRow}>
@@ -248,7 +270,7 @@ export function DesktopBotmuxPanel({ channels = [] }: { channels?: readonly { id
                     <div className={styles.agentMain}>
                       <div className={styles.agentTitleRow}>
                         <span className={styles.agentName}>{agent.name}</span>
-                        {channelName && <span className={styles.tag}>#{channelName}</span>}
+                        {channelTitle && <span className={styles.tag}>{channelTitle}</span>}
                       </div>
                       <p className={styles.agentPath} title={`${agent.endpoint} · ${agent.cwd || cwdFallback}`}>
                         {agent.endpoint} · {agent.cwd || cwdFallback}

@@ -6,6 +6,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   CircleNotchIcon,
   DotsThreeIcon,
@@ -34,6 +35,7 @@ import { SearchField } from "../../design-system/ui/SearchField";
 import { SurfaceButton } from "../../design-system/ui/SurfaceButton";
 import { Switch } from "../../design-system/ui/Switch";
 import type { Participant } from "../messages/types";
+import type { ChannelAutoTitleStatus } from "./channel-display";
 import styles from "./ChannelMembers.module.css";
 
 export interface ChannelMember {
@@ -46,7 +48,9 @@ export interface ChannelMember {
 }
 
 export function ChannelHeaderIdentity({
+  channelId,
   name,
+  autoTitleStatus = "manual",
   topic,
   members,
   participants,
@@ -55,7 +59,9 @@ export function ChannelHeaderIdentity({
   canManage = true,
   ref,
 }: {
+  channelId?: string;
   name: string;
+  autoTitleStatus?: ChannelAutoTitleStatus;
   topic?: string;
   members: readonly ChannelMember[];
   participants: readonly Participant[];
@@ -64,6 +70,34 @@ export function ChannelHeaderIdentity({
   canManage?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }) {
+  const { t } = useTranslation(["chat"]);
+  const actionHint = canManage
+    ? t("chat:channel.viewMembers", "View channel members")
+    : t("chat:channel.channelDetails", "Channel details");
+  const prevTitleRef = useRef<{
+    channelId?: string;
+    status: ChannelAutoTitleStatus;
+  }>({ channelId, status: autoTitleStatus });
+  const [titleTransition, setTitleTransition] = useState<"auto" | undefined>(
+    undefined,
+  );
+
+  useEffect(() => {
+    const prev = prevTitleRef.current;
+    prevTitleRef.current = { channelId, status: autoTitleStatus };
+    if (
+      prev.channelId === channelId &&
+      prev.status === "untitled" &&
+      autoTitleStatus === "auto"
+    ) {
+      setTitleTransition("auto");
+      const timer = window.setTimeout(() => setTitleTransition(undefined), 260);
+      return () => window.clearTimeout(timer);
+    }
+    setTitleTransition(undefined);
+    return undefined;
+  }, [channelId, autoTitleStatus]);
+
   const profiles = new Map(
     participants.map((participant) => [participant.id, participant]),
   );
@@ -85,10 +119,7 @@ export function ChannelHeaderIdentity({
     <SurfaceButton
       ref={ref}
       className={styles.identity}
-      aria-label={
-        canManage ? `Manage members of ${name}` : `Channel access for ${name}`
-      }
-      title={canManage ? "Manage members" : "Channel access"}
+      title={actionHint}
       aria-haspopup="dialog"
       aria-expanded={open}
       onClick={onOpen}
@@ -106,7 +137,14 @@ export function ChannelHeaderIdentity({
         )}
       </span>
       <span className={styles.label}>
-        <span className={`${styles.name} text-body-sm`}>{name}</span>
+        <span
+          className={`${styles.name} text-body-sm`}
+          data-testid="channel-header-title"
+          data-auto-title-status={autoTitleStatus}
+          data-title-transition={titleTransition}
+        >
+          {name}
+        </span>
         {topic && (
           <span className={`${styles.topic} text-caption`} title={topic} data-channel-topic="">
             {topic}

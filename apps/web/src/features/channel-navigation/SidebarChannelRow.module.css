@@ -29,6 +29,20 @@
   opacity: 0.72;
 }
 
+.row[data-channel-untitled="true"]:not([data-unread="true"]) :global(.navigation-item-label) {
+  color: var(--text-subtle);
+}
+
+.row[data-channel-untitled="true"]:not([data-unread="true"]) :global(.navigation-item > svg) {
+  color: var(--text-subtle);
+}
+
+.row[data-channel-untitled="true"] :global([aria-current="page"] .navigation-item-label),
+.row[data-channel-untitled="true"] :global([data-selected="true"] .navigation-item-label) {
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+
 .menuTrigger {
   position: absolute;
   inset-inline-end: 4px;

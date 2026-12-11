@@ -1,6 +1,10 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentSchedule } from '@bubai/chat-client';
+import {
+  getChannelDisplayTitle,
+  type ChannelAutoTitleStatus,
+} from '../channel-navigation/channel-display';
 import { Button } from '../../design-system/ui/Button';
 import { ScheduleEditorDialog } from './ScheduleEditorDialog';
 import { ScheduleRow } from './ScheduleRow';
@@ -10,7 +14,13 @@ import styles from './Schedules.module.css';
 export interface AgentSchedulesTabProps {
   agentId: string;
   agentName: string;
-  channels: Array<{ id: string; name: string }>;
+  channels: Array<{
+    id: string;
+    name: string;
+    kind?: string;
+    topic?: string;
+    autoTitleStatus?: ChannelAutoTitleStatus;
+  }>;
   apiBaseUrl: string;
   apiFetch: typeof fetch;
   refreshSignal?: number;
@@ -28,13 +38,13 @@ export function AgentSchedulesTab({
   onSelectChannel,
   onOpenMessage,
 }: AgentSchedulesTabProps) {
-  const { t } = useTranslation(['agents', 'common']);
+  const { t } = useTranslation(['agents', 'common', 'chat']);
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<AgentSchedule | null>(null);
 
-  const channelNameById = React.useMemo(
-    () => new Map(channels.map((c) => [c.id, c.name])),
-    [channels],
+  const channelTitleById = React.useMemo(
+    () => new Map(channels.map((c) => [c.id, getChannelDisplayTitle(c, t)])),
+    [channels, t],
   );
 
   const {
@@ -96,7 +106,7 @@ export function AgentSchedulesTab({
             <ScheduleRow
               key={s.id}
               schedule={s}
-              channelName={channelNameById.get(s.channelId)}
+              channelTitle={channelTitleById.get(s.channelId)}
               refreshSignal={refreshSignal}
               onSelectChannel={onSelectChannel}
               onOpenMessage={onOpenMessage}
@@ -116,7 +126,7 @@ export function AgentSchedulesTab({
             <ScheduleRow
               key={s.id}
               schedule={s}
-              channelName={channelNameById.get(s.channelId)}
+              channelTitle={channelTitleById.get(s.channelId)}
               refreshSignal={refreshSignal}
               onSelectChannel={onSelectChannel}
               onOpenMessage={onOpenMessage}

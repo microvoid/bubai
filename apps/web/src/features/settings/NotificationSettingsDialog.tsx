@@ -16,6 +16,7 @@ import { SettingsGroup } from '../../design-system/ui/SettingsGroup';
 import { SwitchPreferenceRow } from '../../design-system/ui/SwitchPreferenceRow';
 import { appNotificationPermission, isTauriDesktop } from '../../shared/desktop-bridge';
 import { AppearanceControls } from '../appearance/AppearanceControls';
+import type { ChannelAutoTitleStatus } from '../channel-navigation/channel-display';
 import { ServerSettings } from '../auth/ServerSettings';
 import { DesktopBotmuxPanel } from '../desktop/DesktopBotmuxPanel';
 import { DesktopPreferences } from '../desktop/DesktopPreferences';
@@ -56,7 +57,13 @@ export function NotificationSettingsDialog({
   onReplayOnboarding,
 }: {
   localAgentsAvailable?: boolean;
-  channels?: readonly { id: string; name: string }[];
+  channels?: readonly {
+    id: string;
+    name: string;
+    kind?: string;
+    topic?: string;
+    autoTitleStatus?: ChannelAutoTitleStatus;
+  }[];
   onReplayOnboarding?: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '../../design-system/ui/Button';
 import { Checkbox } from '../../design-system/ui/Checkbox';
 import { Dialog } from '../../design-system/ui/Dialog';
+import type { ChannelAutoTitleStatus } from '../channel-navigation/channel-display';
 import { HarnessIcon } from '../agent-profile/HarnessIcon';
 import { syncDesktopBridgeSession } from '../auth/auth-client';
 import { bridgeDiscoverCliBots, bridgeImportCliBots, type CliBotDiscoveryResult } from '../../shared/desktop-bridge';
@@ -26,7 +27,13 @@ export function DesktopOnboardingWizard({
 }: {
   mode: 'onboarding' | 'new-agent';
   userId: string;
-  channels: readonly { id: string; name: string }[];
+  channels: readonly {
+    id: string;
+    name: string;
+    kind?: string;
+    topic?: string;
+    autoTitleStatus?: ChannelAutoTitleStatus;
+  }[];
   onClose: (agentAdded: boolean) => void;
 }) {
   const { t } = useTranslation();

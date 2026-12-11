@@ -17,6 +17,7 @@ export interface ActivityItem {
   channelId: string;
   channelName: string;
   channelKind: 'channel' | 'dm';
+  channelUntitled?: boolean;
   threadId?: string;
   messageId: string;
   senderName: string;
@@ -159,7 +160,10 @@ export function ActivityPanel({ items, totalUnread, loading, failed, onRefresh, 
             <Avatar alt="" fallback={item.senderName} size="small" />
             <span className={styles.copy}>
               <span><strong>{item.senderName}</strong> {descriptions[item.kind]}</span>
-              <small>{item.channelKind === 'dm' ? '' : '# '}{item.channelName}</small>
+              <small>
+                {item.channelKind === 'dm' || item.channelUntitled ? '' : '# '}
+                {item.channelName}
+              </small>
               <span className={styles.excerpt}>{item.excerpt}</span>
             </span>
             <time dateTime={new Date(item.createdAt).toISOString()}>

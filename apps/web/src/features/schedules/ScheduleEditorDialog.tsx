@@ -1,6 +1,10 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentSchedule } from '@bubai/chat-client';
+import {
+  getChannelDisplayTitle,
+  type ChannelAutoTitleStatus,
+} from '../channel-navigation/channel-display';
 import { Button } from '../../design-system/ui/Button';
 import { Dialog } from '../../design-system/ui/Dialog';
 import { Field } from '../../design-system/ui/Field';
@@ -39,7 +43,13 @@ export interface ScheduleEditorDialogProps {
   editing?: AgentSchedule | null;
   fixedChannelId?: string;
   fixedBotId?: string;
-  channels?: Array<{ id: string; name: string }>;
+  channels?: Array<{
+    id: string;
+    name: string;
+    kind?: string;
+    topic?: string;
+    autoTitleStatus?: ChannelAutoTitleStatus;
+  }>;
   bots?: Array<{ id: string; name: string }>;
   onSubmit: (payload: ScheduleSubmitPayload) => Promise<void>;
 }
@@ -54,7 +64,7 @@ export function ScheduleEditorDialog({
   bots = [],
   onSubmit,
 }: ScheduleEditorDialogProps) {
-  const { t } = useTranslation(['agents', 'common']);
+  const { t } = useTranslation(['agents', 'common', 'chat']);
   const [channelId, setChannelId] = React.useState(fixedChannelId || editing?.channelId || channels[0]?.id || '');
   const [botId, setBotId] = React.useState(fixedBotId || editing?.botId || bots[0]?.id || '');
   const [title, setTitle] = React.useState(editing?.title || '');
@@ -159,7 +169,7 @@ export function ScheduleEditorDialog({
                 label: '',
                 options: channels.map((ch) => ({
                   value: ch.id,
-                  label: `#${ch.name}`,
+                  label: getChannelDisplayTitle(ch, t),
                 })),
               },
             ]}

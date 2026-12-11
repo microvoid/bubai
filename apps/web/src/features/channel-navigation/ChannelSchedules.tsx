@@ -13,6 +13,7 @@ import styles from '../schedules/Schedules.module.css';
 export interface ChannelSchedulesPanelProps {
   channelId: string;
   channelName: string;
+  channelHasHashPrefix?: boolean;
   bots: Array<{ id: string; name: string }>;
   apiBaseUrl: string;
   apiFetch: typeof fetch;
@@ -25,6 +26,7 @@ export interface ChannelSchedulesPanelProps {
 export function ChannelSchedulesPanel({
   channelId,
   channelName,
+  channelHasHashPrefix = true,
   bots,
   apiBaseUrl,
   apiFetch,
@@ -74,7 +76,15 @@ export function ChannelSchedulesPanel({
   return (
     <Panel style={{ width: 340, flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PanelHeader
-        title={t('agents:schedule.channelPanel.title', '#{channel} Schedules', { channel: channelName })}
+        title={
+          channelHasHashPrefix
+            ? t('agents:schedule.channelPanel.title', '#{channel} Schedules', {
+                channel: channelName,
+              })
+            : t('agents:schedule.channelPanel.titlePlain', '{channel} Schedules', {
+                channel: channelName,
+              })
+        }
         actions={
           <IconButton
             type="button"

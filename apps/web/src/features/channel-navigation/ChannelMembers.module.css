@@ -36,6 +36,36 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   flex-shrink: 0;
+  transition: color var(--duration-fast, 150ms) ease;
+}
+
+.name[data-auto-title-status="untitled"] {
+  color: var(--text-subtle);
+}
+
+.name[data-title-transition="auto"] {
+  animation: autoTitleReveal 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes autoTitleReveal {
+  0% {
+    opacity: 0.45;
+    transform: translateY(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .name {
+    transition: none;
+  }
+
+  .name[data-title-transition="auto"] {
+    animation: none;
+  }
 }
 
 .topic {

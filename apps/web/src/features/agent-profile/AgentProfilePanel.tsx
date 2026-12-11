@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../auth/auth-client';
+import {
+  getChannelDisplayName,
+  getChannelDisplayTitle,
+  type ChannelAutoTitleStatus,
+} from '../channel-navigation/channel-display';
 import { AgentSchedulesTab } from '../schedules/AgentSchedulesTab';
 import { AlertDialog } from '../../design-system/ui/AlertDialog';
 import { Avatar } from '../../design-system/ui/Avatar';
@@ -68,6 +74,7 @@ interface ChannelSummary {
   name: string;
   topic: string;
   kind?: 'channel' | 'dm';
+  autoTitleStatus?: ChannelAutoTitleStatus;
 }
 
 function formatRelativeTime(ts: number): string {
@@ -181,6 +188,19 @@ export function AgentProfilePanel({
   scheduleRefreshSignal?: number;
   presenceRefreshSignal?: number;
 }) {
+  const { t } = useTranslation(['chat']);
+  const channelsById = useMemo(
+    () => new Map(allChannels.map((c) => [c.id, c])),
+    [allChannels],
+  );
+  const formatChannelTitleById = useCallback(
+    (channelId?: string, fallbackName?: string) => {
+      const known = channelId ? channelsById.get(channelId) : undefined;
+      if (known) return getChannelDisplayTitle(known, t);
+      return fallbackName ? `#${fallbackName}` : '';
+    },
+    [channelsById, t],
+  );
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -747,12 +767,14 @@ export function AgentProfilePanel({
 
   const channelNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const c of policyData?.channels ?? []) map.set(c.channelId, c.channelName);
     for (const c of allChannels) {
-      if (!map.has(c.id)) map.set(c.id, c.name);
+      map.set(c.id, getChannelDisplayName(c, t));
+    }
+    for (const c of policyData?.channels ?? []) {
+      if (!map.has(c.channelId)) map.set(c.channelId, c.channelName);
     }
     return map;
-  }, [policyData?.channels, allChannels]);
+  }, [policyData?.channels, allChannels, t]);
 
   const activityBadgeCount =
     (agent?.sessions.length ?? 0) + (agent?.pendingAsks.length ?? 0);
@@ -791,12 +813,12 @@ export function AgentProfilePanel({
           { value: 'all', label: 'All channels' },
           ...recentMessageChannels.map((ch) => ({
             value: ch.id,
-            label: `#${ch.name}`,
+            label: formatChannelTitleById(ch.id, ch.name),
           })),
         ],
       },
     ],
-    [recentMessageChannels],
+    [recentMessageChannels, formatChannelTitleById],
   );
 
   const filteredRecentMessages = useMemo(() => {
@@ -805,12 +827,16 @@ export function AgentProfilePanel({
     return agent.recentMessages.filter((m) => m.channelId === activityChannelFilter);
   }, [agent, activityChannelFilter]);
 
+  const focusedPolicyChannelTitle = focusedPolicyChannel
+    ? formatChannelTitleById(focusedPolicyChannel.channelId, focusedPolicyChannel.channelName)
+    : '';
+
   const headerTitle =
     view === 'session-history'
       ? historySessionId || 'Session log'
       : view === 'channel-policy'
         ? focusedPolicyChannel
-          ? `#${focusedPolicyChannel.channelName}`
+          ? focusedPolicyChannelTitle
           : 'Channel policy'
         : view === 'smart-decisions'
           ? 'Smart decisions'
@@ -851,8 +877,8 @@ export function AgentProfilePanel({
               <IconButton
                 hint="familiar"
                 size="sm"
-                aria-label={`Open #${focusedPolicyChannel.channelName}`}
-                title={`Open #${focusedPolicyChannel.channelName}`}
+                aria-label={`Open ${focusedPolicyChannelTitle}`}
+                title={`Open ${focusedPolicyChannelTitle}`}
                 icon={<ArrowUpRightIcon size={15} />}
                 onClick={() => onOpenChannel(focusedPolicyChannel.channelId)}
               />
@@ -1019,6 +1045,7 @@ export function AgentProfilePanel({
           ) : view === 'channel-policy' && focusedPolicyChannel ? (
             <ChannelPolicySubView
               channel={focusedPolicyChannel}
+              channelDisplayTitle={focusedPolicyChannelTitle}
               defaultMode={policyData?.defaults.defaultTriggerMode ?? 'mention'}
               defaultSmartGuide={policyData?.defaults.defaultSmartGuide ?? null}
               defaultAcceptMode={
@@ -1148,9 +1175,12 @@ export function AgentProfilePanel({
                           variant="subtle"
                           aria-label="Open terminal"
                           title={`Open terminal for ${
-                            primarySession.channelName
-                              ? `#${primarySession.channelName}`
-                              : primarySession.title || primarySession.sessionId
+                            formatChannelTitleById(
+                              primarySession.channelId,
+                              primarySession.channelName,
+                            ) ||
+                            primarySession.title ||
+                            primarySession.sessionId
                           }`}
                           onClick={() =>
                             onOpenTerminal(primarySession.sessionId, {
@@ -1387,7 +1417,16 @@ export function AgentProfilePanel({
                       agentName={agent.name}
                       channels={agent.channels
                         .filter((c) => c.kind === 'channel')
-                        .map((c) => ({ id: c.channelId, name: c.name }))}
+                        .map((c) => {
+                          const known = channelsById.get(c.channelId);
+                          return {
+                            id: c.channelId,
+                            name: known?.name ?? c.name,
+                            kind: known?.kind ?? c.kind,
+                            topic: known?.topic ?? c.topic,
+                            autoTitleStatus: known?.autoTitleStatus,
+                          };
+                        })}
                       apiBaseUrl={serverHttp}
                       apiFetch={apiFetch}
                       refreshSignal={scheduleRefreshSignal}
@@ -1441,9 +1480,9 @@ export function AgentProfilePanel({
                                 <div className={styles.sessionHeader}>
                                   <div style={{ minWidth: 0 }}>
                                     <div className={styles.sessionTitle}>
-                                      {s.channelName
-                                        ? `#${s.channelName}`
-                                        : s.title || s.sessionId}
+                                      {formatChannelTitleById(s.channelId, s.channelName) ||
+                                        s.title ||
+                                        s.sessionId}
                                       {isCurrentChannel ? ' · Current' : ''}
                                     </div>
                                     <div className={styles.monoCode}>{s.sessionId}</div>
@@ -1560,7 +1599,7 @@ export function AgentProfilePanel({
                               }}
                             >
                               <div className={styles.messageRowTop}>
-                                <span>#{msg.channelName}</span>
+                                <span>{formatChannelTitleById(msg.channelId, msg.channelName)}</span>
                                 <span>{formatRelativeTime(msg.createdAt)}</span>
                               </div>
                               <div className={styles.messageRowContent}>

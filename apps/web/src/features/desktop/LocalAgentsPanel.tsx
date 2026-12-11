@@ -16,6 +16,10 @@ import {
   type CliInstallStatus,
   type LocalAgentConfig,
 } from '../../shared/desktop-bridge';
+import {
+  getChannelDisplayTitle,
+  type ChannelAutoTitleStatus,
+} from '../channel-navigation/channel-display';
 import { HarnessIcon } from '../agent-profile/HarnessIcon';
 import { trackEvent } from '../../shared/telemetry';
 import styles from './DesktopSettings.module.css';
@@ -29,10 +33,16 @@ export function LocalAgentsPanel({
   channels = [],
   onReplayOnboarding,
 }: {
-  channels?: readonly { id: string; name: string }[];
+  channels?: readonly {
+    id: string;
+    name: string;
+    kind?: string;
+    topic?: string;
+    autoTitleStatus?: ChannelAutoTitleStatus;
+  }[];
   onReplayOnboarding?: () => void;
 }) {
-  const { t } = useTranslation(['desktop', 'common']);
+  const { t } = useTranslation(['desktop', 'common', 'chat']);
   const [status, setStatus] = useState<BridgeStatus | null>(null);
   const [cliStatus, setCliStatus] = useState<CliInstallStatus | null>(null);
   const [agents, setAgents] = useState<LocalAgentConfig[]>([]);
@@ -238,9 +248,14 @@ export function LocalAgentsPanel({
         {agents.length > 0 ? (
           <ul className={styles.cardList} aria-label={t('desktop:localAgents.configuredTitle', 'Configured local agents')}>
             {agents.map(agent => {
-              const channelName = agent.channel
-                ? channels.find(item => item.id === agent.channel)?.name ?? agent.channel
-                : null;
+              const boundChannel = agent.channel
+                ? channels.find(item => item.id === agent.channel)
+                : undefined;
+              const channelTitle = boundChannel
+                ? getChannelDisplayTitle(boundChannel, t)
+                : agent.channel
+                  ? `#${agent.channel}`
+                  : null;
               const isWorktreeMode =
                 agent.workspaceMode === 'worktree' || agent.workspaceMode === 'worktree-auto';
               const worktreeTagLabel =
@@ -278,7 +293,7 @@ export function LocalAgentsPanel({
                             <span>{worktreeTagLabel}</span>
                           </span>
                         )}
-                        {channelName && <span className={styles.tag}>#{channelName}</span>}
+                        {channelTitle && <span className={styles.tag}>{channelTitle}</span>}
                       </div>
                       <p className={styles.agentPath} title={agent.cwd}>
                         {formatDisplayPath(agent.cwd)}

@@ -390,10 +390,10 @@ export function BuzzPageSearch({
           ref={trigger}
           type="button"
           className="shell-search-icon-button"
-          aria-label="Search BubAI"
+          aria-label={t("chat:search.triggerLabel", "Search BubAI")}
           aria-haspopup="dialog"
           aria-expanded={open}
-          title={`Search (${binding.text})`}
+          title={t("chat:search.triggerTitle", "Search ({shortcut})", { shortcut: binding.text })}
           onClick={() => {
             trigger.current?.focus();
             begin();

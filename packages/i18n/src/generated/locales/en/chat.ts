@@ -256,7 +256,9 @@ const resource = {
     "openDmFailed": "Unable to open direct message: {message}",
     "recentTitle": "Recent searches",
     "searchFailed": "Message search failed",
-    "searchMessages": "Search messages"
+    "searchMessages": "Search messages",
+    "triggerLabel": "Search BubAI",
+    "triggerTitle": "Search ({shortcut})"
   },
   "activity": {
     "title": "Activity",

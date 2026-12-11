@@ -253,7 +253,9 @@
     "openDmFailed": "다이렉트 메시지를 열 수 없습니다: {message}",
     "recentTitle": "최근 검색",
     "searchFailed": "메시지 검색에 실패했습니다",
-    "searchMessages": "메시지 검색"
+    "searchMessages": "메시지 검색",
+    "triggerLabel": "BubAI 검색",
+    "triggerTitle": "검색 ({shortcut})"
   },
   "activity": {
     "title": "활동",

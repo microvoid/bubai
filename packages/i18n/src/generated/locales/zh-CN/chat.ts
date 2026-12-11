@@ -256,7 +256,9 @@ const resource = {
     "openDmFailed": "无法打开私信：{message}",
     "recentTitle": "最近搜索",
     "searchFailed": "消息搜索失败",
-    "searchMessages": "搜索消息"
+    "searchMessages": "搜索消息",
+    "triggerLabel": "搜索 BubAI",
+    "triggerTitle": "搜索 ({shortcut})"
   },
   "activity": {
     "title": "动态",

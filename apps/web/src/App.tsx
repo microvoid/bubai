@@ -193,6 +193,7 @@ type PendingSearchAction =
 
 function DeferredBuzzPageSearch(props: BuzzPageSearchProps & { searchRef?: Ref<BuzzPageSearchHandle> }) {
   const { searchRef, activeChannelId } = props;
+  const { t } = useTranslation('chat');
   const [loaded, setLoaded] = useState(false);
   const innerRef = useRef<BuzzPageSearchHandle | null>(null);
   const pendingActionRef = useRef<PendingSearchAction | null>(null);
@@ -273,10 +274,10 @@ function DeferredBuzzPageSearch(props: BuzzPageSearchProps & { searchRef?: Ref<B
       <button
         type="button"
         className="shell-search-icon-button"
-        aria-label="Search BubAI"
+        aria-label={t('chat:search.triggerLabel', 'Search BubAI')}
         aria-haspopup="dialog"
         aria-expanded={false}
-        title={`Search (${shortcutHint})`}
+        title={t('chat:search.triggerTitle', 'Search ({shortcut})', { shortcut: shortcutHint })}
         onClick={() => triggerAction({ kind: 'global' })}
       >
         <MagnifyingGlassIcon size={16} aria-hidden="true" />

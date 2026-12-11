@@ -256,7 +256,9 @@ const resource = {
     "openDmFailed": "ダイレクトメッセージを開けませんでした：{message}",
     "recentTitle": "最近の検索",
     "searchFailed": "メッセージの検索に失敗しました",
-    "searchMessages": "メッセージを検索"
+    "searchMessages": "メッセージを検索",
+    "triggerLabel": "BubAI を検索",
+    "triggerTitle": "検索 ({shortcut})"
   },
   "activity": {
     "title": "アクティビティ",

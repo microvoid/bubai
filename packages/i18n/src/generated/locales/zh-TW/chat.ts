@@ -256,7 +256,9 @@ const resource = {
     "openDmFailed": "無法開啟私訊：{message}",
     "recentTitle": "最近搜尋",
     "searchFailed": "訊息搜尋失敗",
-    "searchMessages": "搜尋訊息"
+    "searchMessages": "搜尋訊息",
+    "triggerLabel": "搜尋 BubAI",
+    "triggerTitle": "搜尋 ({shortcut})"
   },
   "activity": {
     "title": "動態",

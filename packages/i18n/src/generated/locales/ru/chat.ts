@@ -256,7 +256,9 @@ const resource = {
     "openDmFailed": "Не удалось открыть личное сообщение: {message}",
     "recentTitle": "Недавние запросы",
     "searchFailed": "Ошибка поиска сообщений",
-    "searchMessages": "Поиск сообщений"
+    "searchMessages": "Поиск сообщений",
+    "triggerLabel": "Поиск в BubAI",
+    "triggerTitle": "Поиск ({shortcut})"
   },
   "activity": {
     "title": "Активность",

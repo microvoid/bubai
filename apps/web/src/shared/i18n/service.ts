@@ -144,6 +144,11 @@ if (initialResolved !== DEFAULT_LOCALE) {
         await i18n.changeLanguage(initialResolved);
       }
       if (bootSeq !== switchSequence) return;
+      currentSnapshot = {
+        locale: initialResolved,
+        preference: currentSnapshot.preference,
+        systemLocale: currentSnapshot.systemLocale,
+      };
       applyDocumentAndDesktopLocale(initialResolved, desktopLabels);
       emitChange();
     })

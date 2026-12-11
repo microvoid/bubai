@@ -116,18 +116,28 @@ export function getLoadedClientLocaleResources(
   return loadedClientResources.get(resolved);
 }
 
+function getLoadedResourcesWithFallback(locale: SupportedLocale): ClientLocaleResources {
+  const direct = loadedClientResources.get(locale);
+  if (direct) return direct;
+  for (const fallback of LOCALE_META[locale].fallback) {
+    const fb = loadedClientResources.get(fallback);
+    if (fb) return fb;
+  }
+  return EN_CLIENT_RESOURCES;
+}
+
 export function getLocaleResources(
   locale: SupportedLocale | string | null | undefined,
 ): ClientLocaleResources {
   const resolved = resolveLocale(locale, DEFAULT_LOCALE);
-  return loadedClientResources.get(resolved) ?? EN_CLIENT_RESOURCES;
+  return getLoadedResourcesWithFallback(resolved);
 }
 
 export function getDesktopLabels(
   locale: SupportedLocale | string | null | undefined,
 ): DesktopLabels {
   const resolved = resolveLocale(locale, DEFAULT_LOCALE);
-  return (loadedClientResources.get(resolved) ?? EN_CLIENT_RESOURCES).desktop;
+  return getLoadedResourcesWithFallback(resolved).desktop;
 }
 
 export async function loadClientLocaleResources(

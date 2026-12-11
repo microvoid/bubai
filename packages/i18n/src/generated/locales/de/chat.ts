@@ -256,7 +256,9 @@ const resource = {
     "openDmFailed": "Direktnachricht konnte nicht geöffnet werden: {message}",
     "recentTitle": "Letzte Suchen",
     "searchFailed": "Nachrichtensuche fehlgeschlagen",
-    "searchMessages": "Nachrichten durchsuchen"
+    "searchMessages": "Nachrichten durchsuchen",
+    "triggerLabel": "BubAI durchsuchen",
+    "triggerTitle": "Suchen ({shortcut})"
   },
   "activity": {
     "title": "Aktivität",

@@ -563,4 +563,61 @@ describe('@bubai/i18n/browser lazy entry', () => {
       ALL_LOCALE_RESOURCES['zh-CN'].agents.schedule.weekdays.separator,
     );
   });
+
+  test('preserves zh-TW -> zh-CN -> en fallback chain, ICU plurals, and server exclusion across all 10 locales', async () => {
+    const browserMod = await import('./browser.js');
+    const instance = browserMod.createBrowserBubaiI18n({
+      locale: 'en',
+      defaultNS: 'common',
+    });
+
+    // Unloaded locale gracefully falls back to en in translateServer before load
+    expect(browserMod.isClientLocaleLoaded('de')).toBe(false);
+    expect(
+      browserMod.translateServer('de', 'agents:schedule.interval.minutes', { count: 2 }),
+    ).toBe('Every 2 minutes');
+
+    // zh-TW falls back to zh-CN before en when zh-CN is loaded and zh-TW is not yet loaded
+    await browserMod.ensureBrowserLocaleLoaded(instance, 'zh-CN');
+    expect(browserMod.getDesktopLabels('zh-TW').tray.quit).toBe(
+      ALL_LOCALE_RESOURCES['zh-CN'].desktop.tray.quit,
+    );
+
+    // Loading zh-TW populates zh-TW and preserves zh-TW -> zh-CN -> en missing-key fallback
+    await browserMod.ensureBrowserLocaleLoaded(instance, 'zh-TW');
+    await instance.changeLanguage('zh-TW');
+    expect(browserMod.getDesktopLabels('zh-TW').tray.quit).toBe(
+      ALL_LOCALE_RESOURCES['zh-TW'].desktop.tray.quit,
+    );
+    instance.addResource('zh-CN', 'common', '__browserZhFallbackOnly', '来自简体兜底');
+    instance.addResource('en', 'common', '__browserZhFallbackOnly', 'From English');
+    instance.addResource('en', 'common', '__browserEnFallbackOnly', 'English fallback');
+    expect(instance.t('common:__browserZhFallbackOnly')).toBe('来自简体兜底');
+    expect(instance.t('common:__browserEnFallbackOnly')).toBe('English fallback');
+
+    // Verify all 10 locales load dynamically, exclude server namespace, and format ICU search shortcut
+    for (const locale of SUPPORTED_LOCALES) {
+      const resources = await browserMod.ensureBrowserLocaleLoaded(instance, locale);
+      expect(Object.keys(resources).sort()).toEqual(
+        [...browserMod.CLIENT_I18N_NAMESPACES].sort(),
+      );
+      expect('server' in resources).toBe(false);
+      expect(instance.hasResourceBundle(locale, 'server')).toBe(false);
+      await instance.changeLanguage(locale);
+      expect(instance.t('chat:search.triggerLabel')).toContain('BubAI');
+      expect(instance.t('chat:search.triggerTitle', { shortcut: '⌘K' })).toContain('⌘K');
+    }
+
+    // Verify Slavic ICU pluralization via browser translateServer (one/few/many)
+    for (const count of [0, 1, 2, 5, 21]) {
+      expect(
+        browserMod.translateServer('ru', 'agents:schedule.interval.minutes', { count }),
+      ).toBe(translateServer('ru', 'agents:schedule.interval.minutes', { count }));
+    }
+
+    // Verify previously unloaded locale (de) now renders localized ICU output
+    expect(
+      browserMod.translateServer('de', 'agents:schedule.interval.minutes', { count: 2 }),
+    ).toBe(translateServer('de', 'agents:schedule.interval.minutes', { count: 2 }));
+  });
 });
